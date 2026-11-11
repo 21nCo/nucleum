@@ -97,6 +97,34 @@ export const colorSchemeFamilies: ColorSchemeFamily[] = [
     darkId: "colorscheme:clean_graphite_dark"
   },
   {
+    id: "ember",
+    label: "Ember",
+    category: ColorSchemeCategory.Studio,
+    lightId: "colorscheme:clean_ember_light",
+    darkId: "colorscheme:clean_ember_dark"
+  },
+  {
+    id: "glacier",
+    label: "Glacier",
+    category: ColorSchemeCategory.Studio,
+    lightId: "colorscheme:clean_glacier_light",
+    darkId: "colorscheme:clean_glacier_dark"
+  },
+  {
+    id: "lilac",
+    label: "Lilac",
+    category: ColorSchemeCategory.Studio,
+    lightId: "colorscheme:clean_lilac_light",
+    darkId: "colorscheme:clean_lilac_dark"
+  },
+  {
+    id: "moss",
+    label: "Moss",
+    category: ColorSchemeCategory.Studio,
+    lightId: "colorscheme:clean_moss_light",
+    darkId: "colorscheme:clean_moss_dark"
+  },
+  {
     id: "solarized",
     label: "Solarized",
     category: ColorSchemeCategory.Developer,
