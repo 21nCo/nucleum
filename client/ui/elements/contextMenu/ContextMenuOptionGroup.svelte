@@ -109,6 +109,7 @@
             resolveValue: () => current,
             isSubmenu: true,
             size,
+            isSubmenu: true,
             onChange: change
           }
         }
