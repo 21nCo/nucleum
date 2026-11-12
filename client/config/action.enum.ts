@@ -66,5 +66,6 @@ export enum Action {
   NEXT_SUB_VIEW = "next-sub-view",
   RHOMBUS = "rhombus",
   TODAY = "today",
-  FEED = "feed"
+  FEED = "feed",
+  NEW_COMMANDS = "new-commands"
 }
