@@ -50,6 +50,7 @@ export const shellCommands = {
     isMeta: true,
     type: ActionType.FUNCTION,
     fn: async () => {
+      if (navigation.backInTrail()) return;
       navigation.goBack();
     }
   },
