@@ -29,6 +29,7 @@
     /** Whether Settings is hosted in a modal rather than rendered as a page. */
     isModal?: boolean;
   } = $props();
+  import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
   const ComponentResolver = requireActionRenderer();
   let selected: string = $state("");
   let parentBgIndex: number = 2;
@@ -101,6 +102,28 @@
     requireCommandHost().runAction(Action.APPEARANCE_SETTINGS);
     return true;
   }
+  function selectSetting(item: string) {
+    selected = item;
+    const action = requireCommandHost().resolveAction(item);
+    if (action?.component) pageAction = action;
+    navigation.toggleSearchParam({
+      [AppSearchParam.SETTING]: item
+    });
+  }
+
+  const settingListViews = useContextZoneSubViews(
+    () => ({
+      values: (config ?? [])
+        .flatMap((section) => section.children ?? [])
+        .filter((item) => !!requireCommandHost().resolveAction(item)?.component),
+      active: selected || undefined,
+      select: (item) => {
+        if (!openInRightModal(item)) selectSetting(item);
+      }
+    }),
+    { axis: "vertical", isInModal: true }
+  );
+
   async function runAction(slug: string) {
     if (!slug) {
       pageAction = null;
@@ -174,12 +197,8 @@
                       width="w-40"
                       onclick={() => {
                         if (openInRightModal(item)) return;
-                        selected = item;
-                        const action = requireCommandHost().resolveAction(item);
-                        if (action?.component) pageAction = action;
-                        navigation.toggleSearchParam({
-                          [AppSearchParam.SETTING]: item
-                        });
+                        settingListViews.touch();
+                        selectSetting(item);
                       }}
                     />
                   {/each}
