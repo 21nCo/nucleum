@@ -36,10 +36,9 @@
   import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { resolveContextViewIndex } from "@nucleum/shell/shortcuts/context-view-keys";
   import {
-    selectContextViewAt,
-    stepContextView
-  } from "@nucleum/shell/shortcuts/context-view-step";
-  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+    hasLayerInFront,
+    hasOpenPopover
+  } from "@nucleum/shell/shortcuts/page-keys";
 
   function checkIfSystemShortcut(event: KeyboardEvent) {
     return (
@@ -84,7 +83,8 @@
       event
     });
     if (!shortcut) {
-      if (keyboardShortcuts.isChordPrefix(event)) startChord(event);
+      if (keyboardShortcuts.isChordPrefix(event) && !hasLayerInFront())
+        startChord(event);
       else selectContextViewByNumber(event);
       return;
     }
@@ -120,7 +120,8 @@
   /**
    * Runs the second key of a chord such as G then C, in the capture phase so
    * page shortcuts for the same key do not take it first. G then 1 to 9 opens the
-   * pinned space in that app menu position. Any other key ends the chord.
+   * pinned space in that app menu position. Any other key ends the chord and
+   * is consumed, so it does not also run a page's single-key action.
    */
   function runChord(event: KeyboardEvent) {
     if (["Shift", "Meta", "Control", "Alt"].includes(event.key)) return;
@@ -134,55 +135,25 @@
       event.preventDefault();
       return;
     }
+    event.stopPropagation();
+    event.preventDefault();
     const { shortcut } = keyboardShortcuts.resolveShortcut(event, prefix);
     if (!shortcut || !requireCommandHost().resolveAction(shortcut.action))
       return;
     requireCommandHost().runAction(shortcut.action);
     event.stopPropagation();
     event.preventDefault();
-  /**
-   * Steps the shown page's views for Option+Left / Option+Right. Skips a key
-   * another handler already consumed (such as a Space nav tree move), and
-   * keeps the browser default (Alt+Left/Right history on Windows and Linux)
-   * unless a view was selected.
-   */
-  function stepContextViewByKey(event: KeyboardEvent, delta: number) {
-    if (event.defaultPrevented) return;
-    if (!stepContextView(delta)) return;
-    event.stopPropagation();
-    event.preventDefault();
-  }
-
-  const SUB_VIEW_STEPS: Partial<Record<string, number>> = {
-    [Action.PREVIOUS_SUB_VIEW]: -1,
-    [Action.NEXT_SUB_VIEW]: 1
-  };
-
-  /**
-   * Steps the shown page's in-page sub switcher for Option+Shift+Left /
-   * Option+Shift+Right with the same guards as the view keys: skips a key
-   * another handler already consumed and a modal, dialog, popover or
-   * `aria-modal` layer in front, and keeps the browser default unless a view
-   * was selected.
-   */
-  function stepSubViewByKey(event: KeyboardEvent, delta: number) {
-    if (event.defaultPrevented) return;
-    if (isViewKeyLayerOnFront()) return;
-    if (!contextZone.stepSub(delta)) return;
-    event.stopPropagation();
-    event.preventDefault();
   }
 
   /**
-   * Selects the shown page's view numbered by a plain 1 to 9 key, unless
-   * another handler consumed the key or a modal, dialog, popover or
-   * `aria-modal` layer is in front.
+   * Selects the top bar view numbered by a plain 1 to 9 key, unless a modal,
+   * dialog, popover or modal sheet is in front.
    */
   function selectContextViewByNumber(event: KeyboardEvent) {
-    if (event.defaultPrevented) return;
     const index = resolveContextViewIndex(event);
     if (index === undefined) return;
-    if (selectContextViewAt(index)) event.preventDefault();
+    if (hasLayerInFront()) return;
+    if (contextZone.selectAt(index)) event.preventDefault();
   }
 
   function isFormField(target: EventTarget | null) {
@@ -200,7 +171,8 @@
       if (
         event.key === KeyboardKey.ESCAPE ||
         isTextElement(event.target) ||
-        $context.embed === Embed.HANDSET
+        $context.embed === Embed.HANDSET ||
+        hasLayerInFront()
       )
         clearChord();
       else runChord(event);
