@@ -634,6 +634,14 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openShortcutSettings(page);
 
     await page
+      .getByTestId("settings-sidebar")
+      .getByRole("button", { name: /^Keyboard shortcuts$/i })
+      .click({ timeout: 5_000 });
+    await expect(page.getByTestId("keyboard-shortcut-settings")).toBeVisible({
+      timeout: 10_000
+    });
+
+    await page
       .getByRole("button", { name: /^See hot keys$/i })
       .first()
       .click({ timeout: 5_000 });
