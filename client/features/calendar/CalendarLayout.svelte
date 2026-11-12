@@ -27,6 +27,7 @@
   } from "@nucleum/shell/shortcuts/page-keys";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
+  import type { IContextMenuGroup } from "@21n/ui/elements/contextMenu/context-menu.type";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import {
     contextZone,
@@ -44,14 +45,21 @@
     header = undefined,
     headerLeftOptions = undefined,
     headerRightOptions = undefined,
+    overflowMenu = undefined,
     onGoToToday = undefined
   }: {
     panel?: CalendarLayout;
     children?: Snippet | undefined;
-    header?: Snippet | undefined;
-    /** Left header controls; receives whether the controls are compact. */
-    headerLeftOptions?: Snippet<[boolean]> | undefined;
+    /** Date header; receives whether the date should be short. */
+    header?: Snippet<[boolean]> | undefined;
+    /**
+     * Left header controls; receives whether the controls are compact and
+     * whether they are tight (compact controls that still do not fit).
+     */
+    headerLeftOptions?: Snippet<[boolean, boolean]> | undefined;
     headerRightOptions?: Snippet | undefined;
+    /** Extra calendar menu groups shown while the controls are tight. */
+    overflowMenu?: (() => IContextMenuGroup[]) | undefined;
     onGoToToday?: (() => void) | undefined;
   } = $props();
   const panelOptions: ISelectItem[] = [
@@ -70,39 +78,80 @@
   let controlsRef = $state<HTMLDivElement | undefined>(undefined);
   const TIGHT_GAP_PX = 12;
   const LOOSE_GAP_PX = 28;
-  let fullControlsWidth = $state(0);
-  let controlGroupCount = $state(0);
+  const MENU_WIDTH_PX = 40;
+  let groupWidths = $state<Record<string, number>>({});
+
+  /**
+   * Width the controls need at a level. Level 0 shows everything; level 1
+   * moves Go to today and settings into the menu; level 2 shortens the date;
+   * level 3 also moves the layout switcher; level 4 also moves the scale.
+   */
+  function requiredWidth(level: number, gap = TIGHT_GAP_PX) {
+    const width = (key: string, fallback = 0) => groupWidths[key] ?? fallback;
+    const layout = isLayoutSwitcher ? width("layout") : width("back");
+    const date = width("date");
+    const shortDate = width("date-short", date * 0.6);
+    const scale = width("scale", width("scale-full"));
+    const right = width("right", MENU_WIDTH_PX);
+    const keptLayout = isLayoutSwitcher ? 0 : layout;
+    const groups = [
+      [layout, width("scale-full"), date, width("trailing")],
+      [layout, scale, date, right],
+      [layout, scale, shortDate, right],
+      [keptLayout, scale, shortDate, right],
+      [keptLayout, shortDate, right]
+    ][level];
+    const shown = groups.filter((value) => value > 0);
+    return (
+      shown.reduce((sum, value) => sum + value, 0) +
+      gap * Math.max(0, shown.length - 1)
+    );
+  }
+
+  const level = $derived.by(() => {
+    if ($entryWidth === undefined || !groupWidths.date) return 0;
+    const available = $entryWidth;
+    for (const candidate of [0, 1, 2, 3]) {
+      if (candidate === 3 && !isLayoutSwitcher) continue;
+      if (requiredWidth(candidate) <= available) return candidate;
+    }
+    return 4;
+  });
   const overflowMenuReopen = claimCalendarOverflowMenuReopen();
-  let isHoldingCompact = $state(false);
-  const isCompact = $derived(
-    isHoldingCompact ||
-      (fullControlsWidth > 0 &&
-        $entryWidth !== undefined &&
-        $entryWidth < fullControlsWidth)
-  );
+  let isHoldingCompact = $state(overflowMenuReopen.isPending);
+  const isCompact = $derived(isHoldingCompact || level >= 1);
+  const isShortDate = $derived(level >= 2);
+  const isTight = $derived(level >= 4);
   const isLoose = $derived(
-    !isCompact &&
-      fullControlsWidth > 0 &&
+    level === 0 &&
       $entryWidth !== undefined &&
-      $entryWidth >=
-        fullControlsWidth +
-          Math.max(0, controlGroupCount - 1) * (LOOSE_GAP_PX - TIGHT_GAP_PX)
+      $entryWidth >= requiredWidth(0, LOOSE_GAP_PX)
   );
 
+  function measureGroups() {
+    if (!controlsRef) return;
+    const next = { ...groupWidths };
+    let isChanged = false;
+    for (const child of controlsRef.querySelectorAll<HTMLElement>(
+      ":scope > [data-calendar-group]"
+    )) {
+      const key = child.dataset.calendarGroup!;
+      const width = Math.ceil(child.getBoundingClientRect().width);
+      if (next[key] !== width) {
+        next[key] = width;
+        isChanged = true;
+      }
+    }
+    if (isChanged) groupWidths = next;
+  }
+
   $effect(() => {
-    if (!controlsRef || isCompact) return;
+    if (!controlsRef) return;
     const element = controlsRef;
-    const measure = () => {
-      if (isCompact) return;
-      const groups = element.children.length;
-      const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
-      controlGroupCount = groups;
-      fullControlsWidth =
-        element.scrollWidth - Math.max(0, groups - 1) * (gap - TIGHT_GAP_PX);
-    };
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => measureGroups());
     observer.observe(element);
-    measure();
+    for (const child of element.children) observer.observe(child);
+    measureGroups();
     return () => observer.disconnect();
   });
 
@@ -172,6 +221,13 @@
     onGoToToday();
   }
 
+  $effect(() => {
+    void level;
+    tick().then(() => {
+      measureGroups();
+    });
+  });
+
   function openCalendarSettings() {
     requireCommandHost().runAction(Action.CALENDAR_SETTINGS, {
       componentParams: {
@@ -181,27 +237,29 @@
   }
 
   function resolveOverflowMenu() {
-    const layoutGroup = isLayoutSwitcher
-      ? [
-          {
-            group: "layout",
-            items: [],
-            option: {
-              label: "Layout",
-              options: panelOptions,
-              value: panel,
-              onChange: (value: ISelectValue) => {
-                if (value === panel) return;
-                requestCalendarOverflowMenuReopen();
-                panel = value as CalendarLayout;
-                onPanelSwitch(new CustomEvent("select", { detail: value }));
+    const layoutGroup =
+      isLayoutSwitcher && level >= 3
+        ? [
+            {
+              group: "layout",
+              items: [],
+              option: {
+                label: "Layout",
+                options: panelOptions,
+                value: panel,
+                onChange: (value: ISelectValue) => {
+                  if (value === panel) return;
+                  requestCalendarOverflowMenuReopen();
+                  panel = value as CalendarLayout;
+                  onPanelSwitch(new CustomEvent("select", { detail: value }));
+                }
               }
             }
-          }
-        ]
-      : [];
+          ]
+        : [];
     return [
       ...layoutGroup,
+      ...(isTight ? (overflowMenu?.() ?? []) : []),
       {
         group: "calendar",
         items: [
@@ -303,19 +361,44 @@
       style:column-gap={`${isLoose ? LOOSE_GAP_PX : TIGHT_GAP_PX}px`}
       data-testid="calendar-context-controls"
       data-compact={isCompact ? "true" : undefined}
+      data-tight={isTight ? "true" : undefined}
+      data-level={level}
     >
-      {#if isLayoutSwitcher && !isCompact}
-        {@render layoutSwitcher()}
+      {#if isLayoutSwitcher && level < 3}
+        <div
+          class="flex items-center h-full shrink-0"
+          data-calendar-group="layout"
+        >
+          {@render layoutSwitcher()}
+        </div>
       {:else if backPath !== null && !isLayoutSwitcher}
-        {@render backButton(false)}
+        <div
+          class="flex items-center h-full shrink-0"
+          data-calendar-group="back"
+        >
+          {@render backButton(false)}
+        </div>
       {/if}
-      <div class="flex items-center h-full gap-3 shrink-0">
-        {@render headerLeftOptions?.(isCompact)}
+      <div
+        class="flex items-center h-full gap-3 shrink-0"
+        data-calendar-group={level === 0
+          ? "scale-full"
+          : isTight
+            ? "scale-menu"
+            : "scale"}
+      >
+        {@render headerLeftOptions?.(isCompact, isTight)}
       </div>
-      <div class="flex items-center h-full shrink-0">
-        {@render header?.()}
+      <div
+        class="flex items-center h-full shrink-0"
+        data-calendar-group={isShortDate ? "date-short" : "date"}
+      >
+        {@render header?.(isShortDate)}
       </div>
-      <div class="flex items-center h-full shrink-0">
+      <div
+        class="flex items-center h-full shrink-0"
+        data-calendar-group={isCompact ? "right" : "trailing"}
+      >
         {#if isCompact}
           {@render headerRightOptions?.()}
           <ContextMenuAction
@@ -352,9 +435,9 @@
           {:else}
             {@render backButton(true)}
           {/if}
-          {@render headerLeftOptions?.(false)}
+          {@render headerLeftOptions?.(false, false)}
         </div>
-        {@render header?.()}
+        {@render header?.(false)}
         <div class="flex gap--2 justify-end items-center h-full w-full">
           {@render trailingControls()}
         </div>
