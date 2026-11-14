@@ -8,6 +8,11 @@
   import { type IInlineStatus } from "@nucleum/shared-state/notifications/notification.type";
   import SubObjectivesPanel from "@nucleum/features/focus/goals/sub/SubGoalsPanel.svelte";
   import RecordStatusBanner from "@nucleum/features/records/RecordStatusBanner.svelte";
+  import view from "@21n/ui/environment/view.store";
+  import {
+    contextZone,
+    isResourceInContextZone
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
 
   let {
     objective,
@@ -21,6 +26,12 @@
     isConstrainedWidth?: boolean;
     status?: IInlineStatus | undefined;
   } = $props();
+
+  const isContextZoneHosted = contextZone.isHosted;
+  /** The top bar shows the title, collections and type for this objective. */
+  const isTitleInContextZone = $derived(
+    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+  );
 </script>
 
 <div
@@ -36,7 +47,7 @@
       {#if isConstrainedWidth}
         <span class="text-b2 text-fgs3">Collections</span>
       {/if}
-      {#if !$objective.isInEditMode}
+      {#if !$objective.isInEditMode && !isTitleInContextZone}
         <ObjectiveCollectionsRow {objective} />
       {/if}
     </div>

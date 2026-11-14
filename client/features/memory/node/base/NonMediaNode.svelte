@@ -17,8 +17,10 @@
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { cn } from "@21n/ui/environment/presentation";
-  import NodeAvatar from "@nucleum/features/memory/node/avatar/NodeAvatar.svelte";
-  import CollectionsLane from "@nucleum/features/memory/node/floatingBar/CollectionsLane.svelte";
+  import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { observeBodyTitle } from "@nucleum/features/records/identity/body-title-visibility";
   import {
     headingNodeTypes,
     NodeView
@@ -60,9 +62,7 @@
   } = $props();
   let lastScrollTop = 0;
   let mdId = generateSimpleRandomId();
-  let isStickied = false;
   let refreshId: number = new Date().getTime();
-  let scrollTimeout: NodeJS.Timeout;
   let isCoverPickerHovered = false;
   let dev_isShowFallbackFloatingBar = false;
   let mdStore = $derived(getMdStore(mdId));
@@ -86,19 +86,6 @@
       isShowFloatingBar = true;
     }
     lastScrollTop = st;
-    clearTimeout(scrollTimeout);
-    scrollTimeout = setTimeout(() => {
-      const elementTarget = document.querySelector(".node-title.sticky");
-      const rect = elementTarget?.getBoundingClientRect();
-      if (!rect) return;
-      const currentlyStickied = isStickied;
-      const shouldBeStickied = currentlyStickied
-        ? rect.top <= 85
-        : rect.top <= 50;
-      if (currentlyStickied !== shouldBeStickied) {
-        isStickied = shouldBeStickied;
-      }
-    }, 10);
 
     const headingElements = document.querySelectorAll("[data-type*='HEADING']");
     const visibleHeadings = Array.from(headingElements).filter((element) => {
@@ -125,6 +112,14 @@
     if (wasRenaming && !isRenaming) untrack(() => titleRevision++);
     wasRenaming = isRenaming;
   });
+
+  async function unstar() {
+    await new ResourceActions($node, {
+      accessPoint: ResourceAccessPoint.SELF
+    })
+      .star()
+      .callback?.();
+  }
 
   async function onLabelChange(e: any) {
     if ($node.label) await node.modify({ label: $node.label });
@@ -265,64 +260,50 @@
                 >
                   {#if !$node.focusedBlock}
                     <div class="min-h-20" />
-                    {#if $node.types && $node.types.length > 0}
-                      <span
-                        class={cn("flex mo:mx-0 mx-12 -mb-6", {
-                          "opacity-0": isStickied,
-                          "opacity-100": !isStickied
-                        })}
-                      >
-                        <NodeAvatar
-                          node={$node}
-                          accessPoint={ResourceAccessPoint.SELF}
-                          isExpandedContext={true}
+                    <div use:observeBodyTitle={$node.id.toString()}>
+                      <span class="flex mo:ml-0 cw:ml-0 ml-11 mb-1">
+                        <NodeIdentity
+                          {node}
+                          isReadOnly={isReadOnlyMode}
+                          size="lg"
                         />
                       </span>
-                    {/if}
-                    <span
-                      class={cn(
-                        "node-title flex gap-3 font-medium text-start sticky top-0 mo:ml-0 cw:ml-0 ml-12 py-3 userdata",
-                        {
-                          "text-h4 bg-bgs1 z-10": isStickied,
-                          "text-h2 bg-bgs1 z-0": !isStickied
-                        }
-                      )}
-                    >
-                      {#if isStickied && $node.types && $node.types.length > 0}
-                        <NodeAvatar
-                          node={$node}
-                          accessPoint={ResourceAccessPoint.SELF}
-                        />
-                      {/if}
-                      {#if !isReadOnlyMode}
-                        {#key titleRevision}
-                          <TextInput
-                            id={`title-${$node.id}`}
-                            size={Size.xl}
-                            bind:value={$node.label}
-                            inlineEditor={InlineMarkdownTextInput}
-                            style={InputStyle.PLAIN}
-                            placeholder="Node title"
-                            width="w-full"
-                            onDebouncedChange={onLabelChange}
-                            onKeydown={(e) => {
-                              const event = e.detail;
-                              if (event.key === "ArrowDown") {
-                                event.preventDefault();
-                                if ($mdStore.blocks[0].id)
-                                  mdStore.focus.set({
-                                    id: $mdStore.blocks[0].id
-                                  });
-                              }
-                            }}
+                      <span
+                        class="node-title flex gap-3 font-medium text-start mo:ml-0 cw:ml-0 ml-12 py-3 userdata text-h2"
+                      >
+                        {#if !isReadOnlyMode}
+                          {#key titleRevision}
+                            <TextInput
+                              id={`title-${$node.id}`}
+                              size={Size.xl}
+                              bind:value={$node.label}
+                              inlineEditor={InlineMarkdownTextInput}
+                              style={InputStyle.PLAIN}
+                              placeholder="Node title"
+                              width="w-full"
+                              onDebouncedChange={onLabelChange}
+                              onKeydown={(e) => {
+                                const event = e.detail;
+                                if (event.key === "ArrowDown") {
+                                  event.preventDefault();
+                                  if ($mdStore.blocks[0].id)
+                                    mdStore.focus.set({
+                                      id: $mdStore.blocks[0].id
+                                    });
+                                }
+                              }}
+                            />
+                          {/key}
+                        {:else}
+                          {$node.label ?? $node.body ?? ""}
+                        {/if}
+                        <span class="flex items-center self-center">
+                          <StarredMark
+                            isStarred={!!$node.isStarred}
+                            onUnstar={unstar}
                           />
-                        {/key}
-                      {:else}
-                        {$node.label ?? $node.body ?? ""}
-                      {/if}
-                    </span>
-                    <div class="w-full flex mo:px-0 cw:px-0 px-12 -mt-4">
-                      <CollectionsLane {node} {isReadOnlyMode} />
+                        </span>
+                      </span>
                     </div>
                   {/if}
                   <div class="cw:px-0 px-12">

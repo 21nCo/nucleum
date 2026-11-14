@@ -17,11 +17,9 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
-  import Icon from "@21n/ui/elements/Icon.svelte";
-  import { Size } from "@21n/ui/elements/size.enum";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
@@ -34,7 +32,8 @@
     inputLabel,
     renameLabel,
     testId,
-    icon = undefined,
+    leading = undefined,
+    trailing = undefined,
     class: className = undefined
   }: {
     store: EditableTitleStore;
@@ -47,8 +46,10 @@
     renameLabel: string;
     /** Test id of the title button; the input appends `-input`. */
     testId: string;
-    /** Type icon shown before the title, as the other pages' titles show. */
-    icon?: string;
+    /** Shown before the title, such as the resource's identity slot. */
+    leading?: Snippet;
+    /** Shown after the title while not renaming, such as the star. */
+    trailing?: Snippet;
     /** Extra classes of the title button. */
     class?: string;
   } = $props();
@@ -205,9 +206,7 @@
   }
 </script>
 
-{#if icon}
-  <Icon {icon} size={Size.sm} class="shrink-0 mr-0.5" />
-{/if}
+{@render leading?.()}
 {#if $store.isInEditMode}
   <input
     bind:this={inputRef}
@@ -234,4 +233,5 @@
   >
     {label}
   </button>
+  {@render trailing?.()}
 {/if}

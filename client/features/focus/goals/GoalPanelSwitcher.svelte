@@ -2,7 +2,14 @@
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
-  import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
+  import ResourceIdentity from "@nucleum/features/records/identity/ResourceIdentity.svelte";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { openIdentityCollection } from "@nucleum/features/records/identity/identity-navigation";
+  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { resolveObjectiveTypeIcon } from "@nucleum/features/focus/goals/goal.utils";
+  import { enumToString } from "@21n/shared-utils/text.utils";
+  import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { Action } from "@nucleum/client/config/action.enum";
   import AppBreadcrumbs from "@nucleum/shell/navigation/components/AppBreadcrumbs.svelte";
   import {
     resolveObjectiveContextMenu,
@@ -68,10 +75,47 @@
     }))
   );
 
+  const isReadOnlyMode = $derived(
+    !!$objective.isArchived || $objective.trashedAt != null
+  );
+
+  /** Opens Library filtered to this objective's type. */
+  function browseObjectiveType() {
+    navigation.closeResource();
+    navigation.gotoPath(
+      `/${Action.LIBRARY}/${Resource.objective}/${$objective.type?.toLowerCase() ?? "all"}`
+    );
+  }
+
+  async function unstar() {
+    await new ResourceActions($objective, {
+      accessPoint: ResourceAccessPoint.SELF
+    })
+      .star()
+      .callback?.();
+  }
+
   function resolveObjectiveThumb() {
     return $objective as unknown as IObjectiveThumb;
   }
 </script>
+
+{#snippet identity()}
+  <ResourceIdentity
+    collectionIds={$objective.collections ?? []}
+    typeIcon={resolveObjectiveTypeIcon($objective.type) ?? "objective"}
+    typeLabel={`${enumToString($objective.type)} objective`}
+    onBrowseType={browseObjectiveType}
+    onOpenCollection={openIdentityCollection}
+    onLink={(id) => objective.linkCollection(id)}
+    onUnlink={(id) => objective.unlinkCollection(id)}
+    isReadOnly={isReadOnlyMode}
+  />
+{/snippet}
+
+{#snippet starred()}
+  <StarredMark isStarred={!!$objective.isStarred} onUnstar={unstar} />
+{/snippet}
 
 {#snippet contextTitle()}
   {#if parentBreadcrumbs.length > 0 && !$objective.isInEditMode}
@@ -94,7 +138,8 @@
     inputLabel="Objective name"
     renameLabel="Rename objective"
     testId="objective-context-title"
-    icon={resolveResourceIcon(Resource.objective)}
+    leading={identity}
+    trailing={starred}
   />
 {/snippet}
 

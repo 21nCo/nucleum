@@ -11,10 +11,11 @@
   } from "../node.store";
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
-  import {
-    resolveNodeIcon,
-    resolveNodeLabelString
-  } from "@nucleum/features/memory/node/node.utils";
+  import { resolveNodeLabelString } from "@nucleum/features/memory/node/node.utils";
+  import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
+  import { bodyTitleInView } from "@nucleum/features/records/identity/body-title-visibility";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { ResourceActions } from "@nucleum/features/records/resource.actions";
   import { derived } from "svelte/store";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
@@ -49,21 +50,18 @@
     ResourcePanelType.LINKS
   ]);
 
-  const adaptedStore = derived(
-    node,
-    ($node): IResourcePageWithPanels => ({
-      id: $node.id,
-      panel: $node.panel,
-      defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
-      isInFocusMode: $node.isInFocusMode,
-      isInEditMode: $node.isInEditMode,
-      switchPanel: (panel?: string) =>
-        node.switchPanel(
-          panel ?? $node.defaultPanel ?? ResourcePanelType.DEFAULT
-        ),
-      closeEditMode: () => node.toggleEditMode(false)
-    })
-  );
+  const adaptedStore = derived(node, ($node): IResourcePageWithPanels => ({
+    id: $node.id,
+    panel: $node.panel,
+    defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
+    isInFocusMode: $node.isInFocusMode,
+    isInEditMode: $node.isInEditMode,
+    switchPanel: (panel?: string) =>
+      node.switchPanel(
+        panel ?? $node.defaultPanel ?? ResourcePanelType.DEFAULT
+      ),
+    closeEditMode: () => node.toggleEditMode(false)
+  }));
 
   function onContextMenuAction(detail: ISelectValue) {
     if (panelTypes.has(detail as ResourcePanelType)) {
@@ -81,7 +79,28 @@
   }
 
   let panels = $derived(resolvePanelOptions($node));
+
+  /** A note's body shows its title; the top bar shows it once that scrolls away. */
+  const isBodyTitleInView = $derived(bodyTitleInView($node.id.toString()));
+
+  async function unstar() {
+    await new ResourceActions($node, {
+      accessPoint: ResourceAccessPoint.SELF
+    })
+      .star()
+      .callback?.();
+  }
 </script>
+
+{#snippet identity()}
+  <NodeIdentity {node} isReadOnly={isReadOnlyMode} />
+{/snippet}
+
+{#snippet emptyTitle()}{/snippet}
+
+{#snippet starred()}
+  <StarredMark isStarred={!!$node.isStarred} onUnstar={unstar} />
+{/snippet}
 
 {#snippet contextTitle()}
   <ContextZoneEditableTitle
@@ -91,13 +110,14 @@
     inputLabel="Title"
     renameLabel="Rename"
     testId="node-context-title"
-    icon={resolveNodeIcon($node.contentType)}
+    leading={identity}
+    trailing={starred}
     class="max-w-[20rem]"
   />
 {/snippet}
 
 <ResourceViewSwitcher
-  title={contextTitle}
+  title={$isBodyTitleInView ? emptyTitle : contextTitle}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}

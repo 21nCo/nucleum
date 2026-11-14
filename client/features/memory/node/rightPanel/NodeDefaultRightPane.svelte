@@ -54,12 +54,8 @@
 </script>
 
 <div class="flex flex-col w-full h-full bg-bgs2">
-  <section
-    class={cn("flex flex-col cw:px-2 px-3 pb-6", {
-      "pt-4 cw:pt-3": isTitleInContextZone
-    })}
-  >
-    {#if !isTitleInContextZone}
+  {#if !isTitleInContextZone}
+    <section class="flex flex-col cw:px-2 px-3 pb-6">
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
@@ -71,12 +67,16 @@
           }}
         />
       </div>
-    {/if}
-    <div class="flex w-full justify-between">
-      <CollectionsLane {node} />
-    </div>
-  </section>
-  <section class="overflow-y-auto w-full flex flex-col">
+      <div class="flex w-full justify-between">
+        <CollectionsLane {node} />
+      </div>
+    </section>
+  {/if}
+  <section
+    class={cn("overflow-y-auto w-full flex flex-col", {
+      "pt-4 cw:pt-3": isTitleInContextZone
+    })}
+  >
     <div class="w-full grid grid-cols-3 gap-3 cw:px-2 px-3 pb-6">
       {#if _label && typeof _label === "object" && "parent" in _label}
         <InfoCard
