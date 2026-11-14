@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
-  requireCommandHost: () => ({ runAction: mocks.runAction })
+  requireCommandHost: () => ({
+    runAction: mocks.runAction,
+    resolveAction: () => ({})
+  })
 }));
 vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
   keyboardShortcuts: { resolveShortcut: mocks.resolveShortcut }

@@ -119,7 +119,7 @@ function nextFrames() {
 }
 
 describe("CalendarLayout overflow menu layout pick", () => {
-  let scrollWidth: PropertyDescriptor | undefined;
+  let boundingRect: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     vi.stubGlobal(
@@ -137,24 +137,35 @@ describe("CalendarLayout overflow menu layout pick", () => {
         disconnect() {}
       }
     );
-    scrollWidth = Object.getOwnPropertyDescriptor(
+    boundingRect = Object.getOwnPropertyDescriptor(
       HTMLElement.prototype,
-      "scrollWidth"
+      "getBoundingClientRect"
     );
-    Object.defineProperty(HTMLElement.prototype, "scrollWidth", {
+    // The controls measure each `data-calendar-group` child; split the
+    // layout's total controls width evenly across the four groups.
+    Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
       configurable: true,
-      get(this: HTMLElement) {
-        if (this.dataset.testid !== "calendar-context-controls") return 0;
-        const layout = (this.getRootNode() as ParentNode)
+      value(this: HTMLElement) {
+        const layout = document
           .querySelector(
             "[data-testid='calendar-layout-bird'], [data-testid='calendar-layout-classic']"
           )
           ?.getAttribute("data-testid")
           ?.replace("calendar-layout-", "");
-        const gaps =
-          Math.max(0, this.children.length - 1) *
-          (parseFloat(this.style.columnGap) || 0);
-        return (CONTROLS_WIDTH[layout as CalendarLayout] ?? 400) + gaps;
+        const width = this.dataset.calendarGroup
+          ? (CONTROLS_WIDTH[layout as CalendarLayout] ?? 400) / 4
+          : 0;
+        return {
+          width,
+          height: 0,
+          top: 0,
+          left: 0,
+          right: width,
+          bottom: 0,
+          x: 0,
+          y: 0,
+          toJSON() {}
+        } as DOMRect;
       }
     });
     mocks.entryWidth.set(100);
@@ -167,10 +178,12 @@ describe("CalendarLayout overflow menu layout pick", () => {
   });
 
   afterEach(() => {
-    CONTROLS_WIDTH[CalendarLayout.Bird] = 400;
-    vi.restoreAllMocks();
-    if (scrollWidth)
-      Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
+    if (boundingRect)
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "getBoundingClientRect",
+        boundingRect
+      );
     document.body.innerHTML = "";
     vi.unstubAllGlobals();
   });

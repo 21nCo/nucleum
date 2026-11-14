@@ -10,7 +10,10 @@
   } from "@21n/ui/elements/select/select.type";
   import { CalendarLayout } from "@nucleum/features/calendar/calendar.type";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
-  import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
+  import {
+    UIState,
+    UIStateScope
+  } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -120,6 +123,10 @@
   const overflowMenuReopen = claimCalendarOverflowMenuReopen();
   let isHoldingCompact = $state(overflowMenuReopen.isPending);
   const isCompact = $derived(isHoldingCompact || level >= 1);
+  /** The layout switcher moves into the menu at level 3, and stays there while the menu is held open. */
+  const isLayoutInMenu = $derived(
+    isLayoutSwitcher && (level >= 3 || isHoldingCompact)
+  );
   const isShortDate = $derived(level >= 2);
   const isTight = $derived(level >= 4);
   const isLoose = $derived(
@@ -237,26 +244,25 @@
   }
 
   function resolveOverflowMenu() {
-    const layoutGroup =
-      isLayoutSwitcher && level >= 3
-        ? [
-            {
-              group: "layout",
-              items: [],
-              option: {
-                label: "Layout",
-                options: panelOptions,
-                value: panel,
-                onChange: (value: ISelectValue) => {
-                  if (value === panel) return;
-                  requestCalendarOverflowMenuReopen();
-                  panel = value as CalendarLayout;
-                  onPanelSwitch(new CustomEvent("select", { detail: value }));
-                }
+    const layoutGroup = isLayoutInMenu
+      ? [
+          {
+            group: "layout",
+            items: [],
+            option: {
+              label: "Layout",
+              options: panelOptions,
+              value: panel,
+              onChange: (value: ISelectValue) => {
+                if (value === panel) return;
+                requestCalendarOverflowMenuReopen();
+                panel = value as CalendarLayout;
+                onPanelSwitch(new CustomEvent("select", { detail: value }));
               }
             }
-          ]
-        : [];
+          }
+        ]
+      : [];
     return [
       ...layoutGroup,
       ...(isTight ? (overflowMenu?.() ?? []) : []),
@@ -364,7 +370,7 @@
       data-tight={isTight ? "true" : undefined}
       data-level={level}
     >
-      {#if isLayoutSwitcher && level < 3}
+      {#if isLayoutSwitcher && !isLayoutInMenu}
         <div
           class="flex items-center h-full shrink-0"
           data-calendar-group="layout"
