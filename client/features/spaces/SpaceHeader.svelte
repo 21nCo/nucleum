@@ -2,7 +2,9 @@
   import { tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import Toggle from "@21n/ui/elements/toggle/Toggle.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -115,15 +117,20 @@
 </script>
 
 {#snippet editButton()}
-  <span class="flex shrink-0" data-testid="space-edit">
-    <Toggle
-      icon={isEditMode ? "check" : "edit"}
-      on={isEditMode}
+  {#if isEditMode}
+    <EditModeDone size={Size.xs} onDone={() => store.setEditMode(false)} />
+  {:else}
+    <Button
+      icon="edit"
       size={Size.sm}
-      tooltip={isEditMode ? "Done" : "Edit items"}
-      onChange={(event) => store.setEditMode(event.detail)}
+      style={ButtonStyle.GHOST}
+      isSquare={true}
+      tooltip="Edit items"
+      ariaLabel="Edit items"
+      testId="space-edit"
+      onclick={() => store.setEditMode(true)}
     />
-  </span>
+  {/if}
 {/snippet}
 
 {#if isCompact}

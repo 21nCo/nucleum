@@ -124,6 +124,13 @@
     if (inputRef) inputRef.focus();
   }
 
+  /** Focuses the field and selects its text, such as to rename. */
+  export async function select() {
+    await tick();
+    inputRef?.focus();
+    inputRef?.select();
+  }
+
   export function blur() {
     if (inputRef) inputRef.blur();
   }
@@ -507,31 +514,33 @@
         />
       {/if}
       {#if isShowSaveControl || isShowClearControl}
-        <div class="flex items-center gap-1">
+        <div class="flex shrink-0 items-center gap-0.5">
           {#if isShowSaveControl}
-            <button
-              type="button"
+            <Button
               id="input-save-control"
-              aria-label={saveControlLabel}
+              icon="check"
+              size={Size.xs}
+              style={ButtonStyle.GHOST}
+              isSquare={true}
+              ariaLabel="Save"
+              onmousedown={(event) => event.preventDefault()}
               onclick={(event) => emitSave(event)}
-            >
-              <Icon icon="check" />
-            </button>
+            />
           {/if}
-          {#if isShowSaveControl || isShowClearControl}
-            <button
-              type="button"
-              id="input-cancel-control"
-              aria-label={resolvedCancelControlLabel}
-              onclick={(event) => {
-                event.stopPropagation();
-                if (isShowClearControl) emitClear();
-                emitCancel(event);
-              }}
-            >
-              <Icon icon="cross" />
-            </button>
-          {/if}
+          <Button
+            id="input-cancel-control"
+            icon="cross"
+            size={Size.xs}
+            style={ButtonStyle.GHOST}
+            isSquare={true}
+            ariaLabel={isShowClearControl && !isShowSaveControl ? "Clear" : "Cancel"}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={(event) => {
+              event.stopPropagation();
+              if (isShowClearControl) emitClear();
+              emitCancel(event);
+            }}
+          />
         </div>
       {/if}
     {/if}

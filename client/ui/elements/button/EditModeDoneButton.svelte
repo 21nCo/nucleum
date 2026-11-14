@@ -1,24 +1,28 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
 
   let {
-    onDone
+    onDone,
+    size = Size.sm
   }: {
     /** Leaves the resource's edit mode. */
     onDone: () => void;
+    /** Small in the top bar; extra small inside a side panel's header. */
+    size?: Size.xs | Size.sm;
   } = $props();
 </script>
 
-<button
-  type="button"
-  class="flex items-center gap-1.5 h-8 px-3 mx-1 shrink-0 rounded-md bg-aps1 text-abg text-b2 font-medium hover:brightness-110"
-  aria-label="Done, exit edit mode"
-  data-testid="context-zone-edit-done"
-  onclick={onDone}
->
-  <Icon icon="check" size={Size.sm} class="text-abg stroke-current" />
-  Done
-</button>
+<Button
+  label="Done"
+  icon="check"
+  {size}
+  variant={ButtonVariant.PRIMARY}
+  isPreventMinWidth={true}
+  ariaLabel="Done, exit edit mode"
+  testId="context-zone-edit-done"
+  onclick={() => onDone()}
+/>

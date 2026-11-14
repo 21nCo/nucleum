@@ -50,6 +50,12 @@ async function settle() {
   for (let index = 0; index < 5; index++) await tick();
 }
 
+/** Blurs the field; the standard text field reports blur on the next tick. */
+async function blur(input: HTMLInputElement) {
+  await fireEvent.blur(input);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 async function type(input: HTMLInputElement, value: string) {
   await fireEvent.input(input, { target: { value } });
 }
@@ -71,9 +77,9 @@ async function renderTitle(store: ReturnType<typeof createStore>["store"]) {
 
 async function queueXThenYThenConfirmX(input: HTMLInputElement) {
   await type(input, "X");
-  await fireEvent.blur(input);
+  await blur(input);
   await type(input, "Y");
-  await fireEvent.blur(input);
+  await blur(input);
   await type(input, "X");
   await fireEvent.keyDown(input, { key: "Enter" });
 }
@@ -99,7 +105,7 @@ describe("ContextZoneEditableTitle", () => {
     const { store, pending } = createStore("Original");
     const input = await renderTitle(store);
     await type(input, "X");
-    await fireEvent.blur(input);
+    await blur(input);
     pending.shift()!.resolve();
     await settle();
     await type(input, "X");
@@ -139,7 +145,7 @@ describe("ContextZoneEditableTitle", () => {
     await type(input, "X");
     await fireEvent.keyDown(input, { key: "Enter" });
     await type(input, "Y");
-    await fireEvent.blur(input);
+    await blur(input);
     pending.shift()!.resolve();
     await settle();
     expect(get(state)).toEqual({ label: "Y", isInEditMode: true });

@@ -3,7 +3,12 @@ import type { IKeyboardShortcut } from "@21n/ui/elements/keyboard/shortcut.type"
 export enum ButtonStyle {
   DEFAULT = "default",
   PLAIN = "plain",
-  OUTLINED = "outlined"
+  OUTLINED = "outlined",
+  /**
+   * No fill or border; a striped background on hover, like a tab. For
+   * controls that sit among tabs, such as a top bar title.
+   */
+  GHOST = "ghost"
 }
 
 export type IButtonParams = {

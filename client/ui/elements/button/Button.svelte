@@ -47,6 +47,7 @@
     shortcut = undefined,
     badge = undefined,
     isBoxed = false,
+    isSquare = false,
     onclick = undefined,
     onmousedown = undefined,
     children = undefined
@@ -72,7 +73,13 @@
     isHovering?: boolean;
     shortcut?: string | IKeyboardShortcut | undefined;
     badge?: string | undefined;
+    /**
+     * In the boxed app style, fills its cell edge to edge with square
+     * corners; elsewhere a square control of `size` when icon-only or square.
+     */
     isBoxed?: boolean;
+    /** As wide as tall, such as for an avatar or a single icon with content. */
+    isSquare?: boolean;
     onclick?: MouseEventHandler<HTMLButtonElement> | undefined;
     onmousedown?: MouseEventHandler<HTMLButtonElement> | undefined;
     children?: Snippet | undefined;
@@ -112,6 +119,18 @@
       isHovering
   });
 
+  /**
+   * Striped hover and open state of the ghost style, written out so the
+   * stylesheet keeps each class.
+   */
+  function ghostHoverClass(index: number) {
+    if (index <= 1)
+      return "hover:bg-bgs1-striped aria-expanded:bg-bgs1-striped";
+    if (index === 2)
+      return "hover:bg-bgs2-striped aria-expanded:bg-bgs2-striped";
+    return "hover:bg-bgs3-striped aria-expanded:bg-bgs3-striped";
+  }
+
   function invokeMouseHandler(
     handler: MouseEventHandler<HTMLButtonElement> | undefined,
     event: Parameters<NonNullable<MouseEventHandler<HTMLButtonElement>>>[0]
@@ -137,20 +156,42 @@
   class={cn(
     "relative flex flex-row justify-center items-center",
     {
-      "w-full": isExpandToFullWidth,
       "opacity-70 cursor-not-allowed hover:opacity-50": isDisabled || isLoading,
-      "gap-4 text-base": size === Size.lg,
-      "gap-2 text-b2 dp:text-base": size === Size.md,
-      "gap-2 text-b3 dp:text-b2": size === Size.sm,
-      "gap-1 text-b4 dp:text-b3": size === Size.xs,
-      "p-1.5": isIconOnlyButton && !isCell,
-      "w-full h-full": isCell,
-      "h-10 w-10 shrink-0": isBoxed && !isCell && isIconOnlyButton,
+      // The ghost style keeps the text size around it, such as a title's.
+      "gap-4": size === Size.lg,
+      "gap-2": size === Size.md || size === Size.sm,
+      "gap-1": size === Size.xs,
+      "text-base": size === Size.lg && style !== ButtonStyle.GHOST,
+      "text-b2 dp:text-base": size === Size.md && style !== ButtonStyle.GHOST,
+      "text-b3 dp:text-b2": size === Size.sm && style !== ButtonStyle.GHOST,
+      "text-b4 dp:text-b3": size === Size.xs && style !== ButtonStyle.GHOST,
+      "p-1.5": isIconOnlyButton && !isCell && !isBoxed && !isSquare,
+      // A boxed cell takes its row's height: square for an icon or when
+      // asked, its content's width otherwise.
+      "h-full": isCell,
+      "w-full": isExpandToFullWidth,
+      "aspect-square shrink-0":
+        isCell && !isExpandToFullWidth && (isIconOnlyButton || isSquare),
+      "shrink-0": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare),
+      "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
+      "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
+      "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
       [$shape.radiusClass]: !isCell,
       [bg(parentBgIndex)]:
-        isHovering && isIconOnlyButton && style !== ButtonStyle.PLAIN,
+        isHovering &&
+        isIconOnlyButton &&
+        style !== ButtonStyle.PLAIN &&
+        style !== ButtonStyle.GHOST,
       "underline-dotted hover:underline-dotted-primary":
         style === ButtonStyle.PLAIN && isUnderlined
+    },
+    style === ButtonStyle.GHOST && {
+      "text-fgs1": true,
+      [ghostHoverClass(parentBgIndex)]: true,
+      "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
+      "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,
+      "h-10 px-3": !isCell && !isSquare && !isIconOnlyButton && size === Size.md,
+      "px-3": isCell && !isSquare && !isIconOnlyButton
     },
     style === ButtonStyle.PLAIN && {
       "text-fgs2 hover:text-aps1": type === ButtonVariant.SECONDARY,
@@ -158,12 +199,14 @@
       "text-ars1 hover:brightness-110": type === ButtonVariant.DANGER
     },
     style !== ButtonStyle.PLAIN &&
+      style !== ButtonStyle.GHOST &&
       !isPreventMinWidth &&
       !isIconOnlyButton && {
         "min-w-32": size === Size.lg || size === Size.md || size === Size.sm,
         "min-w-fit": size === Size.xs
       },
     style !== ButtonStyle.PLAIN &&
+      style !== ButtonStyle.GHOST &&
       !isCell &&
       !isIconOnlyButton && {
         "shadow--md": true,

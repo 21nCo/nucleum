@@ -1,3 +1,4 @@
+import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { getContext } from "svelte";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
@@ -10,6 +11,12 @@ import { Context } from "@nucleum/shared-state/app-context/app-store.type";
 export type CaptureSaveSource = {
   instance: string;
   layer: AccessMode | undefined;
+  /**
+   * Receives the saved nodes when a host page embeds the Capture, such as a
+   * space adding a new node to itself; the Capture then neither opens the
+   * node nor closes its layer.
+   */
+  onSaved?: (nodes: { id: IRecordId }[]) => void;
 };
 
 /** A mounted Capture, as the shortcut routing and save completion see it. */

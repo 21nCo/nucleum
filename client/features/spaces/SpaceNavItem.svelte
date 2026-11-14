@@ -77,9 +77,13 @@
   const isExpanded = $derived(
     isSection ? !nav.collapsedIds.has(item.id) : nav.expandedIds.has(item.id)
   );
-  /** Sections rename in edit mode; a divider's label edits from a click any time. */
+  /**
+   * Sections rename from a double click and dividers from a click, in any
+   * mode; other rows only in edit mode.
+   */
   const isEditing = $derived(
-    nav.editingItemId === item.id && (nav.isEditMode || isDivider)
+    nav.editingItemId === item.id &&
+      (nav.isEditMode || isDivider || isSection)
   );
   const isActive = $derived(nav.activeItemId === item.id);
   const isAddTarget = $derived(
@@ -359,6 +363,9 @@
         aria-disabled={isUnavailable ? "true" : undefined}
         title={status?.text}
         onclick={activate}
+        ondblclick={() => {
+          if (isSection) nav.onStartEdit(item.id);
+        }}
         onkeydown={onRowKeydown}
       >
         <span

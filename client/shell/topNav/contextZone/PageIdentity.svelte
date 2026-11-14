@@ -2,7 +2,8 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
   import TitleDensityScope from "@nucleum/shell/topNav/contextZone/TitleDensityScope.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -81,28 +82,28 @@
     data-testid="top-bar-page-identity"
   >
     {#if onLocalBack}
-      <button
-        type="button"
-        data-testid="top-bar-back"
-        aria-label="Back"
-        class="flex items-center justify-center h-8 w-8 shrink-0 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:w-10 app-framed:rounded-[var(--app-control-radius)]"
-        use:tooltip={{ text: "Back", isPlainText: true }}
+      <Button
+        icon="chevron-left"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip="Back"
+        ariaLabel="Back"
+        testId="top-bar-back"
         onclick={onLocalBack}
-      >
-        <Icon icon="chevron-left" size={Size.md} />
-      </button>
+      />
     {:else if parent && onBack}
       {#key backLabel}
-        <button
-          type="button"
-          data-testid="top-bar-back"
-          aria-label={backLabel}
-          class="flex items-center justify-center h-8 w-8 shrink-0 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:w-10 app-framed:rounded-[var(--app-control-radius)]"
-          use:tooltip={{ text: backLabel, isPlainText: true }}
+        <Button
+          icon="chevron-left"
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isBoxed={true}
+          tooltip={backLabel}
+          ariaLabel={backLabel}
+          testId="top-bar-back"
           onclick={onBack}
-        >
-          <Icon icon="chevron-left" size={Size.md} />
-        </button>
+        />
       {/key}
     {/if}
     {#if isTitleHidden}

@@ -123,9 +123,9 @@
         testId="resource-record-context-menu"
         menuResolver={resolveContextMenu}
         size={Size.lg}
+        actionSize={Size.sm}
         isBoxed={true}
         {parentBgIndex}
-        class="h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
         id="resourcePanelContextMenu"
         icon={variant === "tabs" ? "more-outline-vertical" : "more-outline-horizontal"}
         heading="Actions"

@@ -40,6 +40,9 @@
   import type { ICollection } from "@nucleum/features/collections/collection.type";
   import { tick } from "svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
@@ -242,80 +245,60 @@
 
 {#snippet topBarControls()}
   {#if isTopSearchOpen}
-    <div
-      class="flex items-center w-[min(32rem,45vw)] h-9 px-3 rounded-full border border-aps1"
-      data-testid="collection-top-bar-search"
-      role="search"
-      onkeydown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        closeTopSearch();
-      }}
-    >
+    <span class="flex items-center" data-testid="collection-top-bar-search" role="search">
       <TextInput
-        style={InputStyle.PLAIN}
+        style={InputStyle.BORDERED}
+        size={Size.sm}
         bind:value={searchQuery}
         bind:this={topSearchRef}
         icon="search"
-        width="w-full"
+        width="w-[min(32rem,45vw)]"
         placeholder={resolveSearchPlaceholder($collection.totalItemCount ?? 0)}
         isShowClearControl={true}
+        isPreventKeyboardToolbar={true}
+        onKeydown={(event) => {
+          if (event.detail.key !== "Escape") return;
+          event.detail.preventDefault();
+          closeTopSearch();
+        }}
         onBlur={() => {
           if (!searchQuery) isTopSearchOpen = false;
         }}
         onCancel={closeTopSearch}
         onInput={onSearchQueryChange}
       />
-    </div>
+    </span>
   {:else}
     {#if $collection.description}
-      <button
-        class="flex shrink-0 justify-center items-center w-8 h-8 rounded-md text-fgs2 hover:bg-bgs3"
-        use:popover={{
-          triggerMethod: [PopoverTriggerMethod.HOVER, PopoverTriggerMethod.CLICK],
-          content: Tooltip,
-          componentProps: {
-            info: { body: $collection.description, size: Size.sm }
-          }
-        }}
-        type="button"
-        aria-label="Collection description"
-        data-testid="collection-top-bar-description"
-      >
-        <Icon icon="info" size={Size.sm} />
-      </button>
+      <Button
+        icon="info"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip={$collection.description}
+        ariaLabel="Collection description"
+        testId="collection-top-bar-description"
+      />
     {/if}
-    {#if $collection.isStarred}
-      <button
-        class="flex shrink-0 items-center justify-center w-8 h-8 rounded-md hover:bg-bgs3"
-        type="button"
-        aria-pressed={$collection.isStarred}
-        onclick={() => {
-          collection.modify({ isStarred: false });
-        }}
-        use:tooltip={{ text: "Unstar collection" }}
-      >
-        <RecordStarStatusFeedback isStarred={$collection.isStarred} size={Size.md} />
-      </button>
-    {/if}
+    <StarredMark
+      isStarred={Boolean($collection.isStarred)}
+      tooltip="Unstar collection"
+      onUnstar={() => collection.modify({ isStarred: false })}
+    />
     {#if $collection.type === CollectionType.TYPED}
       {@render propertiesIndicator()}
     {/if}
     {#if $collection.totalItemCount}
-      <button
-        type="button"
-        class="flex shrink-0 items-center justify-center w-8 h-8 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1"
-        aria-label={resolveSearchPlaceholder($collection.totalItemCount)}
-        data-testid="collection-top-bar-search-open"
-        use:tooltip={{
-          text: resolveSearchPlaceholder($collection.totalItemCount),
-          direction: Placement.Bottom
-        }}
+      <Button
+        icon="search"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip={resolveSearchPlaceholder($collection.totalItemCount)}
+        ariaLabel={resolveSearchPlaceholder($collection.totalItemCount)}
+        testId="collection-top-bar-search-open"
         onclick={openTopSearch}
-      >
-        <Icon icon="search" size={Size.md} />
-      </button>
+      />
     {/if}
     {@render collectionActions(false)}
   {/if}
@@ -335,6 +318,8 @@
     <Toggle
       icon="edit"
       tooltip="Enter edit mode"
+      isBoxed={isActionsInContextZone}
+      size={isActionsInContextZone ? Size.sm : Size.md}
       on={Boolean($collection.isInEditMode)}
       onChange={(event) => ($collection.isInEditMode = event.detail)}
     />
@@ -345,6 +330,8 @@
     position={Placement.BottomCenter}
     id="collectionContextMenu"
     icon={isActionsInContextZone ? "more-outline-vertical" : undefined}
+    isBoxed={isActionsInContextZone}
+    actionSize={isActionsInContextZone ? Size.sm : Size.md}
     size={Size.lg}
   />
   {#if isSingleViewMode}
@@ -366,7 +353,7 @@
     title={topBarTitle}
   >
     <div
-      class="flex items-center h-full gap-3 px-2"
+      class="flex items-center h-full gap-1"
       data-testid="collection-context-actions"
     >
       {#if $collection.isInEditMode && onCloseEditMode}

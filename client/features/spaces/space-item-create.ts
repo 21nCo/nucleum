@@ -21,7 +21,7 @@ export const SPACE_CREATABLE_RESOURCES = [
 export function resolveCreateLabel(resource: Resource) {
   switch (resource) {
     case Resource.node:
-      return "note";
+      return "node";
     case Resource.objective:
       return "objective";
     case Resource.collection:

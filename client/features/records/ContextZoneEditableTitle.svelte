@@ -20,6 +20,10 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
@@ -36,7 +40,7 @@
     leading = undefined,
     trailing = undefined,
     class: className = undefined,
-    inputClass = undefined
+    isSaveShown = false
   }: {
     store: EditableTitleStore;
     /** Title shown while not editing. */
@@ -54,12 +58,15 @@
     trailing?: Snippet;
     /** Extra classes of the title button. */
     class?: string;
-    /** Extra classes of the title input, such as a shorter height. */
-    inputClass?: string;
+    /**
+     * Shows save and cancel in the field, for a title with no Done control
+     * of its own elsewhere, such as a space's or a collection's.
+     */
+    isSaveShown?: boolean;
   } = $props();
 
   let draft = $state("");
-  let inputRef = $state<HTMLInputElement | undefined>(undefined);
+  let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
   let pendingSave: Promise<unknown> | undefined;
@@ -76,10 +83,7 @@
       draft = $store.label ?? "";
       isCancelled = false;
       isDirty = false;
-      void tick().then(() => {
-        inputRef?.focus();
-        inputRef?.select();
-      });
+      void tick().then(() => inputRef?.select());
     });
   });
 
@@ -181,7 +185,7 @@
     toasts.error("Could not save the title");
   }
 
-  function saveOnRemoval(_input: HTMLInputElement) {
+  function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
         if (isCancelled || !isDirty) return;
@@ -198,7 +202,8 @@
     store.toggleEditMode(false);
   }
 
-  function onKeydown(event: KeyboardEvent) {
+  function onKeydown(detail: KeyboardEvent) {
+    const event = detail;
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -214,36 +219,35 @@
 
 {@render leading?.()}
 {#if $store.isInEditMode}
-  <input
-    bind:this={inputRef}
-    bind:value={draft}
-    class={cn(
-      "min-w-48 w-72 h-8 px-2 rounded-md border border-brs3 bg-bgs1 text-base font-medium text-fgs1 outline-none focus:border-aps1",
-      inputClass
-    )}
-    {placeholder}
-    aria-label={inputLabel}
-    data-testid={`${testId}-input`}
-    use:saveOnRemoval
-    oninput={() => (isDirty = true)}
-    onkeydown={onKeydown}
-    onblur={() => saveLabel().catch(() => undefined)}
-  />
+  <div class="contents" use:saveOnRemoval>
+    <TextInput
+      width="w-72"
+      bind:this={inputRef}
+      bind:value={draft}
+      size={density?.() === "compact" ? Size.xs : Size.sm}
+      {placeholder}
+      testId={`${testId}-input`}
+      isShowSaveControl={isSaveShown}
+      isPreventKeyboardToolbar={true}
+      onInput={() => (isDirty = true)}
+      onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
+      onBlur={() => saveLabel().catch(() => undefined)}
+      onSave={() => void finish()}
+      onCancel={cancel}
+    />
+  </div>
 {:else}
-  <button
-    type="button"
-    class={cn(
-      "min-w-0 truncate px-1 rounded-md text-left hover:bg-bgs3",
-      density?.() === "bar" &&
-        "self-stretch px-2 app-framed:self-center app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
-      density?.() === "compact" && "h-6 leading-6",
-      className
-    )}
-    title={renameLabel}
-    data-testid={testId}
+  <Button
+    style={ButtonStyle.GHOST}
+    size={density?.() === "compact" ? Size.xs : Size.sm}
+    isBoxed={density?.() === "bar"}
+    tooltip={renameLabel}
+    ariaLabel={renameLabel}
+    testId={testId}
+    class={cn("min-w-0", className)}
     onclick={() => store.toggleEditMode(true)}
   >
-    {label}
-  </button>
+    <span class="truncate">{label}</span>
+  </Button>
   {@render trailing?.()}
 {/if}

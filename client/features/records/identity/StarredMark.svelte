@@ -1,32 +1,36 @@
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { Placement } from "@21n/ui/elements/direction.enum";
-  import { tooltip } from "@21n/ui/actions/popover.action";
+  import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
 
   let {
     isStarred = false,
-    onUnstar
+    onUnstar,
+    tooltip = "Starred. Remove the star"
   }: {
     isStarred?: boolean;
     /** Removes the star; starring stays in the page menu and its letter. */
     onUnstar: () => unknown;
+    tooltip?: string;
   } = $props();
+
+  /** Set in the top bar: a full-height cell, or the compact second row. */
+  const density = getTitleDensity();
 </script>
 
 {#if isStarred}
-  <button
-    type="button"
-    class="inline-flex shrink-0 items-center justify-center w-7 h-7 ml-0.5 rounded-md text-[#d99a00] hover:bg-bgs3"
-    aria-label="Starred. Remove the star"
-    data-testid="resource-starred"
-    use:tooltip={{
-      text: "Starred",
-      isPlainText: true,
-      direction: Placement.Bottom
-    }}
+  <Button
+    style={ButtonStyle.GHOST}
+    size={density?.() === "compact" ? Size.xs : Size.sm}
+    isBoxed={density?.() !== "compact"}
+    isSquare={true}
+    {tooltip}
+    ariaLabel={tooltip}
+    testId="resource-starred"
     onclick={() => onUnstar()}
   >
     <Icon icon="ph:star-fill" size={Size.sm} class="fill-[#d99a00]" />
-  </button>
+  </Button>
 {/if}

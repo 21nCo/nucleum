@@ -21,7 +21,8 @@
 
 <div
   class={cn("flex flex-col", {
-    "gap-2 items-center": layoutContext === LayoutContext.THIN_WITH_LABEL,
+    "gap-2 app-framed:gap-4 items-center":
+      layoutContext === LayoutContext.THIN_WITH_LABEL,
     "gap-1": layoutContext !== LayoutContext.THIN_WITH_LABEL,
     "px-1":
       $appStore.currentComponent?.panel &&

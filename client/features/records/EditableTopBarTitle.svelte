@@ -3,7 +3,11 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
-  import { popover, tooltip } from "@21n/ui/actions/popover.action";
+  import { popover } from "@21n/ui/actions/popover.action";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { cn } from "@21n/ui/environment/presentation";
+  import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import {
     AvatarType,
@@ -66,10 +70,12 @@
     }
   };
 
-  let avatarButton = $state<HTMLButtonElement | undefined>();
+  let avatarAnchor = $state<HTMLSpanElement | undefined>();
+  /** Set when the title renders in the top bar: full height, or the compact second row. */
+  const density = getTitleDensity();
   let isPickerOpen = $state(false);
   function closePicker() {
-    avatarButton?.dispatchEvent(new CustomEvent("hide"));
+    avatarAnchor?.dispatchEvent(new CustomEvent("hide"));
   }
   function pickAvatar(value: any) {
     if (!value) return;
@@ -86,24 +92,20 @@
 </script>
 
 {#snippet avatarSlot()}
-  <button
-    bind:this={avatarButton}
-    type="button"
-    class="inline-flex shrink-0 items-center justify-center self-stretch min-w-8 px-1 rounded-md text-fgs2 hover:bg-bgs3 aria-expanded:bg-bgs3 app-framed:self-center app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
-    aria-label="Change the icon"
-    data-testid={`${testId}-avatar`}
+  <!-- The anchor holds the picker; the standard button inside opens it. -->
+  <span
+    bind:this={avatarAnchor}
+    class={cn(
+      "inline-flex shrink-0 items-center",
+      density?.() === "bar" && "self-stretch"
+    )}
     onchange={(event: Event) =>
       (isPickerOpen =
         (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
-    use:tooltip={{
-      text: "Change icon",
-      isPlainText: true,
-      direction: Placement.Bottom,
-      disabled: isPickerOpen
-    }}
     use:popover={{
       content: AvatarPicker,
       placement: Placement.BottomLeft,
+      triggerMethod: [],
       isRenderAsModalForCW: true,
       cwModalPosition: Placement.Top,
       id: `${testId}-avatar-picker`,
@@ -114,12 +116,32 @@
       }
     }}
   >
-    {#if isValidAvatar(avatar)}
-      <AvatarRenderer avatar={avatar!} size={Size.md} />
-    {:else}
-      <Icon icon={fallbackIcon} size={Size.md} />
-    {/if}
-  </button>
+    <Button
+      style={ButtonStyle.GHOST}
+      size={density?.() === "compact" ? Size.xs : Size.sm}
+      isBoxed={density?.() === "bar"}
+      isSquare={true}
+      tooltip={isPickerOpen ? undefined : "Change icon"}
+      ariaLabel="Change the icon"
+      testId={`${testId}-avatar`}
+      onclick={() =>
+        avatarAnchor?.dispatchEvent(
+          new CustomEvent(isPickerOpen ? "hide" : "show")
+        )}
+    >
+      {#if isValidAvatar(avatar)}
+        <AvatarRenderer
+          avatar={avatar!}
+          size={density?.() === "compact" ? Size.sm : Size.md}
+        />
+      {:else}
+        <Icon
+          icon={fallbackIcon}
+          size={density?.() === "compact" ? Size.sm : Size.md}
+        />
+      {/if}
+    </Button>
+  </span>
 {/snippet}
 
 <ContextZoneEditableTitle
@@ -130,5 +152,6 @@
   renameLabel="Rename"
   {testId}
   leading={avatarSlot}
+  isSaveShown={true}
   class="max-w-[16rem]"
 />

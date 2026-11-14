@@ -4,7 +4,9 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { cn } from "@21n/ui/environment/presentation";
-  import { popover, tooltip } from "@21n/ui/actions/popover.action";
+  import { popover } from "@21n/ui/actions/popover.action";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -83,7 +85,7 @@
   const stack = $derived(resolveIdentityStack(collections));
   const label = $derived(resolveIdentityLabel(collections, typeLabel));
 
-  let ref = $state<HTMLButtonElement | undefined>();
+  let ref = $state<HTMLSpanElement | undefined>();
   let isOpen = $state(false);
   function close() {
     ref?.dispatchEvent(new CustomEvent("hide"));
@@ -98,55 +100,44 @@
   }
 </script>
 
+<!-- The anchor holds the popover; the standard button inside opens it. -->
 <span
-  class={cn(
-    "relative inline-flex shrink-0",
-    isBar && "self-stretch app-framed:self-center"
-  )}
+  bind:this={ref}
+  class={cn("inline-flex shrink-0 items-center", isBar && "self-stretch")}
+  data-testid="resource-identity-anchor"
+  onchange={(event: Event) =>
+    (isOpen = (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
+  use:popover={{
+    content: ResourceIdentityPopover,
+    placement: Placement.BottomLeft,
+    triggerMethod: [],
+    id: "resource-identity-popover",
+    isRenderAsModalForCW: true,
+    cwModalPosition: Placement.Top,
+    componentProps: {
+      getCollections: () => collections,
+      typeIcon,
+      typeLabel,
+      collectionResource,
+      onBrowseType,
+      onOpenCollection,
+      onLink: link,
+      onUnlink,
+      isReadOnly,
+      closeCallback: close
+    }
+  }}
 >
-  <button
-    bind:this={ref}
-    type="button"
-    class={cn(
-      "relative inline-flex shrink-0 items-center pl-1 pr-1.5 mr-0.5 rounded-md text-fgs1 hover:bg-bgs3 aria-expanded:bg-bgs3",
-      isLarge
-        ? "h-11"
-        : isBar
-          ? "h-full app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
-          : isCompact
-            ? "h-6"
-            : "h-8"
-    )}
-    aria-label={label}
-    data-testid="resource-identity"
-    data-collection-count={collections.length}
-    onchange={(event: Event) =>
-      (isOpen = (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
-    use:tooltip={{
-      text: label,
-      isPlainText: true,
-      direction: Placement.Bottom,
-      disabled: isOpen
-    }}
-    use:popover={{
-      content: ResourceIdentityPopover,
-      placement: Placement.BottomLeft,
-      id: "resource-identity-popover",
-      isRenderAsModalForCW: true,
-      cwModalPosition: Placement.Top,
-      componentProps: {
-        getCollections: () => collections,
-        typeIcon,
-        typeLabel,
-        collectionResource,
-        onBrowseType,
-        onOpenCollection,
-        onLink: link,
-        onUnlink,
-        isReadOnly,
-        closeCallback: close
-      }
-    }}
+  <Button
+    style={ButtonStyle.GHOST}
+    size={isLarge ? Size.md : isCompact ? Size.xs : Size.sm}
+    isBoxed={isBar}
+    isSquare={stack.shown.length <= 1}
+    tooltip={isOpen ? undefined : label}
+    ariaLabel={label}
+    testId="resource-identity"
+    onclick={() =>
+      ref?.dispatchEvent(new CustomEvent(isOpen ? "hide" : "show"))}
   >
     {#if collections.length === 0}
       <Icon
@@ -174,5 +165,5 @@
         >
       {/if}
     {/if}
-  </button>
+  </Button>
 </span>

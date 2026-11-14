@@ -25,6 +25,8 @@
   import { confirmSpaceItemDelete } from "@nucleum/features/spaces/space.actions";
   import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
   import SpaceAddPanel from "@nucleum/features/spaces/SpaceAddPanel.svelte";
+  import Capture from "@nucleum/features/memory/capture/Capture.svelte";
+  import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import SpaceResourceRenderer from "@nucleum/features/spaces/SpaceResourceRenderer.svelte";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
   import { scrollToHeading } from "@nucleum/features/spaces/space-heading-scroll";
@@ -61,6 +63,11 @@
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
   let selectedItemId = $state<string | null>(null);
+  /**
+   * Set while Capture is open in the content area to write a new node, with
+   * the section the node is added to.
+   */
+  let captureTarget = $state<{ parentId?: string } | undefined>(undefined);
   /**
    * A record opened from inside the selected item, such as one of its sub
    * objectives; shown in place of the item until another item is chosen.
@@ -202,6 +209,7 @@
   /** Closes whatever is open, leaving the space with no item shown. */
   export function deselect() {
     drilledResource = undefined;
+    captureTarget = undefined;
     isClosedByUser = true;
     selectedItemId = null;
     activeHeadingId = undefined;
@@ -246,6 +254,7 @@
 
   function openItem(item: ISpaceResourceNavItem) {
     isClosedByUser = false;
+    captureTarget = undefined;
     drilledResource = undefined;
     itemListViews.touch();
     selectedItemId = item.id;
@@ -314,6 +323,20 @@
       collapsedIds = next;
     }
     editingItemId = id;
+  }
+
+  /** Opens Capture in the content area; its saved nodes join the space. */
+  function startCapture(parentId?: string) {
+    drilledResource = undefined;
+    captureTarget = { parentId };
+  }
+
+  async function addCapturedNodes(nodes: { id: IRecordId }[]) {
+    const parentId = captureTarget?.parentId;
+    captureTarget = undefined;
+    for (const node of nodes) {
+      await addRecord({ id: node.id.toString(), label: "" }, parentId);
+    }
   }
 
   /** Adds a divider and starts naming it; the label is optional. */
@@ -499,6 +522,8 @@
           addSection(targetSection ? targetSectionId! : undefined)}
         onAddDivider={() =>
           addDivider(targetSection ? targetSectionId! : undefined)}
+        onCreateNode={() =>
+          startCapture(targetSection ? targetSectionId! : undefined)}
       />
     {/if}
   </aside>
@@ -507,6 +532,14 @@
     bind:this={contentElement}
     data-testid="space-content"
   >
+    {#if captureTarget}
+      <div class="w-full h-full" data-testid="space-capture">
+        <Capture
+          onSaved={addCapturedNodes}
+          onClose={() => (captureTarget = undefined)}
+        />
+      </div>
+    {:else}
     <SpaceResourceRenderer
       resourceId={(drilledResource?.resourceId ??
         selectedResource?.resourceId) as never}
@@ -515,5 +548,6 @@
       onClose={closeItem}
       onOpen={openWithinItem}
     />
+    {/if}
   </main>
 </div>

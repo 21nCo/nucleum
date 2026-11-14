@@ -20,7 +20,7 @@
     createSpaceItemRecord,
     resolveCreateLabel
   } from "@nucleum/features/spaces/space-item-create";
-  import type { Resource } from "@nucleum/datafn/resource.enum";
+  import { Resource } from "@nucleum/datafn/resource.enum";
 
   let {
     product,
@@ -33,7 +33,8 @@
     onClearTarget,
     onSelect,
     onAddSection,
-    onAddDivider
+    onAddDivider,
+    onCreateNode
   }: {
     product: Product;
     spaceId: string;
@@ -53,6 +54,8 @@
     onAddSection: () => void;
     /** Adds a divider line, which can carry a label. */
     onAddDivider: () => void;
+    /** Opens Capture in the space to write a new node, added here on save. */
+    onCreateNode: () => void;
   } = $props();
 
   let newMenuAnchor = $state<HTMLSpanElement | undefined>();
@@ -64,17 +67,47 @@
     )
   );
 
+  /** The + menu: new records to add here, and sections or dividers to organize them. */
   function resolveNewMenu() {
+    const where = targetSection ? ` in ${targetSection.label}` : "";
     return [
       {
-        group: "new",
-        heading: targetSection ? `New in ${targetSection.label}` : "New",
+        group: "create",
+        heading: `Create${where}`,
         items: creatable.map((resource) => ({
           label: `New ${resolveCreateLabel(resource)}`,
           value: resource,
           icon: resolveResourceIcon(resource),
-          callback: async () => create(resource)
+          callback: async () => {
+            newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
+            if (resource === Resource.node) onCreateNode();
+            else await create(resource);
+          }
         }))
+      },
+      {
+        group: "organize",
+        heading: `Organize${where}`,
+        items: [
+          {
+            label: "Section",
+            value: "section",
+            icon: "folder",
+            callback: async () => {
+              newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
+              onAddSection();
+            }
+          },
+          {
+            label: "Divider",
+            value: "divider",
+            icon: "minus",
+            callback: async () => {
+              newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
+              onAddDivider();
+            }
+          }
+        ]
       }
     ];
   }
@@ -112,22 +145,24 @@
       </button>
     </div>
   {/if}
-  <SpaceItemPicker
-    {product}
-    currentSpaceId={spaceId}
-    {focusChain}
-    {items}
-    targetLabel={targetSection?.label}
-    targetId={targetSection?.id}
-    {onSelect}
-  />
-  <div class="flex flex-wrap items-center gap-1" data-testid="space-add-controls">
+  <div class="flex items-start gap-1" data-testid="space-add-controls">
+    <div class="flex-1 min-w-0">
+      <SpaceItemPicker
+        {product}
+        currentSpaceId={spaceId}
+        {focusChain}
+        {items}
+        targetLabel={targetSection?.label}
+        targetId={targetSection?.id}
+        {onSelect}
+      />
+    </div>
     <span
       bind:this={newMenuAnchor}
-      class="flex"
+      class="flex shrink-0"
       use:popover={{
         content: ContextMenu,
-        placement: Placement.TopLeft,
+        placement: Placement.TopRight,
         triggerMethod: [],
         id: `space-new-item-menu-${spaceId}`,
         componentProps: { menuResolver: resolveNewMenu }
@@ -135,33 +170,18 @@
     >
       <Button
         icon="plus"
-        label="New"
-        size={Size.sm}
+        size={Size.md}
         style={ButtonStyle.OUTLINED}
+        isSquare={true}
         isLoading={isCreating}
         testId="space-add-new"
+        ariaLabel="Create or organize"
+        tooltip={targetSection
+          ? `Create or organize in ${targetSection.label}`
+          : "Create or organize"}
         onclick={() => newMenuAnchor?.dispatchEvent(new CustomEvent("show"))}
-        tooltip={targetSection ? `Create in ${targetSection.label}` : "Create a new item here"}
       />
     </span>
-    <Button
-      icon="folder"
-      label="Section"
-      size={Size.sm}
-      style={ButtonStyle.PLAIN}
-      testId="space-add-section"
-      tooltip={targetSection ? `Add a section in ${targetSection.label}` : "Add a section"}
-      onclick={onAddSection}
-    />
-    <Button
-      icon="minus"
-      label="Divider"
-      size={Size.sm}
-      style={ButtonStyle.PLAIN}
-      testId="space-add-divider"
-      tooltip="Add a divider, with an optional label"
-      onclick={onAddDivider}
-    />
   </div>
   <p class="text-b4 text-fgs3">{hint}</p>
 </section>

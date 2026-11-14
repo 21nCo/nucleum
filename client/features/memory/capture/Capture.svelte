@@ -64,12 +64,21 @@
   let {
     captureId = generateResourceId(Resource.capture),
     isWindowDnD = false,
-    accessMode = undefined
+    accessMode = undefined,
+    onSaved = undefined,
+    onClose = undefined
   }: {
     captureId?: IRecordId;
     isWindowDnD?: boolean;
     /** Layer the capture is rendered in, given when it is opened as a resource such as the page. */
     accessMode?: AccessMode;
+    /**
+     * Set when a host page embeds the Capture: receives the saved nodes in
+     * place of opening them.
+     */
+    onSaved?: (nodes: { id: IRecordId }[]) => void;
+    /** Set when a host page embeds the Capture: closes it there. */
+    onClose?: () => void;
   } = $props();
   const isRightPanelHosted = isInRightPanel();
   const captureLayer = $derived(
@@ -78,7 +87,8 @@
   const instanceKey = generateSimpleRandomId();
   const captureSource = $derived<CaptureSaveSource>({
     instance: instanceKey,
-    layer: captureLayer
+    layer: captureLayer,
+    onSaved
   });
   let rootElement = $state<HTMLElement | undefined>(undefined);
   const captureContext = {
@@ -331,7 +341,8 @@
                 icon="cross"
                 tooltip="Close capture"
                 label="Close"
-                onclick={() => closeCaptureLayer(captureLayer)}
+                onclick={() =>
+                  onClose ? onClose() : closeCaptureLayer(captureLayer)}
               />
             </div>
           {/if}
