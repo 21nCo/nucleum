@@ -10,7 +10,7 @@
   import { appStoreShuffleEmojis } from "@nucleum/features/records/avatar/avatar-selection.store";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { debouncer } from "@21n/shared-utils/debounce";
   import {
     AvatarType,
@@ -101,9 +101,22 @@
   });
   const avatarKeys = $derived(Object.keys(avatars));
 
+  /**
+   * Saves one picker preference when it differs from the stored one. Runs
+   * untracked: setAvatarPicker reads the preferences it writes, so a tracked
+   * write re-ran its effect without end and froze the app.
+   */
+  function saveAvatarPickerPreference<
+    K extends "filled" | "skinIndex" | "iconColor"
+  >(key: K, value: (typeof $userPreferences.avatarPicker)[K]) {
+    if (userPreferences.get().avatarPicker?.[key] === value) return;
+    userPreferences.setAvatarPicker({ [key]: value });
+  }
+
   let checked = $state($userPreferences.avatarPicker.filled);
   $effect(() => {
-    userPreferences.setAvatarPicker({ filled: checked });
+    const next = checked;
+    untrack(() => saveAvatarPickerPreference("filled", next));
   });
   let skinTones = [
     "#FFCC22",
@@ -115,12 +128,14 @@
   ];
   let skinIndex = $state($userPreferences.avatarPicker.skinIndex);
   $effect(() => {
-    userPreferences.setAvatarPicker({ skinIndex });
+    const next = skinIndex;
+    untrack(() => saveAvatarPickerPreference("skinIndex", next));
   });
   let colorPalate = ["bw", "#FFC107", "#FF6F61", "#00B7EB", "#63c99c"];
   let iconColor = $state($userPreferences.avatarPicker.iconColor);
   $effect(() => {
-    userPreferences.setAvatarPicker({ iconColor });
+    const next = iconColor;
+    untrack(() => saveAvatarPickerPreference("iconColor", next));
   });
   let searchRef = $state<HTMLInputElement>();
   let shuffleEmojis = $appStoreShuffleEmojis;
