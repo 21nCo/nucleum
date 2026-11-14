@@ -277,6 +277,30 @@
   });
 </script>
 
+<!-- An item opened inside another page, such as a space: the host's name on
+     its own row above the item's title. -->
+{#snippet nestedTitles()}
+  <div
+    class="flex flex-col justify-center min-w-0 gap-0.5"
+    data-testid="top-bar-nested-titles"
+  >
+    <div
+      class="flex items-center min-w-0 h-5 text-b3 font-normal text-fgs2"
+      data-testid="top-bar-host-title"
+    >
+      {@render $hostEntry?.hostTitle?.()}
+    </div>
+    {#if $activeEntry?.title && !$activeEntry.isTitleHidden}
+      <div
+        class="flex items-center min-w-0 h-7 [&_[data-testid=resource-identity]]:h-7"
+        data-testid="top-bar-nested-title"
+      >
+        {@render $activeEntry.title()}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet rhombusAction(state: TopNavPanelActionState)}
   <TopNavLeftMenuItem
     action={Action.RHOMBUS}
@@ -349,7 +373,7 @@
             <PageIdentity
               {subject}
               backId={isPageFullScreen ? undefined : subjectBack?.id}
-              titleContent={$hostEntry ? undefined : $activeEntry?.title}
+              titleContent={$hostEntry ? nestedTitles : $activeEntry?.title}
               isTitleHidden={!$hostEntry && !!$activeEntry?.isTitleHidden}
               onBack={isPageFullScreen
                 ? undefined
@@ -374,7 +398,7 @@
               onClear: () => bulkEditStore.reset()
             })}
           {:else if $activeEntry}
-            {#if $hostEntry}
+            {#if $hostEntry && !$hostEntry.hostTitle}
               {#key $hostEntry.key}
                 <div
                   class="flex items-center h-full shrink-0"
@@ -387,14 +411,6 @@
                 class="shrink-0 w-px h-5 mx-3 bg-brs3 app-framed:bg-transparent"
                 aria-hidden="true"
               ></div>
-              {#if $activeEntry.title && !$activeEntry.isTitleHidden}
-                <div
-                  class="flex items-center min-w-[8rem] max-w-[24rem] shrink-[4] h-full px-1 mr-2 text-base font-medium text-fgs1 app-framed:text-h3"
-                  data-testid="top-bar-nested-title"
-                >
-                  {@render $activeEntry.title()}
-                </div>
-              {/if}
             {/if}
             {#key $activeEntry.key}
               <div

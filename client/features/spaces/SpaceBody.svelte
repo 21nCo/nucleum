@@ -15,6 +15,7 @@
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { resolveSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
+  import SpaceTopBarTitle from "@nucleum/features/spaces/SpaceTopBarTitle.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
     contextZone,
@@ -140,7 +141,11 @@
 {/if}
 
 {#if isLoaded && !$store?.isMissing}
-  <ContextZoneContent isInlineFallback={false} fallbackViews={layoutViews}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    title={spaceTitle}
+    hostTitle={spaceHostTitle}
+  >
     <SpaceContextZone
       store={viewStore}
       {view}
@@ -151,6 +156,27 @@
     />
   </ContextZoneContent>
 {/if}
+
+{#snippet spaceTitle()}
+  {#key viewStore}
+    <SpaceTopBarTitle store={viewStore} />
+  {/key}
+{/snippet}
+
+{#snippet spaceHostTitle()}
+  {#key viewStore}
+    <SpaceTopBarTitle store={viewStore} isCompact={true} />
+  {/key}
+  <SpaceContextZone
+    store={viewStore}
+    {view}
+    isPinned={isRootPinned}
+    onTogglePin={toggleRootPin}
+    onViewChange={changeView}
+    isKeyed={!isEmbedded}
+    isCompact={true}
+  />
+{/snippet}
 
 {#snippet header()}
   <SpaceHeader

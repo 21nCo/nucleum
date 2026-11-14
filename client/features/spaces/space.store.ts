@@ -324,6 +324,12 @@ export class ActiveSpaceStore {
     return this.mutate({ label });
   }
 
+  /** Sets or clears the space's avatar. */
+  async updateAvatar(avatar: IActiveSpace["avatar"] | undefined) {
+    this.update((prev) => (prev ? { ...prev, avatar } : prev));
+    return this.mutate({ avatar: avatar ?? null } as never);
+  }
+
   async updateView(view: SpaceView) {
     this.viewRevision++;
     this.update((prev) => (prev ? { ...prev, view } : prev));

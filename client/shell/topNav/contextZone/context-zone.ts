@@ -48,6 +48,11 @@ export type ContextZoneRegistration = {
    * and adds this entry's title and controls after them.
    */
   isNested?: boolean;
+  /**
+   * Compact title shown on its own row above a nested entry's title, such as
+   * a space's name above the item opened inside it.
+   */
+  hostTitle?: Snippet;
 };
 
 /** Background class of the context tab when no entry declares one. */
@@ -399,7 +404,8 @@ export const contextZone = {
           get: () => registration.isTitleHidden,
           enumerable: true
         },
-        isNested: { get: () => registration.isNested, enumerable: true }
+        isNested: { get: () => registration.isNested, enumerable: true },
+        hostTitle: { get: () => registration.hostTitle, enumerable: true }
       }
     );
     entries.update((list) => [...list, entry]);

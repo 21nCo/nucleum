@@ -139,7 +139,8 @@
     class="flex flex-col gap-2 px-3 pt-2 w-full"
     data-testid="space-header"
   >
-    {#if isTitleEditing}
+    <!-- The top bar renames the space it names; this input renames a focused sub space. -->
+    {#if isTitleEditing && (!titleStore || editedStore !== titleStore)}
       <div class="flex items-center gap-2 min-w-0">
         <input
           bind:this={titleInput}

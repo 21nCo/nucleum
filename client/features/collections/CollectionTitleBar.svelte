@@ -40,7 +40,11 @@
   import type { ICollection } from "@nucleum/features/collections/collection.type";
   import { tick } from "svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
-  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import {
+    isInPlaceResource,
+    resolveInPlaceResourceClose
+  } from "@nucleum/shared-state/resources/in-place-resource";
+  import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import {
     contextZone,
@@ -80,10 +84,17 @@
     additionalContent?: Snippet | undefined;
   } = $props();
   const isContextZoneHosted = contextZone.isHosted;
-  const closeInPlace = resolveInPlaceResourceClose();
+  const isInPlace = isInPlaceResource();
   const isActionsInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlace
+    )
   );
+  /** Closes the collection when it is open inside a space. */
+  const closeInPlace = resolveInPlaceResourceClose();
   let dev_isEnableMetaViewsToggle: boolean = false;
 
   let isSearchFocused = $state(false);
@@ -153,7 +164,6 @@
    * The collection's own menu, with the single-key letters shown and run while
    * it is open as a page or split, where those keys apply.
    */
-  const isInPlace = isInPlaceResource();
   const isKeyedMenu = $derived(isContextZoneAccessMode(accessMode) || isInPlace);
 
   function resolveKeyedCollectionMenu() {
@@ -165,6 +175,19 @@
     return isKeyedMenu ? withResourceActionKeys(menu) : menu;
   }
 </script>
+
+{#snippet inPlaceTitle()}
+  <span class="flex items-center gap-2 min-w-0" data-testid="collection-top-bar-title">
+    {#if isValidAvatar($collection.avatar)}
+      <Avatar avatar={$collection.avatar} isInEditMode={false} size={Size.sm} />
+    {:else}
+      <Icon icon="collection" size={Size.sm} class="shrink-0" />
+    {/if}
+    <span class="truncate">
+      {($collection.label ?? "").trim() || "Untitled collection"}
+    </span>
+  </span>
+{/snippet}
 
 {#snippet collectionActions(isCloseShown: boolean)}
   {@render additionalContent?.()}
@@ -204,7 +227,11 @@
 {/snippet}
 
 {#if isActionsInContextZone && accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED}
-  <ContextZoneContent isInlineFallback={false}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    isNested={isInPlace}
+    title={isInPlace ? inPlaceTitle : undefined}
+  >
     <div
       class="flex items-center h-full gap-3 px-2"
       data-testid="collection-context-actions"
@@ -213,6 +240,17 @@
         <EditModeDone onDone={onCloseEditMode} />
       {/if}
       {@render collectionActions(false)}
+      {#if isInPlace && closeInPlace}
+        <BoxButton
+          icon="cross"
+          tooltip="Close"
+          ariaLabel="Close"
+          width="px-3"
+          parentBgIndex={1}
+          testId="resource-in-place-close"
+          onclick={() => closeInPlace()}
+        />
+      {/if}
     </div>
   </ContextZoneContent>
 {/if}

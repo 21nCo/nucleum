@@ -23,7 +23,8 @@
     isPinned = false,
     onTogglePin,
     onViewChange,
-    isKeyed = true
+    isKeyed = true,
+    isCompact = false
   }: {
     store: ActiveSpaceStore;
     view: SpaceView;
@@ -32,6 +33,8 @@
     onViewChange: (view: SpaceView) => void;
     /** Whether the space's single-key letters apply, shown in its menu. */
     isKeyed?: boolean;
+    /** A small menu button, for the row above an item opened in the space. */
+    isCompact?: boolean;
   } = $props();
 
   const views = [
@@ -73,10 +76,12 @@
       id="spaceContextZoneMenu"
       testId="space-actions-menu"
       menuResolver={resolveMenu}
-      size={Size.md}
+      size={isCompact ? Size.sm : Size.md}
       isBoxed={true}
       parentBgIndex={1}
-      class="h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
+      class={isCompact
+        ? "h-5 w-6 rounded"
+        : "h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"}
       icon="more-outline-horizontal"
       heading="Space"
       tooltip="Space actions"

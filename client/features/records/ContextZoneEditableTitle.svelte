@@ -34,7 +34,8 @@
     testId,
     leading = undefined,
     trailing = undefined,
-    class: className = undefined
+    class: className = undefined,
+    inputClass = undefined
   }: {
     store: EditableTitleStore;
     /** Title shown while not editing. */
@@ -52,6 +53,8 @@
     trailing?: Snippet;
     /** Extra classes of the title button. */
     class?: string;
+    /** Extra classes of the title input, such as a shorter height. */
+    inputClass?: string;
   } = $props();
 
   let draft = $state("");
@@ -211,7 +214,10 @@
   <input
     bind:this={inputRef}
     bind:value={draft}
-    class="min-w-48 w-72 h-8 px-2 rounded-md border border-brs3 bg-bgs1 text-base font-medium text-fgs1 outline-none focus:border-aps1"
+    class={cn(
+      "min-w-48 w-72 h-8 px-2 rounded-md border border-brs3 bg-bgs1 text-base font-medium text-fgs1 outline-none focus:border-aps1",
+      inputClass
+    )}
     {placeholder}
     aria-label={inputLabel}
     data-testid={`${testId}-input`}

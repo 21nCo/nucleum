@@ -16,6 +16,7 @@
     title = undefined,
     isTitleHidden = false,
     isNested = false,
+    hostTitle = undefined,
     fallback = undefined,
     isInlineFallback = true
   }: {
@@ -36,6 +37,8 @@
     isTitleHidden?: boolean;
     /** Shows after the pane's host entry, such as its space, not in place of it. */
     isNested?: boolean;
+    /** Compact title on its own row above a nested entry's title. */
+    hostTitle?: Snippet;
     /** Renders in place of `children` when no top bar hosts the zone. */
     fallback?: Snippet;
     /** Renders the controls in place when no top bar hosts the zone. */
@@ -85,6 +88,9 @@
       },
       get isNested() {
         return isNested;
+      },
+      get hostTitle() {
+        return hostTitle;
       }
     });
   });
