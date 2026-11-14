@@ -65,6 +65,25 @@
         )
       : undefined
   );
+  /** Spaces above this one, root first, named for the top bar's path row. */
+  const ancestorStore = $derived.by(() =>
+    toSvelteStore<{ id: string; label?: string }[]>(
+      datafn.space.signal({
+        filters: { id: { $in: ancestors } },
+        select: ["id", "label"],
+        metadata: { includeTrashed: true, includeArchived: true }
+      }),
+      { initialData: [] }
+    )
+  );
+  const ancestorPath = $derived(
+    ancestors.map((id) => ({
+      id,
+      label:
+        ($ancestorStore?.data ?? []).find((space) => space.id === id)?.label ||
+        "Untitled space"
+    }))
+  );
   /** Spaces focused below the root, down to this one, for the top bar path. */
   const focusedIds = $derived(
     ancestors.length ? [...ancestors.slice(1), spaceId] : []
@@ -90,10 +109,6 @@
   let isLoaded = $state(false);
   const view = $derived($viewStore?.view ?? SpaceView.SIDENAV);
   const isPinned = $derived(appMenuStore.isSpacePinned(spaceId, $appMenuStore));
-  const rootId = $derived(ancestors[0] ?? spaceId);
-  const isRootPinned = $derived(
-    appMenuStore.isSpacePinned(rootId, $appMenuStore)
-  );
   const parentLabel = $derived(
     parentStore ? ($parentStore?.data?.[0]?.label ?? "") : undefined
   );
@@ -122,10 +137,6 @@
     else appMenuStore.pinSpace(spaceId);
   }
 
-  function toggleRootPin() {
-    if (isRootPinned) appMenuStore.unpinSpace(rootId);
-    else appMenuStore.pinSpace(rootId);
-  }
 
   /**
    * The open space's menu for the super bar and its single-key letters. An
@@ -133,14 +144,14 @@
    * pane, so it takes precedence until it closes.
    */
   function resolveSpaceMenu() {
-    if (!$viewStore) return [];
+    // The focused space's own menu: a sub space's actions act on it, not the root.
+    if (!$store) return [];
     return withResourceActionKeys(
-      resolveSpacePageMenu($viewStore, {
-        isPinned: isRootPinned,
-        onRename: () => viewStore.setTitleEditing(true),
-        onTogglePin: toggleRootPin,
-        onChanged: () =>
-          viewStore.init(undefined, { isRecordedInRecents: false })
+      resolveSpacePageMenu($store, {
+        isPinned,
+        onRename: () => store.setTitleEditing(true),
+        onTogglePin: togglePin,
+        onChanged: () => store.init(undefined, { isRecordedInRecents: false })
       })
     );
   }
@@ -162,7 +173,7 @@
 
 {#if isLoaded && !$store?.isMissing && !isEmbedded}
   <ContextActions
-    id={rootId}
+    id={spaceId}
     resource={Resource.space}
     resolve={resolveSpaceMenu}
   />
@@ -173,13 +184,14 @@
     isInlineFallback={false}
     title={spaceTitle}
     hostTitle={spaceHostTitle}
+    aboveTitle={ancestors.length > 0 ? ancestorTrail : undefined}
     onNestedBack={() => sideNav?.goBack()}
   >
     <SpaceContextZone
-      store={viewStore}
+      {store}
       {view}
-      isPinned={isRootPinned}
-      onTogglePin={toggleRootPin}
+      {isPinned}
+      onTogglePin={togglePin}
       onViewChange={changeView}
       isKeyed={!isEmbedded}
     />
@@ -209,12 +221,24 @@
 {/snippet}
 
 {#snippet spaceTitle()}
-  {#key viewStore}
-    <SpaceTopBarTitle store={viewStore} />
-  {/key}
-  {#if focusedPath.length > 0}
-    {@render focusedPathTrail(false, (depth) => onFocusDepth?.(depth))}
-  {/if}
+  <SpaceTopBarTitle {store} />
+{/snippet}
+
+<!-- A focused sub space: the spaces above it, on the row over its title. -->
+{#snippet ancestorTrail()}
+  <span class="flex items-center min-w-0 gap-0.5" data-testid="space-top-bar-ancestors">
+    {#each ancestorPath as level, index (level.id)}
+      {#if index > 0}
+        <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+      {/if}
+      <button
+        type="button"
+        class="min-w-0 max-w-[10rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        data-testid="space-top-bar-ancestor"
+        onclick={() => onFocusDepth?.(index)}>{level.label}</button
+      >
+    {/each}
+  </span>
 {/snippet}
 
 {#snippet spaceHostTitle()}

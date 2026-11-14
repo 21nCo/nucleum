@@ -901,7 +901,10 @@
         {/if}
         <main
           class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
-            "overflow-auto": isSingleViewMode
+            "overflow-auto": isSingleViewMode,
+            // With the title bar in the top bar and no view tabs, items need room above.
+            "pt-4": isTitleBarInTopBar &&
+              !((activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode)
           })}
         >
           <ResourceStatusBanner resource={collection} />

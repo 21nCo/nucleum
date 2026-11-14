@@ -89,7 +89,7 @@
   <button
     bind:this={avatarButton}
     type="button"
-    class="inline-flex shrink-0 items-center justify-center self-stretch min-w-8 px-1 rounded-md text-fgs2 hover:bg-bgs3 aria-expanded:bg-bgs3"
+    class="inline-flex shrink-0 items-center justify-center self-stretch min-w-8 px-1 rounded-md text-fgs2 hover:bg-bgs3 aria-expanded:bg-bgs3 app-framed:self-center app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
     aria-label="Change the icon"
     data-testid={`${testId}-avatar`}
     onchange={(event: Event) =>

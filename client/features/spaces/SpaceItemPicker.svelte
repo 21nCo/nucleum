@@ -13,12 +13,6 @@
     resolveResourceIcon
   } from "@nucleum/datafn/resource.utils";
   import { logger } from "@nucleum/client/runtime/logging/logger";
-  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-  import {
-    SPACE_CREATABLE_RESOURCES,
-    createSpaceItemRecord,
-    resolveCreateLabel
-  } from "@nucleum/features/spaces/space-item-create";
   import type { ISpaceNavItem } from "@nucleum/features/spaces/space.type";
   import {
     collectChildSpaceIds,
@@ -67,32 +61,6 @@
   let spaceGraphLoad: Promise<void> | undefined;
   let requestId = 0;
   const resources = $derived(resolveSpaceItemResources(product));
-  /** Types this product can open, offered as "Create …" rows for the query. */
-  const creatable = $derived(
-    SPACE_CREATABLE_RESOURCES.filter((resource) => resources.includes(resource))
-  );
-  let isCreating = $state(false);
-
-  /** Creates a record named by the query and adds it to the space. */
-  async function create(resource: Resource) {
-    const label = query.trim();
-    if (!label || isCreating) return;
-    const destination = targetId;
-    isCreating = true;
-    try {
-      const id = await createSpaceItemRecord(resource, label);
-      if (!id) throw new Error("Not created");
-      if (isDestroyed) return;
-      onSelect({ id, label }, destination);
-      query = "";
-      results = [];
-    } catch (error) {
-      logger.error({ at: "SpaceItemPicker.create", error });
-      toasts.error(`Could not create the ${resolveCreateLabel(resource)}`);
-    } finally {
-      isCreating = false;
-    }
-  }
 
   let isDestroyed = false;
   onDestroy(() => {
@@ -264,33 +232,6 @@
           {isSearching ? "Searching" : "No matches"}
         </li>
       {/each}
-      {#if creatable.length > 0}
-        <li class="h-px my-1 mx-2 bg-brs2" aria-hidden="true"></li>
-        {#each creatable as resource (resource)}
-          <li>
-            <button
-              type="button"
-              class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-bgs2-striped disabled:opacity-60"
-              disabled={isCreating}
-              data-testid="space-picker-create"
-              data-resource={resource}
-              onclick={() => create(resource)}
-            >
-              <span class="flex w-5 h-5 shrink-0 items-center justify-center">
-                <Icon
-                  icon={resolveResourceIcon(resource)}
-                  size={Size.sm}
-                  class="stroke-fgs2"
-                />
-              </span>
-              <span class="truncate text-b2"
-                >New {resolveCreateLabel(resource)}
-                <span class="text-fgs2">“{query.trim()}”</span></span
-              >
-            </button>
-          </li>
-        {/each}
-      {/if}
     </ul>
   {/if}
 </div>

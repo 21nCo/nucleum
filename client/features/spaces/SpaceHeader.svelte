@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Toggle from "@21n/ui/elements/toggle/Toggle.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -114,24 +115,15 @@
 </script>
 
 {#snippet editButton()}
-  <button
-    type="button"
-    class={cn("flex shrink-0 items-center justify-center w-7 h-7 rounded-md", {
-      "bg-aps3 text-aps1": isEditMode,
-      "hover:bg-bgs2-striped": !isEditMode
-    })}
-    aria-pressed={isEditMode}
-    aria-label="Edit items"
-    title={isEditMode ? "Done" : "Edit items"}
-    data-testid="space-edit"
-    onclick={() => store.setEditMode(!isEditMode)}
-  >
-    <Icon
+  <span class="flex shrink-0" data-testid="space-edit">
+    <Toggle
       icon={isEditMode ? "check" : "edit"}
+      on={isEditMode}
       size={Size.sm}
-      class="stroke-fgs2"
+      tooltip={isEditMode ? "Done" : "Edit items"}
+      onChange={(event) => store.setEditMode(event.detail)}
     />
-  </button>
+  </span>
 {/snippet}
 
 {#if isCompact}
@@ -139,21 +131,6 @@
     class="flex flex-col gap-2 px-3 pt-2 w-full"
     data-testid="space-header"
   >
-    <!-- The top bar renames the space it names; this input renames a focused sub space. -->
-    {#if isTitleEditing && (!titleStore || editedStore !== titleStore)}
-      <div class="flex items-center gap-2 min-w-0">
-        <input
-          bind:this={titleInput}
-          bind:value={draftTitle}
-          class="flex-1 min-w-0 px-2 py-1 rounded-md border border-brs2 bg-bgs1 text-h4 font-semibold outline-none focus:border-aps1"
-          placeholder="Untitled space"
-          aria-label="Space name"
-          data-testid="space-title-input"
-          onkeydown={onTitleKeydown}
-          onblur={saveTitle}
-        />
-      </div>
-    {/if}
     <div class="flex items-center gap-1 min-w-0">
       {#if onBack && parentLabel !== undefined}
         <button
@@ -166,7 +143,6 @@
         >
           <Icon icon="chevron-left" size={Size.sm} class="stroke-current" />
         </button>
-        {#if !isFocusedTitleEditing}
           <button
             type="button"
             class="flex-1 min-w-0 truncate px-1 text-left text-b2 font-medium text-fgs1"
@@ -175,9 +151,6 @@
             data-testid="space-focused-title"
             onclick={() => store.setTitleEditing(true)}>{title}</button
           >
-        {:else}
-          <span class="flex-1"></span>
-        {/if}
       {:else}
         <span class="flex-1 px-1 text-b3 text-fgs3">Items</span>
       {/if}

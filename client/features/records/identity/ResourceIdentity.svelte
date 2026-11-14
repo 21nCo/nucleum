@@ -98,13 +98,24 @@
   }
 </script>
 
-<span class={cn("relative inline-flex shrink-0", isBar && "self-stretch")}>
+<span
+  class={cn(
+    "relative inline-flex shrink-0",
+    isBar && "self-stretch app-framed:self-center"
+  )}
+>
   <button
     bind:this={ref}
     type="button"
     class={cn(
       "relative inline-flex shrink-0 items-center pl-1 pr-1.5 mr-0.5 rounded-md text-fgs1 hover:bg-bgs3 aria-expanded:bg-bgs3",
-      isLarge ? "h-11" : isBar ? "h-full" : isCompact ? "h-6" : "h-8"
+      isLarge
+        ? "h-11"
+        : isBar
+          ? "h-full app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
+          : isCompact
+            ? "h-6"
+            : "h-8"
     )}
     aria-label={label}
     data-testid="resource-identity"

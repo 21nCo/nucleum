@@ -68,7 +68,9 @@
   {/if}
   <div
     class={cn({
-      "px-3": $objective.subObjectivesLayout === SubObjectivesLayout.STEPS
+      "px-3": $objective.subObjectivesLayout === SubObjectivesLayout.STEPS,
+      // Without the header above, keep the layout switcher off the top edge.
+      "pt-3": isTitleInContextZone && !$objective.isInEditMode
     })}
   >
     <SubObjectivesPanel {objective} />

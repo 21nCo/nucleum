@@ -234,7 +234,8 @@
     type="button"
     class={cn(
       "min-w-0 truncate px-1 rounded-md text-left hover:bg-bgs3",
-      density?.() === "bar" && "self-stretch px-2",
+      density?.() === "bar" &&
+        "self-stretch px-2 app-framed:self-center app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
       density?.() === "compact" && "h-6 leading-6",
       className
     )}

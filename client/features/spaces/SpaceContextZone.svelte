@@ -10,6 +10,8 @@
 
 <script lang="ts">
   import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
+  import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import type { ISelectValue } from "@21n/ui/elements/select/select.type";
@@ -71,6 +73,16 @@
 </script>
 
 <div class="flex items-center h-full min-w-0" data-testid="space-context-zone">
+  {#if $store?.isTitleEditing}
+    <div class="flex items-center h-full pr-2">
+      <EditModeDone
+        onDone={() =>
+          finishEditMode(store.id.toString(), () =>
+            store.setTitleEditing(false)
+          )}
+      />
+    </div>
+  {/if}
   <div class="flex items-center h-full shrink-0">
     <ContextMenuAction
       id="spaceContextZoneMenu"

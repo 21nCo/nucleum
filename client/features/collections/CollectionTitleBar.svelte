@@ -243,7 +243,7 @@
 {#snippet topBarControls()}
   {#if isTopSearchOpen}
     <div
-      class="flex items-center w-64 lp:w-80 h-9 px-3 rounded-full border border-aps1"
+      class="flex items-center w-[min(32rem,45vw)] h-9 px-3 rounded-full border border-aps1"
       data-testid="collection-top-bar-search"
       role="search"
       onkeydown={(event) => {
