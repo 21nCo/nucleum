@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
@@ -113,6 +114,18 @@
     });
     $mdStore.headingsInView = visibleHeadings.map((x) => x.id);
   }
+  /**
+   * The inline title editor reads its value once, so it is remounted when a
+   * rename from the top bar title finishes (the node leaves edit mode).
+   */
+  let titleRevision = $state(0);
+  let wasRenaming = false;
+  $effect(() => {
+    const isRenaming = !!$node.isInEditMode;
+    if (wasRenaming && !isRenaming) untrack(() => titleRevision++);
+    wasRenaming = isRenaming;
+  });
+
   async function onLabelChange(e: any) {
     if ($node.label) await node.modify({ label: $node.label });
   }
@@ -282,26 +295,28 @@
                         />
                       {/if}
                       {#if !isReadOnlyMode}
-                        <TextInput
-                          id={`title-${$node.id}`}
-                          size={Size.xl}
-                          bind:value={$node.label}
-                          inlineEditor={InlineMarkdownTextInput}
-                          style={InputStyle.PLAIN}
-                          placeholder="Node title"
-                          width="w-full"
-                          onDebouncedChange={onLabelChange}
-                          onKeydown={(e) => {
-                            const event = e.detail;
-                            if (event.key === "ArrowDown") {
-                              event.preventDefault();
-                              if ($mdStore.blocks[0].id)
-                                mdStore.focus.set({
-                                  id: $mdStore.blocks[0].id
-                                });
-                            }
-                          }}
-                        />
+                        {#key titleRevision}
+                          <TextInput
+                            id={`title-${$node.id}`}
+                            size={Size.xl}
+                            bind:value={$node.label}
+                            inlineEditor={InlineMarkdownTextInput}
+                            style={InputStyle.PLAIN}
+                            placeholder="Node title"
+                            width="w-full"
+                            onDebouncedChange={onLabelChange}
+                            onKeydown={(e) => {
+                              const event = e.detail;
+                              if (event.key === "ArrowDown") {
+                                event.preventDefault();
+                                if ($mdStore.blocks[0].id)
+                                  mdStore.focus.set({
+                                    id: $mdStore.blocks[0].id
+                                  });
+                              }
+                            }}
+                          />
+                        {/key}
                       {:else}
                         {$node.label ?? $node.body ?? ""}
                       {/if}

@@ -15,10 +15,6 @@
     resolveNodeIcon,
     resolveNodeLabelString
   } from "@nucleum/features/memory/node/node.utils";
-  import {
-    mediaNodeTypeList,
-    webNodeTypeList
-  } from "@nucleum/features/memory/node/node.type";
   import { derived } from "svelte/store";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
@@ -85,9 +81,6 @@
   }
 
   let panels = $derived(resolvePanelOptions($node));
-  const isEditableContextTitle = $derived(
-    [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
-  );
 </script>
 
 {#snippet contextTitle()}
@@ -104,7 +97,7 @@
 {/snippet}
 
 <ResourceViewSwitcher
-  title={isEditableContextTitle ? contextTitle : undefined}
+  title={contextTitle}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}
