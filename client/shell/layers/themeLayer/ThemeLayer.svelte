@@ -315,6 +315,8 @@
     --colors-onaps3: var(--colors-fonaps3);
     /* Frame borders sit close to the frame; the chrome line uses the content's. */
     --colors-chrome-line: var(--colors-cbrs3);
+    /* Between two chrome areas, a line in the frame's own tone. */
+    --colors-frame-line: var(--colors-fbrs4);
     color: rgba(var(--colors-fgs1), 1);
   }
 

@@ -242,11 +242,12 @@ blockquote {
 
   /*
    * A boxed top bar cell with more chrome under it, such as the logo above
-   * the app menu: covers the top bar's chrome line beneath it, which only
-   * belongs between chrome and content.
+   * the app menu: the line beneath it separates chrome from chrome, so it
+   * takes the frame's own line rather than the content's.
    */
   [data-app-style="boxed"] .chrome-joins-below {
-    box-shadow: 0 1px 0 rgb(var(--colors-bgs2));
+    box-shadow: 0 1px 0
+      rgb(var(--colors-frame-line, var(--colors-chrome-line, var(--colors-brs3))));
   }
 
   .bg-bgs1-striped {

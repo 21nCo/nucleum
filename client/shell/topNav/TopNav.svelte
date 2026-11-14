@@ -383,7 +383,7 @@
       >
         <div
           bind:this={tabInnerRef}
-          class="flex items-center h-full min-w-0 overflow-x-auto overflow-y-hidden pl-2 pr-4"
+          class="flex items-center h-full min-w-0 overflow-x-auto overflow-y-hidden pl-2 pr-0 app-framed:pr-4"
         >
           {#if subject && !isBulkMode}
             <PageIdentity

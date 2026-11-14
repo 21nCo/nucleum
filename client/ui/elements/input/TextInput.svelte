@@ -37,6 +37,7 @@
     isShowSaveControl = false,
     fieldSize = undefined,
     isBoxed = false,
+    cellEdges = "both",
     isShowClearControl = false,
     saveControlLabel = "Save",
     cancelControlLabel = undefined,
@@ -85,6 +86,8 @@
     fieldSize?: Size.xs | Size.sm | Size.md;
     /** In the boxed app style, a cell as tall as its row with side borders only. */
     isBoxed?: boolean;
+    /** As a boxed cell that ends its row, only the start border: the row's edge is its end. */
+    cellEdges?: "both" | "start";
     isShowClearControl?: boolean;
     saveControlLabel?: string;
     cancelControlLabel?: string | undefined;
@@ -383,6 +386,7 @@
     {isFocused}
     {label}
     {isCell}
+    {cellEdges}
     {width}
     size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}

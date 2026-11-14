@@ -254,6 +254,7 @@
         style={InputStyle.BORDERED}
         fieldSize={Size.sm}
         isBoxed={true}
+        cellEdges="start"
         bind:value={searchQuery}
         bind:this={topSearchRef}
         icon="search"
