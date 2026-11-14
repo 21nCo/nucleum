@@ -240,6 +240,15 @@ blockquote {
     border-color: rgb(var(--colors-chrome-line, var(--colors-brs3)));
   }
 
+  /*
+   * A boxed top bar cell with more chrome under it, such as the logo above
+   * the app menu: covers the top bar's chrome line beneath it, which only
+   * belongs between chrome and content.
+   */
+  [data-app-style="boxed"] .chrome-joins-below {
+    box-shadow: 0 1px 0 rgb(var(--colors-bgs2));
+  }
+
   .bg-bgs1-striped {
     background: repeating-linear-gradient(
       45deg,

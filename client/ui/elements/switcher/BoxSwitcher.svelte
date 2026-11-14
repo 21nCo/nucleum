@@ -52,7 +52,7 @@
     overflowWidth?: number | undefined;
     /**
      * Height of the framed track: small is 32px, like a small control such
-     * as a top bar menu; medium is 40px.
+     * as a top bar menu, with 28px options; medium is 40px.
      */
     trackSize?: Size.sm | Size.md;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
@@ -224,7 +224,10 @@
         !$shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
       "auto-cols-max":
         $shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
-      "items-center gap-1 p-1": $shape.isFramed,
+      "items-center gap-1": $shape.isFramed,
+      // A small track keeps 32px with taller options inside it.
+      "p-0.5": $shape.isFramed && trackSize === Size.sm,
+      "p-1": $shape.isFramed && trackSize === Size.md,
       [bg(parentBgIndex + 1)]: $shape.isFramed && isTrackFilled,
       "rounded-full": $shape.isRounded,
       "rounded-lg": $shape.isFramed && !$shape.isRounded
@@ -266,7 +269,7 @@
           },
           $shape.isFramed && {
             [$shape.radiusClass]: true,
-            "h-6": trackSize === Size.sm,
+            "h-7": trackSize === Size.sm,
             "h-8": trackSize === Size.md,
             // One shade above the track, so the stripes show on it.
             "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
@@ -309,7 +312,7 @@
         class={cn("flex items-center justify-center", {
           "px-3": size === Size.sm,
           "px-4": size === Size.md,
-          "h-6": $shape.isFramed && trackSize === Size.sm,
+          "h-7": $shape.isFramed && trackSize === Size.sm,
           "h-8": $shape.isFramed && trackSize === Size.md
         })}
       >
@@ -331,7 +334,7 @@
             "px-4": size === Size.md,
             "h-full": !$shape.isFramed,
             [`${$shape.radiusClass} hover:bg-bgs3-striped`]: $shape.isFramed,
-            "h-6": $shape.isFramed && trackSize === Size.sm,
+            "h-7": $shape.isFramed && trackSize === Size.sm,
             "h-8": $shape.isFramed && trackSize === Size.md
           }
         )}

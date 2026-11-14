@@ -245,7 +245,11 @@
 
 {#snippet topBarControls()}
   {#if isTopSearchOpen}
-    <span class="flex items-center" data-testid="collection-top-bar-search" role="search">
+    <span
+      class="flex self-stretch items-center"
+      data-testid="collection-top-bar-search"
+      role="search"
+    >
       <TextInput
         style={InputStyle.BORDERED}
         fieldSize={Size.sm}
