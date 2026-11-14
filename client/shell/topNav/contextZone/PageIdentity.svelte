@@ -3,6 +3,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import { cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { isValidString } from "@21n/shared-utils/text.utils";
@@ -17,6 +18,7 @@
     subject,
     backId = undefined,
     titleContent = undefined,
+    isTitleHidden = false,
     onBack = undefined
   }: {
     /** Record or page path the visible page shows. */
@@ -25,6 +27,8 @@
     backId?: string;
     /** Renders in place of the title, such as an editable title. */
     titleContent?: Snippet;
+    /** Leaves out the title, keeping only the back button if any. */
+    isTitleHidden?: boolean;
     onBack?: () => void;
   } = $props();
 
@@ -61,9 +65,12 @@
   const backLabel = $derived(parentTitle ? `Back to ${parentTitle}` : "Back");
 </script>
 
-{#if (live && !isMissing) || pageAction}
+{#if ((live && !isMissing) || pageAction) && !(isTitleHidden && !(parent && onBack))}
   <div
-    class="flex items-center h-full min-w-[8rem] max-w-[24rem] shrink-[4] pl-2 pr-1 gap-1"
+    class={cn(
+      "flex items-center h-full max-w-[24rem] shrink-[4] pl-2 pr-1 gap-1",
+      !isTitleHidden && "min-w-[8rem]"
+    )}
     data-testid="top-bar-page-identity"
   >
     {#if parent && onBack}
@@ -80,7 +87,9 @@
         </button>
       {/key}
     {/if}
-    {#if titleContent}
+    {#if isTitleHidden}
+      <!-- The page shows its own title in the body. -->
+    {:else if titleContent}
       <div
         class="flex items-center min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
         data-testid="top-bar-page-title"

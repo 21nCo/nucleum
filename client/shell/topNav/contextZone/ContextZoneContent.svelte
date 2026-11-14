@@ -14,6 +14,8 @@
     fallbackViews = undefined,
     surface = undefined,
     title = undefined,
+    isTitleHidden = false,
+    isNested = false,
     fallback = undefined,
     isInlineFallback = true
   }: {
@@ -30,6 +32,10 @@
     surface?: string;
     /** Replaces the page identity's title while this entry shows. */
     title?: Snippet;
+    /** Hides the page identity's title while this entry shows. */
+    isTitleHidden?: boolean;
+    /** Shows after the pane's host entry, such as its space, not in place of it. */
+    isNested?: boolean;
     /** Renders in place of `children` when no top bar hosts the zone. */
     fallback?: Snippet;
     /** Renders the controls in place when no top bar hosts the zone. */
@@ -72,7 +78,13 @@
         return shownSurface;
       },
       get title() {
-        return shownTitle;
+        return title;
+      },
+      get isTitleHidden() {
+        return isTitleHidden;
+      },
+      get isNested() {
+        return isNested;
       }
     });
   });

@@ -37,6 +37,17 @@ export type ContextZoneRegistration = {
   surface?: string;
   /** Replaces the page identity's title, such as an editable title. */
   title?: Snippet;
+  /**
+   * Hides the page identity's title, such as while the page shows its own
+   * title in the body.
+   */
+  isTitleHidden?: boolean;
+  /**
+   * Shows after the pane's own entry instead of replacing it, such as an item
+   * opened inside a space: the top bar keeps the host's title and controls
+   * and adds this entry's title and controls after them.
+   */
+  isNested?: boolean;
 };
 
 /** Background class of the context tab when no entry declares one. */
@@ -110,6 +121,27 @@ export function resolveContextZoneEntry<
   if (fromActive.length > 0) return newest(fromActive);
   const topLayer = Math.max(...list.map((item) => item.pane.layer));
   return newest(list.filter((item) => item.pane.layer === topLayer));
+}
+
+/**
+ * The entry a nested entry shows after: the newest earlier entry of its pane
+ * that is not nested itself.
+ */
+export function resolveContextZoneHostEntry<
+  T extends { key: number; pane: ContextZonePane; isNested?: boolean }
+>(entries: T[], shown: T | undefined): T | undefined {
+  if (!shown?.isNested) return undefined;
+  return entries
+    .filter(
+      (item) =>
+        item.pane.id === shown.pane.id &&
+        item.key < shown.key &&
+        !item.isNested
+    )
+    .reduce<T | undefined>(
+      (latest, item) => (!latest || item.key > latest.key ? item : latest),
+      undefined
+    );
 }
 
 /** Returns the value after `current` in `values`, wrapping to the first. */
@@ -309,6 +341,11 @@ const active = derived(
     resolveContextZonePaneEntry(list, shown, paneId, visible)
 );
 
+/** The host entry a nested shown entry sits after, such as its space. */
+const nestHost = derived([entries, active], ([list, shown]) =>
+  resolveContextZoneHostEntry(list, shown)
+);
+
 /**
  * Shell-owned registry for the top bar context zone. Pages and resources
  * register a snippet for the pane they render in; the top bar renders the
@@ -331,6 +368,8 @@ export const contextZone = {
   },
   /** Entry shown in the zone: the newest entry of the described pane. */
   active,
+  /** Entry the shown entry nests after, when the shown entry is nested. */
+  nestHost,
   /** Pane whose page the context zone describes. */
   pane,
   /** Mounted panes on visible layers, in mount order, one per pane id. */
@@ -355,7 +394,12 @@ export const contextZone = {
           enumerable: true
         },
         surface: { get: () => registration.surface, enumerable: true },
-        title: { get: () => registration.title, enumerable: true }
+        title: { get: () => registration.title, enumerable: true },
+        isTitleHidden: {
+          get: () => registration.isTitleHidden,
+          enumerable: true
+        },
+        isNested: { get: () => registration.isNested, enumerable: true }
       }
     );
     entries.update((list) => [...list, entry]);
@@ -544,12 +588,14 @@ export function isContextZoneAccessMode(accessMode: string | undefined) {
 export function isResourceInContextZone(
   isHosted: boolean,
   layout: { isPortrait: boolean; isConstrainedWidth: boolean },
-  accessMode: string | undefined
+  accessMode: string | undefined,
+  /** Shown in place inside another page, such as an item in a space. */
+  isInPlace = false
 ) {
   return (
     isHosted &&
     !layout.isPortrait &&
     !layout.isConstrainedWidth &&
-    isContextZoneAccessMode(accessMode)
+    (isInPlace || isContextZoneAccessMode(accessMode))
   );
 }

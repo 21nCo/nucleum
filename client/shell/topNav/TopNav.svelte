@@ -100,6 +100,8 @@
   const bulkEditContext = bulkEditStore.context;
   const bulkEditSubContext = bulkEditStore.subContext;
   const activeEntry = contextZone.active;
+  /** Host entry, such as a space, that the shown nested entry sits after. */
+  const hostEntry = contextZone.nestHost;
   const activePane = contextZone.pane;
   const visiblePanes = contextZone.visiblePanes;
 
@@ -347,12 +349,13 @@
             <PageIdentity
               {subject}
               backId={isPageFullScreen ? undefined : subjectBack?.id}
-              titleContent={$activeEntry?.title}
+              titleContent={$hostEntry ? undefined : $activeEntry?.title}
+              isTitleHidden={!$hostEntry && !!$activeEntry?.isTitleHidden}
               onBack={isPageFullScreen
                 ? undefined
                 : () => navigation.backInTrail()}
             />
-            {#if $activeEntry}
+            {#if $activeEntry && ($hostEntry || !($activeEntry.isTitleHidden && (isPageFullScreen || !subjectBack)))}
               <div
                 class="shrink-0 w-px h-5 mx-3 bg-brs3 app-framed:bg-transparent"
                 aria-hidden="true"
@@ -371,6 +374,28 @@
               onClear: () => bulkEditStore.reset()
             })}
           {:else if $activeEntry}
+            {#if $hostEntry}
+              {#key $hostEntry.key}
+                <div
+                  class="flex items-center h-full shrink-0"
+                  data-testid="top-bar-host-entry"
+                >
+                  {@render $hostEntry.content()}
+                </div>
+              {/key}
+              <div
+                class="shrink-0 w-px h-5 mx-3 bg-brs3 app-framed:bg-transparent"
+                aria-hidden="true"
+              ></div>
+              {#if $activeEntry.title && !$activeEntry.isTitleHidden}
+                <div
+                  class="flex items-center min-w-[8rem] max-w-[24rem] shrink-[4] h-full px-1 mr-2 text-base font-medium text-fgs1 app-framed:text-h3"
+                  data-testid="top-bar-nested-title"
+                >
+                  {@render $activeEntry.title()}
+                </div>
+              {/if}
+            {/if}
             {#key $activeEntry.key}
               <div
                 bind:this={entryRef}

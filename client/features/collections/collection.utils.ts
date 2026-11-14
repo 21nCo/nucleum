@@ -1,4 +1,5 @@
 import {
+  CollectionLayout,
   CollectionType,
   type ICollectionExpanded,
   type ICollectionItem
@@ -19,6 +20,7 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 import { Product } from "@nucleum/client/config/product.type";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { generateResourceId } from "@nucleum/datafn/id.utils";
 
 export const UNASSIGNED_VALUE = "unassigned";
 export const UNASSIGNED_LABEL = "Unassigned";
@@ -323,4 +325,44 @@ export function resolveAvatar(types: ICollectionExpanded[]) {
   } else {
     return avatars;
   }
+}
+
+/**
+ * Creates a typed collection of `resource` items with a default board view,
+ * and returns the new collection record.
+ */
+export async function createTypedCollection(
+  label: string,
+  resource: Resource = Resource.node
+) {
+  const collectionId = generateResourceId(Resource.collection);
+  const viewId = generateResourceId(Resource.view);
+  const collection = {
+    id: collectionId,
+    label,
+    type: CollectionType.TYPED,
+    typeToExtend: "",
+    resource
+  };
+  await datafn.view.mutate({
+    operation: "insert",
+    id: viewId,
+    record: {
+      id: viewId,
+      layout: CollectionLayout.BOARD,
+      label: "Default",
+      tabBy: "none",
+      groupBy: "none",
+      subGroupBy: "none"
+    }
+  });
+  await datafn.collection.mutate([
+    { operation: "insert", id: collectionId, record: collection },
+    {
+      operation: "relate",
+      id: collectionId,
+      relations: { views: [{ $ref: viewId, sortOrder: 0 }] }
+    }
+  ]);
+  return collection;
 }

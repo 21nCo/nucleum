@@ -11,21 +11,6 @@ export type IdentityCollection = {
   avatar?: IAvatar;
 };
 
-/** What the identity slot and its popover need from the open resource. */
-export type ResourceIdentityParams = {
-  /** Collections the resource belongs to, read live. */
-  getCollections: () => IdentityCollection[];
-  typeIcon: string;
-  /** The resource type, such as "Web page" or "Objective". */
-  typeLabel: string;
-  /** Opens Library filtered to this resource type. */
-  onBrowseType: () => void;
-  onOpenCollection: (event: MouseEvent, id: IRecordId) => void;
-  onLink: (id: IRecordId) => Promise<unknown>;
-  onUnlink: (id: IRecordId) => Promise<unknown>;
-  isReadOnly?: boolean;
-};
-
 /** Splits the collections into the stacked avatars and the +N overflow. */
 export function resolveIdentityStack(
   collections: IdentityCollection[],
@@ -54,4 +39,31 @@ export function resolveIdentityLabel(
 /** First letter of a collection label, for a collection without an avatar. */
 export function resolveIdentityInitial(label: string) {
   return (label.trim()[0] ?? "?").toUpperCase();
+}
+
+const ADD_CHOICE_LIMIT = 8;
+
+/**
+ * The collections offered when adding: those the resource is not already in,
+ * matching the query by name, plus a "create" label when no name matches it
+ * exactly.
+ */
+export function resolveAddChoices(
+  candidates: IdentityCollection[],
+  linked: IdentityCollection[],
+  query: string
+): { matches: IdentityCollection[]; createLabel?: string } {
+  const linkedIds = new Set(linked.map((c) => c.id.toString()));
+  const needle = query.trim().toLowerCase();
+  const available = candidates.filter((c) => !linkedIds.has(c.id.toString()));
+  const matches = available
+    .filter((c) => !needle || (c.label ?? "").toLowerCase().includes(needle))
+    .slice(0, ADD_CHOICE_LIMIT);
+  const hasExact = candidates.some(
+    (c) => (c.label ?? "").trim().toLowerCase() === needle
+  );
+  return {
+    matches,
+    createLabel: needle && !hasExact ? query.trim() : undefined
+  };
 }

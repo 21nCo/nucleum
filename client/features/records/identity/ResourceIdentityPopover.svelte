@@ -1,37 +1,142 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { cn } from "@21n/ui/environment/presentation";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
+  import type { Resource } from "@nucleum/datafn/resource.enum";
+  import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import IdentityAvatar from "@nucleum/features/records/identity/IdentityAvatar.svelte";
-  import type { IdentityCollection } from "@nucleum/features/records/identity/resource-identity";
+  import {
+    resolveAddChoices,
+    type IdentityCollection
+  } from "@nucleum/features/records/identity/resource-identity";
+  import { queryAddableCollections } from "@nucleum/features/records/identity/identity-collections";
 
   let {
     getCollections,
     typeIcon,
     typeLabel,
+    collectionResource,
     onBrowseType,
     onOpenCollection,
+    onLink,
     onUnlink,
     isReadOnly = false,
-    onAddRequest,
     closeCallback = () => {}
   }: {
     /** Read live: a popover mounts its props once. */
     getCollections: () => IdentityCollection[];
     typeIcon: string;
     typeLabel: string;
+    /** The kind of collection this resource can join. */
+    collectionResource: Resource;
     onBrowseType: () => void;
     onOpenCollection: (event: MouseEvent, id: IRecordId) => void;
+    onLink: (id: IRecordId) => Promise<unknown>;
     onUnlink: (id: IRecordId) => Promise<unknown>;
     isReadOnly?: boolean;
-    /** Opens the collection search to add the resource to a collection. */
-    onAddRequest: () => void;
     closeCallback?: () => void;
   } = $props();
 
   const collections = $derived(getCollections());
+
+  let isAdding = $state(false);
+  let query = $state("");
+  let candidates = $state<IdentityCollection[]>([]);
+  let isLoading = $state(false);
+  let isBusy = $state(false);
+  let activeIndex = $state(0);
+  let input = $state<HTMLInputElement | undefined>();
+
+  const choices = $derived(
+    resolveAddChoices(candidates, collections, query)
+  );
+  const rowCount = $derived(
+    choices.matches.length + (choices.createLabel ? 1 : 0)
+  );
+
+  $effect(() => {
+    if (activeIndex >= rowCount) activeIndex = Math.max(0, rowCount - 1);
+  });
+
+  async function startAdding() {
+    isAdding = true;
+    query = "";
+    activeIndex = 0;
+    await tick();
+    input?.focus();
+    isLoading = true;
+    try {
+      candidates = await queryAddableCollections(collectionResource);
+    } catch (error) {
+      logger.error({ at: "ResourceIdentityPopover.startAdding", error });
+      toasts.error();
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  function stopAdding() {
+    isAdding = false;
+    query = "";
+  }
+
+  async function add(id: IRecordId) {
+    if (isBusy) return;
+    isBusy = true;
+    try {
+      await onLink(id);
+      stopAdding();
+    } catch (error) {
+      logger.error({ at: "ResourceIdentityPopover.add", error });
+      toasts.error();
+    } finally {
+      isBusy = false;
+    }
+  }
+
+  async function create(label: string) {
+    if (isBusy) return;
+    isBusy = true;
+    try {
+      const collection = await createTypedCollection(label, collectionResource);
+      await onLink(collection.id as IRecordId);
+      stopAdding();
+    } catch (error) {
+      logger.error({ at: "ResourceIdentityPopover.create", error });
+      toasts.error();
+    } finally {
+      isBusy = false;
+    }
+  }
+
+  function choose(index: number) {
+    const match = choices.matches[index];
+    if (match) void add(match.id);
+    else if (choices.createLabel) void create(choices.createLabel);
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      activeIndex = (activeIndex + 1) % Math.max(rowCount, 1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      activeIndex =
+        (activeIndex - 1 + Math.max(rowCount, 1)) % Math.max(rowCount, 1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      if (rowCount > 0) choose(activeIndex);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      stopAdding();
+    }
+  }
+
   async function unlink(id: IRecordId) {
     try {
       await onUnlink(id);
@@ -43,70 +148,138 @@
 </script>
 
 <div
-  class="flex flex-col gap-0.5 w-80 p-2 rounded-xl border border-brs2 bg-bgs1 shadow-lg"
+  class="flex flex-col gap-0.5 w-72 p-1.5 rounded-xl border border-brs2 bg-bgs1 shadow-lg"
   data-testid="resource-identity-popover"
 >
-  <div class="px-2.5 pt-1.5 pb-1 text-b3 font-semibold text-fgs3">
-    {collections.length === 0
-      ? "Not in any collection"
-      : `In ${collections.length} ${collections.length === 1 ? "collection" : "collections"}`}
-  </div>
-  {#each collections as collection (collection.id.toString())}
-    <div class="group flex items-center gap-1 rounded-lg hover:bg-bgs2">
-      <button
-        type="button"
-        class="flex flex-1 min-w-0 items-center gap-2.5 px-2.5 py-2 text-left text-b1 text-fgs1"
-        data-testid="resource-identity-collection"
-        onclick={(event) => {
-          closeCallback();
-          onOpenCollection(event, collection.id);
-        }}
-      >
-        <IdentityAvatar {collection} />
-        <span class="truncate">{collection.label || "Untitled"}</span>
-      </button>
-      {#if !isReadOnly}
+  {#if isAdding}
+    <div class="flex items-center gap-2 px-2 h-9 rounded-lg bg-bgs2">
+      <Icon icon="search" size={Size.sm} class="shrink-0 text-fgs3" />
+      <input
+        bind:this={input}
+        bind:value={query}
+        {onkeydown}
+        oninput={() => (activeIndex = 0)}
+        class="flex-1 min-w-0 bg-transparent text-b1 text-fgs1 placeholder:text-fgs3 outline-none"
+        placeholder="Find or create a collection"
+        aria-label="Find or create a collection"
+        data-testid="resource-identity-search"
+      />
+    </div>
+    <div class="flex flex-col gap-0.5 max-h-64 overflow-y-auto pt-1" role="listbox">
+      {#each choices.matches as collection, index (collection.id.toString())}
         <button
           type="button"
-          class="flex items-center justify-center w-7 h-7 mr-1 rounded-md text-fgs3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-bgs3 hover:text-fgs1"
-          aria-label={`Remove from ${collection.label || "Untitled"}`}
-          data-testid="resource-identity-remove"
-          onclick={() => unlink(collection.id)}
+          role="option"
+          aria-selected={index === activeIndex}
+          class={cn(
+            "flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1",
+            index === activeIndex ? "bg-bgs3" : "hover:bg-bgs2"
+          )}
+          data-testid="resource-identity-choice"
+          onmouseenter={() => (activeIndex = index)}
+          onclick={() => add(collection.id)}
         >
-          <Icon icon="close" size={Size.sm} />
+          <IdentityAvatar {collection} />
+          <span class="truncate">{collection.label || "Untitled"}</span>
+        </button>
+      {/each}
+      {#if choices.createLabel}
+        {@const index = choices.matches.length}
+        <button
+          type="button"
+          role="option"
+          aria-selected={index === activeIndex}
+          class={cn(
+            "flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1",
+            index === activeIndex ? "bg-bgs3" : "hover:bg-bgs2"
+          )}
+          data-testid="resource-identity-create"
+          onmouseenter={() => (activeIndex = index)}
+          onclick={() => create(choices.createLabel!)}
+        >
+          <span
+            class="inline-flex shrink-0 items-center justify-center w-[22px] h-[22px] rounded-md bg-bgs3"
+            ><Icon icon="plus" size={Size.xs} /></span
+          >
+          <span class="truncate">Create “{choices.createLabel}”</span>
         </button>
       {/if}
+      {#if rowCount === 0}
+        <div class="px-2 py-2 text-b2 text-fgs3">
+          {isLoading ? "Loading…" : "Type a name to create a collection"}
+        </div>
+      {/if}
     </div>
-  {/each}
-  {#if !isReadOnly}
-    {#if collections.length > 0}
-      <div class="h-px my-1 mx-1 bg-brs2"></div>
+  {:else}
+    <div class="px-2 pt-1 pb-1 text-b3 font-semibold text-fgs3">
+      {collections.length === 0
+        ? "Not in any collection"
+        : `In ${collections.length} ${collections.length === 1 ? "collection" : "collections"}`}
+    </div>
+    {#each collections as collection (collection.id.toString())}
+      <div class="group flex items-center gap-1 rounded-lg hover:bg-bgs2">
+        <button
+          type="button"
+          class="flex flex-1 min-w-0 items-center gap-2.5 px-2 py-1.5 text-left text-b1 text-fgs1"
+          data-testid="resource-identity-collection"
+          onclick={(event) => {
+            closeCallback();
+            onOpenCollection(event, collection.id);
+          }}
+        >
+          <IdentityAvatar {collection} />
+          <span class="truncate">{collection.label || "Untitled"}</span>
+        </button>
+        {#if !isReadOnly}
+          <button
+            type="button"
+            class="flex items-center justify-center w-7 h-7 mr-1 rounded-md text-fgs3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-bgs3 hover:text-fgs1"
+            aria-label={`Remove from ${collection.label || "Untitled"}`}
+            data-testid="resource-identity-remove"
+            onclick={(event) => {
+              event.stopPropagation();
+              void unlink(collection.id);
+            }}
+          >
+            <Icon icon="close" size={Size.sm} />
+          </button>
+        {/if}
+      </div>
+    {/each}
+    {#if !isReadOnly}
+      <button
+        type="button"
+        class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs2 hover:bg-bgs2 hover:text-fgs1"
+        data-testid="resource-identity-add"
+        onclick={(event) => {
+          // The button leaves the page as the search replaces it; keep the
+          // click from reading as one outside the popover.
+          event.stopPropagation();
+          void startAdding();
+        }}
+      >
+        <span
+          class="inline-flex shrink-0 items-center justify-center w-[22px] h-[22px] rounded-md bg-bgs3"
+          ><Icon icon="plus" size={Size.xs} /></span
+        >
+        Add to collection…
+      </button>
     {/if}
+    <div class="h-px my-1 mx-1 bg-brs2"></div>
     <button
       type="button"
-      class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-b1 text-fgs2 hover:bg-bgs2 hover:text-fgs1"
-      data-testid="resource-identity-add"
-      onclick={onAddRequest}
+      class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1 hover:bg-bgs2"
+      data-testid="resource-identity-type"
+      onclick={() => {
+        closeCallback();
+        onBrowseType();
+      }}
     >
-      <span
-        class="inline-flex shrink-0 items-center justify-center w-[22px] h-[22px] rounded-md bg-bgs3"
-        ><Icon icon="plus" size={Size.xs} /></span
+      <span class="inline-flex shrink-0 items-center justify-center w-[22px] h-[22px]"
+        ><Icon icon={typeIcon} size={Size.sm} /></span
       >
-      Add to collection…
+      <span class="flex-1 truncate">{typeLabel}</span>
+      <span class="text-b3 text-fgs3">All in Library</span>
     </button>
   {/if}
-  <div class="h-px my-1 mx-1 bg-brs2"></div>
-  <button
-    type="button"
-    class="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-b1 text-fgs1 hover:bg-bgs2"
-    data-testid="resource-identity-type"
-    onclick={() => {
-      closeCallback();
-      onBrowseType();
-    }}
-  >
-    <Icon icon={typeIcon} size={Size.sm} class="shrink-0" />
-    <span class="flex-1 truncate">{typeLabel}</span>
-    <span class="text-b3 text-fgs3">All in Library</span>
-  </button>
 </div>

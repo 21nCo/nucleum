@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { cn } from "@21n/ui/environment/presentation";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -48,8 +49,15 @@
 
   let _label = $derived(resolveNodeLabel($node));
   const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
   const isTitleInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
   );
 </script>
 

@@ -96,8 +96,6 @@
   <NodeIdentity {node} isReadOnly={isReadOnlyMode} />
 {/snippet}
 
-{#snippet emptyTitle()}{/snippet}
-
 {#snippet starred()}
   <StarredMark isStarred={!!$node.isStarred} onUnstar={unstar} />
 {/snippet}
@@ -117,7 +115,8 @@
 {/snippet}
 
 <ResourceViewSwitcher
-  title={$isBodyTitleInView ? emptyTitle : contextTitle}
+  title={contextTitle}
+  isTitleHidden={$isBodyTitleInView}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}

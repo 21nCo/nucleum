@@ -56,6 +56,7 @@
   collectionIds={$node.collections ?? []}
   typeIcon={resolveNodeIcon($node.contentType) ?? "book"}
   typeLabel={resolveNodeContentLabel($node.contentType)}
+  collectionResource={Resource.node}
   onBrowseType={browseNodeType}
   onOpenCollection={openIdentityCollection}
   onLink={(id) => node.linkCollection(id)}

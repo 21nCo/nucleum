@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  resolveAddChoices,
   resolveIdentityInitial,
   resolveIdentityLabel,
   resolveIdentityStack,
@@ -57,5 +58,27 @@ describe("resolveIdentityInitial", () => {
   it("uses the first letter, upper-cased, or ? for a blank label", () => {
     expect(resolveIdentityInitial(" travel")).toBe("T");
     expect(resolveIdentityInitial("")).toBe("?");
+  });
+});
+
+describe("resolveAddChoices", () => {
+  const all = collections("Travel", "Reading", "Trips");
+
+  it("leaves out collections the resource is already in", () => {
+    const choices = resolveAddChoices(all, [all[0]], "");
+    expect(choices.matches.map((c) => c.label)).toEqual(["Reading", "Trips"]);
+    expect(choices.createLabel).toBeUndefined();
+  });
+
+  it("matches by name and offers to create a new name", () => {
+    const choices = resolveAddChoices(all, [], " tr ");
+    expect(choices.matches.map((c) => c.label)).toEqual(["Travel", "Trips"]);
+    expect(choices.createLabel).toBe("tr");
+  });
+
+  it("does not offer to create a name that already exists", () => {
+    expect(resolveAddChoices(all, [all[0]], "travel").createLabel).toBe(
+      undefined
+    );
   });
 });

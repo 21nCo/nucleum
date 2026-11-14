@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
   import ObjectiveCollectionsRow from "@nucleum/features/focus/goals/GoalCollectionsRow.svelte";
   import ObjectiveTitleRow from "@nucleum/features/focus/goals/info/GoalTitleRow.svelte";
@@ -29,8 +30,15 @@
 
   const isContextZoneHosted = contextZone.isHosted;
   /** The top bar shows the title, collections and type for this objective. */
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
   const isTitleInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
   );
 </script>
 

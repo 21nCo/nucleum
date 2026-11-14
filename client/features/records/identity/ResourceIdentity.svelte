@@ -8,10 +8,7 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-  import LinkSearch from "@nucleum/features/memory/common/linkbox/LinkSearch.svelte";
-  import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
-  import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import IdentityAvatar from "@nucleum/features/records/identity/IdentityAvatar.svelte";
   import ResourceIdentityPopover from "@nucleum/features/records/identity/ResourceIdentityPopover.svelte";
@@ -25,6 +22,7 @@
     collectionIds = [],
     typeIcon,
     typeLabel,
+    collectionResource,
     onBrowseType,
     onOpenCollection,
     onLink,
@@ -37,6 +35,8 @@
     typeIcon: string;
     /** The resource type, such as "Web page" or "Objective". */
     typeLabel: string;
+    /** The kind of collection this resource can join, such as objective. */
+    collectionResource: Resource;
     /** Opens Library filtered to this resource type. */
     onBrowseType: () => void;
     onOpenCollection: (event: MouseEvent, id: IRecordId) => void;
@@ -48,7 +48,7 @@
   } = $props();
 
   const isLarge = $derived(size === "lg");
-  const tile = $derived(isLarge ? 30 : 22);
+  const tile = $derived(isLarge ? 34 : 22);
   const ring = $derived(isLarge ? "ring-bgs1" : "ring-bgs2");
 
   const ids = $derived(
@@ -79,35 +79,17 @@
   const label = $derived(resolveIdentityLabel(collections, typeLabel));
 
   let ref = $state<HTMLButtonElement | undefined>();
-  let addAnchor = $state<HTMLSpanElement | undefined>();
+  let isOpen = $state(false);
   function close() {
     ref?.dispatchEvent(new CustomEvent("hide"));
   }
 
-  /** Swaps the identity popover for the collection search, on the same spot. */
-  function openAdd() {
-    close();
-    setTimeout(() => addAnchor?.dispatchEvent(new CustomEvent("show")), 0);
-  }
-
-  function closeAdd() {
-    addAnchor?.dispatchEvent(new CustomEvent("hide"));
-  }
-
-  async function link(item: { id?: IRecordId }) {
-    const id = item?.id;
-    closeAdd();
-    if (!id) return;
+  async function link(id: IRecordId) {
     if (collections.some((collection) => resourceInList(id)(collection.id))) {
       toasts.error("Already in this collection.");
       return;
     }
-    try {
-      await onLink(id);
-    } catch (error) {
-      logger.error({ at: "ResourceIdentity.link", error });
-      toasts.error();
-    }
+    await onLink(id);
   }
 </script>
 
@@ -117,13 +99,19 @@
     type="button"
     class={cn(
       "relative inline-flex shrink-0 items-center pl-1 pr-1.5 mr-0.5 rounded-md text-fgs1 hover:bg-bgs3 aria-expanded:bg-bgs3",
-      isLarge ? "h-10" : "h-8"
+      isLarge ? "h-11" : "h-8"
     )}
-    class:pr-3={collections.length > 0}
     aria-label={label}
     data-testid="resource-identity"
     data-collection-count={collections.length}
-    use:tooltip={{ text: label, isPlainText: true, direction: Placement.Right }}
+    onchange={(event: Event) =>
+      (isOpen = (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
+    use:tooltip={{
+      text: label,
+      isPlainText: true,
+      direction: Placement.Bottom,
+      disabled: isOpen
+    }}
     use:popover={{
       content: ResourceIdentityPopover,
       placement: Placement.BottomLeft,
@@ -134,11 +122,12 @@
         getCollections: () => collections,
         typeIcon,
         typeLabel,
+        collectionResource,
         onBrowseType,
         onOpenCollection,
+        onLink: link,
         onUnlink,
         isReadOnly,
-        onAddRequest: openAdd,
         closeCallback: close
       }
     }}
@@ -168,33 +157,6 @@
           aria-hidden="true">+{stack.overflow}</span
         >
       {/if}
-      <span
-        class="absolute right-0 bottom-0.5 flex h-3.5 w-3.5 items-center justify-center rounded bg-bgs1 ring-1 ring-brs2"
-        aria-hidden="true"
-      >
-        <Icon icon={typeIcon} size={Size.xxs} />
-      </span>
     {/if}
   </button>
-  {#if !isReadOnly}
-    <span
-      bind:this={addAnchor}
-      class="absolute left-0 bottom-0 w-px h-px pointer-events-none"
-      aria-hidden="true"
-      use:popover={{
-        content: LinkSearch,
-        placement: Placement.BottomLeft,
-        id: "resource-identity-add-popover",
-        isRenderAsModalForCW: true,
-        cwModalPosition: Placement.Top,
-        componentProps: {
-          onSelectCallback: link,
-          onHideCallback: closeAdd,
-          searchQuery: "",
-          accessPoint: ResourceAccessPoint.NODE,
-          isCollectionsLane: true
-        }
-      }}
-    ></span>
-  {/if}
 </span>

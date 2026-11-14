@@ -105,6 +105,7 @@
     collectionIds={$objective.collections ?? []}
     typeIcon={resolveObjectiveTypeIcon($objective.type) ?? "objective"}
     typeLabel={`${enumToString($objective.type)} objective`}
+    collectionResource={Resource.objective}
     onBrowseType={browseObjectiveType}
     onOpenCollection={openIdentityCollection}
     onLink={(id) => objective.linkCollection(id)}

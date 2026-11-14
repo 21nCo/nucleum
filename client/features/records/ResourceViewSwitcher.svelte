@@ -11,7 +11,10 @@
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
-  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import {
+    isInPlaceResource,
+    resolveInPlaceResourceClose
+  } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { determineResourceType } from "@nucleum/datafn/resource.utils";
   import {
@@ -30,7 +33,8 @@
     onAction = undefined,
     isFloatingHidden = false,
     contextMenuResolver = undefined,
-    title = undefined
+    title = undefined,
+    isTitleHidden = false
   }: {
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
@@ -49,9 +53,12 @@
       | undefined;
     /** Replaces the context zone title while the tabs show there. */
     title?: Snippet;
+    /** Hides the context zone title, such as while the body shows it. */
+    isTitleHidden?: boolean;
   } = $props();
 
   const isInPlace = isInPlaceResource();
+  const closeInPlace = resolveInPlaceResourceClose();
   const isKeyedMenu = $derived(isContextZoneAccessMode(accessMode) || isInPlace);
   const keyedMenuResolver = $derived(
     contextMenuResolver && isKeyedMenu
@@ -61,7 +68,12 @@
   const isContextZoneHosted = contextZone.isHosted;
   const contextZoneEntryWidth = contextZone.entryWidth;
   const isInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlace
+    )
   );
 
   const views = $derived<ContextZoneViews>({
@@ -93,10 +105,17 @@
   />
 {/if}
 {#if isInContextZone}
-  <ContextZoneContent isInlineFallback={false} {views} {title}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    {views}
+    {title}
+    {isTitleHidden}
+    isNested={isInPlace}
+  >
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
+      onCloseInPlace={closeInPlace}
       {resourceStore}
       {panels}
       {isConstrainedWidth}

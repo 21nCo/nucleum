@@ -9,10 +9,7 @@
   import { Resource } from "@nucleum/datafn/resource.enum";
   import view from "@21n/ui/environment/view.store";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
-  import {
-    CollectionLayout,
-    CollectionType
-  } from "@nucleum/features/collections/collection.type";
+  import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -173,42 +170,7 @@
   }
 
   async function createCollection(label: string, resource: Resource | undefined) {
-    const collectionId = generateResourceId(Resource.collection);
-    const viewId = generateResourceId(Resource.view);
-    const collection = {
-      id: collectionId,
-      label,
-      type: CollectionType.TYPED,
-      typeToExtend: "",
-      resource: resource ?? Resource.node
-    };
-    await datafn.view.mutate({
-      operation: "insert",
-      id: viewId,
-      record: {
-        id: viewId,
-        layout: CollectionLayout.BOARD,
-        label: "Default",
-        tabBy: "none",
-        groupBy: "none",
-        subGroupBy: "none"
-      }
-    });
-    await datafn.collection.mutate([
-      {
-        operation: "insert",
-        id: collectionId,
-        record: collection
-      },
-      {
-        operation: "relate",
-        id: collectionId,
-        relations: {
-          views: [{ $ref: viewId, sortOrder: 0 }]
-        }
-      }
-    ]);
-    return [collection];
+    return [await createTypedCollection(label, resource ?? Resource.node)];
   }
 
   async function onEmptyEnter(
