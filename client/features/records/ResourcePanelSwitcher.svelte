@@ -43,12 +43,6 @@
      * fit move into a More menu.
      */
     entryWidth?: number | undefined;
-    /**
-     * Closes a resource shown in place inside another page, such as a space.
-     * The `tabs` variant renders in the top bar, outside that page's context,
-     * so it takes the handler here.
-     */
-    onCloseInPlace?: (() => void) | undefined;
     contextMenuResolver?:
       | (() =>
           | {
@@ -68,8 +62,7 @@
     isFloatingHidden = false,
     variant = "floating",
     entryWidth = undefined,
-    contextMenuResolver = undefined,
-    onCloseInPlace = undefined
+    contextMenuResolver = undefined
   }: Props = $props();
   const isInPlace = isInPlaceResource();
   const closeInPlace = resolveInPlaceResourceClose();
@@ -134,7 +127,7 @@
         {parentBgIndex}
         class="h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
         id="resourcePanelContextMenu"
-        icon="more-outline-horizontal"
+        icon={variant === "tabs" ? "more" : "more-outline-horizontal"}
         heading="Actions"
         onAction={handleContextMenuAction}
       />
@@ -190,17 +183,6 @@
         bind:offsetWidth={trailingWidth}
       >
         {@render actionsMenu(1)}
-        {#if onCloseInPlace}
-          <BoxButton
-            icon="cross"
-            tooltip="Close"
-            ariaLabel="Close"
-            width="px-3"
-            parentBgIndex={1}
-            testId="resource-in-place-close"
-            onclick={() => onCloseInPlace?.()}
-          />
-        {/if}
       </div>
     {/if}
   </div>

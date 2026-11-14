@@ -283,11 +283,11 @@
   {@const host = $hostEntry?.hostTitle}
   {@const above = $activeEntry?.aboveTitle}
   <div
-    class="flex flex-col justify-center min-w-0 gap-0.5"
+    class="relative flex flex-col justify-center min-w-0"
     data-testid="top-bar-nested-titles"
   >
     <div
-      class="flex items-center min-w-0 h-5 gap-1 text-b3 font-normal text-fgs2"
+      class="flex items-center min-w-0 h-4 gap-0.5 -mb-px text-b3 font-normal text-fgs2"
       data-testid="top-bar-host-title"
     >
       {#if host}
@@ -305,7 +305,7 @@
     </div>
     {#if $activeEntry?.title && !($activeEntry.isTitleHidden && !$hostEntry)}
       <div
-        class="flex items-center min-w-0 h-7 [&_[data-testid=resource-identity]]:h-7"
+        class="flex items-center min-w-0 h-7 [&_[data-testid=resource-identity]]:h-7 app-framed:text-base"
         data-testid="top-bar-nested-title"
       >
         {@render $activeEntry.title()}

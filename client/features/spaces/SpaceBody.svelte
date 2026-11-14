@@ -15,6 +15,7 @@
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { resolveSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
+  import type SpaceSideNavComponent from "@nucleum/features/spaces/SpaceSideNav.svelte";
   import SpaceTopBarTitle from "@nucleum/features/spaces/SpaceTopBarTitle.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
@@ -44,6 +45,7 @@
 
   const store = ActiveSpaceStore.resolve(spaceId);
   const isContextZoneHosted = contextZone.isHosted;
+  let sideNav = $state<SpaceSideNavComponent | undefined>();
   const viewStore = $derived(
     ancestors.length ? ActiveSpaceStore.resolve(ancestors[0]) : store
   );
@@ -164,8 +166,13 @@
 {/snippet}
 
 {#snippet spaceHostTitle()}
-  <!-- Read-only above the item opened inside the space. -->
-  <SpaceTopBarTitle store={viewStore} isCompact={true} />
+  <!-- Above an item opened inside the space: back, and the space to close it. -->
+  <SpaceTopBarTitle
+    store={viewStore}
+    isCompact={true}
+    onBack={() => sideNav?.goBack()}
+    onSelect={() => sideNav?.deselect()}
+  />
 {/snippet}
 
 {#snippet header()}
@@ -204,6 +211,7 @@
   <SpaceWall {spaceId} focusChain={ancestors} {header} {onFocusSpace} />
 {:else}
   <SpaceSideNav
+    bind:this={sideNav}
     {spaceId}
     focusChain={ancestors}
     {isEmbedded}

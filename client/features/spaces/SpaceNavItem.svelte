@@ -249,10 +249,11 @@
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
   >
+    <!-- A nested item shows its expand chevron where its icon goes. -->
     {#if isExpandable}
       <button
         type="button"
-        class="flex items-center justify-center w-6 h-6 shrink-0 rounded-md hover:bg-bgs3"
+        class="flex items-center justify-center w-6 h-6 -mr-1 shrink-0 rounded-md hover:bg-bgs3"
         aria-label={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
         aria-expanded={isExpanded}
         onclick={() => nav.onToggle(item.id, isSection)}
@@ -263,8 +264,6 @@
           size={Size.sm}
         />
       </button>
-    {:else}
-      <span class="w-6 shrink-0"></span>
     {/if}
     {#if isEditing}
       <input
@@ -294,7 +293,8 @@
       >
         <span
           class={cn("flex w-5 h-5 shrink-0 items-center justify-center", {
-            "opacity-50": Boolean(status)
+            "opacity-50": Boolean(status),
+            hidden: isExpandable
           })}
         >
           {#if avatar}

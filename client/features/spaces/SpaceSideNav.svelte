@@ -194,6 +194,20 @@
     drilledResource = { resourceId: id, resourceType };
   }
 
+  /** Steps back: from a record opened inside the item, else closes the item. */
+  export function goBack() {
+    closeItem();
+  }
+
+  /** Closes whatever is open, leaving the space with no item shown. */
+  export function deselect() {
+    drilledResource = undefined;
+    isClosedByUser = true;
+    selectedItemId = null;
+    activeHeadingId = undefined;
+    cancelHeadingScroll();
+  }
+
   function closeItem() {
     // Closing a record opened from inside the item returns to the item.
     if (drilledResource) {

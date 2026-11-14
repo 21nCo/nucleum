@@ -21,11 +21,17 @@
 
   let {
     store,
-    isCompact = false
+    isCompact = false,
+    onBack = undefined,
+    onSelect = undefined
   }: {
     store: ActiveSpaceStore;
     /** A small read-only name, for the row above an item opened inside. */
     isCompact?: boolean;
+    /** With `isCompact`: steps back from the item opened inside the space. */
+    onBack?: () => void;
+    /** With `isCompact`: shows the space itself, closing the open item. */
+    onSelect?: () => void;
   } = $props();
 
   /** Renames through the space's own title-editing flag and label. */
@@ -103,18 +109,40 @@
 {/snippet}
 
 {#if isCompact}
-  <span
-    class="flex items-center gap-1.5 min-w-0 text-b3 text-fgs2"
-    data-testid="space-top-bar-host-title"
-  >
-    <span class="inline-flex shrink-0 items-center justify-center w-4 h-4">
-      {#if isValidAvatar($store?.avatar)}
-        <AvatarRenderer avatar={$store!.avatar!} size={Size.xs} />
-      {:else}
-        <Icon icon={resolveResourceIcon(Resource.space)} size={Size.xs} />
-      {/if}
-    </span>
-    <span class="truncate">{$store?.label || "Untitled space"}</span>
+  <span class="flex items-center min-w-0" data-testid="space-top-bar-host-title">
+    {#if onBack}
+      <!-- Hangs in the tab's left padding so both rows keep one left edge. -->
+      <button
+        type="button"
+        class="absolute -left-[18px] top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-4 h-6 rounded text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        aria-label="Back"
+        data-testid="space-top-bar-back"
+        use:tooltip={{ text: "Back", isPlainText: true, direction: Placement.Bottom }}
+        onclick={onBack}
+      >
+        <Icon icon="chevron-left" size={Size.xs} />
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="flex items-center gap-2.5 min-w-0 h-4 pl-1 pr-1.5 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+      data-testid="space-top-bar-space"
+      use:tooltip={{
+        text: `Show ${$store?.label || "Untitled space"}`,
+        isPlainText: true,
+        direction: Placement.Bottom
+      }}
+      onclick={onSelect}
+    >
+      <span class="inline-flex shrink-0 items-center justify-center w-4 h-4">
+        {#if isValidAvatar($store?.avatar)}
+          <AvatarRenderer avatar={$store!.avatar!} size={Size.xs} />
+        {:else}
+          <Icon icon={resolveResourceIcon(Resource.space)} size={Size.xs} />
+        {/if}
+      </span>
+      <span class="truncate">{$store?.label || "Untitled space"}</span>
+    </button>
   </span>
 {:else}
   <ContextZoneEditableTitle

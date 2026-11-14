@@ -13,7 +13,6 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
   import { Action } from "@nucleum/client/config/action.enum";
-  import AppBreadcrumbs from "@nucleum/shell/navigation/components/AppBreadcrumbs.svelte";
   import {
     resolveObjectiveContextMenu,
     type IActiveObjectiveStore
@@ -101,6 +100,18 @@
   /** Set when the objective shows inside a space, which opens records in place. */
   const openInPlace = resolveInPlaceResourceOpen();
 
+  /** Opens a parent: in place inside a space, otherwise where this one is open. */
+  function openParent(event: MouseEvent, id: string | undefined) {
+    if (!id) return;
+    if (openInPlace && !navigation.determineClickAccessMode(event)) {
+      openInPlace(id);
+      return;
+    }
+    navigation.resourceClickHandler(event, id as never, {
+      replaceId: $objective.id
+    });
+  }
+
   const isReadOnlyMode = $derived(
     !!$objective.isArchived || $objective.trashedAt != null
   );
@@ -145,27 +156,28 @@
 {/snippet}
 
 {#snippet parents()}
+  {@const shown = parentBreadcrumbs.slice(-3)}
   <div
-    class="flex shrink min-w-0 items-center font-normal text-fgs2"
+    class="flex shrink min-w-0 items-center gap-0.5 font-normal text-b3 text-fgs2"
     data-testid="objective-context-breadcrumbs"
   >
-    <AppBreadcrumbs
-      items={parentBreadcrumbs}
-      limit={3}
-      replaceId={$objective.id}
-      isPreventDefault={!!openInPlace}
-      onClick={(event) => {
-        const { event: click, item } = event.detail;
-        if (!item.resourceId) return;
-        if (click instanceof MouseEvent && navigation.determineClickAccessMode(click)) {
-          navigation.resourceClickHandler(click, item.resourceId as never, {
-            replaceId: $objective.id
-          });
-          return;
-        }
-        openInPlace?.(item.resourceId.toString());
-      }}
-    />
+    {#if parentBreadcrumbs.length > shown.length}
+      <span class="shrink-0 px-1 text-fgs3" aria-hidden="true">…</span>
+      <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+    {/if}
+    {#each shown as parent, index (parent.resourceId ?? index)}
+      {#if index > 0}
+        <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+      {/if}
+      <button
+        type="button"
+        class="min-w-0 max-w-[12rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        data-testid="objective-context-parent"
+        onclick={(event) => openParent(event, parent.resourceId)}
+      >
+        {parent.label || "Untitled"}
+      </button>
+    {/each}
   </div>
 {/snippet}
 

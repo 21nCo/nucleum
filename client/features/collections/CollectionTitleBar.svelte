@@ -40,11 +40,7 @@
   import type { ICollection } from "@nucleum/features/collections/collection.type";
   import { tick } from "svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
-  import {
-    isInPlaceResource,
-    resolveInPlaceResourceClose
-  } from "@nucleum/shared-state/resources/in-place-resource";
-  import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import {
     contextZone,
@@ -93,8 +89,7 @@
       isInPlace
     )
   );
-  /** Closes the collection when it is open inside a space. */
-  const closeInPlace = resolveInPlaceResourceClose();
+
   let dev_isEnableMetaViewsToggle: boolean = false;
 
   let isSearchFocused = $state(false);
@@ -240,17 +235,6 @@
         <EditModeDone onDone={onCloseEditMode} />
       {/if}
       {@render collectionActions(false)}
-      {#if isInPlace && closeInPlace}
-        <BoxButton
-          icon="cross"
-          tooltip="Close"
-          ariaLabel="Close"
-          width="px-3"
-          parentBgIndex={1}
-          testId="resource-in-place-close"
-          onclick={() => closeInPlace()}
-        />
-      {/if}
     </div>
   </ContextZoneContent>
 {/if}

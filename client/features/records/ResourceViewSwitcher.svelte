@@ -11,10 +11,7 @@
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
-  import {
-    isInPlaceResource,
-    resolveInPlaceResourceClose
-  } from "@nucleum/shared-state/resources/in-place-resource";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { determineResourceType } from "@nucleum/datafn/resource.utils";
   import {
@@ -61,7 +58,6 @@
   } = $props();
 
   const isInPlace = isInPlaceResource();
-  const closeInPlace = resolveInPlaceResourceClose();
   const isKeyedMenu = $derived(isContextZoneAccessMode(accessMode) || isInPlace);
   const keyedMenuResolver = $derived(
     contextMenuResolver && isKeyedMenu
@@ -119,7 +115,6 @@
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
-      onCloseInPlace={closeInPlace}
       {resourceStore}
       {panels}
       {isConstrainedWidth}
