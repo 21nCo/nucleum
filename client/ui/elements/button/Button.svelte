@@ -120,13 +120,14 @@
   });
 
   /**
-   * Striped hover and open state of the ghost style, written out so the
+   * Striped hover and open state of the ghost style: the stripes `bg()`
+   * gives for `index`, as a toggle's hover does, written out so the
    * stylesheet keeps each class.
    */
   function ghostHoverClass(index: number) {
-    if (index <= 1)
+    if (index <= 0)
       return "hover:bg-bgs1-striped aria-expanded:bg-bgs1-striped";
-    if (index === 2)
+    if (index === 1)
       return "hover:bg-bgs2-striped aria-expanded:bg-bgs2-striped";
     return "hover:bg-bgs3-striped aria-expanded:bg-bgs3-striped";
   }

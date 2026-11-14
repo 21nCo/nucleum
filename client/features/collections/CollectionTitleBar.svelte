@@ -287,7 +287,10 @@
       onUnstar={() => collection.modify({ isStarred: false })}
     />
     {#if $collection.type === CollectionType.TYPED}
-      {@render propertiesIndicator()}
+      <!-- Not a cell: room on both sides from the cells around it. -->
+      <span class="flex items-center px-2 app-framed:px-1">
+        {@render propertiesIndicator()}
+      </span>
     {/if}
     {#if $collection.totalItemCount}
       <Button
@@ -321,6 +324,8 @@
       tooltip="Enter edit mode"
       isBoxed={isActionsInContextZone}
       size={isActionsInContextZone ? Size.sm : Size.md}
+      bgSize={isActionsInContextZone ? Size.sm : Size.md}
+      parentBgIndex={isActionsInContextZone ? 2 : 1}
       on={Boolean($collection.isInEditMode)}
       onChange={(event) => ($collection.isInEditMode = event.detail)}
     />
@@ -336,7 +341,9 @@
     size={Size.lg}
   />
   {#if isSingleViewMode}
-    <AddResourceAction {onAdd} variant="default" />
+    <span class={cn("flex items-center", isActionsInContextZone && "px-2 app-framed:px-1")}>
+      <AddResourceAction {onAdd} variant="default" />
+    </span>
   {/if}
   {#if isCloseShown}
     <ResourceInlineCloseButton

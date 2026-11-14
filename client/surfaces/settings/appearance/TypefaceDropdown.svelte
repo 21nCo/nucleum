@@ -28,7 +28,9 @@
   }
 </script>
 
-<div class="w-full max-h-60 overflow-y-auto bg-bgs1">
+<div
+  class="w-full max-h-60 overflow-y-auto bg-bgs1 border border-brs2 rounded-md"
+>
   {#each fontOptions as font}
     <button
       class={cn(

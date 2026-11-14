@@ -32,7 +32,8 @@
     contextMenuResolver = undefined,
     title = undefined,
     isTitleHidden = false,
-    aboveTitle = undefined
+    aboveTitle = undefined,
+    isEditBarShown = false
   }: {
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
@@ -55,6 +56,11 @@
     isTitleHidden?: boolean;
     /** Small row above the context zone title, such as an objective's parents. */
     aboveTitle?: Snippet;
+    /**
+     * Keeps the close-edit-mode bar at the bottom for a resource whose edit
+     * mode edits more than its title, such as an objective's details.
+     */
+    isEditBarShown?: boolean;
   } = $props();
 
   const isInPlace = isInPlaceResource();
@@ -123,7 +129,15 @@
       contextMenuResolver={keyedMenuResolver}
     />
   </ContextZoneContent>
-  <!-- The top bar title's own save and cancel close edit mode here. -->
+  <!-- The top bar title's own save and cancel close a title edit. -->
+  {#if isEditBarShown}
+    <ResourcePanelSwitcher
+      variant="edit-bar"
+      {resourceStore}
+      {panels}
+      {accessMode}
+    />
+  {/if}
 {:else}
   <ResourcePanelSwitcher
     {resourceStore}

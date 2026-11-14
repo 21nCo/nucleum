@@ -22,7 +22,8 @@
     children = undefined,
     popover = undefined,
     onShow = undefined,
-    isCell = false
+    isCell = false,
+    width = undefined
   }: {
     class?: string;
     style?: InputStyle;
@@ -37,6 +38,8 @@
     onShow?: ((event: CustomEvent<void>) => void) | undefined;
     /** A boxed-style cell: as tall as its row, square corners, side borders only. */
     isCell?: boolean;
+    /** Width class of the whole field, such as w-72. */
+    width?: string;
   } = $props();
   let popoverRef: any;
   let isOptionsVisible = $state(false);
@@ -58,7 +61,7 @@
   }
 </script>
 
-<FormControlLabelWrapper props={label} {size}>
+<FormControlLabelWrapper props={label} {size} isFill={isCell} {width}>
   <Popover
     bind:this={popoverRef}
     onShow={onPopoverShow}

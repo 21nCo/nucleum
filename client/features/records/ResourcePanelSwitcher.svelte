@@ -113,6 +113,7 @@
     {isIconOnlyMode}
     isOverflowToMenu={variant === "tabs"}
     overflowWidth={variant === "tabs" ? tabsWidth : undefined}
+    trackSize={variant === "tabs" ? Size.sm : Size.md}
   />
 {/snippet}
 

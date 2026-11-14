@@ -383,6 +383,7 @@
     {isFocused}
     {label}
     {isCell}
+    {width}
     size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}
   >

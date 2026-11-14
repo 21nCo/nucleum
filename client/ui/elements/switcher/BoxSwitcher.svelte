@@ -26,6 +26,7 @@
     isActiveIndicatorOnTop = false,
     isOverflowToMenu = false,
     overflowWidth = undefined,
+    trackSize = Size.md,
     onSelect = undefined
   }: {
     options: ISelectItem[];
@@ -49,6 +50,11 @@
      * the switcher measures the room it is given.
      */
     overflowWidth?: number | undefined;
+    /**
+     * Height of the framed track: small is 32px, like a small control such
+     * as a top bar menu; medium is 40px.
+     */
+    trackSize?: Size.sm | Size.md;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
   $effect(() => {
@@ -259,8 +265,11 @@
             [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
           },
           $shape.isFramed && {
-            [`h-8 ${$shape.radiusClass}`]: true,
-            "text-fgs3 hover:text-fgs1 hover:bg-bgs2-striped": !isSelected,
+            [$shape.radiusClass]: true,
+            "h-6": trackSize === Size.sm,
+            "h-8": trackSize === Size.md,
+            // One shade above the track, so the stripes show on it.
+            "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
             "bg-bgs1 shadow-sm": isSelected,
             "text-fgs1": isSelected && !isAccentColor,
             "text-aps1": isSelected && isAccentColor
@@ -300,7 +309,8 @@
         class={cn("flex items-center justify-center", {
           "px-3": size === Size.sm,
           "px-4": size === Size.md,
-          "h-8": $shape.isFramed
+          "h-6": $shape.isFramed && trackSize === Size.sm,
+          "h-8": $shape.isFramed && trackSize === Size.md
         })}
       >
         {@render moreContent()}
@@ -320,7 +330,9 @@
             "px-3": size === Size.sm,
             "px-4": size === Size.md,
             "h-full": !$shape.isFramed,
-            [`h-8 ${$shape.radiusClass} hover:bg-bgs2-striped`]: $shape.isFramed
+            [`${$shape.radiusClass} hover:bg-bgs3-striped`]: $shape.isFramed,
+            "h-6": $shape.isFramed && trackSize === Size.sm,
+            "h-8": $shape.isFramed && trackSize === Size.md
           }
         )}
       >

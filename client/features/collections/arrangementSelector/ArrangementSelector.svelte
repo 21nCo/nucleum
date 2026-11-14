@@ -129,6 +129,8 @@
     icon={resolveIcon(arrangement)}
     {isBoxed}
     {size}
+    bgSize={size}
+    parentBgIndex={isBoxed ? 2 : 1}
     bind:on={isPopoverVisible}
   />
 </div>

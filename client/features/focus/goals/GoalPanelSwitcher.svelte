@@ -196,6 +196,7 @@
 
 <ResourceViewSwitcher
   title={contextTitle}
+  isEditBarShown={true}
   aboveTitle={parentBreadcrumbs.length > 0 && !$objective.isInEditMode
     ? parents
     : undefined}
