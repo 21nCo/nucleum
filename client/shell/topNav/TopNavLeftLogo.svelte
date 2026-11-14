@@ -69,6 +69,13 @@
     action && {
       "px-[1.08rem]": isHideMenuLabels,
       "px-[2.08rem]": !isHideMenuLabels
+    },
+    // Framed: a square control centred over the app menu column, as the
+    // top bar's close button is.
+    "app-framed:w-10 app-framed:px-0 app-framed:justify-center",
+    {
+      "app-framed:mx-2": isHideMenuLabels,
+      "app-framed:mx-6": !isHideMenuLabels
     }
   )}
   onclick={() => {
