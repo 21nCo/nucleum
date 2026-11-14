@@ -280,6 +280,19 @@ export function updateItemLabel(
   return cloned;
 }
 
+/** Copies the tree with `patch` merged into the item with this id. */
+export function updateItemFields(
+  items: ISpaceNavItem[],
+  id: string,
+  patch: Partial<ISpaceNavItem>
+) {
+  const cloned = cloneNavItems(items);
+  const path = findItemPath(cloned, id);
+  const item = path ? getItemByPath(cloned, path) : undefined;
+  if (item) Object.assign(item, patch);
+  return cloned;
+}
+
 /** Lists every item in tree order. */
 export function flattenNavItems(items: ISpaceNavItem[] = []): ISpaceNavItem[] {
   const result: ISpaceNavItem[] = [];

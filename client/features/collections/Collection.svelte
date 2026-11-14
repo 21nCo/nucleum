@@ -639,6 +639,8 @@
       collection.modify({ typeToExtend: null });
     }
   }
+  /** Set while the top bar holds the collection's title bar controls. */
+  let isTitleBarInTopBar = $state(false);
 </script>
 
 {#if !$collection || $collection.isPageLoading || !isReady || isInitializing}
@@ -719,10 +721,13 @@
             "p-2": isConstrainedWidth,
             "otop:pt-12": !$collection.cover || positionFromTop === 0,
             "max-w-full overflow-x-auto":
-              accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+              accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+            // The top bar holds the title bar; the bar stays mounted to fill it.
+            hidden: isTitleBarInTopBar
           })}
         >
           <CollectionTitleBar
+            bind:isBodyHidden={isTitleBarInTopBar}
             onCloseEditMode={closeEditMode}
             {collection}
             {accessMode}

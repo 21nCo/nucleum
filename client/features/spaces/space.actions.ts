@@ -91,8 +91,14 @@ export function confirmSpaceItemDelete(params: {
   const isSection = item.type === SpaceNavItemType.SECTION;
   const nested = flattenNavItems(item.children ?? []).length;
   confirmationNotification.notify({
-    title: isSection ? "Delete section" : "Remove from space",
-    message: isSection
+    title: isSection
+      ? "Delete section"
+      : item.type === SpaceNavItemType.DIVIDER
+        ? "Remove divider"
+        : "Remove from space",
+    message: item.type === SpaceNavItemType.DIVIDER
+      ? "Remove this divider from the space?"
+      : isSection
       ? `Delete **${label}**${nested ? ` and the ${nested} item${nested === 1 ? "" : "s"} inside it` : ""} from this space? The records themselves are not deleted.`
       : item.type === SpaceNavItemType.PAGE
         ? `Remove the link to **${label}** from this space?`

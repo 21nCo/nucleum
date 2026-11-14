@@ -10,6 +10,10 @@
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
   import SpaceHeadingTree from "@nucleum/features/spaces/SpaceHeadingTree.svelte";
+  import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
+  import { popover } from "@21n/ui/actions/popover.action";
+  import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import {
     SpaceNavItemType,
     type ISpaceNavItem,
@@ -44,6 +48,7 @@
   let renameInput = $state<HTMLInputElement>();
 
   const isSection = $derived(item.type === SpaceNavItemType.SECTION);
+  const isDivider = $derived(item.type === SpaceNavItemType.DIVIDER);
   const resourceItem = $derived(
     item.type === SpaceNavItemType.RESOURCE
       ? (item as ISpaceResourceNavItem)
@@ -76,7 +81,9 @@
     nav.isEditMode && isSection && nav.targetSectionId === item.id
   );
   const label = $derived(
-    isSection
+    isDivider
+      ? item.label || "Divider"
+      : isSection
       ? item.label || "Untitled section"
       : pageItem
         ? pageRoute?.label || item.label || pageItem.path
@@ -99,7 +106,36 @@
         : undefined
   );
   const isUnavailable = $derived(isSpaceItemBlocked(status));
-  const hasHeadings = $derived(isMarkdownPage && !isUnavailable);
+  /** Headings list only when turned on for this page in the space. */
+  const isHeadingsShown = $derived(Boolean(resourceItem?.isHeadingsShown));
+  const hasHeadings = $derived(
+    isMarkdownPage && !isUnavailable && isHeadingsShown
+  );
+
+  /** The row's right-click menu: what this space shows for the item. */
+  function resolveRowMenu() {
+    const items = [];
+    if (isMarkdownPage && resourceItem) {
+      items.push({
+        label: isHeadingsShown ? "Hide headings" : "Show headings",
+        value: "headings",
+        icon: "list",
+        callback: async () =>
+          nav.onUpdateItem(item.id, { isHeadingsShown: !isHeadingsShown })
+      });
+    }
+    items.push({
+      label: isSection
+        ? "Delete section"
+        : isDivider
+          ? "Remove divider"
+          : "Remove from space",
+      value: "remove",
+      icon: "trash",
+      callback: async () => nav.onDelete(item, label)
+    });
+    return [{ group: "space", heading: "Space options", items }];
+  }
   const isExpandable = $derived(
     (isSection && (item.children?.length ?? 0) > 0) || hasHeadings
   );
@@ -145,7 +181,9 @@
   function saveLabel() {
     if (!isEditing) return;
     const trimmed = editLabel.trim();
-    if (trimmed && trimmed !== item.label) nav.onRename(item.id, trimmed);
+    // A divider's label is optional, so it can be cleared.
+    if ((trimmed || isDivider) && trimmed !== item.label)
+      nav.onRename(item.id, trimmed);
     else nav.onCancelEdit();
   }
 
@@ -221,7 +259,7 @@
 </script>
 
 <li
-  class="flex flex-col w-full"
+  class={cn("flex flex-col w-full", isDivider && "pt-4")}
   data-id={item.id}
   data-testid="space-nav-item"
   data-item-type={item.type}
@@ -231,7 +269,9 @@
       "group relative flex items-center gap-1 pr-1 py-1 border-y transition-colors",
       {
         "bg-bgs2 border-brs2 app-framed:bg-bgs3": isActive || isAddTarget,
-        "border-transparent hover:bg-bgs2-striped": !isActive && !isAddTarget,
+        "border-transparent hover:bg-bgs2-striped":
+          !isActive && !isAddTarget && !isDivider,
+        "border-transparent": isDivider,
         "opacity-50": nav.draggedItemId === item.id,
         "border-t-aps1": dropPosition === "before",
         "border-b-aps1": dropPosition === "after",
@@ -242,6 +282,14 @@
     )}
     style:padding-left={`${Math.min(depth * 1, 5) + 0.25}rem`}
     role="presentation"
+    use:popover={{
+      content: ContextMenu,
+      placement: Placement.BottomLeft,
+      triggerMethod: [PopoverTriggerMethod.RIGHT_CLICK],
+      id: `space-nav-item-menu-${item.id}`,
+      groupId: "spaceNavItemContextMenuGroup",
+      componentProps: { menuResolver: resolveRowMenu }
+    }}
     draggable={nav.isEditMode && !isEditing}
     ondragstart={handleDragStart}
     ondragend={handleDragEnd}
@@ -270,10 +318,23 @@
         bind:this={renameInput}
         bind:value={editLabel}
         class="flex-1 min-w-0 px-2 py-1 rounded-md bg-bgs1 border border-brs2 text-b2 outline-none focus:border-aps1"
-        aria-label="Section name"
+        aria-label={isDivider ? "Divider label" : "Section name"}
+        placeholder={isDivider ? "Divider label (optional)" : undefined}
         onkeydown={onRenameKeydown}
         onblur={saveLabel}
       />
+    {:else if isDivider}
+      <div
+        class="flex flex-1 min-w-0 items-center gap-2 px-1 h-5"
+        data-testid="space-nav-divider"
+      >
+        {#if item.label}
+          <span class="shrink-0 max-w-[70%] truncate text-b4 font-medium uppercase tracking-wide text-fgs3"
+            >{item.label}</span
+          >
+        {/if}
+        <span class="flex-1 h-px bg-brs2" aria-hidden="true"></span>
+      </div>
     {:else}
       <button
         type="button"
@@ -346,7 +407,8 @@
     {/if}
     {#if nav.isEditMode && !isEditing}
       <div class="flex shrink-0 items-center">
-        {#if isSection}
+        {#if isSection || isDivider}
+          {#if isSection}
           <button
             type="button"
             class="p-1 rounded-md hover:bg-bgs3"
@@ -356,6 +418,7 @@
           >
             <Icon icon="plus" size={Size.sm} class="stroke-fgs2" />
           </button>
+          {/if}
           <button
             type="button"
             class="p-1 rounded-md hover:bg-bgs3"

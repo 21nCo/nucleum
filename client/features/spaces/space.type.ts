@@ -18,7 +18,8 @@ export enum SpaceView {
 export enum SpaceNavItemType {
   SECTION = "section",
   RESOURCE = "resource",
-  PAGE = "page"
+  PAGE = "page",
+  DIVIDER = "divider"
 }
 
 /** Fields shared by every entry in a space's item tree. */
@@ -42,6 +43,13 @@ export interface ISpaceResourceNavItem extends ISpaceNavItemBase {
   type: SpaceNavItemType.RESOURCE;
   resourceId: IRecordId;
   resourceType: Resource;
+  /** For a Markdown page: lists its headings under it in the side nav. */
+  isHeadingsShown?: boolean;
+}
+
+/** A line between items, with an optional label, that opens nothing. */
+export interface ISpaceDividerNavItem extends ISpaceNavItemBase {
+  type: SpaceNavItemType.DIVIDER;
 }
 
 /**
@@ -58,7 +66,10 @@ export interface ISpacePageNavItem extends ISpaceNavItemBase {
 export type ISpaceLeafNavItem = ISpaceResourceNavItem | ISpacePageNavItem;
 
 export type ISpaceNavItem =
-  ISpaceSectionNavItem | ISpaceResourceNavItem | ISpacePageNavItem;
+  | ISpaceSectionNavItem
+  | ISpaceResourceNavItem
+  | ISpacePageNavItem
+  | ISpaceDividerNavItem;
 
 /** Persisted space record. */
 export type ISpace = IMemotronItemBase &

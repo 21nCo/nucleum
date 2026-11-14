@@ -40,6 +40,8 @@ export type ISpaceNavContext = {
   onCancelEdit: () => void;
   onDelete: (item: ISpaceNavItem, label: string) => void;
   onAddSection: (parentId?: string) => void;
+  /** Merges fields into an item, such as whether a page lists its headings. */
+  onUpdateItem: (id: string, patch: Partial<ISpaceNavItem>) => void;
   onDragStart: (id: string) => void;
   onDragEnd: () => void;
   onDrop: (detail: {

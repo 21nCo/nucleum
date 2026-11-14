@@ -24,7 +24,8 @@ import {
   normalizeNavItems,
   outdentItem,
   removeItemById,
-  updateItemLabel
+  updateItemLabel,
+  updateItemFields
 } from "@nucleum/features/spaces/space.utils";
 import {
   determineResourceType,
@@ -380,6 +381,29 @@ export class ActiveSpaceStore {
       })
     );
     return isSaved ? item.id : undefined;
+  }
+
+  /** Adds a divider line, optionally labelled, and returns its id. */
+  async addDivider(params: { label?: string; parentId?: string; index?: number }) {
+    const divider: ISpaceNavItem = {
+      id: generateSimpleRandomId(),
+      type: SpaceNavItemType.DIVIDER,
+      label: params.label ?? ""
+    };
+    const isSaved = await this.persistItems(
+      insertItem(this.readItems(), divider, {
+        parentId: params.parentId,
+        index: params.index
+      })
+    );
+    return isSaved ? divider.id : undefined;
+  }
+
+  /** Merges fields into one item, such as whether a page lists its headings. */
+  async updateNavItem(itemId: string, patch: Partial<ISpaceNavItem>) {
+    return this.persistItems(
+      updateItemFields(this.readItems(), itemId, patch)
+    );
   }
 
   async updateNavItemLabel(itemId: string, label: string) {

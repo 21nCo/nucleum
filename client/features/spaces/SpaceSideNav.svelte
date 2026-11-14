@@ -316,6 +316,12 @@
     editingItemId = id;
   }
 
+  /** Adds a divider and starts naming it; the label is optional. */
+  async function addDivider(parentId?: string) {
+    const id = await store.addDivider({ parentId });
+    if (id) editingItemId = id;
+  }
+
   async function addRecord(
     record: {
       id: string;
@@ -413,6 +419,9 @@
     onCancelEdit: () => (editingItemId = null),
     onDelete: confirmDelete,
     onAddSection: addSection,
+    onUpdateItem: (id, patch) => {
+      void store.updateNavItem(id, patch);
+    },
     onDragStart: (id) => {
       draggedItemId = id;
       isRootDragOver = false;
@@ -488,6 +497,8 @@
         onSelect={addRecord}
         onAddSection={() =>
           addSection(targetSection ? targetSectionId! : undefined)}
+        onAddDivider={() =>
+          addDivider(targetSection ? targetSectionId! : undefined)}
       />
     {/if}
   </aside>

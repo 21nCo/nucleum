@@ -17,7 +17,8 @@
     class: className = undefined,
     onClearTarget,
     onSelect,
-    onAddSection
+    onAddSection,
+    onAddDivider
   }: {
     product: Product;
     spaceId: string;
@@ -35,6 +36,8 @@
       targetId: string | undefined
     ) => void;
     onAddSection: () => void;
+    /** Adds a divider line, which can carry a label. */
+    onAddDivider: () => void;
   } = $props();
 </script>
 
@@ -61,14 +64,27 @@
     targetId={targetSection?.id}
     {onSelect}
   />
-  <button
-    type="button"
-    class="flex items-center gap-2 px-2 py-1.5 rounded-md text-b2 text-fgs2 hover:bg-bgs2-striped"
-    data-testid="space-add-section"
-    onclick={onAddSection}
-  >
-    <Icon icon="plus" size={Size.sm} class="stroke-fgs2" />
-    {targetSection ? `Add section in ${targetSection.label}` : "Add section"}
-  </button>
+  <div class="flex items-center gap-1">
+    <button
+      type="button"
+      class="flex flex-1 min-w-0 items-center gap-2 px-2 py-1.5 rounded-md text-b2 text-fgs2 hover:bg-bgs2-striped"
+      data-testid="space-add-section"
+      onclick={onAddSection}
+    >
+      <Icon icon="plus" size={Size.sm} class="stroke-fgs2" />
+      <span class="truncate"
+        >{targetSection ? `Add section in ${targetSection.label}` : "Add section"}</span
+      >
+    </button>
+    <button
+      type="button"
+      class="flex shrink-0 items-center gap-2 px-2 py-1.5 rounded-md text-b2 text-fgs2 hover:bg-bgs2-striped"
+      data-testid="space-add-divider"
+      onclick={onAddDivider}
+    >
+      <Icon icon="minus" size={Size.sm} class="stroke-fgs2" />
+      Add divider
+    </button>
+  </div>
   <p class="text-b4 text-fgs3">{hint}</p>
 </section>

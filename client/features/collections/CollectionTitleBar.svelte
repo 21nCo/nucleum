@@ -64,7 +64,8 @@
     onSearch = undefined,
     onAdd = undefined,
     onCloseEditMode = undefined,
-    additionalContent = undefined
+    additionalContent = undefined,
+    isBodyHidden = $bindable(false)
   }: {
     searchQuery?: string;
     collection: IActiveCollectionStore;
@@ -79,6 +80,11 @@
     /** Saves and leaves edit mode; offered in the context zone. */
     onCloseEditMode?: () => void;
     additionalContent?: Snippet | undefined;
+    /**
+     * Set while the top bar holds the title bar's controls, so the page can
+     * drop the space around the (then empty) body title bar.
+     */
+    isBodyHidden?: boolean;
   } = $props();
   const isContextZoneHosted = contextZone.isHosted;
   const isInPlace = isInPlaceResource();
@@ -92,6 +98,33 @@
   );
 
   let dev_isEnableMetaViewsToggle: boolean = false;
+
+  /**
+   * The top bar holds the title, search, properties and actions; the body
+   * title bar stays only for embeds and while editing the collection.
+   */
+  const isBodyBarHidden = $derived(
+    isActionsInContextZone &&
+      accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED &&
+      !$collection.isInEditMode
+  );
+  $effect(() => {
+    isBodyHidden = isBodyBarHidden;
+  });
+
+  /** The top bar search, expanded from its icon; hides the other actions. */
+  let isTopSearchOpen = $state(false);
+  let topSearchRef = $state<TextInput | undefined>(undefined);
+  async function openTopSearch() {
+    isTopSearchOpen = true;
+    await tick();
+    topSearchRef?.focus();
+  }
+  function closeTopSearch() {
+    searchQuery = "";
+    onSearch?.();
+    isTopSearchOpen = false;
+  }
 
   let isSearchFocused = $state(false);
   let searchBoxRef = $state<TextInput | undefined>(undefined);
@@ -186,6 +219,108 @@
   />
 {/snippet}
 
+{#snippet propertiesIndicator()}
+  <button
+    class="flex shrink-0 text-b3 text-fgs3 rounded-md border border-brs3 hover:bg-bgs2"
+    onclick={openPropertiesEditor}
+    data-testid="collection-properties-indicator"
+    use:tooltip={{
+      text: "Edit properties"
+    }}
+  >
+    <span class="flex gap-2 items-center px-2 py-0.5">
+      <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
+      {$collection.properties?.length ?? 0}
+    </span>
+    {#if $collection.typeToExtend}
+      <span class="flex rounded-r-md bg-bgs2 px-2 py-0.5">
+        + {$collection.typeToExtend.properties?.length ?? 0}
+      </span>
+    {/if}
+  </button>
+{/snippet}
+
+{#snippet topBarControls()}
+  {#if isTopSearchOpen}
+    <div
+      class="flex items-center w-64 lp:w-80 h-9 px-3 rounded-full border border-aps1"
+      data-testid="collection-top-bar-search"
+      role="search"
+      onkeydown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeTopSearch();
+      }}
+    >
+      <TextInput
+        style={InputStyle.PLAIN}
+        bind:value={searchQuery}
+        bind:this={topSearchRef}
+        icon="search"
+        width="w-full"
+        placeholder={resolveSearchPlaceholder($collection.totalItemCount ?? 0)}
+        isShowClearControl={true}
+        onBlur={() => {
+          if (!searchQuery) isTopSearchOpen = false;
+        }}
+        onCancel={closeTopSearch}
+        onInput={onSearchQueryChange}
+      />
+    </div>
+  {:else}
+    {#if $collection.description}
+      <button
+        class="flex shrink-0 justify-center items-center w-8 h-8 rounded-md text-fgs2 hover:bg-bgs3"
+        use:popover={{
+          triggerMethod: [PopoverTriggerMethod.HOVER, PopoverTriggerMethod.CLICK],
+          content: Tooltip,
+          componentProps: {
+            info: { body: $collection.description, size: Size.sm }
+          }
+        }}
+        type="button"
+        aria-label="Collection description"
+        data-testid="collection-top-bar-description"
+      >
+        <Icon icon="info" size={Size.sm} />
+      </button>
+    {/if}
+    {#if $collection.isStarred}
+      <button
+        class="flex shrink-0 items-center justify-center w-8 h-8 rounded-md hover:bg-bgs3"
+        type="button"
+        aria-pressed={$collection.isStarred}
+        onclick={() => {
+          collection.modify({ isStarred: false });
+        }}
+        use:tooltip={{ text: "Unstar collection" }}
+      >
+        <RecordStarStatusFeedback isStarred={$collection.isStarred} size={Size.md} />
+      </button>
+    {/if}
+    {#if $collection.type === CollectionType.TYPED}
+      {@render propertiesIndicator()}
+    {/if}
+    {#if $collection.totalItemCount}
+      <button
+        type="button"
+        class="flex shrink-0 items-center justify-center w-8 h-8 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        aria-label={resolveSearchPlaceholder($collection.totalItemCount)}
+        data-testid="collection-top-bar-search-open"
+        use:tooltip={{
+          text: resolveSearchPlaceholder($collection.totalItemCount),
+          direction: Placement.Bottom
+        }}
+        onclick={openTopSearch}
+      >
+        <Icon icon="search" size={Size.md} />
+      </button>
+    {/if}
+    {@render collectionActions(false)}
+  {/if}
+{/snippet}
+
 {#snippet collectionActions(isCloseShown: boolean)}
   {@render additionalContent?.()}
   {#if !$collection.isInEditMode && dev_isEnableMetaViewsToggle}
@@ -237,7 +372,11 @@
       {#if $collection.isInEditMode && onCloseEditMode}
         <EditModeDone onDone={onCloseEditMode} />
       {/if}
-      {@render collectionActions(false)}
+      {#if $collection.isInEditMode}
+        {@render collectionActions(false)}
+      {:else}
+        {@render topBarControls()}
+      {/if}
     </div>
   </ContextZoneContent>
 {/if}
@@ -250,6 +389,7 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
+{#if !isBodyBarHidden}
 <div
   class={cn(
     "min-w-0 flex-1 gap-2 items-center sticky- top--0 py--6",
@@ -470,3 +610,4 @@
     </span>
   {/if}
 </div>
+{/if}
