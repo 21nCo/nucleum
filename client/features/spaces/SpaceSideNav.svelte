@@ -235,6 +235,15 @@
     { axis: "vertical" }
   );
 
+  /** Opens an item, or closes it when it is already the one shown. */
+  function toggleItem(item: ISpaceResourceNavItem) {
+    if (item.id === selectedItemId && !drilledResource) {
+      deselect();
+      return;
+    }
+    openItem(item);
+  }
+
   function openItem(item: ISpaceResourceNavItem) {
     isClosedByUser = false;
     drilledResource = undefined;
@@ -394,7 +403,7 @@
     targets,
     isTargetsLoaded,
     loopIds: new Set([...focusChain, spaceId]),
-    onOpen: openItem,
+    onOpen: toggleItem,
     onOpenHeading: openHeading,
     onFocusSpace: focusSpace,
     onSelectSection: selectSection,

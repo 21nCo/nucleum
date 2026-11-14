@@ -18,6 +18,7 @@
     isNested = false,
     hostTitle = undefined,
     aboveTitle = undefined,
+    onNestedBack = undefined,
     fallback = undefined,
     isInlineFallback = true
   }: {
@@ -42,6 +43,8 @@
     hostTitle?: Snippet;
     /** Small row above this entry's title, such as an objective's parents. */
     aboveTitle?: Snippet;
+    /** Steps back from a nested entry shown after this one. */
+    onNestedBack?: () => void;
     /** Renders in place of `children` when no top bar hosts the zone. */
     fallback?: Snippet;
     /** Renders the controls in place when no top bar hosts the zone. */
@@ -97,6 +100,9 @@
       },
       get aboveTitle() {
         return aboveTitle;
+      },
+      get onNestedBack() {
+        return onNestedBack;
       }
     });
   });

@@ -20,6 +20,7 @@
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
+  import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
@@ -63,6 +64,8 @@
   let isDirty = false;
   let pendingSave: Promise<unknown> | undefined;
 
+  /** Set when the title renders in the top bar: full height, or the compact second row. */
+  const density = getTitleDensity();
   const queue = resolveTitleSaveQueue(untrack(() => store.id.toString()));
   const isEditing = $derived($store.isInEditMode);
 
@@ -231,6 +234,8 @@
     type="button"
     class={cn(
       "min-w-0 truncate px-1 rounded-md text-left hover:bg-bgs3",
+      density?.() === "bar" && "self-stretch px-2",
+      density?.() === "compact" && "h-6 leading-6",
       className
     )}
     title={renameLabel}

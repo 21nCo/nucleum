@@ -82,7 +82,7 @@
       class={isCompact
         ? "h-5 w-6 rounded"
         : "h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"}
-      icon="more"
+      icon="more-outline-vertical"
       heading="Space"
       tooltip="Space actions"
     />

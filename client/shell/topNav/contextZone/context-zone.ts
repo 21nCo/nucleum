@@ -58,6 +58,11 @@ export type ContextZoneRegistration = {
    * objective's parents.
    */
   aboveTitle?: Snippet;
+  /**
+   * Steps back from a nested entry shown after this one, such as from an
+   * item opened inside a space; the top bar shows its back button for it.
+   */
+  onNestedBack?: () => void;
 };
 
 /** Background class of the context tab when no entry declares one. */
@@ -411,7 +416,11 @@ export const contextZone = {
         },
         isNested: { get: () => registration.isNested, enumerable: true },
         hostTitle: { get: () => registration.hostTitle, enumerable: true },
-        aboveTitle: { get: () => registration.aboveTitle, enumerable: true }
+        aboveTitle: { get: () => registration.aboveTitle, enumerable: true },
+        onNestedBack: {
+          get: () => registration.onNestedBack,
+          enumerable: true
+        }
       }
     );
     entries.update((list) => [...list, entry]);

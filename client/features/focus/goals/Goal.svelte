@@ -1,4 +1,10 @@
 <script lang="ts">
+  import view from "@21n/ui/environment/view.store";
+  import {
+    contextZone,
+    isResourceInContextZone
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import {
     ActiveObjectiveStore,
     resolvePanelOptions,
@@ -55,6 +61,19 @@
   } = $props();
 
   const dev_isPanelSwitcherOnTop = false;
+
+  const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
+  /** The top bar holds the title row, so the constrained header has nothing to show. */
+  const isTitleInContextZone = $derived(
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
+  );
 
   const container =
     getContext<Writable<IContainer | undefined>>(Context.CONTAINER) ||
@@ -203,7 +222,7 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
-            {#if isConstrainedWidth}
+            {#if isConstrainedWidth && (!isTitleInContextZone || dev_isPanelSwitcherOnTop)}
               <div
                 class={cn(
                   "relative flex flex-col w-full overflow-auto gap-3 cw:bg-bgs2 otop:pt-12 shrink-0 border-b border-brs3 app-framed:border-transparent app-framed:!bg-transparent",

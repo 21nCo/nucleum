@@ -278,7 +278,7 @@
       <button
         type="button"
         class={cn(
-          "flex flex-1 min-w-0 items-center gap-2 px-1 py-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
+          "relative flex flex-1 min-w-0 items-center gap-2 px-1 py-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
           {
             "cursor-not-allowed": isUnavailable,
             "font-medium": isSection
@@ -320,6 +320,15 @@
         >
           {label}
         </span>
+        {#if isActive && resourceItem && !isSubSpace && !nav.isEditMode}
+          <span
+            class="absolute inset-0 flex items-center justify-end pr-3 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
+            data-testid="space-item-close-hint"
+            aria-hidden="true"
+          >
+            Click to close
+          </span>
+        {/if}
         {#if status}
           <span class="ml-auto shrink-0 text-b4 text-fgs3">{status.text}</span>
         {:else if isSubSpace}

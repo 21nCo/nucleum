@@ -471,6 +471,11 @@ export const iconMappings: Record<string, IconMapping> = {
     lucide: "more-horizontal",
     solar: "menu-dots-bold"
   },
+  "more-outline-vertical": {
+    phosphor: "dots-three-outline-vertical",
+    lucide: "more-vertical",
+    solar: "menu-dots-bold"
+  },
   bars: {
     phosphor: "list",
     lucide: "menu",

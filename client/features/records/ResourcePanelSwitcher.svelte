@@ -127,7 +127,7 @@
         {parentBgIndex}
         class="h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
         id="resourcePanelContextMenu"
-        icon={variant === "tabs" ? "more" : "more-outline-horizontal"}
+        icon={variant === "tabs" ? "more-outline-vertical" : "more-outline-horizontal"}
         heading="Actions"
         onAction={handleContextMenuAction}
       />

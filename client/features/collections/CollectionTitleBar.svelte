@@ -40,6 +40,7 @@
   import type { ICollection } from "@nucleum/features/collections/collection.type";
   import { tick } from "svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
+  import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import {
@@ -171,17 +172,18 @@
   }
 </script>
 
-{#snippet inPlaceTitle()}
-  <span class="flex items-center gap-2 min-w-0" data-testid="collection-top-bar-title">
-    {#if isValidAvatar($collection.avatar)}
-      <Avatar avatar={$collection.avatar} isInEditMode={false} size={Size.sm} />
-    {:else}
-      <Icon icon="collection" size={Size.sm} class="shrink-0" />
-    {/if}
-    <span class="truncate">
-      {($collection.label ?? "").trim() || "Untitled collection"}
-    </span>
-  </span>
+{#snippet topBarTitle()}
+  <EditableTopBarTitle
+    id={collection.id}
+    label={$collection.label}
+    avatar={$collection.avatar}
+    fallbackIcon="collection"
+    placeholder="Untitled collection"
+    inputLabel="Collection name"
+    testId="collection-top-bar-title"
+    onRename={(label) => collection.modify({ label })}
+    onAvatarChange={(avatar) => collection.modify({ avatar: avatar ?? null } as never)}
+  />
 {/snippet}
 
 {#snippet collectionActions(isCloseShown: boolean)}
@@ -207,6 +209,7 @@
     menuResolver={resolveKeyedCollectionMenu}
     position={Placement.BottomCenter}
     id="collectionContextMenu"
+    icon={isActionsInContextZone ? "more-outline-vertical" : undefined}
     size={Size.lg}
   />
   {#if isSingleViewMode}
@@ -225,7 +228,7 @@
   <ContextZoneContent
     isInlineFallback={false}
     isNested={isInPlace}
-    title={isInPlace ? inPlaceTitle : undefined}
+    title={topBarTitle}
   >
     <div
       class="flex items-center h-full gap-3 px-2"

@@ -4,6 +4,7 @@
   import type { Snippet } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { cn } from "@21n/ui/environment/presentation";
+  import TitleDensityScope from "@nucleum/shell/topNav/contextZone/TitleDensityScope.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { isValidString } from "@21n/shared-utils/text.utils";
@@ -19,7 +20,8 @@
     backId = undefined,
     titleContent = undefined,
     isTitleHidden = false,
-    onBack = undefined
+    onBack = undefined,
+    onLocalBack = undefined
   }: {
     /** Record or page path the visible page shows. */
     subject: ContextZoneSubject;
@@ -29,6 +31,11 @@
     titleContent?: Snippet;
     /** Leaves out the title, keeping only the back button if any. */
     isTitleHidden?: boolean;
+    /**
+     * Steps back within the page, such as out of an item opened inside a
+     * space; shows the back button in place of the trail's.
+     */
+    onLocalBack?: () => void;
     onBack?: () => void;
   } = $props();
 
@@ -65,7 +72,7 @@
   const backLabel = $derived(parentTitle ? `Back to ${parentTitle}` : "Back");
 </script>
 
-{#if ((live && !isMissing) || pageAction) && !(isTitleHidden && !(parent && onBack))}
+{#if ((live && !isMissing) || pageAction) && !(isTitleHidden && !(parent && onBack) && !onLocalBack)}
   <div
     class={cn(
       "flex items-center h-full max-w-[24rem] shrink-[4] pl-2 pr-1 gap-1",
@@ -73,7 +80,18 @@
     )}
     data-testid="top-bar-page-identity"
   >
-    {#if parent && onBack}
+    {#if onLocalBack}
+      <button
+        type="button"
+        data-testid="top-bar-back"
+        aria-label="Back"
+        class="flex items-center justify-center h-8 w-8 shrink-0 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:w-10 app-framed:rounded-[var(--app-control-radius)]"
+        use:tooltip={{ text: "Back", isPlainText: true }}
+        onclick={onLocalBack}
+      >
+        <Icon icon="chevron-left" size={Size.md} />
+      </button>
+    {:else if parent && onBack}
       {#key backLabel}
         <button
           type="button"
@@ -91,10 +109,12 @@
       <!-- The page shows its own title in the body. -->
     {:else if titleContent}
       <div
-        class="flex items-center min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
+        class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
         data-testid="top-bar-page-title"
       >
-        {@render titleContent()}
+        <TitleDensityScope density="bar">
+          {@render titleContent()}
+        </TitleDensityScope>
       </div>
     {:else}
       {#key title}

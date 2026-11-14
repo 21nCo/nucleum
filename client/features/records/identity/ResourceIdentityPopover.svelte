@@ -223,8 +223,11 @@
           class="flex flex-1 min-w-0 items-center gap-2.5 px-2 py-1.5 text-left text-b1 text-fgs1"
           data-testid="resource-identity-collection"
           onclick={(event) => {
-            closeCallback();
-            onOpenCollection(event, collection.id);
+            // Read the handler before closing: closing unmounts this popover.
+            const open = onOpenCollection;
+            const close = closeCallback;
+            open(event, collection.id);
+            close();
           }}
         >
           <IdentityAvatar {collection} />
@@ -271,8 +274,10 @@
       class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1 hover:bg-bgs2"
       data-testid="resource-identity-type"
       onclick={() => {
-        closeCallback();
-        onBrowseType();
+        const browse = onBrowseType;
+        const close = closeCallback;
+        browse();
+        close();
       }}
     >
       <span class="inline-flex shrink-0 items-center justify-center w-[22px] h-[22px]"

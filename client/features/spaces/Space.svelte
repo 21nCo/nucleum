@@ -100,6 +100,7 @@
       isEmbedded={isFromSplitView}
       onBack={back}
       onFocusSpace={focusSpace}
+      onFocusDepth={(depth) => setFocusPath(focusPath.slice(0, depth))}
     />
   {/key}
 {/if}

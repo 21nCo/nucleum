@@ -47,20 +47,25 @@
     "rounded-md p-3": isConstrainedWidth
   })}
 >
-  <div class="flex flex-col gap-2 px-3 pt-3 w-full h-fit">
-    {#if !isConstrainedWidth}
-      <ObjectiveTitleRow {objective} {accessMode} bind:status />
-    {/if}
-    <div class="flex flex-col gap-1">
-      {#if isConstrainedWidth}
-        <span class="text-b2 text-fgs3">Collections</span>
+  {#if !isTitleInContextZone || $objective.isInEditMode}
+    <div class="flex flex-col gap-2 px-3 pt-3 w-full h-fit">
+      {#if !isConstrainedWidth}
+        <ObjectiveTitleRow {objective} {accessMode} bind:status />
       {/if}
-      {#if !$objective.isInEditMode && !isTitleInContextZone}
-        <ObjectiveCollectionsRow {objective} />
-      {/if}
+      <div class="flex flex-col gap-1">
+        {#if isConstrainedWidth}
+          <span class="text-b2 text-fgs3">Collections</span>
+        {/if}
+        {#if !$objective.isInEditMode && !isTitleInContextZone}
+          <ObjectiveCollectionsRow {objective} />
+        {/if}
+      </div>
+      <RecordStatusBanner resource={objective} />
     </div>
-    <RecordStatusBanner resource={objective} />
-  </div>
+  {:else}
+    <!-- The top bar holds the title and collections; only the banner stays. -->
+    <div class="px-3 pt-3 empty:hidden"><RecordStatusBanner resource={objective} /></div>
+  {/if}
   <div
     class={cn({
       "px-3": $objective.subObjectivesLayout === SubObjectivesLayout.STEPS

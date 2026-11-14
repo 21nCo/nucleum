@@ -6,6 +6,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { popover, tooltip } from "@21n/ui/actions/popover.action";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import { getTitleDensity } from "@nucleum/shell/topNav/contextZone/title-density";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
@@ -47,8 +48,12 @@
     size?: "lg";
   } = $props();
 
+  /** Set when the slot renders in the top bar: full height, or the compact second row. */
+  const density = getTitleDensity();
   const isLarge = $derived(size === "lg");
-  const tile = $derived(isLarge ? 34 : 22);
+  const isBar = $derived(!isLarge && density?.() === "bar");
+  const isCompact = $derived(!isLarge && density?.() === "compact");
+  const tile = $derived(isLarge ? 34 : isBar ? 26 : isCompact ? 20 : 22);
   const ring = $derived(isLarge ? "ring-bgs1" : "ring-bgs2");
 
   const ids = $derived(
@@ -93,13 +98,13 @@
   }
 </script>
 
-<span class="relative inline-flex shrink-0">
+<span class={cn("relative inline-flex shrink-0", isBar && "self-stretch")}>
   <button
     bind:this={ref}
     type="button"
     class={cn(
       "relative inline-flex shrink-0 items-center pl-1 pr-1.5 mr-0.5 rounded-md text-fgs1 hover:bg-bgs3 aria-expanded:bg-bgs3",
-      isLarge ? "h-11" : "h-8"
+      isLarge ? "h-11" : isBar ? "h-full" : isCompact ? "h-6" : "h-8"
     )}
     aria-label={label}
     data-testid="resource-identity"
@@ -135,7 +140,7 @@
     {#if collections.length === 0}
       <Icon
         icon={typeIcon}
-        size={isLarge ? Size.lg : Size.sm}
+        size={isLarge ? Size.lg : isBar ? Size.md : Size.sm}
         class="shrink-0"
       />
     {:else}

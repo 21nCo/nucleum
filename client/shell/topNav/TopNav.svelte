@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import TitleDensityScope from "@nucleum/shell/topNav/contextZone/TitleDensityScope.svelte";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
@@ -283,11 +284,11 @@
   {@const host = $hostEntry?.hostTitle}
   {@const above = $activeEntry?.aboveTitle}
   <div
-    class="relative flex flex-col justify-center min-w-0"
+    class="relative flex flex-col justify-center gap-1 min-w-0"
     data-testid="top-bar-nested-titles"
   >
     <div
-      class="flex items-center min-w-0 h-4 gap-0.5 -mb-px text-b3 font-normal text-fgs2"
+      class="flex items-center min-w-0 h-4 gap-0.5 text-b3 font-normal text-fgs2"
       data-testid="top-bar-host-title"
     >
       {#if host}
@@ -305,10 +306,12 @@
     </div>
     {#if $activeEntry?.title && !($activeEntry.isTitleHidden && !$hostEntry)}
       <div
-        class="flex items-center min-w-0 h-7 [&_[data-testid=resource-identity]]:h-7 app-framed:text-base"
+        class="flex items-center min-w-0 h-6 app-framed:text-base"
         data-testid="top-bar-nested-title"
       >
-        {@render $activeEntry.title()}
+        <TitleDensityScope density="compact">
+          {@render $activeEntry.title()}
+        </TitleDensityScope>
       </div>
     {/if}
   </div>
@@ -390,6 +393,7 @@
                 ? nestedTitles
                 : $activeEntry?.title}
               isTitleHidden={!$hostEntry && !!$activeEntry?.isTitleHidden}
+              onLocalBack={$hostEntry?.onNestedBack}
               onBack={isPageFullScreen
                 ? undefined
                 : () => navigation.backInTrail()}

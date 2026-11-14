@@ -116,7 +116,7 @@
 {#snippet editButton()}
   <button
     type="button"
-    class={cn("p-1.5 rounded-md", {
+    class={cn("flex shrink-0 items-center justify-center w-7 h-7 rounded-md", {
       "bg-aps3 text-aps1": isEditMode,
       "hover:bg-bgs2-striped": !isEditMode
     })}

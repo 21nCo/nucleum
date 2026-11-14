@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
   import { toSvelteStore } from "@datafn/svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -30,7 +31,8 @@
     accessMode = undefined,
     isEmbedded = false,
     onBack,
-    onFocusSpace
+    onFocusSpace,
+    onFocusDepth = undefined
   }: {
     spaceId: string;
     /** Space one level up in the focus path, when this space is focused inside another. */
@@ -41,6 +43,8 @@
     isEmbedded?: boolean;
     onBack: () => void;
     onFocusSpace: (spaceId: string) => void;
+    /** Focuses the space at this depth of the open path; 0 is the root. */
+    onFocusDepth?: (depth: number) => void;
   } = $props();
 
   const store = ActiveSpaceStore.resolve(spaceId);
@@ -60,6 +64,28 @@
           { initialData: [] }
         )
       : undefined
+  );
+  /** Spaces focused below the root, down to this one, for the top bar path. */
+  const focusedIds = $derived(
+    ancestors.length ? [...ancestors.slice(1), spaceId] : []
+  );
+  const focusedStore = $derived.by(() =>
+    toSvelteStore<{ id: string; label?: string }[]>(
+      datafn.space.signal({
+        filters: { id: { $in: focusedIds } },
+        select: ["id", "label"],
+        metadata: { includeTrashed: true, includeArchived: true }
+      }),
+      { initialData: [] }
+    )
+  );
+  const focusedPath = $derived(
+    focusedIds.map((id) => ({
+      id,
+      label:
+        ($focusedStore?.data ?? []).find((space) => space.id === id)?.label ||
+        "Untitled space"
+    }))
   );
   let isLoaded = $state(false);
   const view = $derived($viewStore?.view ?? SpaceView.SIDENAV);
@@ -147,6 +173,7 @@
     isInlineFallback={false}
     title={spaceTitle}
     hostTitle={spaceHostTitle}
+    onNestedBack={() => sideNav?.goBack()}
   >
     <SpaceContextZone
       store={viewStore}
@@ -159,20 +186,53 @@
   </ContextZoneContent>
 {/if}
 
+<!-- Sub spaces focused below the root, after its name; each focuses that level. -->
+{#snippet focusedPathTrail(isCompact: boolean, onPick: (depth: number) => void)}
+  {#each focusedPath as level, index (level.id)}
+    <span class="shrink-0 px-0.5 text-fgs3" aria-hidden="true">/</span>
+    {#if index === focusedPath.length - 1 && !isCompact}
+      <span class="min-w-0 truncate px-1" data-testid="space-top-bar-focused"
+        >{level.label}</span
+      >
+    {:else}
+      <button
+        type="button"
+        class={cn(
+          "min-w-0 max-w-[10rem] truncate px-1 rounded hover:bg-bgs3 hover:text-fgs1",
+          isCompact ? "h-4 leading-4 text-b3 text-fgs2" : "h-8 font-normal text-fgs2"
+        )}
+        data-testid="space-top-bar-ancestor"
+        onclick={() => onPick(index + 1)}>{level.label}</button
+      >
+    {/if}
+  {/each}
+{/snippet}
+
 {#snippet spaceTitle()}
   {#key viewStore}
     <SpaceTopBarTitle store={viewStore} />
   {/key}
+  {#if focusedPath.length > 0}
+    {@render focusedPathTrail(false, (depth) => onFocusDepth?.(depth))}
+  {/if}
 {/snippet}
 
 {#snippet spaceHostTitle()}
-  <!-- Above an item opened inside the space: back, and the space to close it. -->
+  <!-- Above an item opened inside the space: the space (or a level of it) closes the item. -->
   <SpaceTopBarTitle
     store={viewStore}
     isCompact={true}
-    onBack={() => sideNav?.goBack()}
-    onSelect={() => sideNav?.deselect()}
+    onSelect={() => {
+      sideNav?.deselect();
+      if (focusedPath.length > 0) onFocusDepth?.(0);
+    }}
   />
+  {#if focusedPath.length > 0}
+    {@render focusedPathTrail(true, (depth) => {
+      if (depth === focusedPath.length) sideNav?.deselect();
+      else onFocusDepth?.(depth);
+    })}
+  {/if}
 {/snippet}
 
 {#snippet header()}
