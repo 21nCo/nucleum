@@ -375,6 +375,8 @@
       <div
         class={cn(
           "app-content context-tab relative z-10 flex min-w-0 shrink h-[calc(100%+1px)] -mb-px border-r border-b border-brs3",
+          // A field ending the tab's row draws its end border with the tab's edge.
+          "has-[[data-cell-end]:focus-within]:border-r-aps1",
           "app-framed:self-end app-framed:h-[calc(100%-var(--app-shell-gap)+1px)] app-framed:-mb-px app-framed:border-0 app-framed:rounded-t-[var(--app-tab-radius)]",
           tabSurface
         )}

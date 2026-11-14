@@ -64,7 +64,10 @@
   }
 </script>
 
-<FormControlLabelWrapper props={label} {size} isFill={isCell} {width}>
+<FormControlLabelWrapper props={label} {size} isFill={isCell}
+  {width}
+  isCellEnd={isCell && cellEdges === "start"}
+>
   <Popover
     bind:this={popoverRef}
     onShow={onPopoverShow}
