@@ -220,7 +220,9 @@
   class={cn(
     // A boxed action fills its cell in the boxed style; elsewhere it is a
     // control of its background size.
-    isBoxed && !children && (isCell ? "h-full w-10 shrink-0" : "flex items-center shrink-0"),
+    isBoxed &&
+      !children &&
+      (isCell ? "flex h-full shrink-0" : "flex items-center shrink-0"),
     className
   )}
   onclick={(event) => {

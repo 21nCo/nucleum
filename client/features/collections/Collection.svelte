@@ -740,9 +740,11 @@
             onAdd={onAddResource}
           >
             {#snippet additionalContent()}
-              <span class="flex items-center gap-2">
+              <span class="flex items-center self-stretch gap-1">
                 {#if isSingleViewMode && !$collection.isInEditMode}
                   <ArrangementSelector
+                    isBoxed={isTitleBarInTopBar}
+                    size={isTitleBarInTopBar ? Size.sm : Size.md}
                     {isBoardContext}
                     resource={$collection.resource}
                     arrangement={activeView?.arrangement ?? Arrangement.LIST}

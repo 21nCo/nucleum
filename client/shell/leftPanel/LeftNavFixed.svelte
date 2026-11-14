@@ -77,7 +77,7 @@
       "app-chrome flex items-center justify-center h-full w-full bg-bgs2",
       $appStore.currentComponent?.panel && {
         "rounded-lg border-none": isRounded,
-        "border-r border-bgs4 app-framed:border-r-0": !isRounded
+        "border-r border-chrome-line app-framed:border-r-0": !isRounded
       }
     )}
   >
@@ -93,7 +93,7 @@
         },
         (!dev_mixedPanel || !$appStore.currentComponent?.panel) && {
           "rounded-lg border-none": isRounded,
-          "border-r border-bgs4 app-framed:border-r-0": !isRounded
+          "border-r border-chrome-line app-framed:border-r-0": !isRounded
         }
       )}
       role="button"

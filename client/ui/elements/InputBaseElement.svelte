@@ -21,7 +21,8 @@
     isActive = $bindable(false),
     children = undefined,
     popover = undefined,
-    onShow = undefined
+    onShow = undefined,
+    isCell = false
   }: {
     class?: string;
     style?: InputStyle;
@@ -34,6 +35,8 @@
     children?: Snippet | undefined;
     popover?: Snippet | undefined;
     onShow?: ((event: CustomEvent<void>) => void) | undefined;
+    /** A boxed-style cell: as tall as its row, square corners, side borders only. */
+    isCell?: boolean;
   } = $props();
   let popoverRef: any;
   let isOptionsVisible = $state(false);
@@ -75,7 +78,8 @@
         isActive &&
         (style === InputStyle.BORDERED || style === InputStyle.FILLED),
       [bg(parentBgIndex)]: style === InputStyle.FILLED,
-      "border border-bgs2 ": style === InputStyle.FILLED && !isActive
+      "border border-bgs2 ": style === InputStyle.FILLED && !isActive,
+      "h-full !rounded-none !border-y-0": isCell
     })}
   >
     {@render children?.()}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Size } from "@21n/ui/elements/size.enum";
+  import { cn } from "@21n/ui/environment/presentation";
   import { Arrangement, Orientation } from "@21n/ui/elements/direction.enum";
   import Toggle from "@21n/ui/elements/toggle/Toggle.svelte";
   import { popover } from "@21n/ui/actions/popover.action";
@@ -14,7 +16,9 @@
     onArrangementChange = undefined,
     onDensityChange = undefined,
     onPreviewSettingChange = undefined,
-    onTitleSettingChange = undefined
+    onTitleSettingChange = undefined,
+    isBoxed = false,
+    size = Size.md
   }: {
     arrangement?: Arrangement;
     resource?: Resource | undefined;
@@ -30,6 +34,9 @@
       | ((event: CustomEvent<boolean>) => void)
       | undefined;
     onTitleSettingChange?: ((event: CustomEvent<boolean>) => void) | undefined;
+    /** A boxed cell in the boxed style, like the other top bar controls. */
+    isBoxed?: boolean;
+    size?: Size.sm | Size.md;
   } = $props();
 
   let isPopoverVisible = false;
@@ -98,7 +105,7 @@
 </script>
 
 <div
-  class="flex gap-3"
+  class={cn("flex gap-3", isBoxed && "self-stretch items-center")}
   bind:this={ref}
   use:popover={{
     content: ArrangementSelectorPopover,
@@ -118,5 +125,10 @@
   }}
   onchange={onPopoverChange}
 >
-  <Toggle icon={resolveIcon(arrangement)} bind:on={isPopoverVisible} />
+  <Toggle
+    icon={resolveIcon(arrangement)}
+    {isBoxed}
+    {size}
+    bind:on={isPopoverVisible}
+  />
 </div>

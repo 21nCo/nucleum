@@ -313,6 +313,8 @@
     --colors-aps2: var(--colors-faps2);
     --colors-aps3: var(--colors-faps3);
     --colors-onaps3: var(--colors-fonaps3);
+    /* Frame borders sit close to the frame; the chrome line uses the content's. */
+    --colors-chrome-line: var(--colors-cbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }
 

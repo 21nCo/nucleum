@@ -153,19 +153,6 @@
     class="flex items-center h-full min-w-0"
     data-testid="resource-context-tabs"
   >
-    {#if $resourceStore.isInEditMode}
-      <div
-        class="flex items-center h-full pr-3 mr-3 border-r border-brs3 app-framed:border-transparent"
-        bind:offsetWidth={editModeWidth}
-      >
-        <EditModeDone
-          onDone={() =>
-            finishEditMode($resourceStore.id.toString(), () =>
-              $resourceStore.closeEditMode()
-            )}
-        />
-      </div>
-    {/if}
     {#if $resourceStore.isInFocusMode}
       <BoxButton
         icon="cross"

@@ -187,7 +187,8 @@
     },
     style === ButtonStyle.GHOST && {
       "text-fgs1": true,
-      [ghostHoverClass(parentBgIndex)]: true,
+      // The same shade as a toggle's hover, one level above the surface.
+      [ghostHoverClass(parentBgIndex + 1)]: true,
       "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
       "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,
       "h-10 px-3": !isCell && !isSquare && !isIconOnlyButton && size === Size.md,

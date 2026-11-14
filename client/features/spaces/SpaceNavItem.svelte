@@ -319,7 +319,7 @@
         <TextInput
           bind:this={renameInput}
           bind:value={editLabel}
-          size={Size.sm}
+          fieldSize={Size.sm}
           placeholder={isDivider ? "Divider label (optional)" : "Section name"}
           isShowSaveControl={true}
           isPreventKeyboardToolbar={true}
@@ -330,24 +330,25 @@
         />
       </div>
     {:else if isDivider}
-      <div
-        class="group/divider flex flex-1 min-w-0 items-center gap-2 h-6"
+      <!-- A labelled divider renames from its label; an unlabelled one is a
+           line that takes a label from a click, hinted only in edit mode. -->
+      <button
+        type="button"
+        class="flex flex-1 min-w-0 items-center gap-2 h-6 text-left"
+        aria-label={item.label ? `Rename ${item.label}` : "Add a label"}
         data-testid="space-nav-divider"
+        onclick={() => nav.onStartEdit(item.id)}
       >
-        <button
-          type="button"
-          class={cn(
-            "shrink-0 max-w-[70%] truncate px-1 rounded text-b4 font-medium uppercase tracking-wide hover:bg-bgs3",
-            item.label
-              ? "text-fgs3"
-              : "text-fgs3/0 group-hover/divider:text-fgs3"
-          )}
-          aria-label={item.label ? `Rename ${item.label}` : "Add a label"}
-          onclick={() => nav.onStartEdit(item.id)}
-          >{item.label || "Add label"}</button
-        >
+        {#if item.label || nav.isEditMode}
+          <span
+            class={cn(
+              "shrink-0 max-w-[70%] truncate text-b4 font-medium uppercase tracking-wide",
+              item.label ? "text-fgs3" : "text-fgs4"
+            )}>{item.label || "Add label"}</span
+          >
+        {/if}
         <span class="flex-1 h-px bg-brs2" aria-hidden="true"></span>
-      </div>
+      </button>
     {:else}
       <button
         type="button"

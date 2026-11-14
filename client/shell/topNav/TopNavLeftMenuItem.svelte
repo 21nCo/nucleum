@@ -112,7 +112,7 @@
       aria-label={accessibleLabel}
       aria-pressed={isExpanded ? true : undefined}
       class={cn("relative flex items-center gap-1 h-full transition-colors", {
-        "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-brs3":
+        "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-chrome-line":
           !isExpanded,
         "app-framed:h-10 app-framed:border-transparent app-framed:hover:border-transparent app-framed:rounded-[var(--app-control-radius)]":
           !isExpanded,
@@ -122,7 +122,7 @@
           isExpanded,
         "app-framed:h-10 app-framed:shadow-none app-framed:bg-bgs3 app-framed:rounded-[var(--app-control-radius)]":
           isExpanded,
-        "hover:bg-bgs3 hover:text-fgs1": !isActive,
+        "hover:bg-bgs3-striped hover:text-fgs1": !isActive,
         "text-fgs2": !isActive && !isExpanded,
         "bg-aps3 text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]": isActive && !isExpanded
       })}

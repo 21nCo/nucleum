@@ -40,7 +40,7 @@
     leading = undefined,
     trailing = undefined,
     class: className = undefined,
-    isSaveShown = false
+    isSaveShown = true
   }: {
     store: EditableTitleStore;
     /** Title shown while not editing. */
@@ -224,7 +224,8 @@
       width="w-72"
       bind:this={inputRef}
       bind:value={draft}
-      size={density?.() === "compact" ? Size.xs : Size.sm}
+      fieldSize={density?.() === "compact" ? Size.xs : Size.sm}
+      isBoxed={density?.() === "bar"}
       {placeholder}
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}

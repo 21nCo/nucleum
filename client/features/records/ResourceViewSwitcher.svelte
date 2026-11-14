@@ -123,12 +123,7 @@
       contextMenuResolver={keyedMenuResolver}
     />
   </ContextZoneContent>
-  <ResourcePanelSwitcher
-    variant="edit-bar"
-    {resourceStore}
-    {panels}
-    {accessMode}
-  />
+  <!-- The top bar title's own save and cancel close edit mode here. -->
 {:else}
   <ResourcePanelSwitcher
     {resourceStore}

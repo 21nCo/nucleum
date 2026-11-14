@@ -248,7 +248,8 @@
     <span class="flex items-center" data-testid="collection-top-bar-search" role="search">
       <TextInput
         style={InputStyle.BORDERED}
-        size={Size.sm}
+        fieldSize={Size.sm}
+        isBoxed={true}
         bind:value={searchQuery}
         bind:this={topSearchRef}
         icon="search"
@@ -353,7 +354,7 @@
     title={topBarTitle}
   >
     <div
-      class="flex items-center h-full gap-1"
+      class="flex items-center h-full app-framed:gap-1"
       data-testid="collection-context-actions"
     >
       {#if $collection.isInEditMode && onCloseEditMode}

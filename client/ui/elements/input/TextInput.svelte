@@ -1,4 +1,8 @@
 <script lang="ts">
+  import {
+    elementControlShape as shape,
+    isBoxedCell
+  } from "@21n/ui/environment/control-shape";
   import { tick, type Snippet, type Component } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -31,6 +35,8 @@
     icon = undefined,
     hasControls = false,
     isShowSaveControl = false,
+    fieldSize = undefined,
+    isBoxed = false,
     isShowClearControl = false,
     saveControlLabel = "Save",
     cancelControlLabel = undefined,
@@ -72,6 +78,13 @@
     icon?: string | undefined;
     hasControls?: boolean;
     isShowSaveControl?: boolean;
+    /**
+     * Height of the field as a standard control: extra small 24px, small
+     * 32px, medium 40px, matching buttons of the same size.
+     */
+    fieldSize?: Size.xs | Size.sm | Size.md;
+    /** In the boxed app style, a cell as tall as its row with side borders only. */
+    isBoxed?: boolean;
     isShowClearControl?: boolean;
     saveControlLabel?: string;
     cancelControlLabel?: string | undefined;
@@ -139,8 +152,20 @@
     value = "";
   }
 
+  const isCell = $derived(isBoxedCell(isBoxed, $shape));
   const resolvedHeight = $derived(
-    height ?? (style === InputStyle.PLAIN ? "" : "h-11")
+    height ??
+      (isCell
+        ? "h-full"
+        : fieldSize === Size.xs
+          ? "h-6"
+          : fieldSize === Size.sm
+            ? "h-8"
+            : fieldSize === Size.md
+              ? "h-10"
+              : style === InputStyle.PLAIN
+                ? ""
+                : "h-11")
   );
   const inputClasses = $derived.by(() => {
     let classes =
@@ -357,6 +382,8 @@
     parentBgIndex={parentBackgroundIndex}
     {isFocused}
     {label}
+    {isCell}
+    size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}
   >
     {#if type === "password"}

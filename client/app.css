@@ -232,6 +232,14 @@ blockquote {
     );
   }
 
+  /*
+   * The line between the app chrome and the content, and between chrome
+   * cells: the content palette's border, so it reads on a frame palette too.
+   */
+  .border-chrome-line {
+    border-color: rgb(var(--colors-chrome-line, var(--colors-brs3)));
+  }
+
   .bg-bgs1-striped {
     background: repeating-linear-gradient(
       45deg,
