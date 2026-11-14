@@ -20,6 +20,8 @@
   import { onMount, tick, untrack } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
+  import Icon from "@21n/ui/elements/Icon.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
@@ -32,6 +34,7 @@
     inputLabel,
     renameLabel,
     testId,
+    icon = undefined,
     class: className = undefined
   }: {
     store: EditableTitleStore;
@@ -44,6 +47,8 @@
     renameLabel: string;
     /** Test id of the title button; the input appends `-input`. */
     testId: string;
+    /** Type icon shown before the title, as the other pages' titles show. */
+    icon?: string;
     /** Extra classes of the title button. */
     class?: string;
   } = $props();
@@ -200,6 +205,9 @@
   }
 </script>
 
+{#if icon}
+  <Icon {icon} size={Size.sm} class="shrink-0 mr-0.5" />
+{/if}
 {#if $store.isInEditMode}
   <input
     bind:this={inputRef}

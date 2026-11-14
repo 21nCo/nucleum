@@ -1,6 +1,8 @@
 <script lang="ts">
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
   import AppBreadcrumbs from "@nucleum/shell/navigation/components/AppBreadcrumbs.svelte";
   import {
     resolveObjectiveContextMenu,
@@ -92,6 +94,7 @@
     inputLabel="Objective name"
     renameLabel="Rename objective"
     testId="objective-context-title"
+    icon={resolveResourceIcon(Resource.objective)}
   />
 {/snippet}
 

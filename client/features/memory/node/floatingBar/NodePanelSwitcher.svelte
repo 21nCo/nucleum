@@ -11,7 +11,10 @@
   } from "../node.store";
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
-  import { resolveNodeLabelString } from "@nucleum/features/memory/node/node.utils";
+  import {
+    resolveNodeIcon,
+    resolveNodeLabelString
+  } from "@nucleum/features/memory/node/node.utils";
   import {
     mediaNodeTypeList,
     webNodeTypeList
@@ -95,6 +98,7 @@
     inputLabel="Title"
     renameLabel="Rename"
     testId="node-context-title"
+    icon={resolveNodeIcon($node.contentType)}
     class="max-w-[20rem]"
   />
 {/snippet}

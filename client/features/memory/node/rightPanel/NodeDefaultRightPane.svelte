@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cn } from "@21n/ui/environment/presentation";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
@@ -53,7 +54,11 @@
 </script>
 
 <div class="flex flex-col w-full h-full bg-bgs2">
-  <section class="flex flex-col cw:px-2 px-3 pb-6">
+  <section
+    class={cn("flex flex-col cw:px-2 px-3 pb-6", {
+      "pt-4 cw:pt-3": isTitleInContextZone
+    })}
+  >
     {#if !isTitleInContextZone}
       <div class="flex w-full justify-between py-2">
         <NodeTitle
