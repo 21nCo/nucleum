@@ -1,5 +1,6 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
 
   import {
     reorderList,
@@ -105,7 +106,14 @@
     ).length
   );
 
+  /** Set when the objective shows inside a space, which opens records in place. */
+  const openInPlace = resolveInPlaceResourceOpen();
+
   function onSubObjectiveClick(id: IRecordId, event?: MouseEvent) {
+    if (openInPlace && !(event && navigation.determineClickAccessMode(event))) {
+      openInPlace(id.toString());
+      return;
+    }
     navigation.resourceClickHandler(event, id, {
       replaceId: $objective.id
     });

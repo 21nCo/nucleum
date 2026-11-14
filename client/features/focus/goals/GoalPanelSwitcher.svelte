@@ -2,6 +2,8 @@
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { toSvelteDataStore } from "@datafn/svelte";
+  import { datafn } from "@nucleum/datafn/datafn.store";
   import ResourceIdentity from "@nucleum/features/records/identity/ResourceIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import { openIdentityCollection } from "@nucleum/features/records/identity/identity-navigation";
@@ -9,6 +11,7 @@
   import { resolveObjectiveTypeIcon } from "@nucleum/features/focus/goals/goal.utils";
   import { enumToString } from "@21n/shared-utils/text.utils";
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
   import { Action } from "@nucleum/client/config/action.enum";
   import AppBreadcrumbs from "@nucleum/shell/navigation/components/AppBreadcrumbs.svelte";
   import {
@@ -68,12 +71,35 @@
     })
   );
 
-  const parentBreadcrumbs = $derived(
-    ($objective.parent ?? []).map((parent) => ({
-      label: parent.label ?? "",
-      resourceId: parent.id?.toString()
-    }))
+  /** Every ancestor, root first, from the stored path of parent ids. */
+  const ancestorIds = $derived(
+    ($objective.parentPath ?? "").split("-").filter(Boolean)
   );
+  const ancestorsStore = $derived.by(() =>
+    toSvelteDataStore(
+      datafn.recordsByIdsSignal({
+        ids: ancestorIds,
+        selectByResource: { [Resource.objective]: ["id", "label"] }
+      }),
+      { initialData: {} }
+    )
+  );
+  const parentBreadcrumbs = $derived(
+    ancestorIds.length > 0
+      ? ancestorIds.map((id) => ({
+          label:
+            ($ancestorsStore as Record<string, { label?: string }>)?.[id]
+              ?.label || "Untitled",
+          resourceId: id
+        }))
+      : ($objective.parent ?? []).map((parent) => ({
+          label: parent.label ?? "",
+          resourceId: parent.id?.toString()
+        }))
+  );
+
+  /** Set when the objective shows inside a space, which opens records in place. */
+  const openInPlace = resolveInPlaceResourceOpen();
 
   const isReadOnlyMode = $derived(
     !!$objective.isArchived || $objective.trashedAt != null
@@ -118,20 +144,32 @@
   <StarredMark isStarred={!!$objective.isStarred} onUnstar={unstar} />
 {/snippet}
 
+{#snippet parents()}
+  <div
+    class="flex shrink min-w-0 items-center font-normal text-fgs2"
+    data-testid="objective-context-breadcrumbs"
+  >
+    <AppBreadcrumbs
+      items={parentBreadcrumbs}
+      limit={3}
+      replaceId={$objective.id}
+      isPreventDefault={!!openInPlace}
+      onClick={(event) => {
+        const { event: click, item } = event.detail;
+        if (!item.resourceId) return;
+        if (click instanceof MouseEvent && navigation.determineClickAccessMode(click)) {
+          navigation.resourceClickHandler(click, item.resourceId as never, {
+            replaceId: $objective.id
+          });
+          return;
+        }
+        openInPlace?.(item.resourceId.toString());
+      }}
+    />
+  </div>
+{/snippet}
+
 {#snippet contextTitle()}
-  {#if parentBreadcrumbs.length > 0 && !$objective.isInEditMode}
-    <div
-      class="flex shrink items-center font-normal text-fgs2 app-framed:text-base app-framed:[&_button]:text-base"
-      data-testid="objective-context-breadcrumbs"
-    >
-      <AppBreadcrumbs
-        items={parentBreadcrumbs}
-        limit={1}
-        isLeading={true}
-        replaceId={$objective.id}
-      />
-    </div>
-  {/if}
   <ContextZoneEditableTitle
     store={objective}
     label={$objective.label || "Untitled"}
@@ -146,6 +184,9 @@
 
 <ResourceViewSwitcher
   title={contextTitle}
+  aboveTitle={parentBreadcrumbs.length > 0 && !$objective.isInEditMode
+    ? parents
+    : undefined}
   resourceStore={adaptedStore}
   {panels}
   {accessMode}

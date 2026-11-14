@@ -280,17 +280,30 @@
 <!-- An item opened inside another page, such as a space: the host's name on
      its own row above the item's title. -->
 {#snippet nestedTitles()}
+  {@const host = $hostEntry?.hostTitle}
+  {@const above = $activeEntry?.aboveTitle}
   <div
     class="flex flex-col justify-center min-w-0 gap-0.5"
     data-testid="top-bar-nested-titles"
   >
     <div
-      class="flex items-center min-w-0 h-5 text-b3 font-normal text-fgs2"
+      class="flex items-center min-w-0 h-5 gap-1 text-b3 font-normal text-fgs2"
       data-testid="top-bar-host-title"
     >
-      {@render $hostEntry?.hostTitle?.()}
+      {#if host}
+        <span class="flex items-center min-w-0 shrink-[2]">{@render host()}</span>
+      {/if}
+      {#if host && above}
+        <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+      {/if}
+      {#if above}
+        <span
+          class="flex items-center min-w-0 [&_button]:text-b3 [&_button]:text-fgs2"
+          data-testid="top-bar-above-title">{@render above()}</span
+        >
+      {/if}
     </div>
-    {#if $activeEntry?.title && !$activeEntry.isTitleHidden}
+    {#if $activeEntry?.title && !($activeEntry.isTitleHidden && !$hostEntry)}
       <div
         class="flex items-center min-w-0 h-7 [&_[data-testid=resource-identity]]:h-7"
         data-testid="top-bar-nested-title"
@@ -373,7 +386,9 @@
             <PageIdentity
               {subject}
               backId={isPageFullScreen ? undefined : subjectBack?.id}
-              titleContent={$hostEntry ? nestedTitles : $activeEntry?.title}
+              titleContent={$hostEntry || $activeEntry?.aboveTitle
+                ? nestedTitles
+                : $activeEntry?.title}
               isTitleHidden={!$hostEntry && !!$activeEntry?.isTitleHidden}
               onBack={isPageFullScreen
                 ? undefined

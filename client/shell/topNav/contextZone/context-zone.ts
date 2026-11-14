@@ -53,6 +53,11 @@ export type ContextZoneRegistration = {
    * a space's name above the item opened inside it.
    */
   hostTitle?: Snippet;
+  /**
+   * Shown on a small row above the title, after any host title, such as an
+   * objective's parents.
+   */
+  aboveTitle?: Snippet;
 };
 
 /** Background class of the context tab when no entry declares one. */
@@ -405,7 +410,8 @@ export const contextZone = {
           enumerable: true
         },
         isNested: { get: () => registration.isNested, enumerable: true },
-        hostTitle: { get: () => registration.hostTitle, enumerable: true }
+        hostTitle: { get: () => registration.hostTitle, enumerable: true },
+        aboveTitle: { get: () => registration.aboveTitle, enumerable: true }
       }
     );
     entries.update((list) => [...list, entry]);

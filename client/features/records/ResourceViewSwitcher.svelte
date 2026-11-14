@@ -34,7 +34,8 @@
     isFloatingHidden = false,
     contextMenuResolver = undefined,
     title = undefined,
-    isTitleHidden = false
+    isTitleHidden = false,
+    aboveTitle = undefined
   }: {
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
@@ -55,6 +56,8 @@
     title?: Snippet;
     /** Hides the context zone title, such as while the body shows it. */
     isTitleHidden?: boolean;
+    /** Small row above the context zone title, such as an objective's parents. */
+    aboveTitle?: Snippet;
   } = $props();
 
   const isInPlace = isInPlaceResource();
@@ -111,6 +114,7 @@
     {title}
     {isTitleHidden}
     isNested={isInPlace}
+    {aboveTitle}
   >
     <ResourcePanelSwitcher
       variant="tabs"

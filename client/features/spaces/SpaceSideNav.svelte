@@ -5,6 +5,7 @@
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { determineResourceType } from "@nucleum/datafn/resource.utils";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import {
     acquireDnDPage,
@@ -59,12 +60,15 @@
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
-  const selectionRole: SpaceSideNavRole = isEmbedded ? "embedded" : "page";
-  const remembered = readSpaceSelection(spaceId, selectionRole);
-  let selectedItemId = $state<string | null>(
-    remembered?.selectedItemId ?? null
-  );
-  let isClosedByUser = $state(remembered?.isClosedByUser ?? false);
+  let selectedItemId = $state<string | null>(null);
+  /**
+   * A record opened from inside the selected item, such as one of its sub
+   * objectives; shown in place of the item until another item is chosen.
+   */
+  let drilledResource = $state<
+    { resourceId: string; resourceType: Resource } | undefined
+  >(undefined);
+  let isClosedByUser = $state(false);
   let activeHeadingId = $state<string | undefined>(undefined);
   let targetSectionId = $state<string | null>(null);
   let collapsedIds = $state(new Set<string>());
@@ -152,6 +156,7 @@
     )
       return;
     selectedItemId = findFirstOpenable(items)?.id ?? null;
+    drilledResource = undefined;
     activeHeadingId = undefined;
     cancelHeadingScroll();
   });
@@ -176,7 +181,25 @@
     cancelScroll = undefined;
   }
 
+  /** Shows a record opened from inside the selected item, in its place. */
+  function openWithinItem(id: string) {
+    const resourceType = determineResourceType(id as never);
+    if (
+      resourceType === Resource.unknown ||
+      id === selectedResource?.resourceId?.toString()
+    ) {
+      drilledResource = undefined;
+      return;
+    }
+    drilledResource = { resourceId: id, resourceType };
+  }
+
   function closeItem() {
+    // Closing a record opened from inside the item returns to the item.
+    if (drilledResource) {
+      drilledResource = undefined;
+      return;
+    }
     isClosedByUser = true;
     selectedItemId = null;
     activeHeadingId = undefined;
@@ -200,6 +223,7 @@
 
   function openItem(item: ISpaceResourceNavItem) {
     isClosedByUser = false;
+    drilledResource = undefined;
     itemListViews.touch();
     selectedItemId = item.id;
     activeHeadingId = undefined;
@@ -209,6 +233,7 @@
   /** Opens a page and scrolls its content to a heading. */
   async function openHeading(item: ISpaceResourceNavItem, headingId: string) {
     isClosedByUser = false;
+    drilledResource = undefined;
     selectedItemId = item.id;
     activeHeadingId = headingId;
     cancelHeadingScroll();
@@ -449,9 +474,12 @@
     data-testid="space-content"
   >
     <SpaceResourceRenderer
-      resourceId={selectedResource?.resourceId}
-      resourceType={selectedResource?.resourceType}
+      resourceId={(drilledResource?.resourceId ??
+        selectedResource?.resourceId) as never}
+      resourceType={drilledResource?.resourceType ??
+        selectedResource?.resourceType}
       onClose={closeItem}
+      onOpen={openWithinItem}
     />
   </main>
 </div>

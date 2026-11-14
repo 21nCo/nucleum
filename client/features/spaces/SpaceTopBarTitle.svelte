@@ -24,7 +24,7 @@
     isCompact = false
   }: {
     store: ActiveSpaceStore;
-    /** Smaller avatar and text, for the row above an item opened inside. */
+    /** A small read-only name, for the row above an item opened inside. */
     isCompact?: boolean;
   } = $props();
 
@@ -65,7 +65,7 @@
     type="button"
     class={cn(
       "inline-flex shrink-0 items-center justify-center rounded-md text-fgs2 hover:bg-bgs3 aria-expanded:bg-bgs3",
-      isCompact ? "w-5 h-5" : "w-8 h-8"
+      "w-8 h-8"
     )}
     aria-label="Change the space icon"
     data-testid="space-top-bar-avatar"
@@ -94,22 +94,37 @@
     {#if isValidAvatar($store?.avatar)}
       <AvatarRenderer
         avatar={$store!.avatar!}
-        size={isCompact ? Size.xs : Size.sm}
+        size={Size.sm}
       />
     {:else}
-      <Icon icon={resolveResourceIcon(Resource.space)} size={isCompact ? Size.xs : Size.sm} />
+      <Icon icon={resolveResourceIcon(Resource.space)} size={Size.sm} />
     {/if}
   </button>
 {/snippet}
 
-<ContextZoneEditableTitle
-  store={titleStore}
-  label={$store?.label || "Untitled space"}
-  placeholder="Untitled space"
-  inputLabel="Space name"
-  renameLabel="Rename"
-  testId="space-top-bar-title"
-  leading={avatar}
-  class={cn("max-w-[16rem]", isCompact && "text-b3 text-fgs2 py-0 h-5")}
-  inputClass={isCompact ? "h-5 w-56 min-w-0 px-1.5 text-b3" : undefined}
-/>
+{#if isCompact}
+  <span
+    class="flex items-center gap-1.5 min-w-0 text-b3 text-fgs2"
+    data-testid="space-top-bar-host-title"
+  >
+    <span class="inline-flex shrink-0 items-center justify-center w-4 h-4">
+      {#if isValidAvatar($store?.avatar)}
+        <AvatarRenderer avatar={$store!.avatar!} size={Size.xs} />
+      {:else}
+        <Icon icon={resolveResourceIcon(Resource.space)} size={Size.xs} />
+      {/if}
+    </span>
+    <span class="truncate">{$store?.label || "Untitled space"}</span>
+  </span>
+{:else}
+  <ContextZoneEditableTitle
+    store={titleStore}
+    label={$store?.label || "Untitled space"}
+    placeholder="Untitled space"
+    inputLabel="Space name"
+    renameLabel="Rename"
+    testId="space-top-bar-title"
+    leading={avatar}
+    class="max-w-[16rem]"
+  />
+{/if}

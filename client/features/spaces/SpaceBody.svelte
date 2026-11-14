@@ -164,18 +164,8 @@
 {/snippet}
 
 {#snippet spaceHostTitle()}
-  {#key viewStore}
-    <SpaceTopBarTitle store={viewStore} isCompact={true} />
-  {/key}
-  <SpaceContextZone
-    store={viewStore}
-    {view}
-    isPinned={isRootPinned}
-    onTogglePin={toggleRootPin}
-    onViewChange={changeView}
-    isKeyed={!isEmbedded}
-    isCompact={true}
-  />
+  <!-- Read-only above the item opened inside the space. -->
+  <SpaceTopBarTitle store={viewStore} isCompact={true} />
 {/snippet}
 
 {#snippet header()}

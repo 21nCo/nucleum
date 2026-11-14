@@ -16,20 +16,22 @@
   let {
     resourceId = undefined,
     resourceType = undefined,
-    onClose = undefined
+    onClose = undefined,
+    onOpen = undefined
   }: {
     resourceId?: IRecordId | undefined;
     resourceType?: Resource | undefined;
     /** Closes the shown item, leaving the space with no item open. */
     onClose?: (() => void) | undefined;
+    /** Shows another record here, such as a sub objective of the shown one. */
+    onOpen?: ((id: string) => void) | undefined;
   } = $props();
 
   const container = writable<IContainer | undefined>(undefined);
   setContext<Writable<IContainer | undefined>>(Context.CONTAINER, container);
   setInPlaceResource({
-    get onClose() {
-      return onClose ? () => onClose?.() : undefined;
-    }
+    onClose: () => onClose?.(),
+    onOpen: (id) => onOpen?.(id)
   });
 </script>
 
