@@ -27,6 +27,7 @@
     isOverflowToMenu = false,
     overflowWidth = undefined,
     trackSize = Size.md,
+    isSegmented = false,
     onSelect = undefined
   }: {
     options: ISelectItem[];
@@ -55,15 +56,22 @@
      * as a top bar menu, with 28px options; medium is 40px.
      */
     trackSize?: Size.sm | Size.md;
+    /**
+     * Renders a compact segmented control in every app style, for forms and
+     * settings rows; otherwise boxed styles draw a full-height bar cell.
+     */
+    isSegmented?: boolean;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
+  /** Whether the options sit in a track: framed styles, or a segmented control. */
+  const isTrack = $derived($shape.isFramed || isSegmented);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
 
   let containerWidth = $state(0);
   const framedTrackWidth = $derived(
-    $shape.isFramed ? 8 + 4 * Math.max(options.length - 1, 0) : 0
+    isTrack ? 8 + 4 * Math.max(options.length - 1, 0) : 0
   );
 
   function emitSelect(nextSelected: ISelectValue) {
@@ -219,18 +227,18 @@
     role={isTablist && !isMeasure ? "tablist" : undefined}
     data-switcher-track={isMeasure ? "" : undefined}
     class={cn("grid grid-flow-col", {
-      "h-full": !$shape.isFramed,
+      "h-full": !isTrack,
       "auto-cols-max w-full":
-        !$shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
+        !isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
       "auto-cols-max":
-        $shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
-      "items-center gap-1": $shape.isFramed,
+        isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
+      "items-center gap-1": isTrack,
       // A small track keeps 32px with taller options inside it.
-      "p-0.5": $shape.isFramed && trackSize === Size.sm,
-      "p-1": $shape.isFramed && trackSize === Size.md,
-      [bg(parentBgIndex + 1)]: $shape.isFramed && isTrackFilled,
+      "p-0.5": isTrack && trackSize === Size.sm,
+      "p-1": isTrack && trackSize === Size.md,
+      [bg(parentBgIndex + 1)]: isTrack && isTrackFilled,
       "rounded-full": $shape.isRounded,
-      "rounded-lg": $shape.isFramed && !$shape.isRounded
+      "rounded-lg": isTrack && !$shape.isRounded
     })}
     style:width={!isOverflowToMenu &&
     !isIconOnlyMode &&
@@ -257,7 +265,7 @@
             "px-3": size === Size.sm,
             "px-4": size === Size.md
           },
-          !$shape.isFramed && {
+          !isTrack && {
             "h-full": true,
             "border-t": isActiveIndicatorOnTop,
             "border-b": !isActiveIndicatorOnTop,
@@ -267,7 +275,7 @@
             [`${bg(parentBgIndex)}`]: isSelected,
             [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
           },
-          $shape.isFramed && {
+          isTrack && {
             [$shape.radiusClass]: true,
             "h-7": trackSize === Size.sm,
             "h-8": trackSize === Size.md,
@@ -312,8 +320,8 @@
         class={cn("flex items-center justify-center", {
           "px-3": size === Size.sm,
           "px-4": size === Size.md,
-          "h-7": $shape.isFramed && trackSize === Size.sm,
-          "h-8": $shape.isFramed && trackSize === Size.md
+          "h-7": isTrack && trackSize === Size.sm,
+          "h-8": isTrack && trackSize === Size.md
         })}
       >
         {@render moreContent()}
@@ -332,10 +340,10 @@
           {
             "px-3": size === Size.sm,
             "px-4": size === Size.md,
-            "h-full": !$shape.isFramed,
-            [`${$shape.radiusClass} hover:bg-bgs3-striped`]: $shape.isFramed,
-            "h-7": $shape.isFramed && trackSize === Size.sm,
-            "h-8": $shape.isFramed && trackSize === Size.md
+            "h-full": !isTrack,
+            [`${$shape.radiusClass} hover:bg-bgs3-striped`]: isTrack,
+            "h-7": isTrack && trackSize === Size.sm,
+            "h-8": isTrack && trackSize === Size.md
           }
         )}
       >
@@ -368,7 +376,7 @@
     </div>
     {@render track(visibleOptions, false)}
   </div>
-{:else if $shape.isFramed}
+{:else if isTrack}
   <div class="flex items-center h-full shrink-0">
     {@render track(options, false)}
   </div>

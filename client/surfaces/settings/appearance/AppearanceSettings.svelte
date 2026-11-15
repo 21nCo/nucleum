@@ -12,7 +12,6 @@
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import InlineInfoBanner from "@21n/ui/elements/text/InlineInfoBanner.svelte";
   import ScrollView from "@21n/ui/compositions/scrollView/ScrollView.svelte";
-  import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import view from "@21n/ui/environment/view.store";
   import TypefaceSelector from "@nucleum/surfaces/settings/appearance/TypefaceSelector.svelte";
@@ -32,6 +31,7 @@
   import type { ColorScheme } from "@21n/theme/appearance.type";
   import ColorSchemeFamilyPicker from "@nucleum/surfaces/settings/appearance/ColorSchemeFamilyPicker.svelte";
   import BoxSwitcher from "@21n/ui/elements/switcher/BoxSwitcher.svelte";
+  import FormControlLabelWrapper from "@21n/ui/elements/text/formLabel/FormControlLabelWrapper.svelte";
   import {
     resolveDarkAppStyle,
     resolveDarkTypeface
@@ -131,18 +131,22 @@
     }}
   />
   {#if $userPreferences?.appearance?.skin === AppSkin.Clean && !$appearance.isSyncWithSystem}
-    <OptionSelector
-      labelProps={{ label: "Theme", orientation: Orientation.Vertical }}
-      options={[
-        { label: "Light", value: Theme.LIGHT },
-        { label: "Dark", value: Theme.DARK }
-      ]}
+    <FormControlLabelWrapper
+      props={{ label: "Theme", orientation: Orientation.Horizontal }}
       size={Size.sm}
-      selected={$appearance.userThemeSetting}
-      onSelect={(event) => {
-        switchTheme(event.detail);
-      }}
-    />
+    >
+      <BoxSwitcher
+        size={Size.sm}
+        trackSize={Size.sm}
+        isSegmented={true}
+        options={[
+          { label: "Light", value: Theme.LIGHT, icon: "sun" },
+          { label: "Dark", value: Theme.DARK, icon: "moon" }
+        ]}
+        selected={$appearance.userThemeSetting}
+        onSelect={(event) => switchTheme(event.detail)}
+      />
+    </FormControlLabelWrapper>
   {:else if $userPreferences?.appearance?.skin === AppSkin.Glassy}
     <div class="text-b3 text-fgs2">{`[ Experimental theme ]`}</div>
   {/if}
