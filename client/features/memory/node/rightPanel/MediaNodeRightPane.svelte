@@ -42,7 +42,7 @@
   class={cn(
     "flex flex-col h-full gap-4 justify-center items-center mo:w-full cw:min-w-full transition-all duration-300",
     {
-      "w-80 shrink-0": isOverview && !isConstrainedWidth,
+      "w-[28rem] shrink-0": isOverview && !isConstrainedWidth,
       "min-w-96 w-3/10": !isOverview && !isExpanded,
       "min-w-96 w-1/2": isExpanded,
       "w-full px-3": isConstrainedWidth

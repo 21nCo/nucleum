@@ -34,6 +34,7 @@
   import type { IContainer } from "@nucleum/shell/layout.type";
   import {
     isNodeOverviewPanelShown,
+    isNodeTocInline,
     resolveNodeMinWidth
   } from "@nucleum/features/memory/node/node-layout";
   import { datafn } from "@nucleum/datafn/datafn.store";
@@ -92,6 +93,13 @@
         $container.width,
         resolveRootFontSize()
       )
+  );
+
+  /** Beside the overview panel, the contents list inline when there is room. */
+  let isTocInline = $derived(
+    isOverviewPanelShown &&
+      !!$container &&
+      isNodeTocInline($container.width, resolveRootFontSize())
   );
 
   function resolveRootFontSize() {
@@ -235,6 +243,7 @@
         selectedView={view}
         {isConstrainedWidth}
         {isOverviewPanelShown}
+        {isTocInline}
       />
     {/if}
     <NodePanelSwitcher

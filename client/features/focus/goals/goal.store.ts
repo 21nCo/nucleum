@@ -318,11 +318,12 @@ export function resolvePanelOptions(
     isThreeColumned?: boolean;
   }
 ) {
+  // The default view is named for the objective itself.
   const overview = {
     value: ResourcePanelType.OVERVIEW,
-    label: "Overview",
-    icon: "overview",
-    tooltip: "Show overview"
+    label: "Objective",
+    icon: resolveResourceIcon(Resource.objective),
+    tooltip: "Show objective"
   };
 
   let items = [

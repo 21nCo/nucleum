@@ -46,7 +46,7 @@ export function resolveNodeMinWidth(
 }
 
 /** Width in rem of the overview side panel beside a note's content. */
-export const NODE_OVERVIEW_PANEL_REM = 20;
+export const NODE_OVERVIEW_PANEL_REM = 28;
 
 /**
  * Narrowest the note's content column gets beside the overview panel, plus
@@ -82,5 +82,20 @@ export function isNodeOverviewPanelShown(
       NODE_OVERVIEW_PANEL_REM +
       NODE_OVERVIEW_GUTTER_REM) *
       remPx
+  );
+}
+
+/** Width in rem of the table of contents listed inline beside a note. */
+export const NODE_INLINE_TOC_REM = 16;
+
+/**
+ * Whether the table of contents beside a note with its overview panel shows
+ * as a full list rather than a minimap: the container fits the reading width
+ * (50rem), the panel, the list, and the gaps and padding.
+ */
+export function isNodeTocInline(containerWidth: number, remPx = 16) {
+  return (
+    containerWidth >=
+    (50 + NODE_OVERVIEW_PANEL_REM + NODE_INLINE_TOC_REM + 6) * remPx
   );
 }

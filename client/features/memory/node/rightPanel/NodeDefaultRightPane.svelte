@@ -122,7 +122,8 @@
     />
     <OverviewSection
       title="Side note"
-      actionLabel="Expand"
+      actionIcon="expand"
+      actionLabel="Expand side note"
       actionTestId="overview-side-note-expand"
       onAction={() => node.switchPanel(ResourcePanelType.SIDENOTES)}
       testId="overview-side-note"
@@ -145,7 +146,8 @@
     </OverviewSection>
     <OverviewSection
       title="Details"
-      actionLabel="Metadata"
+      actionIcon="ph:file-light"
+      actionLabel="Open metadata"
       actionTestId="overview-details-metadata"
       onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
       testId="overview-details"

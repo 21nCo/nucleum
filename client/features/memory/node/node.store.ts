@@ -21,7 +21,11 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
-import { generateMarkdownText } from "@nucleum/features/memory/node/node.utils";
+import {
+  generateMarkdownText,
+  resolveNodeContentLabel,
+  resolveNodeIcon
+} from "@nucleum/features/memory/node/node.utils";
 import {
   resourceInList,
   isSameResource,
@@ -1359,14 +1363,16 @@ export function resolveVisibleActions(
 
 export function resolvePanelOptions(node: INode) {
   const nodeActions = new NodeActions(node);
+  // The default view is named for the node itself, such as Markdown or Web page.
+  const typeLabel = resolveNodeContentLabel(node.contentType);
   const overviewPanel = {
     value: ResourcePanelType.OVERVIEW,
-    label: "Overview",
-    icon: "overview"
+    label: typeLabel,
+    icon: resolveNodeIcon(node.contentType) ?? "hexagon"
   };
   const contentMode = {
     value: ResourcePanelType.CONTENT,
-    label: "Content",
+    label: typeLabel,
     icon:
       node.contentType === NodeType.NODULAR_MARKDOWN ? "markdown" : "hexagon"
   };

@@ -54,6 +54,7 @@
     selectedView = NodeView.CONTENT,
     isConstrainedWidth = false,
     isOverviewPanelShown = false,
+    isTocInline = false,
     isShowFloatingBar = $bindable(true)
   }: {
     node: IActiveNodeStore;
@@ -65,6 +66,8 @@
      * moves to the left gutter.
      */
     isOverviewPanelShown?: boolean;
+    /** With the overview panel, lists the contents in full on the left. */
+    isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
   let lastScrollTop = 0;
@@ -185,8 +188,16 @@
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
             // Note and side panel sit together, centred in a capped body.
-            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_20rem] dp:gap-4 mx-auto max-w-[80rem]":
-              !isWidened && !isConstrainedWidth && isOverviewPanelShown,
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[88rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              !isTocInline,
+            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[100rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              isTocInline,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
@@ -197,7 +208,7 @@
                 <TableOfContents
                   {mdId}
                   isHideEmptyPlaceholder={true}
-                  isExpandOnHover={true}
+                  isExpandOnHover={!isTocInline}
                   side="left"
                 />
               </div>
@@ -367,7 +378,7 @@
               <NodeRightPane {node} {mdId} />
             {:else if isOverviewPanelShown}
               <aside
-                class="flex shrink-0 w-80 h-full overflow-y-auto border-l border-l-brs2"
+                class="flex shrink-0 w-[28rem] h-full overflow-y-auto border-l border-l-brs2"
               >
                 <NodeDefaultRightPane {node} isBesideContent={true} />
               </aside>

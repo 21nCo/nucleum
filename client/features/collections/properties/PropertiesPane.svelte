@@ -323,7 +323,9 @@
   {#if allProperties.length > 0}
     <OverviewSection
       title="Properties"
-      actionLabel={`See all ${allProperties.length}`}
+      count={allProperties.length}
+      actionIcon="proceed"
+      actionLabel={`See all ${allProperties.length} properties`}
       actionTestId="overview-properties-see-all"
       onAction={onShowAll}
       testId="overview-properties"
