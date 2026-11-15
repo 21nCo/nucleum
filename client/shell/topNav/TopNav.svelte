@@ -454,6 +454,12 @@
         </div>
       </div>
     {/if}
+    <!-- Right beside the context tab, as the close button sits before it. -->
+    {#if closeEditMode && !isBulkMode}
+      <div class="flex items-center shrink-0 px-3">
+        <EditModeCloseButton placement="top-bar" onClose={closeEditMode} />
+      </div>
+    {/if}
     {#each panesAfter as item (item.pane.id)}
       <PaneSwitchButton
         subject={item.subject!}
@@ -466,15 +472,6 @@
         data-toast-slot="true"
       >
         <TopNavToasts />
-      </div>
-    {/if}
-    {#if closeEditMode && !isBulkMode}
-      <div
-        class={cn("flex items-center shrink-0 px-3", {
-          "ml-auto": !isToastInZone
-        })}
-      >
-        <EditModeCloseButton placement="top-bar" onClose={closeEditMode} />
       </div>
     {/if}
   </div>
