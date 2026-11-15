@@ -1,4 +1,8 @@
 <script lang="ts">
+  import {
+    ReadingWidth,
+    resolveReadingWidth
+  } from "@nucleum/features/memory/node/reading-width";
   import { untrack } from "svelte";
   import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
   import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -61,7 +65,8 @@
   let isCoverPickerHovered = false;
   let mdStore = $derived(getMdStore(mdId));
   let cover = $derived($node.cover);
-  let isWidened = $derived($node.config?.isWidened ?? false);
+  const readingWidth = $derived(resolveReadingWidth($node.config));
+  const isWidened = $derived(readingWidth === ReadingWidth.Full);
 
   let isReadOnlyMode = $derived(
     $node.isInReadOnlyMode ||
@@ -180,8 +185,13 @@
             <div
               class={cn("flex flex-col justify-center items-center h-full", {
                 "flex-grow": isWidened,
-                "flex-grow max-w-[50rem] overflow-auto": !isWidened,
-                "dp:min-w-[50rem]": !isWidened && !isConstrainedWidth
+                "flex-grow overflow-auto": !isWidened,
+                "max-w-[40rem]": readingWidth === ReadingWidth.Narrow,
+                "max-w-[50rem]": readingWidth === ReadingWidth.Wide,
+                "dp:min-w-[40rem]":
+                  readingWidth === ReadingWidth.Narrow && !isConstrainedWidth,
+                "dp:min-w-[50rem]":
+                  readingWidth === ReadingWidth.Wide && !isConstrainedWidth
               })}
             >
               {#if isRenderCover}

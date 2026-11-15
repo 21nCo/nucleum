@@ -1,3 +1,8 @@
+import {
+  READING_WIDTH_OPTIONS,
+  ReadingWidth,
+  resolveReadingWidth
+} from "@nucleum/features/memory/node/reading-width";
 import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { LinkType } from "@nucleum/datafn/link.type";
@@ -1036,23 +1041,28 @@ class NodeActions {
     };
   }
 
-  toggleFullWidth() {
+  /** The note's reading width, as a setting in its menu. */
+  readingWidthOption() {
     return {
-      value: "toggleFullWidth",
-      label: "Expand to full width",
-      icon: "widen",
-      type: ContextMenuType.SWITCH,
-      initialValue: this.node.config?.isWidened,
-      callback: async (checked: boolean) => {
-        await datafn.node.mutate({
-          operation: "merge",
-          id: this.node.id,
-          record: {
-            config: {
-              isWidened: checked
+      group: "width",
+      items: [],
+      option: {
+        label: "Width",
+        options: READING_WIDTH_OPTIONS,
+        value: resolveReadingWidth(this.node.config),
+        onChange: async (value: unknown) => {
+          await datafn.node.mutate({
+            operation: "merge",
+            id: this.node.id,
+            record: {
+              config: {
+                readingWidth: value,
+                // Kept in step for clients that only know full width.
+                isWidened: value === ReadingWidth.Full
+              }
             }
-          }
-        });
+          });
+        }
       }
     };
   }
@@ -1282,6 +1292,9 @@ export function resolveNodeContextMenu(
   return buildResourceMenu({
     state: toggleGroupItems,
     isStateToggles: true,
+    page: viewStore.isConstrainedWidth
+      ? undefined
+      : nodeActions.readingWidthOption(),
     edit: [
       resourceActions.addToCollection(),
       resourceActions.link(),
@@ -1289,7 +1302,6 @@ export function resolveNodeContextMenu(
     ],
     view: [
       resourceActions.toggleReadMode(),
-      ...(viewStore.isConstrainedWidth ? [] : [nodeActions.toggleFullWidth()]),
       nodeStaticActions.propertiesPane,
       nodeStaticActions.activityPane,
       nodeStaticActions.metadataPane

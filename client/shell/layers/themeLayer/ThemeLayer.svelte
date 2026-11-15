@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { resolveInterfaceRootSize } from "@nucleum/shared-state/preferences/interface-size";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import { get } from "svelte/store";
@@ -146,17 +147,10 @@
     if (isSheetContext) {
       rootFontSize = defaultRootFontSize;
     } else {
-      if (accessibilitySizingFactor == 0) {
-        if ($view.scale > 0.55) defaultRootFontSize = 14;
-        else defaultRootFontSize = 12;
-      } else if (accessibilitySizingFactor == 1) {
-        if ($view.scale > 0.55) defaultRootFontSize = 16;
-        else if ($view.scale > 0.45) defaultRootFontSize = 14;
-        else defaultRootFontSize = 13;
-      } else if (accessibilitySizingFactor == 2) {
-        if ($view.scale > 0.55) defaultRootFontSize = 18;
-        else defaultRootFontSize = 16;
-      }
+      defaultRootFontSize = resolveInterfaceRootSize(
+        accessibilitySizingFactor,
+        $view.scale
+      );
       rootFontSize = defaultRootFontSize + 0.6 * $view.scale;
     }
 

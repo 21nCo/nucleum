@@ -14,9 +14,9 @@
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import {
-    isSameResource,
-    resourceInList
-  } from "@nucleum/datafn/resource.utils";
+    resolveCurrentHeadingId,
+    TOC_READING_LINE
+  } from "@nucleum/features/memory/markdown/toc-position";
   import TableOfContentsList from "@nucleum/features/memory/markdown/TableOfContentsList.svelte";
   import { hoverable } from "@21n/ui/actions/hover.action";
   let {
@@ -29,22 +29,33 @@
     isExpandOnHover?: boolean;
   } = $props();
   const mdStore = getMdStore(mdId);
-  const mdcontainerID = `markDown-${mdId}`;
-  let mdContainerHeight = $state<number | undefined>();
   let headingBlocks = $state<any>([]);
-  let isHeadingAvailable = $state(false);
-  const dev_isShowFocusState: boolean = false;
+  /** Hidden while the page has no headings, including after they are deleted. */
+  const isHeadingAvailable = $derived(headingBlocks.length > 0);
+  /** The section being read, highlighted in the list. */
+  let currentId = $state<string | undefined>();
   let isHovered = $state(false);
+  let frame = 0;
+
   onMount(() => {
-    let mdContainerElement = document.getElementById(mdcontainerID);
-    mdContainerHeight = mdContainerElement?.offsetHeight;
     const sub = mdStore.subscribe((x: IMarkdownStore) => {
       refresh(x.blocks);
     });
+    // Scrolling anywhere (the page or a panel) moves the current section.
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(updateCurrent);
+    };
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
     return () => {
       sub();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll, { capture: true });
+      window.removeEventListener("resize", onScroll);
     };
   });
+
   function refresh(blocks: IBlock[]) {
     headingBlocks = blocks
       .filter((block: IBlock) => headingNodeTypes.includes(block.contentType))
@@ -53,8 +64,22 @@
         id: block.id,
         HEADING: Number(block.contentType.slice(-1)) - 1
       }));
-    if (!(headingBlocks.length > 0)) return;
-    isHeadingAvailable = true;
+    requestAnimationFrame(updateCurrent);
+  }
+
+  function updateCurrent() {
+    const tops = headingBlocks
+      .map((block: { id: string }) => {
+        const element = document.getElementById(block.id);
+        return element
+          ? { id: block.id, top: element.getBoundingClientRect().top }
+          : undefined;
+      })
+      .filter(Boolean);
+    currentId = resolveCurrentHeadingId(
+      tops,
+      window.innerHeight * TOC_READING_LINE
+    );
   }
 
   function scrollToHeading(e: MouseEvent, id: string) {
@@ -82,13 +107,7 @@
       {#if isExpandOnHover}
         <div class="flex flex-col items-end gap-1.5 py-2">
           {#each headingBlocks as block}
-            {@const isInView = $mdStore?.headingsInView?.some(
-              resourceInList(block)
-            )}
-            {@const isActive =
-              dev_isShowFocusState &&
-              $mdStore.activeHeading &&
-              isSameResource($mdStore.activeHeading, block)}
+            {@const isCurrent = block.id === currentId}
             {@const lineWidth = 24 - block.HEADING * 6}
             <a
               href="#{block.id}"
@@ -101,13 +120,10 @@
             >
               <div
                 class={cn("h-[1.5px] rounded-full transition-all", {
-                  "bg-aps1": isActive && !$mdStore.params?.isReadOnly,
-                  "bg-fgs1":
-                    isInView && (!isActive || $mdStore.params?.isReadOnly),
-                  "bg-fgs4":
-                    !isInView && (!isActive || $mdStore.params?.isReadOnly)
+                  "bg-aps1": isCurrent,
+                  "bg-fgs4": !isCurrent
                 })}
-                style="width: {lineWidth}px;"
+                style="width: {isCurrent ? lineWidth + 6 : lineWidth}px;"
               ></div>
             </a>
           {/each}
@@ -119,17 +135,15 @@
         >
           <TableOfContentsList
             {headingBlocks}
-            {mdStore}
             {scrollToHeading}
-            {dev_isShowFocusState}
+            {currentId}
           />
         </div>
       {:else if !isExpandOnHover}
         <TableOfContentsList
           {headingBlocks}
-          {mdStore}
           {scrollToHeading}
-          {dev_isShowFocusState}
+          {currentId}
         />
       {/if}
     </div>

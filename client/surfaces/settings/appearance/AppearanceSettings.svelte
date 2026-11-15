@@ -17,6 +17,7 @@
   import { resolveAppStyle } from "@21n/theme/app-style";
   import { FrameTone, resolveFrameTone } from "@21n/theme/frame-tone";
   import { resolveDarkFrameSource } from "@21n/theme/frame-palette.js";
+  import InterfaceSizeSetting from "@nucleum/surfaces/settings/appearance/InterfaceSizeSetting.svelte";
   import InterfaceSettings from "@nucleum/surfaces/settings/appearance/InterfaceSettings.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
@@ -298,6 +299,7 @@
     </div>
   {/if} -->
 
+  <InterfaceSizeSetting />
   {#if $context.embed !== Embed.HANDSET}
     <InterfaceSettings />
   {/if}
