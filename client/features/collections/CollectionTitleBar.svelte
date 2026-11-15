@@ -99,7 +99,6 @@
     )
   );
 
-  let dev_isEnableMetaViewsToggle: boolean = false;
 
   /**
    * The top bar holds the title, search, properties and actions; the body
@@ -314,14 +313,6 @@
 
 {#snippet collectionActions(isCloseShown: boolean)}
   {@render additionalContent?.()}
-  {#if !$collection.isInEditMode && dev_isEnableMetaViewsToggle}
-    <Toggle
-      icon="ph:monitor-play-light"
-      tooltip="Play actions"
-      on={Boolean(isShowMetaViews)}
-      onChange={(event) => (isShowMetaViews = event.detail)}
-    />
-  {/if}
   {#if !$collection.isInEditMode}
     <Toggle
       icon="edit"

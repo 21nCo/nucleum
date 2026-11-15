@@ -132,7 +132,6 @@
   let activeView = $state<ICollectionViewWithData | null>(null);
   let selectedViewId = $state<string>("");
   let selectedTab = $state<ISelectValue | undefined>(undefined);
-  let dev_isRoundedCover = false;
   let isStickied = $state(false);
   let triggerItemEdit = $state("");
   let viewRightButtonOptions: {
@@ -666,7 +665,6 @@
         placement={coverPlacement}
         position={$collection.coverLayout?.position}
         size={$collection.coverLayout?.size}
-        {dev_isRoundedCover}
         {isConstrainedWidth}
         bind:isCoverPickerOpen
         onChange={onCoverChange}
@@ -930,7 +928,6 @@
         placement={coverPlacement}
         position={$collection.coverLayout?.position}
         size={$collection.coverLayout?.size}
-        {dev_isRoundedCover}
         {isConstrainedWidth}
         bind:isCoverPickerOpen
         onChange={onCoverChange}

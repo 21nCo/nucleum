@@ -1,5 +1,6 @@
 <script lang="ts">
   import SpaceStartView from "@nucleum/features/spaces/SpaceStartView.svelte";
+  import { resolveTargetLabel } from "@nucleum/features/spaces/space.utils";
   import { resolveSpaceStartItems } from "@nucleum/features/spaces/space-start";
   import {
     readSpaceRecents,
@@ -175,7 +176,8 @@
     const current = findItem(items, selectedItemId);
     if (
       current?.type === SpaceNavItemType.RESOURCE &&
-      isAutoOpenable(current as ISpaceResourceNavItem)
+      (isAutoOpenable(current as ISpaceResourceNavItem) ||
+        isSteppableSpace(current as ISpaceResourceNavItem))
     )
       return;
     selectedItemId = null;
@@ -260,7 +262,7 @@
         const item = findItem(items, id);
         if (item?.type !== SpaceNavItemType.RESOURCE) return;
         const resource = item as ISpaceResourceNavItem;
-        if (resource.resourceType === Resource.space) focusSpace(resource);
+        if (resource.resourceType === Resource.space) activateSpace(resource);
         else openItem(resource);
       }
     }),
@@ -297,6 +299,45 @@
     await tick();
     if (request !== scrollRequest) return;
     cancelScroll = scrollToHeading(() => contentElement, headingId);
+  }
+
+  /**
+   * Marks a sub space as the active row without opening it, as stepping with
+   * the keyboard does; Enter or its Open button opens it.
+   */
+  function activateSpace(item: ISpaceResourceNavItem) {
+    captureTarget = undefined;
+    drilledResource = undefined;
+    itemListViews.touch();
+    selectedItemId = item.id;
+    activeHeadingId = undefined;
+    cancelHeadingScroll();
+  }
+
+  /** Enter opens the sub space the keyboard stepped onto. */
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== "Enter" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      selectedResource?.resourceType !== Resource.space ||
+      isEditableTarget(event.target)
+    )
+      return;
+    event.preventDefault();
+    focusSpace(selectedResource);
+  }
+
+  function isEditableTarget(target: EventTarget | null) {
+    return (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName))
+    );
   }
 
   function focusSpace(item: ISpaceResourceNavItem) {
@@ -482,6 +523,8 @@
   });
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 <div class="flex h-full w-full overflow-hidden" data-testid="space-sidenav">
   <aside
     class={cn(
@@ -561,6 +604,24 @@
         <Capture
           onSaved={addCapturedNodes}
           onClose={() => (captureTarget = undefined)}
+        />
+      </div>
+    {:else if !drilledResource && selectedResource?.resourceType === Resource.space}
+      {@const space = selectedResource}
+      <div
+        class="flex h-full items-center justify-center px-6"
+        data-testid="space-sub-space-preview"
+      >
+        <EmptyStatusView
+          mainText={(targets[space.resourceId.toString()]
+            ? resolveTargetLabel(targets[space.resourceId.toString()])
+            : undefined) ||
+            space.label ||
+            "Sub space"}
+          subText="Sub space. Press Enter to open it."
+          actionText="Open"
+          onclick={() => focusSpace(space)}
+          isSearchContext={false}
         />
       </div>
     {:else if !drilledResource && !selectedResource && isTargetsLoaded}

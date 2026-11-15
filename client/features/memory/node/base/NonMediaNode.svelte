@@ -6,11 +6,8 @@
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
-  import { updateActiveResource } from "@nucleum/shared-state/resources/active-resource.store";
   import NodeRightPane from "@nucleum/features/memory/node/rightPanel/NodeRightPane.svelte";
-  import BottomFloat from "@nucleum/shell/overlays/BottomFloat.svelte";
   import NodeTitleBreadcrumbs from "@nucleum/features/memory/node/title/NodeTitleBreadcrumbs.svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import NodeContent from "@nucleum/features/memory/node/content/NodeContent.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import ResourceStatusBanner from "@nucleum/features/records/RecordStatusBanner.svelte";
@@ -37,8 +34,6 @@
   import { getMdStore } from "@nucleum/features/memory/markdown/markdown.store";
   import TableOfContents from "@nucleum/features/memory/markdown/TableOfContents.svelte";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
-  import context from "@nucleum/client/runtime/context.store";
-  import { Embed } from "@nucleum/client/runtime/context.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 
@@ -64,7 +59,6 @@
   let mdId = generateSimpleRandomId();
   let refreshId: number = new Date().getTime();
   let isCoverPickerHovered = false;
-  let dev_isShowFallbackFloatingBar = false;
   let mdStore = $derived(getMdStore(mdId));
   let cover = $derived($node.cover);
   let isWidened = $derived($node.config?.isWidened ?? false);
@@ -346,19 +340,6 @@
       {/key}
     {:else}
       <NodeBirdView {node} />
-    {/if}
-    {#if dev_isShowFallbackFloatingBar && $node.isInFocusMode && isConstrainedWidth}
-      <BottomFloat margin={$context.embed === Embed.HANDSET ? "mb-8" : "mb-4"}>
-        <button
-          class="flex justify-center items-center gap-2 bg-bgs2 border border-brs3 rounded-md px-4 py-2 shadow-sm hover:bg-bgs3"
-          onclick={() => {
-            updateActiveResource($node.id, { isInFocusMode: false });
-          }}
-        >
-          <Icon icon="cross" />
-          <span class="text-b2"> Close focus mode </span>
-        </button>
-      </BottomFloat>
     {/if}
   {:else}
     <div class="w-full h-full pt-4 px-20 otop:pt-12">

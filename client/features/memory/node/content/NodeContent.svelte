@@ -21,8 +21,6 @@
   } from "@21n/shared-utils/obj.utils";
   import NodularMarkdown from "@nucleum/features/memory/markdown/NodularMarkdown.svelte";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
-  import Divider from "@21n/ui/elements/Divider.svelte";
-  import { ColorStrength } from "@21n/theme/appearance.type";
   import { formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
   import { onDestroy, onMount } from "svelte";
 
@@ -42,7 +40,6 @@
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import view from "@21n/ui/environment/view.store";
-  import context from "@nucleum/client/runtime/context.store";
   import {
     generateMarkdownText,
     resolveHeadingParent
@@ -75,14 +72,6 @@
   let refreshId = $state<number | undefined>(undefined);
   let markdownRef = $state<any>(undefined);
   let isInitialContentReady = $state(false);
-  /**
-   * Whether the note opened without some blocks of its order (see
-   * {@link prepareOrderedNoteContent}): it is then shown read-only and its
-   * handlers (content, structure, block actions, mentions) write nothing, so
-   * no edit can save an order without them.
-   */
-  let isOpenedIncomplete = $state(false);
-  const dev_isEnableBottomDivider = false;
 
   const calendarContentContext = getContext<any>(Context.CALENDAR_CONTENT);
 
@@ -579,8 +568,10 @@
           node={$node}
           {mdId}
           params={{
-            isReadOnly: isReadOnlyMode || isOpenedIncomplete,
-            isPreventFocusOnLoad: $context.isTouchDevice
+            isReadOnly: isReadOnlyMode,
+            // An opened note waits for a click before its editor takes the
+            // cursor, so keys such as Option+Up/Down keep working.
+            isPreventFocusOnLoad: true
           }}
           bind:md={$node.md}
           bind:this={markdownRef}
@@ -589,26 +580,6 @@
           {onFocus}
           onAction={onBlockAction}
         />
-        {#if !$view.isConstrainedWidth && dev_isEnableBottomDivider}
-          <div
-            class="flex w-full justify-center items-center mt-32 exclude-from-count"
-          >
-            <div class="flex flex-col gap-2 ml-12 w-full mo:w--9/10 w--4/5">
-              <Divider colorStrength={ColorStrength.Strong} />
-              <div class="flex w-full justify-between text-b3 text-fgs3">
-                <div>
-                  {$node.wordCount} words
-                </div>
-                <div class="min-w-fit whitespace-nowrap">
-                  Modified: {formatDatetime(
-                    $userPreferences,
-                    new Date($node.updatedAt)
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        {/if}
         <ScrollViewBottomSpacer size={Size.xl} />
       {:else if $node?.contentType === NodeType.WEB_PAGE && $node.clips && $node.clips.length > 0}
         <div class="flex flex-col items-start gap-4">

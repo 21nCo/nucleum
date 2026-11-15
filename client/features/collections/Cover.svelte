@@ -20,7 +20,6 @@
     placement = Placement.Top,
     position = {},
     size = {},
-    dev_isRoundedCover = false,
     isInEditMode = false,
     isCoverPickerOpen = $bindable(false),
     isHovered = $bindable(false),
@@ -36,7 +35,6 @@
     placement?: Placement;
     position?: { x?: number; y?: number };
     size?: { width?: number; height?: number };
-    dev_isRoundedCover?: boolean;
     isInEditMode?: boolean;
     isCoverPickerOpen?: boolean;
     isHovered?: boolean;
@@ -163,7 +161,6 @@
       "bg-bgs2 bg-opacity-50 cursor-pointer": !cover,
       "border-y border-y-brs3": !cover || isInEditMode,
       "cursor-default": cover,
-      "px-4 pt-4": dev_isRoundedCover,
       "h--72 min-h--[18rem] w-full": placement === Placement.Top || !placement,
       "w--72 min-w--[18rem] h-full":
         placement === Placement.Left || placement === Placement.Right,
@@ -181,9 +178,6 @@
         repositionParams={resolveRespositionParams(placement, isPositionable)}
         {cover}
         isLazyLoad={false}
-        class={cn({
-          "rounded-xl": dev_isRoundedCover
-        })}
         onReposition={onReposition}
         onRepositionDebounced={onRepositionDebounced}
       />

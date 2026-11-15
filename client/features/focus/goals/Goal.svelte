@@ -26,11 +26,6 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import ObjectivePanelSwitcher from "./GoalPanelSwitcher.svelte";
   import { resolvePanelParam } from "@nucleum/shared-state/resources/panelParam.mixin";
-  import {
-    BarStyle,
-    PanelSwitcherStyle
-  } from "@21n/ui/elements/switcher/switcher.enum";
-  import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
   import ObjectivePanelContentResolver from "./GoalPanelContentResolver.svelte";
   import ObjectiveLeftPanel from "./GoalLeftPanel.svelte";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
@@ -61,8 +56,6 @@
     accessMode?: AccessMode;
     status?: IInlineStatus | undefined;
   } = $props();
-
-  const dev_isPanelSwitcherOnTop = false;
 
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
@@ -173,19 +166,6 @@
       }
     });
   });
-
-  async function rearrangePanels(e: CustomEvent) {
-    if (!Array.isArray(e.detail)) {
-      return;
-    }
-    const items = e.detail;
-    await objective.modify({
-      uiState: {
-        ...($objective.uiState ?? {}),
-        tabsOrder: items
-      }
-    });
-  }
 </script>
 
 <div class="flex w-full h-full overflow-auto">
@@ -224,7 +204,7 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
-            {#if isConstrainedWidth && (!isTitleInContextZone || dev_isPanelSwitcherOnTop)}
+            {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
                   "relative flex flex-col w-full overflow-auto gap-3 cw:bg-bgs2 otop:pt-12 shrink-0 border-b border-brs3 app-framed:border-transparent app-framed:!bg-transparent",
@@ -239,30 +219,6 @@
                   isConstrainedWidth={true}
                   bind:status
                 />
-                {#if dev_isPanelSwitcherOnTop}
-                  <div class="relative">
-                    <PanelSwitcher
-                      items={tabs}
-                      style={PanelSwitcherStyle.BAR}
-                      value={$objective.panel}
-                      isExpandToFullWidth={true}
-                      parentBgIndex={2}
-                      isBgBar={true}
-                      framedBarStyle={BarStyle.DOT}
-                      size={Size.sm}
-                      isRearrangeableByDefault={true}
-                      onRearrange={rearrangePanels}
-                      onSwitch={(e) => {
-                        objective.switchPanel(e.detail);
-                      }}
-                    ></PanelSwitcher>
-                    {#if isConstrainedWidth}
-                      <div
-                        class="w-10 bg-gradient-to-r from-bgs2/20 to-bgs2 absolute right-0 top-0 h-full"
-                      ></div>
-                    {/if}
-                  </div>
-                {/if}
               </div>
             {/if}
             <div
