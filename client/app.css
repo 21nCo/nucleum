@@ -251,6 +251,14 @@ blockquote {
     );
   }
 
+  /*
+   * The ground the framed shell's panels sit on: the frame's own surface when
+   * a frame palette is on, the bar surface otherwise.
+   */
+  .bg-frame-ground {
+    background-color: rgb(var(--colors-frame-ground, var(--colors-bgs2)));
+  }
+
   /* A Boxed cell's divider on its left, such as the search cell after the top bar actions. */
   .border-l-chrome-cell-line {
     border-left-color: rgb(

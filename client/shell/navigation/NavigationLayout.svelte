@@ -148,7 +148,7 @@
 
 <div class="shell-frame flex flex-col w-full h-full">
   <div
-    class="flex w-full flex-grow app-framed:bg-[rgb(var(--colors-fbgs2,var(--colors-bgs2)))]"
+    class="flex w-full flex-grow app-framed:bg-frame-ground"
   >
     {#if $context.embed === Embed.HANDSET}
       <div class="contents" inert={isPanelSheetShown}>

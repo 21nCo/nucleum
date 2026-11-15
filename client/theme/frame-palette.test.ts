@@ -78,6 +78,12 @@ describe("frame palette remap", () => {
     );
   });
 
+  it("paints the framed ground in the frame's tone only while a frame palette is on", () => {
+    expect(readRule("[data-frame-palette]")).toMatch(
+      /--colors-frame-ground:\s*var\(--colors-fbgs2\);/
+    );
+  });
+
   it("draws lines around chrome cells in the frame's border, content's inside content", () => {
     expect(readRule("[data-frame-palette] .app-chrome")).toMatch(
       /--colors-chrome-cell-line:\s*var\(--colors-fbrs3\);/

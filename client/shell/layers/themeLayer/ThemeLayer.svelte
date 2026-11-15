@@ -324,6 +324,11 @@
 </div>
 
 <style>
+  /* Only a frame palette that is on paints the framed ground in its tone. */
+  :global([data-frame-palette]) {
+    --colors-frame-ground: var(--colors-fbgs2);
+  }
+
   :global([data-frame-palette] .app-chrome) {
     --colors-bgs1: var(--colors-fbgs1);
     --colors-bgs2: var(--colors-fbgs2);
