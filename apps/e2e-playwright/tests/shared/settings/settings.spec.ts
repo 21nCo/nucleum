@@ -295,12 +295,16 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       timeout: 10_000
     });
 
-    const lightPicker = page.getByTestId("color-scheme-light-picker");
-    if (!(await lightPicker.isVisible().catch(() => false))) {
-      await page
-        .getByTestId("appearance-mode-section")
-        .getByRole("tab", { name: "Light mode" })
-        .click({ timeout: 5_000 });
+    // One picker for both modes, or the light mode one when dark mode has
+    // its own settings.
+    const lightPicker = page
+      .getByTestId("color-scheme-section")
+      .getByTestId(/^color-scheme-(family|light)-picker$/);
+    const lightModeTab = page
+      .getByTestId("appearance-mode-section")
+      .getByRole("tab", { name: "Light mode" });
+    if (await lightModeTab.isVisible().catch(() => false)) {
+      await lightModeTab.click({ timeout: 5_000 });
     }
     await expect(lightPicker).toBeVisible({ timeout: 10_000 });
 
