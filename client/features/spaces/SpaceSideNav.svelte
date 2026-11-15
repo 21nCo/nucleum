@@ -1,4 +1,10 @@
 <script lang="ts">
+  import SpaceStartView from "@nucleum/features/spaces/SpaceStartView.svelte";
+  import { resolveSpaceStartItems } from "@nucleum/features/spaces/space-start";
+  import {
+    readSpaceRecents,
+    recordSpaceRecent
+  } from "@nucleum/features/spaces/space-recents";
   import { onDestroy, onMount, tick, type Snippet } from "svelte";
   import { toSvelteStore } from "@datafn/svelte";
   import { cn } from "@21n/ui/environment/presentation";
@@ -75,7 +81,8 @@
   let drilledResource = $state<
     { resourceId: string; resourceType: Resource } | undefined
   >(undefined);
-  let isClosedByUser = $state(false);
+  /** Items recently opened in this space on this device, for its start view. */
+  let recentIds = $state<string[]>(readSpaceRecents(spaceId));
   let activeHeadingId = $state<string | undefined>(undefined);
   let targetSectionId = $state<string | null>(null);
   let collapsedIds = $state(new Set<string>());
@@ -98,7 +105,14 @@
   const resourceIdsKey = $derived(resourceIds.join(","));
   const targetsStore = $derived.by(() => {
     const ids = resourceIdsKey ? resourceIdsKey.split(",") : [];
-    const fields = ["id", "label", "avatar", "isArchived", "trashedAt"];
+    const fields = [
+      "id",
+      "label",
+      "avatar",
+      "isArchived",
+      "isStarred",
+      "trashedAt"
+    ];
     return toSvelteStore<Record<string, ISpaceItemTarget>>(
       datafn.recordsByIdsSignal({
         ids,
@@ -123,6 +137,14 @@
       ? (selectedItem as ISpaceResourceNavItem)
       : undefined
   );
+  const startItems = $derived(
+    resolveSpaceStartItems({
+      items,
+      targets,
+      recentIds,
+      isOpenable: isAutoOpenable
+    })
+  );
   const targetSection = $derived(
     targetSectionId ? findItem(items, targetSectionId) : undefined
   );
@@ -144,25 +166,19 @@
     }
   });
 
+  /**
+   * A space opens with no item shown, on its start view. Only a selection that
+   * stops being openable, such as a trashed or removed item, is cleared.
+   */
   $effect(() => {
-    rememberSpaceSelection(spaceId, selectionRole, {
-      selectedItemId,
-      isClosedByUser
-    });
-  });
-
-  $effect(() => {
-    if (!isTargetsLoaded) return;
-    if (isClosedByUser && !selectedItemId) return;
-    const current = selectedItemId
-      ? findItem(items, selectedItemId)
-      : undefined;
+    if (!isTargetsLoaded || !selectedItemId) return;
+    const current = findItem(items, selectedItemId);
     if (
       current?.type === SpaceNavItemType.RESOURCE &&
       isAutoOpenable(current as ISpaceResourceNavItem)
     )
       return;
-    selectedItemId = findFirstOpenable(items)?.id ?? null;
+    selectedItemId = null;
     drilledResource = undefined;
     activeHeadingId = undefined;
     cancelHeadingScroll();
@@ -176,10 +192,6 @@
       !!target &&
       !target.trashedAt
     );
-  }
-
-  function findFirstOpenable(list: ISpaceNavItem[]) {
-    return collectResourceItems(list).find(isAutoOpenable);
   }
 
   function cancelHeadingScroll() {
@@ -210,7 +222,6 @@
   export function deselect() {
     drilledResource = undefined;
     captureTarget = undefined;
-    isClosedByUser = true;
     selectedItemId = null;
     activeHeadingId = undefined;
     cancelHeadingScroll();
@@ -222,22 +233,35 @@
       drilledResource = undefined;
       return;
     }
-    isClosedByUser = true;
     selectedItemId = null;
     activeHeadingId = undefined;
     cancelHeadingScroll();
   }
 
+  /** A sub space in the side nav that can be stepped onto and opened. */
+  function isSteppableSpace(item: ISpaceResourceNavItem) {
+    const target = targets[item.resourceId.toString()];
+    return (
+      item.resourceType === Resource.space &&
+      !!target &&
+      !target.trashedAt &&
+      !focusChain.includes(item.resourceId.toString())
+    );
+  }
+
+  // Option+Up/Down steps through items and sub spaces, as clicking them does.
   const itemListViews = useContextZoneSubViews(
     () => ({
       values: collectResourceItems(items)
-        .filter(isAutoOpenable)
+        .filter((item) => isAutoOpenable(item) || isSteppableSpace(item))
         .map((item) => item.id),
       active: selectedItemId ?? undefined,
       select: (id) => {
         const item = findItem(items, id);
-        if (item?.type === SpaceNavItemType.RESOURCE)
-          openItem(item as ISpaceResourceNavItem);
+        if (item?.type !== SpaceNavItemType.RESOURCE) return;
+        const resource = item as ISpaceResourceNavItem;
+        if (resource.resourceType === Resource.space) focusSpace(resource);
+        else openItem(resource);
       }
     }),
     { axis: "vertical" }
@@ -253,20 +277,20 @@
   }
 
   function openItem(item: ISpaceResourceNavItem) {
-    isClosedByUser = false;
     captureTarget = undefined;
     drilledResource = undefined;
     itemListViews.touch();
     selectedItemId = item.id;
+    recentIds = recordSpaceRecent(spaceId, item.id);
     activeHeadingId = undefined;
     cancelHeadingScroll();
   }
 
   /** Opens a page and scrolls its content to a heading. */
   async function openHeading(item: ISpaceResourceNavItem, headingId: string) {
-    isClosedByUser = false;
     drilledResource = undefined;
     selectedItemId = item.id;
+    recentIds = recordSpaceRecent(spaceId, item.id);
     activeHeadingId = headingId;
     cancelHeadingScroll();
     const request = scrollRequest;
@@ -539,15 +563,25 @@
           onClose={() => (captureTarget = undefined)}
         />
       </div>
+    {:else if !drilledResource && !selectedResource && isTargetsLoaded}
+      <SpaceStartView
+        recent={startItems.recent}
+        starred={startItems.starred}
+        {targets}
+        hasItems={items.length > 0}
+        onOpen={openItem}
+        onNewPage={() => startCapture()}
+        onEditItems={() => store.setEditMode(true)}
+      />
     {:else}
-    <SpaceResourceRenderer
-      resourceId={(drilledResource?.resourceId ??
-        selectedResource?.resourceId) as never}
-      resourceType={drilledResource?.resourceType ??
-        selectedResource?.resourceType}
-      onClose={closeItem}
-      onOpen={openWithinItem}
-    />
+      <SpaceResourceRenderer
+        resourceId={(drilledResource?.resourceId ??
+          selectedResource?.resourceId) as never}
+        resourceType={drilledResource?.resourceType ??
+          selectedResource?.resourceType}
+        onClose={closeItem}
+        onOpen={openWithinItem}
+      />
     {/if}
   </main>
 </div>

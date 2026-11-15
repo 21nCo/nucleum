@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { contextSwap } from "@nucleum/shell/topNav/contextZone/context-zone-motion";
   import type { Snippet } from "svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
@@ -109,20 +110,24 @@
     {#if isTitleHidden}
       <!-- The page shows its own title in the body. -->
     {:else if titleContent}
-      <div
-        class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
-        data-testid="top-bar-page-title"
-      >
-        <TitleDensityScope density="bar">
-          {@render titleContent()}
-        </TitleDensityScope>
-      </div>
+      {#key titleContent}
+        <div
+          class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
+          data-testid="top-bar-page-title"
+          in:contextSwap
+        >
+          <TitleDensityScope density="bar">
+            {@render titleContent()}
+          </TitleDensityScope>
+        </div>
+      {/key}
     {:else}
       {#key title}
         <div
           class="flex items-center min-w-0 px-1"
           data-testid="top-bar-page-title"
           use:tooltip={{ text: title, isPlainText: true }}
+          in:contextSwap
         >
           <span
             class="flex items-center min-w-0 text-base font-medium text-fgs1 app-framed:text-h3"

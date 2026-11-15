@@ -146,24 +146,30 @@
         class="shrink-0"
       />
     {:else}
-      {#each stack.shown as collection, index (collection.id.toString())}
-        <IdentityAvatar
-          {collection}
-          size={tile}
-          class={cn("ring-2", ring, { "-ml-1.5": index > 0 })}
-        />
-      {/each}
-      {#if stack.overflow > 0}
-        <span
-          class={cn(
-            "-ml-1.5 inline-flex items-center justify-center rounded-md bg-bgs4 px-1 text-[11px] font-bold text-fgs1 ring-2",
-            ring
-          )}
-          style:height={`${tile}px`}
-          style:min-width={`${tile}px`}
-          aria-hidden="true">+{stack.overflow}</span
-        >
-      {/if}
+      <!-- One row, so the button's gap doesn't pull the tiles apart. -->
+      <span
+        class="inline-flex items-center"
+        data-testid="resource-identity-stack"
+      >
+        {#each stack.shown as collection, index (collection.id.toString())}
+          <IdentityAvatar
+            {collection}
+            size={tile}
+            class={cn("ring-2", ring, { "-ml-1.5": index > 0 })}
+          />
+        {/each}
+        {#if stack.overflow > 0}
+          <span
+            class={cn(
+              "-ml-1.5 inline-flex items-center justify-center rounded-md bg-bgs4 px-1 text-[11px] font-bold text-fgs1 ring-2",
+              ring
+            )}
+            style:height={`${tile}px`}
+            style:min-width={`${tile}px`}
+            aria-hidden="true">+{stack.overflow}</span
+          >
+        {/if}
+      </span>
     {/if}
   </Button>
 </span>

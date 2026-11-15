@@ -121,8 +121,9 @@
       .callback?.();
   }
 
+  /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
   async function onLabelChange(e: any) {
-    if ($node.label) await node.modify({ label: $node.label });
+    await node.modify({ label: ($node.label ?? "").trim() });
   }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
@@ -295,7 +296,7 @@
                             />
                           {/key}
                         {:else}
-                          {$node.label ?? $node.body ?? ""}
+                          {$node.label || $node.body || ""}
                         {/if}
                         <span class="flex items-center self-center">
                           <StarredMark

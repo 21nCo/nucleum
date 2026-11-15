@@ -100,6 +100,7 @@ export type ISpaceItemTarget = {
   avatar?: IAvatar;
   contentType?: string;
   isArchived?: boolean;
+  isStarred?: boolean;
   trashedAt?: number | string | null;
 };
 

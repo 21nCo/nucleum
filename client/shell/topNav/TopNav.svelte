@@ -27,6 +27,7 @@
   import TopBarCloseButton from "@nucleum/shell/topNav/TopBarCloseButton.svelte";
   import NavigatorPill from "@nucleum/shell/topNav/NavigatorPill.svelte";
   import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
+  import { contextSwap } from "@nucleum/shell/topNav/contextZone/context-zone-motion";
   import PanelActionGroup from "@nucleum/shell/topNav/PanelActionGroup.svelte";
   import { isToastBesideActions } from "@nucleum/shell/topNav/toast-placement";
   import { isToastRaisedAboveModal } from "@nucleum/shell/overlays/raised-toasts";
@@ -297,7 +298,11 @@
       data-testid="top-bar-host-title"
     >
       {#if host}
-        <span class="flex items-center min-w-0 shrink-[2]">{@render host()}</span>
+        {#key $hostEntry?.key}
+          <span class="flex items-center min-w-0 shrink-[2]" in:contextSwap
+            >{@render host()}</span
+          >
+        {/key}
       {/if}
       {#if host && above}
         <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
@@ -310,14 +315,17 @@
       {/if}
     </div>
     {#if $activeEntry?.title && !($activeEntry.isTitleHidden && !$hostEntry)}
-      <div
-        class="flex items-center min-w-0 h-6 app-framed:text-base"
-        data-testid="top-bar-nested-title"
-      >
-        <TitleDensityScope density="compact">
-          {@render $activeEntry.title()}
-        </TitleDensityScope>
-      </div>
+      {#key $activeEntry.key}
+        <div
+          class="flex items-center min-w-0 h-6 app-framed:text-base"
+          data-testid="top-bar-nested-title"
+          in:contextSwap
+        >
+          <TitleDensityScope density="compact">
+            {@render $activeEntry.title()}
+          </TitleDensityScope>
+        </div>
+      {/key}
     {/if}
   </div>
 {/snippet}
@@ -429,6 +437,7 @@
                 <div
                   class="flex items-center h-full shrink-0"
                   data-testid="top-bar-host-entry"
+                  in:contextSwap
                 >
                   {@render $hostEntry.content()}
                 </div>
@@ -442,6 +451,7 @@
               <div
                 bind:this={entryRef}
                 class="flex items-center h-full min-w-0"
+                in:contextSwap
               >
                 {@render $activeEntry.content()}
               </div>
