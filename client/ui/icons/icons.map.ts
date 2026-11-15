@@ -869,6 +869,16 @@ export const iconMappings: Record<string, IconMapping> = {
     lucide: "at-sign",
     solar: "mention"
   },
+  sun: {
+    phosphor: "sun",
+    lucide: "sun",
+    solar: "sun"
+  },
+  moon: {
+    phosphor: "moon",
+    lucide: "moon",
+    solar: "moon"
+  },
   lightbulb: {
     phosphor: "lightbulb",
     lucide: "lightbulb",

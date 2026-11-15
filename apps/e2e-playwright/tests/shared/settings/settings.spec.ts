@@ -295,13 +295,12 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       timeout: 10_000
     });
 
-    const section = page.getByTestId("color-scheme-section");
-    const lightPicker = section.getByTestId("color-scheme-light-picker");
+    const lightPicker = page.getByTestId("color-scheme-light-picker");
     if (!(await lightPicker.isVisible().catch(() => false))) {
-      await section
-        .getByTestId("toggle-mixed-color-schemes")
-        .locator('input[type="checkbox"]')
-        .setChecked(true, { force: true });
+      await page
+        .getByTestId("appearance-mode-section")
+        .getByRole("tab", { name: "Light mode" })
+        .click({ timeout: 5_000 });
     }
     await expect(lightPicker).toBeVisible({ timeout: 10_000 });
 

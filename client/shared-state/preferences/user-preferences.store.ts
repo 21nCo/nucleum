@@ -48,7 +48,9 @@ export const seedUserPreferences: IUserGlobalPreferences = {
     isFixedLeftNav: false,
     typeface: "Twenty One Native",
     appStyle: AppStyle.Boxed,
-    frameTone: FrameTone.Match
+    frameTone: FrameTone.Match,
+    darkAppStyle: null,
+    darkTypeface: null
   },
   avatarPicker: {
     skinIndex: 0,

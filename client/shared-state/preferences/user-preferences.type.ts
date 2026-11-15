@@ -73,6 +73,8 @@ export type AppearanceProfileSettings = Pick<
   | "typeface"
   | "appStyle"
   | "frameTone"
+  | "darkAppStyle"
+  | "darkTypeface"
 >;
 
 /** A user appearance profile as stored in the synced preferences record. */
@@ -94,6 +96,10 @@ export type UserAppearanceSettings = {
   appStyle?: AppStyle;
   /** Frame (side and top bar) tone in light mode; matches the scheme when absent. */
   frameTone?: FrameTone;
+  /** App style in dark mode; null or absent follows `appStyle`. */
+  darkAppStyle?: AppStyle | null;
+  /** Typeface in dark mode; null or absent follows `typeface`. */
+  darkTypeface?: string | null;
 };
 
 export type TimeZoneRecord = {

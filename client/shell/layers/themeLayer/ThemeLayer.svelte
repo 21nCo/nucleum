@@ -3,12 +3,18 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
+  import { get } from "svelte/store";
   import "@21n/fonts";
   import "@21n/fonts/styles.css";
   import view from "@21n/ui/environment/view.store";
   import { AppSkin } from "@21n/theme/appearance.type";
   import { resolveFramePaletteAttribute } from "@21n/theme/frame-palette.js";
   import { resolveFrameTone } from "@21n/theme/frame-tone";
+  import {
+    resolveDarkAppStyle,
+    resolveModeAppStyle,
+    resolveModeTypeface
+  } from "@nucleum/shared-state/appearance/appearance-mode";
   import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
@@ -48,12 +54,28 @@
   let ref: HTMLDivElement;
   const defaultTypeface = "Twenty One Native";
   let typeface = $state(
-    $userPreferences?.appearance?.typeface ?? defaultTypeface
+    resolveModeTypeface(
+      $userPreferences?.appearance ?? {},
+      $appearance?.theme
+    ) ?? defaultTypeface
   );
+  /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
+  function syncTypeface() {
+    const preferenceAppearance =
+      userPreferences.get()?.appearance ?? userPreferences.seed.appearance;
+    const next =
+      resolveModeTypeface(preferenceAppearance, get(appearance).theme) ??
+      defaultTypeface;
+    if (next === typeface) return false;
+    typeface = next;
+    return true;
+  }
   let accessibilitySizingFactor = $state(
     $userPreferences?.accessibilitySizingFactor ?? 1
   );
-  const appStyle = $derived(resolveAppStyle($appearance?.appStyle));
+  const appStyle = $derived(
+    resolveModeAppStyle($appearance ?? {}, $appearance?.theme)
+  );
   const appStyleTokens = $derived(
     resolveAppStyleTokens(appStyle, $view.isPortrait)
   );
@@ -65,10 +87,7 @@
       if (!userPreferences.isInitialized) return;
       const preferenceAppearance =
         x.appearance ?? userPreferences.seed.appearance;
-      if ((preferenceAppearance.typeface ?? defaultTypeface) !== typeface) {
-        typeface = preferenceAppearance.typeface ?? defaultTypeface;
-        refreshTailwind();
-      }
+      if (syncTypeface()) refreshTailwind();
       if (x.accessibilitySizingFactor !== accessibilitySizingFactor) {
         accessibilitySizingFactor = x.accessibilitySizingFactor ?? 1;
         refreshSizing();
@@ -85,12 +104,15 @@
         resolveAppStyle($appearance.appStyle) !==
           resolveAppStyle(preferenceAppearance.appStyle) ||
         resolveFrameTone($appearance.frameTone) !==
-          resolveFrameTone(preferenceAppearance.frameTone)
+          resolveFrameTone(preferenceAppearance.frameTone) ||
+        resolveDarkAppStyle($appearance.darkAppStyle) !==
+          resolveDarkAppStyle(preferenceAppearance.darkAppStyle)
       ) {
         appearance.syncAppearanceFromCloud(preferenceAppearance);
       }
     });
     const appearanceSub = appearance.subscribe(() => {
+      if (userPreferences.isInitialized) syncTypeface();
       refreshTailwind();
     });
     const darkModeMediaQuery = window.matchMedia(

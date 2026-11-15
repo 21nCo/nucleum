@@ -21,6 +21,8 @@ export type AppearanceStore = Omit<IStore, "get"> & {
   appStyle?: AppStyle;
   /** Frame (side and top bar) tone in light mode; matches the scheme when absent. */
   frameTone?: FrameTone;
+  /** App style in dark mode; null or absent follows `appStyle`. */
+  darkAppStyle?: AppStyle | null;
   /**
    * @deprecated Use userPreferences.appearance?.typeface directly instead
    */

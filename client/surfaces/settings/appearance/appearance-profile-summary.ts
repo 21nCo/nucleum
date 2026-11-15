@@ -11,25 +11,33 @@ function capitalise(label: string) {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+function pairLabel(light?: string, dark?: string) {
+  return light && dark && light !== dark ? `${light} / ${dark}` : (light ?? dark);
+}
+
 /**
- * Summarises an appearance profile for its card: the colour scheme (one name
- * when light and dark share it, otherwise "Light / Dark"), the shape and the
- * typeface, joined with a middle dot. Missing parts are left out.
+ * Summarises an appearance profile for its card: the colour scheme, the shape
+ * and the typeface, joined with a middle dot. Each part is one name when light
+ * and dark mode share it, otherwise "Light / Dark". Missing parts are left out.
  */
 export function resolveAppearanceProfileSummary(parts: {
   lightLabel?: string;
   darkLabel?: string;
   appStyle?: AppStyle;
+  darkAppStyle?: AppStyle | null;
   typeface?: string;
+  darkTypeface?: string | null;
 }): string {
   const light = parts.lightLabel ? capitalise(parts.lightLabel) : undefined;
   const dark = parts.darkLabel ? capitalise(parts.darkLabel) : undefined;
-  const scheme =
-    light && dark && light !== dark ? `${light} / ${dark}` : (light ?? dark);
+  const style = parts.appStyle ? APP_STYLE_LABELS[parts.appStyle] : undefined;
+  const darkStyle = parts.darkAppStyle
+    ? APP_STYLE_LABELS[parts.darkAppStyle]
+    : style;
   return [
-    scheme,
-    parts.appStyle ? APP_STYLE_LABELS[parts.appStyle] : undefined,
-    parts.typeface
+    pairLabel(light, dark),
+    pairLabel(style, darkStyle),
+    pairLabel(parts.typeface, parts.darkTypeface ?? parts.typeface)
   ]
     .filter(Boolean)
     .join(" · ");

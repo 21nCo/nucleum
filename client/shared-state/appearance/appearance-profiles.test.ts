@@ -45,8 +45,26 @@ describe("appearance profiles", () => {
       userThemeSetting: seedAppearance.userThemeSetting,
       typeface: seedAppearance.typeface,
       appStyle: AppStyle.Semi,
-      frameTone: FrameTone.Dark
+      frameTone: FrameTone.Dark,
+      darkAppStyle: null,
+      darkTypeface: null
     });
+  });
+
+  it("keeps dark mode's own style and font, and treats a profile without them as following light", () => {
+    const snapshot = snapshotAppearance({
+      ...seedAppearance,
+      darkAppStyle: AppStyle.Rounded,
+      darkTypeface: "Inter"
+    });
+    expect(snapshot.darkAppStyle).toBe(AppStyle.Rounded);
+    expect(snapshot.darkTypeface).toBe("Inter");
+    const { darkAppStyle: _, darkTypeface: __, ...legacy } =
+      snapshotAppearance(seedAppearance);
+    expect(
+      isAppearanceDifferent(legacy, snapshotAppearance(seedAppearance))
+    ).toBe(false);
+    expect(isAppearanceDifferent(legacy, snapshot)).toBe(true);
   });
 
   it("reads a profile saved before the frame tone as matching the scheme", () => {

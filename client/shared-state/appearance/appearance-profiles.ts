@@ -3,6 +3,10 @@ import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import type { AppearanceStore } from "@nucleum/shared-state/appearance/appearance.type";
 import { resolveAppStyle } from "@21n/theme/app-style";
 import { resolveFrameTone } from "@21n/theme/frame-tone";
+import {
+  resolveDarkAppStyle,
+  resolveDarkTypeface
+} from "@nucleum/shared-state/appearance/appearance-mode";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import {
   seedUserPreferences,
@@ -53,7 +57,9 @@ export function snapshotAppearance(
     userThemeSetting: appearance.userThemeSetting ?? seed.userThemeSetting,
     typeface: appearance.typeface ?? seed.typeface,
     appStyle: resolveAppStyle(appearance.appStyle),
-    frameTone: resolveFrameTone(appearance.frameTone)
+    frameTone: resolveFrameTone(appearance.frameTone),
+    darkAppStyle: resolveDarkAppStyle(appearance.darkAppStyle),
+    darkTypeface: resolveDarkTypeface(appearance.darkTypeface)
   };
 }
 
@@ -118,6 +124,7 @@ export function resolveCurrentAppearance(
     | "userThemeSetting"
     | "appStyle"
     | "frameTone"
+    | "darkAppStyle"
   >,
   preferences: Pick<IUserGlobalPreferences, "appearance">
 ): AppearanceProfileSettings {
@@ -128,7 +135,8 @@ export function resolveCurrentAppearance(
     darkColorSchemeId: live.darkColorSchemeId,
     userThemeSetting: live.userThemeSetting,
     appStyle: live.appStyle,
-    frameTone: live.frameTone
+    frameTone: live.frameTone,
+    darkAppStyle: live.darkAppStyle
   });
 }
 
