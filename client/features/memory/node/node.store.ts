@@ -1380,8 +1380,8 @@ export function resolvePanelOptions(node: INode) {
       nodeStaticActions.activityPane
     ];
   }
+  // Web and media notes open on the overview; Maximize (Z) gives the content the whole page.
   const baseActions: IToggleItem[] = [
-    contentMode,
     overviewPanel,
     nodeActions.linksPane(),
     nodeStaticActions.activityPane

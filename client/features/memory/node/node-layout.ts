@@ -54,7 +54,7 @@ export const NODE_OVERVIEW_PANEL_REM = 20;
  * shrinks from its reading width down to this before the panel gives way.
  */
 const NODE_OVERVIEW_CONTENT_MIN_REM = 36;
-const NODE_OVERVIEW_GUTTER_REM = 4;
+const NODE_OVERVIEW_GUTTER_REM = 7;
 
 /**
  * Whether a markdown or heading note shows its overview side panel (pinned

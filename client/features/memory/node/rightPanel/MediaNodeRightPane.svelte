@@ -1,7 +1,6 @@
 <script lang="ts">
   import { cn } from "@21n/ui/environment/presentation";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
-  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
@@ -20,41 +19,38 @@
     renderingDetails?: any;
     isConstrainedWidth?: boolean;
   } = $props();
-  const typesWithLargerContent = [
-    NodeType.PDF,
-    NodeType.YOUTUBE_VIDEO,
-    NodeType.VIDEO,
-    NodeType.IMAGE,
-    NodeType.AUDIO,
-    NodeType.GIST,
-    NodeType.WEB_SCREENSHOT,
-    NodeType.WEB_VIDEO_BOOKMARK
-  ];
   const panelsWithLargerContent = [
     ResourcePanelType.SIDENOTES,
     ResourcePanelType.LINKS,
     ResourcePanelType.ACTIVITY
   ];
+  /** The overview side panel, as beside a note; other panels open in its place. */
+  let isOverview = $derived(
+    !$node.panel ||
+      $node.panel === ResourcePanelType.OVERVIEW ||
+      $node.panel === ResourcePanelType.CONTENT ||
+      $node.panel === ResourcePanelType.DEFAULT
+  );
   let isExpanded = $derived(
-    ((!$node.panel || $node.panel === ResourcePanelType.OVERVIEW) &&
-      !typesWithLargerContent.includes($node.contentType)) ||
-      ($node.panel &&
-        panelsWithLargerContent.includes($node.panel as ResourcePanelType))
+    !isOverview &&
+      !!$node.panel &&
+      panelsWithLargerContent.includes($node.panel as ResourcePanelType)
   );
 </script>
 
 <aside
   class={cn(
-    "flex flex-col h-full gap-4 justify-center items-center mo:w-full cw:min-w-full min-w-96 w--80 2k:w--96 transition-all duration-300",
+    "flex flex-col h-full gap-4 justify-center items-center mo:w-full cw:min-w-full transition-all duration-300",
     {
-      "w-3/10": !isExpanded,
-      "w-1/2": isExpanded,
+      "w-80 shrink-0": isOverview && !isConstrainedWidth,
+      "min-w-96 w-3/10": !isOverview && !isExpanded,
+      "min-w-96 w-1/2": isExpanded,
       "w-full px-3": isConstrainedWidth
     }
   )}
   in:fly={{ x: 10, duration: 300, easing: quadInOut }}
 >
-  {#if $node.panel && $node.panel !== ResourcePanelType.OVERVIEW}
+  {#if !isOverview}
     <NodeRightPaneContent {node} {renderingDetails} />
   {:else}
     <NodeDefaultRightPane {node} {accessMode} />

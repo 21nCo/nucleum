@@ -16,6 +16,8 @@
   import context from "@nucleum/client/runtime/context.store";
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
+  import { page } from "$app/stores";
+  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
   let {
     node,
     accessMode = undefined,
@@ -27,6 +29,18 @@
     isConstrainedWidth?: boolean;
   } = $props();
   let renderingDetails = $state<any>(undefined);
+  /** Maximized (Z), the content takes the whole page and the side panel steps aside. */
+  const isMaximized = $derived(isFullScreenPage($node.id, $page.url.searchParams));
+  /** Another panel than the overview is open, such as Links or Activity. */
+  const isOtherPanelOpen = $derived(
+    !!$node.panel &&
+      ![
+        ResourcePanelType.DEFAULT,
+        ResourcePanelType.NONE,
+        ResourcePanelType.OVERVIEW,
+        ResourcePanelType.CONTENT
+      ].includes($node.panel as ResourcePanelType)
+  );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
 
   function contextEventListener(event: string, data: any) {
@@ -64,12 +78,14 @@
 </script>
 
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
-  {#if !(isConstrainedWidth && $node.panel && $node.panel !== ResourcePanelType.DEFAULT && $node.panel !== ResourcePanelType.NONE)}
+  {#if !(isConstrainedWidth && isOtherPanelOpen)}
     <main
       class={cn("relative flex justify-center min-w-96 flex-1", {
         "border-r border-brs2":
-          $node.panel ||
-          (webNodeTypeList.includes($node?.contentType) && !isConstrainedWidth),
+          !isMaximized &&
+          ($node.panel ||
+            (webNodeTypeList.includes($node?.contentType) &&
+              !isConstrainedWidth)),
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
@@ -87,7 +103,7 @@
       />
     </main>
   {/if}
-  {#if (!isConstrainedWidth || (isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT)) && $node.panel !== ResourcePanelType.CONTENT}
+  {#if !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)}
     <MediaNodeRightPane
       {node}
       {accessMode}

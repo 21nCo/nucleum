@@ -62,13 +62,13 @@ describe("isNodeOverviewPanelShown", () => {
   const note = { contentType: NodeType.NODULAR_MARKDOWN };
 
   it("shows beside a note once the narrowest content, panel and gutter fit", () => {
-    expect(isNodeOverviewPanelShown(note, 960)).toBe(true);
-    expect(isNodeOverviewPanelShown(note, 959)).toBe(false);
+    expect(isNodeOverviewPanelShown(note, 1008)).toBe(true);
+    expect(isNodeOverviewPanelShown(note, 1007)).toBe(false);
   });
 
   it("scales with the interface size", () => {
-    expect(isNodeOverviewPanelShown(note, 1079, 18)).toBe(false);
-    expect(isNodeOverviewPanelShown(note, 1080, 18)).toBe(true);
+    expect(isNodeOverviewPanelShown(note, 1133, 18)).toBe(false);
+    expect(isNodeOverviewPanelShown(note, 1134, 18)).toBe(true);
   });
 
   it("gives way to another open panel and to focus mode", () => {

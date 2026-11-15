@@ -184,7 +184,8 @@
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
-            "dp:grid dp:grid-cols-[minmax(3rem,1fr)_minmax(0,auto)_20rem] dp:gap-2":
+            // Note and side panel sit together, centred in a capped body.
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_20rem] dp:gap-4 mx-auto max-w-[80rem]":
               !isWidened && !isConstrainedWidth && isOverviewPanelShown,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
@@ -192,8 +193,13 @@
         >
           {#if !isConstrainedWidth || (isConstrainedWidth && ($node.panel === ResourcePanelType.DEFAULT || $node.panel === ResourcePanelType.CONTENT || $node.panel === ResourcePanelType.NONE))}
             {#if isOverviewPanelShown}
-              <div class="flex justify-end min-w-0 px-1">
-                <TableOfContents {mdId} isHideEmptyPlaceholder={true} />
+              <div class="flex min-w-0">
+                <TableOfContents
+                  {mdId}
+                  isHideEmptyPlaceholder={true}
+                  isExpandOnHover={true}
+                  side="left"
+                />
               </div>
             {:else}
               <div class="min-w-0" />
@@ -213,7 +219,8 @@
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
                 // Beside the overview panel the content shrinks from its reading width.
-                "min-w-[36rem]": isOverviewPanelShown && !isWidened
+                "min-w-[36rem] w-full justify-self-center":
+                  isOverviewPanelShown && !isWidened
               })}
             >
               {#if isRenderCover}

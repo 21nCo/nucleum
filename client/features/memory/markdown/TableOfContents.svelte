@@ -22,11 +22,17 @@
   let {
     mdId,
     isHideEmptyPlaceholder = false,
-    isExpandOnHover = false
+    isExpandOnHover = false,
+    side = "right"
   }: {
     mdId: string;
     isHideEmptyPlaceholder?: boolean;
     isExpandOnHover?: boolean;
+    /**
+     * Which side of the content the minimap sits on; the hover list opens
+     * toward the content from there.
+     */
+    side?: "left" | "right";
   } = $props();
   const mdStore = getMdStore(mdId);
   let headingBlocks = $state<any>([]);
@@ -105,7 +111,12 @@
   >
     <div class="sticky top-10 pt-10">
       {#if isExpandOnHover}
-        <div class="flex flex-col items-end gap-1.5 py-2">
+        <div
+          class={cn("flex flex-col gap-1.5 py-2", {
+            "items-end": side === "right",
+            "items-start": side === "left"
+          })}
+        >
           {#each headingBlocks as block}
             {@const isCurrent = block.id === currentId}
             {@const lineWidth = 24 - block.HEADING * 6}
@@ -131,7 +142,10 @@
       {/if}
       {#if isExpandOnHover && isHovered}
         <div
-          class="absolute right-0 top-10 z-10 bg-bgs1 border border-brs1 rounded-lg shadow-lg p-2 min-w-64"
+          class={cn(
+            "absolute top-10 z-10 bg-bgs1 border border-brs1 rounded-lg shadow-lg p-2 min-w-64",
+            side === "left" ? "left-0" : "right-0"
+          )}
         >
           <TableOfContentsList
             {headingBlocks}
