@@ -377,7 +377,9 @@
     {@render track(visibleOptions, false)}
   </div>
 {:else if isTrack}
-  <div class="flex items-center h-full shrink-0">
+  <!-- In a bar the track centres in the bar's height; a segmented control
+       in a form sizes to its options. -->
+  <div class={cn("flex items-center shrink-0", !isSegmented && "h-full")}>
     {@render track(options, false)}
   </div>
 {:else}

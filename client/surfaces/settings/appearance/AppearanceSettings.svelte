@@ -167,7 +167,9 @@
     {#if isPerMode}
       <BoxSwitcher
         isTablist={true}
+        isSegmented={true}
         size={Size.sm}
+        trackSize={Size.md}
         options={[
           { label: "Light mode", value: Theme.LIGHT, icon: "sun" },
           { label: "Dark mode", value: Theme.DARK, icon: "moon" }
