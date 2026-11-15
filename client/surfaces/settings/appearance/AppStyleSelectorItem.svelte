@@ -29,12 +29,12 @@
   data-testid="app-style-option"
   data-app-style-option={style}
   class={cn(
-    "relative flex flex-col items-center mx-2 rounded-md border border-brs3",
+    "relative flex flex-col items-center rounded-md border border-brs3",
     {
       "bg-bgs3": isActive,
       "bg-bgs2 hover:bg-bgs1": !isActive,
-      "p-2 text-b3 gap-1.5 w-28": size == Size.sm,
-      "p-3 max-w-[8rem] text-b2 gap-2 grow": size == Size.md
+      "p-2 text-b3 gap-1.5 w-full min-w-0": size == Size.sm,
+      "p-3 mx-2 max-w-[8rem] text-b2 gap-2 grow": size == Size.md
     }
   )}
 >
@@ -101,8 +101,13 @@
   </div>
   {label}
   {#if isActive}
+    <!-- Small cards sit flush with the column, so their marker stays on the
+         card's edge instead of outside it. -->
     <div
-      class="active-marker absolute border-2 inset-0 left-0 top-0 border-aps1 rounded-lg"
+      class={cn("absolute border-2 inset-0 left-0 top-0 border-aps1", {
+        "active-marker rounded-lg": size == Size.md,
+        "rounded-md": size == Size.sm
+      })}
     ></div>
   {/if}
 </button>

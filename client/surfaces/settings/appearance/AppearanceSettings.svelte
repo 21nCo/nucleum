@@ -173,8 +173,8 @@
       <div class="flex justify-center">
         <PanelSwitcher
           items={[
-            { label: "Light mode", value: Theme.LIGHT, icon: "sun" },
-            { label: "Dark mode", value: Theme.DARK, icon: "moon" }
+            { label: "Light mode", value: Theme.LIGHT },
+            { label: "Dark mode", value: Theme.DARK }
           ]}
           value={editingMode}
           style={PanelSwitcherStyle.BAR}
