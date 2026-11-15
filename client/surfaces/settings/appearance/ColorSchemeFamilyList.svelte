@@ -20,6 +20,9 @@
     onSelect: (family: ResolvedColorSchemeFamily) => void;
   } = $props();
 
+  /** The popover stays open while picking, so the list keeps its own selection. */
+  let pickedFamilyId = $state<string | undefined>(undefined);
+  const currentFamilyId = $derived(pickedFamilyId ?? selectedFamilyId);
   let query = $state("");
   let container = $state<HTMLDivElement | undefined>();
 
@@ -69,7 +72,7 @@
         {group.category}
       </div>
       {#each group.families as family (family.id)}
-        {@const isSelected = family.id === selectedFamilyId}
+        {@const isSelected = family.id === currentFamilyId}
         <button
           type="button"
           role="option"
@@ -83,7 +86,10 @@
               "hover:bg-bgs2": !isSelected
             }
           )}
-          onclick={() => onSelect(family)}
+          onclick={() => {
+            pickedFamilyId = family.id;
+            onSelect(family);
+          }}
         >
           <span class="flex items-center gap-1.5">
             {#if variant !== "dark"}

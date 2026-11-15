@@ -1,9 +1,14 @@
 <script lang="ts">
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
+  import view from "@21n/ui/environment/view.store";
+  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
-  import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
+  import {
+    UIState,
+    UIStateScope
+  } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
   import {
     Preference,
@@ -34,6 +39,25 @@
   aria-label="Interface"
 >
   <Text content="Interface" style={TextStyle.SECTION_HEADING} />
+  {#if !$view.isConstrainedWidth}
+    <div data-testid="toggle-blurred-popups">
+      <SwitchInput
+        checked={$userPreferences.appearance.isBlurredBgForPopups}
+        onChange={(event) => {
+          userPreferences.setAppearance({
+            isBlurredBgForPopups: event.detail
+          });
+        }}
+        isExpanded={true}
+        label={{
+          label: "Blurred background for popups",
+          tooltip: {
+            body: "Blur what is behind a popup while it is open."
+          }
+        }}
+      />
+    </div>
+  {/if}
   <div data-testid="toggle-hide-shortcut-hints">
     <SwitchInput
       label={{

@@ -319,8 +319,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       { name: "Solarized", id: "colorscheme:clean_solarized_light" }
     ];
 
+    // The list stays open while picking, so schemes can be tried in turn.
+    await lightPicker.click({ timeout: 5_000 });
     for (const theme of lightThemes) {
-      await lightPicker.click({ timeout: 5_000 });
       await page
         .getByRole("option", { name: theme.name, exact: true })
         .first()
@@ -331,12 +332,15 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       ).toBeVisible({ timeout: 5_000 });
     }
 
-    await lightPicker.click({ timeout: 5_000 });
     await page
       .getByRole("option", { name: "Blue", exact: true })
       .first()
       .click({ timeout: 5_000 });
     await expect(lightPicker).toContainText("Blue", { timeout: 5_000 });
+    await expect(
+      page.getByRole("option", { name: "Blue", exact: true }).first()
+    ).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
 
     await closeSettings(page);
     await openAppearance(page);

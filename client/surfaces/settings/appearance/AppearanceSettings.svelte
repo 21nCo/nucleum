@@ -12,7 +12,6 @@
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import ScrollView from "@21n/ui/compositions/scrollView/ScrollView.svelte";
   import { Orientation } from "@21n/ui/elements/direction.enum";
-  import view from "@21n/ui/environment/view.store";
   import TypefaceSelector from "@nucleum/surfaces/settings/appearance/TypefaceSelector.svelte";
   import AppStyleSelector from "@nucleum/surfaces/settings/appearance/AppStyleSelector.svelte";
   import { resolveAppStyle } from "@21n/theme/app-style";
@@ -162,7 +161,7 @@
   {:else if $userPreferences?.appearance?.skin === AppSkin.Glassy}
     <div class="text-b3 text-fgs2">{`[ Experimental theme ]`}</div>
   {/if}
-  <div class="flex flex-col gap-6 w-full" data-testid="appearance-mode-section">
+  <div class="flex flex-col gap-8 w-full" data-testid="appearance-mode-section">
     <div data-testid="toggle-per-mode-appearance">
       <SwitchInput
         checked={isPerMode}
@@ -176,106 +175,115 @@
         onChange={(event) => setPerMode(event.detail)}
       />
     </div>
-    {#if isPerMode}
-      <div class="flex justify-center">
-        <PanelSwitcher
-          items={[
-            { label: "Light mode", value: Theme.LIGHT },
-            { label: "Dark mode", value: Theme.DARK }
-          ]}
-          value={editingMode}
-          style={PanelSwitcherStyle.BAR}
-          barStyle={BarStyle.DOT}
-          onSwitch={(event) => (editingMode = event.detail)}
+    <!-- The mode tabs sit with the settings they switch, apart from the toggle. -->
+    <div class="flex flex-col gap-6 w-full">
+      {#if isPerMode}
+        <div class="flex justify-center">
+          <PanelSwitcher
+            items={[
+              { label: "Light mode", value: Theme.LIGHT },
+              { label: "Dark mode", value: Theme.DARK }
+            ]}
+            value={editingMode}
+            style={PanelSwitcherStyle.BAR}
+            barStyle={BarStyle.DOT}
+            onSwitch={(event) => (editingMode = event.detail)}
+          />
+        </div>
+      {/if}
+      {#if !isPerMode || editingMode === Theme.LIGHT}
+        <div
+          class="flex flex-col gap-4 w-full"
+          data-testid="color-scheme-section"
+        >
+          {#if isPerMode}
+            <ColorSchemeFamilyPicker
+              label="Colour scheme"
+              variant="light"
+              testId="color-scheme-light-picker"
+              families={schemeFamilies}
+              selected={findColorSchemeFamily(
+                schemeFamilies,
+                $appearance.lightColorSchemeId
+              )}
+              onSelect={(family) =>
+                appearance.setColorSchemePair(family.lightId, undefined)}
+            />
+          {:else}
+            <ColorSchemeFamilyPicker
+              label="Colour scheme"
+              families={schemeFamilies}
+              selected={currentFamily}
+              onSelect={(family) =>
+                appearance.setColorSchemePair(family.lightId, family.darkId)}
+            />
+          {/if}
+          {#if lightSchemeHasDarkFrame}
+            <div data-testid="toggle-dark-frame">
+              <SwitchInput
+                checked={resolveFrameTone($appearance.frameTone) ===
+                  FrameTone.Dark}
+                isExpanded={true}
+                label={{
+                  label: "Dark side and top bars in light mode",
+                  tooltip: {
+                    body: "Draw the side and top bars with the colours of the scheme's dark variant, keeping pages light."
+                  }
+                }}
+                onChange={(event) =>
+                  appearance.setFrameTone(
+                    event.detail ? FrameTone.Dark : FrameTone.Match
+                  )}
+              />
+            </div>
+          {/if}
+        </div>
+        <TypefaceSelector
+          label={{ label: "Font", orientation: Orientation.Vertical }}
+          value={$userPreferences.appearance.typeface || "Sen"}
+          onSelect={(event) =>
+            userPreferences.setAppearance({ typeface: event.detail })}
+          size={Size.sm}
+          {parentBackgroundIndex}
         />
-      </div>
-    {/if}
-    {#if !isPerMode || editingMode === Theme.LIGHT}
-      <div class="flex flex-col gap-4 w-full" data-testid="color-scheme-section">
-        {#if isPerMode}
+        <AppStyleSelector
+          selected={resolveAppStyle($appearance.appStyle)}
+          onSelect={(style) => appearance.setAppStyle(style)}
+          size={Size.sm}
+        />
+      {:else}
+        <div
+          class="flex flex-col gap-4 w-full"
+          data-testid="color-scheme-section"
+        >
           <ColorSchemeFamilyPicker
             label="Colour scheme"
-            variant="light"
-            testId="color-scheme-light-picker"
+            variant="dark"
+            testId="color-scheme-dark-picker"
             families={schemeFamilies}
             selected={findColorSchemeFamily(
               schemeFamilies,
-              $appearance.lightColorSchemeId
+              $appearance.darkColorSchemeId
             )}
             onSelect={(family) =>
-              appearance.setColorSchemePair(family.lightId, undefined)}
+              appearance.setColorSchemePair(undefined, family.darkId)}
           />
-        {:else}
-          <ColorSchemeFamilyPicker
-            label="Colour scheme"
-            families={schemeFamilies}
-            selected={currentFamily}
-            onSelect={(family) =>
-              appearance.setColorSchemePair(family.lightId, family.darkId)}
-          />
-        {/if}
-        {#if lightSchemeHasDarkFrame}
-          <div data-testid="toggle-dark-frame">
-            <SwitchInput
-              checked={resolveFrameTone($appearance.frameTone) ===
-                FrameTone.Dark}
-              isExpanded={true}
-              label={{
-                label: "Dark side and top bars in light mode",
-                tooltip: {
-                  body: "Draw the side and top bars with the colours of the scheme's dark variant, keeping pages light."
-                }
-              }}
-              onChange={(event) =>
-                appearance.setFrameTone(
-                  event.detail ? FrameTone.Dark : FrameTone.Match
-                )}
-            />
-          </div>
-        {/if}
-      </div>
-      <TypefaceSelector
-        label={{ label: "Font", orientation: Orientation.Vertical }}
-        value={$userPreferences.appearance.typeface || "Sen"}
-        onSelect={(event) =>
-          userPreferences.setAppearance({ typeface: event.detail })}
-        size={Size.sm}
-        {parentBackgroundIndex}
-      />
-      <AppStyleSelector
-        selected={resolveAppStyle($appearance.appStyle)}
-        onSelect={(style) => appearance.setAppStyle(style)}
-        size={Size.sm}
-      />
-    {:else}
-      <div class="flex flex-col gap-4 w-full" data-testid="color-scheme-section">
-        <ColorSchemeFamilyPicker
-          label="Colour scheme"
-          variant="dark"
-          testId="color-scheme-dark-picker"
-          families={schemeFamilies}
-          selected={findColorSchemeFamily(
-            schemeFamilies,
-            $appearance.darkColorSchemeId
-          )}
-          onSelect={(family) =>
-            appearance.setColorSchemePair(undefined, family.darkId)}
+        </div>
+        <TypefaceSelector
+          label={{ label: "Font", orientation: Orientation.Vertical }}
+          value={darkTypeface ?? $userPreferences.appearance.typeface ?? "Sen"}
+          onSelect={(event) =>
+            userPreferences.setAppearance({ darkTypeface: event.detail })}
+          size={Size.sm}
+          {parentBackgroundIndex}
         />
-      </div>
-      <TypefaceSelector
-        label={{ label: "Font", orientation: Orientation.Vertical }}
-        value={darkTypeface ?? $userPreferences.appearance.typeface ?? "Sen"}
-        onSelect={(event) =>
-          userPreferences.setAppearance({ darkTypeface: event.detail })}
-        size={Size.sm}
-        {parentBackgroundIndex}
-      />
-      <AppStyleSelector
-        selected={darkAppStyle ?? resolveAppStyle($appearance.appStyle)}
-        onSelect={(style) => appearance.setDarkAppStyle(style)}
-        size={Size.sm}
-      />
-    {/if}
+        <AppStyleSelector
+          selected={darkAppStyle ?? resolveAppStyle($appearance.appStyle)}
+          onSelect={(style) => appearance.setDarkAppStyle(style)}
+          size={Size.sm}
+        />
+      {/if}
+    </div>
   </div>
   <!-- {#if $appStore.isDebugMode}
     <div>
@@ -290,23 +298,6 @@
     </div>
   {/if} -->
 
-  {#if !$view.isConstrainedWidth}
-    <SwitchInput
-      checked={$userPreferences.appearance.isBlurredBgForPopups}
-      onChange={(event) => {
-        userPreferences.setAppearance({
-          isBlurredBgForPopups: event.detail
-        });
-      }}
-      isExpanded={true}
-      label={{
-        label: "Blurred background for popups",
-        tooltip: {
-          body: "Enable this to blur the background of popups."
-        }
-      }}
-    />
-  {/if}
   {#if $context.embed !== Embed.HANDSET}
     <InterfaceSettings />
   {/if}
