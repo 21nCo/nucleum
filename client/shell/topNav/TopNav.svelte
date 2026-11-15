@@ -456,7 +456,7 @@
     {/if}
     <!-- Right beside the context tab, as the close button sits before it. -->
     {#if closeEditMode && !isBulkMode}
-      <div class="flex items-center shrink-0 px-3">
+      <div class="flex items-center shrink-0 h-full app-framed:mx-2">
         <EditModeCloseButton placement="top-bar" onClose={closeEditMode} />
       </div>
     {/if}

@@ -43,7 +43,8 @@
   {@render button("w-full h-11 min-h-11 rounded-b-md", "edit-mode-close")}
 {:else}
   {@render button(
-    "h-8 px-3 text-b2 shrink-0 rounded-md shadow-sm app-framed:rounded-[var(--app-control-radius)]",
+    // Sized like the top bar's close button: a full-height cell in Boxed, a control in framed styles.
+    "h-full px-4 text-b2 shrink-0 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:shadow-sm",
     "top-bar-edit-mode-close"
   )}
 {/if}
