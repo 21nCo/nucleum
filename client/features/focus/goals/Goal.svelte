@@ -44,6 +44,7 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { createSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
 
   let {
     id,
@@ -89,11 +90,31 @@
     resolvePanelOptions($objective, { isConstrainedWidth, isThreeColumned })
   );
 
+  /**
+   * On the three-column overview a sub-objective click peeks it in the side
+   * panel; its own page is a step further, from the peek's "Open page".
+   */
+  const isPeekEnabled = $derived(
+    isThreeColumned &&
+      ($objective?.panel === ResourcePanelType.OVERVIEW ||
+        $objective?.panel === ResourcePanelType.PROPERTIES)
+  );
+  const subObjectivePeek = createSubObjectivePeek(() => isPeekEnabled);
+  $effect(() => {
+    void id;
+    if (!isPeekEnabled) subObjectivePeek.close();
+    return () => subObjectivePeek.close();
+  });
+
+  /** Panels opened from the "…" menu rather than a tab. */
+  const menuPanels: string[] = [ResourcePanelType.PROPERTIES];
+
   $effect(() => {
     if (
       tabs &&
       $objective &&
       $objective.panel &&
+      !menuPanels.includes($objective.panel) &&
       !tabs.find((tab) => tab.value === $objective.panel)
     ) {
       objective.switchPanel(tabs[0].value);

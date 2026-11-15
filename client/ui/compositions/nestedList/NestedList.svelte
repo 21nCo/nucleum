@@ -16,9 +16,12 @@
     addPlaceholder = "Add new item",
     onAddAction = undefined,
     onAddSub = undefined,
-    onClick = undefined
+    onClick = undefined,
+    activeId = undefined
   }: {
     items?: string[];
+    /** The item shown as active, at any nesting level. */
+    activeId?: string;
     contentCallback: (id: string) => Promise<NestedItemContent>;
     childrenCallback: (id: string) => Promise<string[]>;
     style?: NestedListStyle;
@@ -69,6 +72,8 @@
           {isExpandOnClickAnywhere}
           {isShowAddTextInput}
           {expandedItem}
+          {activeId}
+          isActive={activeId === item}
           {onClick}
           onAddSubAction={onAddSub}
           onExpand={(id) => {

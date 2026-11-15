@@ -25,7 +25,8 @@
     type IResourcePageWithPanels,
     ResourceAccessPoint
   } from "@nucleum/datafn/resource.type";
-  import type { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { getSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
   import {
     UIState,
@@ -96,6 +97,8 @@
           resourceId: parent.id?.toString()
         }))
   );
+
+  const subObjectivePeek = getSubObjectivePeek();
 
   /** Set when the objective shows inside a space, which opens records in place. */
   const openInPlace = resolveInPlaceResourceOpen();
@@ -209,4 +212,10 @@
       resolveObjectiveThumb(),
       ResourceAccessPoint.SELF
     )}
+  onAction={(value) => {
+    if (value === ResourcePanelType.PROPERTIES) {
+      subObjectivePeek?.close();
+      objective.switchPanel(ResourcePanelType.PROPERTIES);
+    }
+  }}
 />

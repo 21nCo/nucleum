@@ -38,6 +38,7 @@
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
   import view from "@21n/ui/environment/view.store";
   import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 
   let {
     objective,
@@ -168,7 +169,8 @@
       item={objective}
       resource={Resource.objective}
       parentBgIndex={isConstrainedWidth ? 1 : 2}
-      isVisibleProps={true}
+      isPinnedOnly={true}
+      onShowAll={() => objective.switchPanel(ResourcePanelType.PROPERTIES)}
     />
   {/if}
   <InlineFeedbackText bind:feedback={status} />

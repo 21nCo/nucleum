@@ -404,7 +404,7 @@
           mainText="No properties found."
           subText={typesPresent
             ? "Please edit properties to see them here."
-            : "Add this node to a typed collection to see properties."}
+            : "Add this to a typed collection to see properties."}
           actionText={typesPresent ? "Edit properties" : undefined}
           onclick={onEditProperties}
         />

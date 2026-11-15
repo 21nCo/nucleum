@@ -441,6 +441,7 @@ export function resolveObjectiveContextMenu(
             ])
       ],
       page: focusGroup,
+      view: [objectiveStaticPanelActions.propertiesPane],
       share: [resourceActions.copyLink()],
       open: isOpenShown ? openingActionGroup.items : [],
       danger: [resourceActions.archive(), resourceActions.trash()]

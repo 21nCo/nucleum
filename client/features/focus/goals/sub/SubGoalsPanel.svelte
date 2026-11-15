@@ -37,6 +37,9 @@
   import SubObjectivesLayoutSwitcher from "@nucleum/features/focus/goals/sub/SubGoalsLayoutSwitcher.svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { getSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
+  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
 
   type IAddSubObjectiveItem = {
     label?: string;
@@ -109,7 +112,37 @@
   /** Set when the objective shows inside a space, which opens records in place. */
   const openInPlace = resolveInPlaceResourceOpen();
 
+  /** On the objective's overview, a click peeks the sub-objective beside it. */
+  const peek = getSubObjectivePeek();
+  const peekedId = peek?.peekedId;
+
+  /** Option+Up/Down step the peek through the sub-objectives. */
+  const peekViews = useContextZoneSubViews(
+    () =>
+      peek?.isEnabled()
+        ? {
+            values: _subObjectives
+              .filter(isSavedSubObjective)
+              .map((item) => item.id.toString()),
+            active: $peekedId,
+            select: (id) => peek.peek(id)
+          }
+        : undefined,
+    { axis: "vertical" }
+  );
+
   function onSubObjectiveClick(id: IRecordId, event?: MouseEvent) {
+    if (peek?.isEnabled() && !(event && navigation.determineClickAccessMode(event))) {
+      // A peek replaces the full Properties panel in the side panel.
+      if ($objective.panel === ResourcePanelType.PROPERTIES) {
+        objective.switchPanel(ResourcePanelType.OVERVIEW);
+        peek.peek(id.toString());
+      } else {
+        peek.toggle(id.toString());
+      }
+      peekViews.touch();
+      return;
+    }
     if (openInPlace && !(event && navigation.determineClickAccessMode(event))) {
       openInPlace(id.toString());
       return;
@@ -327,6 +360,7 @@
         childrenCallback={resolveSubObjectives}
         style={NestedListStyle.DEFAULT}
         isShowAddTextInput={isActiveResource}
+        activeId={peekedId ? $peekedId : undefined}
         onClick={({ id, event }) => {
           onSubObjectiveClick(id, event);
         }}
@@ -341,6 +375,9 @@
           {index}
           totalLength={_subObjectives.length}
           method={$objective.subObjectivesLayout}
+          isActive={!!peekedId &&
+            isSavedSubObjective(subObjective) &&
+            $peekedId === subObjective.id.toString()}
           onClick={(e) => {
             if (isSavedSubObjective(subObjective)) {
               onSubObjectiveClick(subObjective.id, e);

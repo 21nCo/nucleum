@@ -21,7 +21,8 @@
     totalLength,
     method = SubObjectivesLayout.DEFAULT,
     onAdd = undefined,
-    onClick = undefined
+    onClick = undefined,
+    isActive = false
   }: {
     subObjective: IObjective | IAddSubObjectiveItem;
     index: number;
@@ -29,6 +30,8 @@
     method?: SubObjectivesLayoutValue;
     onAdd?: ((event: CustomEvent<{ label: string }>) => void) | undefined;
     onClick?: ((event: MouseEvent) => void) | undefined;
+    /** Shown as selected, such as while peeked in the side panel. */
+    isActive?: boolean;
   } = $props();
 
   let newSubObjectiveLabel = $state("");
@@ -60,7 +63,8 @@
     class={cn(
       "flex group items-center gap-4 relative border border-transparent rounded-md p-1",
       {
-        "hover:border-ccs2 hover:bg-ccs3": subObjective.label
+        "hover:border-ccs2 hover:bg-ccs3": subObjective.label,
+        "border-ccs2 bg-ccs3": isActive
       }
     )}
     onclick={onClick}
