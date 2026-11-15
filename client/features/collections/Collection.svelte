@@ -1,4 +1,10 @@
+<script lang="ts" module>
+  /** Narrowest page, in rem, that fits the items beside the overview panel. */
+  const COLLECTION_OVERVIEW_MIN_REM = 60;
+</script>
+
 <script lang="ts">
+  import CollectionOverviewPanel from "@nucleum/features/collections/CollectionOverviewPanel.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -644,204 +650,126 @@
   }
   /** Set while the top bar holds the collection's title bar controls. */
   let isTitleBarInTopBar = $state(false);
+
+  /** Width of the whole page, including the overview side panel. */
+  let pageWidth = $state(0);
+  /**
+   * The collection's own page shows its overview side panel (description,
+   * properties and details) beside the items whenever there is room.
+   */
+  const isOverviewPanelShown = $derived(
+    accessPoint === ResourceAccessPoint.SELF &&
+      !isConstrainedWidth &&
+      !$collection?.isInEditMode &&
+      !isCoverPickerOpen &&
+      coverPlacement !== Placement.Right &&
+      pageWidth >= COLLECTION_OVERVIEW_MIN_REM * resolveRootFontSize()
+  );
+
+  function resolveRootFontSize() {
+    return (
+      parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    );
+  }
 </script>
 
 {#if !$collection || $collection.isPageLoading || !isReady || isInitializing}
   <ResourcePageSkeleton shape="list" />
 {:else if $collection}
   <div
-    class={cn("relative flex w-full h-full", {
-      "flex-col overflow-auto": coverPlacement === Placement.Top
-    })}
-    onscroll={onScroll}
+    class="flex w-full h-full"
     use:resizeListener={(e) => {
-      containerWidth = e.width;
+      pageWidth = e.width;
     }}
   >
-    {#if accessPoint === ResourceAccessPoint.SELF && coverPlacement !== Placement.Right}
-      <Cover
-        cover={$collection.cover}
-        isInEditMode={$collection.isInEditMode}
-        placement={coverPlacement}
-        position={$collection.coverLayout?.position}
-        size={$collection.coverLayout?.size}
-        {isConstrainedWidth}
-        bind:isCoverPickerOpen
-        onChange={onCoverChange}
-        onPlacement={onPlacementChange}
-        onReposition={onCoverReposition}
-        onRepositionDebounced={onCoverRepositionDebounced}
-        onResize={onCoverResize}
-        onResizeDebounced={onCoverResizeDebounced}
-      />
-    {/if}
-    {#if isCoverPickerOpen}
-      <div
-        class={cn("flex-1 overflow-auto", {
-          "w-full": coverPlacement === Placement.Top,
-          "h-full": coverPlacement === Placement.Right
-        })}
-      >
-        <CoverPicker
-          value={$collection.cover}
+    <div
+      class={cn("relative flex flex-1 min-w-0 h-full", {
+        "flex-col overflow-auto": coverPlacement === Placement.Top
+      })}
+      onscroll={onScroll}
+      use:resizeListener={(e) => {
+        containerWidth = e.width;
+      }}
+    >
+      {#if accessPoint === ResourceAccessPoint.SELF && coverPlacement !== Placement.Right}
+        <Cover
+          cover={$collection.cover}
+          isInEditMode={$collection.isInEditMode}
+          placement={coverPlacement}
+          position={$collection.coverLayout?.position}
+          size={$collection.coverLayout?.size}
+          {isConstrainedWidth}
+          bind:isCoverPickerOpen
           onChange={onCoverChange}
-          onSelect={persistCoverChange}
-          orientation={coverPlacement === Placement.Top && !isConstrainedWidth
-            ? Orientation.Horizontal
-            : Orientation.Vertical}
-          onClose={() => (isCoverPickerOpen = false)}
+          onPlacement={onPlacementChange}
+          onReposition={onCoverReposition}
+          onRepositionDebounced={onCoverRepositionDebounced}
+          onResize={onCoverResize}
+          onResizeDebounced={onCoverResizeDebounced}
         />
-      </div>
-    {:else}
-      <div
-        class={cn("flex flex-col flex-1", {
-          "mo:gap-4 gap-6": !isSingleViewMode || isShowMetaViews,
-          "h-full overflow-auto": coverPlacement !== Placement.Top,
-          "w-full": coverPlacement === Placement.Top
-        })}
-        onscroll={onScroll}
-      >
+      {/if}
+      {#if isCoverPickerOpen}
         <div
-          class={cn("px-4 stickyheader transition-all duration-300", {
-            "sticky top-0": isSingleViewMode,
-            [bg(parentBgIndex - 1)]: isSingleViewMode,
-            // When in edit mode, interfering with view settings dropdown when the dropdown opens on top if z-20 is set
-            "z-20": isSingleViewMode && !$collection.isInEditMode,
-            "pb-8": isSingleViewMode && !isShowMetaViews && !isConstrainedWidth,
-            "pt-4": !isConstrainedWidth,
-            "p-2": isConstrainedWidth,
-            "otop:pt-12": !$collection.cover || positionFromTop === 0,
-            "max-w-full overflow-x-auto":
-              accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
-            // The top bar holds the title bar; the bar stays mounted to fill it.
-            hidden: isTitleBarInTopBar
+          class={cn("flex-1 overflow-auto", {
+            "w-full": coverPlacement === Placement.Top,
+            "h-full": coverPlacement === Placement.Right
           })}
         >
-          <CollectionTitleBar
-            bind:isBodyHidden={isTitleBarInTopBar}
-            onCloseEditMode={closeEditMode}
-            {collection}
-            {accessMode}
-            {accessPoint}
-            {isSingleViewMode}
-            {isConstrainedWidth}
-            bind:searchQuery
-            bind:isShowMetaViews
-            {onSearch}
-            onAdd={onAddResource}
-          >
-            {#snippet additionalContent()}
-              <span class="flex items-center self-stretch gap-1">
-                {#if isSingleViewMode && !$collection.isInEditMode}
-                  <ArrangementSelector
-                    isBoxed={isTitleBarInTopBar}
-                    size={isTitleBarInTopBar ? Size.sm : Size.md}
-                    {isBoardContext}
-                    resource={$collection.resource}
-                    arrangement={activeView?.arrangement ?? Arrangement.LIST}
-                    density={activeView?.density}
-                    isHideThumbnailPreview={activeView?.isHideThumbnailPreview}
-                    isHideThumbnailTitle={activeView?.isHideThumbnailTitle}
-                    {onArrangementChange}
-                    {onDensityChange}
-                    {onPreviewSettingChange}
-                    {onTitleSettingChange}
-                  />
-                {/if}
-              </span>
-            {/snippet}
-          </CollectionTitleBar>
+          <CoverPicker
+            value={$collection.cover}
+            onChange={onCoverChange}
+            onSelect={persistCoverChange}
+            orientation={coverPlacement === Placement.Top && !isConstrainedWidth
+              ? Orientation.Horizontal
+              : Orientation.Vertical}
+            onClose={() => (isCoverPickerOpen = false)}
+          />
         </div>
-        {#if isConstrainedWidth && !$collection.isInEditMode}
+      {:else}
+        <div
+          class={cn("flex flex-col flex-1", {
+            "mo:gap-4 gap-6": !isSingleViewMode || isShowMetaViews,
+            "h-full overflow-auto": coverPlacement !== Placement.Top,
+            "w-full": coverPlacement === Placement.Top
+          })}
+          onscroll={onScroll}
+        >
           <div
-            class={cn("flex flex-col px-4", {
-              "pb-3": isSingleViewMode,
-              "-mt-3": !isSingleViewMode
+            class={cn("px-4 stickyheader transition-all duration-300", {
+              "sticky top-0": isSingleViewMode,
+              [bg(parentBgIndex - 1)]: isSingleViewMode,
+              // When in edit mode, interfering with view settings dropdown when the dropdown opens on top if z-20 is set
+              "z-20": isSingleViewMode && !$collection.isInEditMode,
+              "pb-8":
+                isSingleViewMode && !isShowMetaViews && !isConstrainedWidth,
+              "pt-4": !isConstrainedWidth,
+              "p-2": isConstrainedWidth,
+              "otop:pt-12": !$collection.cover || positionFromTop === 0,
+              "max-w-full overflow-x-auto":
+                accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+              // The top bar holds the title bar; the bar stays mounted to fill it.
+              hidden: isTitleBarInTopBar
             })}
           >
-            <!-- {#if $collection.description}
-              <div class="text-fgs3 text-b3 py-2">
-                {$collection.description}
-              </div>
-            {/if} -->
-            <div class="flex items-center justify-center gap-1.5">
-              <InlineSearchBar
-                bind:query={searchQuery}
-                style={InputStyle.FILLED}
-                {onSearch}
-                placeholder={$collection.totalItemCount
-                  ? `Search this collection (${$collection.totalItemCount ?? 0} items)`
-                  : "No items found"}
-              />
-              {#if !$collection.isInEditMode}
-                <AddResourceAction onAdd={onAddResource} variant="minimal" />
-              {/if}
-            </div>
-          </div>
-        {/if}
-        {#if isShowMetaViews}
-          <div class="px-4">
-            <OptionSelector
-              size={Size.sm}
-              selected={""}
-              options={[
-                {
-                  value: "birdView",
-                  icon: "bird",
-                  label: "Bird view"
-                },
-                {
-                  value: "flashcards",
-                  icon: "ph:cards-three-light",
-                  label: "Run Flashcards"
-                },
-                {
-                  value: "slideshow",
-                  icon: "ph:slideshow-light",
-                  label: "Start slideshow"
-                },
-                {
-                  value: "timemachine",
-                  icon: "history",
-                  label: "Time machine"
-                }
-              ]}
-            />
-          </div>
-        {/if}
-        {#if (activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode}
-          <header
-            class={cn(
-              "sticky top-0 z-10 flex flex-col gap-6 w-full transition-all duration-300",
-              bg(parentBgIndex - 1),
-              {
-                "pt-4 otop:pt-12": isStickied
-              }
-            )}
-          >
-            {#if !isSingleViewMode || $collection.isInEditMode}
-              <PanelSwitcher
-                addText={"Add view"}
-                items={viewsForSwitcher}
-                isEnableAnimationForTitle={true}
-                style={PanelSwitcherStyle.BAR}
-                title={isStickied ? $collection.label : ""}
-                isExpandToFullWidth={true}
-                barStyle={BarStyle.EXACT}
-                framedBarStyle={BarStyle.DOT}
-                isInEditMode={$collection.isInEditMode}
-                {parentBgIndex}
-                bind:triggerItemEdit
-                onRemove={onViewRemove}
-                onAdd={onViewAdd}
-                bind:value={selectedViewId}
-                onSwitch={() => onViewSwitch()}
-                onChange={onViewLabelChange}
-                onRearrange={onViewRearrange}
-              >
-                {#snippet right()}
-                  <span class="flex items-center gap-4 mo:pr-0 pr-4">
+            <CollectionTitleBar
+              bind:isBodyHidden={isTitleBarInTopBar}
+              onCloseEditMode={closeEditMode}
+              {collection}
+              {accessMode}
+              {accessPoint}
+              {isSingleViewMode}
+              {isConstrainedWidth}
+              bind:searchQuery
+              bind:isShowMetaViews
+              {onSearch}
+              onAdd={onAddResource}
+            >
+              {#snippet additionalContent()}
+                <span class="flex items-center self-stretch gap-1">
+                  {#if isSingleViewMode && !$collection.isInEditMode}
                     <ArrangementSelector
+                      isBoxed={isTitleBarInTopBar}
+                      size={isTitleBarInTopBar ? Size.sm : Size.md}
                       {isBoardContext}
                       resource={$collection.resource}
                       arrangement={activeView?.arrangement ?? Arrangement.LIST}
@@ -853,90 +781,209 @@
                       {onPreviewSettingChange}
                       {onTitleSettingChange}
                     />
-                    {#if !$collection.isInEditMode && !isConstrainedWidth}
-                      <AddResourceAction
-                        variant="strong"
-                        onAdd={onAddResource}
-                      />
-                    {/if}
-                  </span>
-                {/snippet}
-              </PanelSwitcher>
-            {/if}
-            {#if activeView && ($collection.isInEditMode || !isNoneResource(activeView.tabBy))}
-              <div class="px-4 pb-4 flex flex-col gap-6">
-                {#if $collection.isInEditMode}
-                  {#if isConstrainedWidth}
-                    <span class="text-fgs3 text-b3">
-                      Currently, advanced view editing is only available on
-                      Desktop. Sorry for the inconvenience.
-                    </span>
-                  {:else}
-                    <ViewSettingsBar
-                      view={activeView}
-                      {properties}
-                      onChange={onViewSettingsChange}
-                    />
                   {/if}
-                {/if}
-                {#if activeView.tabBy}
-                  <ViewTabSwitcher
-                    view={activeView}
-                    data={itemRecords}
-                    bind:value={selectedTab}
-                    properties={$collection?.properties}
-                    onSelect={onTabSwitch}
-                  />
+                </span>
+              {/snippet}
+            </CollectionTitleBar>
+          </div>
+          {#if isConstrainedWidth && !$collection.isInEditMode}
+            <div
+              class={cn("flex flex-col px-4", {
+                "pb-3": isSingleViewMode,
+                "-mt-3": !isSingleViewMode
+              })}
+            >
+              <!-- {#if $collection.description}
+              <div class="text-fgs3 text-b3 py-2">
+                {$collection.description}
+              </div>
+            {/if} -->
+              <div class="flex items-center justify-center gap-1.5">
+                <InlineSearchBar
+                  bind:query={searchQuery}
+                  style={InputStyle.FILLED}
+                  {onSearch}
+                  placeholder={$collection.totalItemCount
+                    ? `Search this collection (${$collection.totalItemCount ?? 0} items)`
+                    : "No items found"}
+                />
+                {#if !$collection.isInEditMode}
+                  <AddResourceAction onAdd={onAddResource} variant="minimal" />
                 {/if}
               </div>
-            {/if}
-          </header>
-        {/if}
-        <main
-          class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
-            "overflow-auto": isSingleViewMode,
-            // With the title bar in the top bar and no view tabs, items need room above.
-            "pt-4":
-              isTitleBarInTopBar &&
-              !(
-                (activeView && isValidString(activeView.tabBy)) ||
-                $collection.isInEditMode ||
-                !isSingleViewMode
-              )
-          })}
-        >
-          <ResourceStatusBanner resource={collection} />
-          {#if isViewDataLoading}
-            <PageLoadingPulse />
-          {:else if !isViewDataLoading && activeView}
-            <View
-              {collection}
-              bind:view={activeView}
-              data={_filtered}
-              isBoardOverflow={isStickied}
-            />
-          {:else}
-            content
+            </div>
           {/if}
-        </main>
-      </div>
-    {/if}
-    {#if accessPoint === ResourceAccessPoint.SELF && coverPlacement === Placement.Right}
-      <Cover
-        cover={$collection.cover}
-        isInEditMode={$collection.isInEditMode}
-        placement={coverPlacement}
-        position={$collection.coverLayout?.position}
-        size={$collection.coverLayout?.size}
-        {isConstrainedWidth}
-        bind:isCoverPickerOpen
-        onChange={onCoverChange}
-        onPlacement={onPlacementChange}
-        onReposition={onCoverReposition}
-        onRepositionDebounced={onCoverRepositionDebounced}
-        onResize={onCoverResize}
-        onResizeDebounced={onCoverResizeDebounced}
-      />
+          {#if isShowMetaViews}
+            <div class="px-4">
+              <OptionSelector
+                size={Size.sm}
+                selected={""}
+                options={[
+                  {
+                    value: "birdView",
+                    icon: "bird",
+                    label: "Bird view"
+                  },
+                  {
+                    value: "flashcards",
+                    icon: "ph:cards-three-light",
+                    label: "Run Flashcards"
+                  },
+                  {
+                    value: "slideshow",
+                    icon: "ph:slideshow-light",
+                    label: "Start slideshow"
+                  },
+                  {
+                    value: "timemachine",
+                    icon: "history",
+                    label: "Time machine"
+                  }
+                ]}
+              />
+            </div>
+          {/if}
+          {#if (activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode}
+            <header
+              class={cn(
+                "sticky top-0 z-10 flex flex-col gap-6 w-full transition-all duration-300",
+                bg(parentBgIndex - 1),
+                {
+                  "pt-4 otop:pt-12": isStickied
+                }
+              )}
+            >
+              {#if !isSingleViewMode || $collection.isInEditMode}
+                <PanelSwitcher
+                  addText={"Add view"}
+                  items={viewsForSwitcher}
+                  isEnableAnimationForTitle={true}
+                  style={PanelSwitcherStyle.BAR}
+                  title={isStickied ? $collection.label : ""}
+                  isExpandToFullWidth={true}
+                  barStyle={BarStyle.EXACT}
+                  framedBarStyle={BarStyle.DOT}
+                  isInEditMode={$collection.isInEditMode}
+                  {parentBgIndex}
+                  bind:triggerItemEdit
+                  onRemove={onViewRemove}
+                  onAdd={onViewAdd}
+                  bind:value={selectedViewId}
+                  onSwitch={() => onViewSwitch()}
+                  onChange={onViewLabelChange}
+                  onRearrange={onViewRearrange}
+                >
+                  {#snippet right()}
+                    <span class="flex items-center gap-4 mo:pr-0 pr-4">
+                      <ArrangementSelector
+                        {isBoardContext}
+                        resource={$collection.resource}
+                        arrangement={activeView?.arrangement ??
+                          Arrangement.LIST}
+                        density={activeView?.density}
+                        isHideThumbnailPreview={activeView?.isHideThumbnailPreview}
+                        isHideThumbnailTitle={activeView?.isHideThumbnailTitle}
+                        {onArrangementChange}
+                        {onDensityChange}
+                        {onPreviewSettingChange}
+                        {onTitleSettingChange}
+                      />
+                      {#if !$collection.isInEditMode && !isConstrainedWidth}
+                        <AddResourceAction
+                          variant="strong"
+                          onAdd={onAddResource}
+                        />
+                      {/if}
+                    </span>
+                  {/snippet}
+                </PanelSwitcher>
+              {/if}
+              {#if activeView && ($collection.isInEditMode || !isNoneResource(activeView.tabBy))}
+                <div class="px-4 pb-4 flex flex-col gap-6">
+                  {#if $collection.isInEditMode}
+                    {#if isConstrainedWidth}
+                      <span class="text-fgs3 text-b3">
+                        Currently, advanced view editing is only available on
+                        Desktop. Sorry for the inconvenience.
+                      </span>
+                    {:else}
+                      <ViewSettingsBar
+                        view={activeView}
+                        {properties}
+                        onChange={onViewSettingsChange}
+                      />
+                    {/if}
+                  {/if}
+                  {#if activeView.tabBy}
+                    <ViewTabSwitcher
+                      view={activeView}
+                      data={itemRecords}
+                      bind:value={selectedTab}
+                      properties={$collection?.properties}
+                      onSelect={onTabSwitch}
+                    />
+                  {/if}
+                </div>
+              {/if}
+            </header>
+          {/if}
+          <main
+            class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
+              "overflow-auto": isSingleViewMode,
+              // With the title bar in the top bar and no view tabs, items need room above.
+              "pt-4":
+                isTitleBarInTopBar &&
+                !(
+                  (activeView && isValidString(activeView.tabBy)) ||
+                  $collection.isInEditMode ||
+                  !isSingleViewMode
+                )
+            })}
+          >
+            <ResourceStatusBanner resource={collection} />
+            {#if isViewDataLoading}
+              <PageLoadingPulse />
+            {:else if !isViewDataLoading && activeView}
+              <View
+                {collection}
+                bind:view={activeView}
+                data={_filtered}
+                isBoardOverflow={isStickied}
+              />
+            {:else}
+              content
+            {/if}
+          </main>
+        </div>
+      {/if}
+      {#if accessPoint === ResourceAccessPoint.SELF && coverPlacement === Placement.Right}
+        <Cover
+          cover={$collection.cover}
+          isInEditMode={$collection.isInEditMode}
+          placement={coverPlacement}
+          position={$collection.coverLayout?.position}
+          size={$collection.coverLayout?.size}
+          {isConstrainedWidth}
+          bind:isCoverPickerOpen
+          onChange={onCoverChange}
+          onPlacement={onPlacementChange}
+          onReposition={onCoverReposition}
+          onRepositionDebounced={onCoverRepositionDebounced}
+          onResize={onCoverResize}
+          onResizeDebounced={onCoverResizeDebounced}
+        />
+      {/if}
+    </div>
+    {#if isOverviewPanelShown}
+      <aside
+        class="flex shrink-0 w-80 h-full overflow-y-auto bg-bgs2 border-l border-brs2"
+      >
+        <CollectionOverviewPanel
+          collection={$collection}
+          itemCount={totalItemCount}
+          isReadOnly={!!$collection.isArchived || $collection.trashedAt != null}
+        />
+      </aside>
     {/if}
   </div>
   <!-- Outside the scrolling body, so it stays at the bottom of the page. -->
