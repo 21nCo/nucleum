@@ -31,6 +31,11 @@
   import type { ColorScheme } from "@21n/theme/appearance.type";
   import ColorSchemeFamilyPicker from "@nucleum/surfaces/settings/appearance/ColorSchemeFamilyPicker.svelte";
   import BoxSwitcher from "@21n/ui/elements/switcher/BoxSwitcher.svelte";
+  import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
+  import {
+    BarStyle,
+    PanelSwitcherStyle
+  } from "@21n/ui/elements/switcher/switcher.enum";
   import FormControlLabelWrapper from "@21n/ui/elements/text/formLabel/FormControlLabelWrapper.svelte";
   import {
     resolveDarkAppStyle,
@@ -165,18 +170,18 @@
       />
     </div>
     {#if isPerMode}
-      <BoxSwitcher
-        isTablist={true}
-        isSegmented={true}
-        size={Size.sm}
-        trackSize={Size.md}
-        options={[
-          { label: "Light mode", value: Theme.LIGHT, icon: "sun" },
-          { label: "Dark mode", value: Theme.DARK, icon: "moon" }
-        ]}
-        selected={editingMode}
-        onSelect={(event) => (editingMode = event.detail)}
-      />
+      <div class="flex justify-center">
+        <PanelSwitcher
+          items={[
+            { label: "Light mode", value: Theme.LIGHT, icon: "sun" },
+            { label: "Dark mode", value: Theme.DARK, icon: "moon" }
+          ]}
+          value={editingMode}
+          style={PanelSwitcherStyle.BAR}
+          barStyle={BarStyle.DOT}
+          onSwitch={(event) => (editingMode = event.detail)}
+        />
+      </div>
     {/if}
     {#if !isPerMode || editingMode === Theme.LIGHT}
       <div class="flex flex-col gap-4 w-full" data-testid="color-scheme-section">
