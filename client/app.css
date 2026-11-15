@@ -241,6 +241,17 @@ blockquote {
   }
 
   /*
+   * A line drawn inside the chrome around one of its cells, such as a hovered
+   * top bar action or app menu item: it sits on the frame, so it takes the
+   * frame's border rather than the content's.
+   */
+  .border-chrome-cell-line {
+    border-color: rgb(
+      var(--colors-chrome-cell-line, var(--colors-chrome-line, var(--colors-brs3)))
+    );
+  }
+
+  /*
    * A boxed top bar cell with more chrome under it, such as the logo above
    * the app menu: the line beneath it separates chrome from chrome, so it
    * takes the frame's own line rather than the content's.

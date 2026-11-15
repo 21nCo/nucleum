@@ -78,6 +78,15 @@ describe("frame palette remap", () => {
     );
   });
 
+  it("draws lines around chrome cells in the frame's border, content's inside content", () => {
+    expect(readRule("[data-frame-palette] .app-chrome")).toMatch(
+      /--colors-chrome-cell-line:\s*var\(--colors-fbrs3\);/
+    );
+    expect(readRule("[data-frame-palette] .app-chrome .app-content")).toMatch(
+      /--colors-chrome-cell-line:\s*var\(--colors-cbrs3\);/
+    );
+  });
+
   it("unsets onaps3 inside content so it falls back to the content accent", () => {
     expect(readRule("[data-frame-palette] .app-chrome .app-content")).toMatch(
       /--colors-onaps3:\s*initial;/

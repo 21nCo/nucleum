@@ -112,7 +112,7 @@
       aria-label={accessibleLabel}
       aria-pressed={isExpanded ? true : undefined}
       class={cn("relative flex items-center gap-1 h-full transition-colors", {
-        "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-chrome-line":
+        "justify-center min-w-12 px-3.5 border-x border-transparent hover:border-chrome-cell-line":
           !isExpanded,
         "app-framed:h-10 app-framed:border-transparent app-framed:hover:border-transparent app-framed:rounded-[var(--app-control-radius)]":
           !isExpanded,

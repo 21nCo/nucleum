@@ -346,6 +346,8 @@
     --colors-chrome-line: var(--colors-cbrs3);
     /* Between two chrome areas, a line in the frame's own tone. */
     --colors-frame-line: var(--colors-fbrs4);
+    /* Around a cell inside the chrome, the frame's own border. */
+    --colors-chrome-cell-line: var(--colors-fbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }
 
@@ -379,6 +381,7 @@
     --colors-aps2: var(--colors-caps2);
     --colors-aps3: var(--colors-caps3);
     --colors-onaps3: initial;
+    --colors-chrome-cell-line: var(--colors-cbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }
 

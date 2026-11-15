@@ -210,7 +210,7 @@
         layoutContext === LayoutContext.MINIMIZED) && {
         "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2 hover:bg-opacity-70":
           isActive && isOutlineStyle,
-        "hover:bg-bgs3-striped hover:border-chrome-line": !isActive,
+        "hover:bg-bgs3-striped hover:border-chrome-cell-line": !isActive,
         [abg()]: isActive && !isOutlineStyle,
         "border border-transparent": !isActive && isOutlineStyle
       },
@@ -222,7 +222,7 @@
       layoutContext === LayoutContext.THIN_WITH_LABEL && {
         "bg-aps3 border-y text-aps1 hover:bg-aps2 hover:bg-opacity-70":
           isActive && !isShowLabel,
-        "border-y border-transparent hover:bg-bgs3-striped hover:border-chrome-line transition-all":
+        "border-y border-transparent hover:bg-bgs3-striped hover:border-chrome-cell-line transition-all":
           !isActive && !isShowLabel,
         "border-aps2":
           isActive && (!dev_mixedPanel || !$appStore.currentComponent?.panel),
@@ -250,7 +250,7 @@
         "w-full py-2 rounded-md":
           layoutContext === LayoutContext.THIN_WITH_LABEL,
         border: layoutContext === LayoutContext.THIN_WITH_LABEL && isShowLabel,
-        "hover:bg-bgs3-striped hover:border-chrome-line":
+        "hover:bg-bgs3-striped hover:border-chrome-cell-line":
           layoutContext === LayoutContext.THIN_WITH_LABEL &&
           isShowLabel &&
           !isActive,
