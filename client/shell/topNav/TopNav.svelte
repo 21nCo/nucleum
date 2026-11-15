@@ -26,6 +26,7 @@
   import TopNavToasts from "@nucleum/shell/topNav/TopNavToasts.svelte";
   import TopBarCloseButton from "@nucleum/shell/topNav/TopBarCloseButton.svelte";
   import NavigatorPill from "@nucleum/shell/topNav/NavigatorPill.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import PanelActionGroup from "@nucleum/shell/topNav/PanelActionGroup.svelte";
   import { isToastBesideActions } from "@nucleum/shell/topNav/toast-placement";
   import { isToastRaisedAboveModal } from "@nucleum/shell/overlays/raised-toasts";
@@ -104,6 +105,10 @@
   /** Host entry, such as a space, that the shown nested entry sits after. */
   const hostEntry = contextZone.nestHost;
   const activePane = contextZone.pane;
+  /** The shown entry's edit mode, or its host's, such as a space around an item. */
+  const closeEditMode = $derived(
+    $activeEntry?.onCloseEditMode ?? $hostEntry?.onCloseEditMode
+  );
   const visiblePanes = contextZone.visiblePanes;
 
   let isHideMenuLabels = $state(readHideMenuLabels());
@@ -461,6 +466,15 @@
         data-toast-slot="true"
       >
         <TopNavToasts />
+      </div>
+    {/if}
+    {#if closeEditMode && !isBulkMode}
+      <div
+        class={cn("flex items-center shrink-0 px-3", {
+          "ml-auto": !isToastInZone
+        })}
+      >
+        <EditModeCloseButton placement="top-bar" onClose={closeEditMode} />
       </div>
     {/if}
   </div>

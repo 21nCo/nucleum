@@ -69,7 +69,7 @@
   import { resizeListener } from "@21n/ui/actions/resize.action";
   import { Action } from "@nucleum/client/config/action.enum";
   import InlineSearchBar from "@21n/ui/elements/InlineSearchBar.svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { Product } from "@nucleum/client/config/product.type";
@@ -701,15 +701,6 @@
         })}
         onscroll={onScroll}
       >
-        {#if $collection.isInEditMode && !isCoverPickerOpen}
-          <button
-            class="w-full min-h-12 bg-ass1 text-abg flex gap-2 items-center justify-center"
-            onclick={closeEditMode}
-          >
-            <Icon icon="cross" size={Size.sm} class="text-abg" />
-            <span> Close edit mode </span>
-          </button>
-        {/if}
         <div
           class={cn("px-4 stickyheader transition-all duration-300", {
             "sticky top-0": isSingleViewMode,
@@ -944,5 +935,9 @@
       />
     {/if}
   </div>
+  <!-- Outside the scrolling body, so it stays at the bottom of the page. -->
+  {#if $collection.isInEditMode && !isCoverPickerOpen}
+    <EditModeCloseButton placement="bottom" onClose={closeEditMode} />
+  {/if}
 {/if}
 <ComponentEmbedLayer isBackNavigable={true} />

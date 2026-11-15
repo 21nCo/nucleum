@@ -52,7 +52,6 @@
     isResourceInContextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
-  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
   import view from "@21n/ui/environment/view.store";
   import { resolveInPlaceResourceClose } from "@nucleum/shared-state/resources/in-place-resource";
 
@@ -364,14 +363,12 @@
     isInlineFallback={false}
     isNested={isInPlace}
     title={topBarTitle}
+    onCloseEditMode={$collection.isInEditMode ? onCloseEditMode : undefined}
   >
     <div
       class="flex items-center h-full app-framed:gap-1"
       data-testid="collection-context-actions"
     >
-      {#if $collection.isInEditMode && onCloseEditMode}
-        <EditModeDone onDone={onCloseEditMode} />
-      {/if}
       {#if $collection.isInEditMode}
         {@render collectionActions(false)}
       {:else}

@@ -4,7 +4,6 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
-  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -116,10 +115,9 @@
   }
 </script>
 
+<!-- In edit mode the close edit mode buttons at the bottom and in the top bar leave it. -->
 {#snippet editButton()}
-  {#if isEditMode}
-    <EditModeDone size={Size.xs} onDone={() => store.setEditMode(false)} />
-  {:else}
+  {#if !isEditMode}
     <Button
       icon="edit"
       size={Size.sm}

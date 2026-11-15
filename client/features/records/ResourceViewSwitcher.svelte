@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
   import type { Snippet } from "svelte";
   import type { Readable } from "svelte/store";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
@@ -90,6 +91,13 @@
   });
   const contextZonePane = getContextZonePane();
 
+  /** Saves any open editor, then leaves edit mode. */
+  function closeEditMode() {
+    finishEditMode($resourceStore.id.toString(), () =>
+      $resourceStore.closeEditMode()
+    );
+  }
+
   $effect(() => {
     if (isInContextZone || panels.length < 2) return;
     return contextZone.registerViews(contextZonePane, {
@@ -117,6 +125,9 @@
     {isTitleHidden}
     isNested={isInPlace}
     {aboveTitle}
+    onCloseEditMode={isEditBarShown && $resourceStore.isInEditMode
+      ? closeEditMode
+      : undefined}
   >
     <ResourcePanelSwitcher
       variant="tabs"

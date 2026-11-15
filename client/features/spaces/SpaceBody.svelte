@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
   import { toSvelteStore } from "@datafn/svelte";
@@ -186,6 +187,9 @@
     hostTitle={spaceHostTitle}
     aboveTitle={ancestors.length > 0 ? ancestorTrail : undefined}
     onNestedBack={() => sideNav?.goBack()}
+    onCloseEditMode={$store?.isInEditMode
+      ? () => store.setEditMode(false)
+      : undefined}
   >
     <SpaceContextZone
       {store}
@@ -301,5 +305,12 @@
     {isEmbedded}
     {header}
     {onFocusSpace}
+  />
+{/if}
+
+{#if isLoaded && $store?.isInEditMode}
+  <EditModeCloseButton
+    placement="bottom"
+    onClose={() => store.setEditMode(false)}
   />
 {/if}

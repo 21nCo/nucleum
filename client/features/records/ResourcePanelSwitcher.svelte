@@ -16,12 +16,11 @@
   import view from "@21n/ui/environment/view.store";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
   import type { IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import {
     isInPlaceResource,
     resolveInPlaceResourceClose
   } from "@nucleum/shared-state/resources/in-place-resource";
-  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
 
   interface Props {
@@ -136,17 +135,14 @@
   {/if}
 {/snippet}
 
-{#snippet closeEditModeButton(className: string)}
-  <button
-    class={className}
-    onclick={() =>
+{#snippet closeEditModeButton(placement: "bottom" | "attached")}
+  <EditModeCloseButton
+    {placement}
+    onClose={() =>
       finishEditMode($resourceStore.id.toString(), () =>
         $resourceStore.closeEditMode()
       )}
-  >
-    <Icon icon="cross" size={Size.sm} class="text-abg" />
-    <span> Close edit mode </span>
-  </button>
+  />
 {/snippet}
 
 {#snippet viewTabs()}
@@ -180,11 +176,7 @@
   {@render viewTabs()}
 {:else if variant === "edit-bar"}
   {#if $resourceStore.isInEditMode}
-    <div class="absolute bottom-0 inset-x-0 mx-auto w-fit z-10">
-      {@render closeEditModeButton(
-        "flex gap-1 px-6 h-11 min-h-11 bg-ass1 text-abg items-center justify-center rounded-t-md hover:brightness-110"
-      )}
-    </div>
+    {@render closeEditModeButton("bottom")}
   {/if}
 {:else if !isFloatingHidden}
   <div class="absolute bottom-0 inset-x-0 mx-auto w-fit z-10">
@@ -266,9 +258,7 @@
         {/if}
       </div>
       {#if $resourceStore.isInEditMode}
-        {@render closeEditModeButton(
-          "flex gap-1 w-full h-11 min-h-11 bg-ass1 text-abg items-center justify-center rounded-b-md hover:brightness-110"
-        )}
+        {@render closeEditModeButton("attached")}
       {/if}
     </div>
   </div>

@@ -63,6 +63,11 @@ export type ContextZoneRegistration = {
    * item opened inside a space; the top bar shows its back button for it.
    */
   onNestedBack?: () => void;
+  /**
+   * Leaves the page's edit mode; while set, the top bar shows a close edit
+   * mode button at the end of the context zone.
+   */
+  onCloseEditMode?: () => void;
 };
 
 /** Background class of the context tab when no entry declares one. */
@@ -419,6 +424,10 @@ export const contextZone = {
         aboveTitle: { get: () => registration.aboveTitle, enumerable: true },
         onNestedBack: {
           get: () => registration.onNestedBack,
+          enumerable: true
+        },
+        onCloseEditMode: {
+          get: () => registration.onCloseEditMode,
           enumerable: true
         }
       }

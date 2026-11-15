@@ -19,6 +19,7 @@
     hostTitle = undefined,
     aboveTitle = undefined,
     onNestedBack = undefined,
+    onCloseEditMode = undefined,
     fallback = undefined,
     isInlineFallback = true
   }: {
@@ -45,6 +46,8 @@
     aboveTitle?: Snippet;
     /** Steps back from a nested entry shown after this one. */
     onNestedBack?: () => void;
+    /** Leaves edit mode; set only while the page is in edit mode. */
+    onCloseEditMode?: () => void;
     /** Renders in place of `children` when no top bar hosts the zone. */
     fallback?: Snippet;
     /** Renders the controls in place when no top bar hosts the zone. */
@@ -103,6 +106,9 @@
       },
       get onNestedBack() {
         return onNestedBack;
+      },
+      get onCloseEditMode() {
+        return onCloseEditMode;
       }
     });
   });
