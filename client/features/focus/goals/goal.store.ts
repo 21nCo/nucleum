@@ -1,4 +1,5 @@
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitcher.mixin";
@@ -420,16 +421,38 @@ export function resolveObjectiveContextMenu(
       objectiveActions.pinToQuickFocus()
     ]
   };
+  const isOpenShown = !(
+    (ctx.isEmbed && ctx.embed === Embed.HANDSET) ||
+    viewStore.isConstrainedWidth
+  );
+  if (accessPoint === ResourceAccessPoint.SELF) {
+    // The objective's own page: the same groups and order as every page.
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link(),
+        ...(isRootObjective
+          ? [objectiveActions.convertToSubObjective]
+          : [
+              objectiveActions.convertToRootObjective,
+              objectiveActions.moveObjective
+            ])
+      ],
+      page: focusGroup,
+      share: [resourceActions.copyLink()],
+      open: isOpenShown ? openingActionGroup.items : [],
+      danger: [resourceActions.archive(), resourceActions.trash()]
+    });
+  }
   return [
     {
       group: "primary",
       items: [...primaryItems]
     },
     focusGroup,
-    ...((ctx.isEmbed && ctx.embed === Embed.HANDSET) ||
-    viewStore.isConstrainedWidth
-      ? []
-      : [openingActionGroup]),
+    ...(isOpenShown ? [openingActionGroup] : []),
     {
       group: "more",
       items: [resourceActions.archive(), resourceActions.trash()]

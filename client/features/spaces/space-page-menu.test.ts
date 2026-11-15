@@ -19,6 +19,12 @@ vi.mock("@nucleum/features/records/resource.actions", () => ({
         callback: async () => void calls.push("trash")
       };
     }
+    copyLink() {
+      return { value: "copyLink" };
+    }
+    maximize() {
+      return { value: "open-in-full-screen" };
+    }
   }
 }));
 
@@ -56,11 +62,35 @@ describe("space page menu", () => {
       onTogglePin: vi.fn(),
       onChanged
     });
-    await menu[0].items.find((item) => item.value === "rename")?.callback?.();
+    const items = menu.flatMap((group) => group.items);
+    await items.find((item) => item.value === "rename")?.callback?.();
     expect(onRename).toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
-    expect(menu[0].items.find((item) => item.value === "pin")?.label).toBe(
+    expect(items.find((item) => item.value === "pin")?.label).toBe(
       "Unpin from app menu"
     );
+  });
+
+  it("follows the shared resource menu order, with the view after edit", () => {
+    const menu = resolveSpacePageMenu({ id: "space:1" } as any, {
+      isPinned: false,
+      onRename: vi.fn(),
+      onTogglePin: vi.fn(),
+      onChanged: vi.fn(),
+      viewGroup: {
+        group: "view",
+        items: [],
+        option: { label: "View", options: [], value: "wall", onChange: vi.fn() }
+      },
+      isMaximizeShown: true
+    });
+    expect(menu.map((group) => group.group)).toEqual([
+      "state",
+      "edit",
+      "view",
+      "share",
+      "open",
+      "more"
+    ]);
   });
 });

@@ -1,16 +1,34 @@
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { LinkType } from "@nucleum/datafn/link.type";
-import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList } from "@nucleum/features/memory/node/node.type";
+import {
+  type IActiveNode,
+  type INode,
+  type INodeLinkThumb,
+  canHaveTraces,
+  NodeView,
+  headingNodeTypes,
+  mediaNodeTypeList,
+  socialPostNodeTypeList
+} from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitcher.mixin";
 import { activeResourceFilterIgnoreAncestorInactive } from "@nucleum/datafn/resource-filters";
-import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@nucleum/datafn/resource.type";
+import {
+  AccessMode,
+  ResourceAccessPoint,
+  type IResourceMutationParams
+} from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
 import { get, writable } from "svelte/store";
-import { ContextMenuType, type IContextMenu, type IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
+import {
+  ContextMenuType,
+  type IContextMenu,
+  type IContextMenuItem
+} from "@21n/ui/elements/contextMenu/context-menu.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -46,7 +64,11 @@ type NodeWithExpandedChildren = INode & {
   children?: INode[];
 };
 
-function linkId(from: IRecordId, to: IRecordId, linkType: LinkType = LinkType.DIRECT) {
+function linkId(
+  from: IRecordId,
+  to: IRecordId,
+  linkType: LinkType = LinkType.DIRECT
+) {
   return `${from.toString()}|${to.toString()}|${linkType}`;
 }
 
@@ -54,7 +76,10 @@ function isNodeId(id: IRecordId | undefined) {
   return id?.toString().startsWith(`${Resource.node}:`);
 }
 
-function normalizeNodeRelationLink(sourceId: IRecordId, row: Record<string, any>) {
+function normalizeNodeRelationLink(
+  sourceId: IRecordId,
+  row: Record<string, any>
+) {
   const from = (row.in ?? row.from ?? sourceId).toString();
   const to = (row.out ?? row.to ?? row.id)?.toString();
   if (!to) return undefined;
@@ -123,7 +148,10 @@ function resolveMarkdownParentFields(mdParent: unknown) {
   };
 }
 
-function resolveBlockParentFields(mdParent: unknown, fallbackParent: IRecordId) {
+function resolveBlockParentFields(
+  mdParent: unknown,
+  fallbackParent: IRecordId
+) {
   const parentChain = Array.isArray(mdParent)
     ? mdParent.filter(
         (parent): parent is IRecordId => typeof parent === "string"
@@ -199,9 +227,8 @@ async function expandNodeMdChildOrder(
   const nodes = (
     await Promise.all(
       childIds.map(async (childId) => {
-        const child = childById.get(
-          childId.toString()
-        ) as NodeWithExpandedChildren | undefined;
+        const child = childById.get(childId.toString()) as
+          NodeWithExpandedChildren | undefined;
         if (!child) return undefined;
         if (child.mdChildOrder && Array.isArray(child.mdChildOrder)) {
           child.children = await expandNodeMdChildOrder(
@@ -293,15 +320,13 @@ async function queryNodeLinksForNode(id: IRecordId) {
   ])) as Array<{
     data?: Record<string, any>[];
   }>;
-  const outgoing =
-    (outgoingResult.data ?? [])
-      .map((row) => normalizeNodeRelationLink(nodeId, row))
-      .filter((link): link is ILink => Boolean(link));
-  const incoming =
-    (incomingResult.data ?? [])
-      .map((row) => normalizeNodeRelationLink(nodeId, row))
-      .filter((link): link is ILink => Boolean(link))
-      .filter((link) => link.out?.toString() === nodeId);
+  const outgoing = (outgoingResult.data ?? [])
+    .map((row) => normalizeNodeRelationLink(nodeId, row))
+    .filter((link): link is ILink => Boolean(link));
+  const incoming = (incomingResult.data ?? [])
+    .map((row) => normalizeNodeRelationLink(nodeId, row))
+    .filter((link): link is ILink => Boolean(link))
+    .filter((link) => link.out?.toString() === nodeId);
   return Array.from(
     new Map(
       [...outgoing, ...incoming]
@@ -360,10 +385,7 @@ export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
 
-export class ActiveNodeStore extends CollectibleStore<
-  INode,
-  IActiveNode
-> {
+export class ActiveNodeStore extends CollectibleStore<INode, IActiveNode> {
   eventStore: any;
 
   constructor(node: IRecordId) {
@@ -1137,6 +1159,9 @@ export function resolveNodeContextMenu(
       moreGroup
     ];
   }
+  const openItems =
+    commonGroups.find((group) => group.group === "open")?.items ?? [];
+  const dangerItems = moreGroup.items;
   let mediaShareAndExportGroup = {
     group: "shareAndExport",
     items: [
@@ -1212,60 +1237,57 @@ export function resolveNodeContextMenu(
       ...commonGroups
     ];
   } else if (params?.isConstrainedWidth && isMediaNode) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.edit(accessPoint),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          ...(canHaveTraces.includes(node.contentType)
-            ? [nodeActions.tracesPane()]
-            : []),
-          nodeActions.linksPane(),
-          nodeActions.sideNotesPane(),
-          nodeStaticActions.propertiesPane,
-          nodeStaticActions.metadataPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
+      view: [
+        ...(canHaveTraces.includes(node.contentType)
+          ? [nodeActions.tracesPane()]
+          : []),
+        nodeActions.linksPane(),
+        nodeActions.sideNotesPane(),
+        nodeStaticActions.propertiesPane,
+        nodeStaticActions.metadataPane
+      ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   } else if (isMediaNode) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.edit(accessPoint),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          nodeActions.linksPane(),
-          nodeStaticActions.metadataPane,
-          nodeStaticActions.propertiesPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
+      view: [
+        nodeActions.linksPane(),
+        nodeStaticActions.propertiesPane,
+        nodeStaticActions.metadataPane
+      ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   } else if (params?.nodeView === NodeView.BIRD) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          nodeActions.linksPane(),
-          nodeActions.sideNotesPane(),
-          nodeStaticActions.propertiesPane,
-          nodeStaticActions.metadataPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [resourceActions.addToCollection(), resourceActions.link()],
+      view: [
+        nodeActions.linksPane(),
+        nodeActions.sideNotesPane(),
+        nodeStaticActions.propertiesPane,
+        nodeStaticActions.metadataPane
+      ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   }
   const toggleGroupItems =
     node.contentType === NodeType.NODULAR_MARKDOWN
@@ -1278,46 +1300,29 @@ export function resolveNodeContextMenu(
         ? nodeActions.removeCoverPhoto()
         : nodeActions.setCoverPhoto()
       : undefined;
-  const secondGroupItems = viewStore.isConstrainedWidth
-    ? [
-        resourceActions.addToCollection(),
-        resourceActions.link(),
-        resourceActions.toggleReadMode(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.activityPane,
-        nodeStaticActions.metadataPane,
-        ...(coverPhotoAction ? [coverPhotoAction] : [])
-      ]
-    : [
-        resourceActions.addToCollection(),
-        resourceActions.link(),
-        resourceActions.toggleReadMode(),
-        nodeActions.toggleFullWidth(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.activityPane,
-        nodeStaticActions.metadataPane,
-        ...(coverPhotoAction ? [coverPhotoAction] : [])
-      ];
-  return [
-    {
-      group: "editModes",
-      isToggleGroup: true,
-      items: toggleGroupItems
-    },
-    {
-      group: "all",
-      items: secondGroupItems
-    },
-    {
-      group: "shareAndExport",
-      items: [
-        resourceActions.copyLink(),
-        ...(node.url ? [resourceActions.copyExternalLink()] : []),
-        resourceActions.copyContents()
-      ]
-    },
-    ...commonGroups
-  ];
+  return buildResourceMenu({
+    state: toggleGroupItems,
+    isStateToggles: true,
+    edit: [
+      resourceActions.addToCollection(),
+      resourceActions.link(),
+      ...(coverPhotoAction ? [coverPhotoAction] : [])
+    ],
+    view: [
+      resourceActions.toggleReadMode(),
+      ...(viewStore.isConstrainedWidth ? [] : [nodeActions.toggleFullWidth()]),
+      nodeStaticActions.propertiesPane,
+      nodeStaticActions.activityPane,
+      nodeStaticActions.metadataPane
+    ],
+    share: [
+      resourceActions.copyLink(),
+      ...(node.url ? [resourceActions.copyExternalLink()] : []),
+      resourceActions.copyContents()
+    ],
+    open: openItems,
+    danger: dangerItems
+  });
 }
 
 export function resolveVisibleActions(

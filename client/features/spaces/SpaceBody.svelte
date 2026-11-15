@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
@@ -138,7 +139,6 @@
     else appMenuStore.pinSpace(spaceId);
   }
 
-
   /**
    * The open space's menu for the super bar and its single-key letters. An
    * item opened inside the space registers its own menu later in the same
@@ -215,7 +215,9 @@
         type="button"
         class={cn(
           "min-w-0 max-w-[10rem] truncate px-1 rounded hover:bg-bgs3 hover:text-fgs1",
-          isCompact ? "h-4 leading-4 text-b3 text-fgs2" : "h-8 font-normal text-fgs2"
+          isCompact
+            ? "h-4 leading-4 text-b3 text-fgs2"
+            : "h-8 font-normal text-fgs2"
         )}
         data-testid="space-top-bar-ancestor"
         onclick={() => onPick(index + 1)}>{level.label}</button
@@ -230,7 +232,10 @@
 
 <!-- A focused sub space: the spaces above it, on the row over its title. -->
 {#snippet ancestorTrail()}
-  <span class="flex items-center min-w-0 gap-0.5" data-testid="space-top-bar-ancestors">
+  <span
+    class="flex items-center min-w-0 gap-0.5"
+    data-testid="space-top-bar-ancestors"
+  >
     {#each ancestorPath as level, index (level.id)}
       {#if index > 0}
         <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
@@ -278,7 +283,7 @@
 {/snippet}
 
 {#if !isLoaded}
-  <div class="w-full h-full" data-testid="space-loading"></div>
+  <ResourcePageSkeleton shape="sidenav" testId="space-loading" />
 {:else if $store?.isLoadFailed}
   <EmptyStatusView
     mainText="Could not load this space"

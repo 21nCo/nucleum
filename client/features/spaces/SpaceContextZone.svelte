@@ -46,24 +46,25 @@
 
   function resolveMenu() {
     if (!$store) return [];
-    return withKeys([
-      {
-        group: "view",
-        items: [],
-        option: {
-          label: "View",
-          options: SPACE_VIEW_OPTIONS,
-          value: view,
-          onChange: (value: ISelectValue) => onViewChange(value as SpaceView)
-        }
-      },
-      ...resolveSpacePageMenu($store, {
+    return withKeys(
+      resolveSpacePageMenu($store, {
         isPinned,
         onRename: () => store.setTitleEditing(true),
         onTogglePin,
-        onChanged: () => store.init(undefined, { isRecordedInRecents: false })
+        onChanged: () => store.init(undefined, { isRecordedInRecents: false }),
+        viewGroup: {
+          group: "view",
+          items: [],
+          option: {
+            label: "View",
+            options: views,
+            value: view,
+            onChange: (value) => onViewChange(value as SpaceView)
+          }
+        },
+        isMaximizeShown: isKeyed
       })
-    ]);
+    );
   }
 </script>
 

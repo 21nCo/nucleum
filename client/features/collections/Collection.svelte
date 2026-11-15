@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import {
@@ -8,7 +9,10 @@
   import Cover from "@nucleum/features/collections/Cover.svelte";
   import CollectionTitleBar from "@nucleum/features/collections/CollectionTitleBar.svelte";
   import View from "@nucleum/features/collections/View.svelte";
-  import { acquireDnDPage, appStore } from "@nucleum/shared-state/app-context/app.store";
+  import {
+    acquireDnDPage,
+    appStore
+  } from "@nucleum/shared-state/app-context/app.store";
   import ViewSettingsBar from "@nucleum/features/collections/ViewSettingsBar.svelte";
   import PageLoadingPulse from "@21n/ui/elements/feedback/animations/PageLoadingPulse.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
@@ -644,9 +648,7 @@
 </script>
 
 {#if !$collection || $collection.isPageLoading || !isReady || isInitializing}
-  <div class="w-full h-full p-4 otop:pt-12">
-    <PageLoadingPulse />
-  </div>
+  <ResourcePageSkeleton shape="list" />
 {:else if $collection}
   <div
     class={cn("relative flex w-full h-full", {
@@ -896,8 +898,13 @@
           class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
             "overflow-auto": isSingleViewMode,
             // With the title bar in the top bar and no view tabs, items need room above.
-            "pt-4": isTitleBarInTopBar &&
-              !((activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode)
+            "pt-4":
+              isTitleBarInTopBar &&
+              !(
+                (activeView && isValidString(activeView.tabBy)) ||
+                $collection.isInEditMode ||
+                !isSingleViewMode
+              )
           })}
         >
           <ResourceStatusBanner resource={collection} />

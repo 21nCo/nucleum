@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import view from "@21n/ui/environment/view.store";
   import {
     contextZone,
@@ -10,7 +11,6 @@
     resolvePanelOptions,
     type IActiveObjectiveStore
   } from "@nucleum/features/focus/goals/goal.store";
-  import PageLoadingPulse from "@21n/ui/elements/feedback/animations/PageLoadingPulse.svelte";
   import {
     AccessMode,
     ResourceAccessPoint
@@ -36,14 +36,16 @@
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
-  import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import { getContext } from "svelte";
   import { get, readable, type Writable } from "svelte/store";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import type { IContainer } from "@nucleum/shell/layout.type";
   import { resolveMinWidth } from "@nucleum/shell/layout.utils";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
-  import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
+  import {
+    UIState,
+    UIStateScope
+  } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -78,7 +80,9 @@
   const container =
     getContext<Writable<IContainer | undefined>>(Context.CONTAINER) ||
     readable(undefined);
-  const objective: IActiveObjectiveStore = $derived(ActiveObjectiveStore.resolve(id));
+  const objective: IActiveObjectiveStore = $derived(
+    ActiveObjectiveStore.resolve(id)
+  );
   let isReady = $state(false);
 
   const isConstrainedWidth = $derived(
@@ -186,7 +190,7 @@
 
 <div class="flex w-full h-full overflow-auto">
   {#await initPromise}
-    <EmptyStatusView isLoadingState={true} />
+    <ResourcePageSkeleton shape="columns" />
   {:then}
     <CustomColorPropagator
       class={cn("h-full w-full bg-gradient-to-br from-bgs1 via-bgs1", {
@@ -197,9 +201,7 @@
         ($objective?.parent ? $objective.parent?.[0]?.color : undefined)}
     >
       {#if !$objective || !isReady}
-        <div class="w-full h-full p-4">
-          <PageLoadingPulse />
-        </div>
+        <ResourcePageSkeleton shape="columns" />
       {:else if $objective}
         <div class="flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
@@ -283,6 +285,10 @@
       {/if}
     </CustomColorPropagator>
   {:catch}
-    <EmptyStatusView mainText={ErrorMessage.DEFAULT} />
+    <EmptyStatusView
+      mainText="Could not load this objective"
+      subText="Reopen it to try again"
+      isSearchContext={false}
+    />
   {/await}
 </div>

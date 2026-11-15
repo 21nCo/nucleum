@@ -1,4 +1,5 @@
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import {
@@ -519,6 +520,8 @@ export function resolveCollectionContextMenu(
       moreGroup
     ];
   }
+  const openItems =
+    commonGroups.find((group) => group.group === "open")?.items ?? [];
   if (accessPoint != ResourceAccessPoint.SELF) {
     return [
       {
@@ -552,63 +555,58 @@ export function resolveCollectionContextMenu(
         }
       }
     };
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.edit(accessPoint),
-
-          resourceActions.copyLink(),
-          ...(!collection.resource || collection.resource === Resource.node
-            ? [captureToggle]
-            : []),
-          {
-            value: "editProperties",
-            icon: "ph:cube-light",
-            label: "Edit properties",
-            callback: async () => {
-              requireCommandHost().runAction(
-                resourceAction(Resource.property, ResourceActionType.EDIT),
-                {
-                  componentParams: {
-                    id: collection?.id
-                  }
-                }
-              );
-            }
-          }
-        ]
-      },
-      ...commonGroups
-    ];
-  }
-  return [
-    {
-      group: "all",
-      items: [
-        resourceActions.star(),
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      share: [resourceActions.copyLink()],
+      open: openItems,
+      danger: moreGroup.items,
+      edit: [
         resourceActions.edit(accessPoint),
-        resourceActions.copyLink(),
+        ...(!collection.resource || collection.resource === Resource.node
+          ? [captureToggle]
+          : []),
         {
-          value: "convert",
-          icon: "convert",
-          label: "Convert to Typed",
+          value: "editProperties",
+          icon: "ph:cube-light",
+          label: "Edit properties",
           callback: async () => {
-            const result = await datafn.collection.mutate({
-              operation: "merge",
-              id: collection.id,
-              record: {
-                type: CollectionType.TYPED
+            requireCommandHost().runAction(
+              resourceAction(Resource.property, ResourceActionType.EDIT),
+              {
+                componentParams: {
+                  id: collection?.id
+                }
               }
-            });
-            if (result) {
-              toasts.success("Collection converted to typed");
-            }
+            );
           }
         }
       ]
-    },
-    ...commonGroups
-  ];
+    });
+  }
+  return buildResourceMenu({
+    state: [resourceActions.star()],
+    share: [resourceActions.copyLink()],
+    open: openItems,
+    danger: moreGroup.items,
+    edit: [
+      resourceActions.edit(accessPoint),
+      {
+        value: "convert",
+        icon: "convert",
+        label: "Convert to Typed",
+        callback: async () => {
+          const result = await datafn.collection.mutate({
+            operation: "merge",
+            id: collection.id,
+            record: {
+              type: CollectionType.TYPED
+            }
+          });
+          if (result) {
+            toasts.success("Collection converted to typed");
+          }
+        }
+      }
+    ]
+  });
 }

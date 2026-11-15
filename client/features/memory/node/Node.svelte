@@ -1,7 +1,7 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
-  import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import {
     AccessMode,
@@ -201,7 +201,11 @@
 </script>
 
 {#if error}
-  <EmptyStatusView mainText={error} isSearchContext={true} />
+  <EmptyStatusView
+    mainText={error}
+    subText="Reopen it to try again"
+    isSearchContext={false}
+  />
 {:else if $node && !isLoading}
   <div class="w-full h-full relative">
     {#if [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)}
@@ -222,9 +226,7 @@
     />
   </div>
 {:else}
-  <div class="w-full h-full otop:pt-12 pt-4 mo:px-4 px-20">
-    <NodeLoadingPulse />
-  </div>
+  <ResourcePageSkeleton shape="document" />
 {/if}
 {#if $context.isEmbed && accessMode !== AccessMode.PAGE && !isFromSplitView}
   <ComponentEmbedLayer isBackNavigable={true} />
