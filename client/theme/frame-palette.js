@@ -62,12 +62,93 @@ export function splitFramePalette(colors) {
 }
 
 /**
- * Value of ThemeLayer's `data-frame-palette` attribute: present only for a
- * scheme flagged `hasFramePalette`, so the frame remap applies to it alone.
+ * Frame tone setting. `match` draws the frame in the scheme's own colours
+ * (or its authored frame palette); `dark` draws a light scheme's frame with
+ * the colours of its dark sibling.
+ */
+export const FrameTone = Object.freeze({
+  Match: "match",
+  Dark: "dark"
+});
+
+/**
+ * Narrows a stored value to a known frame tone, falling back to `match`.
  *
- * @param {{ hasFramePalette?: boolean } | null | undefined} colorScheme
+ * @param {unknown} value
+ * @returns {"match" | "dark"}
+ */
+export function resolveFrameTone(value) {
+  return value === FrameTone.Dark ? FrameTone.Dark : FrameTone.Match;
+}
+
+/**
+ * @typedef {{
+ *   id: string,
+ *   isDark?: boolean,
+ *   hasFramePalette?: boolean,
+ *   darkFrameSourceId?: string,
+ *   colors: Readonly<Record<string, string | undefined>>
+ * }} FrameScheme
+ */
+
+/**
+ * The dark scheme whose colours a light scheme borrows for a dark frame: its
+ * `darkFrameSourceId`, else the scheme with the same id ending in `_dark`.
+ * None for a dark scheme or one with its own frame palette.
+ *
+ * @template {FrameScheme} T
+ * @param {T | null | undefined} scheme
+ * @param {readonly T[]} schemes
+ * @returns {T | undefined}
+ */
+export function resolveDarkFrameSource(scheme, schemes) {
+  if (!scheme || scheme.isDark || scheme.hasFramePalette) return undefined;
+  const sourceId =
+    scheme.darkFrameSourceId ?? scheme.id.replace(/_light$/, "_dark");
+  if (sourceId === scheme.id) return undefined;
+  return schemes.find((candidate) => candidate.id === sourceId && candidate.isDark);
+}
+
+/**
+ * Frame palette tokens for a light scheme drawn with a dark frame: the frame
+ * copies come from the dark scheme, the content copies from the light one.
+ * Text on the frame accent falls back to the dark scheme's accent, as it
+ * does in the dark scheme itself.
+ *
+ * @param {Readonly<Record<string, string | undefined>>} lightColors
+ * @param {Readonly<Record<string, string | undefined>>} darkColors
+ * @returns {Record<string, string>}
+ */
+export function deriveFramePalette(lightColors, darkColors) {
+  /** @type {Record<string, string>} */
+  const tokens = {};
+  for (const role of FRAME_PALETTE_ROLES) {
+    const frame = darkColors[role];
+    const content = lightColors[role];
+    if (frame !== undefined) tokens[`f${role}`] = frame;
+    if (content !== undefined) tokens[`c${role}`] = content;
+  }
+  const onAccent = darkColors.aps1;
+  if (onAccent !== undefined) tokens.fonaps3 = onAccent;
+  return tokens;
+}
+
+/**
+ * Value of ThemeLayer's `data-frame-palette` attribute: present for a scheme
+ * flagged `hasFramePalette`, and for a light scheme with a dark sibling when
+ * the frame tone is dark, so the frame remap applies to them alone.
+ *
+ * @param {FrameScheme | null | undefined} colorScheme
+ * @param {{ frameTone?: unknown, schemes?: readonly FrameScheme[] }} [options]
  * @returns {"" | undefined}
  */
-export function resolveFramePaletteAttribute(colorScheme) {
-  return colorScheme?.hasFramePalette ? "" : undefined;
+export function resolveFramePaletteAttribute(colorScheme, options = {}) {
+  if (colorScheme?.hasFramePalette) return "";
+  if (
+    resolveFrameTone(options.frameTone) === FrameTone.Dark &&
+    resolveDarkFrameSource(colorScheme, options.schemes ?? [])
+  ) {
+    return "";
+  }
+  return undefined;
 }

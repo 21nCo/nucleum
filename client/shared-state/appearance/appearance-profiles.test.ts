@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AppStyle } from "@21n/theme/app-style";
+import { FrameTone } from "@21n/theme/frame-tone";
 import { Theme } from "@21n/theme/appearance.type";
 import {
   builtInAppearanceProfiles,
@@ -34,7 +35,8 @@ describe("appearance profiles", () => {
     const snapshot = snapshotAppearance({
       ...seedAppearance,
       isBlurredBgForPopups: true,
-      appStyle: AppStyle.Semi
+      appStyle: AppStyle.Semi,
+      frameTone: FrameTone.Dark
     });
     expect(snapshot).toEqual({
       isSyncWithSystem: seedAppearance.isSyncWithSystem,
@@ -42,8 +44,22 @@ describe("appearance profiles", () => {
       darkColorSchemeId: String(seedAppearance.darkColorSchemeId),
       userThemeSetting: seedAppearance.userThemeSetting,
       typeface: seedAppearance.typeface,
-      appStyle: AppStyle.Semi
+      appStyle: AppStyle.Semi,
+      frameTone: FrameTone.Dark
     });
+  });
+
+  it("reads a profile saved before the frame tone as matching the scheme", () => {
+    const { frameTone: _, ...legacy } = snapshotAppearance(seedAppearance);
+    expect(
+      isAppearanceDifferent(legacy, snapshotAppearance(seedAppearance))
+    ).toBe(false);
+    expect(
+      isAppearanceDifferent(legacy, {
+        ...snapshotAppearance(seedAppearance),
+        frameTone: FrameTone.Dark
+      })
+    ).toBe(true);
   });
 
   it("lists built-ins first, then live user profiles in creation order, skipping deleted ones", () => {

@@ -18,6 +18,8 @@
   import TypefaceSelector from "@nucleum/surfaces/settings/appearance/TypefaceSelector.svelte";
   import AppStyleSelector from "@nucleum/surfaces/settings/appearance/AppStyleSelector.svelte";
   import { resolveAppStyle } from "@21n/theme/app-style";
+  import { FrameTone, resolveFrameTone } from "@21n/theme/frame-tone";
+  import { resolveDarkFrameSource } from "@21n/theme/frame-palette.js";
   import InterfaceSettings from "@nucleum/surfaces/settings/appearance/InterfaceSettings.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
@@ -52,6 +54,15 @@
       schemeFamilies,
       get(appearance).lightColorSchemeId,
       get(appearance).darkColorSchemeId
+    )
+  );
+  /** Studio schemes draw their own frame; others can borrow their dark variant's. */
+  const lightSchemeHasDarkFrame = $derived(
+    !!resolveDarkFrameSource(
+      (appConstants.colorSchemes ?? []).find(
+        (scheme) => scheme.id === $appearance.lightColorSchemeId
+      ),
+      (appConstants.colorSchemes ?? []) as ColorScheme[]
     )
   );
   function switchTheme(theme: Theme | undefined) {
@@ -165,6 +176,24 @@
         }}
       />
     </div>
+    {#if lightSchemeHasDarkFrame}
+      <div data-testid="toggle-dark-frame">
+        <SwitchInput
+          checked={resolveFrameTone($appearance.frameTone) === FrameTone.Dark}
+          isExpanded={true}
+          label={{
+            label: "Dark side and top bars in light mode",
+            tooltip: {
+              body: "Draw the side and top bars with the colours of the scheme's dark variant, keeping pages light."
+            }
+          }}
+          onChange={(event) =>
+            appearance.setFrameTone(
+              event.detail ? FrameTone.Dark : FrameTone.Match
+            )}
+        />
+      </div>
+    {/if}
   </div>
   <!-- {#if $appStore.isDebugMode}
     <div>

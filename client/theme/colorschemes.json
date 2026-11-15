@@ -167,6 +167,7 @@
       "bgg1": "hsla(126, 100%, 69%,0.04)"
     },
     "id": "colorscheme:clean_tidymono_light",
+    "darkFrameSourceId": "colorscheme:clean_tidyoxide_dark",
     "isDark": false,
     "isActiveFgFg": false,
     "isNeverFgFg": false,

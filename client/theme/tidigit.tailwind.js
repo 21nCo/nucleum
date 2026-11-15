@@ -4,7 +4,11 @@ import colorSchemesBranding from "@21n/theme/colorschemes-branding.json";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import { createRequire } from "module";
 
-import { splitFramePalette } from "./frame-palette.js";
+import {
+  deriveFramePalette,
+  resolveDarkFrameSource,
+  splitFramePalette
+} from "./frame-palette.js";
 
 const themes = [
   {
@@ -42,16 +46,29 @@ const mappedColorSchemes = colorSchemes.map((cs) => {
 });
 
 const framePaletteVariables = Object.fromEntries(
-  colorSchemes
-    .filter((cs) => cs.hasFramePalette)
-    .map((cs) => [
-      `.${cs.tailwindSelector}`,
-      Object.fromEntries(
-        Object.entries(splitFramePalette(cs.colors).framePalette).map(
-          ([name, value]) => [`--colors-${name}`, toCustomPropValue(value)]
+  colorSchemes.flatMap((cs) => {
+    const authored = splitFramePalette(cs.colors).framePalette;
+    const darkSource = resolveDarkFrameSource(cs, colorSchemes);
+    // A light scheme without its own frame palette gets one from its dark
+    // sibling; ThemeLayer only reads it when the frame tone is dark.
+    const tokens = cs.hasFramePalette
+      ? authored
+      : darkSource
+        ? deriveFramePalette(cs.colors, darkSource.colors)
+        : undefined;
+    if (!tokens) return [];
+    return [
+      [
+        `.${cs.tailwindSelector}`,
+        Object.fromEntries(
+          Object.entries(tokens).map(([name, value]) => [
+            `--colors-${name}`,
+            toCustomPropValue(value)
+          ])
         )
-      )
-    ])
+      ]
+    ];
+  })
 );
 
 export default {

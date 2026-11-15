@@ -1,5 +1,6 @@
 import { AppSkin, Theme } from "@21n/theme/appearance.type";
 import { AppStyle } from "@21n/theme/app-style";
+import { FrameTone } from "@21n/theme/frame-tone";
 import type {
   IUserGlobalPreferences,
   UserAppearanceSettings
@@ -46,7 +47,8 @@ export const seedUserPreferences: IUserGlobalPreferences = {
     isBlurredBgForPopups: false,
     isFixedLeftNav: false,
     typeface: "Twenty One Native",
-    appStyle: AppStyle.Boxed
+    appStyle: AppStyle.Boxed,
+    frameTone: FrameTone.Match
   },
   avatarPicker: {
     skinIndex: 0,

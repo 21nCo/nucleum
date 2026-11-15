@@ -1,5 +1,6 @@
 import type { AppSkin, Theme, ColorScheme } from "@21n/theme/appearance.type";
 import type { AppStyle } from "@21n/theme/app-style";
+import type { FrameTone } from "@21n/theme/frame-tone";
 
 import type { IStore } from "@nucleum/datafn/observable-store.type";
 
@@ -18,6 +19,8 @@ export type AppearanceStore = Omit<IStore, "get"> & {
   systemTheme: Theme;
   /** Shape of the application chrome; boxed when absent. */
   appStyle?: AppStyle;
+  /** Frame (side and top bar) tone in light mode; matches the scheme when absent. */
+  frameTone?: FrameTone;
   /**
    * @deprecated Use userPreferences.appearance?.typeface directly instead
    */

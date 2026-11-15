@@ -2,6 +2,7 @@ import { derived, get } from "svelte/store";
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import type { AppearanceStore } from "@nucleum/shared-state/appearance/appearance.type";
 import { resolveAppStyle } from "@21n/theme/app-style";
+import { resolveFrameTone } from "@21n/theme/frame-tone";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import {
   seedUserPreferences,
@@ -51,7 +52,8 @@ export function snapshotAppearance(
     ),
     userThemeSetting: appearance.userThemeSetting ?? seed.userThemeSetting,
     typeface: appearance.typeface ?? seed.typeface,
-    appStyle: resolveAppStyle(appearance.appStyle)
+    appStyle: resolveAppStyle(appearance.appStyle),
+    frameTone: resolveFrameTone(appearance.frameTone)
   };
 }
 
@@ -115,6 +117,7 @@ export function resolveCurrentAppearance(
     | "darkColorSchemeId"
     | "userThemeSetting"
     | "appStyle"
+    | "frameTone"
   >,
   preferences: Pick<IUserGlobalPreferences, "appearance">
 ): AppearanceProfileSettings {
@@ -124,7 +127,8 @@ export function resolveCurrentAppearance(
     lightColorSchemeId: live.lightColorSchemeId,
     darkColorSchemeId: live.darkColorSchemeId,
     userThemeSetting: live.userThemeSetting,
-    appStyle: live.appStyle
+    appStyle: live.appStyle,
+    frameTone: live.frameTone
   });
 }
 

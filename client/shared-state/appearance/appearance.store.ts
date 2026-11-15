@@ -2,6 +2,7 @@ import { get, writable } from "svelte/store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { AppSkin, Theme, type ColorScheme } from "@21n/theme/appearance.type";
 import { AppStyle, resolveAppStyle } from "@21n/theme/app-style";
+import { FrameTone, resolveFrameTone } from "@21n/theme/frame-tone";
 import { type AppearanceStore } from "@nucleum/shared-state/appearance/appearance.type";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
@@ -36,7 +37,8 @@ const seedAppearance: AppearanceState = {
     colorSchemes.find((cs) => cs.id == defaultLightColorSchemeId) ??
     colorSchemes[0],
   accessibilitySizingFactor: 1,
-  appStyle: AppStyle.Boxed
+  appStyle: AppStyle.Boxed,
+  frameTone: FrameTone.Match
 };
 const cachedAppearance = retrieveLocally(
   Resource.appearance
@@ -67,7 +69,8 @@ function initAppearanceStore() {
       lightColorSchemeId: store.lightColorSchemeId.toString(),
       darkColorSchemeId: store.darkColorSchemeId.toString(),
       userThemeSetting: store.userThemeSetting,
-      appStyle: resolveAppStyle(store.appStyle)
+      appStyle: resolveAppStyle(store.appStyle),
+      frameTone: resolveFrameTone(store.frameTone)
     });
     cache(store);
   };
@@ -118,7 +121,8 @@ function initAppearanceStore() {
           darkColorSchemeId: x.darkColorSchemeId.toString(),
           isSyncWithSystem: x.isSyncWithSystem,
           userThemeSetting: x.userThemeSetting,
-          appStyle: resolveAppStyle(x.appStyle)
+          appStyle: resolveAppStyle(x.appStyle),
+          frameTone: resolveFrameTone(x.frameTone)
         };
         const currentTheme = modified.isSyncWithSystem
           ? modified.systemTheme
@@ -226,6 +230,15 @@ function initAppearanceStore() {
     setAppStyle: (style: AppStyle) => {
       update((a) => {
         const modified = { ...a, appStyle: resolveAppStyle(style) };
+        persist(modified);
+        return modified;
+      });
+    },
+
+    /** Sets the frame tone used in light mode and syncs it to the account. */
+    setFrameTone: (tone: FrameTone) => {
+      update((a) => {
+        const modified = { ...a, frameTone: resolveFrameTone(tone) };
         persist(modified);
         return modified;
       });

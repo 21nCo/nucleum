@@ -8,6 +8,8 @@
   import view from "@21n/ui/environment/view.store";
   import { AppSkin } from "@21n/theme/appearance.type";
   import { resolveFramePaletteAttribute } from "@21n/theme/frame-palette.js";
+  import { resolveFrameTone } from "@21n/theme/frame-tone";
+  import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
     resolveAppStyleTokens
@@ -81,7 +83,9 @@
         $appearance.isSyncWithSystem !==
           preferenceAppearance.isSyncWithSystem ||
         resolveAppStyle($appearance.appStyle) !==
-          resolveAppStyle(preferenceAppearance.appStyle)
+          resolveAppStyle(preferenceAppearance.appStyle) ||
+        resolveFrameTone($appearance.frameTone) !==
+          resolveFrameTone(preferenceAppearance.frameTone)
       ) {
         appearance.syncAppearanceFromCloud(preferenceAppearance);
       }
@@ -279,7 +283,10 @@
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
-  data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme)}
+  data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
+    frameTone: $appearance?.frameTone,
+    schemes: colorSchemes
+  })}
   style:--app-control-radius={appStyleTokens["--app-control-radius"]}
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
