@@ -110,10 +110,44 @@ export function resolveDarkFrameSource(scheme, schemes) {
 }
 
 /**
+ * Relative luminance of an `hsl(h s% l%)` colour, or undefined when the value
+ * is not in that form.
+ *
+ * @param {string | undefined} value
+ * @returns {number | undefined}
+ */
+export function hslLuminance(value) {
+  const match = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(value ?? "");
+  if (!match) return undefined;
+  const [h, s, l] = [Number(match[1]), Number(match[2]) / 100, Number(match[3]) / 100];
+  const a = s * Math.min(l, 1 - l);
+  const channel = (/** @type {number} */ n) => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+}
+
+/**
+ * WCAG contrast ratio between two `hsl()` colours (1 when either is unreadable).
+ *
+ * @param {string | undefined} a
+ * @param {string | undefined} b
+ */
+export function contrastRatio(a, b) {
+  const la = hslLuminance(a);
+  const lb = hslLuminance(b);
+  if (la === undefined || lb === undefined) return 1;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
  * Frame palette tokens for a light scheme drawn with a dark frame: the frame
  * copies come from the dark scheme, the content copies from the light one.
- * Text on the frame accent falls back to the dark scheme's accent, as it
- * does in the dark scheme itself.
+ * As in the Studio schemes, the frame's selected accent is filled with the
+ * dark scheme's strong accent, and text on it takes whichever of the dark
+ * background or foreground reads better.
  *
  * @param {Readonly<Record<string, string | undefined>>} lightColors
  * @param {Readonly<Record<string, string | undefined>>} darkColors
@@ -128,8 +162,19 @@ export function deriveFramePalette(lightColors, darkColors) {
     if (frame !== undefined) tokens[`f${role}`] = frame;
     if (content !== undefined) tokens[`c${role}`] = content;
   }
-  const onAccent = darkColors.aps1;
-  if (onAccent !== undefined) tokens.fonaps3 = onAccent;
+  const accent = darkColors.aps1;
+  if (accent !== undefined) {
+    tokens.faps3 = accent;
+    const candidates = [darkColors.bgs1, darkColors.fgs1].filter(
+      (value) => value !== undefined
+    );
+    const onAccent = candidates.reduce(
+      (best, value) =>
+        contrastRatio(value, accent) > contrastRatio(best, accent) ? value : best,
+      candidates[0]
+    );
+    if (onAccent !== undefined) tokens.fonaps3 = onAccent;
+  }
   return tokens;
 }
 

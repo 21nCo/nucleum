@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import {
   FRAME_PALETTE_TOKENS,
+  contrastRatio,
   deriveFramePalette,
   resolveDarkFrameSource,
   resolveFramePaletteAttribute,
@@ -159,7 +160,20 @@ describe("deriveFramePalette", () => {
     expect(Object.keys(tokens).sort()).toEqual([...FRAME_PALETTE_TOKENS].sort());
     expect(tokens.fbgs1).toBe(dark.colors.bgs1);
     expect(tokens.cbgs1).toBe(light.colors.bgs1);
-    expect(tokens.fonaps3).toBe(dark.colors.aps1);
+    expect(tokens.faps3).toBe(dark.colors.aps1);
+  });
+
+  it("fills the frame accent and keeps text on it readable", () => {
+    for (const light of colorSchemes) {
+      const dark = resolveDarkFrameSource(light, colorSchemes);
+      if (!dark) continue;
+      const tokens = deriveFramePalette(light.colors, dark.colors);
+      expect([light.id, contrastRatio(tokens.faps3, tokens.fonaps3)]).toEqual([
+        light.id,
+        expect.any(Number)
+      ]);
+      expect(contrastRatio(tokens.faps3, tokens.fonaps3)).toBeGreaterThan(4);
+    }
   });
 
   function find(id: string) {
