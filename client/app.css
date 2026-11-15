@@ -251,6 +251,13 @@ blockquote {
     );
   }
 
+  /* A Boxed cell's divider on its left, such as the search cell after the top bar actions. */
+  .border-l-chrome-cell-line {
+    border-left-color: rgb(
+      var(--colors-chrome-cell-line, var(--colors-chrome-line, var(--colors-brs3)))
+    );
+  }
+
   /*
    * A boxed top bar cell with more chrome under it, such as the logo above
    * the app menu: the line beneath it separates chrome from chrome, so it

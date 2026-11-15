@@ -10,7 +10,6 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { get } from "svelte/store";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
-  import InlineInfoBanner from "@21n/ui/elements/text/InlineInfoBanner.svelte";
   import ScrollView from "@21n/ui/compositions/scrollView/ScrollView.svelte";
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import view from "@21n/ui/environment/view.store";
@@ -290,13 +289,6 @@
       />
     </div>
   {/if} -->
-
-  {#if $appearance.isSyncWithSystem}
-    <InlineInfoBanner
-      content="Dark and light themes will be switched automatically according to the system setting on your device."
-      size={Size.sm}
-    />
-  {/if}
 
   {#if !$view.isConstrainedWidth}
     <SwitchInput
