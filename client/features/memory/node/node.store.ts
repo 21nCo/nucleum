@@ -1,34 +1,17 @@
-import { Resource } from "@nucleum/datafn/resource.enum";
 import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
+import { Resource } from "@nucleum/datafn/resource.enum";
 import { LinkType } from "@nucleum/datafn/link.type";
-import {
-  type IActiveNode,
-  type INode,
-  type INodeLinkThumb,
-  canHaveTraces,
-  NodeView,
-  headingNodeTypes,
-  mediaNodeTypeList,
-  socialPostNodeTypeList
-} from "@nucleum/features/memory/node/node.type";
+import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitcher.mixin";
 import { activeResourceFilterIgnoreAncestorInactive } from "@nucleum/datafn/resource-filters";
-import {
-  AccessMode,
-  ResourceAccessPoint,
-  type IResourceMutationParams
-} from "@nucleum/datafn/resource.type";
+import { AccessMode, ResourceAccessPoint, type IResourceMutationParams } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
 import { get, writable } from "svelte/store";
-import {
-  ContextMenuType,
-  type IContextMenu,
-  type IContextMenuItem
-} from "@21n/ui/elements/contextMenu/context-menu.type";
+import { ContextMenuType, type IContextMenu, type IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -64,11 +47,7 @@ type NodeWithExpandedChildren = INode & {
   children?: INode[];
 };
 
-function linkId(
-  from: IRecordId,
-  to: IRecordId,
-  linkType: LinkType = LinkType.DIRECT
-) {
+function linkId(from: IRecordId, to: IRecordId, linkType: LinkType = LinkType.DIRECT) {
   return `${from.toString()}|${to.toString()}|${linkType}`;
 }
 
@@ -76,10 +55,7 @@ function isNodeId(id: IRecordId | undefined) {
   return id?.toString().startsWith(`${Resource.node}:`);
 }
 
-function normalizeNodeRelationLink(
-  sourceId: IRecordId,
-  row: Record<string, any>
-) {
+function normalizeNodeRelationLink(sourceId: IRecordId, row: Record<string, any>) {
   const from = (row.in ?? row.from ?? sourceId).toString();
   const to = (row.out ?? row.to ?? row.id)?.toString();
   if (!to) return undefined;
@@ -148,10 +124,7 @@ function resolveMarkdownParentFields(mdParent: unknown) {
   };
 }
 
-function resolveBlockParentFields(
-  mdParent: unknown,
-  fallbackParent: IRecordId
-) {
+function resolveBlockParentFields(mdParent: unknown, fallbackParent: IRecordId) {
   const parentChain = Array.isArray(mdParent)
     ? mdParent.filter(
         (parent): parent is IRecordId => typeof parent === "string"
@@ -227,8 +200,9 @@ async function expandNodeMdChildOrder(
   const nodes = (
     await Promise.all(
       childIds.map(async (childId) => {
-        const child = childById.get(childId.toString()) as
-          NodeWithExpandedChildren | undefined;
+        const child = childById.get(
+          childId.toString()
+        ) as NodeWithExpandedChildren | undefined;
         if (!child) return undefined;
         if (child.mdChildOrder && Array.isArray(child.mdChildOrder)) {
           child.children = await expandNodeMdChildOrder(
@@ -320,13 +294,15 @@ async function queryNodeLinksForNode(id: IRecordId) {
   ])) as Array<{
     data?: Record<string, any>[];
   }>;
-  const outgoing = (outgoingResult.data ?? [])
-    .map((row) => normalizeNodeRelationLink(nodeId, row))
-    .filter((link): link is ILink => Boolean(link));
-  const incoming = (incomingResult.data ?? [])
-    .map((row) => normalizeNodeRelationLink(nodeId, row))
-    .filter((link): link is ILink => Boolean(link))
-    .filter((link) => link.out?.toString() === nodeId);
+  const outgoing =
+    (outgoingResult.data ?? [])
+      .map((row) => normalizeNodeRelationLink(nodeId, row))
+      .filter((link): link is ILink => Boolean(link));
+  const incoming =
+    (incomingResult.data ?? [])
+      .map((row) => normalizeNodeRelationLink(nodeId, row))
+      .filter((link): link is ILink => Boolean(link))
+      .filter((link) => link.out?.toString() === nodeId);
   return Array.from(
     new Map(
       [...outgoing, ...incoming]
@@ -385,7 +361,10 @@ export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
 
-export class ActiveNodeStore extends CollectibleStore<INode, IActiveNode> {
+export class ActiveNodeStore extends CollectibleStore<
+  INode,
+  IActiveNode
+> {
   eventStore: any;
 
   constructor(node: IRecordId) {
