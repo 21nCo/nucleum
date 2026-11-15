@@ -86,10 +86,18 @@
     if (!theme) return;
     appearance.modifyUserThemeSetting(theme);
   }
+  /** The mode on screen now. */
+  const shownMode = $derived(
+    $appearance.theme === Theme.DARK ? Theme.DARK : Theme.LIGHT
+  );
   /** Which mode's settings are being edited; opens on the one shown. */
   let editingMode = $state<Theme>(
     get(appearance).theme === Theme.DARK ? Theme.DARK : Theme.LIGHT
   );
+  // Switching between light and dark brings that mode's settings up.
+  $effect(() => {
+    editingMode = shownMode;
+  });
   const darkTypeface = $derived(
     resolveDarkTypeface($userPreferences.appearance.darkTypeface)
   );
