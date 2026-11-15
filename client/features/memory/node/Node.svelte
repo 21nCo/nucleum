@@ -32,7 +32,10 @@
   import { getContext } from "svelte";
   import { get, readable, type Writable } from "svelte/store";
   import type { IContainer } from "@nucleum/shell/layout.type";
-  import { resolveNodeMinWidth } from "@nucleum/features/memory/node/node-layout";
+  import {
+    isNodeOverviewPanelShown,
+    resolveNodeMinWidth
+  } from "@nucleum/features/memory/node/node-layout";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
 
@@ -74,6 +77,21 @@
           },
           resolveRootFontSize()
         )
+  );
+
+  /** A note shows its overview side panel beside the content when it fits. */
+  let isOverviewPanelShown = $derived(
+    !!$container &&
+      !!$node &&
+      isNodeOverviewPanelShown(
+        {
+          contentType: $node.contentType,
+          panel: $node.panel,
+          isInFocusMode: $node.isInFocusMode
+        },
+        $container.width,
+        resolveRootFontSize()
+      )
   );
 
   function resolveRootFontSize() {
@@ -216,6 +234,7 @@
         bind:isShowFloatingBar
         selectedView={view}
         {isConstrainedWidth}
+        {isOverviewPanelShown}
       />
     {/if}
     <NodePanelSwitcher

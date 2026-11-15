@@ -30,6 +30,7 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import type { IProperty } from "@nucleum/features/collections/properties/property.type";
+  import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
 
   type CollectionRelation = string | ICollectionExpanded;
   type CollectionItemWithCollections = ICollectionItem & {
@@ -45,12 +46,18 @@
     item,
     resource,
     isVisibleProps = false,
+    isPinnedOnly = false,
     parentBgIndex = 1,
     onShowAll = undefined
   }: {
     item: IActiveNodeStore | IActiveObjectiveStore;
     resource: Resource;
     isVisibleProps?: boolean;
+    /**
+     * A side panel section: the properties set to always show, then
+     * "See all" with the total count, which calls `onShowAll`.
+     */
+    isPinnedOnly?: boolean;
     parentBgIndex?: number;
     onShowAll?: (() => void) | undefined;
   } = $props();
@@ -109,6 +116,19 @@
         )
   );
   const paneTypes = $derived(resolvePaneTypes(resolvedTypes));
+  /** Every property across the item's collections, each counted once. */
+  const allProperties = $derived(
+    resolvedTypes
+      .flatMap((type) => [
+        ...(type.properties ?? []),
+        ...(type.extendProperties ?? [])
+      ])
+      .filter(isProperty)
+      .filter(removeDuplicatesFilter)
+  );
+  const pinnedCount = $derived(
+    allProperties.filter((property) => property.isShowOnNodePage).length
+  );
   const multipleTypesList = $derived(paneTypes.multipleTypesList);
   const _types = $derived(resolveSelectedTypes(paneTypes));
   const propertyValues = $derived(
@@ -299,6 +319,35 @@
   }
 </script>
 
+{#if isPinnedOnly}
+  {#if allProperties.length > 0}
+    <OverviewSection
+      title="Properties"
+      actionLabel={`See all ${allProperties.length}`}
+      actionTestId="overview-properties-see-all"
+      onAction={onShowAll}
+      testId="overview-properties"
+    >
+      {#if pinnedCount > 0}
+        <PropertiesListView
+          values={propertyValues}
+          types={resolvedTypes}
+          {resource}
+          context="sidepanel"
+          isIncludeExtendedProperties={true}
+          {isReadOnlyMode}
+          item={asCollectionItem($item)}
+          {parentBgIndex}
+          onChange={propagateChanges}
+        />
+      {:else}
+        <span class="text-b3 text-fgs3">
+          Properties set to always show in the collection appear here.
+        </span>
+      {/if}
+    </OverviewSection>
+  {/if}
+{:else}
 <div
   class={cn("flex flex-col gap-6 w-full", {
     "flex-grow": !isVisibleProps
@@ -366,3 +415,4 @@
     {/if}
   </div>
 </div>
+{/if}

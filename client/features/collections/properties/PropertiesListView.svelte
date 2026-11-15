@@ -49,7 +49,11 @@
     item?: ICollectionItem | null;
     resource: Resource;
     parentBgIndex?: number;
-    context?: "capture" | "clip" | "mainpanel" | "rightpanel";
+    /**
+     * Where the list shows. `sidepanel` lists only the properties set to
+     * always show, stacked, for a resource's overview side panel.
+     */
+    context?: "capture" | "clip" | "mainpanel" | "rightpanel" | "sidepanel";
     isReadOnlyMode?: boolean;
     isCollapsed?: boolean;
     onChange?:
@@ -60,7 +64,7 @@
   } = $props();
   const properties = $derived(resolveProperties(types));
   let isRenderAsColumn = $derived(
-    context === "rightpanel" || context === "clip"
+    context === "rightpanel" || context === "clip" || context === "sidepanel"
   );
   let isCollapserHovered = $state(false);
 
@@ -95,7 +99,7 @@
     if (propertyConfig.length === 0) return [];
     if (context === "capture" || context === "clip")
       return resolvePropertiesForCapture(propertyConfig);
-    else if (context === "mainpanel")
+    else if (context === "mainpanel" || context === "sidepanel")
       return resolvePropertiesForNodePage(propertyConfig);
     else if (context === "rightpanel") return propertyConfig;
     return [];
@@ -248,7 +252,9 @@
       {/if}
       {#if !isCollapsed || isRenderAsColumn}
         <div
-          class={cn("flex w-full flex-wrap gap-8", {
+          class={cn("flex w-full flex-wrap", {
+            "gap-8": context !== "sidepanel",
+            "flex-col gap-4": context === "sidepanel",
             "mo:px-0 px-4 pb-4": !isRenderAsColumn,
             "flex-col":
               $view.isPortrait ||

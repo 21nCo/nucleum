@@ -1004,8 +1004,8 @@ class NodeActions {
     return {
       value: ResourcePanelType.SIDENOTES,
       icon: this.node.notes ? "note" : "note-blank",
-      label: "Side notes",
-      tooltip: "Side notes"
+      label: "Side note",
+      tooltip: "Side note"
     };
   }
 
@@ -1256,6 +1256,7 @@ export function resolveNodeContextMenu(
       ],
       view: [
         nodeActions.linksPane(),
+        nodeActions.sideNotesPane(),
         nodeStaticActions.propertiesPane,
         nodeStaticActions.metadataPane
       ],
@@ -1303,6 +1304,7 @@ export function resolveNodeContextMenu(
     view: [
       resourceActions.toggleReadMode(),
       nodeStaticActions.propertiesPane,
+      nodeActions.sideNotesPane(),
       nodeStaticActions.activityPane,
       nodeStaticActions.metadataPane
     ],
@@ -1375,21 +1377,14 @@ export function resolvePanelOptions(node: INode) {
     return [
       contentMode,
       nodeActions.linksPane(),
-      nodeStaticActions.activityPane,
-      // nodeStaticActions.propertiesPane,
-      nodeActions.sideNotesPane()
+      nodeStaticActions.activityPane
     ];
   }
   const baseActions: IToggleItem[] = [
     contentMode,
     overviewPanel,
     nodeActions.linksPane(),
-    nodeStaticActions.activityPane,
-    nodeActions.sideNotesPane()
+    nodeStaticActions.activityPane
   ];
-  // if (canHaveTraces.includes(node.contentType)) {
-  //   baseActions.push(nodeActions.tracesPane());
-  // }
-  // baseActions.push(nodeStaticActions.propertiesPane);
   return baseActions;
 }

@@ -44,3 +44,43 @@ export function resolveNodeMinWidth(
   if (!isNodeSidePanelOpen(node.panel, node.isInFocusMode)) return columns;
   return Math.max(columns, NODE_CONTENT_WITH_PANEL_REM * remPx);
 }
+
+/** Width in rem of the overview side panel beside a note's content. */
+export const NODE_OVERVIEW_PANEL_REM = 20;
+
+/**
+ * Narrowest the note's content column gets beside the overview panel, plus
+ * the table of contents gutter and the gaps, in rem. The content column
+ * shrinks from its reading width down to this before the panel gives way.
+ */
+const NODE_OVERVIEW_CONTENT_MIN_REM = 36;
+const NODE_OVERVIEW_GUTTER_REM = 4;
+
+/**
+ * Whether a markdown or heading note shows its overview side panel (pinned
+ * properties, side note, details) beside the content. It shows whenever no
+ * other panel is open, outside focus mode, and the container fits the
+ * narrowest content column, the panel and the gutter.
+ */
+export function isNodeOverviewPanelShown(
+  node: {
+    contentType?: NodeType | string;
+    panel?: string;
+    isInFocusMode?: boolean;
+  },
+  containerWidth: number,
+  remPx = 16
+) {
+  const isMarkdown =
+    node.contentType === NodeType.NODULAR_MARKDOWN ||
+    headingNodeTypes.includes(node.contentType as NodeType);
+  if (!isMarkdown || node.isInFocusMode) return false;
+  if (isNodeSidePanelOpen(node.panel)) return false;
+  return (
+    containerWidth >=
+    (NODE_OVERVIEW_CONTENT_MIN_REM +
+      NODE_OVERVIEW_PANEL_REM +
+      NODE_OVERVIEW_GUTTER_REM) *
+      remPx
+  );
+}

@@ -29,6 +29,7 @@
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
+  import NodeDefaultRightPane from "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte";
   import NodeBirdView from "@nucleum/features/memory/node/birdView/NodeBirdView.svelte";
   import {
     AccessMode,
@@ -52,11 +53,18 @@
     node,
     selectedView = NodeView.CONTENT,
     isConstrainedWidth = false,
+    isOverviewPanelShown = false,
     isShowFloatingBar = $bindable(true)
   }: {
     node: IActiveNodeStore;
     selectedView?: NodeView;
     isConstrainedWidth?: boolean;
+    /**
+     * Shows the overview side panel beside the content, holding pinned
+     * properties, the side note and details; the table of contents then
+     * moves to the left gutter.
+     */
+    isOverviewPanelShown?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
   let lastScrollTop = 0;
@@ -175,13 +183,21 @@
             "px-4 otop:pt-12": !isRenderCover,
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
-              !isWidened && !isConstrainedWidth,
+              !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
+            "dp:grid dp:grid-cols-[minmax(3rem,1fr)_minmax(0,auto)_20rem] dp:gap-2":
+              !isWidened && !isConstrainedWidth && isOverviewPanelShown,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
         >
           {#if !isConstrainedWidth || (isConstrainedWidth && ($node.panel === ResourcePanelType.DEFAULT || $node.panel === ResourcePanelType.CONTENT || $node.panel === ResourcePanelType.NONE))}
-            <div class="min-w-0" />
+            {#if isOverviewPanelShown}
+              <div class="flex justify-end min-w-0 px-1">
+                <TableOfContents {mdId} isHideEmptyPlaceholder={true} />
+              </div>
+            {:else}
+              <div class="min-w-0" />
+            {/if}
             <div
               class={cn("flex flex-col justify-center items-center h-full", {
                 "flex-grow": isWidened,
@@ -189,9 +205,15 @@
                 "max-w-[40rem]": readingWidth === ReadingWidth.Narrow,
                 "max-w-[50rem]": readingWidth === ReadingWidth.Wide,
                 "dp:min-w-[40rem]":
-                  readingWidth === ReadingWidth.Narrow && !isConstrainedWidth,
+                  readingWidth === ReadingWidth.Narrow &&
+                  !isConstrainedWidth &&
+                  !isOverviewPanelShown,
                 "dp:min-w-[50rem]":
-                  readingWidth === ReadingWidth.Wide && !isConstrainedWidth
+                  readingWidth === ReadingWidth.Wide &&
+                  !isConstrainedWidth &&
+                  !isOverviewPanelShown,
+                // Beside the overview panel the content shrinks from its reading width.
+                "min-w-[36rem]": isOverviewPanelShown && !isWidened
               })}
             >
               {#if isRenderCover}
@@ -314,7 +336,7 @@
                   <div class="cw:px-0 px-12">
                     <ResourceStatusBanner resource={node} />
                   </div>
-                  {#if $node.types && $node.types.length > 0 && !$node.focusedBlock}
+                  {#if $node.types && $node.types.length > 0 && !$node.focusedBlock && !isOverviewPanelShown}
                     <!-- TODO - later - show properties of focused node if the focused blocks is associated with a type collection -->
                     <PropertiesPane
                       item={node}
@@ -336,6 +358,12 @@
           {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
             {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
               <NodeRightPane {node} {mdId} />
+            {:else if isOverviewPanelShown}
+              <aside
+                class="flex shrink-0 w-80 h-full overflow-y-auto border-l border-l-brs2"
+              >
+                <NodeDefaultRightPane {node} isBesideContent={true} />
+              </aside>
             {:else}
               <div class="flex max-w-sm px-1">
                 <TableOfContents
