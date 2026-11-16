@@ -6,10 +6,14 @@ import {
 } from "@nucleum/shell/topNav/contextZone/context-zone";
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
-  requireCommandHost: () => ({ runAction: vi.fn() })
+  requireCommandHost: () => ({
+    runAction: vi.fn(),
+    resolveAction: () => ({})
+  })
 }));
 vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
   keyboardShortcuts: {
+    isChordPrefix: () => false,
     // Option+Left / Option+Right resolve to the context view commands; any
     // other key has no shortcut.
     resolveShortcut: (event: KeyboardEvent) => ({

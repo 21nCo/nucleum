@@ -8,7 +8,10 @@ import type { ISpaceResourceNavItem } from "@nucleum/features/spaces/space.type"
 
 type RendererProps = { resourceId?: string; onClose?: () => void };
 
-/** Props each mounted side nav passed, with the node it rendered at. */
+/**
+ * Props each mounted side nav passed, with the node it rendered at. The start
+ * view records an entry without a resource.
+ */
 const mocks = vi.hoisted(() => ({
   renderers: [] as { anchor: Node; props: RendererProps }[],
   navs: [] as { anchor: Node; nav: ISpaceNavContext }[]
@@ -64,6 +67,18 @@ vi.mock("@nucleum/features/spaces/SpaceNavItem.svelte", () => ({
   }
 }));
 vi.mock("@nucleum/features/spaces/SpaceAddPanel.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/spaces/space-recents", () => ({
+  readSpaceRecents: () => [],
+  recordSpaceRecent: () => []
+}));
+vi.mock("@nucleum/features/spaces/SpaceStartView.svelte", () => ({
+  default: (anchor: Node) => {
+    mocks.renderers.push({ anchor, props: {} });
+  }
+}));
+vi.mock("@nucleum/features/memory/capture/Capture.svelte", () => ({
   default: () => {}
 }));
 vi.mock("@nucleum/features/spaces/SpaceResourceRenderer.svelte", () => ({
@@ -124,9 +139,11 @@ afterEach(() => {
 });
 
 describe("closing the item open in a space", () => {
-  it("shows the empty panel and opens no other item on its own", async () => {
+  it("returns to the start view and opens no other item on its own", async () => {
     const space = await mountSpace();
-    expect(space.shown()).toBe("node:one");
+    expect(space.shown()).toBeUndefined();
+    await space.open(itemTwo);
+    expect(space.shown()).toBe("node:two");
 
     await space.close();
     expect(space.shown()).toBeUndefined();
@@ -134,7 +151,7 @@ describe("closing the item open in a space", () => {
 });
 
 describe("the item a space shows across a remount", () => {
-  it("returns to the item the user opened, not the first item", async () => {
+  it("returns to the item the user opened", async () => {
     const first = await mountSpace();
     await first.open(itemTwo);
     expect(first.shown()).toBe("node:two");
@@ -143,8 +160,9 @@ describe("the item a space shows across a remount", () => {
     expect((await mountSpace()).shown()).toBe("node:two");
   });
 
-  it("keeps the empty panel after the user closed the item", async () => {
+  it("keeps the start view after the user closed the item", async () => {
     const first = await mountSpace();
+    await first.open(itemTwo);
     await first.close();
     expect(first.shown()).toBeUndefined();
     first.unmount();
@@ -157,13 +175,12 @@ describe("the item a space shows across a remount", () => {
     await first.open(itemTwo);
     first.unmount();
 
-    expect((await mountSpace("space:other")).shown()).toBe("node:one");
+    expect((await mountSpace("space:other")).shown()).toBeUndefined();
   });
 
   it("keeps the page and the embedded side nav of one space apart", async () => {
     const page = await mountSpace("space:s");
     const embedded = await mountSpace("space:s", true);
-    await embedded.close();
     await page.open(itemTwo);
     expect(page.shown()).toBe("node:two");
     expect(embedded.shown()).toBeUndefined();
