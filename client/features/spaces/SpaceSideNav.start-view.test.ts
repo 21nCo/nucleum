@@ -2,7 +2,6 @@ import { render } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SpaceSideNav from "@nucleum/features/spaces/SpaceSideNav.svelte";
-import { clearSpaceSelections } from "@nucleum/features/spaces/space-selection";
 import type { ISpaceNavContext } from "@nucleum/features/spaces/space-nav.type";
 import type { ISpaceResourceNavItem } from "@nucleum/features/spaces/space.type";
 
@@ -133,7 +132,6 @@ const itemTwo = {
 } as unknown as ISpaceResourceNavItem;
 
 afterEach(() => {
-  clearSpaceSelections();
   mocks.renderers = [];
   mocks.navs = [];
 });
@@ -150,44 +148,21 @@ describe("closing the item open in a space", () => {
   });
 });
 
-describe("the item a space shows across a remount", () => {
-  it("returns to the item the user opened", async () => {
+describe("reopening a space", () => {
+  it("opens on the start view even when an item was open before", async () => {
     const first = await mountSpace();
     await first.open(itemTwo);
     expect(first.shown()).toBe("node:two");
     first.unmount();
 
-    expect((await mountSpace()).shown()).toBe("node:two");
-  });
-
-  it("keeps the start view after the user closed the item", async () => {
-    const first = await mountSpace();
-    await first.open(itemTwo);
-    await first.close();
-    expect(first.shown()).toBeUndefined();
-    first.unmount();
-
     expect((await mountSpace()).shown()).toBeUndefined();
   });
 
-  it("keeps the selection of each space apart", async () => {
-    const first = await mountSpace("space:s");
-    await first.open(itemTwo);
-    first.unmount();
-
-    expect((await mountSpace("space:other")).shown()).toBeUndefined();
-  });
-
-  it("keeps the page and the embedded side nav of one space apart", async () => {
-    const page = await mountSpace("space:s");
+  it("opens the embedded side nav on the start view too", async () => {
     const embedded = await mountSpace("space:s", true);
-    await page.open(itemTwo);
-    expect(page.shown()).toBe("node:two");
-    expect(embedded.shown()).toBeUndefined();
-    page.unmount();
+    await embedded.open(itemTwo);
     embedded.unmount();
 
-    expect((await mountSpace("space:s")).shown()).toBe("node:two");
     expect((await mountSpace("space:s", true)).shown()).toBeUndefined();
   });
 });
