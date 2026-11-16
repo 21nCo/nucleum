@@ -146,7 +146,7 @@ describe("CalendarLayout overflow menu layout pick", () => {
     Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", {
       configurable: true,
       value(this: HTMLElement) {
-        const layout = document
+        const layout = (this.getRootNode() as ParentNode)
           .querySelector(
             "[data-testid='calendar-layout-bird'], [data-testid='calendar-layout-classic']"
           )
@@ -178,6 +178,8 @@ describe("CalendarLayout overflow menu layout pick", () => {
   });
 
   afterEach(() => {
+    CONTROLS_WIDTH[CalendarLayout.Bird] = 400;
+    vi.restoreAllMocks();
     if (boundingRect)
       Object.defineProperty(
         HTMLElement.prototype,

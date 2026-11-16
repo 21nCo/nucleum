@@ -44,7 +44,10 @@
   import Button from "@21n/ui/elements/button/Button.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
-  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import {
+    isInPlaceResource,
+    resolveInPlaceResourceClose
+  } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import {
     contextZone,
@@ -53,7 +56,6 @@
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import view from "@21n/ui/environment/view.store";
-  import { resolveInPlaceResourceClose } from "@nucleum/shared-state/resources/in-place-resource";
 
   let {
     searchQuery = $bindable(""),
@@ -89,6 +91,7 @@
     isBodyHidden?: boolean;
   } = $props();
   const isContextZoneHosted = contextZone.isHosted;
+  const closeInPlace = resolveInPlaceResourceClose();
   const isInPlace = isInPlaceResource();
   const isActionsInContextZone = $derived(
     isResourceInContextZone(

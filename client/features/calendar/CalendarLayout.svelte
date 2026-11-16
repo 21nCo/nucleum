@@ -121,7 +121,7 @@
     return 4;
   });
   const overflowMenuReopen = claimCalendarOverflowMenuReopen();
-  let isHoldingCompact = $state(overflowMenuReopen.isPending);
+  let isHoldingCompact = $state(false);
   const isCompact = $derived(isHoldingCompact || level >= 1);
   /** The layout switcher moves into the menu at level 3, and stays there while the menu is held open. */
   const isLayoutInMenu = $derived(
@@ -202,7 +202,7 @@
 
   $effect(() => {
     const menu = overflowMenuRef;
-    if (!overflowMenuReopen.isPending || fullControlsWidth === 0) return;
+    if (!overflowMenuReopen.isPending || !groupWidths.date) return;
     const isReopening = overflowMenuReopen.settle(menu !== undefined);
     isHoldingCompact = isReopening || overflowMenuReopen.isPending;
     if (!isReopening || !menu) return;

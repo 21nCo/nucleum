@@ -291,6 +291,11 @@ export type ContextZoneSubViewQuery = {
   axis?: ContextZoneSwitcherAxis;
   /** A modal is in front, so only switchers inside a modal count. */
   isModalOpen?: boolean;
+  /**
+   * Layers in view; switchers on other layers, such as a page under a
+   * full-screen overlay, never count, also when no pane is shown.
+   */
+  visible?: ReadonlySet<number>;
 };
 
 /** Handle returned when a page registers an in-page sub switcher. */
@@ -305,8 +310,8 @@ export type ContextZoneSubViewRegistration = {
  * Picks the in-page sub switcher the keyboard steps: among the switchers of
  * the shown pane that have views, the one used most recently (picked by the
  * keyboard or by the user in the switcher), otherwise the newest registered.
- * Switchers on layers outside `visible`, such as a page under a full-screen
- * overlay, never count, also when no pane is shown.
+ * Switchers on layers outside `query.visible`, such as a page under a
+ * full-screen overlay, never count, also when no pane is shown.
  */
 export function resolveContextZoneSubViewSource(
   sources: ContextZoneSubViewSource[],
@@ -314,11 +319,16 @@ export function resolveContextZoneSubViewSource(
   query: ContextZoneSubViewQuery = {}
 ): ContextZoneSubViewSource | undefined {
   const axis = query.axis ?? "horizontal";
+  const visible = query.visible;
   const candidates = sources.filter((item) => {
     if (!item.source.views || (item.axis ?? "horizontal") !== axis)
       return false;
     if (query.isModalOpen) return !!item.isInModal;
-    return !item.isInModal && (!pane || item.pane.id === pane.id);
+    return (
+      !item.isInModal &&
+      (!visible || visible.has(item.pane.layer)) &&
+      (!pane || item.pane.id === pane.id)
+    );
   });
   if (candidates.length === 0) return undefined;
   return candidates
@@ -472,7 +482,7 @@ export const contextZone = {
     return resolveContextZoneSubViewSource(
       get(subViewSources),
       get(contextZone.pane),
-      query
+      { ...query, visible: get(visibleLayers) }
     )?.source.views;
   },
   /**
@@ -483,7 +493,7 @@ export const contextZone = {
     const source = resolveContextZoneSubViewSource(
       get(subViewSources),
       get(contextZone.pane),
-      query
+      { ...query, visible: get(visibleLayers) }
     );
     const views = source?.source.views;
     if (!source || !views) return false;

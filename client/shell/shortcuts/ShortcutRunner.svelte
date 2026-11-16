@@ -21,6 +21,7 @@
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
+  import { Action } from "@nucleum/client/config/action.enum";
   import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
   import {
     createPinnedSpacesStore,
@@ -33,12 +34,13 @@
     CHORD_TIMEOUT_MS,
     resolveChordSpaceIndex
   } from "@nucleum/shell/shortcuts/chord-keys";
-  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { resolveContextViewIndex } from "@nucleum/shell/shortcuts/context-view-keys";
   import {
-    hasLayerInFront,
-    hasOpenPopover
-  } from "@nucleum/shell/shortcuts/page-keys";
+    selectContextViewAt,
+    stepContextView
+  } from "@nucleum/shell/shortcuts/context-view-step";
+  import { hasLayerInFront } from "@nucleum/shell/shortcuts/page-keys";
+  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 
   function checkIfSystemShortcut(event: KeyboardEvent) {
     return (
@@ -88,11 +90,59 @@
       else selectContextViewByNumber(event);
       return;
     }
+    const viewStep = CONTEXT_VIEW_STEPS[shortcut.action];
+    if (viewStep !== undefined) {
+      stepContextViewByKey(event, viewStep);
+      return;
+    }
+    const subViewStep = SUB_VIEW_STEPS[shortcut.action];
+    if (subViewStep !== undefined) {
+      stepSubViewByKey(event, subViewStep);
+      return;
+    }
     if (!requireCommandHost().resolveAction(shortcut.action)) return;
     requireCommandHost().runAction(shortcut.action);
     event.stopPropagation();
     event.preventDefault();
   };
+
+  const CONTEXT_VIEW_STEPS: Partial<Record<string, number>> = {
+    [Action.PREVIOUS_CONTEXT_VIEW]: -1,
+    [Action.NEXT_CONTEXT_VIEW]: 1
+  };
+
+  /**
+   * Steps the shown page's views for Option+Left / Option+Right. Skips a key
+   * another handler already consumed (such as a Space nav tree move), and
+   * keeps the browser default (Alt+Left/Right history on Windows and Linux)
+   * unless a view was selected.
+   */
+  function stepContextViewByKey(event: KeyboardEvent, delta: number) {
+    if (event.defaultPrevented) return;
+    if (!stepContextView(delta)) return;
+    event.stopPropagation();
+    event.preventDefault();
+  }
+
+  const SUB_VIEW_STEPS: Partial<Record<string, number>> = {
+    [Action.PREVIOUS_SUB_VIEW]: -1,
+    [Action.NEXT_SUB_VIEW]: 1
+  };
+
+  /**
+   * Steps the shown page's in-page sub switcher for Option+Shift+Left /
+   * Option+Shift+Right with the same guards as the view keys: skips a key
+   * another handler already consumed and a modal, dialog, popover or
+   * `aria-modal` layer in front, and keeps the browser default unless a view
+   * was selected.
+   */
+  function stepSubViewByKey(event: KeyboardEvent, delta: number) {
+    if (event.defaultPrevented) return;
+    if (isViewKeyLayerOnFront()) return;
+    if (!contextZone.stepSub(delta)) return;
+    event.stopPropagation();
+    event.preventDefault();
+  }
 
   const pinnedIds = $derived(appMenuStore.pinnedSpaces($appMenuStore));
   const pinnedKey = $derived(toPinnedSpacesKey(pinnedIds));
@@ -146,14 +196,15 @@
   }
 
   /**
-   * Selects the top bar view numbered by a plain 1 to 9 key, unless a modal,
-   * dialog, popover or modal sheet is in front.
+   * Selects the shown page's view numbered by a plain 1 to 9 key, unless
+   * another handler consumed the key or a modal, dialog, popover or
+   * `aria-modal` layer is in front.
    */
   function selectContextViewByNumber(event: KeyboardEvent) {
+    if (event.defaultPrevented) return;
     const index = resolveContextViewIndex(event);
     if (index === undefined) return;
-    if (hasLayerInFront()) return;
-    if (contextZone.selectAt(index)) event.preventDefault();
+    if (selectContextViewAt(index)) event.preventDefault();
   }
 
   function isFormField(target: EventTarget | null) {

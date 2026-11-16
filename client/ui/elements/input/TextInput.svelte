@@ -554,7 +554,7 @@
               size={Size.xs}
               style={ButtonStyle.GHOST}
               isSquare={true}
-              ariaLabel="Save"
+              ariaLabel={saveControlLabel}
               onmousedown={(event) => event.preventDefault()}
               onclick={(event) => emitSave(event)}
             />
@@ -565,7 +565,7 @@
             size={Size.xs}
             style={ButtonStyle.GHOST}
             isSquare={true}
-            ariaLabel={isShowClearControl && !isShowSaveControl ? "Clear" : "Cancel"}
+            ariaLabel={resolvedCancelControlLabel}
             onmousedown={(event) => event.preventDefault()}
             onclick={(event) => {
               event.stopPropagation();

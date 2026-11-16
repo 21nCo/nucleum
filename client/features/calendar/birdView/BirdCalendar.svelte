@@ -84,7 +84,13 @@
   );
 </script>
 
-<CalendarLayoutView bind:panel>
+<CalendarLayoutView
+  bind:panel
+  onGoToToday={() => {
+    selectedDate = new Date();
+    birdviewRef?.goToToday();
+  }}
+>
   {#snippet headerLeftOptions(_isCompact: boolean, _isTight: boolean)}
     {#if isDev}
       <OptionSelector

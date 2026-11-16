@@ -69,7 +69,10 @@
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
-  let selectedItemId = $state<string | null>(null);
+  const selectionRole: SpaceSideNavRole = isEmbedded ? "embedded" : "page";
+  let selectedItemId = $state<string | null>(
+    readSpaceSelection(spaceId, selectionRole)?.selectedItemId ?? null
+  );
   /**
    * Set while Capture is open in the content area to write a new node, with
    * the section the node is added to.
@@ -165,6 +168,13 @@
       targetSectionId = null;
       draggedItemId = null;
     }
+  });
+
+  $effect(() => {
+    rememberSpaceSelection(spaceId, selectionRole, {
+      selectedItemId,
+      isClosedByUser: false
+    });
   });
 
   /**

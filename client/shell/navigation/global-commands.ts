@@ -13,6 +13,7 @@ import { requireCommandHost } from "@nucleum/shared-state/commands/command-host"
 import { stepContextView } from "@nucleum/shell/shortcuts/context-view-step";
 import { isViewKeyLayerOnFront } from "@nucleum/shell/shortcuts/front-layer";
 import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+import { resolveModalOnFront } from "@21n/ui/actions/interaction-dom";
 import { requestNavigatorFocus } from "@nucleum/shell/navigator/navigator-focus";
 import { resolveNavigatorLayer } from "@nucleum/shell/navigator/navigator-layer";
 

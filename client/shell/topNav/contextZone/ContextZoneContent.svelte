@@ -66,12 +66,24 @@
   let shownFallbackViews = $state.raw(untrack(() => fallbackViews));
   let shownSurface = $state.raw(untrack(() => surface));
   let shownTitle = $state.raw(untrack(() => title));
+  let shownIsTitleHidden = $state.raw(untrack(() => isTitleHidden));
+  let shownIsNested = $state.raw(untrack(() => isNested));
+  let shownHostTitle = $state.raw(untrack(() => hostTitle));
+  let shownAboveTitle = $state.raw(untrack(() => aboveTitle));
+  let shownOnNestedBack = $state.raw(untrack(() => onNestedBack));
+  let shownOnCloseEditMode = $state.raw(untrack(() => onCloseEditMode));
   $effect.pre(() => {
     shownContent = children;
     shownViews = views;
     shownFallbackViews = fallbackViews;
     shownSurface = surface;
     shownTitle = title;
+    shownIsTitleHidden = isTitleHidden;
+    shownIsNested = isNested;
+    shownHostTitle = hostTitle;
+    shownAboveTitle = aboveTitle;
+    shownOnNestedBack = onNestedBack;
+    shownOnCloseEditMode = onCloseEditMode;
   });
 
   $effect(() => {
@@ -90,25 +102,25 @@
         return shownSurface;
       },
       get title() {
-        return title;
+        return shownTitle;
       },
       get isTitleHidden() {
-        return isTitleHidden;
+        return shownIsTitleHidden;
       },
       get isNested() {
-        return isNested;
+        return shownIsNested;
       },
       get hostTitle() {
-        return hostTitle;
+        return shownHostTitle;
       },
       get aboveTitle() {
-        return aboveTitle;
+        return shownAboveTitle;
       },
       get onNestedBack() {
-        return onNestedBack;
+        return shownOnNestedBack;
       },
       get onCloseEditMode() {
-        return onCloseEditMode;
+        return shownOnCloseEditMode;
       }
     });
   });

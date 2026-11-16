@@ -72,6 +72,13 @@
   let refreshId = $state<number | undefined>(undefined);
   let markdownRef = $state<any>(undefined);
   let isInitialContentReady = $state(false);
+  /**
+   * Whether the note opened without some blocks of its order (see
+   * {@link prepareOrderedNoteContent}): it is then shown read-only and its
+   * handlers (content, structure, block actions, mentions) write nothing, so
+   * no edit can save an order without them.
+   */
+  let isOpenedIncomplete = $state(false);
 
   const calendarContentContext = getContext<any>(Context.CALENDAR_CONTENT);
 
@@ -568,7 +575,7 @@
           node={$node}
           {mdId}
           params={{
-            isReadOnly: isReadOnlyMode,
+            isReadOnly: isReadOnlyMode || isOpenedIncomplete,
             // An opened note waits for a click before its editor takes the
             // cursor, so keys such as Option+Up/Down keep working.
             isPreventFocusOnLoad: true

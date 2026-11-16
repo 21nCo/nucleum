@@ -34,11 +34,6 @@
     isKeyed?: boolean;
   } = $props();
 
-  const views = [
-    { value: SpaceView.SIDENAV, label: "Side nav", icon: "sidebar" },
-    { value: SpaceView.WALL, label: "Wall", icon: "widget" }
-  ];
-
   /** Shows the single-key letters only where they run (not in a split). */
   function withKeys(menu: IContextMenu) {
     return isKeyed ? withResourceActionKeys(menu) : menu;
@@ -57,9 +52,10 @@
           items: [],
           option: {
             label: "View",
-            options: views,
+            options: SPACE_VIEW_OPTIONS,
             value: view,
-            onChange: (value) => onViewChange(value as SpaceView)
+            onChange: (value: ISelectValue) =>
+              onViewChange(value as SpaceView)
           }
         },
         isMaximizeShown: isKeyed

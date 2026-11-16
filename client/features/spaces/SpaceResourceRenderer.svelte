@@ -30,7 +30,9 @@
   const container = writable<IContainer | undefined>(undefined);
   setContext<Writable<IContainer | undefined>>(Context.CONTAINER, container);
   setInPlaceResource({
-    onClose: () => onClose?.(),
+    get onClose() {
+      return onClose ? () => onClose?.() : undefined;
+    },
     onOpen: (id) => onOpen?.(id)
   });
 </script>

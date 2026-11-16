@@ -63,13 +63,15 @@ describe("resolveContextZoneSubViewSource", () => {
   it("skips switchers on layers that are not visible, also without a pane", () => {
     const overlayOnly = new Set<number>([ContextZoneLayer.OVERLAY]);
     expect(
-      resolveContextZoneSubViewSource([source(1, 3)], undefined, overlayOnly)
+      resolveContextZoneSubViewSource([source(1, 3)], undefined, {
+        visible: overlayOnly
+      })
     ).toBeUndefined();
     expect(
       resolveContextZoneSubViewSource(
         [source(1, 3)],
         undefined,
-        new Set<number>([ContextZoneLayer.BASE])
+        { visible: new Set<number>([ContextZoneLayer.BASE]) }
       )?.key
     ).toBe(1);
   });

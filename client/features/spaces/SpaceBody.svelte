@@ -13,7 +13,9 @@
   import SpaceHeader from "@nucleum/features/spaces/SpaceHeader.svelte";
   import SpaceSideNav from "@nucleum/features/spaces/SpaceSideNav.svelte";
   import SpaceWall from "@nucleum/features/spaces/SpaceWall.svelte";
-  import SpaceContextZone from "@nucleum/features/spaces/SpaceContextZone.svelte";
+  import SpaceContextZone, {
+    SPACE_VIEW_OPTIONS
+  } from "@nucleum/features/spaces/SpaceContextZone.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { resolveSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
@@ -183,6 +185,7 @@
 {#if isLoaded && !$store?.isMissing}
   <ContextZoneContent
     isInlineFallback={false}
+    fallbackViews={layoutViews}
     title={spaceTitle}
     hostTitle={spaceHostTitle}
     aboveTitle={ancestors.length > 0 ? ancestorTrail : undefined}
