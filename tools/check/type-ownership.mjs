@@ -328,6 +328,7 @@ const changedEnumContracts = new Map([
           focusItemsPickFromPanel: "focusItemsPickFromPanel",
           objectivePanelSelection: "objectivePanelSelection",
           closedFocusSessionId: "closedFocusSessionId",
+          spaceRecentItems: "spaceRecentItems",
           captureShortcutRecents: "captureShortcutRecents",
           openNodesUponSave: "openNodesUponSave",
           memotronOverviewPanel: "memotronOverviewPanel",
@@ -495,11 +496,30 @@ const changedEnumContracts = new Map([
     ]
   ],
   [
+    "client/types/button.type.ts",
+    [
+      {
+        name: "ButtonStyle",
+        members: {
+          DEFAULT: "default",
+          PLAIN: "plain",
+          OUTLINED: "outlined",
+          GHOST: "ghost"
+        }
+      }
+    ]
+  ],
+  [
     "client/features/spaces/combination/combination.type.ts",
     [
       {
         name: "CombinationNavItemType",
-        members: { SECTION: "section", RESOURCE: "resource", PAGE: "page" }
+        members: {
+          SECTION: "section",
+          RESOURCE: "resource",
+          PAGE: "page",
+          DIVIDER: "divider"
+        }
       }
     ]
   ]

@@ -52,8 +52,13 @@ async function settle() {
 
 /** Blurs the field; the standard text field reports blur on the next tick. */
 async function blur(input: HTMLInputElement) {
-  await fireEvent.blur(input);
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    await fireEvent.blur(input);
+    await vi.advanceTimersByTimeAsync(0);
+  } finally {
+    vi.useRealTimers();
+  }
 }
 
 async function type(input: HTMLInputElement, value: string) {
