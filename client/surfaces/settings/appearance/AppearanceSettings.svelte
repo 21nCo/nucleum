@@ -25,6 +25,7 @@
   import {
     findColorSchemeFamily,
     findColorSchemeFamilyByPair,
+    findColorSchemeFamilyForMixedPair,
     resolveColorSchemeFamilies
   } from "@21n/theme/colorscheme-catalog";
   import type { ColorScheme } from "@21n/theme/appearance.type";
@@ -119,9 +120,10 @@
     editingMode = Theme.LIGHT;
     userPreferences.setAppearance({ darkTypeface: null });
     appearance.setDarkAppStyle(null);
-    const family = findColorSchemeFamily(
+    const family = findColorSchemeFamilyForMixedPair(
       schemeFamilies,
-      $appearance.lightColorSchemeId
+      $appearance.lightColorSchemeId,
+      $appearance.darkColorSchemeId
     );
     if (family) appearance.setColorSchemePair(family.lightId, family.darkId);
   }

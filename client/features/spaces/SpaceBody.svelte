@@ -18,13 +18,14 @@
   } from "@nucleum/features/spaces/SpaceContextZone.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
-  import { resolveSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
-  import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
+  import { resolveKeyedSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
+  import { keyedContextActions } from "@nucleum/features/records/resource-action-keys";
   import type SpaceSideNavComponent from "@nucleum/features/spaces/SpaceSideNav.svelte";
   import SpaceTopBarTitle from "@nucleum/features/spaces/SpaceTopBarTitle.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
     contextZone,
+    getContextZonePane,
     type ContextZoneViews
   } from "@nucleum/shell/topNav/contextZone/context-zone";
 
@@ -142,22 +143,43 @@
   }
 
   /**
-   * The open space's menu for the super bar and its single-key letters. An
-   * item opened inside the space registers its own menu later in the same
-   * pane, so it takes precedence until it closes.
+   * The focused space's menu for the super bar and its single-key letters:
+   * a sub space's actions act on it, not the root. An item opened inside the
+   * space registers its own menu later in the same pane, so it takes
+   * precedence until it closes.
    */
   function resolveSpaceMenu() {
-    // The focused space's own menu: a sub space's actions act on it, not the root.
     if (!$store) return [];
-    return withResourceActionKeys(
-      resolveSpacePageMenu($store, {
-        isPinned,
-        onRename: () => store.setTitleEditing(true),
-        onTogglePin: togglePin,
-        onChanged: () => store.init(undefined, { isRecordedInRecents: false })
-      })
-    );
+    return resolveKeyedSpacePageMenu($store, {
+      isKeyed: true,
+      isPinned,
+      onRename: () => store.setTitleEditing(true),
+      onTogglePin: togglePin,
+      onChanged: () => store.init(undefined, { isRecordedInRecents: false })
+    });
   }
+
+  /**
+   * Whether this space and the root whose view it shows loaded their records,
+   * so their actions can run. A failed reload keeps the earlier snapshot.
+   */
+  const hasLoadedRecords = $derived(
+    [$store, $viewStore].every(
+      (space) => !!space?.id && !space.isMissing && !space.isLoadFailed
+    )
+  );
+
+  /**
+   * Page letters run the newest actions registered for the pane the user
+   * works in, such as an item opened inside the space, so the space menu
+   * shows them only while they act on this space in this page or split, and
+   * not while the user works in another pane, such as Calendar beside it.
+   */
+  const letterTarget = keyedContextActions;
+  const pane = getContextZonePane();
+  const isLetterTarget = $derived(
+    $letterTarget?.id === spaceId && $letterTarget.pane.id === pane.id
+  );
 
   function changeView(next: SpaceView) {
     viewStore.updateView(next);
@@ -174,7 +196,7 @@
   });
 </script>
 
-{#if isLoaded && !$store?.isMissing && !isEmbedded}
+{#if isLoaded && hasLoadedRecords}
   <ContextActions
     id={spaceId}
     resource={Resource.space}
@@ -200,7 +222,7 @@
       {isPinned}
       onTogglePin={togglePin}
       onViewChange={changeView}
-      isKeyed={!isEmbedded}
+      isKeyed={isLetterTarget}
     />
   </ContextZoneContent>
 {/if}

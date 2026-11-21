@@ -22,6 +22,9 @@ export type ResolvedColorSchemeFamily = ColorSchemeFamily & {
   dark?: ColorScheme;
 };
 
+/** Which variants a picker sets: both from a family, or only the light or dark scheme. */
+export type ColorSchemeVariant = "both" | "light" | "dark";
+
 /** Families grouped under one picker heading. */
 export type ColorSchemeFamilyGroup = {
   category: ColorSchemeCategory;
@@ -192,16 +195,69 @@ export function resolveColorSchemeFamilies(
     .filter((family) => family.light || family.dark);
 }
 
-/** Groups resolved families by category in picker order, optionally filtered by a search query. */
+/**
+ * The name a picker shows for a family: the family label when picking both
+ * variants, otherwise the name of the light or dark scheme itself.
+ */
+export function colorSchemeVariantLabel(
+  family: ResolvedColorSchemeFamily,
+  variant: ColorSchemeVariant = "both"
+): string {
+  const scheme = variant === "light" ? family.light : family.dark;
+  if (variant === "both" || !scheme?.label) return family.label;
+  return scheme.label.charAt(0).toUpperCase() + scheme.label.slice(1);
+}
+
+/**
+ * Whether a picker for the variant can offer or apply the family: its light
+ * scheme for light, its dark scheme for dark, and both schemes for both.
+ */
+export function isColorSchemeFamilyAvailable(
+  family: ResolvedColorSchemeFamily,
+  variant: ColorSchemeVariant = "both"
+): boolean {
+  if (variant === "light") return !!family.light;
+  if (variant === "dark") return !!family.dark;
+  return !!family.light && !!family.dark;
+}
+
+/**
+ * The families a picker offers: those available for its variant, and for a
+ * light or dark picker one per scheme, keeping the first family that uses it.
+ */
+export function colorSchemeVariantFamilies(
+  families: ResolvedColorSchemeFamily[],
+  variant: ColorSchemeVariant = "both"
+): ResolvedColorSchemeFamily[] {
+  const available = families.filter((family) =>
+    isColorSchemeFamilyAvailable(family, variant)
+  );
+  if (variant === "both") return available;
+  const seen = new Set<string>();
+  return available.filter((family) => {
+    const id = variant === "light" ? family.lightId : family.darkId;
+    if (!id || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+/**
+ * Groups resolved families by category in picker order, optionally filtered by
+ * a search query over the name the picker shows for the variant and the category.
+ */
 export function groupColorSchemeFamilies(
   families: ResolvedColorSchemeFamily[],
-  query = ""
+  query = "",
+  variant: ColorSchemeVariant = "both"
 ): ColorSchemeFamilyGroup[] {
   const normalized = query.trim().toLowerCase();
   const matching = normalized
     ? families.filter(
         (family) =>
-          family.label.toLowerCase().includes(normalized) ||
+          colorSchemeVariantLabel(family, variant)
+            .toLowerCase()
+            .includes(normalized) ||
           family.category.toLowerCase().includes(normalized)
       )
     : families;
@@ -213,24 +269,53 @@ export function groupColorSchemeFamilies(
     .filter((group) => group.families.length > 0);
 }
 
-/** The family whose light and dark schemes are exactly the given pair. */
+/** The available family whose light and dark schemes are exactly the given pair. */
 export function findColorSchemeFamilyByPair(
   families: ResolvedColorSchemeFamily[],
   lightId: string | undefined,
   darkId: string | undefined
 ): ResolvedColorSchemeFamily | undefined {
   return families.find(
-    (family) => family.lightId === lightId && family.darkId === darkId
+    (family) =>
+      isColorSchemeFamilyAvailable(family) &&
+      family.lightId === lightId &&
+      family.darkId === darkId
   );
 }
 
-/** The first family that uses a scheme id as its light or dark variant. */
+/**
+ * The first family available for the variant that uses a scheme id: as its
+ * light scheme for light, its dark scheme for dark, and either for both.
+ */
 export function findColorSchemeFamily(
   families: ResolvedColorSchemeFamily[],
-  schemeId: string | undefined
+  schemeId: string | undefined,
+  variant: ColorSchemeVariant = "both"
 ): ResolvedColorSchemeFamily | undefined {
   if (!schemeId) return undefined;
   return families.find(
-    (family) => family.lightId === schemeId || family.darkId === schemeId
+    (family) =>
+      isColorSchemeFamilyAvailable(family, variant) &&
+      ((variant !== "dark" && family.lightId === schemeId) ||
+        (variant !== "light" && family.darkId === schemeId))
+  );
+}
+
+/**
+ * The family to apply when separate light and dark schemes are turned off:
+ * the family of the light scheme, else of the dark scheme, else Default, else
+ * the first family, counting only families with both schemes defined.
+ */
+export function findColorSchemeFamilyForMixedPair(
+  families: ResolvedColorSchemeFamily[],
+  lightId: string | undefined,
+  darkId: string | undefined
+): ResolvedColorSchemeFamily | undefined {
+  const available = colorSchemeVariantFamilies(families);
+  return (
+    findColorSchemeFamily(available, lightId) ??
+    findColorSchemeFamily(available, darkId) ??
+    available.find((family) => family.id === "default") ??
+    available[0]
   );
 }

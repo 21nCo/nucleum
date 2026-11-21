@@ -8,8 +8,11 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { onMount, tick } from "svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
-  import type { IContextMenuGroup } from "@21n/ui/elements/contextMenu/context-menu.type";
-  import { resolveSwitcherVisibleOptions } from "@21n/ui/elements/switcher/switcher-overflow";
+  import type {
+    IContextMenuGroup,
+    IContextMenuItem
+  } from "@21n/ui/elements/contextMenu/context-menu.type";
+  import { resolveSwitcherRow } from "@21n/ui/elements/switcher/switcher-overflow";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
@@ -26,6 +29,8 @@
     isActiveIndicatorOnTop = false,
     isOverflowToMenu = false,
     overflowWidth = undefined,
+    overflowTrailing = undefined,
+    isTrailingInMenu = $bindable(false),
     trackSize = Size.md,
     isSegmented = false,
     onSelect = undefined
@@ -51,6 +56,23 @@
      * the switcher measures the room it is given.
      */
     overflowWidth?: number | undefined;
+    /**
+     * Controls the surrounding layout shows after the switcher that move into
+     * the "More" menu as the last step, when even the selected option without
+     * its label and More do not fit beside them: their width with the gap
+     * before them, and the menu entry that stands for them, which ends the
+     * menu. Only used with `overflowWidth`, which then includes the room they
+     * take while they show. Without it the switcher measures the room its
+     * own root is given, which already leaves their width out, so they stay
+     * shown and nothing is taken off that room twice.
+     */
+    overflowTrailing?:
+      { width: number; menuItem: IContextMenuItem } | undefined;
+    /**
+     * Whether the trailing controls are in the "More" menu; the surrounding
+     * layout hides them while it is true.
+     */
+    isTrailingInMenu?: boolean;
     /**
      * Height of the framed track: small is 32px, like a small control such
      * as a top bar menu, with 28px options; medium is 40px.
@@ -87,38 +109,64 @@
   let fullWidth = $state(0);
   let optionWidths = $state<number[]>([]);
   let moreWidth = $state(0);
+  let activeCompactWidth = $state<number | undefined>(undefined);
   let trackGap = $state(0);
   let trackPadding = $state(0);
 
+  /** Whether an option shows an icon, so it can show without its label. */
+  function hasRenderedIcon(option: ISelectItem | undefined) {
+    return typeof option?.icon === "string" && option.icon !== "";
+  }
+
+  const activeOption = $derived(
+    options.find((option) => option.value === selected)
+  );
   const budgetWidth = $derived(overflowWidth ?? availableWidth);
-  const visibleIndexes = $derived.by(() => {
-    if (!isOverflowToMenu || optionWidths.length !== options.length)
-      return options.map((_, index) => index);
-    if (overflowWidth === undefined && availableWidth <= 0)
-      return options.map((_, index) => index);
-    return resolveSwitcherVisibleOptions({
+  const overflow = $derived.by(() => {
+    const all = {
+      visible: options.map((_, index) => index),
+      isActiveCompact: false,
+      isTrailingInMenu: false
+    };
+    if (!isOverflowToMenu || optionWidths.length !== options.length) return all;
+    if (overflowWidth === undefined && availableWidth <= 0) return all;
+    return resolveSwitcherRow({
       widths: optionWidths,
       activeIndex: options.findIndex((option) => option.value === selected),
       available: budgetWidth,
       moreWidth,
       gap: trackGap,
-      padding: trackPadding
+      padding: trackPadding,
+      activeCompactWidth: hasRenderedIcon(activeOption)
+        ? activeCompactWidth
+        : undefined,
+      trailingWidth:
+        overflowWidth === undefined ? undefined : overflowTrailing?.width
     });
   });
-  const isActiveLabelHidden = $derived.by(() => {
-    if (!isOverflowToMenu || visibleIndexes.length !== 1) return false;
-    if (visibleIndexes.length === options.length) return false;
-    const active = visibleIndexes[0];
-    return (
-      trackPadding + optionWidths[active] + trackGap + moreWidth > budgetWidth
-    );
+  $effect(() => {
+    isTrailingInMenu = overflow.isTrailingInMenu;
   });
+  const visibleIndexes = $derived(overflow.visible);
+  const isActiveLabelHidden = $derived(overflow.isActiveCompact);
   const visibleOptions = $derived(
     visibleIndexes.map((index) => options[index])
   );
   const hiddenOptions = $derived(
     options.filter((_, index) => !visibleIndexes.includes(index))
   );
+  const trailingMenuItem = $derived(
+    overflow.isTrailingInMenu ? overflowTrailing?.menuItem : undefined
+  );
+  /** Entries of the More menu: the hidden options and the trailing entry. */
+  const moreCount = $derived(hiddenOptions.length + (trailingMenuItem ? 1 : 0));
+  /**
+   * The most entries More can take: every option, since with no selected
+   * option all of them can be hidden, and the trailing entry. The measuring
+   * copy shows this count, so More's measured width does not depend on the
+   * row it helps to decide.
+   */
+  const maxMoreCount = $derived(options.length + (overflowTrailing ? 1 : 0));
 
   function measureOptions() {
     if (!measureEl) return;
@@ -136,6 +184,9 @@
       track
         .querySelector<HTMLElement>("[data-switcher-more]")
         ?.getBoundingClientRect().width ?? 0;
+    activeCompactWidth = track
+      .querySelector<HTMLElement>("[data-switcher-compact]")
+      ?.getBoundingClientRect().width;
     fullWidth = Math.ceil(
       trackPadding +
         optionWidths.reduce((sum, width) => sum + width, 0) +
@@ -154,13 +205,19 @@
     return () => observer.disconnect();
   });
 
+  /**
+   * Measures the options once the measuring copy for these values has
+   * rendered. Taking them as arguments makes the calling effect re-run when
+   * they change; a bare read such as `void options` is dropped when the
+   * TypeScript is compiled, so the effect would never re-run.
+   */
+  function measureOptionsAfterRender(..._changed: unknown[]) {
+    void tick().then(measureOptions);
+  }
+
   $effect(() => {
     if (!isOverflowToMenu) return;
-    void options;
-    void selected;
-    void $shape;
-    void size;
-    tick().then(measureOptions);
+    measureOptionsAfterRender(options, selected, $shape, size);
   });
 
   $effect(() => {
@@ -171,8 +228,9 @@
   });
 
   function resolveMoreMenu(): IContextMenuGroup[] {
-    return [
-      {
+    const groups: IContextMenuGroup[] = [];
+    if (hiddenOptions.length > 0)
+      groups.push({
         group: "more",
         items: hiddenOptions.map((option) => ({
           ...option,
@@ -181,8 +239,10 @@
             emitSelect(option.value);
           }
         }))
-      }
-    ];
+      });
+    if (trailingMenuItem)
+      groups.push({ group: "trailing", items: [trailingMenuItem] });
+    return groups;
   }
 
   onMount(() => {
@@ -215,144 +275,175 @@
   });
 </script>
 
-{#snippet moreContent()}
+{#snippet moreContent(count: number)}
   <span class="flex items-center gap-1 text-b2 whitespace-nowrap">
-    <span>+{Math.max(hiddenOptions.length, 1)}</span>
+    <span>+{Math.max(count, 1)}</span>
     <Icon icon="chevron-down" size={Size.xs} />
   </span>
 {/snippet}
 
-{#snippet track(items: ISelectItem[], isMeasure: boolean)}
-  <div
-    role={isTablist && !isMeasure ? "tablist" : undefined}
-    data-switcher-track={isMeasure ? "" : undefined}
-    class={cn("grid grid-flow-col", {
-      "h-full": !isTrack,
-      "auto-cols-max w-full":
-        !isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
-      "auto-cols-max":
-        isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
-      "items-center gap-1": isTrack,
-      // A small track keeps 32px with taller options inside it.
-      "p-0.5": isTrack && trackSize === Size.sm,
-      "p-1": isTrack && trackSize === Size.md,
-      [bg(parentBgIndex + 1)]: isTrack && isTrackFilled,
-      "rounded-full": $shape.isRounded,
-      "rounded-lg": isTrack && !$shape.isRounded
-    })}
-    style:width={!isOverflowToMenu &&
-    !isIconOnlyMode &&
-    isExpandOnActiveForIcon &&
-    containerWidth > 0
-      ? `${containerWidth + framedTrackWidth}px`
-      : undefined}
-    style:grid-template-columns={isExpandOnActiveForIcon && !isOverflowToMenu
-      ? items.map((opt) => (opt.value === selected ? "1fr" : "auto")).join(" ")
-      : undefined}
-  >
-    {#each items as option (option.value)}
-      {@const isSelected = selected === option.value}
-      <button
-        type="button"
-        tabindex={isMeasure ? -1 : undefined}
-        data-switcher-option={isMeasure ? "" : undefined}
-        role={isTablist && !isMeasure ? "tab" : undefined}
-        aria-selected={isTablist ? isSelected : undefined}
-        aria-label={option.label}
-        class={cn(
-          "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
-          {
-            "px-3": size === Size.sm,
-            "px-4": size === Size.md
-          },
-          !isTrack && {
-            "h-full": true,
-            "border-t": isActiveIndicatorOnTop,
-            "border-b": !isActiveIndicatorOnTop,
-            "border-transparent hover:border-brs3 text-fgs3": !isSelected,
-            "border-fgs2": isSelected && !isAccentColor,
-            "border-aps1 text-aps1": isSelected && isAccentColor,
-            [`${bg(parentBgIndex)}`]: isSelected,
-            [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
-          },
-          isTrack && {
-            [$shape.radiusClass]: true,
-            "h-7": trackSize === Size.sm,
-            "h-8": trackSize === Size.md,
-            // One shade above the track, so the stripes show on it.
-            "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
-            "bg-bgs1 shadow-sm": isSelected,
-            "text-fgs1": isSelected && !isAccentColor,
-            "text-aps1": isSelected && isAccentColor
-          }
-        )}
-        onclick={() => {
-          selected = option.value;
-          emitSelect(option.value);
-        }}
-        use:tooltip={{
-          text: option.label,
-          delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
-        }}
-      >
-        {#if option.icon && typeof option.icon === "string"}
-          <Icon
-            icon={option.icon}
-            {size}
-            isFilled={isSelected}
-            class={cn({
-              "text-fgs1": isSelected && !isAccentColor,
-              "text-aps1": isSelected && isAccentColor,
-              "text-fgs2": !isSelected
-            })}
-          />
-        {/if}
-        {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(isSelected && isActiveLabelHidden && !isMeasure && option.icon)}
-          <span class="whitespace-nowrap">
-            {option.label}
-          </span>
-        {/if}
-      </button>
-    {/each}
-    {#if isMeasure}
-      <span
-        data-switcher-more
-        class={cn("flex items-center justify-center", {
+{#snippet optionButtons(
+  items: ISelectItem[],
+  isMeasure: boolean,
+  isCompactMeasure = false
+)}
+  {#each items as option (option.value)}
+    {@const isSelected = selected === option.value}
+    <button
+      type="button"
+      tabindex={isMeasure ? -1 : undefined}
+      data-switcher-option={isMeasure && !isCompactMeasure ? "" : undefined}
+      data-switcher-compact={isCompactMeasure ? "" : undefined}
+      role={isTablist && !isMeasure ? "tab" : undefined}
+      aria-selected={isTablist ? isSelected : undefined}
+      aria-label={option.label}
+      class={cn(
+        "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
+        {
           "px-3": size === Size.sm,
-          "px-4": size === Size.md,
-          "h-7": isTrack && trackSize === Size.sm,
-          "h-8": isTrack && trackSize === Size.md
+          "px-4": size === Size.md
+        },
+        !isTrack && {
+          "h-full": true,
+          "border-t": isActiveIndicatorOnTop,
+          "border-b": !isActiveIndicatorOnTop,
+          "border-transparent hover:border-brs3 text-fgs3": !isSelected,
+          "border-fgs2": isSelected && !isAccentColor,
+          "border-aps1 text-aps1": isSelected && isAccentColor,
+          [`${bg(parentBgIndex)}`]: isSelected,
+          [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
+        },
+        isTrack && {
+          [$shape.radiusClass]: true,
+          "h-7": trackSize === Size.sm,
+          "h-8": trackSize === Size.md,
+          "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
+          "bg-bgs1 shadow-sm": isSelected,
+          "text-fgs1": isSelected && !isAccentColor,
+          "text-aps1": isSelected && isAccentColor
+        }
+      )}
+      onclick={() => {
+        selected = option.value;
+        emitSelect(option.value);
+      }}
+      use:tooltip={{
+        text: option.label,
+        delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
+      }}
+    >
+      {#if option.icon && typeof option.icon === "string"}
+        <Icon
+          icon={option.icon}
+          {size}
+          isFilled={isSelected}
+          class={cn({
+            "text-fgs1": isSelected && !isAccentColor,
+            "text-aps1": isSelected && isAccentColor,
+            "text-fgs2": !isSelected
+          })}
+        />
+      {/if}
+      {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(hasRenderedIcon(option) && (isCompactMeasure || (isSelected && isActiveLabelHidden && !isMeasure)))}
+        <span class="whitespace-nowrap">
+          {option.label}
+        </span>
+      {/if}
+    </button>
+  {/each}
+{/snippet}
+
+{#snippet track(items: ISelectItem[], isMeasure: boolean)}
+  {@const trackClass = cn("grid grid-flow-col", {
+    "h-full": !isTrack,
+    "auto-cols-max w-full":
+      !isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
+    "auto-cols-max": isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
+    "items-center gap-1": isTrack,
+    "p-0.5": isTrack && trackSize === Size.sm,
+    "p-1": isTrack && trackSize === Size.md,
+    [bg(parentBgIndex + 1)]: isTrack && isTrackFilled,
+    "rounded-full": $shape.isRounded,
+    "rounded-lg": isTrack && !$shape.isRounded
+  })}
+  {#if isOverflowToMenu && !isMeasure}
+    <!--
+      More sits beside the tablist, not inside it, so the tablist owns only
+      tabs and the arrow keys reach the More menu once it is open.
+    -->
+    <div class={trackClass}>
+      <div
+        role={isTablist ? "tablist" : undefined}
+        class={cn("grid grid-flow-col auto-cols-max", {
+          "h-full": !isTrack,
+          "items-center gap-1": isTrack
         })}
       >
-        {@render moreContent()}
-      </span>
-    {:else if isOverflowToMenu && hiddenOptions.length > 0}
-      <ContextMenuAction
-        id="switcherMore"
-        testId="switcher-more"
-        tooltip={`${hiddenOptions.length} more`}
-        menuResolver={resolveMoreMenu}
-        {size}
-        actionSize={size}
-        {parentBgIndex}
-        class={cn(
-          "flex items-center justify-center text-fgs2 hover:text-fgs1",
-          {
+        {@render optionButtons(items, false)}
+      </div>
+      {#if moreCount > 0}
+        <ContextMenuAction
+          id="switcherMore"
+          testId="switcher-more"
+          tooltip={`+${moreCount} more`}
+          menuResolver={resolveMoreMenu}
+          {size}
+          actionSize={size}
+          {parentBgIndex}
+          class={cn(
+            "flex items-center justify-center text-fgs2 hover:text-fgs1",
+            {
+              "px-3": size === Size.sm,
+              "px-4": size === Size.md,
+              "h-full": !isTrack,
+              [`${$shape.radiusClass} hover:bg-bgs3-striped`]: isTrack,
+              "h-7": isTrack && trackSize === Size.sm,
+              "h-8": isTrack && trackSize === Size.md
+            }
+          )}
+        >
+          {#snippet children()}
+            {@render moreContent(moreCount)}
+          {/snippet}
+        </ContextMenuAction>
+      {/if}
+    </div>
+  {:else}
+    <div
+      role={isTablist && !isMeasure ? "tablist" : undefined}
+      data-switcher-track={isMeasure ? "" : undefined}
+      class={trackClass}
+      style:width={!isOverflowToMenu &&
+      !isIconOnlyMode &&
+      isExpandOnActiveForIcon &&
+      containerWidth > 0
+        ? `${containerWidth + framedTrackWidth}px`
+        : undefined}
+      style:grid-template-columns={isExpandOnActiveForIcon && !isOverflowToMenu
+        ? items
+            .map((opt) => (opt.value === selected ? "1fr" : "auto"))
+            .join(" ")
+        : undefined}
+    >
+      {@render optionButtons(items, isMeasure)}
+      {#if isMeasure && activeOption && hasRenderedIcon(activeOption)}
+        {@render optionButtons([activeOption], true, true)}
+      {/if}
+      {#if isMeasure}
+        <span
+          data-switcher-more
+          class={cn("flex items-center justify-center", {
             "px-3": size === Size.sm,
             "px-4": size === Size.md,
-            "h-full": !isTrack,
-            [`${$shape.radiusClass} hover:bg-bgs3-striped`]: isTrack,
             "h-7": isTrack && trackSize === Size.sm,
             "h-8": isTrack && trackSize === Size.md
-          }
-        )}
-      >
-        {#snippet children()}
-          {@render moreContent()}
-        {/snippet}
-      </ContextMenuAction>
-    {/if}
-  </div>
+          })}
+        >
+          {@render moreContent(maxMoreCount)}
+        </span>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#if isOverflowToMenu}

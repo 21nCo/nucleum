@@ -1,5 +1,9 @@
 <script lang="ts">
-  import type { ResolvedColorSchemeFamily } from "@21n/theme/colorscheme-catalog";
+  import {
+    colorSchemeVariantLabel,
+    type ColorSchemeVariant,
+    type ResolvedColorSchemeFamily
+  } from "@21n/theme/colorscheme-catalog";
   import { popover } from "@21n/ui/actions/popover.action";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -20,25 +24,51 @@
     label: string;
     families: ResolvedColorSchemeFamily[];
     selected: ResolvedColorSchemeFamily | undefined;
-    variant?: "both" | "light" | "dark";
+    variant?: ColorSchemeVariant;
     testId?: string;
     onSelect: (family: ResolvedColorSchemeFamily) => void;
   } = $props();
 
-  const displayLabel = $derived.by(() => {
-    if (!selected) return "Custom";
-    const scheme = variant === "light" ? selected.light : selected.dark;
-    if (variant === "both" || !scheme?.label) return selected.label;
-    return scheme.label.charAt(0).toUpperCase() + scheme.label.slice(1);
+  let trigger = $state<HTMLButtonElement | undefined>();
+  let isOpen = $state(false);
+
+  const displayLabel = $derived(
+    selected ? colorSchemeVariantLabel(selected, variant) : "Custom"
+  );
+
+  $effect(() => {
+    const node = trigger;
+    if (!node) return;
+    const onChange = (event: Event) => {
+      isOpen = !!(event as CustomEvent<{ open: boolean }>).detail?.open;
+    };
+    node.addEventListener("change", onChange);
+    return () => node.removeEventListener("change", onChange);
   });
+
+  function close() {
+    trigger?.dispatchEvent(new CustomEvent("hide"));
+    trigger?.focus();
+  }
+
+  /** Picking keeps the list open, so schemes can be tried in turn. */
+  function pick(family: ResolvedColorSchemeFamily) {
+    onSelect(family);
+  }
 </script>
 
 <div class="flex flex-col gap-2 w-full">
-  <FormControlLabel props={{ label, orientation: Orientation.Vertical }} />
+  <div id={`${testId}-label`}>
+    <FormControlLabel props={{ label, orientation: Orientation.Vertical }} />
+  </div>
   <button
+    bind:this={trigger}
     type="button"
     data-testid={testId}
     aria-haspopup="listbox"
+    aria-expanded={isOpen}
+    aria-controls={isOpen ? `${testId}-popover` : undefined}
+    aria-labelledby={`${testId}-label ${testId}-value`}
     class="flex items-center gap-3 w-full px-3 py-2 rounded-md border border-brs3 bg-bgs1 text-left text-b2 hover:bg-bgs2"
     use:popover={{
       content: ColorSchemeFamilyList,
@@ -49,7 +79,10 @@
         families,
         selectedFamilyId: selected?.id,
         variant,
-        onSelect
+        label,
+        idPrefix: testId,
+        onSelect: pick,
+        onClose: close
       }
     }}
   >
@@ -61,7 +94,7 @@
         <ColorSchemeSwatch scheme={selected?.dark} />
       {/if}
     </span>
-    <span class="flex-1 truncate text-fgs1">
+    <span id={`${testId}-value`} class="flex-1 truncate text-fgs1">
       {displayLabel}
     </span>
     {#if selected}

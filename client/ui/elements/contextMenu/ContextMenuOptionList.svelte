@@ -32,8 +32,8 @@
      */
     resolveValue?: (() => ISelectValue | undefined) | undefined;
     /**
-     * Shown as a submenu: draws the menu panel around the options and keeps
-     * the parent menu open when an option is picked.
+     * Shows the options as a submenu: draws its own menu panel and keeps the
+     * parent menu open when an option is picked.
      */
     isSubmenu?: boolean;
     size?: Size.sm | Size.md | Size.lg;

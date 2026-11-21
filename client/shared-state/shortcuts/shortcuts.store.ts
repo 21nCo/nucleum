@@ -12,6 +12,7 @@ import { requireShortcutHost } from "./shortcut-host";
 import { replacer } from "@21n/shared-utils/json.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { notifyElementShortcutsChanged } from "@21n/ui/hosts/shortcut-host";
+import { isSingleKeyShortcutBlocked } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 
 const keyboardShortcutsSignal = datafn.kv.signal<IKeyboardShortcutsStore>(
   Resource.keyboardShortcuts,
@@ -78,25 +79,26 @@ export const keyboardShortcuts = {
   /**
    * Resolves the shortcut for a key press. With `prefix`, only chords started
    * by that prefix key match; without it, only shortcuts without a prefix do.
+   * With `isRegistered`, shortcuts whose action it rejects (a command the
+   * product does not register) are skipped.
    */
-  resolveShortcut(event: KeyboardEvent, prefix?: string) {
+  resolveShortcut(
+    event: KeyboardEvent,
+    {
+      prefix,
+      isRegistered
+    }: { prefix?: string; isRegistered?: (action: string) => boolean } = {}
+  ) {
     if (!event?.key) return { shortcut: undefined, modifiers: [] };
     const modifiers = resolveModifiers(event);
     const keyMap = this.fetchKeyMap();
-    const shortcut = keyMap.find((s: any) => {
-      return this.checkShortcut(event, s, prefix);
-    });
+    const shortcut = keyMap.find(
+      (s) =>
+        this.checkShortcut(event, s, prefix) &&
+        (isRegistered?.(s.action) ?? true)
+    );
     logger.log({ event, modifiers, shortcut, keyMap });
     return { shortcut, modifiers };
-  },
-
-  /** Whether a plain key press starts a chord of the shortcut map. */
-  isChordPrefix(event: KeyboardEvent) {
-    if (resolveModifiers(event).length > 0) return false;
-    const key = event.key?.toLowerCase();
-    return this.fetchKeyMap().some(
-      (shortcut) => shortcut.prefix?.toLowerCase() === key
-    );
   },
 
   checkShortcut(
@@ -133,6 +135,16 @@ export const keyboardShortcuts = {
       logger.error({ error, shortcut, event });
       return false;
     }
+  },
+
+  /**
+   * Whether a key press matches a shortcut a page or component listens for,
+   * as `checkShortcut` does, except that a press without Cmd, Ctrl or Option
+   * matches nothing while single-key shortcuts are off.
+   */
+  checkPageShortcut(event: KeyboardEvent, shortcut: string | IKeyboardShortcut) {
+    if (isSingleKeyShortcutBlocked(event)) return false;
+    return this.checkShortcut(event, shortcut);
   },
 
   destroy() {

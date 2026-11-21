@@ -276,6 +276,11 @@ export type ContextZoneSubViewOptions = {
   axis?: ContextZoneSwitcherAxis;
   /** The switcher is inside a modal, so it steps only while a modal is in front. */
   isInModal?: boolean;
+  /**
+   * An element of the switcher, so the keyboard can tell whether the layer
+   * that holds it is in front (see `ContextZoneSubViewQuery.isOnFront`).
+   */
+  element?: () => Element | null | undefined;
 };
 
 /** One in-page sub switcher registered for keyboard stepping. */
@@ -292,10 +297,11 @@ export type ContextZoneSubViewQuery = {
   /** A modal is in front, so only switchers inside a modal count. */
   isModalOpen?: boolean;
   /**
-   * Layers in view; switchers on other layers, such as a page under a
-   * full-screen overlay, never count, also when no pane is shown.
+   * While a modal is in front, a switcher inside a modal counts only when it
+   * has an element this accepts, such as one inside the front modal with no
+   * other layer over it.
    */
-  visible?: ReadonlySet<number>;
+  isOnFront?: (element: Element) => boolean;
 };
 
 /** Handle returned when a page registers an in-page sub switcher. */
@@ -310,20 +316,28 @@ export type ContextZoneSubViewRegistration = {
  * Picks the in-page sub switcher the keyboard steps: among the switchers of
  * the shown pane that have views, the one used most recently (picked by the
  * keyboard or by the user in the switcher), otherwise the newest registered.
- * Switchers on layers outside `query.visible`, such as a page under a
- * full-screen overlay, never count, also when no pane is shown.
+ * Switchers on layers outside `visible`, such as a page under a full-screen
+ * overlay, never count, also when no pane is shown. Only switchers on the
+ * query's axis (horizontal by default) count; while a modal is in front only
+ * switchers inside a modal count (and only those the query's `isOnFront`
+ * accepts, when it has one), otherwise only switchers outside one.
  */
 export function resolveContextZoneSubViewSource(
   sources: ContextZoneSubViewSource[],
   pane: ContextZonePane | undefined,
+  visible?: ReadonlySet<number>,
   query: ContextZoneSubViewQuery = {}
 ): ContextZoneSubViewSource | undefined {
   const axis = query.axis ?? "horizontal";
-  const visible = query.visible;
   const candidates = sources.filter((item) => {
     if (!item.source.views || (item.axis ?? "horizontal") !== axis)
       return false;
-    if (query.isModalOpen) return !!item.isInModal;
+    if (query.isModalOpen) {
+      if (!item.isInModal) return false;
+      if (!query.isOnFront) return true;
+      const element = item.element?.();
+      return !!element && query.isOnFront(element);
+    }
     return (
       !item.isInModal &&
       (!visible || visible.has(item.pane.layer)) &&
@@ -482,7 +496,8 @@ export const contextZone = {
     return resolveContextZoneSubViewSource(
       get(subViewSources),
       get(contextZone.pane),
-      { ...query, visible: get(visibleLayers) }
+      get(visibleLayers),
+      query
     )?.source.views;
   },
   /**
@@ -493,7 +508,8 @@ export const contextZone = {
     const source = resolveContextZoneSubViewSource(
       get(subViewSources),
       get(contextZone.pane),
-      { ...query, visible: get(visibleLayers) }
+      get(visibleLayers),
+      query
     );
     const views = source?.source.views;
     if (!source || !views) return false;

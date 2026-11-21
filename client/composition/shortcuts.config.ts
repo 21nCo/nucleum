@@ -58,9 +58,6 @@ export const shortcutsConfig: Record<string, IKeyboardShortcut> = {
     key: "/",
     modifiers: [ModifierKey.META]
   },
-  [Action.CYCLE_CONTEXT_VIEW]: {
-    key: "v"
-  },
   [Action.PREVIOUS_CONTEXT_VIEW]: {
     key: KeyboardKey.ARROW_LEFT,
     code: KeyboardKey.ARROW_LEFT,

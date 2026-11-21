@@ -87,13 +87,33 @@ export function flattenContextActions(
   );
 }
 
-/** Finds the action whose single key is `key`, ignoring letter case. */
+/** A single letter in lower case; named keys such as Backspace stay exact. */
+function normalizeActionKey(key: string) {
+  return key.length === 1 ? key.toLowerCase() : key;
+}
+
+/**
+ * Finds the action whose single key is `key`, ignoring the letter case of
+ * both the pressed key and the item's hint.
+ */
 export function findContextActionByKey(
   actions: ContextActionItem[],
   key: string
 ): ContextActionItem | undefined {
-  const pressed = key.length === 1 ? key.toLowerCase() : key;
-  return actions.find((action) => action.item.hotKey === pressed);
+  const pressed = normalizeActionKey(key);
+  return actions.find(
+    (action) =>
+      action.item.hotKey !== undefined &&
+      normalizeActionKey(action.item.hotKey) === pressed
+  );
+}
+
+/**
+ * Accessible label and tooltip of a super bar row's key hint. The super bar
+ * input takes typed letters, so the hint names a key pressed on the page.
+ */
+export function describePageKey(hotKey: string) {
+  return `Press ${hotKey.length === 1 ? hotKey.toUpperCase() : hotKey} on the page`;
 }
 
 /** Keeps the actions whose label contains the query, ignoring case. */
@@ -152,6 +172,24 @@ export function toSuperBarSearchHit(
   };
 }
 
+function toCommandEntry(action: ICommandAction): SuperBarEntry {
+  return {
+    kind: "command",
+    key: `command:${action.action}:${action.variant ?? ""}`,
+    action
+  };
+}
+
+/** Keeps the first entry for each key, so the keyed rows stay unique. */
+function uniqueByKey(entries: SuperBarEntry[]): SuperBarEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    if (seen.has(entry.key)) return false;
+    seen.add(entry.key);
+    return true;
+  });
+}
+
 /**
  * Orders the super bar rows: the open resource's actions, then commands, then
  * search results, without duplicate rows. While typing, commands are capped
@@ -168,11 +206,7 @@ export function buildSuperBarEntries(params: {
 }): SuperBarEntry[] {
   const isTyping = params.query.trim().length > 0;
   if (params.isCommandsOnly) {
-    return params.commands.map((action) => ({
-      kind: "command",
-      key: `command:${action.action}:${action.variant ?? ""}`,
-      action
-    }));
+    return uniqueByKey(params.commands.map(toCommandEntry));
   }
   if (params.scope === "search") {
     return params.results.map((hit) => ({
@@ -184,7 +218,6 @@ export function buildSuperBarEntries(params: {
   const commands = isTyping
     ? params.commands.slice(0, SUPER_BAR_COMMAND_LIMIT)
     : params.commands;
-  const seen = new Set<string>();
   const entries: SuperBarEntry[] = [
     ...filterContextActions(params.contextActions, params.query).map(
       (action): SuperBarEntry => ({
@@ -193,22 +226,14 @@ export function buildSuperBarEntries(params: {
         action
       })
     ),
-    ...commands.map((action): SuperBarEntry => ({
-      kind: "command",
-      key: `command:${action.action}:${action.variant ?? ""}`,
-      action
-    })),
+    ...commands.map(toCommandEntry),
     ...(isTyping ? params.results : []).map((hit): SuperBarEntry => ({
       kind: "result",
       key: `result:${hit.id}`,
       hit
     }))
   ];
-  return entries.filter((entry) => {
-    if (seen.has(entry.key)) return false;
-    seen.add(entry.key);
-    return true;
-  });
+  return uniqueByKey(entries);
 }
 
 /**
