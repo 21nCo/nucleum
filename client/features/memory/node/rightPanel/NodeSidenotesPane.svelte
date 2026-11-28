@@ -43,7 +43,6 @@
       bind:content={notesContent}
       {isReadOnly}
       onChange={onChange}
-      onDebouncedChange={onChange}
     />
   </button>
 </div>

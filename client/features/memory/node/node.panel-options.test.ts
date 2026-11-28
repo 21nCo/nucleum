@@ -32,4 +32,10 @@ describe("resolvePanelOptions", () => {
       values(note(NodeType.NODULAR_MARKDOWN), false)
     );
   });
+
+  it("leaves the Overview tab out for notes the overview pane does not show", () => {
+    expect(values(note(NodeType.SIMPLE_TEXT), true)).not.toContain(
+      ResourcePanelType.INFO
+    );
+  });
 });

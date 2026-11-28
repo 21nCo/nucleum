@@ -44,15 +44,25 @@
   let frame = 0;
   /**
    * The heading a click jumped to: it stays the current one, wherever the
-   * jump leaves it, until the user scrolls by hand.
+   * jump leaves it, until the user scrolls again once the jump has settled.
    */
   let jumpedId: string | undefined;
+  /** Whether the jump's own smooth scroll has finished. */
+  let isJumpSettled = true;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  const JUMP_SETTLE_MS = 1000;
+
+  function settleJump() {
+    clearTimeout(settleTimer);
+    isJumpSettled = true;
+  }
 
   onMount(() => {
     const sub = mdStore.subscribe((x: IMarkdownStore) => {
       refresh(x.blocks);
     });
     const onScroll = () => {
+      if (jumpedId && isJumpSettled) jumpedId = undefined;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updateCurrent);
     };
@@ -60,6 +70,7 @@
       jumpedId = undefined;
     };
     const manualScrollEvents = ["wheel", "touchmove", "keydown"] as const;
+    window.addEventListener("scrollend", settleJump, { capture: true });
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     for (const name of manualScrollEvents) {
@@ -71,6 +82,8 @@
     return () => {
       sub();
       cancelAnimationFrame(frame);
+      clearTimeout(settleTimer);
+      window.removeEventListener("scrollend", settleJump, { capture: true });
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
       for (const name of manualScrollEvents) {
@@ -116,6 +129,9 @@
     if (element) {
       jumpedId = id;
       currentId = id;
+      isJumpSettled = false;
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(settleJump, JUMP_SETTLE_MS);
       element.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }

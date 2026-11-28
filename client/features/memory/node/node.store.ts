@@ -7,7 +7,7 @@ import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
 import { LinkType } from "@nucleum/datafn/link.type";
-import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList } from "@nucleum/features/memory/node/node.type";
+import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList, webNodeTypeList } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import { requireResourcePanelHost } from "@nucleum/shared-state/resources/resource-panel-host";
@@ -1484,7 +1484,8 @@ export function resolvePanelOptions(
   }
   const baseActions: IToggleItem[] = [
     overviewPanel,
-    ...(params?.isConstrainedWidth
+    ...(params?.isConstrainedWidth &&
+    [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType)
       ? [
           {
             value: ResourcePanelType.INFO,

@@ -20,7 +20,9 @@
   } from "@nucleum/features/records/identity/body-title-visibility";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import { ResourceActions } from "@nucleum/features/records/resource.actions";
-  import { derived } from "svelte/store";
+  import { derived, writable } from "svelte/store";
+  import { page } from "$app/stores";
+  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
@@ -65,18 +67,39 @@
     ResourcePanelType.LINKS
   ]);
 
-  const adaptedStore = derived(node, ($node): IResourcePageWithPanels => ({
-    id: $node.id,
-    panel: $node.panel,
-    defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
-    isInFocusMode: $node.isInFocusMode,
-    isInEditMode: $node.isInEditMode,
-    switchPanel: (panel?: string) =>
-      node.switchPanel(
-        panel ?? $node.defaultPanel ?? ResourcePanelType.DEFAULT
-      ),
-    closeEditMode: () => node.toggleEditMode(false)
-  }));
+  /** Maximized (Z), the content takes the page, as at a wide view. */
+  const isMaximized = $derived(
+    isFullScreenPage($node.id, $page.url.searchParams)
+  );
+  /**
+   * Whether this view offers the narrow Overview tab. Views of one note share
+   * its store, so a view without the tab shows that selection as the note's
+   * own tab rather than changing it for the others.
+   */
+  const isNarrowOverviewShown = $derived(isConstrainedWidth && !isMaximized);
+  const narrowOverview = writable(false);
+  $effect(() => {
+    narrowOverview.set(isNarrowOverviewShown);
+  });
+
+  const adaptedStore = derived(
+    [node, narrowOverview],
+    ([$node, $narrowOverview]): IResourcePageWithPanels => ({
+      id: $node.id,
+      panel:
+        !$narrowOverview && $node.panel === ResourcePanelType.INFO
+          ? ResourcePanelType.OVERVIEW
+          : $node.panel,
+      defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
+      isInFocusMode: $node.isInFocusMode,
+      isInEditMode: $node.isInEditMode,
+      switchPanel: (panel?: string) =>
+        node.switchPanel(
+          panel ?? $node.defaultPanel ?? ResourcePanelType.DEFAULT
+        ),
+      closeEditMode: () => node.toggleEditMode(false)
+    })
+  );
 
   function onContextMenuAction(detail: ISelectValue) {
     if (panelTypes.has(detail as ResourcePanelType)) {
@@ -93,14 +116,9 @@
     }
   }
 
-  let panels = $derived(resolvePanelOptions($node, { isConstrainedWidth }));
-
-  /** Wider again, the narrow Overview tab folds back into the note's own. */
-  $effect(() => {
-    if (!isConstrainedWidth && $node.panel === ResourcePanelType.INFO) {
-      node.switchPanel(ResourcePanelType.OVERVIEW);
-    }
-  });
+  let panels = $derived(
+    resolvePanelOptions($node, { isConstrainedWidth: isNarrowOverviewShown })
+  );
 
   /** A note's body shows its title; the top bar shows it once that scrolls away. */
   const isBodyTitleInView = $derived(

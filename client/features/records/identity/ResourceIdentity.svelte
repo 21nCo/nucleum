@@ -100,6 +100,34 @@
     ref?.dispatchEvent(new CustomEvent("hide"));
   }
 
+  /**
+   * The popover reports opening and closing with a "change" event on its
+   * anchor that does not bubble, so it is listened to on the anchor itself.
+   */
+  $effect(() => {
+    const anchor = ref;
+    if (!anchor) return;
+    const onChange = (event: Event) => {
+      isOpen =
+        (event as CustomEvent<{ open?: boolean }>).detail?.open ?? false;
+    };
+    anchor.addEventListener("change", onChange);
+    return () => anchor.removeEventListener("change", onChange);
+  });
+
+  /** Escape closes the open popover and returns focus to its button. */
+  $effect(() => {
+    if (!isOpen) return;
+    const onKeydown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      close();
+      ref?.querySelector<HTMLElement>('[data-testid="resource-identity"]')?.focus();
+    };
+    window.addEventListener("keydown", onKeydown);
+    return () => window.removeEventListener("keydown", onKeydown);
+  });
+
   async function link(id: IRecordId) {
     if (collections.some((collection) => resourceInList(id)(collection.id))) {
       toasts.error("Already in this collection.");
@@ -113,8 +141,6 @@
   bind:this={ref}
   class={cn("inline-flex shrink-0 items-center", isBar && "self-stretch")}
   data-testid="resource-identity-anchor"
-  onchange={(event: Event) =>
-    (isOpen = (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
   use:popover={{
     content: ResourceIdentityPopover,
     placement: Placement.BottomLeft,

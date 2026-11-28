@@ -6,7 +6,12 @@
     readSpaceRecents,
     recordSpaceRecent
   } from "@nucleum/features/spaces/space-recents";
-  import { onDestroy, onMount, tick, type Snippet } from "svelte";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import {
+    holdSpaceReturn,
+    isMaximizedNow,
+    takeSpaceReturn
+  } from "@nucleum/features/spaces/space-maximize-return";
   import { toSvelteStore } from "@datafn/svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -69,7 +74,9 @@
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
-  let selectedItemId = $state<string | null>(null);
+  let selectedItemId = $state<string | null>(
+    untrack(() => takeSpaceReturn(spaceId)) ?? null
+  );
   /**
    * Set while Capture is open in the content area to write a new node, with
    * the section the node is added to.
@@ -157,6 +164,13 @@
   onDestroy(() => {
     releaseDnDPage?.();
     cancelHeadingScroll();
+    if (
+      selectedItemId &&
+      selectedResource &&
+      isMaximizedNow(selectedResource.resourceId.toString())
+    ) {
+      holdSpaceReturn(spaceId, selectedItemId);
+    }
   });
 
   $effect(() => {
@@ -479,10 +493,14 @@
   ) {
     const isShown = captureTarget === target;
     if (isShown) captureTarget = undefined;
+    let since = navigationState();
     for (const node of nodes) {
-      await addRecord({ id: node.id.toString(), label: "" }, target.parentId, {
-        isOpened: isShown
-      });
+      const isOpened = await addRecord(
+        { id: node.id.toString(), label: "" },
+        target.parentId,
+        { isOpened: isShown, since }
+      );
+      if (isOpened) since = navigationState();
     }
   }
 
@@ -515,6 +533,7 @@
     );
   }
 
+  /** Adds a record to the space; true when it opened the added item. */
   async function addRecord(
     record: {
       id: string;
@@ -522,16 +541,20 @@
       avatar?: IAvatar;
     },
     parentId: string | undefined,
-    options: { isOpened?: boolean } = {}
+    options: {
+      isOpened?: boolean;
+      /** What the side nav showed when the add began; opens only if unchanged. */
+      since?: ReturnType<typeof navigationState>;
+    } = {}
   ) {
-    const before = navigationState();
+    const before = options.since ?? navigationState();
     const newId = await store.addResource({
       resourceId: record.id,
       label: record.label,
       avatar: record.avatar,
       parentId
     });
-    if (!newId) return;
+    if (!newId) return false;
     if (parentId) {
       const next = new Set(collapsedIds);
       next.delete(parentId);
@@ -545,8 +568,11 @@
       added &&
       added.resourceType !== Resource.space &&
       isSpaceItemOpenable(added.resourceType, product)
-    )
+    ) {
       openItem(added);
+      return true;
+    }
+    return false;
   }
 
   async function keyboardMove(id: string, move: SpaceKeyboardMove) {

@@ -261,4 +261,27 @@ describe("Capture in a space's section", () => {
     release();
     contextZone.releasePane(BASE_CONTEXT_ZONE_PANE.id);
   });
+
+  it("opens none of a batch's notes once the user moved on during the batch", async () => {
+    const space = await mountSpace();
+    let finishAdd = () => {};
+    mocks.pendingAdd = new Promise<void>((resolve) => (finishAdd = resolve));
+    mocks.addPanels.at(-1)!.onCreateNode();
+    await settle();
+    mocks.captures.at(-1)!.onSaved([{ id: "node:new" }, { id: "node:one" }]);
+    await settle();
+    space.nav().onOpen({
+      id: "item-zero",
+      label: "zero",
+      type: "resource",
+      resourceId: "node:zero",
+      resourceType: "node"
+    } as Parameters<ISpaceNavContext["onOpen"]>[0]);
+    await settle();
+    finishAdd();
+    await settle();
+    expect(mocks.added).toHaveLength(2);
+    expect(space.nav().activeItemId).toBe("item-zero");
+    space.unmount();
+  });
 });
