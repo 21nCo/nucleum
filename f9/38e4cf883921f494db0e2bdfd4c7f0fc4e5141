@@ -1,0 +1,25 @@
+services/account/src/api/record-set.test.ts
+  s_88d0afb77b5de3::t_3b2a615bd26e4a 123-138,214-267
+services/account/src/mcp/tools/note-tree.test.ts
+  s_88d0afb77b5de3::t_d505caf1902dd0 18-38,62-86
+services/account/src/mcp/tools/note-tree.ts
+  s_88d0afb77b5de3::t_d94da0955e5cf3 305,308-367
+services/account/src/api/router.ts
+  s_88d0afb77b5de3::t_0f685f64e606c6 1069-1087,1091,1098-1099,1135-1139,1141,1146-1147,1149,1152-1156,1158-1166,1290-1297,1319-1325,1327-1332,1337,1340,1350-1351,1369-1370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f938e4cf883921f494db0e2bdfd4c7f0fc4e5141",
+  "prompts": {},
+  "sessions": {
+    "s_88d0afb77b5de3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c173199-06e8-4d6d-9abb-803cc29182ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
