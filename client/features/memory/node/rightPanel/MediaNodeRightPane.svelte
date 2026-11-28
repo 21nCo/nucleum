@@ -28,6 +28,7 @@
   let isOverview = $derived(
     !$node.panel ||
       $node.panel === ResourcePanelType.OVERVIEW ||
+      $node.panel === ResourcePanelType.INFO ||
       $node.panel === ResourcePanelType.CONTENT ||
       $node.panel === ResourcePanelType.DEFAULT
   );

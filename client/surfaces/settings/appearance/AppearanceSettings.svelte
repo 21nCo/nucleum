@@ -153,6 +153,7 @@
         size={Size.sm}
         trackSize={Size.sm}
         isSegmented={true}
+        ariaLabel="Theme"
         options={[
           { label: "Light", value: Theme.LIGHT, icon: "sun" },
           { label: "Dark", value: Theme.DARK, icon: "moon" }

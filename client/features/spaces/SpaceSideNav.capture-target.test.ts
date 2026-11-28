@@ -2,7 +2,10 @@ import { render } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SpaceSideNav from "@nucleum/features/spaces/SpaceSideNav.svelte";
-import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+import {
+  BASE_CONTEXT_ZONE_PANE,
+  contextZone
+} from "@nucleum/shell/topNav/contextZone/context-zone";
 import type { ISpaceNavContext } from "@nucleum/features/spaces/space-nav.type";
 
 type RendererProps = { resourceId?: string };
@@ -13,7 +16,9 @@ const mocks = vi.hoisted(() => ({
   rows: [] as { nav: ISpaceNavContext }[],
   addPanels: [] as { onCreateNode: () => void }[],
   captures: [] as { onSaved: (nodes: { id: string }[]) => void }[],
-  added: [] as { resourceId: string; parentId?: string }[]
+  added: [] as { resourceId: string; parentId?: string }[],
+  pendingAdd: undefined as Promise<void> | undefined,
+  focused: [] as string[]
 }));
 
 const NAMES = ["zero", "one", "new"];
@@ -24,12 +29,15 @@ vi.mock("@datafn/svelte", async () => {
     toSvelteStore: () =>
       readable({
         loading: false,
-        data: Object.fromEntries(
-          NAMES.map((name) => [
-            `node:${name}`,
-            { id: `node:${name}`, label: name }
-          ])
-        )
+        data: {
+          ...Object.fromEntries(
+            NAMES.map((name) => [
+              `node:${name}`,
+              { id: `node:${name}`, label: name }
+            ])
+          ),
+          "space:child": { id: "space:child", label: "child" }
+        }
       })
   };
 });
@@ -64,7 +72,14 @@ vi.mock("@nucleum/features/spaces/space.store", async () => {
       type: SpaceNavItemType.SECTION,
       children: [resource("one")]
     },
-    resource("new")
+    resource("new"),
+    {
+      id: "item-child",
+      label: "child",
+      type: SpaceNavItemType.RESOURCE,
+      resourceId: "space:child",
+      resourceType: Resource.space
+    }
   ];
   const state = readable({ items, isInEditMode: true });
   return {
@@ -74,6 +89,7 @@ vi.mock("@nucleum/features/spaces/space.store", async () => {
         readItems: () => items,
         addResource: async (input: { resourceId: string; parentId?: string }) => {
           mocks.added.push(input);
+          await mocks.pendingAdd;
           return "item-new";
         }
       })
@@ -129,7 +145,7 @@ async function mountSpace() {
       spaceId: "space:capture",
       focusChain: [],
       header: createRawSnippet(() => ({ render: () => "<div></div>" })),
-      onFocusSpace: () => undefined
+      onFocusSpace: (id: string) => mocks.focused.push(id)
     }
   });
   await settle();
@@ -149,6 +165,8 @@ afterEach(() => {
   mocks.addPanels = [];
   mocks.captures = [];
   mocks.added = [];
+  mocks.pendingAdd = undefined;
+  mocks.focused = [];
 });
 
 describe("Capture in a space's section", () => {
@@ -195,5 +213,52 @@ describe("Capture in a space's section", () => {
     ]);
     expect(space.nav().activeItemId).toBe("item-new");
     space.unmount();
+  });
+
+  it("does not open a saved note when the user moved on while it was added", async () => {
+    const space = await mountSpace();
+    let finishAdd = () => {};
+    mocks.pendingAdd = new Promise<void>((resolve) => (finishAdd = resolve));
+    mocks.addPanels.at(-1)!.onCreateNode();
+    await settle();
+    mocks.captures.at(-1)!.onSaved([{ id: "node:new" }]);
+    await settle();
+    space.nav().onOpen({
+      id: "item-zero",
+      label: "zero",
+      type: "resource",
+      resourceId: "node:zero",
+      resourceType: "node"
+    } as Parameters<ISpaceNavContext["onOpen"]>[0]);
+    await settle();
+    finishAdd();
+    await settle();
+    expect(mocks.added).toHaveLength(1);
+    expect(space.nav().activeItemId).toBe("item-zero");
+    space.unmount();
+  });
+
+  it("leaves Enter alone while Capture covers a sub space stepped onto", async () => {
+    const release = contextZone.registerPane(BASE_CONTEXT_ZONE_PANE);
+    const space = await mountSpace();
+    for (let step = 0; step < 3; step++) {
+      contextZone.stepSub(-1, { axis: "vertical", isModalOpen: false });
+      await settle();
+      if (space.nav().activeItemId === "item-child") break;
+    }
+    expect(space.nav().activeItemId).toBe("item-child");
+    mocks.addPanels.at(-1)!.onCreateNode();
+    await settle();
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true
+      })
+    );
+    expect(mocks.focused).toEqual([]);
+    space.unmount();
+    release();
+    contextZone.releasePane(BASE_CONTEXT_ZONE_PANE.id);
   });
 });

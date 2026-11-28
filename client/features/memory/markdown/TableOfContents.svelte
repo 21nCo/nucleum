@@ -42,6 +42,11 @@
   let currentId = $state<string | undefined>();
   let isHovered = $state(false);
   let frame = 0;
+  /**
+   * The heading a click jumped to: it stays the current one, wherever the
+   * jump leaves it, until the user scrolls by hand.
+   */
+  let jumpedId: string | undefined;
 
   onMount(() => {
     const sub = mdStore.subscribe((x: IMarkdownStore) => {
@@ -51,13 +56,26 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updateCurrent);
     };
+    const onManualScroll = () => {
+      jumpedId = undefined;
+    };
+    const manualScrollEvents = ["wheel", "touchmove", "keydown"] as const;
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
+    for (const name of manualScrollEvents) {
+      window.addEventListener(name, onManualScroll, {
+        capture: true,
+        passive: true
+      });
+    }
     return () => {
       sub();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll, { capture: true });
       window.removeEventListener("resize", onScroll);
+      for (const name of manualScrollEvents) {
+        window.removeEventListener(name, onManualScroll, { capture: true });
+      }
     };
   });
 
@@ -73,6 +91,11 @@
   }
 
   function updateCurrent() {
+    if (jumpedId && headingBlocks.some((block: { id: string }) => block.id === jumpedId)) {
+      currentId = jumpedId;
+      return;
+    }
+    jumpedId = undefined;
     const tops = headingBlocks
       .map((block: { id: string }) => {
         const element = document.getElementById(block.id);
@@ -91,6 +114,8 @@
     e.preventDefault();
     const element = document.getElementById(id);
     if (element) {
+      jumpedId = id;
+      currentId = id;
       element.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }

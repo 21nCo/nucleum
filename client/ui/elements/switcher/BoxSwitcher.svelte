@@ -33,11 +33,17 @@
     isTrailingInMenu = $bindable(false),
     trackSize = Size.md,
     isSegmented = false,
+    ariaLabel = undefined,
     onSelect = undefined
   }: {
     options: ISelectItem[];
     selected?: ISelectValue | undefined;
     isTablist?: boolean;
+    /**
+     * Names the options as a group for assistive technology, outside a
+     * tablist, such as "Theme" for Light and Dark.
+     */
+    ariaLabel?: string;
     isIconOnlyMode?: boolean;
     isExpandOnActiveForIcon?: boolean;
     parentBgIndex?: number;
@@ -296,6 +302,7 @@
       data-switcher-compact={isCompactMeasure ? "" : undefined}
       role={isTablist && !isMeasure ? "tab" : undefined}
       aria-selected={isTablist ? isSelected : undefined}
+      aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
       aria-label={option.label}
       class={cn(
         "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
@@ -410,7 +417,14 @@
     </div>
   {:else}
     <div
-      role={isTablist && !isMeasure ? "tablist" : undefined}
+      role={isMeasure
+        ? undefined
+        : isTablist
+          ? "tablist"
+          : ariaLabel
+            ? "group"
+            : undefined}
+      aria-label={isMeasure ? undefined : ariaLabel}
       data-switcher-track={isMeasure ? "" : undefined}
       class={trackClass}
       style:width={!isOverflowToMenu &&

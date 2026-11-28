@@ -305,6 +305,7 @@
 
   /** Opens a page and scrolls its content to a heading. */
   async function openHeading(item: ISpaceResourceNavItem, headingId: string) {
+    captureTarget = undefined;
     drilledResource = undefined;
     selectedItemId = item.id;
     recentIds = recordSpaceRecent(spaceId, item.id);
@@ -328,6 +329,17 @@
     activeHeadingId = undefined;
     cancelHeadingScroll();
   }
+
+  /**
+   * Whether the content area shows the preview of a sub space stepped onto,
+   * which Enter opens: not while Capture or a record opened from an item
+   * covers it.
+   */
+  const isSubSpacePreviewShown = $derived(
+    !captureTarget &&
+      !drilledResource &&
+      selectedResource?.resourceType === Resource.space
+  );
 
   const keyPane = getContextZonePane();
   let rootElement = $state<HTMLDivElement | undefined>();
@@ -359,14 +371,14 @@
       event.ctrlKey ||
       event.altKey ||
       event.shiftKey ||
-      selectedResource?.resourceType !== Resource.space ||
+      !isSubSpacePreviewShown ||
       !isSpaceEnterTarget(event.target) ||
       hasLayerInFront() ||
       !isKeyTargetPane(keyPane, rootElement)
     )
       return;
     event.preventDefault();
-    focusSpace(selectedResource);
+    focusSpace(selectedResource!);
   }
 
   const interactiveSelector = [
@@ -490,6 +502,19 @@
     if (id) editingItemId = id;
   }
 
+  /** What the side nav shows, to tell whether the user moved on meanwhile. */
+  function navigationState() {
+    return { selectedItemId, drilledResource, captureTarget };
+  }
+
+  function isSameNavigation(state: ReturnType<typeof navigationState>) {
+    return (
+      state.selectedItemId === selectedItemId &&
+      state.drilledResource === drilledResource &&
+      state.captureTarget === captureTarget
+    );
+  }
+
   async function addRecord(
     record: {
       id: string;
@@ -499,6 +524,7 @@
     parentId: string | undefined,
     options: { isOpened?: boolean } = {}
   ) {
+    const before = navigationState();
     const newId = await store.addResource({
       resourceId: record.id,
       label: record.label,
@@ -515,6 +541,7 @@
       ISpaceResourceNavItem | undefined;
     if (
       options.isOpened !== false &&
+      isSameNavigation(before) &&
       added &&
       added.resourceType !== Resource.space &&
       isSpaceItemOpenable(added.resourceType, product)
@@ -692,7 +719,7 @@
           <Capture {...captureHandlers(target)} />
         {/key}
       </div>
-    {:else if !drilledResource && selectedResource?.resourceType === Resource.space}
+    {:else if isSubSpacePreviewShown && selectedResource}
       {@const space = selectedResource}
       <div
         class="flex h-full items-center justify-center px-6"

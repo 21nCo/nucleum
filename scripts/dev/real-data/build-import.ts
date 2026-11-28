@@ -11,6 +11,7 @@
 import {
   existsSync,
   mkdirSync,
+  realpathSync,
   readdirSync,
   readFileSync,
   statSync,
@@ -60,11 +61,41 @@ const repoRoot = path.resolve(
   "../../.."
 );
 
-/** The output folder as an absolute path, refused inside the repo. */
+/**
+ * The real path of `target`: its nearest existing ancestor with symlinks
+ * resolved, joined with the parts that do not exist yet.
+ */
+function realPathOf(target: string) {
+  let existing = target;
+  const missing: string[] = [];
+  while (!existsSync(existing)) {
+    const parent = path.dirname(existing);
+    if (parent === existing) break;
+    missing.unshift(path.basename(existing));
+    existing = parent;
+  }
+  return path.join(realpathSync(existing), ...missing);
+}
+
+/** Whether `target` is `root` or lies inside it. */
+function isInside(root: string, target: string) {
+  const relative = path.relative(root, target);
+  return (
+    relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) &&
+      !path.isAbsolute(relative))
+  );
+}
+
+/**
+ * The output folder as an absolute path, refused when it or the folder a
+ * symlink points it to is inside the repo.
+ */
 function resolveOutDir(out: string) {
   const resolved = path.resolve(out);
-  const relative = path.relative(repoRoot, resolved);
-  if (!relative || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
+  const root = realPathOf(repoRoot);
+  if (isInside(repoRoot, resolved) || isInside(root, realPathOf(resolved))) {
     throw new Error(
       `--out must be outside the repo (${repoRoot}): the files hold private content`
     );

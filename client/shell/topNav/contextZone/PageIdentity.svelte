@@ -177,8 +177,7 @@
         />
       {/key}
     {/if}
-    {#if isTitleHidden}
-    {:else if titleContent}
+    {#if !isTitleHidden && titleContent}
       {#key titleContent}
         <div
           class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
@@ -190,7 +189,7 @@
           </TitleDensityScope>
         </div>
       {/key}
-    {:else}
+    {:else if !isTitleHidden}
       {#key title}
         <div
           class="flex items-center min-w-0 px-1"

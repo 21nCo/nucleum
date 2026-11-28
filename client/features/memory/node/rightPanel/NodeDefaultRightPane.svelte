@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { cn } from "@21n/ui/environment/presentation";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
@@ -54,10 +54,40 @@
     if (nextNotes !== untrack(() => _notes)) _notes = nextNotes;
   });
 
+  /** A locked, archived or trashed note's side note can be read, not edited. */
+  const isNotesReadOnly = $derived(
+    !!(
+      $node.isInReadOnlyMode ||
+      $node.isLocked ||
+      $node.isArchived ||
+      $node.trashedAt != null
+    )
+  );
+  /** Set once the panel closes, so its editor's delayed save is dropped. */
+  let isClosed = false;
+
   function onNotesChange(e: CustomEvent<string | undefined>) {
+    if (isClosed || isNotesReadOnly) return;
     _notes = e.detail ?? "";
     node.modify({ notes: _notes });
   }
+
+  /** Saves a side note typed here that its delayed save has not sent yet. */
+  function flushNotes() {
+    if (isClosed || isNotesReadOnly) return;
+    if (_notes !== ($node.notes ?? "")) node.modify({ notes: _notes });
+  }
+
+  /** Opens the full Side note panel with the text typed so far. */
+  function expandSideNote() {
+    flushNotes();
+    node.switchPanel(ResourcePanelType.SIDENOTES);
+  }
+
+  onDestroy(() => {
+    flushNotes();
+    isClosed = true;
+  });
 
   /** Background level the panel's cards sit on. */
   const bgIndex = $derived(isBesideContent ? 1 : 2);
@@ -125,7 +155,7 @@
       actionIcon="expand"
       actionLabel="Expand side note"
       actionTestId="overview-side-note-expand"
-      onAction={() => node.switchPanel(ResourcePanelType.SIDENOTES)}
+      onAction={expandSideNote}
       testId="overview-side-note"
     >
       <button
@@ -140,6 +170,7 @@
           id={notesInputId}
           placeholder="Write a side note…"
           bind:content={_notes}
+          isReadOnly={isNotesReadOnly}
           onDebouncedChange={onNotesChange}
         />
       </button>

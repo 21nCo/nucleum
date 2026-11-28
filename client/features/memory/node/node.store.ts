@@ -1450,7 +1450,15 @@ export function resolveVisibleActions(
   return baseActions;
 }
 
-export function resolvePanelOptions(node: INode) {
+/**
+ * A note's view tabs. At a constrained width a web or media note shows its
+ * content alone, so its overview (source, pinned properties, side note,
+ * details) gets a tab of its own.
+ */
+export function resolvePanelOptions(
+  node: INode,
+  params?: { isConstrainedWidth?: boolean }
+) {
   const nodeActions = new NodeActions(node);
   const typeLabel = resolveNodeContentLabel(node.contentType);
   const overviewPanel = {
@@ -1476,6 +1484,15 @@ export function resolvePanelOptions(node: INode) {
   }
   const baseActions: IToggleItem[] = [
     overviewPanel,
+    ...(params?.isConstrainedWidth
+      ? [
+          {
+            value: ResourcePanelType.INFO,
+            label: "Overview",
+            icon: "info"
+          }
+        ]
+      : []),
     nodeActions.linksPane(),
     nodeStaticActions.activityPane
   ];

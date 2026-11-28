@@ -93,7 +93,14 @@
     }
   }
 
-  let panels = $derived(resolvePanelOptions($node));
+  let panels = $derived(resolvePanelOptions($node, { isConstrainedWidth }));
+
+  /** Wider again, the narrow Overview tab folds back into the note's own. */
+  $effect(() => {
+    if (!isConstrainedWidth && $node.panel === ResourcePanelType.INFO) {
+      node.switchPanel(ResourcePanelType.OVERVIEW);
+    }
+  });
 
   /** A note's body shows its title; the top bar shows it once that scrolls away. */
   const isBodyTitleInView = $derived(
