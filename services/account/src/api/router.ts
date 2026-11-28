@@ -1560,9 +1560,9 @@ const REPLAY_INDEX_PASSES = 3;
  * this app's view is left as the index holds it, since the index serves
  * every app of the account. Nothing is indexed while the account has
  * end-to-end encryption on, whose apps index their own encrypted content:
- * the setting is read before each pass, and each upsert goes through
- * `upsertUnlessEncrypted`, which reads it again after the upsert and then
- * retracts every document this replay has sent so far. As in
+ * the setting is read through `stillUnencrypted` before each pass and
+ * after each upsert, whether the upsert succeeded or failed, since a bulk
+ * upsert that fails may still have stored some of its documents. As in
  * `indexWritten`, a failed update is logged and does not fail the answer.
  */
 async function indexReplayedSet(
@@ -1579,9 +1579,11 @@ async function indexReplayedSet(
   const removed = '';
   // What this replay last sent for each id: the document's canonical JSON, or `removed`.
   const sent = new Map<string, string>();
+  const upserted = new Set<string>();
+  const unencrypted = () => stillUnencrypted(index, caller, resource, [...upserted].map((id) => tagged({ id })), encrypted);
   try {
     for (let pass = 0; pass < REPLAY_INDEX_PASSES; pass += 1) {
-      if (await encrypted()) return;
+      if (!(await unencrypted())) return;
       const stored = new Map((await caller.services.findStored(resource, [{ field: 'id', operator: 'in', value: [...ids] }], namespace))
         .map((row) => [String(row.id), row]));
       const upserts: Row[] = [];
@@ -1601,9 +1603,13 @@ async function indexReplayedSet(
       }
       if (upserts.length === 0 && removals.length === 0) return;
       if (upserts.length > 0) {
-        const sentIds = [...sent].filter(([, document]) => document !== removed).map(([id]) => id);
-        const retractions = sentIds.map((id) => tagged({ id }));
-        if (!(await upsertUnlessEncrypted(index, caller, resource, upserts.map(tagged), retractions, encrypted))) return;
+        for (const row of upserts) upserted.add(String(row.id));
+        const applied = await index.provider.updateIndices({ resource, records: upserts.map(tagged), operation: 'upsert' })
+          .then(() => true, (error: unknown) => {
+            caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
+            return false;
+          });
+        if (!(await unencrypted()) || !applied) return;
       }
       if (removals.length > 0) await index.provider.updateIndices({ resource, records: removals.map(tagged), operation: 'delete' });
     }
@@ -1616,38 +1622,28 @@ async function indexReplayedSet(
 type ReplaySearchIndex = NonNullable<ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>>;
 
 /**
- * Upserts one batch of a replay's documents, then reads the account's
- * end-to-end encryption setting again whether the upsert succeeded or
- * failed, since a bulk upsert that fails may still have stored some of its
- * documents. When encryption is on, or the setting cannot be read, it
- * removes `retractions`: every document the replay has sent, in this batch
- * or an earlier pass. Each failure is logged and none is thrown. Returns
- * whether the replay may keep indexing: only when the upsert succeeded and
- * encryption is off.
+ * Reads the account's end-to-end encryption setting for a replay that is
+ * indexing. When encryption is on, or the setting cannot be read, it
+ * removes `retractions` (the document of every id the replay has upserted,
+ * whatever happened to that id since) and the replay must stop. Each
+ * failure is logged and none is thrown. Returns whether encryption is off.
  */
-async function upsertUnlessEncrypted(
+async function stillUnencrypted(
   index: ReplaySearchIndex,
   caller: Caller,
   resource: string,
-  documents: readonly Row[],
   retractions: readonly Row[],
   encrypted: () => Promise<boolean>
 ): Promise<boolean> {
   const log = (message: string, error: unknown) => caller.services.logError?.(message, failureSummary(error));
-  let upserted = false;
-  try {
-    await index.provider.updateIndices({ resource, records: [...documents], operation: 'upsert' });
-    upserted = true;
-  } catch (error) {
-    log('v1 API search index update failed; the write stands', error);
-  }
   let encryptionOn = true;
   try {
     encryptionOn = await encrypted();
   } catch (error) {
     log('v1 API encryption setting read failed; the replayed documents are removed', error);
   }
-  if (!encryptionOn) return upserted;
+  if (!encryptionOn) return true;
+  if (retractions.length === 0) return false;
   try {
     await index.provider.updateIndices({ resource, records: [...retractions], operation: 'delete' });
   } catch (error) {

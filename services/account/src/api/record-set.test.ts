@@ -206,6 +206,16 @@ function servicesAround(hooks: {
   return { send, transacts, indexed, unindexed, removalAttempts, logged, index, checks };
 }
 
+/**
+ * Resolves once the clock has moved past the current millisecond, so a
+ * retry starts after the rows it meets were created and its
+ * in-transaction check does not take them for its own (`writtenSince`).
+ */
+async function nextMillisecond(): Promise<void> {
+  const now = Date.now();
+  while (Date.now() <= now) await new Promise<void>((resolve) => { setImmediate(resolve); });
+}
+
 /** The logged messages about the search index and the encryption setting it depends on. */
 const indexLog = (logged: readonly string[]) => logged.filter((message) => /search index|encryption setting/.test(message));
 
@@ -563,6 +573,7 @@ describe('createRecordSet', () => {
       const idempotencyKey = `record-set-${randomUUID()}`;
       const hooks = replayPaths[path]();
       const first = await created(await servicesAround(hooks.first()).send({ text, idempotencyKey }));
+      await nextMillisecond();
       return {
         first,
         retry: async (extra: Parameters<typeof servicesAround>[0] = {}) => {
@@ -646,6 +657,29 @@ describe('createRecordSet', () => {
         expect(rows).toEqual(first);
         expect(services.index.size).toBe(0);
         expect(new Set(services.removalAttempts)).toEqual(new Set(first.map((row) => String(row.id))));
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('removes a document of an earlier pass whose removal is pending when encryption turns on during a later upsert', async () => {
+      const { first, retry } = await capture();
+      const edited = String(first[2].id);
+      const trashed = String(first[3].id);
+      try {
+        const { services, rows } = await retry({
+          // The first pass indexes a block trashed in its window; the second queues its removal and upserts an edited block.
+          beforeIndex: async (index) => {
+            await seed({ resource: 'node', operation: 'trash', id: trashed });
+            index.set(trashed, { ...index.get(trashed), id: trashed, trashedAt: Date.now() });
+            await seed({ resource: 'node', operation: 'merge', id: edited, record: { label: 'Edited step', text: 'Edited step' } });
+            index.set(edited, { ...index.get(edited), id: edited, label: 'Edited step', text: 'Edited step' });
+          },
+          partialUpsert: () => seed(encryption(true)),
+          partialUpsertAt: 2
+        });
+        expect(rows).toEqual(first);
+        expect(services.index.size).toBe(0);
       } finally {
         await seed(encryption(false));
       }
