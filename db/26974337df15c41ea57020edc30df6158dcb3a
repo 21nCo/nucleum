@@ -1,0 +1,21 @@
+services/account/src/api/record-set.test.ts
+  s_407f6e082a4c57::t_e1822036d94ad3 92-94,97,115,140-143,149,633-653
+services/account/src/api/router.ts
+  s_407f6e082a4c57::t_4479b0d904561c 1564-1565,1603-1607,1622-1626,1632-1633,1639,1652
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db26974337df15c41ea57020edc30df6158dcb3a",
+  "prompts": {},
+  "sessions": {
+    "s_407f6e082a4c57": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d2aebed-4d18-40f5-97e2-850abab27339",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
