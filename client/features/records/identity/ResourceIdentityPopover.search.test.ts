@@ -9,7 +9,8 @@ type Deferred = {
 
 const mocks = vi.hoisted(() => ({
   recent: [] as Deferred[],
-  searches: [] as (Deferred & { search: string })[]
+  searches: [] as (Deferred & { search: string })[],
+  names: [] as (Deferred & { name: string })[]
 }));
 
 vi.mock("@nucleum/client/runtime/logging/logger", () => ({
@@ -19,9 +20,14 @@ vi.mock("@nucleum/shared-state/notifications/notification.store", () => ({
   toasts: { error: vi.fn() }
 }));
 vi.mock("@nucleum/features/records/identity/identity-collections", () => ({
-  queryAddableCollections: (_resource: string, search?: string) =>
+  queryAddableCollections: (
+    _resource: string,
+    options: { search?: string; name?: string } = {}
+  ) =>
     new Promise((resolve, reject) => {
-      if (search) mocks.searches.push({ resolve, reject, search });
+      if (options.name) mocks.names.push({ resolve, reject, name: options.name });
+      else if (options.search)
+        mocks.searches.push({ resolve, reject, search: options.search });
       else mocks.recent.push({ resolve, reject });
     })
 }));
@@ -62,7 +68,14 @@ afterEach(() => {
   cleanup();
   mocks.recent = [];
   mocks.searches = [];
+  mocks.names = [];
 });
+
+/** Answers the latest lookup: its exact-name and its containing queries. */
+function answerSearch(named: unknown[], containing: unknown[] = named) {
+  mocks.names.at(-1)!.resolve(named);
+  mocks.searches.at(-1)!.resolve(containing);
+}
 
 describe("ResourceIdentityPopover collection search", () => {
   it("finds an older collection by name and offers Create only once the search has finished", async () => {
@@ -70,9 +83,10 @@ describe("ResourceIdentityPopover collection search", () => {
     mocks.recent.at(-1)!.resolve([]);
     await settle();
     expect(mocks.searches.at(-1)!.search).toBe("old team");
+    expect(mocks.names.at(-1)!.name).toBe("old team");
     expect(view.queryByTestId("resource-identity-create")).toBeNull();
 
-    mocks.searches.at(-1)!.resolve(OLD);
+    answerSearch(OLD);
     await settle();
     expect(view.getByTestId("resource-identity-choice").textContent).toContain(
       "Old team"
@@ -82,7 +96,7 @@ describe("ResourceIdentityPopover collection search", () => {
 
   it("keeps a search result when the recent list arrives after it", async () => {
     const view = await openSearch("Old team");
-    mocks.searches.at(-1)!.resolve(OLD);
+    answerSearch(OLD);
     await settle();
     mocks.recent.at(-1)!.resolve([]);
     await settle();
@@ -95,7 +109,8 @@ describe("ResourceIdentityPopover collection search", () => {
   it("offers Retry, not Create, when the lookup fails", async () => {
     const view = await openSearch("Old team");
     mocks.recent.at(-1)!.resolve([]);
-    mocks.searches.at(-1)!.reject(new Error("offline"));
+    mocks.names.at(-1)!.reject(new Error("offline"));
+    mocks.searches.at(-1)!.resolve([]);
     await settle();
     expect(view.getByTestId("resource-identity-search-failed")).toBeTruthy();
     expect(view.queryByTestId("resource-identity-create")).toBeNull();
@@ -104,9 +119,49 @@ describe("ResourceIdentityPopover collection search", () => {
     await fireEvent.click(view.getByRole("button", { name: "Retry" }));
     await settle();
     expect(mocks.searches.length).toBe(before + 1);
-    mocks.searches.at(-1)!.resolve([]);
+    expect(document.activeElement).toBe(
+      view.getByTestId("resource-identity-search")
+    );
+    answerSearch([]);
     await settle();
     expect(view.queryByTestId("resource-identity-search-failed")).toBeNull();
     expect(view.getByTestId("resource-identity-create")).toBeTruthy();
+  });
+
+  it("finds an exact name that wider matches would crowd out", async () => {
+    const view = await openSearch("50%");
+    mocks.recent.at(-1)!.resolve([]);
+    const crowd = Array.from({ length: 200 }, (_, index) => ({
+      id: `collection:${index}`,
+      label: `50x ${index}`
+    }));
+    answerSearch([{ id: "collection:fifty", label: "50%" }], crowd);
+    await settle();
+    expect(view.queryByTestId("resource-identity-create")).toBeNull();
+    expect(
+      view
+        .getAllByTestId("resource-identity-choice")
+        .some((row) => row.textContent?.includes("50%"))
+    ).toBe(true);
+  });
+
+  it("waits for a repeated lookup instead of reusing an earlier answer", async () => {
+    const view = await openSearch("Fresh");
+    mocks.recent.at(-1)!.resolve([]);
+    answerSearch([]);
+    await settle();
+    expect(view.getByTestId("resource-identity-create")).toBeTruthy();
+
+    const field = view.getByTestId("resource-identity-search");
+    await fireEvent.input(field, { target: { value: "" } });
+    await settle();
+    await fireEvent.input(field, { target: { value: "Fresh" } });
+    await settle();
+    expect(view.queryByTestId("resource-identity-create")).toBeNull();
+    mocks.names.at(-1)!.reject(new Error("offline"));
+    mocks.searches.at(-1)!.resolve([]);
+    await settle();
+    expect(view.getByTestId("resource-identity-search-failed")).toBeTruthy();
+    expect(view.queryByTestId("resource-identity-create")).toBeNull();
   });
 });

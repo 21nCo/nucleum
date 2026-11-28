@@ -64,9 +64,10 @@
   /** The typed name whose search failed, until it is retried. */
   let failedQuery = $state<string | undefined>(undefined);
   let searchToken = 0;
+  /** Recent and searched collections; a searched row is the newer one. */
   const candidates = $derived.by(() => {
-    const known = new Set(recent.map((c) => c.id.toString()));
-    return [...recent, ...searched.filter((c) => !known.has(c.id.toString()))];
+    const found = new Set(searched.map((c) => c.id.toString()));
+    return [...searched, ...recent.filter((c) => !found.has(c.id.toString()))];
   });
   /**
    * Whether the matches are complete for what is typed: the recent
@@ -95,13 +96,25 @@
     untrack(() => search(needle));
   });
 
-  /** Looks up collections named like `needle`; only the latest lookup counts. */
+  /**
+   * Looks up collections whose name contains `needle`, and those named it
+   * exactly, which wider matches cannot crowd out. Only the latest lookup
+   * counts, and Create waits for it.
+   */
   function search(needle: string) {
     const token = ++searchToken;
-    queryAddableCollections(collectionResource, needle)
-      .then((found) => {
+    searchedQuery = "";
+    Promise.all([
+      queryAddableCollections(collectionResource, { name: needle }),
+      queryAddableCollections(collectionResource, { search: needle })
+    ])
+      .then(([named, containing]) => {
         if (token !== searchToken) return;
-        searched = found;
+        const ids = new Set(named.map((c) => c.id.toString()));
+        searched = [
+          ...named,
+          ...containing.filter((c) => !ids.has(c.id.toString()))
+        ];
         searchedQuery = needle;
         failedQuery = undefined;
       })
@@ -112,7 +125,9 @@
       });
   }
 
+  /** Runs the failed lookup again, keeping focus in the search field. */
   function retrySearch() {
+    input?.focus();
     failedQuery = undefined;
     search(query.trim());
   }

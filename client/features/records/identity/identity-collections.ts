@@ -4,29 +4,45 @@ import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import type { IdentityCollection } from "@nucleum/features/records/identity/resource-identity";
 
 /**
- * A case-insensitive LIKE pattern for names containing `search`. LIKE's own
- * wildcards and escape character in it match any one character instead,
- * which can only widen the result; callers match the names themselves.
+ * A LIKE pattern for `search` itself. LIKE's own wildcards and escape
+ * character in it match any one character instead, which can only widen the
+ * result; callers match the names themselves.
  */
+function literalPattern(search: string) {
+  return search.replace(/[%_\\]/g, "_");
+}
+
+/** A case-insensitive LIKE pattern for names containing `search`. */
 export function containsPattern(search: string) {
-  return `%${search.replace(/[%_\\]/g, "_")}%`;
+  return `%${literalPattern(search)}%`;
+}
+
+/** A case-insensitive LIKE pattern for names that are `name`. */
+export function namePattern(name: string) {
+  return literalPattern(name);
 }
 
 /**
  * Active collections that hold `resource` items, most recently changed
  * first. With `search`, only those whose name contains it in any letter
  * case, so a name typed in the picker finds collections beyond the most
- * recent ones.
+ * recent ones; with `name`, only those named it, to tell whether a name is
+ * taken.
  */
 export async function queryAddableCollections(
   resource: Resource,
-  search?: string
+  options: { search?: string; name?: string } = {}
 ): Promise<IdentityCollection[]> {
+  const label = options.name
+    ? { $ilike: namePattern(options.name) }
+    : options.search
+      ? { $ilike: containsPattern(options.search) }
+      : undefined;
   const result = await datafn.table(Resource.collection).query({
     select: ["*"],
     filters: {
       resource: { $in: [resource] },
-      ...(search ? { label: { $ilike: containsPattern(search) } } : {})
+      ...(label ? { label } : {})
     },
     sort: ["-updatedAt"],
     limit: 200
