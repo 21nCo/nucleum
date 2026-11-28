@@ -37,6 +37,8 @@
         min={INTERFACE_SIZE_MIN}
         max={INTERFACE_SIZE_MAX}
         step={INTERFACE_SIZE_STEP}
+        ariaLabel="Interface size"
+        ariaValueText={resolveInterfaceSizeLabel(value)}
         {onInput}
       />
       <div class="flex justify-between text-b3 text-fgs3">

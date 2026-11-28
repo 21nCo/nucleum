@@ -14,7 +14,10 @@
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
   import { resolveNodeLabelString } from "@nucleum/features/memory/node/node.utils";
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
-  import { bodyTitleInView } from "@nucleum/features/records/identity/body-title-visibility";
+  import {
+    bodyTitleInView,
+    bodyTitleKey
+  } from "@nucleum/features/records/identity/body-title-visibility";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import { ResourceActions } from "@nucleum/features/records/resource.actions";
   import { derived } from "svelte/store";
@@ -93,7 +96,9 @@
   let panels = $derived(resolvePanelOptions($node));
 
   /** A note's body shows its title; the top bar shows it once that scrolls away. */
-  const isBodyTitleInView = $derived(bodyTitleInView($node.id.toString()));
+  const isBodyTitleInView = $derived(
+    bodyTitleInView(bodyTitleKey(contextZonePane.id, $node.id.toString()))
+  );
 
   async function unstar() {
     await new ResourceActions($node, {
@@ -120,6 +125,7 @@
     inputLabel="Title"
     renameLabel="Rename"
     testId="node-context-title"
+    isReadOnly={isReadOnlyMode}
     leading={identity}
     trailing={starred}
     class="max-w-[20rem]"

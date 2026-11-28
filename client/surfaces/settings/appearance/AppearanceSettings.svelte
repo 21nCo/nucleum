@@ -59,16 +59,14 @@
       $appearance.darkColorSchemeId
     )
   );
-  /** Set while the per-mode switch is on, before dark mode differs. */
-  let prefersPerMode = $state(false);
   /**
    * Whether dark mode has its own settings: its own font or app style, or a
    * dark scheme outside the light scheme's family. Follows the saved
-   * settings, so applying a profile updates it.
+   * settings, so applying a profile updates it; turning the switch on saves
+   * dark mode's own font and app style, which keeps it on.
    */
   const isPerMode = $derived(
-    prefersPerMode ||
-      resolveDarkAppStyle($appearance.darkAppStyle) !== null ||
+    resolveDarkAppStyle($appearance.darkAppStyle) !== null ||
       resolveDarkTypeface($userPreferences.appearance?.darkTypeface) !==
         null ||
       !findColorSchemeFamilyByPair(
@@ -111,7 +109,6 @@
    * turning them off makes dark mode follow light mode again.
    */
   function setPerMode(isOn: boolean) {
-    prefersPerMode = isOn;
     if (isOn) {
       editingMode = Theme.DARK;
       userPreferences.setAppearance({

@@ -44,8 +44,10 @@ The script:
   export, so the restore and the later sync push don't fail on them.
 
 It writes `memotron-import-<time>.json` and a `.summary.json` (counts per
-resource and join, skip and drop reasons, no content) into `$OUT` with
-owner-only permissions, and prints the summary.
+resource and join, skip and drop reasons, no content) into `$OUT` as
+owner-only files, and prints the summary. It refuses an `$OUT` inside the
+repo, creates a missing `$OUT` owner-only, and leaves the permissions of an
+existing one as they are.
 
 What the cache does not have, and therefore the import does not have:
 

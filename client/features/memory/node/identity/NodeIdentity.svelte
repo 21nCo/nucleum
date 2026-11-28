@@ -3,6 +3,7 @@
   import view from "@21n/ui/environment/view.store";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import { resourceAction } from "@nucleum/datafn/resource.utils";
   import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
   import { Action } from "@nucleum/client/config/action.enum";
@@ -61,6 +62,7 @@
   onOpenCollection={openIdentityCollection}
   onLink={(id) => node.linkCollection(id)}
   onUnlink={(id) => node.unlinkCollection(id)}
+  onCreateCollection={createTypedCollection}
   {isReadOnly}
   {size}
 />

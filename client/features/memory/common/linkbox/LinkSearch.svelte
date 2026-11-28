@@ -169,8 +169,13 @@
     }
   }
 
+  /** The new collection in a list, or an empty list when saving fails. */
   async function createCollection(label: string, resource: Resource | undefined) {
-    return [await createTypedCollection(label, resource ?? Resource.node)];
+    try {
+      return [await createTypedCollection(label, resource ?? Resource.node)];
+    } catch {
+      return [];
+    }
   }
 
   async function onEmptyEnter(

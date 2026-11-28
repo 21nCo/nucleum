@@ -4,8 +4,9 @@ import { derived, writable } from "svelte/store";
 const TOP_BAR_PX = 48;
 
 /**
- * Whether each open resource's title in the page body is in view, by record
- * id. A resource with no body title has no entry. The top bar shows its own
+ * Whether each open resource's title in the page body is in view, by pane and
+ * record (see `bodyTitleKey`), so one record open in two panes is tracked per
+ * pane. A resource with no body title has no entry. The top bar shows its own
  * title and identity only while the body one is out of view.
  */
 const visibility = writable<Map<string, boolean>>(new Map());
@@ -20,14 +21,20 @@ function setBodyTitleInView(id: string, isInView: boolean | undefined) {
   });
 }
 
-/** True while the resource's body title is on screen. */
-export function bodyTitleInView(id: string) {
-  return derived(visibility, (map) => map.get(id) === true);
+/** The key of a record's body title in one pane. */
+export function bodyTitleKey(paneId: string, recordId: string) {
+  return `${paneId}|${recordId}`;
+}
+
+/** True while the body title under `key` (see `bodyTitleKey`) is on screen. */
+export function bodyTitleInView(key: string) {
+  return derived(visibility, (map) => map.get(key) === true);
 }
 
 /**
  * Svelte action on the block holding a body title (and the identity above
- * it): reports whether any of it is still on screen below the top bar.
+ * it): reports whether any of it is still on screen below the top bar, under
+ * its `bodyTitleKey`.
  */
 export function observeBodyTitle(element: HTMLElement, id: string) {
   let current = id;

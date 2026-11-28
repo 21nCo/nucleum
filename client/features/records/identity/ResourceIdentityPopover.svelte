@@ -7,7 +7,6 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import type { Resource } from "@nucleum/datafn/resource.enum";
-  import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import IdentityAvatar from "@nucleum/features/records/identity/IdentityAvatar.svelte";
   import {
     resolveAddChoices,
@@ -24,6 +23,7 @@
     onOpenCollection,
     onLink,
     onUnlink,
+    onCreateCollection,
     isReadOnly = false,
     closeCallback = () => {}
   }: {
@@ -37,6 +37,11 @@
     onOpenCollection: (event: MouseEvent, id: IRecordId) => void;
     onLink: (id: IRecordId) => Promise<unknown>;
     onUnlink: (id: IRecordId) => Promise<unknown>;
+    /** Creates a collection of `resource` named `label`. */
+    onCreateCollection: (
+      label: string,
+      resource: Resource
+    ) => Promise<{ id: IRecordId }>;
     isReadOnly?: boolean;
     closeCallback?: () => void;
   } = $props();
@@ -102,8 +107,8 @@
     if (isBusy) return;
     isBusy = true;
     try {
-      const collection = await createTypedCollection(label, collectionResource);
-      await onLink(collection.id as IRecordId);
+      const collection = await onCreateCollection(label, collectionResource);
+      await onLink(collection.id);
       stopAdding();
     } catch (error) {
       logger.error({ at: "ResourceIdentityPopover.create", error });

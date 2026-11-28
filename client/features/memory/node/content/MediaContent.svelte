@@ -78,7 +78,7 @@
 </script>
 
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
-  {#if !(isConstrainedWidth && isOtherPanelOpen)}
+  {#if isMaximized || !(isConstrainedWidth && isOtherPanelOpen)}
     <main
       class={cn("relative flex justify-center min-w-96 flex-1", {
         "border-r border-brs2":

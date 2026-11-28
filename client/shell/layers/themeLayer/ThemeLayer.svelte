@@ -318,7 +318,6 @@
 </div>
 
 <style>
-  /* Only a frame palette that is on paints the framed ground in its tone. */
   :global([data-frame-palette]) {
     --colors-frame-ground: var(--colors-fbgs2);
   }
@@ -341,11 +340,8 @@
     --colors-aps2: var(--colors-faps2);
     --colors-aps3: var(--colors-faps3);
     --colors-onaps3: var(--colors-fonaps3);
-    /* Frame borders sit close to the frame; the chrome line uses the content's. */
     --colors-chrome-line: var(--colors-cbrs3);
-    /* Between two chrome areas, a line in the frame's own tone. */
     --colors-frame-line: var(--colors-fbrs4);
-    /* Around a cell inside the chrome, the frame's own border. */
     --colors-chrome-cell-line: var(--colors-fbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }

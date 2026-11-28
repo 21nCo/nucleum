@@ -36,6 +36,11 @@
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import SpaceResourceRenderer from "@nucleum/features/spaces/SpaceResourceRenderer.svelte";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
+  import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import {
+    hasLayerInFront,
+    isKeyTargetPane
+  } from "@nucleum/shell/shortcuts/page-keys";
   import { scrollToHeading } from "@nucleum/features/spaces/space-heading-scroll";
   import {
     collectResourceItems,
@@ -270,6 +275,7 @@
       select: (id) => {
         const item = findItem(items, id);
         if (item?.type !== SpaceNavItemType.RESOURCE) return;
+        releaseRowFocus();
         const resource = item as ISpaceResourceNavItem;
         if (resource.resourceType === Resource.space) activateSpace(resource);
         else openItem(resource);
@@ -323,29 +329,74 @@
     cancelHeadingScroll();
   }
 
-  /** Enter opens the sub space the keyboard stepped onto. */
+  const keyPane = getContextZonePane();
+  let rootElement = $state<HTMLDivElement | undefined>();
+
+  /**
+   * Stepping onto another row with the keyboard moves the selection, so a
+   * row button that kept focus from an earlier click lets it go; Enter then
+   * acts on the new row rather than the old one.
+   */
+  function releaseRowFocus() {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && rootElement?.contains(focused)) {
+      focused.blur();
+    }
+  }
+
+  /**
+   * Enter opens the sub space the keyboard stepped onto, only while this
+   * space's pane is the one the user works in, nothing is in front of it,
+   * and the key comes from the page itself or a plain part of the space.
+   */
   function onWindowKeydown(event: KeyboardEvent) {
     if (
       event.key !== "Enter" ||
       event.defaultPrevented ||
       event.isComposing ||
+      event.repeat ||
       event.metaKey ||
       event.ctrlKey ||
       event.altKey ||
       event.shiftKey ||
       selectedResource?.resourceType !== Resource.space ||
-      isEditableTarget(event.target)
+      !isSpaceEnterTarget(event.target) ||
+      hasLayerInFront() ||
+      !isKeyTargetPane(keyPane, rootElement)
     )
       return;
     event.preventDefault();
     focusSpace(selectedResource);
   }
 
-  function isEditableTarget(target: EventTarget | null) {
+  const interactiveSelector = [
+    "input",
+    "textarea",
+    "select",
+    "button",
+    "a[href]",
+    "[contenteditable]:not([contenteditable='false'])",
+    "[role='button']",
+    "[role='link']",
+    "[role='option']",
+    "[role='menuitem']",
+    "[role='tab']",
+    "[role='textbox']",
+    "[role='dialog']"
+  ].join(",");
+
+  /**
+   * Whether Enter came from the page body or a part of this space that does
+   * not handle Enter itself.
+   */
+  function isSpaceEnterTarget(target: EventTarget | null) {
+    if (target === document.body || target === document.documentElement) {
+      return true;
+    }
     return (
-      target instanceof HTMLElement &&
-      (target.isContentEditable ||
-        ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(target.tagName))
+      target instanceof Element &&
+      !!rootElement?.contains(target) &&
+      !target.closest(interactiveSelector)
     );
   }
 
@@ -405,12 +456,32 @@
     captureTarget = { parentId };
   }
 
-  async function addCapturedNodes(nodes: { id: IRecordId }[]) {
-    const parentId = captureTarget?.parentId;
-    captureTarget = undefined;
+  /**
+   * Adds the nodes a Capture saved to the section it was opened for, even
+   * when the user moved on before the save finished. Only while that Capture
+   * is still the one shown does it close and open the saved note.
+   */
+  async function addCapturedNodes(
+    nodes: { id: IRecordId }[],
+    target: { parentId?: string }
+  ) {
+    const isShown = captureTarget === target;
+    if (isShown) captureTarget = undefined;
     for (const node of nodes) {
-      await addRecord({ id: node.id.toString(), label: "" }, parentId);
+      await addRecord({ id: node.id.toString(), label: "" }, target.parentId, {
+        isOpened: isShown
+      });
     }
+  }
+
+  /** A Capture's save and close handlers, bound to the target it opened for. */
+  function captureHandlers(target: { parentId?: string }) {
+    return {
+      onSaved: (nodes: { id: IRecordId }[]) => addCapturedNodes(nodes, target),
+      onClose: () => {
+        if (captureTarget === target) captureTarget = undefined;
+      }
+    };
   }
 
   /** Adds a divider and starts naming it; the label is optional. */
@@ -425,7 +496,8 @@
       label: string;
       avatar?: IAvatar;
     },
-    parentId: string | undefined
+    parentId: string | undefined,
+    options: { isOpened?: boolean } = {}
   ) {
     const newId = await store.addResource({
       resourceId: record.id,
@@ -442,6 +514,7 @@
     const added = findItem(store.readItems(), newId) as
       ISpaceResourceNavItem | undefined;
     if (
+      options.isOpened !== false &&
       added &&
       added.resourceType !== Resource.space &&
       isSpaceItemOpenable(added.resourceType, product)
@@ -534,7 +607,11 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="flex h-full w-full overflow-hidden" data-testid="space-sidenav">
+<div
+  class="flex h-full w-full overflow-hidden"
+  data-testid="space-sidenav"
+  bind:this={rootElement}
+>
   <aside
     class={cn(
       "flex flex-col h-full shrink-0 border-r border-brs3 bg-bgs1 gap-3 app-framed:border-r-0 app-framed:bg-bgs2 app-framed:m-2 app-framed:h-[calc(100%-1rem)] app-framed:rounded-[var(--app-panel-radius)] app-framed:overflow-hidden",
@@ -609,11 +686,11 @@
     data-testid="space-content"
   >
     {#if captureTarget}
+      {@const target = captureTarget}
       <div class="w-full h-full" data-testid="space-capture">
-        <Capture
-          onSaved={addCapturedNodes}
-          onClose={() => (captureTarget = undefined)}
-        />
+        {#key target}
+          <Capture {...captureHandlers(target)} />
+        {/key}
       </div>
     {:else if !drilledResource && selectedResource?.resourceType === Resource.space}
       {@const space = selectedResource}

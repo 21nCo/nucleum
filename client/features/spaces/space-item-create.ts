@@ -1,4 +1,5 @@
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -35,7 +36,8 @@ export function resolveCreateLabel(resource: Resource) {
 
 /**
  * Creates a record of `resource` named `label`, to add to a space right away,
- * and returns its id, or undefined when saving fails.
+ * and returns its id. Throws when saving fails, and returns undefined for a
+ * type a space cannot create.
  */
 export async function createSpaceItemRecord(
   resource: Resource,
@@ -44,31 +46,35 @@ export async function createSpaceItemRecord(
   switch (resource) {
     case Resource.node: {
       const id = generateResourceId(Resource.node);
-      await datafn.node.mutate({
-        operation: "insert",
-        id,
-        record: {
+      assertDatafnMutationSucceeded(
+        await datafn.node.mutate({
+          operation: "insert",
           id,
-          label,
-          contentType: NodeType.NODULAR_MARKDOWN,
-          body: ""
-        }
-      });
+          record: {
+            id,
+            label,
+            contentType: NodeType.NODULAR_MARKDOWN,
+            body: ""
+          }
+        })
+      );
       return id.toString();
     }
     case Resource.objective: {
       const id = generateResourceId(Resource.objective);
-      await datafn.objective.mutate({
-        operation: "insert",
-        id: id.toString(),
-        record: {
-          id,
-          label,
-          type: ObjectiveType.INDEFINITE,
-          status: ObjectiveStatus.NOT_STARTED,
-          isPinnedForQuickFocus: false
-        }
-      });
+      assertDatafnMutationSucceeded(
+        await datafn.objective.mutate({
+          operation: "insert",
+          id: id.toString(),
+          record: {
+            id,
+            label,
+            type: ObjectiveType.INDEFINITE,
+            status: ObjectiveStatus.NOT_STARTED,
+            isPinnedForQuickFocus: false
+          }
+        })
+      );
       return id.toString();
     }
     case Resource.collection: {

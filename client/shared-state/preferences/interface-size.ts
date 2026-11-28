@@ -18,13 +18,16 @@ export function resolveInterfaceBaseSize(factor: number) {
 
 /**
  * Root font size before the view scale is added: the base size, made smaller
- * on very small views as before.
+ * on very small views as before. On the smallest views the default size drops
+ * 3px and the smallest and largest 2px, as they always did, with the half
+ * steps between them.
  */
 export function resolveInterfaceRootSize(factor: number, viewScale: number) {
   const base = resolveInterfaceBaseSize(factor);
   if (viewScale > 0.55) return base;
   if (viewScale > 0.45) return base - 2;
-  return base - 3;
+  const steps = (base - resolveInterfaceBaseSize(1)) / 2;
+  return base - 3 + Math.abs(steps);
 }
 
 /** Label for an interface size, such as "Default" or "Larger +1". */

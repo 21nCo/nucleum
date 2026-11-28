@@ -144,8 +144,9 @@
 
   /**
    * The focused space's menu for the super bar and its single-key letters:
-   * a sub space's actions act on it, not the root. An item opened inside the
-   * space registers its own menu later in the same pane, so it takes
+   * a sub space's actions act on it, not the root. It holds Maximize, as the
+   * top bar's space menu does while its letters apply. An item opened inside
+   * the space registers its own menu later in the same pane, so it takes
    * precedence until it closes.
    */
   function resolveSpaceMenu() {
@@ -155,7 +156,8 @@
       isPinned,
       onRename: () => store.setTitleEditing(true),
       onTogglePin: togglePin,
-      onChanged: () => store.init(undefined, { isRecordedInRecents: false })
+      onChanged: () => store.init(undefined, { isRecordedInRecents: false }),
+      isMaximizeShown: true
     });
   }
 

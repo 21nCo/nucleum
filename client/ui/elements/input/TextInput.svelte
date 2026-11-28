@@ -24,6 +24,7 @@
     value = $bindable(),
     placeholder = undefined,
     label = undefined,
+    ariaLabel = undefined,
     style = InputStyle.BORDERED,
     size = Size.md,
     parentBackgroundIndex = 1,
@@ -68,6 +69,8 @@
     value?: any;
     placeholder?: string | undefined;
     label?: InputLabel | undefined;
+    /** Accessible name of the input when no visible label names it. */
+    ariaLabel?: string | undefined;
     style?: InputStyle;
     size?: Size;
     parentBackgroundIndex?: number;
@@ -421,6 +424,7 @@
           emitFocus();
         }}
         {placeholder}
+        aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
         autocomplete="off"
@@ -458,6 +462,7 @@
         max={numberInputParams?.max}
         step={numberInputParams?.step}
         {placeholder}
+        aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
       />
@@ -531,6 +536,7 @@
             emitInputChange();
           }}
           {placeholder}
+        aria-label={ariaLabel}
           disabled={isDisabled}
           readonly={isReadOnly}
           bind:this={inputRef}

@@ -148,4 +148,18 @@ describe("AppearanceSettings follows saved dark mode settings", () => {
     expect(perModeSwitch().checked).toBe(false);
     expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
   });
+
+  it("turns off when an applied profile clears dark mode's own settings", async () => {
+    render(AppearanceSettings);
+    await flush();
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+
+    appearance.setDarkAppStyle(null);
+    userPreferences.setAppearance({ darkTypeface: null });
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
+  });
 });

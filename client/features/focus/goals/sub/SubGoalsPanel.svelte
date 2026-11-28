@@ -125,17 +125,27 @@
               .filter(isSavedSubObjective)
               .map((item) => item.id.toString()),
             active: $peekedId,
-            select: (id) => peek.peek(id)
+            select: (id) => peekSubObjective(id)
           }
         : undefined,
     { axis: "vertical" }
   );
 
+  /**
+   * Peeks a sub-objective in the side panel, bringing the overview back
+   * first when Properties holds the panel, so the peek is seen.
+   */
+  function peekSubObjective(id: string) {
+    if ($objective.panel === ResourcePanelType.PROPERTIES) {
+      objective.switchPanel(ResourcePanelType.OVERVIEW);
+    }
+    peek?.peek(id);
+  }
+
   function onSubObjectiveClick(id: IRecordId, event?: MouseEvent) {
     if (peek?.isEnabled() && !(event && navigation.determineClickAccessMode(event))) {
       if ($objective.panel === ResourcePanelType.PROPERTIES) {
-        objective.switchPanel(ResourcePanelType.OVERVIEW);
-        peek.peek(id.toString());
+        peekSubObjective(id.toString());
       } else {
         peek.toggle(id.toString());
       }

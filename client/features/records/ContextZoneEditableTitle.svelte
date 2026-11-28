@@ -40,7 +40,8 @@
     leading = undefined,
     trailing = undefined,
     class: className = undefined,
-    isSaveShown = true
+    isSaveShown = true,
+    isReadOnly = false
   }: {
     store: EditableTitleStore;
     /** Title shown while not editing. */
@@ -63,6 +64,8 @@
      * of its own elsewhere, such as a space's or a collection's.
      */
     isSaveShown?: boolean;
+    /** Shows the title without renaming, such as for a locked note. */
+    isReadOnly?: boolean;
   } = $props();
 
   let draft = $state("");
@@ -218,7 +221,13 @@
 </script>
 
 {@render leading?.()}
-{#if $store.isInEditMode}
+{#if isReadOnly}
+  <span
+    class={cn("min-w-0 truncate px-1 text-fgs1", className)}
+    data-testid={testId}>{label}</span
+  >
+  {@render trailing?.()}
+{:else if $store.isInEditMode}
   <div class="contents" use:saveOnRemoval>
     <TextInput
       width="w-72"
@@ -227,6 +236,7 @@
       fieldSize={density?.() === "compact" ? Size.xs : Size.sm}
       isBoxed={density?.() === "bar"}
       {placeholder}
+      ariaLabel={inputLabel}
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}

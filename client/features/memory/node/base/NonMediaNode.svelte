@@ -21,7 +21,11 @@
   import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import { ResourceActions } from "@nucleum/features/records/resource.actions";
-  import { observeBodyTitle } from "@nucleum/features/records/identity/body-title-visibility";
+  import {
+    bodyTitleKey,
+    observeBodyTitle
+  } from "@nucleum/features/records/identity/body-title-visibility";
+  import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import {
     headingNodeTypes,
     NodeView
@@ -70,6 +74,9 @@
     isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
+
+  /** Pane this view of the note is open in; its top bar reads the body title. */
+  const bodyTitlePane = getContextZonePane();
   let lastScrollTop = 0;
   let mdId = generateSimpleRandomId();
   let refreshId: number = new Date().getTime();
@@ -303,7 +310,12 @@
                 >
                   {#if !$node.focusedBlock}
                     <div class="min-h-20" />
-                    <div use:observeBodyTitle={$node.id.toString()}>
+                    <div
+                      use:observeBodyTitle={bodyTitleKey(
+                        bodyTitlePane.id,
+                        $node.id.toString()
+                      )}
+                    >
                       <span class="flex mo:ml-0 cw:ml-0 ml-11 mb-1">
                         <NodeIdentity
                           {node}

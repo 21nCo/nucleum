@@ -1,5 +1,6 @@
 <script lang="ts">
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
+  import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { toSvelteDataStore } from "@datafn/svelte";
@@ -150,6 +151,7 @@
     onOpenCollection={openIdentityCollection}
     onLink={(id) => objective.linkCollection(id)}
     onUnlink={(id) => objective.unlinkCollection(id)}
+    onCreateCollection={createTypedCollection}
     isReadOnly={isReadOnlyMode}
   />
 {/snippet}

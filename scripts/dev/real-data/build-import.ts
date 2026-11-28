@@ -9,7 +9,7 @@
  * required and must sit outside the repo: the files hold private content.
  */
 import {
-  chmodSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 import {
   buildMemotronImport,
@@ -54,6 +55,31 @@ function newestCacheFile() {
   return files[0];
 }
 
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../.."
+);
+
+/** The output folder as an absolute path, refused inside the repo. */
+function resolveOutDir(out: string) {
+  const resolved = path.resolve(out);
+  const relative = path.relative(repoRoot, resolved);
+  if (!relative || (!relative.startsWith("..") && !path.isAbsolute(relative))) {
+    throw new Error(
+      `--out must be outside the repo (${repoRoot}): the files hold private content`
+    );
+  }
+  return resolved;
+}
+
+/**
+ * Creates a missing output folder private to the user. An existing folder
+ * keeps its permissions; the files written into it are private.
+ */
+function ensureOutDir(outDir: string) {
+  if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true, mode: 0o700 });
+}
+
 function main() {
   const { input, out } = parseArgs(process.argv.slice(2));
   if (!out) {
@@ -61,6 +87,7 @@ function main() {
       "Pass --out <dir> or set REAL_DATA_OUT_DIR (keep it outside the repo)"
     );
   }
+  const outDir = resolveOutDir(out);
   const source = input ?? newestCacheFile();
   const raw = readFileSync(source);
   const text = source.endsWith(".gz")
@@ -70,11 +97,10 @@ function main() {
 
   const { payload, summary } = buildMemotronImport(partitions);
 
-  mkdirSync(out, { recursive: true, mode: 0o700 });
-  chmodSync(out, 0o700);
+  ensureOutDir(outDir);
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const importFile = path.join(out, `memotron-import-${stamp}.json`);
-  const summaryFile = path.join(out, `memotron-import-${stamp}.summary.json`);
+  const importFile = path.join(outDir, `memotron-import-${stamp}.json`);
+  const summaryFile = path.join(outDir, `memotron-import-${stamp}.summary.json`);
   writeFileSync(importFile, JSON.stringify(payload), { mode: 0o600 });
   const report = {
     cacheFile: path.basename(source),

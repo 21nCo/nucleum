@@ -30,6 +30,7 @@
     onOpenCollection,
     onLink,
     onUnlink,
+    onCreateCollection,
     isReadOnly = false,
     size = undefined
   }: {
@@ -45,6 +46,14 @@
     onOpenCollection: (event: MouseEvent, id: IRecordId) => void;
     onLink: (id: IRecordId) => Promise<unknown>;
     onUnlink: (id: IRecordId) => Promise<unknown>;
+    /**
+     * Creates a collection of `collectionResource` named `label`, for the
+     * popover's Add; the collections feature supplies it.
+     */
+    onCreateCollection: (
+      label: string,
+      resource: Resource
+    ) => Promise<{ id: IRecordId }>;
     isReadOnly?: boolean;
     /** "lg": larger tiles, for the slot above a body title. */
     size?: "lg";
@@ -122,6 +131,7 @@
       onOpenCollection,
       onLink: link,
       onUnlink,
+      onCreateCollection,
       isReadOnly,
       closeCallback: close
     }

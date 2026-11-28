@@ -1,3 +1,4 @@
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import {
   CollectionLayout,
   CollectionType,
@@ -329,7 +330,7 @@ export function resolveAvatar(types: ICollectionExpanded[]) {
 
 /**
  * Creates a typed collection of `resource` items with a default board view,
- * and returns the new collection record.
+ * and returns the new collection record. Throws when either save fails.
  */
 export async function createTypedCollection(
   label: string,
@@ -344,19 +345,21 @@ export async function createTypedCollection(
     typeToExtend: "",
     resource
   };
-  await datafn.view.mutate({
-    operation: "insert",
-    id: viewId,
-    record: {
+  assertDatafnMutationSucceeded(
+    await datafn.view.mutate({
+      operation: "insert",
       id: viewId,
-      layout: CollectionLayout.BOARD,
-      label: "Default",
-      tabBy: "none",
-      groupBy: "none",
-      subGroupBy: "none"
-    }
-  });
-  await datafn.collection.mutate([
+      record: {
+        id: viewId,
+        layout: CollectionLayout.BOARD,
+        label: "Default",
+        tabBy: "none",
+        groupBy: "none",
+        subGroupBy: "none"
+      }
+    })
+  );
+  const result = await datafn.collection.mutate([
     { operation: "insert", id: collectionId, record: collection },
     {
       operation: "relate",
@@ -364,5 +367,6 @@ export async function createTypedCollection(
       relations: { views: [{ $ref: viewId, sortOrder: 0 }] }
     }
   ]);
+  assertDatafnMutationSucceeded(result);
   return collection;
 }

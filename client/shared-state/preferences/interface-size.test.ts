@@ -24,6 +24,17 @@ describe("interface size", () => {
     expect(resolveInterfaceRootSize(1, 0.4)).toBe(13);
   });
 
+  it("keeps the old small-view sizes for the smallest and largest", () => {
+    expect([0, 1, 2].map((f) => resolveInterfaceRootSize(f, 0.5))).toEqual([
+      12, 14, 16
+    ]);
+    expect([0, 1, 2].map((f) => resolveInterfaceRootSize(f, 0.4))).toEqual([
+      12, 13, 16
+    ]);
+    expect(resolveInterfaceRootSize(0.5, 0.4)).toBe(12.5);
+    expect(resolveInterfaceRootSize(1.5, 0.4)).toBe(14.5);
+  });
+
   it("labels sizes from the default", () => {
     expect(resolveInterfaceSizeLabel(1)).toBe("Default");
     expect(resolveInterfaceSizeLabel(2)).toBe("Larger +2");
