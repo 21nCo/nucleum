@@ -1,0 +1,21 @@
+client/surfaces/settings/appearance/AppearanceSettings.svelte
+  s_c1ab9a5d1a1a26::t_00867abf59fc4e 114-115,139-143
+client/surfaces/settings/appearance/AppearanceSettings.restore-pair.test.ts
+  s_c1ab9a5d1a1a26::t_2e7271c3a987eb 118,122-152,157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "958608f1ee4b5e92abb5a55a416b2107c657e5ce",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
