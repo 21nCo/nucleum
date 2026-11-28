@@ -1,5 +1,6 @@
 import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
 import type { InterfaceApp } from '@nucleum/schema/interfaces';
+import type { RecordSetWrite } from '../../api/router.js';
 
 export type JsonSchema = Record<string, unknown>;
 export type CallToolResult = ReturnType<typeof structuredResult>;
@@ -17,13 +18,15 @@ export interface McpApiCall {
 
 /**
  * The trusted context of one MCP request: the app, the scopes the caller's
- * token holds for it, and a way to call that app's v1 API as the caller.
+ * token holds for it, and ways to call that app's v1 API as the caller.
  * Built by the HTTP route after authentication, never from tool arguments.
  */
 export interface McpCaller {
   app: InterfaceApp;
   scopes: readonly string[];
   callApi(call: McpApiCall): Promise<Response>;
+  /** Stores records together through the v1 API's `createRecordSet`, which has no route. */
+  createRecordSet(write: RecordSetWrite): Promise<Response>;
 }
 
 /** Tool argument that carries the v1 API's `Idempotency-Key`. */

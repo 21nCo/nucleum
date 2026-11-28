@@ -1,0 +1,246 @@
+import { AsyncResource } from 'node:async_hooks';
+import { createHash, randomUUID } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
+import type { SyncContext, SyncServer } from '../datafn/server.js';
+import { resolveAccountUserNamespace } from '../datafn/namespace.js';
+import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import { captureNote, type CaptureNoteInput } from '../mcp/tools/capture-note.js';
+import { buildNoteTree } from '../mcp/tools/note-tree.js';
+import { createRecordSet, type InterfaceApiServices, type StoredTransaction } from './router.js';
+
+const base = 'http://127.0.0.1:8787';
+
+type Headers = Record<string, string>;
+type Body = Record<string, unknown>;
+type Executor = SyncServer['executor'];
+interface Step { mutation: Body & { id: string; record: Body } }
+
+let harness: AccountTestHarness;
+let cookie: Headers;
+let actorId: string;
+let memotronWrite: Headers;
+let sequence = 0;
+
+async function call(path: string, headers: Headers, body: unknown): Promise<Response> {
+  return harness.app.fetch(new Request(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body)
+  }));
+}
+
+/** Builds a throwaway sign-up credential at runtime that meets the password policy. */
+function generateCredential(): string {
+  return [randomUUID().toUpperCase(), randomUUID(), '!'].join('');
+}
+
+async function seed(...mutations: Body[]): Promise<void> {
+  const response = await call('/datafn/mutation', cookie, mutations.map((mutation) => {
+    sequence += 1;
+    return { version: 1, clientId: 'record-set-test', mutationId: `record-set-${sequence}`, ...mutation };
+  }));
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
+const encryption = (enabled: boolean) => ({
+  resource: 'kv', operation: 'merge', id: 'kv:nucleum:e2ee', record: { value: { version: 1, enabled, updatedAt: 1 } }
+});
+
+/** The stored nodes with these ids, as the account's own session reads them. */
+async function storedNodes(ids: readonly string[]): Promise<Body[]> {
+  const response = await call('/datafn/query', cookie, {
+    resource: 'node', version: 1, filters: { id: { in: [...ids] } }, limit: 100,
+    metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true }
+  });
+  expect(response.status, await response.clone().text()).toBe(200);
+  return ((await response.json()) as { result: { data: Body[] } }).result.data;
+}
+
+/**
+ * Services over the harness's DataFn executor that record each transact
+ * call's steps and each search index update. `beforeWrite` runs once just
+ * before the write's DataFn call, outside its async context (as another
+ * request would), `rewrite` may change the steps that call sends, and
+ * `transactionReads` the reads of the write's in-transaction check.
+ */
+function servicesAround(hooks: {
+  beforeWrite?: () => Promise<void>;
+  rewrite?: (steps: Step[]) => void;
+  transactionReads?: (transaction: StoredTransaction) => StoredTransaction;
+  /** Fails the write's first database transaction as unsupported, before its check runs. */
+  failFirstTransaction?: boolean;
+  idempotencyStore?: ConditionalKVStoreAdapter;
+} = {}) {
+  const transacts: Step[][] = [];
+  const indexed: Body[] = [];
+  let beforeWrite = hooks.beforeWrite ?? null;
+  let failTransaction = hooks.failFirstTransaction === true;
+  const checks = { count: 0 };
+  const outside = AsyncResource.bind((run: () => Promise<void>) => run());
+  const services: InterfaceApiServices = {
+    authenticate: (request) => harness.services.auth.provider.authenticate(request),
+    readStored: harness.services.readSyncRecord,
+    findStored: harness.services.findSyncRecords,
+    inWriteTransaction: (check, write) => harness.services.inSyncWriteTransaction(async (transaction) => {
+      if (failTransaction) {
+        failTransaction = false;
+        throw new Error('savepoints not supported');
+      }
+      checks.count += 1;
+      await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
+    }, write),
+    ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
+    getSearchIndex: () => ({ provider: { updateIndices: async (update) => { indexed.push(...update.records as Body[]); } } }),
+    logError: () => undefined,
+    getSyncServer: async () => {
+      const executor = (await harness.services.getSyncServer()).executor;
+      const wrapped: Executor = {
+        schema: executor.schema,
+        query: (payload, context) => executor.query(payload, context),
+        mutate: (payload, context) => executor.mutate(payload, context),
+        search: (payload, context) => executor.search(payload, context),
+        transact: async <TResult>(payload: unknown, context?: SyncContext) => {
+          const steps = (payload as { steps: Step[] }).steps;
+          hooks.rewrite?.(steps);
+          transacts.push(steps);
+          const run = beforeWrite;
+          beforeWrite = null;
+          if (run) await outside(run);
+          return executor.transact<TResult>(payload, context);
+        }
+      };
+      return { executor: wrapped } as unknown as SyncServer;
+    }
+  };
+  const send = (input: CaptureNoteInput, headers: Headers = memotronWrite) =>
+    captureNote((write) => createRecordSet('memotron', services, new Request(`${base}/mcp/memotron`, {
+      method: 'POST', headers
+    }), write), input);
+  return { send, transacts, indexed, checks };
+}
+
+async function created(response: Response): Promise<Body[]> {
+  expect(response.status, await response.clone().text()).toBe(201);
+  return ((await response.json()) as { data: Body[] }).data;
+}
+
+async function problem(response: Response, status: number, code: string): Promise<void> {
+  expect(response.status, await response.clone().text()).toBe(status);
+  expect(await response.json()).toMatchObject({ code });
+}
+
+const text = '# Plan\nFirst step\n## Detail\n- More';
+
+beforeAll(async () => {
+  harness = createAccountTestHarness({ enableRateLimit: false });
+  const signUp = await call('/auth/sign-up/password', { origin: base }, {
+    email: 'record-set@example.test', password: generateCredential(), sessionMode: 'hybrid'
+  });
+  expect(signUp.status).toBe(200);
+  actorId = ((await signUp.clone().json()) as { data: { session: { actorId: string } } }).data.session.actorId;
+  const cookies = signUp.headers.getSetCookie().map((entry) => entry.split(';')[0]);
+  const csrf = cookies.find((entry) => entry.startsWith('nucleus.csrf='))?.split('=')[1] ?? '';
+  cookie = { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
+  const key = await call('/auth/api-keys', cookie, { name: 'record set', scopes: ['memotron:read', 'memotron:write'] });
+  expect(key.status).toBe(201);
+  memotronWrite = { authorization: `Bearer ${((await key.json()) as { data: { secret: string } }).data.secret}` };
+});
+
+describe('createRecordSet', () => {
+  it('stores the note tree in one transact call and indexes every stored record', async () => {
+    const { send, transacts, indexed } = servicesAround();
+    const data = await created(await send({ text, title: 'Planning' }));
+    const ids = data.map((row) => String(row.id));
+    expect(transacts).toHaveLength(1);
+    expect(transacts[0].map((step) => step.mutation.id)).toEqual(ids);
+    // Every record holds the fields the app's capture builds, under the ids the write chose.
+    const expected = buildNoteTree(text, 'Planning', ids);
+    const stored = new Map((await storedNodes(ids)).map((row) => [row.id, row]));
+    expected.forEach((record) => expect(stored.get(record.id)).toMatchObject(record));
+    expect(indexed.map((row) => row.id)).toEqual(ids);
+    expect(indexed.every((row) => row.__ns === resolveAccountUserNamespace(actorId))).toBe(true);
+    expect(data[0]).toMatchObject({ contentType: 'NODULAR_MARKDOWN', label: 'Planning', text: '# Plan' });
+  });
+
+  it('stores nothing when the write fails after storing part of the set', async () => {
+    let reads = 0;
+    let last = '';
+    const { send, transacts, indexed } = servicesAround({
+      rewrite: (steps) => { last = steps[steps.length - 1].mutation.id; },
+      // Every step has run in the transaction when its check reads the last block back and fails.
+      transactionReads: (transaction) => ({
+        ...transaction,
+        read: async (resource, id, namespace) => {
+          if (resource === 'node') reads += 1;
+          if (id === last) throw new Error('readback failed');
+          return transaction.read(resource, id, namespace);
+        }
+      })
+    });
+    await problem(await send({ text }), 500, 'internal');
+    expect(reads).toBe(5);
+    const ids = transacts[0].map((step) => step.mutation.id);
+    expect(ids).toHaveLength(5);
+    expect(await storedNodes(ids)).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('stores nothing when DataFn retries the set one step at a time', async () => {
+    const { send, transacts, indexed, checks } = servicesAround({ failFirstTransaction: true });
+    await problem(await send({ text }), 500, 'internal');
+    // The retry ran the first step in a transaction of its own, which the check rolled back.
+    expect(checks.count).toBe(1);
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('refuses the write inside its transaction when encryption turns on after the route check', async () => {
+    const { send, transacts, indexed } = servicesAround({ beforeWrite: () => seed(encryption(true)) });
+    try {
+      await problem(await send({ text }), 409, 'end_to_end_encrypted');
+    } finally {
+      await seed(encryption(false));
+    }
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('replays a keyed set by its ids when DataFn no longer holds its replay record, and only for the same text', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = await created(await servicesAround().send({ text, idempotencyKey }));
+    // A retry DataFn still recognises is deduped.
+    const deduped = await servicesAround().send({ text, idempotencyKey });
+    expect(deduped.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(deduped)).toEqual(first);
+    // One it no longer recognises meets the stored ids, which hold this text's tree.
+    const lostReplay = (steps: Step[]) => steps.forEach((step) => { step.mutation.mutationId = `${String(step.mutation.mutationId)}-lost`; });
+    const replayed = await servicesAround({ rewrite: lostReplay }).send({ text, idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(first);
+    await problem(await servicesAround({ rewrite: lostReplay }).send({ text: `${text}\nchanged`, idempotencyKey }), 422,
+      'idempotency_key_reused');
+    expect((await storedNodes(first.map((row) => String(row.id)))).map((row) => row.id).sort())
+      .toEqual(first.map((row) => row.id).sort());
+  });
+
+  it('asks a key still being written to retry without writing', async () => {
+    const fingerprint = createHash('sha256').update(JSON.stringify({ text })).digest('hex');
+    const store = {
+      setIfAbsent: async () => ({ inserted: false, existing: JSON.stringify({ fingerprint, state: 'pending', owner: 'other' }) })
+    } as unknown as ConditionalKVStoreAdapter;
+    const { send, transacts } = servicesAround({ idempotencyStore: store });
+    const response = await send({ text, idempotencyKey: 'record-set-in-progress' });
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(response.headers.get('retry-after')).toBe('1');
+    expect(transacts).toEqual([]);
+  });
+
+  it('refuses input it cannot store before writing', async () => {
+    const { send, transacts } = servicesAround();
+    await problem(await send({ text: ' \n\t' }), 422, 'validation_failed');
+    await problem(await send({ text: Array.from({ length: 100 }, (_, line) => `Line ${line}`).join('\n') }), 422, 'validation_failed');
+    expect(await created(await send({ text: Array.from({ length: 99 }, (_, line) => `Line ${line}`).join('\n') }))).toHaveLength(100);
+    expect(transacts).toHaveLength(1);
+  });
+});

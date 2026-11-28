@@ -4,6 +4,7 @@ import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
   authenticateAppToken,
   createInterfaceApiRouter,
+  createRecordSet,
   toProblem,
   type InterfaceApiServices
 } from '../api/router.js';
@@ -91,7 +92,8 @@ function methodNotAllowed(): Response {
 /**
  * Authenticates the bearer token as the v1 API does and requires the app's
  * read scope. Returns the transport's auth info, which carries the scopes
- * the token holds for the app and a v1 API client acting as it.
+ * the token holds for the app and a v1 API client acting as it, whose
+ * record-set writes authenticate the same token again with the write scope.
  */
 async function authenticate(
   app: InterfaceApp,
@@ -117,7 +119,8 @@ async function authenticate(
         headers: apiHeaders,
         ...(body ? { body: JSON.stringify(body) } : {})
       }));
-    }
+    },
+    createRecordSet: (write) => createRecordSet(app, services, request, write)
   };
   return {
     token: authorization.replace(/^bearer\s+/i, ''),
