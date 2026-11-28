@@ -22,13 +22,16 @@ vi.mock("@nucleum/shared-state/notifications/notification.store", () => ({
 vi.mock("@nucleum/features/records/identity/identity-collections", () => ({
   queryAddableCollections: (
     _resource: string,
-    options: { search?: string; name?: string } = {}
+    options: { search?: string } = {}
   ) =>
     new Promise((resolve, reject) => {
-      if (options.name) mocks.names.push({ resolve, reject, name: options.name });
-      else if (options.search)
+      if (options.search)
         mocks.searches.push({ resolve, reject, search: options.search });
       else mocks.recent.push({ resolve, reject });
+    }),
+  queryCollectionsNamed: (_resource: string, name: string) =>
+    new Promise((resolve, reject) => {
+      mocks.names.push({ resolve, reject, name });
     })
 }));
 

@@ -196,6 +196,7 @@
         isSteppableSpace(current as ISpaceResourceNavItem))
     )
       return;
+    navRevision += 1;
     selectedItemId = null;
     drilledResource = undefined;
     activeHeadingId = undefined;
@@ -236,6 +237,7 @@
 
   /** Shows a record opened from inside the selected item, in its place. */
   function openWithinItem(id: string) {
+    navRevision += 1;
     const resourceType = determineResourceType(id as never);
     if (
       resourceType === Resource.unknown ||
@@ -254,6 +256,7 @@
 
   /** Closes whatever is open, leaving the space with no item shown. */
   export function deselect() {
+    navRevision += 1;
     drilledResource = undefined;
     captureTarget = undefined;
     selectedItemId = null;
@@ -262,6 +265,7 @@
   }
 
   function closeItem() {
+    navRevision += 1;
     if (drilledResource) {
       drilledResource = undefined;
       return;
@@ -310,6 +314,7 @@
   }
 
   function openItem(item: ISpaceResourceNavItem) {
+    navRevision += 1;
     captureTarget = undefined;
     drilledResource = undefined;
     itemListViews.touch();
@@ -321,6 +326,7 @@
 
   /** Opens a page and scrolls its content to a heading. */
   async function openHeading(item: ISpaceResourceNavItem, headingId: string) {
+    navRevision += 1;
     captureTarget = undefined;
     drilledResource = undefined;
     selectedItemId = item.id;
@@ -338,6 +344,7 @@
    * the keyboard does; Enter or its Open button opens it.
    */
   function activateSpace(item: ISpaceResourceNavItem) {
+    navRevision += 1;
     captureTarget = undefined;
     drilledResource = undefined;
     itemListViews.touch();
@@ -480,6 +487,7 @@
 
   /** Opens Capture in the content area; its saved nodes join the space. */
   function startCapture(parentId?: string) {
+    navRevision += 1;
     drilledResource = undefined;
     captureTarget = { parentId };
   }
@@ -495,14 +503,14 @@
   ) {
     const isShown = captureTarget === target;
     if (isShown) captureTarget = undefined;
-    let since = navigationState();
+    let since = navRevision;
     for (const node of nodes) {
       const isOpened = await addRecord(
         { id: node.id.toString(), label: "" },
         target.parentId,
         { isOpened: isShown, since }
       );
-      if (isOpened) since = navigationState();
+      if (isOpened) since = navRevision;
     }
   }
 
@@ -511,7 +519,9 @@
     return {
       onSaved: (nodes: { id: IRecordId }[]) => addCapturedNodes(nodes, target),
       onClose: () => {
-        if (captureTarget === target) captureTarget = undefined;
+        if (captureTarget !== target) return;
+        navRevision += 1;
+        captureTarget = undefined;
       }
     };
   }
@@ -522,19 +532,12 @@
     if (id) editingItemId = id;
   }
 
-  /** What the side nav shows, to tell whether the user moved on meanwhile. */
-  function navigationState() {
-    return { selectedItemId, drilledResource, captureTarget, activeHeadingId };
-  }
-
-  function isSameNavigation(state: ReturnType<typeof navigationState>) {
-    return (
-      state.selectedItemId === selectedItemId &&
-      state.drilledResource === drilledResource &&
-      state.captureTarget === captureTarget &&
-      state.activeHeadingId === activeHeadingId
-    );
-  }
+  /**
+   * Advances with every change of what the side nav shows, made by the user
+   * or the space, so a late save can tell that the user moved on meanwhile,
+   * even back to where they were.
+   */
+  let navRevision = 0;
 
   /** Adds a record to the space; true when it opened the added item. */
   async function addRecord(
@@ -546,11 +549,11 @@
     parentId: string | undefined,
     options: {
       isOpened?: boolean;
-      /** What the side nav showed when the add began; opens only if unchanged. */
-      since?: ReturnType<typeof navigationState>;
+      /** The navigation revision when the add began; opens only if unchanged. */
+      since?: number;
     } = {}
   ) {
-    const before = options.since ?? navigationState();
+    const before = options.since ?? navRevision;
     const newId = await store.addResource({
       resourceId: record.id,
       label: record.label,
@@ -567,7 +570,7 @@
       ISpaceResourceNavItem | undefined;
     if (
       options.isOpened !== false &&
-      isSameNavigation(before) &&
+      before === navRevision &&
       added &&
       added.resourceType !== Resource.space &&
       isSpaceItemOpenable(added.resourceType, product)

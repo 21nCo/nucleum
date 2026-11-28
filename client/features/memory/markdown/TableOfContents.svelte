@@ -58,6 +58,19 @@
     isJumpSettled = true;
   }
 
+  /**
+   * A heading of this note's own editor. The same note can be open twice,
+   * such as in a space and beside it, so headings are looked up inside this
+   * editor rather than by id across the page.
+   */
+  function headingElement(id: string) {
+    const editor = document.getElementById(`markDown-${mdId}`);
+    return (
+      editor?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`) ??
+      (editor ? null : document.getElementById(id))
+    );
+  }
+
   /** The nearest element around `element` that scrolls, or the page. */
   function scrollerOf(element: Element | null) {
     for (let node = element; node; node = node.parentElement) {
@@ -78,7 +91,7 @@
    * panel beside it.
    */
   function isInNoteScroller(target: EventTarget | null) {
-    const heading = jumpedId ? document.getElementById(jumpedId) : null;
+    const heading = jumpedId ? headingElement(jumpedId) : null;
     if (!heading) return true;
     const element =
       target instanceof Element ? target : document.activeElement;
@@ -92,7 +105,7 @@
   function isNoteScroll(event: Event) {
     const target = event.target;
     if (target === document || target === window) return true;
-    const heading = jumpedId ? document.getElementById(jumpedId) : null;
+    const heading = jumpedId ? headingElement(jumpedId) : null;
     return !heading || (target instanceof Node && target.contains(heading));
   }
 
@@ -152,7 +165,7 @@
     jumpedId = undefined;
     const tops = headingBlocks
       .map((block: { id: string }) => {
-        const element = document.getElementById(block.id);
+        const element = headingElement(block.id);
         return element
           ? { id: block.id, top: element.getBoundingClientRect().top }
           : undefined;
@@ -166,7 +179,7 @@
 
   function scrollToHeading(e: MouseEvent, id: string) {
     e.preventDefault();
-    const element = document.getElementById(id);
+    const element = headingElement(id);
     if (element) {
       jumpedId = id;
       currentId = id;

@@ -284,4 +284,33 @@ describe("Capture in a space's section", () => {
     expect(space.nav().activeItemId).toBe("item-zero");
     space.unmount();
   });
+
+  it("does not open a saved note after the user went elsewhere and came back", async () => {
+    const space = await mountSpace();
+    const open = (name: string) =>
+      space.nav().onOpen({
+        id: `item-${name}`,
+        label: name,
+        type: "resource",
+        resourceId: `node:${name}`,
+        resourceType: "node"
+      } as Parameters<ISpaceNavContext["onOpen"]>[0]);
+    open("zero");
+    await settle();
+    let finishAdd = () => {};
+    mocks.pendingAdd = new Promise<void>((resolve) => (finishAdd = resolve));
+    mocks.addPanels.at(-1)!.onCreateNode();
+    await settle();
+    mocks.captures.at(-1)!.onSaved([{ id: "node:new" }]);
+    await settle();
+    open("one");
+    await settle();
+    open("zero");
+    await settle();
+    finishAdd();
+    await settle();
+    expect(mocks.added).toHaveLength(1);
+    expect(space.nav().activeItemId).toBe("item-zero");
+    space.unmount();
+  });
 });

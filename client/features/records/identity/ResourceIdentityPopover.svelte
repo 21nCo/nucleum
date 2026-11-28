@@ -12,7 +12,10 @@
     resolveAddChoices,
     type IdentityCollection
   } from "@nucleum/features/records/identity/resource-identity";
-  import { queryAddableCollections } from "@nucleum/features/records/identity/identity-collections";
+  import {
+    queryAddableCollections,
+    queryCollectionsNamed
+  } from "@nucleum/features/records/identity/identity-collections";
 
   let {
     getCollections,
@@ -105,7 +108,7 @@
     const token = ++searchToken;
     searchedQuery = "";
     Promise.all([
-      queryAddableCollections(collectionResource, { name: needle }),
+      queryCollectionsNamed(collectionResource, needle),
       queryAddableCollections(collectionResource, { search: needle })
     ])
       .then(([named, containing]) => {
