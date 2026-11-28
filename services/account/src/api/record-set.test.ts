@@ -99,6 +99,15 @@ function servicesAround(hooks: {
   encryptionReadFails?: boolean;
   /** Fails every search index removal, after recording its ids in `removalAttempts`. */
   deleteFails?: boolean;
+  /** Fails every stored read of the set made after an upsert was sent. */
+  storedReadFails?: boolean;
+  /** The search index to update, so two calls can share one. */
+  index?: Map<string, Body>;
+  /**
+   * Runs the n-th entry at the n-th upsert, before it applies and outside
+   * the write's async context, as `beforeIndex` runs at the first update.
+   */
+  beforeUpserts?: ((index: Map<string, Body>) => Promise<void>)[];
 } = {}) {
   const transacts: Step[][] = [];
   /** Every document upserted, in order. */
@@ -106,7 +115,7 @@ function servicesAround(hooks: {
   /** The ids of every document removed, in order. */
   const unindexed: string[] = [];
   /** The search index as the updates leave it, by id. */
-  const index = new Map<string, Body>();
+  const index = hooks.index ?? new Map<string, Body>();
   /** The ids of every removal sent to the search index, whether it applied or failed. */
   const removalAttempts: string[] = [];
   /** Every message logged through `logError`, in order. */
@@ -125,7 +134,10 @@ function servicesAround(hooks: {
       if (hooks.encryptionReadFails && upsertSent && id === 'kv:nucleum:e2ee') throw new Error('kv store unavailable');
       return harness.services.readSyncRecord(resource, id, namespace);
     },
-    findStored: harness.services.findSyncRecords,
+    findStored: async (resource, where, namespace) => {
+      if (hooks.storedReadFails && upsertSent && resource === 'node') throw new Error('sync database unavailable');
+      return harness.services.findSyncRecords(resource, where, namespace);
+    },
     inWriteTransaction: (check, write) => harness.services.inSyncWriteTransaction(async (transaction) => {
       if (failTransaction) {
         failTransaction = false;
@@ -143,7 +155,7 @@ function servicesAround(hooks: {
       }
       if (hooks.indexFails) throw new Error('search provider unavailable');
       if (update.operation === 'delete' && hooks.deleteFails) throw new Error('search provider unavailable');
-      const run = beforeIndex;
+      const run = beforeIndex ?? (update.operation === 'delete' ? undefined : hooks.beforeUpserts?.[upsertCount - 1]);
       beforeIndex = null;
       if (run) await outside(() => run(index));
       const partial = update.operation === 'delete' || upsertCount !== (hooks.partialUpsertAt ?? 1) ? null : partialUpsert;
@@ -574,11 +586,15 @@ describe('createRecordSet', () => {
       const hooks = replayPaths[path]();
       const first = await created(await servicesAround(hooks.first()).send({ text, idempotencyKey }));
       await nextMillisecond();
+      const again = async (extra: Parameters<typeof servicesAround>[0] = {}) => {
+        const services = servicesAround({ ...hooks.retry(), ...retryHooks, ...extra });
+        return { services, response: await services.send({ text, idempotencyKey }) };
+      };
       return {
         first,
+        again,
         retry: async (extra: Parameters<typeof servicesAround>[0] = {}) => {
-          const services = servicesAround({ ...hooks.retry(), ...retryHooks, ...extra });
-          const response = await services.send({ text, idempotencyKey });
+          const { services, response } = await again(extra);
           expect(response.headers.get('idempotent-replayed')).toBe('true');
           return { services, rows: await created(response) };
         }
@@ -641,7 +657,7 @@ describe('createRecordSet', () => {
       }
     });
 
-    it('removes the documents of earlier passes when encryption turns on during a later upsert', async () => {
+    it('removes the unedited documents of earlier passes when encryption turns on during a later upsert, keeping an edited block\'s', async () => {
       const { first, retry } = await capture();
       const block = String(first[2].id);
       try {
@@ -655,14 +671,14 @@ describe('createRecordSet', () => {
           partialUpsertAt: 2
         });
         expect(rows).toEqual(first);
-        expect(services.index.size).toBe(0);
-        expect(new Set(services.removalAttempts)).toEqual(new Set(first.map((row) => String(row.id))));
+        expect([...services.index.keys()]).toEqual([block]);
+        expect(new Set(services.removalAttempts)).toEqual(new Set(first.filter((row) => row.id !== block).map((row) => String(row.id))));
       } finally {
         await seed(encryption(false));
       }
     });
 
-    it('removes a document of an earlier pass whose removal is pending when encryption turns on during a later upsert', async () => {
+    it('removes a document of an earlier pass whose removal is pending when encryption turns on during a later upsert, keeping an edited block\'s', async () => {
       const { first, retry } = await capture();
       const edited = String(first[2].id);
       const trashed = String(first[3].id);
@@ -679,7 +695,8 @@ describe('createRecordSet', () => {
           partialUpsertAt: 2
         });
         expect(rows).toEqual(first);
-        expect(services.index.size).toBe(0);
+        expect([...services.index.keys()]).toEqual([edited]);
+        expect(services.removalAttempts).toContain(trashed);
       } finally {
         await seed(encryption(false));
       }
@@ -691,7 +708,106 @@ describe('createRecordSet', () => {
       expect(rows).toEqual(first);
       expect(services.index.size).toBe(0);
       expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
-      expect(indexLog(services.logged)).toEqual(['v1 API encryption setting read failed; the replayed documents are removed']);
+      expect(indexLog(services.logged)).toEqual(['v1 API encryption setting read failed; the unedited replayed documents are removed']);
+    });
+
+    it('keeps the document of a row edited during its upsert when the encryption setting cannot be read after it', async () => {
+      const { first, retry } = await capture();
+      const root = String(first[0].id);
+      const index = new Map<string, Body>();
+      const { services, rows } = await retry({
+        index,
+        encryptionReadFails: true,
+        partialUpsert: async () => {
+          await seed({ resource: 'node', operation: 'merge', id: root, record: { label: 'Edited plan' } });
+          index.set(root, { ...index.get(root), id: root, label: 'Edited plan' });
+        }
+      });
+      expect(rows).toEqual(first);
+      expect(index.get(root)).toMatchObject({ label: 'Edited plan' });
+      expect(new Set(services.removalAttempts)).toEqual(new Set(first.slice(1).map((row) => String(row.id))));
+      expect(indexLog(services.logged)).toEqual([
+        'v1 API search index update failed; the write stands',
+        'v1 API encryption setting read failed; the unedited replayed documents are removed'
+      ]);
+    });
+
+    it('removes nothing and logs both failures when neither the setting nor the set can be read after its upsert', async () => {
+      const { first, retry } = await capture();
+      const { services, rows } = await retry({ encryptionReadFails: true, storedReadFails: true });
+      expect(rows).toEqual(first);
+      expect(services.removalAttempts).toEqual([]);
+      expect(services.index.size).toBe(first.length);
+      expect(indexLog(services.logged)).toEqual([
+        'v1 API encryption setting read failed; the unedited replayed documents are removed',
+        'v1 API search index cleanup read failed; replayed documents may remain'
+      ]);
+    });
+
+    it('removes the documents a failed cleanup left when the key is sent again with encryption on', async () => {
+      const { first, retry, again } = await capture();
+      const index = new Map<string, Body>();
+      try {
+        await retry({ index, partialUpsert: () => seed(encryption(true)), deleteFails: true });
+        expect(index.size).toBeGreaterThan(0);
+        const { services, response } = await again({ index });
+        if (path === 'a finished key') expect(await created(response)).toEqual(first);
+        else await problem(response, 409, 'end_to_end_encrypted');
+        expect(index.size).toBe(0);
+        expect(services.indexed).toEqual([]);
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('keeps the document of a block the app edits after encryption turns on and removes the unedited ones', async () => {
+      const { first, retry } = await capture();
+      const block = String(first[2].id);
+      const index = new Map<string, Body>();
+      try {
+        const { services, rows } = await retry({
+          index,
+          partialUpsert: async () => {
+            await seed(encryption(true));
+            await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Encrypted step', text: 'Encrypted step' } });
+            index.set(block, { id: block, label: 'Encrypted step', text: 'Encrypted step' });
+          }
+        });
+        expect(rows).toEqual(first);
+        expect([...index.keys()]).toEqual([block]);
+        expect(index.get(block)).toMatchObject({ label: 'Encrypted step' });
+        expect(new Set(services.removalAttempts)).toEqual(new Set(first.filter((row) => row.id !== block).map((row) => String(row.id))));
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('ends with the index equal to the stored rows when a row changes during every pass, logging the ids it could not confirm', async () => {
+      const { first, retry } = await capture();
+      const [edited, trashed, deleted] = [first[2], first[3], first[4]].map((row) => String(row.id));
+      const edit = async (index: Map<string, Body>, label: string) => {
+        await seed({ resource: 'node', operation: 'merge', id: edited, record: { label, text: label } });
+        index.set(edited, { ...index.get(edited), id: edited, label, text: label });
+      };
+      const { services, rows } = await retry({
+        beforeUpserts: [
+          async (index) => {
+            await edit(index, 'Edit 1');
+            await seed({ resource: 'node', operation: 'delete', id: deleted });
+            index.delete(deleted);
+          },
+          async (index) => {
+            await edit(index, 'Edit 2');
+            await seed({ resource: 'node', operation: 'trash', id: trashed });
+            index.set(trashed, { ...index.get(trashed), id: trashed, trashedAt: Date.now() });
+          },
+          (index) => edit(index, 'Edit 3')
+        ]
+      });
+      expect(rows).toEqual(first);
+      expect(new Set(services.index.keys())).toEqual(new Set(first.map((row) => String(row.id)).filter((id) => id !== trashed && id !== deleted)));
+      expect(services.index.get(edited)).toMatchObject({ label: 'Edit 3', text: 'Edit 3' });
+      expect(indexLog(services.logged)).toEqual([`v1 API search index may be stale for ${edited} after the replay pass limit`]);
     });
 
     it('logs a failed removal of the documents it sent and still answers the replay', async () => {
@@ -729,7 +845,7 @@ describe('createRecordSet', () => {
     });
   });
 
-  it('answers a finished key as before and indexes nothing once the account turns encryption on', async () => {
+  it('answers a finished key as before, indexes nothing and removes the set\'s documents once the account turns encryption on', async () => {
     const idempotencyKey = `record-set-${randomUUID()}`;
     const claims = new Map<string, string>();
     const first = await created(await servicesAround({ idempotencyStore: claimStore(claims) }).send({ text, idempotencyKey }));
@@ -740,7 +856,7 @@ describe('createRecordSet', () => {
       expect(replayed.headers.get('idempotent-replayed')).toBe('true');
       expect(await created(replayed)).toEqual(first);
       expect(retry.indexed).toEqual([]);
-      expect(retry.unindexed).toEqual([]);
+      expect([...retry.unindexed].sort()).toEqual(first.map((row) => String(row.id)).sort());
     } finally {
       await seed(encryption(false));
     }
