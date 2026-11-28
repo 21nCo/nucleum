@@ -298,4 +298,17 @@ describe('capture_link', () => {
         .toMatchObject({ url: 'https://example.test/a%20b%E2%80%AFc?q=d%E2%80%AFe' });
     });
   });
+
+  it('accepts a backslash in the query or the fragment', async () => {
+    await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
+      expect(await ok(client, 'capture_link', { url: 'https://example.test/search?q=C:\\docs' }))
+        .toMatchObject({ url: 'https://example.test/search?q=C:\\docs' });
+      expect(await ok(client, 'capture_link', { url: 'https://example.test?q=a\\b' }))
+        .toMatchObject({ url: 'https://example.test/?q=a\\b' });
+      expect(await ok(client, 'capture_link', { url: 'https://example.test/manual#C:\\docs' }))
+        .toMatchObject({ url: 'https://example.test/manual' });
+      expect(await ok(client, 'capture_link', { url: 'https://example.test/manual?q=a#b\\c' }))
+        .toMatchObject({ url: 'https://example.test/manual?q=a' });
+    });
+  });
 });
