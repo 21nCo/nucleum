@@ -86,6 +86,8 @@ function servicesAround(hooks: {
    * updating `index` itself) between the write's read and its index update.
    */
   beforeIndex?: (index: Map<string, Body>) => Promise<void>;
+  /** Reports every failed step as a PostgreSQL sync database does a duplicate insert: an internal failed query. */
+  failsAsPostgres?: boolean;
 } = {}) {
   const transacts: Step[][] = [];
   /** Every document upserted, in order. */
@@ -142,6 +144,7 @@ function servicesAround(hooks: {
           const run = beforeWrite;
           beforeWrite = null;
           if (run) await outside(run);
+          if (hooks.failsAsPostgres) return asPostgres(() => executor.transact<{ ok: boolean; results: unknown[] }>(payload, context)) as TResult;
           if (!hooks.stepwise) return executor.transact<TResult>(payload, context);
           const results: unknown[] = [];
           for (const step of steps) {
@@ -165,6 +168,19 @@ function servicesAround(hooks: {
       method: 'POST', headers
     }), write), input);
   return { send, transacts, indexed, unindexed, index, checks };
+}
+
+/** A failed insert as the PostgreSQL sync adapter reports it: DataFn sees a failed query, not a duplicate. */
+const postgresFailure = { ok: false, errors: [{ code: 'INTERNAL', message: 'Failed query: insert into "node"', path: '$' }] };
+
+async function asPostgres(transact: () => Promise<{ ok: boolean; results: unknown[] }>): Promise<unknown> {
+  try {
+    const result = await transact();
+    if (result.ok) return result;
+    return { ok: false, results: result.results.map((step) => ((step as { ok?: boolean }).ok === false ? postgresFailure : step)) };
+  } catch {
+    return { ok: false, results: [postgresFailure] };
+  }
 }
 
 /** An idempotency claim store in memory, so a finished key answers from its stored set. */
@@ -454,8 +470,13 @@ describe('createRecordSet', () => {
     const idempotencyKey = `record-set-${randomUUID()}`;
     const first = await created(await servicesAround().send({ text, idempotencyKey }));
     const root = String(first[0].id);
-    await seed({ resource: 'node', operation: 'delete', id: root });
     const blocks = first.slice(1).map((row) => String(row.id));
+    // The blocks move under another node first, as a SQL database's parent reference requires.
+    const holder = `node:${randomUUID()}`;
+    await seed({ resource: 'node', operation: 'insert', id: holder, record: { label: 'Holder', contentType: 'SIMPLE_TEXT' } },
+      ...blocks.map((id) => ({ resource: 'node', operation: 'merge', id, record: { parent: holder } })),
+      { resource: 'node', operation: 'delete', id: root });
+    expect(await storedNodes([root])).toEqual([]);
     expect(await storedNodes(blocks)).toHaveLength(blocks.length);
     // Neither the key's claim nor DataFn's replay records remain.
     await problem(await servicesAround({ rewrite: lostReplay }).send({ text, idempotencyKey }), 409, 'idempotency_conflict');
@@ -545,6 +566,18 @@ describe('createRecordSet', () => {
       expect(services.index.size).toBe(first.length);
     });
 
+    it('removes the documents it sent when encryption turns on between its read and its index update', async () => {
+      const { first, retry } = await capture();
+      try {
+        const { services, rows } = await retry({ beforeIndex: () => seed(encryption(true)) });
+        expect(rows).toEqual(first);
+        expect(services.index.size).toBe(0);
+        expect([...services.unindexed].sort()).toEqual(first.map((row) => String(row.id)).sort());
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
     it('indexes the stored parent of a block moved since the capture', async () => {
       const { first, retry } = await capture();
       // The capture puts the list item under the root; it moves under the first heading.
@@ -600,6 +633,79 @@ describe('createRecordSet', () => {
       'idempotency_key_reused');
     expect((await storedNodes(first.map((row) => String(row.id)))).map((row) => row.id).sort())
       .toEqual(first.map((row) => row.id).sort());
+  });
+
+  /** A keyed capture with no claim store, then a retry with the same key and `retryInput`. */
+  async function retryWithoutClaim(first: CaptureNoteInput, retryInput: CaptureNoteInput,
+    hooks: Parameters<typeof servicesAround>[0] = {}) {
+    const rows = await created(await servicesAround().send(first));
+    const claims = new Map<string, string>();
+    const retry = servicesAround({ idempotencyStore: claimStore(claims), ...hooks });
+    const response = await retry.send(retryInput);
+    return { rows, retry, response, claims };
+  }
+
+  it.each([
+    ['DataFn holds its replay records', {}],
+    ['DataFn holds no replay record', { rewrite: lostReplay }],
+    ['a failed insert reads as PostgreSQL reports it', { rewrite: lostReplay, failsAsPostgres: true }]
+  ])('refuses the key with another body that builds the same records when %s', async (_, hooks) => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const { rows, retry, response, claims } = await retryWithoutClaim({ text: 'Plain line', idempotencyKey },
+      { text: 'Plain line', title: 'Plain line', idempotencyKey }, hooks);
+    await problem(response, 422, 'idempotency_key_reused');
+    expect(claims.size).toBe(0);
+    const tried = retry.transacts.flat().map((step) => step.mutation.id).filter((id) => !rows.some((row) => row.id === id));
+    expect(tried.length).toBeGreaterThan(0);
+    expect(await storedNodes(tried)).toEqual([]);
+    expect(retry.indexed).toEqual([]);
+    expect(retry.unindexed).toEqual([]);
+  });
+
+  it.each([
+    ['trashed', (id: string) => seed({ resource: 'node', operation: 'trash', id })],
+    ['deleted', (id: string) => seed({ resource: 'node', operation: 'delete', id })]
+  ])('refuses the key with another body when the only block that differs was %s', async (_, remove) => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = await created(await servicesAround().send({ text: 'Plain line\nDropped line', idempotencyKey }));
+    await remove(String(first[2].id));
+    for (const hooks of [{}, { rewrite: lostReplay }]) {
+      await problem(await servicesAround(hooks).send({ text: 'Plain line\nOther line', idempotencyKey }), 422,
+        'idempotency_key_reused');
+    }
+  });
+
+  it('replays the same body after an edit with the edited record on every path', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = new Map<string, string>();
+    const first = await created(await servicesAround({ idempotencyStore: claimStore(claims) }).send({ text, idempotencyKey }));
+    const block = String(first[2].id);
+    await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Edited step', text: 'Edited step' } });
+    const answers: Body[][] = [];
+    for (const hooks of [{ idempotencyStore: claimStore(claims) }, {}, { rewrite: lostReplay },
+      { rewrite: lostReplay, failsAsPostgres: true }]) {
+      const response = await servicesAround(hooks).send({ text, idempotencyKey });
+      expect(response.headers.get('idempotent-replayed')).toBe('true');
+      answers.push(await created(response));
+    }
+    expect(answers[0].find((row) => row.id === block)).toMatchObject({ label: 'Edited step', text: 'Edited step' });
+    answers.slice(1).forEach((answer) => expect(answer).toEqual(answers[0]));
+  });
+
+  it('answers a finished claim for another body with idempotency_key_reused before writing', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = new Map<string, string>();
+    await created(await servicesAround({ idempotencyStore: claimStore(claims) }).send({ text: 'Plain line', idempotencyKey }));
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    await problem(await retry.send({ text: 'Plain line', title: 'Plain line', idempotencyKey }), 422, 'idempotency_key_reused');
+    expect(retry.transacts).toEqual([]);
+  });
+
+  it('keeps an unrelated failed write of a fresh key on the error path', async () => {
+    const { send, transacts, indexed } = servicesAround({ failsAsPostgres: true, rewrite: (steps) => { steps[1].mutation.resource = 'unknown'; } });
+    await problem(await send({ text, idempotencyKey: `record-set-${randomUUID()}` }), 500, 'internal');
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
   });
 
   it('asks a key still being written to retry without writing', async () => {
