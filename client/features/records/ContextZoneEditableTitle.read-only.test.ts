@@ -79,4 +79,12 @@ describe("ContextZoneEditableTitle", () => {
     expect(view.queryByTestId("title-input")).toBeNull();
     expect(view.getByTestId("title").textContent).toBe("Original");
   });
+
+  it("names its rename button with the title it shows", async () => {
+    const view = renderTitle(createStore(false), false);
+    await settle();
+    expect(
+      view.getByRole("button", { name: "Rename: Original" }).textContent
+    ).toContain("Original");
+  });
 });

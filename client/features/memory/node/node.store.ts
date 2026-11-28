@@ -1169,6 +1169,11 @@ export function resolveNodeContextMenu(
      * as a side panel or the cover picker, and says if it navigated.
      */
     revealEditor?: () => NoteEditorReveal;
+    /**
+     * Whether this view cannot show side panels, such as a maximized web or
+     * media note, which then offers none in its menu.
+     */
+    isPanelViewHidden?: boolean;
   }
 ): IContextMenu {
   const resourceActions = new ResourceActions(node, {
@@ -1313,15 +1318,17 @@ export function resolveNodeContextMenu(
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
-      view: [
-        ...(canHaveTraces.includes(node.contentType)
-          ? [nodeActions.tracesPane()]
-          : []),
-        nodeActions.linksPane(),
-        nodeActions.sideNotesPane(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.metadataPane
-      ],
+      view: params?.isPanelViewHidden
+        ? []
+        : [
+            ...(canHaveTraces.includes(node.contentType)
+              ? [nodeActions.tracesPane()]
+              : []),
+            nodeActions.linksPane(),
+            nodeActions.sideNotesPane(),
+            nodeStaticActions.propertiesPane,
+            nodeStaticActions.metadataPane
+          ],
       share: mediaShareAndExportGroup.items,
       open: openItems,
       danger: dangerItems
@@ -1334,12 +1341,14 @@ export function resolveNodeContextMenu(
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
-      view: [
-        nodeActions.linksPane(),
-        nodeActions.sideNotesPane(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.metadataPane
-      ],
+      view: params?.isPanelViewHidden
+        ? []
+        : [
+            nodeActions.linksPane(),
+            nodeActions.sideNotesPane(),
+            nodeStaticActions.propertiesPane,
+            nodeStaticActions.metadataPane
+          ],
       share: mediaShareAndExportGroup.items,
       open: openItems,
       danger: dangerItems

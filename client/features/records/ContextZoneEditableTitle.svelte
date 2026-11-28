@@ -253,7 +253,7 @@
     size={density?.() === "compact" ? Size.xs : Size.sm}
     isBoxed={density?.() === "bar"}
     tooltip={renameLabel}
-    ariaLabel={renameLabel}
+    ariaLabel={`${renameLabel}: ${label}`}
     testId={testId}
     class={cn("min-w-0", className)}
     onclick={() => store.toggleEditMode(true)}

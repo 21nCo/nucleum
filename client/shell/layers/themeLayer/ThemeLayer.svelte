@@ -12,6 +12,7 @@
   import { resolveFramePaletteAttribute } from "@21n/theme/frame-palette.js";
   import { resolveFrameTone } from "@21n/theme/frame-tone";
   import {
+    DEFAULT_TYPEFACE,
     resolveDarkAppStyle,
     resolveModeAppStyle,
     resolveModeTypeface
@@ -53,7 +54,7 @@
   let defaultRootFontSize = $state(16);
   let rootFontSize = $state(defaultRootFontSize + 0.6 * $view?.scale);
   let ref: HTMLDivElement;
-  const defaultTypeface = "Twenty One Native";
+  const defaultTypeface = DEFAULT_TYPEFACE;
   let typeface = $state(
     resolveModeTypeface(
       $userPreferences?.appearance ?? {},

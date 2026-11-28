@@ -38,6 +38,7 @@
   } from "@21n/ui/elements/switcher/switcher.enum";
   import FormControlLabelWrapper from "@21n/ui/elements/text/formLabel/FormControlLabelWrapper.svelte";
   import {
+    DEFAULT_TYPEFACE,
     resolveDarkAppStyle,
     resolveDarkTypeface
   } from "@nucleum/shared-state/appearance/appearance-mode";
@@ -108,11 +109,23 @@
    * Turning per-mode settings on starts dark mode as a copy of light mode;
    * turning them off makes dark mode follow light mode again.
    */
+  /**
+   * The light and dark schemes in use when the switch was turned on in this
+   * view, which turning it off puts back.
+   */
+  let pairBeforePerMode = $state<
+    { lightId?: string; darkId?: string } | undefined
+  >(undefined);
+
   function setPerMode(isOn: boolean) {
     if (isOn) {
       editingMode = Theme.DARK;
+      pairBeforePerMode = {
+        lightId: $appearance.lightColorSchemeId,
+        darkId: $appearance.darkColorSchemeId
+      };
       userPreferences.setAppearance({
-        darkTypeface: $userPreferences.appearance.typeface ?? "Sen"
+        darkTypeface: $userPreferences.appearance.typeface ?? DEFAULT_TYPEFACE
       });
       appearance.setDarkAppStyle(resolveAppStyle($appearance.appStyle));
       return;
@@ -120,6 +133,21 @@
     editingMode = Theme.LIGHT;
     userPreferences.setAppearance({ darkTypeface: null });
     appearance.setDarkAppStyle(null);
+    const before = pairBeforePerMode;
+    pairBeforePerMode = undefined;
+    if (before) {
+      appearance.setColorSchemePair(before.lightId, before.darkId);
+      return;
+    }
+    if (
+      findColorSchemeFamilyByPair(
+        schemeFamilies,
+        $appearance.lightColorSchemeId,
+        $appearance.darkColorSchemeId
+      )
+    ) {
+      return;
+    }
     const family = findColorSchemeFamilyForMixedPair(
       schemeFamilies,
       $appearance.lightColorSchemeId,
@@ -207,7 +235,8 @@
               families={schemeFamilies}
               selected={findColorSchemeFamily(
                 schemeFamilies,
-                $appearance.lightColorSchemeId
+                $appearance.lightColorSchemeId,
+                "light"
               )}
               onSelect={(family) =>
                 appearance.setColorSchemePair(family.lightId, undefined)}
@@ -266,7 +295,8 @@
             families={schemeFamilies}
             selected={findColorSchemeFamily(
               schemeFamilies,
-              $appearance.darkColorSchemeId
+              $appearance.darkColorSchemeId,
+              "dark"
             )}
             onSelect={(family) =>
               appearance.setColorSchemePair(undefined, family.darkId)}
@@ -274,7 +304,9 @@
         </div>
         <TypefaceSelector
           label={{ label: "Font", orientation: Orientation.Vertical }}
-          value={darkTypeface ?? $userPreferences.appearance.typeface ?? "Sen"}
+          value={darkTypeface ??
+            $userPreferences.appearance.typeface ??
+            DEFAULT_TYPEFACE}
           onSelect={(event) =>
             userPreferences.setAppearance({ darkTypeface: event.detail })}
           size={Size.sm}

@@ -1,5 +1,9 @@
 <script lang="ts">
   import {
+    mediaNodeTypeList,
+    webNodeTypeList
+  } from "@nucleum/features/memory/node/node.type";
+  import {
     type AccessMode,
     ResourceAccessPoint
   } from "@nucleum/datafn/resource.type";
@@ -81,13 +85,26 @@
   $effect(() => {
     narrowOverview.set(isNarrowOverviewShown);
   });
+  /**
+   * A maximized web or media note shows only its content, so it offers no
+   * side panels: only its own tab, and no panels in its menu.
+   */
+  const isPanelViewHidden = $derived(
+    isMaximized &&
+      [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
+  );
+  const panelViewHidden = writable(false);
+  $effect(() => {
+    panelViewHidden.set(isPanelViewHidden);
+  });
 
   const adaptedStore = derived(
-    [node, narrowOverview],
-    ([$node, $narrowOverview]): IResourcePageWithPanels => ({
+    [node, narrowOverview, panelViewHidden],
+    ([$node, $narrowOverview, $panelViewHidden]): IResourcePageWithPanels => ({
       id: $node.id,
-      panel:
-        !$narrowOverview && $node.panel === ResourcePanelType.INFO
+      panel: $panelViewHidden
+        ? ($node.defaultPanel ?? ResourcePanelType.OVERVIEW)
+        : !$narrowOverview && $node.panel === ResourcePanelType.INFO
           ? ResourcePanelType.OVERVIEW
           : $node.panel,
       defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
@@ -117,7 +134,9 @@
   }
 
   let panels = $derived(
-    resolvePanelOptions($node, { isConstrainedWidth: isNarrowOverviewShown })
+    resolvePanelOptions($node, {
+      isConstrainedWidth: isNarrowOverviewShown
+    }).slice(0, isPanelViewHidden ? 1 : undefined)
   );
 
   /** A note's body shows its title; the top bar shows it once that scrolls away. */
@@ -168,6 +187,7 @@
   contextMenuResolver={() =>
     resolveNodeContextMenu($node, ResourceAccessPoint.SELF, {
       accessMode,
+      isPanelViewHidden,
       isConstrainedWidth,
       isContentView,
       contentState,

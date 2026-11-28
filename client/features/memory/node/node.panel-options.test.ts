@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
-import { resolvePanelOptions } from "@nucleum/features/memory/node/node.store";
+import {
+  resolveNodeContextMenu,
+  resolvePanelOptions
+} from "@nucleum/features/memory/node/node.store";
+import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import type { INode } from "@nucleum/features/memory/node/node.type";
 
 function note(contentType: NodeType) {
@@ -37,5 +41,15 @@ describe("resolvePanelOptions", () => {
     expect(values(note(NodeType.SIMPLE_TEXT), true)).not.toContain(
       ResourcePanelType.INFO
     );
+  });
+
+  it("offers no side panels in a maximized media note's menu", () => {
+    const values = (isPanelViewHidden: boolean) =>
+      resolveNodeContextMenu(note(NodeType.PDF), ResourceAccessPoint.SELF, {
+        isPanelViewHidden
+      }).flatMap((group) => group.items.map((item) => item.value));
+    expect(values(false)).toContain(ResourcePanelType.LINKS);
+    expect(values(true)).not.toContain(ResourcePanelType.LINKS);
+    expect(values(true)).not.toContain(ResourcePanelType.SIDENOTES);
   });
 });
