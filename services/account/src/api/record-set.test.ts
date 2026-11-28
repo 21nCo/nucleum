@@ -303,10 +303,13 @@ describe('createRecordSet', () => {
     const removed = String(first[2].id);
     await seed({ resource: 'node', operation: 'delete', id: removed });
     const remaining = first.filter((row) => row.id !== removed);
-    // The key's claim is done: the set is read back.
-    const finished = await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey });
+    // The key's claim is done: the set is read back, and its visible records indexed.
+    const done = servicesAround({ idempotencyStore: claims });
+    const finished = await done.send({ text, idempotencyKey });
     expect(finished.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(finished)).toEqual(remaining);
+    expect(done.transacts).toEqual([]);
+    expect(done.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     // No claim, so the set is written again and DataFn replays every step.
     const { send, indexed } = servicesAround();
     const replayed = await send({ text, idempotencyKey });
@@ -333,6 +336,38 @@ describe('createRecordSet', () => {
     expect(retry.indexed.map((row) => row.label)).toEqual(rows.map((row) => row.label));
   });
 
+  it('indexes every record when a finished key replays a first write whose indexing failed', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = new Map<string, string>();
+    const first = servicesAround({ idempotencyStore: claimStore(claims), indexFails: true });
+    const rows = await created(await first.send({ text, idempotencyKey }));
+    expect(first.indexed).toEqual([]);
+    // The failed index update does not fail the write: the key is finished.
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['done']);
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    const replayed = await retry.send({ text, idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(rows);
+    expect(retry.transacts).toEqual([]);
+    expect(retry.indexed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(retry.indexed.every((row) => row.__ns === resolveAccountUserNamespace(actorId))).toBe(true);
+    expect(retry.indexed.map((row) => row.label)).toEqual(rows.map((row) => row.label));
+  });
+
+  it('indexes every record when a keyed retry meets the ids of a first write whose indexing failed', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ indexFails: true });
+    const rows = await created(await first.send({ text, idempotencyKey }));
+    expect(first.indexed).toEqual([]);
+    // Neither the key's claim nor DataFn's replay records remain: the write meets its stored ids.
+    const retry = servicesAround({ rewrite: lostReplay });
+    const replayed = await retry.send({ text, idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(rows);
+    expect(retry.indexed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(retry.indexed.every((row) => row.__ns === resolveAccountUserNamespace(actorId))).toBe(true);
+  });
+
   /**
    * Sends the same key and text twice after `remove` changes the first set:
    * once with the key's claim done (the set is read back) and once with no
@@ -344,47 +379,51 @@ describe('createRecordSet', () => {
     const claims = claimStore();
     const first = await created(await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey }));
     await remove(first);
-    const finished = await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey });
+    const done = servicesAround({ idempotencyStore: claims });
+    const finished = await done.send({ text, idempotencyKey });
     const claimed = new Map<string, string>();
     const unclaimed = servicesAround({ idempotencyStore: claimStore(claimed) });
     const replayed = await unclaimed.send({ text, idempotencyKey });
     const states = [...claimed.values()].map((value) => (JSON.parse(value) as { state: string }).state);
-    return { first, finished, replayed, unclaimed, states };
+    return { first, finished, done, replayed, unclaimed, states };
   }
 
   it('replays a keyed set with a trashed block the same way with and without a finished key', async () => {
-    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+    const { first, finished, done, replayed, unclaimed, states } = await replayAfter((rows) =>
       seed({ resource: 'node', operation: 'trash', id: String(rows[2].id) }));
     const remaining = first.filter((row) => row.id !== first[2].id);
     expect(await created(finished)).toEqual(remaining);
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(replayed)).toEqual(remaining);
     expect((await storedNodes([String(first[2].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
-    // The replay indexes the visible records; the trashed block stays out.
+    // Both replays index the visible records; the trashed block stays out.
+    expect(done.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     expect(unclaimed.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     // The replay answered 201, so it finished the key.
     expect(states).toEqual(['done']);
   });
 
   it('answers a keyed set whose root was trashed with idempotency_conflict with and without a finished key', async () => {
-    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+    const { first, finished, done, replayed, unclaimed, states } = await replayAfter((rows) =>
       seed({ resource: 'node', operation: 'trash', id: String(rows[0].id) }));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
     // An error answer leaves the key unfinished: its claim was freed.
     expect(states).toEqual([]);
     expect((await storedNodes([String(first[0].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
+    expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
   });
 
   it('answers a keyed set with every record removed with idempotency_conflict with and without a finished key', async () => {
-    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+    const { first, finished, done, replayed, unclaimed, states } = await replayAfter((rows) =>
       // Blocks before the root, which a SQL database's parent reference requires.
       seed(...[...rows].reverse().map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
     expect(states).toEqual([]);
     expect(await storedNodes(first.map((row) => String(row.id)))).toEqual([]);
+    expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
   });
 
@@ -419,7 +458,8 @@ describe('createRecordSet', () => {
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(replayed)).toEqual(finished);
     expect(await storedNodes([removed])).toEqual([]);
-    expect(stepwise.indexed).toEqual([]);
+    // The id-conflict replay indexes the visible records, never the removed block.
+    expect(stepwise.indexed.map((row) => row.id)).toEqual(finished.map((row) => row.id));
   });
 
   it('refuses the write inside its transaction when encryption turns on after the route check', async () => {

@@ -1046,14 +1046,23 @@ export async function createRecordSet(
       status: 201,
       headers: replayed ? { 'idempotent-replayed': 'true' } : {}
     });
-    if (keyed.state === 'done') return respond(await keyedRecordSet(app, contract, caller, ids), true);
+    // Every 201 replay, whichever path reached it, indexes the records still
+    // visible: the first write may have stopped or failed before indexing.
+    // Removed or trashed records stay out and are never restored.
+    const replay = async (stored: ReplayedSet): Promise<Response> => {
+      await indexWritten(caller, contract.resource, ...stored.visible);
+      return respond(stored.answer, true);
+    };
+    if (keyed.state === 'done') {
+      // The finished claim binds the key to this body, so records edited since replay as they are now.
+      const stored = await replayKeyedRecordSet(app, contract, caller, buildRecordSet(write, ids), false);
+      if (stored === null) throw idempotencyConflict();
+      return await replay(stored);
+    }
     // The same records may be mid-write; waiting is cheaper than racing their ids.
     if (keyed.state === 'in_progress') throw idempotencyInProgress();
     return await keyed.write(async (committed) => {
-      const records = write.build(ids);
-      if (records.length !== ids.length || records.some((record, index) => record.id !== ids[index])) {
-        throw new Error('A record set built records other than the ids it was given.');
-      }
+      const records = buildRecordSet(write, ids);
       // After a finished key replays, and before anything is stored.
       await refuseEncrypted(caller);
       const payloads = await Promise.all(records.map(async (record, index) => {
@@ -1080,18 +1089,14 @@ export async function createRecordSet(
         // another record holds one of them. A keyed
         // set answers as a finished key does, from what is still visible; a
         // set whose ids show no earlier write stored nothing.
-        const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records) : null;
+        const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records, true) : null;
         if (stored === null) {
           if (keyed.enabled && error.used) throw idempotencyConflict();
           caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
           throw new ApiProblem(500, 'internal', 'The request could not be completed.');
         }
         await committed();
-        // A retry DataFn deduped lands here, and the first write may have
-        // stopped before indexing: index what is still visible, as v1 create
-        // indexes its replay. Removed or trashed records stay out.
-        await indexWritten(caller, contract.resource, ...stored.visible);
-        return respond(stored.answer, true);
+        return await replay(stored);
       }
       const { result, rows } = outcome;
       if (result.ok) {
@@ -1106,10 +1111,10 @@ export async function createRecordSet(
         return respond(answered.map((row) => project(contract, row)), result.deduped === true);
       }
       if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
-      const stored = await replayKeyedRecordSet(app, contract, caller, records);
+      const stored = await replayKeyedRecordSet(app, contract, caller, records, true);
       if (stored === null) throw idempotencyConflict();
       await committed();
-      return respond(stored.answer, true);
+      return await replay(stored);
     });
   } catch (error) {
     return toProblem(error, services).toResponse();
@@ -1123,41 +1128,43 @@ async function recordSetIds(resource: string, keyed: KeyedWrite, size: number): 
     : `${resourceIdPrefix(resource)}:${crypto.randomUUID()}`));
 }
 
-/**
- * The visible records of a keyed set, in write order, read in one query.
- * The set's first record must still be visible; later ones removed since
- * are left out.
- */
-async function keyedRecordSet(
-  app: InterfaceApp,
-  contract: InterfaceResourceContract,
-  caller: Caller,
-  ids: readonly string[]
-): Promise<Row[]> {
-  const rows = await readRecordSet(app, contract, caller, ids);
-  if (!rows.has(ids[0])) throw idempotencyConflict();
-  return ids.flatMap((id) => {
-    const row = rows.get(id);
-    return row ? [project(contract, row)] : [];
-  });
+/** The records `write` builds for `ids`, checked to hold exactly those ids in order. */
+function buildRecordSet(write: RecordSetWrite, ids: readonly string[]): Row[] {
+  const records = write.build(ids);
+  if (records.length !== ids.length || records.some((record, index) => record.id !== ids[index])) {
+    throw new Error('A record set built records other than the ids it was given.');
+  }
+  return records;
 }
 
 /**
- * Replays a keyed set whose write found its ids taken, as `keyedRecordSet`
- * answers a finished key: the visible records in write order, later ones
- * removed since left out. It replays only when every one of them still
- * holds the fields this body builds; otherwise the key was used for another
- * body. `visible` holds those records whole for the search index (a read
- * may leave a reference field out; the record holds the built value), and
- * `answer` the rows as read, projected as a finished key answers them. Null when no record of the set is visible:
- * none is stored.
+ * A keyed set read back for a replay: `visible` holds its visible records
+ * whole for the search index (a read may leave a reference field out; the
+ * built record holds it, and the stored fields win), and `answer` the rows
+ * as read, projected as the create answer.
+ */
+interface ReplayedSet {
+  visible: Row[];
+  answer: Row[];
+}
+
+/**
+ * Reads a keyed set back for a replay: its visible records in write order,
+ * ones removed or trashed since left out. The set's first record must still
+ * be visible, else `idempotency_conflict`. With `verify` (the write found
+ * its ids taken, with no finished claim binding the key to this body),
+ * every visible record must still hold the fields this body builds, else
+ * the key was used for another body: `idempotency_key_reused`. Without it
+ * (a finished claim), records edited since replay as they are now. Null
+ * when no record of the set is visible.
  */
 async function replayKeyedRecordSet(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
   caller: Caller,
-  records: readonly Row[]
-): Promise<{ visible: Row[]; answer: Row[] } | null> {
+  records: readonly Row[],
+  verify: boolean
+): Promise<ReplayedSet | null> {
   const ids = records.map((record) => String(record.id));
   const rows = await readRecordSet(app, contract, caller, ids);
   if (rows.size === 0) return null;
@@ -1166,7 +1173,7 @@ async function replayKeyedRecordSet(
   const replayed = records.flatMap((record) => {
     const row = rows.get(String(record.id));
     if (row === undefined) return [];
-    if (!holdsRecord(references, row, record)) throw idempotencyKeyReused();
+    if (verify && !holdsRecord(references, row, record)) throw idempotencyKeyReused();
     return [{ record, row }];
   });
   return {
