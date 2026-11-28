@@ -262,7 +262,11 @@ describe('capture_link', () => {
   it('refuses a URL that is not an absolute http or https URL and writes nothing', async () => {
     await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
       const before = await webPages(client);
-      for (const url of ['example.test/page', '/relative', 'ftp://example.test/file', 'javascript:alert(1)', 'mailto:a@example.test']) {
+      for (const url of [
+        'example.test/page', '/relative', 'ftp://example.test/file', 'javascript:alert(1)', 'mailto:a@example.test',
+        'https:///reports', 'https:/example.test/path', 'https:\\\\example.test/path', 'https://\\example.test/path',
+        'https://exa\nmple.test/page', 'https://example.test/pa\tge', 'https://exa mple.test/page'
+      ]) {
         expect(await failure(client, 'capture_link', { url }), url).toEqual({
           code: 'validation_failed',
           message: 'The request body is invalid.',

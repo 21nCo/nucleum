@@ -70,17 +70,36 @@ export function captureLinkTool(app: InterfaceApp): McpFnToolDefinition<McpCalle
   };
 }
 
+/**
+ * An http or https scheme, `//` and a non-empty authority with no whitespace,
+ * slash or backslash, checked on the raw input: the URL parser would
+ * otherwise repair `https:///reports` or `https:/example.test` into a URL
+ * with a different host than the one given.
+ */
+const ABSOLUTE_HTTP_URL = /^https?:\/\/[^\s/\\?#]+(?:[/?#]\S*)?$/i;
+
 /** The URL without its fragment, or null unless it is an absolute http or https URL with a host. */
 function webPageUrl(text: string): URL | null {
+  const raw = text.trim();
+  if (hasControlCharacter(raw) || !ABSOLUTE_HTTP_URL.test(raw)) return null;
   let url: URL;
   try {
-    url = new URL(text.trim());
+    url = new URL(raw);
   } catch {
     return null;
   }
   if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return null;
   url.hash = '';
   return url;
+}
+
+/** Whether the text holds an ASCII control character, which the URL parser would silently drop. */
+function hasControlCharacter(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }
 
 /**
