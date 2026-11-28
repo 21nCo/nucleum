@@ -1,0 +1,90 @@
+import type { McpFnObjectSchema, McpFnToolDefinition } from '@mcpfn/core';
+import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
+import { validationProblem } from '../../api/problem.js';
+import { resourceSegment } from '../../api/resources.js';
+import {
+  IDEMPOTENCY_ARGUMENT,
+  SCOPES_METADATA,
+  idempotencySchema,
+  toolResult,
+  type McpCaller
+} from './shared.js';
+
+/** The node content type the apps give a saved web page. */
+const WEB_PAGE = 'WEB_PAGE';
+const MAX_URL_LENGTH = 2048;
+
+/**
+ * The `capture_link` tool, served by the apps that expose nodes (Memotron
+ * and Nucleum): saves a web page as one `WEB_PAGE` node through the app's
+ * v1 node create route, as the app's link capture does. The URL must be an
+ * absolute http or https URL; its fragment is dropped, and the label
+ * defaults to the URL's host and path. The create route applies the write
+ * scope check, idempotency and search indexing, so a repeat with the same
+ * `idempotencyKey` returns the first node without writing again.
+ */
+export function captureLinkTool(app: InterfaceApp): McpFnToolDefinition<McpCaller> {
+  const { restPath, scopes } = interfaceContract[app];
+  return {
+    name: 'capture_link',
+    title: 'Capture a link',
+    description:
+      'Saves a web page link as a note (a `WEB_PAGE` node) and returns the node. `url` must be an absolute ' +
+      'http or https URL; its `#fragment` is dropped. `label` defaults to the URL\'s host and path. ' +
+      `Requires ${scopes.write}${app === 'nucleum' ? '' : ' (or nucleum)'}. ` +
+      `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', minLength: 1, maxLength: MAX_URL_LENGTH, description: 'The page\'s http or https URL.' },
+        label: { type: 'string', minLength: 1, description: 'The note\'s title; defaults to the URL\'s host and path.' },
+        notes: { type: 'string', description: 'Notes to keep with the link.' },
+        isStarred: { type: 'boolean', description: 'Star the note.' },
+        [IDEMPOTENCY_ARGUMENT]: idempotencySchema
+      },
+      required: ['url'],
+      additionalProperties: false
+    } as McpFnObjectSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    metadata: { [SCOPES_METADATA]: [scopes.read, scopes.write] },
+    handler: async (args, caller) => {
+      const url = webPageUrl(String(args.url));
+      if (url === null) {
+        return toolResult(validationProblem([{ pointer: '/url', detail: 'url must be an absolute http or https URL.' }])
+          .toResponse());
+      }
+      const body: Record<string, unknown> = {
+        contentType: WEB_PAGE,
+        url: url.href,
+        label: typeof args.label === 'string' ? args.label : defaultLabel(url)
+      };
+      if (typeof args.notes === 'string') body.notes = args.notes;
+      if (typeof args.isStarred === 'boolean') body.isStarred = args.isStarred;
+      return toolResult(await caller.callApi({
+        method: 'POST',
+        path: `${restPath}/${resourceSegment('node')}`,
+        body,
+        ...(typeof args[IDEMPOTENCY_ARGUMENT] === 'string' ? { idempotencyKey: args[IDEMPOTENCY_ARGUMENT] } : {})
+      }));
+    }
+  };
+}
+
+/** The URL without its fragment, or null unless it is an absolute http or https URL with a host. */
+function webPageUrl(text: string): URL | null {
+  let url: URL;
+  try {
+    url = new URL(text.trim());
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') return null;
+  url.hash = '';
+  return url;
+}
+
+/** The app's default web page label: host and path, without a leading `www.` or a bare `/` path. */
+function defaultLabel(url: URL): string {
+  const path = url.pathname === '/' ? '' : url.pathname;
+  return `${url.hostname}${path}`.replace(/^www\./, '');
+}

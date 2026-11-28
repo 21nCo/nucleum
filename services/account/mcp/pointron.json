@@ -1292,7 +1292,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Search records. Full-text search over objective, task, event. Requires pointron:read (or nucleum).",
+      "description": "Finds pointron records whose text matches `q` and returns them best match first, each with its resource, id, relevance score and fields. Covers `objective` (Goals, projects and routines with optional parents), `task` (Dated tasks, optionally under an objective), `event` (Calendar events). Pass `resource` to search only one of them; read a match again with its `get_<resource>` tool. Requires pointron:read (or nucleum).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1300,7 +1300,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Search text (required)."
+            "description": "Text to search for."
           },
           "resource": {
             "type": "string",
@@ -1315,13 +1315,55 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
-            "default": 20
+            "default": 20,
+            "description": "Most matches to return."
           }
         },
         "required": [
           "q"
         ],
         "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "description": "Matches, best first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resource": {
+                  "type": "string",
+                  "enum": [
+                    "objective",
+                    "task",
+                    "event"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number"
+                },
+                "record": {
+                  "type": "object",
+                  "description": "The record's fields, as its get tool returns them."
+                }
+              },
+              "required": [
+                "resource",
+                "id",
+                "score",
+                "record"
+              ]
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1654,5 +1696,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "bd2b581bf60da88bcb663f1784170d6778e1cf57ae992fb35ab6c51d7676388b"
+  "hash": "d874a5ca54fdb6dced7be2c1cf654de9e23e0cd38765b0a552b52bd14057f06a"
 }

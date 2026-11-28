@@ -11,6 +11,56 @@
   },
   "tools": [
     {
+      "name": "capture_link",
+      "title": "Capture a link",
+      "description": "Saves a web page link as a note (a `WEB_PAGE` node) and returns the node. `url` must be an absolute http or https URL; its `#fragment` is dropped. `label` defaults to the URL's host and path. Requires memotron:write (or nucleum). Pass `idempotencyKey` to make retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The page's http or https URL."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The note's title; defaults to the URL's host and path."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes to keep with the link."
+          },
+          "isStarred": {
+            "type": "boolean",
+            "description": "Star the note."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{1,255}$",
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "metadata": {
+        "nucleum/requiredScopes": [
+          "memotron:read",
+          "memotron:write"
+        ]
+      }
+    },
+    {
       "name": "create_collection",
       "title": "Create a collection",
       "description": "Create a collection. Collections and types of the app's records. Requires memotron:write (or nucleum). Pass `idempotencyKey` to make retries safe.",
@@ -858,7 +908,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Search records. Full-text search over node, file. Requires memotron:read (or nucleum).",
+      "description": "Finds memotron records whose text matches `q` and returns them best match first, each with its resource, id, relevance score and fields. Covers `node` (Notes, links and other memory nodes), `file` (File records; uploads go through the files API). Pass `resource` to search only one of them; read a match again with its `get_<resource>` tool. Requires memotron:read (or nucleum).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -866,7 +916,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Search text (required)."
+            "description": "Text to search for."
           },
           "resource": {
             "type": "string",
@@ -880,13 +930,54 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
-            "default": 20
+            "default": 20,
+            "description": "Most matches to return."
           }
         },
         "required": [
           "q"
         ],
         "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "description": "Matches, best first.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resource": {
+                  "type": "string",
+                  "enum": [
+                    "node",
+                    "file"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "number"
+                },
+                "record": {
+                  "type": "object",
+                  "description": "The record's fields, as its get tool returns them."
+                }
+              },
+              "required": [
+                "resource",
+                "id",
+                "score",
+                "record"
+              ]
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1103,5 +1194,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "052d17f61a72b6479a681dff5dd1724aa04236f47e1ec6f216426fd9bc64ff7d"
+  "hash": "a52435e8f53b5df8c8228bace2e783b0fc253e49176086cd53718b6c538e0424"
 }
