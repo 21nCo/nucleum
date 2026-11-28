@@ -115,15 +115,46 @@ describe("AppearanceSettings dark mode switch round trip", () => {
     ).toContain("Default");
   });
 
-  it("puts back the schemes in use before the switch was turned on", async () => {
+  it("keeps a family picked while the switch was on", async () => {
     await startWith(blueLight, blueDark);
     await fireEvent.click(perModeSwitch());
     await flush();
-    appearance.setColorSchemePair(redLight, undefined);
+    appearance.setColorSchemePair(undefined, oxideDark);
     await flush();
-    expect(pair()).toEqual([redLight, blueDark]);
     await fireEvent.click(perModeSwitch());
     await flush();
+    expect(pair()).toEqual([blueLight, oxideDark]);
+    expect(
+      screen.getByTestId("color-scheme-family-picker").textContent
+    ).toContain("Default");
+  });
+
+  it("keeps the schemes of a profile applied while the switch was on", async () => {
+    await startWith(blueLight, blueDark);
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    appearance.update((a) => ({
+      ...a,
+      lightColorSchemeId: blueLight,
+      darkColorSchemeId: oxideDark
+    }));
+    userPreferences.setAppearance({ darkTypeface: "Sen" });
+    await flush();
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(pair()).toEqual([blueLight, oxideDark]);
+  });
+
+  it("follows the light scheme's family when the schemes picked while on are mixed", async () => {
+    await startWith(blueLight, oxideDark);
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    appearance.setColorSchemePair(undefined, blueDark);
+    appearance.setColorSchemePair(redLight, undefined);
+    await flush();
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
     expect(pair()).toEqual([blueLight, blueDark]);
   });
 

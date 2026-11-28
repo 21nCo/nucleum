@@ -111,7 +111,8 @@
    */
   /**
    * The light and dark schemes in use when the switch was turned on in this
-   * view, which turning it off puts back.
+   * view. Turning it off puts them back while they are still in use, so a
+   * round trip leaves the schemes as they were.
    */
   let pairBeforePerMode = $state<
     { lightId?: string; darkId?: string } | undefined
@@ -135,7 +136,11 @@
     appearance.setDarkAppStyle(null);
     const before = pairBeforePerMode;
     pairBeforePerMode = undefined;
-    if (before) {
+    const isUnchanged =
+      !!before &&
+      before.lightId === $appearance.lightColorSchemeId &&
+      before.darkId === $appearance.darkColorSchemeId;
+    if (isUnchanged) {
       appearance.setColorSchemePair(before.lightId, before.darkId);
       return;
     }
