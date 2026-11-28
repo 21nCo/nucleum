@@ -158,13 +158,21 @@ export function resolveAppearanceProfilesState(
   return { profiles, applied, isModified };
 }
 
-/** Preference patch that applies a profile's settings and records it as applied in one write. */
+/**
+ * Preference patch that applies a profile's settings and records it as
+ * applied in one write. A profile saved before a field existed, such as dark
+ * mode's own font, applies that field's default rather than keeping the
+ * current value.
+ */
 export function resolveApplyProfilePatch(
   preferences: Pick<IUserGlobalPreferences, "appearance">,
   profile: AppearanceProfile
 ): Partial<IUserGlobalPreferences> {
   return {
-    appearance: { ...preferences.appearance, ...profile.settings },
+    appearance: {
+      ...preferences.appearance,
+      ...normalizeSettings(profile.settings)
+    },
     appliedAppearanceProfileId: profile.id
   };
 }

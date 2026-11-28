@@ -14,6 +14,7 @@
     type IdentityCollection
   } from "@nucleum/features/records/identity/resource-identity";
   import {
+    CollectionNameUndecidedError,
     queryAddableCollections,
     queryCollectionsNamed
   } from "@nucleum/features/records/identity/identity-collections";
@@ -70,6 +71,11 @@
   let searchedQuery = $state("");
   /** The typed name whose search failed, until it is retried. */
   let failedQuery = $state<string | undefined>(undefined);
+  /**
+   * The typed name too many collection names contain to tell whether it is
+   * taken; Create waits for a longer name.
+   */
+  let undecidedQuery = $state<string | undefined>(undefined);
   let searchToken = 0;
   /** Recent and searched collections; a searched row is the newer one. */
   const candidates = $derived.by(() => {
@@ -83,6 +89,9 @@
    */
   const isSettled = $derived(
     !isLoading && (!query.trim() || searchedQuery === query.trim())
+  );
+  const isNameUndecided = $derived(
+    !!query.trim() && undecidedQuery === query.trim()
   );
   const isSearchFailed = $derived(
     !!query.trim() && failedQuery === query.trim()
@@ -111,19 +120,29 @@
   function search(needle: string) {
     const token = ++searchToken;
     searchedQuery = "";
+    undecidedQuery = undefined;
     Promise.all([
-      queryCollectionsNamed(collectionResource, needle),
+      queryCollectionsNamed(collectionResource, needle).then(
+        (named) => ({ named, isUndecided: false }),
+        (error) => {
+          if (error instanceof CollectionNameUndecidedError) {
+            return { named: [], isUndecided: true };
+          }
+          throw error;
+        }
+      ),
       queryAddableCollections(collectionResource, { search: needle })
     ])
-      .then(([named, containing]) => {
+      .then(([{ named, isUndecided }, containing]) => {
         if (token !== searchToken) return;
         const ids = new Set(named.map((c) => c.id.toString()));
         searched = [
           ...named,
           ...containing.filter((c) => !ids.has(c.id.toString()))
         ];
-        searchedQuery = needle;
         failedQuery = undefined;
+        if (isUndecided) undecidedQuery = needle;
+        else searchedQuery = needle;
       })
       .catch((error) => {
         if (token !== searchToken) return;
@@ -170,6 +189,7 @@
     searched = [];
     searchedQuery = "";
     failedQuery = undefined;
+    undecidedQuery = undefined;
     tick().then(() => addButton?.focus());
   }
 
@@ -316,6 +336,13 @@
             class="px-2 py-0.5 rounded-md text-fgs1 hover:bg-bgs2"
             onclick={retrySearch}>Retry</button
           >
+        </div>
+      {:else if isNameUndecided}
+        <div
+          class="px-2 py-2 text-b2 text-fgs3"
+          data-testid="resource-identity-name-undecided"
+        >
+          Many collections contain this name. Type more of it to create one.
         </div>
       {:else if rowCount === 0}
         <div class="px-2 py-2 text-b2 text-fgs3">

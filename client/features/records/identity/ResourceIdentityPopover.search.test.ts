@@ -20,6 +20,7 @@ vi.mock("@nucleum/shared-state/notifications/notification.store", () => ({
   toasts: { error: vi.fn() }
 }));
 vi.mock("@nucleum/features/records/identity/identity-collections", () => ({
+  CollectionNameUndecidedError: class extends Error {},
   queryAddableCollections: (
     _resource: string,
     options: { search?: string } = {}
@@ -186,6 +187,22 @@ describe("ResourceIdentityPopover collection search", () => {
     expect(view.queryByTestId("resource-identity-search")).toBeNull();
     expect(document.activeElement).toBe(
       view.getByTestId("resource-identity-add")
+    );
+  });
+
+  it("offers no Create for a name too many collections contain, and asks for more of it", async () => {
+    const { CollectionNameUndecidedError } = await import(
+      "@nucleum/features/records/identity/identity-collections"
+    );
+    const view = await openSearch("a");
+    mocks.recent.at(-1)!.resolve([]);
+    mocks.names.at(-1)!.reject(new CollectionNameUndecidedError());
+    mocks.searches.at(-1)!.resolve(OLD);
+    await settle();
+    expect(view.queryByTestId("resource-identity-create")).toBeNull();
+    expect(view.getByTestId("resource-identity-name-undecided")).toBeTruthy();
+    expect(view.getByTestId("resource-identity-choice").textContent).toContain(
+      "Old team"
     );
   });
 });

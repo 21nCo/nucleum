@@ -59,11 +59,24 @@ export async function queryAddableCollections(
     .map(toIdentityCollection);
 }
 
+/** Most pages of names the exact-name lookup reads before it gives up. */
+export const NAMED_LOOKUP_PAGE_LIMIT = 5;
+
+/** Thrown when too many names contain the one looked up to tell if it is taken. */
+export class CollectionNameUndecidedError extends Error {
+  constructor() {
+    super("Too many collection names contain this one to check it");
+    this.name = "CollectionNameUndecidedError";
+  }
+}
+
 /**
  * Active collections that hold `resource` items named `name`, in any letter
  * case and ignoring spaces around the saved name. The lookup pages through
- * every name containing it (LIKE's own characters in `name` widen that)
- * until a name that is `name` turns up or none are left.
+ * the names containing it (LIKE's own characters in `name` widen that) until
+ * a name that is `name` turns up or none are left. It reads at most
+ * NAMED_LOOKUP_PAGE_LIMIT pages and then throws CollectionNameUndecidedError,
+ * as a short name can be part of very many others.
  */
 export async function queryCollectionsNamed(
   resource: Resource,
@@ -71,12 +84,13 @@ export async function queryCollectionsNamed(
 ): Promise<IdentityCollection[]> {
   const wanted = name.trim().toLowerCase();
   const label = { $ilike: containsPattern(name.trim()) };
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const page = await queryPage(resource, label, offset);
+  for (let pageIndex = 0; pageIndex < NAMED_LOOKUP_PAGE_LIMIT; pageIndex++) {
+    const page = await queryPage(resource, label, pageIndex * PAGE_SIZE);
     const named = page
       .filter(activeResourceFilter)
       .filter((record) => (record.label ?? "").trim().toLowerCase() === wanted)
       .map(toIdentityCollection);
     if (named.length > 0 || page.length < PAGE_SIZE) return named;
   }
+  throw new CollectionNameUndecidedError();
 }

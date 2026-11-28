@@ -17,6 +17,8 @@ vi.mock("@nucleum/datafn/datafn.store", () => ({
 }));
 
 import {
+  CollectionNameUndecidedError,
+  NAMED_LOOKUP_PAGE_LIMIT,
   containsPattern,
   queryCollectionsNamed
 } from "@nucleum/features/records/identity/identity-collections";
@@ -70,5 +72,15 @@ describe("queryCollectionsNamed", () => {
     expect(mocks.queries[0]?.filters).toMatchObject({
       label: { $ilike: "%Work%" }
     });
+  });
+
+  it("stops after its page limit and reports the name as undecided", async () => {
+    mocks.pages = Array.from({ length: NAMED_LOOKUP_PAGE_LIMIT + 2 }, (_, index) =>
+      lookalikes(200, `p${index}`)
+    );
+    await expect(queryCollectionsNamed(Resource.node, "a")).rejects.toBeInstanceOf(
+      CollectionNameUndecidedError
+    );
+    expect(mocks.queries).toHaveLength(NAMED_LOOKUP_PAGE_LIMIT);
   });
 });

@@ -132,6 +132,31 @@
     return resolveExitSave().save;
   }
 
+  let fieldRef = $state<HTMLDivElement | undefined>(undefined);
+  /** Set while focus is on the field's own Save or Cancel, not its input. */
+  let isFocusOnFieldControl = false;
+
+  function onFieldFocusIn(event: FocusEvent) {
+    isFocusOnFieldControl = !(event.target instanceof HTMLInputElement);
+  }
+
+  /**
+   * Leaving the input for the field's own Save or Cancel keeps the draft, so
+   * Cancel can still discard it; leaving the field altogether saves it.
+   */
+  function onInputBlur() {
+    if (isFocusOnFieldControl) return;
+    saveLabel().catch(() => undefined);
+  }
+
+  function onFieldFocusOut(event: FocusEvent) {
+    if (event.target instanceof HTMLInputElement) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && fieldRef?.contains(next)) return;
+    isFocusOnFieldControl = false;
+    saveLabel().catch(() => undefined);
+  }
+
   function submitLabel(next: string) {
     return queue.submit(next, (label) => store.modify({ label }));
   }
@@ -228,7 +253,13 @@
   >
   {@render trailing?.()}
 {:else if $store.isInEditMode}
-  <div class="contents" use:saveOnRemoval>
+  <div
+    class="contents"
+    bind:this={fieldRef}
+    use:saveOnRemoval
+    onfocusin={onFieldFocusIn}
+    onfocusout={onFieldFocusOut}
+  >
     <TextInput
       width="w-72"
       bind:this={inputRef}
@@ -242,7 +273,7 @@
       isPreventKeyboardToolbar={true}
       onInput={() => (isDirty = true)}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
-      onBlur={() => saveLabel().catch(() => undefined)}
+      onBlur={onInputBlur}
       onSave={() => void finish()}
       onCancel={cancel}
     />
