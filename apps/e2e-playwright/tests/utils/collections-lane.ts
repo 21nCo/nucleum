@@ -51,9 +51,15 @@ export async function openCollectionsLaneSearch(page: Page) {
   return input;
 }
 
+/**
+ * Adds a collection through the identity popover: picks the existing one
+ * when the search offers it, or creates it. With `existingId`, the
+ * collection is one the test seeded, so it must be offered and picked.
+ */
 export async function addCollectionThroughCollectionsLane(
   page: Page,
-  collectionName: string
+  collectionName: string,
+  options: { existingId?: string } = {}
 ) {
   const input = await openCollectionsLaneSearch(page);
   await input.fill(collectionName);
@@ -64,15 +70,20 @@ export async function addCollectionThroughCollectionsLane(
     .filter({ hasText: new RegExp(escapeRegex(collectionName), "i") })
     .first();
   const create = popover.getByTestId("resource-identity-create");
-  await expectAnyLocatorVisible([choice, create], {
-    message: "collection search offers the collection or to create it",
-    timeout: 10_000
-  });
-
-  if ((await choice.count()) > 0) {
+  if (options.existingId) {
+    await expect(choice).toBeVisible({ timeout: 10_000 });
+    await expect(create).toHaveCount(0);
     await choice.click({ timeout: 5_000 });
   } else {
-    await create.click({ timeout: 5_000 });
+    await expectAnyLocatorVisible([choice, create], {
+      message: "collection search offers the collection or to create it",
+      timeout: 10_000
+    });
+    if ((await choice.count()) > 0) {
+      await choice.click({ timeout: 5_000 });
+    } else {
+      await create.click({ timeout: 5_000 });
+    }
   }
 
   await expect(collectionRow(page, collectionName)).toBeVisible({
@@ -113,9 +124,11 @@ export async function openCollectionFromCollectionsLane(
   await row.click({ timeout: 5_000 });
 }
 
+/** With `id`, the opened collection must be that record. */
 export async function expectCollectionRecordOpenedFromLane(
   page: Page,
-  collectionName: string
+  collectionName: string,
+  id?: string
 ) {
   const recordSurface = page.getByTestId("resource-record-surface");
   await expect(recordSurface).toBeVisible({ timeout: 10_000 });
@@ -123,6 +136,7 @@ export async function expectCollectionRecordOpenedFromLane(
     .poll(
       () => {
         const resource = new URL(page.url()).searchParams.get("page");
+        if (id) return resource === id;
         return resource?.startsWith("collection:") ?? false;
       },
       {

@@ -446,17 +446,23 @@ test("open linked collection from objective record page collections lane @record
   const objectiveName = `ObjectiveCLNav-${token}`;
   const collectionName = `GColNav-${token}`;
 
-  await e2eSeed.collections.collection({
+  const collection = await e2eSeed.collections.collection({
     label: collectionName,
     resource: "objective"
   });
   await e2eSeed.focus.objective({ label: objectiveName });
   await openGoalRecordFromLibrary(page, objectiveName);
 
-  await addCollectionThroughCollectionsLane(page, collectionName);
+  await addCollectionThroughCollectionsLane(page, collectionName, {
+    existingId: collection.id
+  });
   await expectCollectionTagVisible(page, collectionName);
   await openCollectionFromCollectionsLane(page, collectionName);
-  await expectCollectionRecordOpenedFromLane(page, collectionName);
+  await expectCollectionRecordOpenedFromLane(
+    page,
+    collectionName,
+    collection.id
+  );
 });
 
 test("objective page status changes do not crash when collections are present @record-page", async ({
@@ -471,13 +477,15 @@ test("objective page status changes do not crash when collections are present @r
   const collectionName = `ObjStatCol-${String(suffix).slice(-6)}`;
   const objectiveName = `ObjectiveStatus-${suffix}`;
 
-  await e2eSeed.collections.collection({
+  const collection = await e2eSeed.collections.collection({
     label: collectionName,
     resource: "objective"
   });
   const objective = await e2eSeed.focus.objective({ label: objectiveName });
   await openGoalRecordFromLibrary(page, objectiveName);
-  await addCollectionThroughCollectionsLane(page, collectionName);
+  await addCollectionThroughCollectionsLane(page, collectionName, {
+    existingId: collection.id
+  });
   await expectCollectionTagVisible(page, collectionName);
 
   const statusSection = page

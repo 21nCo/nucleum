@@ -211,17 +211,23 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
     const nodeName = `NodeCLNav-${token}`;
     const collectionName = `NColNav-${token}`;
 
-    await e2eSeed.collections.collection({
+    const collection = await e2eSeed.collections.collection({
       label: collectionName,
       resource: "node"
     });
     await e2eSeed.memory.node({ label: nodeName });
     await openNodeRecordFromLibrary(page, nodeName);
 
-    await addCollectionThroughCollectionsLane(page, collectionName);
+    await addCollectionThroughCollectionsLane(page, collectionName, {
+      existingId: collection.id
+    });
     await expectCollectionTagVisible(page, collectionName);
     await openCollectionFromCollectionsLane(page, collectionName);
-    await expectCollectionRecordOpenedFromLane(page, collectionName);
+    await expectCollectionRecordOpenedFromLane(
+      page,
+      collectionName,
+      collection.id
+    );
   });
 
   test("remove collection from node record page collections lane on current page", async ({
