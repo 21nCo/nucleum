@@ -67,7 +67,7 @@ async function switchGoalRecordTab(
   });
 }
 
-const goalRecordTaskTabs = ["Overview", "Tasks"] as const;
+const goalRecordTaskTabs = ["Objective", "Overview", "Tasks"] as const;
 
 async function resolveVisibleSubGoalInput(
   page: import("@playwright/test").Page
@@ -108,6 +108,10 @@ async function addSubGoalFromRecordPage(
   ).toBeVisible({ timeout: 15_000 });
 }
 
+/**
+ * Opens a sub-objective's own page: a click on the objective's overview peeks
+ * it beside the list, and the peek's Open page button opens it.
+ */
 async function openSubGoalFromRecordPage(
   page: import("@playwright/test").Page,
   label: string
@@ -119,15 +123,19 @@ async function openSubGoalFromRecordPage(
     .first();
   await expect(subGoalButton).toBeVisible({ timeout: 10_000 });
   await subGoalButton.click({ timeout: 5_000 });
+  const peek = page.getByTestId("sub-objective-peek").filter({ visible: true });
+  await expect(peek).toBeVisible({ timeout: 10_000 });
+  await peek.getByTestId("sub-objective-peek-open").click({ timeout: 5_000 });
 }
 
+/** A parent objective in the row above the top bar title. */
 function getGoalContextBreadcrumb(
   page: import("@playwright/test").Page,
   label: string
 ) {
   return page
     .getByTestId("objective-context-breadcrumbs")
-    .locator("#breadcrumb-item-label")
+    .getByTestId("objective-context-parent")
     .filter({
       hasText: new RegExp(`^${escapeRegex(label)}$`)
     })
@@ -157,22 +165,15 @@ async function clickGoalBreadcrumb(
   await breadcrumb.click({ timeout: 5_000 });
 }
 
+/**
+ * Opens a parent further up the hierarchy. The row above the title shows the
+ * nearest three parents, so a grandparent is one of them.
+ */
 async function clickHiddenGoalBreadcrumb(
   page: import("@playwright/test").Page,
   label: string
 ) {
-  await page
-    .getByTestId("objective-context-breadcrumbs")
-    .getByRole("button", { name: "Show hidden breadcrumbs" })
-    .click({ timeout: 5_000 });
-  const breadcrumb = page
-    .locator("#breadcrumbs-overflow-popover #breadcrumb-item-label")
-    .filter({
-      hasText: new RegExp(`^${escapeRegex(label)}$`)
-    })
-    .first();
-  await expect(breadcrumb).toBeVisible({ timeout: 10_000 });
-  await breadcrumb.click({ timeout: 5_000 });
+  await clickGoalBreadcrumb(page, label);
 }
 
 async function createTaskFromGoalRecordPage(
@@ -477,16 +478,7 @@ test("objective page status changes do not crash when collections are present @r
   const objective = await e2eSeed.focus.objective({ label: objectiveName });
   await openGoalRecordFromLibrary(page, objectiveName);
   await addCollectionThroughCollectionsLane(page, collectionName);
-  await expect(page.getByTestId("collections-lane")).toBeVisible({
-    timeout: 10_000
-  });
-  await expect(
-    page
-      .getByRole("button", {
-        name: new RegExp(escapeRegex(collectionName.slice(0, 18)))
-      })
-      .first()
-  ).toBeVisible({ timeout: 10_000 });
+  await expectCollectionTagVisible(page, collectionName);
 
   const statusSection = page
     .getByText(/^Status$/i)
