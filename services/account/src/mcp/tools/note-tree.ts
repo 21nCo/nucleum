@@ -137,8 +137,26 @@ export function buildNoteTree(text: string, title: string | undefined, ids: read
       parentPath: mdParent.join('-')
     });
   }
-  return records;
+  return records.map((record) => wellFormed(record) as Row);
 }
+
+/**
+ * A value with every lone UTF-16 surrogate in its strings replaced by U+FFFD,
+ * as `String.prototype.toWellFormed` does. The app's 100-unit label slice can
+ * split a surrogate pair, and input text can hold a lone one; the sync
+ * database stores U+FFFD for either, so the records are built that way and
+ * the write's check compares them with what it stored.
+ */
+function wellFormed(value: unknown): unknown {
+  if (typeof value === 'string') return value.replace(LONE_SURROGATE, '\uFFFD');
+  if (Array.isArray(value)) return value.map(wellFormed);
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, wellFormed(entry)]));
+  }
+  return value;
+}
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /** `performEscShortcuts(NodeType.NODULAR_MARKDOWN, text)`. */
 function performEscShortcuts(text: string): LineMatch | null {

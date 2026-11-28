@@ -1073,11 +1073,13 @@ export async function createRecordSet(
           (row, index) => holdsRecord(references, row, records[index]));
       } catch (error) {
         if (!(error instanceof RecordSetRejected)) throw error;
-        // Rolled back: a replayed (deduped) step's record was removed since,
-        // or another record holds one of the ids. A keyed set already stored
-        // answers as a finished key does; anything else stored nothing.
+        // Rolled back: a record of an earlier write with this key was removed
+        // or trashed since, or another record holds one of the ids. A keyed
+        // set answers as a finished key does, from what is still visible; a
+        // set whose ids show no earlier write stored nothing.
         const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records) : null;
         if (stored === null) {
+          if (keyed.enabled && error.used) throw idempotencyConflict();
           caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
           throw new ApiProblem(500, 'internal', 'The request could not be completed.');
         }
@@ -1086,9 +1088,11 @@ export async function createRecordSet(
       }
       const { result, rows } = outcome;
       if (result.ok) {
+        // The check committed the set only with every record visible.
+        if (rows.length !== ids.length || rows.some((row) => row === null)) {
+          throw new Error('v1 record set committed without reading every record back');
+        }
         await committed();
-        const missing = rows.findIndex((row) => row === null);
-        if (missing !== -1) throw notVisible(contract, ids[missing]);
         const written = rows as Row[];
         await indexWritten(caller, contract.resource, ...written);
         const answered = await Promise.all(written.map((row) => withScopedItems(app, caller, contract.resource, row)));
@@ -1289,7 +1293,12 @@ class WriteRolledBack extends Error {
 
 /** A record set's write rolled back because its ids did not all hold the records it built. */
 class RecordSetRejected extends Error {
-  constructor() {
+  /**
+   * @param used Whether the check saw that the set's ids were written before
+   * this write: a row another write left (trashed, or holding another
+   * record), or no row at all, which only a replayed (deduped) step leaves.
+   */
+  constructor(readonly used: boolean) {
     super('v1 record set rolled back by its in-transaction check');
     this.name = 'RecordSetRejected';
   }
@@ -1319,7 +1328,8 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  *
  * With `holds`, the mutations are a set that commits only whole: the check
  * also rolls the write back, and it throws `RecordSetRejected`, unless every
- * id holds a row that `holds` accepts for its mutation. DataFn retries a
+ * id holds a visible row that `holds` accepts for its mutation, so a set
+ * commits only when this token reads all of it back. DataFn retries a
  * transact call one step at a time when its transaction fails as
  * unsupported, and the check then runs after one step alone, so that step
  * commits only when the rest of the set is already stored as built.
@@ -1335,9 +1345,10 @@ async function mutateAll(
     checked: boolean;
     encrypted: boolean;
     rejected: boolean;
+    used: boolean;
     failure?: unknown;
     rows: (Row | null)[];
-  } = { checked: false, encrypted: false, rejected: false, rows: [] };
+  } = { checked: false, encrypted: false, rejected: false, used: false, rows: [] };
   const check = async (transaction: StoredTransaction) => {
     try {
       if (encryptionEnabled(await transaction.read('kv', E2EE_SETTINGS_ID, namespace))) {
@@ -1347,10 +1358,14 @@ async function mutateAll(
         for (const payload of payloads) {
           stored.push(await transaction.read(payload.resource as string, payload.id as string, namespace));
         }
-        if (holds && !stored.every((row, index) => row !== null && holds(row, index))) {
+        const rows = stored.map((row, index) => visibleRow(app, payloads[index].resource as string, row));
+        const accepted = stored.map((row, index) => row !== null && rows[index] !== null && (holds?.(row, index) ?? true));
+        if (holds && !accepted.every(Boolean)) {
           inTransaction.rejected = true;
+          inTransaction.used = stored.every((row) => row === null) ||
+            stored.some((row, index) => row !== null && !accepted[index]);
         } else {
-          inTransaction.rows = stored.map((row, index) => visibleRow(app, payloads[index].resource as string, row));
+          inTransaction.rows = rows;
           inTransaction.checked = true;
           return;
         }
@@ -1367,7 +1382,7 @@ async function mutateAll(
       throw new ApiProblem(500, 'internal', 'The request could not be completed.');
     }
     // Whether DataFn reports the rolled-back step as thrown or as a failed result.
-    if (inTransaction.rejected) throw new RecordSetRejected();
+    if (inTransaction.rejected) throw new RecordSetRejected(inTransaction.used);
   };
   let response: TransactResult;
   try {

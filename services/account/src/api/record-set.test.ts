@@ -121,8 +121,7 @@ function servicesAround(hooks: {
 }
 
 /** An idempotency claim store in memory, so a finished key answers from its stored set. */
-function claimStore(): ConditionalKVStoreAdapter {
-  const claims = new Map<string, string>();
+function claimStore(claims = new Map<string, string>()): ConditionalKVStoreAdapter {
   return {
     setIfAbsent: async ({ key, value }: { key: string; value: string }) => {
       const existing = claims.get(key);
@@ -211,6 +210,31 @@ describe('createRecordSet', () => {
     expect(indexed).toEqual([]);
   });
 
+  it('answers 500 for a fresh keyed set DataFn retries one step at a time, and stores nothing', async () => {
+    const { send, transacts, indexed } = servicesAround({ failFirstTransaction: true, idempotencyStore: claimStore() });
+    await problem(await send({ text, idempotencyKey: `record-set-${randomUUID()}` }), 500, 'internal');
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('stores text whose default title or lines split a surrogate pair, with well-formed strings', async () => {
+    const lone = String.fromCharCode(0xd83d);
+    for (const input of [
+      { text: `${'a'.repeat(99)}\u{1F600} rest\nNext` },
+      { text: `Broken ${lone} line\n- item ${String.fromCharCode(0xde00)}`, title: `Title ${lone}` }
+    ]) {
+      const rows = await created(await servicesAround().send(input));
+      const stored = await storedNodes(rows.map((row) => String(row.id)));
+      // No surrogate is left once every pair is taken out.
+      const wellFormed = (value: unknown) => !/[\uD800-\uDFFF]/.test(String(value ?? '').replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, ''));
+      for (const row of rows) {
+        expect([row.label, row.text, row.body].every(wellFormed), JSON.stringify(row)).toBe(true);
+        expect(stored.find((entry) => entry.id === row.id)).toMatchObject({ label: row.label, text: row.text });
+      }
+      expect(rows[0].label).toBe(input.title?.replace(lone, '\uFFFD') ?? `${'a'.repeat(99)}\uFFFD`);
+    }
+  });
+
   it('stores no part of the set when DataFn retries it step by step and a later id holds another record', async () => {
     let block = '';
     const { send, transacts, indexed, checks } = servicesAround({
@@ -263,6 +287,59 @@ describe('createRecordSet', () => {
     expect(await created(replayed)).toEqual(remaining);
     expect(await storedNodes([removed])).toEqual([]);
     expect(indexed).toEqual([]);
+  });
+
+  /**
+   * Sends the same key and text twice after `remove` changes the first set:
+   * once with the key's claim done (the set is read back) and once with no
+   * claim (the set is written again and DataFn replays every step). Both
+   * answers must be the same, and neither restores a removed record.
+   */
+  async function replayAfter(remove: (first: Body[]) => Promise<void>) {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = claimStore();
+    const first = await created(await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey }));
+    await remove(first);
+    const finished = await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey });
+    const claimed = new Map<string, string>();
+    const unclaimed = servicesAround({ idempotencyStore: claimStore(claimed) });
+    const replayed = await unclaimed.send({ text, idempotencyKey });
+    const states = [...claimed.values()].map((value) => (JSON.parse(value) as { state: string }).state);
+    return { first, finished, replayed, unclaimed, states };
+  }
+
+  it('replays a keyed set with a trashed block the same way with and without a finished key', async () => {
+    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+      seed({ resource: 'node', operation: 'trash', id: String(rows[2].id) }));
+    const remaining = first.filter((row) => row.id !== first[2].id);
+    expect(await created(finished)).toEqual(remaining);
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(remaining);
+    expect((await storedNodes([String(first[2].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
+    expect(unclaimed.indexed).toEqual([]);
+    // The replay answered 201, so it finished the key.
+    expect(states).toEqual(['done']);
+  });
+
+  it('answers a keyed set whose root was trashed with idempotency_conflict with and without a finished key', async () => {
+    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+      seed({ resource: 'node', operation: 'trash', id: String(rows[0].id) }));
+    await problem(finished, 409, 'idempotency_conflict');
+    await problem(replayed, 409, 'idempotency_conflict');
+    // An error answer leaves the key unfinished: its claim was freed.
+    expect(states).toEqual([]);
+    expect((await storedNodes([String(first[0].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
+    expect(unclaimed.indexed).toEqual([]);
+  });
+
+  it('answers a keyed set with every record removed with idempotency_conflict with and without a finished key', async () => {
+    const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
+      seed(...rows.map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
+    await problem(finished, 409, 'idempotency_conflict');
+    await problem(replayed, 409, 'idempotency_conflict');
+    expect(states).toEqual([]);
+    expect(await storedNodes(first.map((row) => String(row.id)))).toEqual([]);
+    expect(unclaimed.indexed).toEqual([]);
   });
 
   it('refuses the write inside its transaction when encryption turns on after the route check', async () => {
