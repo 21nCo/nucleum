@@ -302,14 +302,67 @@ function markdownLine(block: Block): string {
 
 /** The app's rewrite of editor HTML in a simple text block to markdown. */
 function simpleTextMarkdown(body: string): string {
-  return body
+  let markdown = body
     .replace(/\n/g, '  \n')
     .replace(/<div><br><\/div>/g, '  \n')
-    .replace(/<br>/g, '  \n')
-    .replace(/<span class="bg-aps2 px-0.5 text-b2 font-mono">(.*?)<\/span>/g, '`$1`')
-    .replace(/<i>(.*?)<\/i>/g, '*$1*')
-    .replace(/<b>(.*?)<\/b>/g, '**$1**')
-    .replace(/<span id="[^"]*">(.*?)<\/span>/g, '$1')
-    .replace(/<span>(.*?)<\/span>/g, '$1')
-    .replace(/<div>(.*?)<\/div>/g, '\n $1');
+    .replace(/<br>/g, '  \n');
+  // The app's `.replace(/<open>(.*?)<\/close>/g, ...)` steps, in its order.
+  markdown = replaceEnclosed(markdown, /<span class="bg-aps2 px-0.5 text-b2 font-mono">/, '</span>', (inner) => `\`${inner}\``);
+  markdown = replaceEnclosed(markdown, /<i>/, '</i>', (inner) => `*${inner}*`);
+  markdown = replaceEnclosed(markdown, /<b>/, '</b>', (inner) => `**${inner}**`);
+  markdown = replaceEnclosed(markdown, /<span id="[^"]*">/, '</span>', (inner) => inner);
+  markdown = replaceEnclosed(markdown, /<span>/, '</span>', (inner) => inner);
+  return replaceEnclosed(markdown, /<div>/, '</div>', (inner) => `\n ${inner}`);
+}
+
+/** What `.` leaves out in a regular expression without the `s` flag. */
+const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
+
+/**
+ * `text.replace(/<open>(.*?)<close>/g, (_, inner) => wrap(inner))` for a
+ * literal `close`, in time linear in the text: the lazy pattern rescans the
+ * rest of the line for every opening tag it cannot close, which is quadratic.
+ * As there, each opening tag pairs with the first `close` after it unless a
+ * line ends between them, and the search resumes after the replaced pair.
+ */
+function replaceEnclosed(text: string, open: RegExp, close: string, wrap: (inner: string) => string): string {
+  const opens = new RegExp(open.source, 'g');
+  const nextClose = nextFrom((from) => text.indexOf(close, from));
+  const nextBreak = nextFrom((from) => {
+    LINE_TERMINATOR.lastIndex = from;
+    return LINE_TERMINATOR.exec(text)?.index ?? -1;
+  });
+  let replaced = '';
+  let copied = 0;
+  for (let match = opens.exec(text); match !== null; match = opens.exec(text)) {
+    const innerStart = match.index + match[0].length;
+    const end = nextClose(innerStart);
+    // No later opening tag has a `close` after it either.
+    if (end === -1) break;
+    const lineBreak = nextBreak(innerStart);
+    if (lineBreak !== -1 && lineBreak < end) {
+      opens.lastIndex = match.index + 1;
+      continue;
+    }
+    replaced += text.slice(copied, match.index) + wrap(text.slice(innerStart, end));
+    copied = end + close.length;
+    opens.lastIndex = copied;
+  }
+  return replaced + text.slice(copied);
+}
+
+/**
+ * Caches `find(from)`, the first index at or after `from` of something, so
+ * that asking again from a later point before that index costs nothing.
+ */
+function nextFrom(find: (from: number) => number): (from: number) => number {
+  let searchedFrom = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from < searchedFrom || (found !== -1 && found < from)) {
+      searchedFrom = from;
+      found = find(from);
+    }
+    return found;
+  };
 }

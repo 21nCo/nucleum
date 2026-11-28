@@ -120,6 +120,22 @@ function servicesAround(hooks: {
   return { send, transacts, indexed, checks };
 }
 
+/** An idempotency claim store in memory, so a finished key answers from its stored set. */
+function claimStore(): ConditionalKVStoreAdapter {
+  const claims = new Map<string, string>();
+  return {
+    setIfAbsent: async ({ key, value }: { key: string; value: string }) => {
+      const existing = claims.get(key);
+      if (existing !== undefined) return { inserted: false, existing };
+      claims.set(key, value);
+      return { inserted: true };
+    },
+    set: async ({ key, value }: { key: string; value: string }) => { claims.set(key, value); },
+    get: async (key: string) => claims.get(key) ?? null,
+    delete: async (key: string) => { claims.delete(key); }
+  } as unknown as ConditionalKVStoreAdapter;
+}
+
 async function created(response: Response): Promise<Body[]> {
   expect(response.status, await response.clone().text()).toBe(201);
   return ((await response.json()) as { data: Body[] }).data;
@@ -192,6 +208,60 @@ describe('createRecordSet', () => {
     // The retry ran the first step in a transaction of its own, which the check rolled back.
     expect(checks.count).toBe(1);
     expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('stores no part of the set when DataFn retries it step by step and a later id holds another record', async () => {
+    let block = '';
+    const { send, transacts, indexed, checks } = servicesAround({
+      failFirstTransaction: true,
+      rewrite: (steps) => { block = steps[1].mutation.id; },
+      // The block's id holds another record, as a block left from an earlier note with the same key would.
+      transactionReads: (transaction) => ({
+        ...transaction,
+        read: async (resource, id, namespace) => (id === block
+          ? { id, label: 'Taken', contentType: 'SIMPLE_TEXT', __ns: namespace }
+          : transaction.read(resource, id, namespace))
+      })
+    });
+    await problem(await send({ text: 'Only line' }), 500, 'internal');
+    // The retry ran the root's step alone, and its check rolled it back.
+    expect(checks.count).toBe(1);
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('answers 500 and stores nothing when an unkeyed set reads back incomplete in its transaction', async () => {
+    let last = '';
+    const { send, transacts, indexed } = servicesAround({
+      rewrite: (steps) => { last = steps[steps.length - 1].mutation.id; },
+      transactionReads: (transaction) => ({
+        ...transaction,
+        read: async (resource, id, namespace) => (id === last ? null : transaction.read(resource, id, namespace))
+      })
+    });
+    await problem(await send({ text }), 500, 'internal');
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+  });
+
+  it('replays a keyed set with a removed block as a finished key does, without restoring the block', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = claimStore();
+    const first = await created(await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey }));
+    const removed = String(first[2].id);
+    await seed({ resource: 'node', operation: 'delete', id: removed });
+    const remaining = first.filter((row) => row.id !== removed);
+    // The key's claim is done: the set is read back.
+    const finished = await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey });
+    expect(finished.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(finished)).toEqual(remaining);
+    // No claim, so the set is written again and DataFn replays every step.
+    const { send, indexed } = servicesAround();
+    const replayed = await send({ text, idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(remaining);
+    expect(await storedNodes([removed])).toEqual([]);
     expect(indexed).toEqual([]);
   });
 

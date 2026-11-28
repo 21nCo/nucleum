@@ -1066,18 +1066,37 @@ export async function createRecordSet(
           ...(keyed.enabled ? { ...keyed.mutation, mutationId: await sha256Hex(`${String(keyed.mutation.mutationId)}\n${index}`) } : {})
         };
       }));
-      const { result, rows } = await mutateAll(app, caller, payloads);
+      const references = new Set(referenceFields(contract));
+      let outcome: WrittenSet;
+      try {
+        outcome = await mutateAll(app, caller, payloads,
+          (row, index) => holdsRecord(references, row, records[index]));
+      } catch (error) {
+        if (!(error instanceof RecordSetRejected)) throw error;
+        // Rolled back: a replayed (deduped) step's record was removed since,
+        // or another record holds one of the ids. A keyed set already stored
+        // answers as a finished key does; anything else stored nothing.
+        const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records) : null;
+        if (stored === null) {
+          caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
+          throw new ApiProblem(500, 'internal', 'The request could not be completed.');
+        }
+        await committed();
+        return respond(stored, true);
+      }
+      const { result, rows } = outcome;
       if (result.ok) {
         await committed();
         const missing = rows.findIndex((row) => row === null);
-        if (missing !== -1) throw result.deduped === true ? idempotencyConflict() : notVisible(contract, ids[missing]);
+        if (missing !== -1) throw notVisible(contract, ids[missing]);
         const written = rows as Row[];
         await indexWritten(caller, contract.resource, ...written);
         const answered = await Promise.all(written.map((row) => withScopedItems(app, caller, contract.resource, row)));
         return respond(answered.map((row) => project(contract, row)), result.deduped === true);
       }
       if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
-      const stored = await matchKeyedRecordSet(app, contract, caller, ids, records);
+      const stored = await replayKeyedRecordSet(app, contract, caller, records);
+      if (stored === null) throw idempotencyConflict();
       await committed();
       return respond(stored, true);
     });
@@ -1113,28 +1132,38 @@ async function keyedRecordSet(
 }
 
 /**
- * A keyed set whose ids already exist replays only when every stored record
- * still holds the fields this body builds (reference fields aside, which a
- * read may leave out); otherwise the key was used for another body.
+ * Replays a keyed set whose write found its ids taken, as `keyedRecordSet`
+ * answers a finished key: the visible records in write order, later ones
+ * removed since left out. It replays only when every one of them still
+ * holds the fields this body builds; otherwise the key was used for another
+ * body. Null when no record of the set is visible: none is stored.
  */
-async function matchKeyedRecordSet(
+async function replayKeyedRecordSet(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
   caller: Caller,
-  ids: readonly string[],
   records: readonly Row[]
-): Promise<Row[]> {
+): Promise<Row[] | null> {
+  const ids = records.map((record) => String(record.id));
   const rows = await readRecordSet(app, contract, caller, ids);
+  if (rows.size === 0) return null;
   if (!rows.has(ids[0])) throw idempotencyConflict();
   const references = new Set(referenceFields(contract));
-  const stored = records.map((record) => rows.get(String(record.id)));
-  const matches = records.every((record, index) => {
-    const row = stored[index];
-    return row !== undefined && Object.entries(record).every(([name, value]) =>
-      references.has(name) || canonicalJson(row[name] ?? null) === canonicalJson(value ?? null));
+  return records.flatMap((record) => {
+    const row = rows.get(String(record.id));
+    if (row === undefined) return [];
+    if (!holdsRecord(references, row, record)) throw idempotencyKeyReused();
+    return [project(contract, row)];
   });
-  if (!matches) throw idempotencyKeyReused();
-  return stored.map((row) => project(contract, row as Row));
+}
+
+/**
+ * Whether a stored row holds every field of a record a write built,
+ * reference fields aside, which a DataFn read may leave out.
+ */
+function holdsRecord(references: ReadonlySet<string>, row: Row, record: Row): boolean {
+  return Object.entries(record).every(([name, value]) =>
+    references.has(name) || canonicalJson(row[name] ?? null) === canonicalJson(value ?? null));
 }
 
 /** The records of a set visible to this token, by id. */
@@ -1258,6 +1287,14 @@ class WriteRolledBack extends Error {
   }
 }
 
+/** A record set's write rolled back because its ids did not all hold the records it built. */
+class RecordSetRejected extends Error {
+  constructor() {
+    super('v1 record set rolled back by its in-transaction check');
+    this.name = 'RecordSetRejected';
+  }
+}
+
 /**
  * Runs one mutation in a DataFn transact call, as `mutateAll` runs several,
  * and reads back the record it wrote.
@@ -1279,16 +1316,28 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  * filter down there). A failed mutation comes back as the failed step's
  * result; other failures, a failed readback included (it rolls the write
  * back), come back as problems.
+ *
+ * With `holds`, the mutations are a set that commits only whole: the check
+ * also rolls the write back, and it throws `RecordSetRejected`, unless every
+ * id holds a row that `holds` accepts for its mutation. DataFn retries a
+ * transact call one step at a time when its transaction fails as
+ * unsupported, and the check then runs after one step alone, so that step
+ * commits only when the rest of the set is already stored as built.
  */
-async function mutateAll(app: InterfaceApp, caller: Caller, payloads: readonly Row[]): Promise<WrittenSet> {
+async function mutateAll(
+  app: InterfaceApp,
+  caller: Caller,
+  payloads: readonly Row[],
+  holds?: (stored: Row, index: number) => boolean
+): Promise<WrittenSet> {
   const namespace = resolveAccountUserNamespace(caller.actorId);
   const inTransaction: {
     checked: boolean;
     encrypted: boolean;
-    incomplete: boolean;
+    rejected: boolean;
     failure?: unknown;
     rows: (Row | null)[];
-  } = { checked: false, encrypted: false, incomplete: false, rows: [] };
+  } = { checked: false, encrypted: false, rejected: false, rows: [] };
   const check = async (transaction: StoredTransaction) => {
     try {
       if (encryptionEnabled(await transaction.read('kv', E2EE_SETTINGS_ID, namespace))) {
@@ -1298,12 +1347,8 @@ async function mutateAll(app: InterfaceApp, caller: Caller, payloads: readonly R
         for (const payload of payloads) {
           stored.push(await transaction.read(payload.resource as string, payload.id as string, namespace));
         }
-        // Several mutations commit only all together. DataFn retries a transact
-        // call one step at a time when its transaction fails as unsupported,
-        // and this check then runs after the first step alone: rolling that
-        // step back keeps the set whole.
-        if (payloads.length > 1 && stored.includes(null)) {
-          inTransaction.incomplete = true;
+        if (holds && !stored.every((row, index) => row !== null && holds(row, index))) {
+          inTransaction.rejected = true;
         } else {
           inTransaction.rows = stored.map((row, index) => visibleRow(app, payloads[index].resource as string, row));
           inTransaction.checked = true;
@@ -1321,6 +1366,8 @@ async function mutateAll(app: InterfaceApp, caller: Caller, payloads: readonly R
       caller.services.logError?.('v1 API write readback failed; the write was rolled back', failureSummary(inTransaction.failure));
       throw new ApiProblem(500, 'internal', 'The request could not be completed.');
     }
+    // Whether DataFn reports the rolled-back step as thrown or as a failed result.
+    if (inTransaction.rejected) throw new RecordSetRejected();
   };
   let response: TransactResult;
   try {
@@ -1341,9 +1388,6 @@ async function mutateAll(app: InterfaceApp, caller: Caller, payloads: readonly R
     }), 'write', caller.services);
   } catch (error) {
     settle();
-    // In one transaction every mutation ran, so a missing record is one a
-    // replayed (deduped) mutation created and something removed since.
-    if (inTransaction.incomplete) throw idempotencyConflict();
     throw error;
   }
   settle();
