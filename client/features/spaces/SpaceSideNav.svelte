@@ -74,9 +74,9 @@
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
-  let selectedItemId = $state<string | null>(
-    untrack(() => takeSpaceReturn(spaceId)) ?? null
-  );
+  /** What the space showed before its item was maximized, when minimized back. */
+  const spaceReturn = untrack(() => takeSpaceReturn(spaceId));
+  let selectedItemId = $state<string | null>(spaceReturn?.itemId ?? null);
   /**
    * Set while Capture is open in the content area to write a new node, with
    * the section the node is added to.
@@ -88,7 +88,7 @@
    */
   let drilledResource = $state<
     { resourceId: string; resourceType: Resource } | undefined
-  >(undefined);
+  >(spaceReturn?.drilled);
   /** Items recently opened in this space on this device, for its start view. */
   let recentIds = $state<string[]>(readSpaceRecents(spaceId));
   let activeHeadingId = $state<string | undefined>(undefined);
@@ -164,12 +164,14 @@
   onDestroy(() => {
     releaseDnDPage?.();
     cancelHeadingScroll();
-    if (
-      selectedItemId &&
-      selectedResource &&
-      isMaximizedNow(selectedResource.resourceId.toString())
-    ) {
-      holdSpaceReturn(spaceId, selectedItemId);
+    const shownId =
+      drilledResource?.resourceId ?? selectedResource?.resourceId.toString();
+    if (selectedItemId && shownId && isMaximizedNow(shownId)) {
+      holdSpaceReturn({
+        spaceId,
+        itemId: selectedItemId,
+        drilled: drilledResource
+      });
     }
   });
 
@@ -522,14 +524,15 @@
 
   /** What the side nav shows, to tell whether the user moved on meanwhile. */
   function navigationState() {
-    return { selectedItemId, drilledResource, captureTarget };
+    return { selectedItemId, drilledResource, captureTarget, activeHeadingId };
   }
 
   function isSameNavigation(state: ReturnType<typeof navigationState>) {
     return (
       state.selectedItemId === selectedItemId &&
       state.drilledResource === drilledResource &&
-      state.captureTarget === captureTarget
+      state.captureTarget === captureTarget &&
+      state.activeHeadingId === activeHeadingId
     );
   }
 

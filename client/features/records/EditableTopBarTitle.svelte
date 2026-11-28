@@ -1,5 +1,9 @@
 <script lang="ts">
   import { writable, derived } from "svelte/store";
+  import {
+    closePopoverOnEscape,
+    listenPopoverOpen
+  } from "@nucleum/features/records/popover-anchor";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
@@ -77,6 +81,22 @@
   function closePicker() {
     avatarAnchor?.dispatchEvent(new CustomEvent("hide"));
   }
+
+  $effect(() => {
+    if (!avatarAnchor) return;
+    return listenPopoverOpen(avatarAnchor, (open) => (isPickerOpen = open));
+  });
+
+  /** Escape closes the open icon picker and returns focus to its button. */
+  $effect(() => {
+    if (!isPickerOpen) return;
+    return closePopoverOnEscape(() => {
+      closePicker();
+      avatarAnchor
+        ?.querySelector<HTMLElement>(`[data-testid="${testId}-avatar"]`)
+        ?.focus();
+    });
+  });
   function pickAvatar(value: any) {
     if (!value) return;
     closePicker();
@@ -98,9 +118,6 @@
       "inline-flex shrink-0 items-center",
       density?.() === "bar" && "self-stretch"
     )}
-    onchange={(event: Event) =>
-      (isPickerOpen =
-        (event as CustomEvent<{ open: boolean }>).detail?.open ?? false)}
     use:popover={{
       content: AvatarPicker,
       placement: Placement.BottomLeft,

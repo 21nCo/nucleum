@@ -52,17 +52,31 @@
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const JUMP_SETTLE_MS = 1000;
 
-  function settleJump() {
+  function settleJump(event?: Event) {
+    if (event && !isNoteScroll(event)) return;
     clearTimeout(settleTimer);
     isJumpSettled = true;
+  }
+
+  /**
+   * Whether a scroll moved the note's headings: the page itself, or a
+   * scroller holding the heading jumped to, not a side panel beside it.
+   */
+  function isNoteScroll(event: Event) {
+    const target = event.target;
+    if (target === document || target === window) return true;
+    const heading = jumpedId ? document.getElementById(jumpedId) : null;
+    return !heading || (target instanceof Node && target.contains(heading));
   }
 
   onMount(() => {
     const sub = mdStore.subscribe((x: IMarkdownStore) => {
       refresh(x.blocks);
     });
-    const onScroll = () => {
-      if (jumpedId && isJumpSettled) jumpedId = undefined;
+    const onScroll = (event: Event) => {
+      if (jumpedId && isJumpSettled && isNoteScroll(event)) {
+        jumpedId = undefined;
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updateCurrent);
     };
@@ -131,7 +145,7 @@
       currentId = id;
       isJumpSettled = false;
       clearTimeout(settleTimer);
-      settleTimer = setTimeout(settleJump, JUMP_SETTLE_MS);
+      settleTimer = setTimeout(() => settleJump(), JUMP_SETTLE_MS);
       element.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   }

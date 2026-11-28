@@ -16,6 +16,10 @@
   import IdentityAvatar from "@nucleum/features/records/identity/IdentityAvatar.svelte";
   import ResourceIdentityPopover from "@nucleum/features/records/identity/ResourceIdentityPopover.svelte";
   import {
+    closePopoverOnEscape,
+    listenPopoverOpen
+  } from "@nucleum/features/records/popover-anchor";
+  import {
     resolveIdentityLabel,
     resolveIdentityStack,
     type IdentityCollection
@@ -100,32 +104,20 @@
     ref?.dispatchEvent(new CustomEvent("hide"));
   }
 
-  /**
-   * The popover reports opening and closing with a "change" event on its
-   * anchor that does not bubble, so it is listened to on the anchor itself.
-   */
   $effect(() => {
-    const anchor = ref;
-    if (!anchor) return;
-    const onChange = (event: Event) => {
-      isOpen =
-        (event as CustomEvent<{ open?: boolean }>).detail?.open ?? false;
-    };
-    anchor.addEventListener("change", onChange);
-    return () => anchor.removeEventListener("change", onChange);
+    if (!ref) return;
+    return listenPopoverOpen(ref, (open) => (isOpen = open));
   });
 
   /** Escape closes the open popover and returns focus to its button. */
   $effect(() => {
     if (!isOpen) return;
-    const onKeydown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
+    return closePopoverOnEscape(() => {
       close();
-      ref?.querySelector<HTMLElement>('[data-testid="resource-identity"]')?.focus();
-    };
-    window.addEventListener("keydown", onKeydown);
-    return () => window.removeEventListener("keydown", onKeydown);
+      ref
+        ?.querySelector<HTMLElement>('[data-testid="resource-identity"]')
+        ?.focus();
+    });
   });
 
   async function link(id: IRecordId) {

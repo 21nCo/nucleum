@@ -98,4 +98,19 @@ describe("ResourceIdentity popover", () => {
     await tick();
     expect(mocks.shown).toEqual([true, false]);
   });
+
+  it("leaves Escape to a modal opened over the page", async () => {
+    const view = renderIdentity();
+    await fireEvent.click(view.getByTestId("resource-identity"));
+    await tick();
+    const modal = document.body.appendChild(document.createElement("div"));
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", cancelable: true })
+    );
+    await tick();
+    expect(mocks.shown).toEqual([true]);
+    modal.remove();
+  });
 });

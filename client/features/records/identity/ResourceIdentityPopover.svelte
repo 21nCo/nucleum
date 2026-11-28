@@ -56,9 +56,45 @@
   let activeIndex = $state(0);
   let input = $state<HTMLInputElement | undefined>();
 
-  const choices = $derived(
+  /** The typed name the last finished search looked up. */
+  let searchedQuery = $state("");
+  let searchToken = 0;
+  /**
+   * Whether the matches are complete for what is typed: the recent
+   * collections loaded and, with a name typed, the search for it finished.
+   * Create is offered only then, so an existing collection is not made twice.
+   */
+  const isSettled = $derived(
+    !isLoading && (!query.trim() || searchedQuery === query.trim())
+  );
+  const resolvedChoices = $derived(
     resolveAddChoices(candidates, collections, query)
   );
+  const choices = $derived(
+    isSettled
+      ? resolvedChoices
+      : { matches: resolvedChoices.matches, createLabel: undefined }
+  );
+
+  /** A typed name also searches all collections, not only recent ones. */
+  $effect(() => {
+    const needle = query.trim();
+    if (!isAdding || !needle) return;
+    const token = ++searchToken;
+    queryAddableCollections(collectionResource, needle)
+      .then((found) => {
+        if (token !== searchToken) return;
+        const known = new Set(candidates.map((c) => c.id.toString()));
+        const added = found.filter((c) => !known.has(c.id.toString()));
+        if (added.length) candidates = [...candidates, ...added];
+      })
+      .catch((error) => {
+        logger.error({ at: "ResourceIdentityPopover.search", error });
+      })
+      .finally(() => {
+        if (token === searchToken) searchedQuery = needle;
+      });
+  });
   const rowCount = $derived(
     choices.matches.length + (choices.createLabel ? 1 : 0)
   );
@@ -87,6 +123,7 @@
   function stopAdding() {
     isAdding = false;
     query = "";
+    searchedQuery = "";
   }
 
   async function add(id: IRecordId) {
@@ -211,7 +248,7 @@
       {/if}
       {#if rowCount === 0}
         <div class="px-2 py-2 text-b2 text-fgs3">
-          {isLoading ? "Loading…" : "Type a name to create a collection"}
+          {isSettled ? "Type a name to create a collection" : "Loading…"}
         </div>
       {/if}
     </div>
