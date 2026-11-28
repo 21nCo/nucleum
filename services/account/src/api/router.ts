@@ -1087,7 +1087,11 @@ export async function createRecordSet(
           throw new ApiProblem(500, 'internal', 'The request could not be completed.');
         }
         await committed();
-        return respond(stored, true);
+        // A retry DataFn deduped lands here, and the first write may have
+        // stopped before indexing: index what is still visible, as v1 create
+        // indexes its replay. Removed or trashed records stay out.
+        await indexWritten(caller, contract.resource, ...stored.visible);
+        return respond(stored.answer, true);
       }
       const { result, rows } = outcome;
       if (result.ok) {
@@ -1105,7 +1109,7 @@ export async function createRecordSet(
       const stored = await replayKeyedRecordSet(app, contract, caller, records);
       if (stored === null) throw idempotencyConflict();
       await committed();
-      return respond(stored, true);
+      return respond(stored.answer, true);
     });
   } catch (error) {
     return toProblem(error, services).toResponse();
@@ -1143,25 +1147,32 @@ async function keyedRecordSet(
  * answers a finished key: the visible records in write order, later ones
  * removed since left out. It replays only when every one of them still
  * holds the fields this body builds; otherwise the key was used for another
- * body. Null when no record of the set is visible: none is stored.
+ * body. `visible` holds those records whole for the search index (a read
+ * may leave a reference field out; the record holds the built value), and
+ * `answer` the rows as read, projected as a finished key answers them. Null when no record of the set is visible:
+ * none is stored.
  */
 async function replayKeyedRecordSet(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
   caller: Caller,
   records: readonly Row[]
-): Promise<Row[] | null> {
+): Promise<{ visible: Row[]; answer: Row[] } | null> {
   const ids = records.map((record) => String(record.id));
   const rows = await readRecordSet(app, contract, caller, ids);
   if (rows.size === 0) return null;
   if (!rows.has(ids[0])) throw idempotencyConflict();
   const references = new Set(referenceFields(contract));
-  return records.flatMap((record) => {
+  const replayed = records.flatMap((record) => {
     const row = rows.get(String(record.id));
     if (row === undefined) return [];
     if (!holdsRecord(references, row, record)) throw idempotencyKeyReused();
-    return [project(contract, row)];
+    return [{ record, row }];
   });
+  return {
+    visible: replayed.map(({ record, row }) => ({ ...record, ...row })),
+    answer: replayed.map(({ row }) => project(contract, row))
+  };
 }
 
 /**

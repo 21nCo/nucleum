@@ -78,6 +78,8 @@ function servicesAround(hooks: {
    */
   stepwise?: boolean;
   idempotencyStore?: ConditionalKVStoreAdapter;
+  /** Fails every search index update, as an unavailable search provider would. */
+  indexFails?: boolean;
 } = {}) {
   const transacts: Step[][] = [];
   const indexed: Body[] = [];
@@ -98,7 +100,10 @@ function servicesAround(hooks: {
       await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
     }, write),
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
-    getSearchIndex: () => ({ provider: { updateIndices: async (update) => { indexed.push(...update.records as Body[]); } } }),
+    getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
+      if (hooks.indexFails) throw new Error('search provider unavailable');
+      indexed.push(...update.records as Body[]);
+    } } }),
     logError: () => undefined,
     getSyncServer: async () => {
       const executor = (await harness.services.getSyncServer()).executor;
@@ -308,7 +313,24 @@ describe('createRecordSet', () => {
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(replayed)).toEqual(remaining);
     expect(await storedNodes([removed])).toEqual([]);
-    expect(indexed).toEqual([]);
+    // The DataFn-deduped retry indexes the records still visible, never the removed one.
+    expect(indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
+  });
+
+  it('indexes every record when a keyed retry replays a first write whose indexing failed', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ indexFails: true });
+    const rows = await created(await first.send({ text, title: 'Planning', idempotencyKey }));
+    expect(first.indexed).toEqual([]);
+    // No claim remains, so the set is written again and DataFn replays every step.
+    const retry = servicesAround();
+    const replayed = await retry.send({ text, title: 'Planning', idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(rows);
+    expect(retry.transacts).toHaveLength(1);
+    expect(retry.indexed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(retry.indexed.every((row) => row.__ns === resolveAccountUserNamespace(actorId))).toBe(true);
+    expect(retry.indexed.map((row) => row.label)).toEqual(rows.map((row) => row.label));
   });
 
   /**
@@ -338,7 +360,8 @@ describe('createRecordSet', () => {
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(replayed)).toEqual(remaining);
     expect((await storedNodes([String(first[2].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
-    expect(unclaimed.indexed).toEqual([]);
+    // The replay indexes the visible records; the trashed block stays out.
+    expect(unclaimed.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     // The replay answered 201, so it finished the key.
     expect(states).toEqual(['done']);
   });
