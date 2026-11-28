@@ -1539,7 +1539,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Finds nucleum records whose text matches `q` and returns them best match first, each with its resource, id, relevance score and fields. Covers `node` (Notes, links and other memory nodes), `file` (File records; uploads go through the files API), `collection` (Collections and types of the app's records), `property` (Properties defined for the app's records), `view` (Saved collection views), `linkTag` (Tags applied to links between records), `space` (Spaces that group items from the app), `objective` (Goals, projects and routines with optional parents), `task` (Dated tasks, optionally under an objective), `event` (Calendar events). Pass `resource` to search only one of them; read a match again with its `get_<resource>` tool. Requires nucleum:read.",
+      "description": "Finds nucleum records whose text matches `q` and returns `{ data: [{ resource, id, score, record }] }`, best match first, where `record` holds the fields the resource's get tool returns. Covers `node` (Notes, links and other memory nodes; read with `get_node`), `file` (File records; uploads go through the files API; read with `get_file`), `collection` (Collections and types of the app's records; read with `get_collection`), `property` (Properties defined for the app's records; read with `get_property`), `view` (Saved collection views; read with `get_view`), `linkTag` (Tags applied to links between records; read with `get_link_tag`), `space` (Spaces that group items from the app; read with `get_space`), `objective` (Goals, projects and routines with optional parents; read with `get_objective`), `task` (Dated tasks, optionally under an objective; read with `get_task`), `event` (Calendar events; read with `get_event`). Pass `resource` to search only one of them. Requires nucleum:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1577,54 +1577,6 @@
           "q"
         ],
         "additionalProperties": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "description": "Matches, best first.",
-            "items": {
-              "type": "object",
-              "properties": {
-                "resource": {
-                  "type": "string",
-                  "enum": [
-                    "node",
-                    "file",
-                    "collection",
-                    "property",
-                    "view",
-                    "linkTag",
-                    "space",
-                    "objective",
-                    "task",
-                    "event"
-                  ]
-                },
-                "id": {
-                  "type": "string"
-                },
-                "score": {
-                  "type": "number"
-                },
-                "record": {
-                  "type": "object",
-                  "description": "The record's fields, as its get tool returns them."
-                }
-              },
-              "required": [
-                "resource",
-                "id",
-                "score",
-                "record"
-              ]
-            }
-          }
-        },
-        "required": [
-          "data"
-        ]
       },
       "annotations": {
         "readOnlyHint": true,
@@ -2012,5 +1964,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "c6d13c5f69a5ef3d84d14e6edc3582c181ad3a772708bd69a7ef58c8c743e0f5"
+  "hash": "dccd492005f2fd072d3839718c6f82f769b5222431d2d18b2c4c0391e950dca6"
 }

@@ -908,7 +908,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Finds memotron records whose text matches `q` and returns them best match first, each with its resource, id, relevance score and fields. Covers `node` (Notes, links and other memory nodes), `file` (File records; uploads go through the files API). Pass `resource` to search only one of them; read a match again with its `get_<resource>` tool. Requires memotron:read (or nucleum).",
+      "description": "Finds memotron records whose text matches `q` and returns `{ data: [{ resource, id, score, record }] }`, best match first, where `record` holds the fields the resource's get tool returns. Covers `node` (Notes, links and other memory nodes; read with `get_node`), `file` (File records; uploads go through the files API; read with `get_file`). Pass `resource` to search only one of them. Requires memotron:read (or nucleum).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -938,46 +938,6 @@
           "q"
         ],
         "additionalProperties": false
-      },
-      "outputSchema": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "array",
-            "description": "Matches, best first.",
-            "items": {
-              "type": "object",
-              "properties": {
-                "resource": {
-                  "type": "string",
-                  "enum": [
-                    "node",
-                    "file"
-                  ]
-                },
-                "id": {
-                  "type": "string"
-                },
-                "score": {
-                  "type": "number"
-                },
-                "record": {
-                  "type": "object",
-                  "description": "The record's fields, as its get tool returns them."
-                }
-              },
-              "required": [
-                "resource",
-                "id",
-                "score",
-                "record"
-              ]
-            }
-          }
-        },
-        "required": [
-          "data"
-        ]
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1194,5 +1154,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "a52435e8f53b5df8c8228bace2e783b0fc253e49176086cd53718b6c538e0424"
+  "hash": "50b34404aab8784abdfe1c7626a016609203fba63621ce82c2d95cf40398a3a9"
 }

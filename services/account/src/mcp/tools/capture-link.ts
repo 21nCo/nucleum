@@ -83,8 +83,11 @@ function webPageUrl(text: string): URL | null {
   return url;
 }
 
-/** The app's default web page label: host and path, without a leading `www.` or a bare `/` path. */
+/**
+ * The app's default web page label: host and path, without a leading `www.`
+ * or a bare `/` path, or the whole URL when that leaves nothing.
+ */
 function defaultLabel(url: URL): string {
   const path = url.pathname === '/' ? '' : url.pathname;
-  return `${url.hostname}${path}`.replace(/^www\./, '');
+  return `${url.hostname}${path}`.replace(/^www\./, '') || url.href;
 }

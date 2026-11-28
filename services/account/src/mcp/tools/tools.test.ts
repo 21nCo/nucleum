@@ -80,7 +80,10 @@ async function ok(client: McpFnTestClient, tool: string, args: Body): Promise<Bo
 async function failure(client: McpFnTestClient, tool: string, args: Body): Promise<Body> {
   const result = await client.callTool(tool, args) as ToolResult;
   expect(result.isError, JSON.stringify(result)).toBe(true);
-  return JSON.parse(result.content?.find((block) => block.type === 'text')?.text ?? '{}').error as Body;
+  const error = JSON.parse(result.content?.find((block) => block.type === 'text')?.text ?? '{}').error as Body;
+  // Every tool error carries the same error as structured content, not only as text.
+  expect(result.structuredContent, JSON.stringify(result)).toEqual({ ok: false, error });
+  return error;
 }
 
 const hitIds = (result: Body) => (result.data as Body[]).map((hit) => String(hit.id)).sort();
@@ -152,15 +155,32 @@ describe('search', () => {
     }
   });
 
-  it('declares its result shape and the resources it covers', async () => {
+  it('describes its result shape, the resources it covers and their get tools', async () => {
     await withClient('pointron', await appToken('pointron', 'read'), async (client) => {
       const search = (await client.listTools()).find((tool) => tool.name === 'search') as Body;
-      expect(search.outputSchema).toMatchObject({ type: 'object', required: ['data'] });
+      expect(search.outputSchema).toBeUndefined();
       expect(search.inputSchema).toMatchObject({
         required: ['q'],
         properties: { resource: { enum: ['objective', 'task', 'event'] } }
       });
-      expect(String(search.description)).toContain('`task` (Dated tasks, optionally under an objective)');
+      expect(String(search.description)).toContain('`{ data: [{ resource, id, score, record }] }`');
+      expect(String(search.description)).toContain('`task` (Dated tasks, optionally under an objective; read with `get_task`)');
+    });
+    await withClient('nucleum', await createKey(['nucleum:*']), async (client) => {
+      const tools = await client.listTools();
+      const description = String(tools.find((tool) => tool.name === 'search')?.description);
+      expect(description).toContain('`linkTag` (');
+      expect(description).toContain('read with `get_link_tag`');
+      for (const [, name] of description.matchAll(/read with `(get_\w+)`/g)) {
+        expect(tools.map((tool) => tool.name), name).toContain(name);
+      }
+    });
+  });
+
+  it.each(interfaceApps)('returns %s search errors as structured content', async (app) => {
+    await withClient(app, await appToken(app, 'read'), async (client) => {
+      expect(await failure(client, 'search', { q: '   ' }))
+        .toMatchObject({ code: 'invalid_parameter', details: { status: 400, parameter: 'q' } });
     });
   });
 
@@ -204,6 +224,13 @@ describe('capture_link', () => {
       });
       expect(created).toMatchObject({ url: 'https://example.test/', label: 'Pulsarpage reading', notes: 'Read later', isStarred: true });
       expect(hitIds(await ok(client, 'search', { q: 'Pulsarpage' }))).toEqual([created.id]);
+    });
+  });
+
+  it('labels a URL whose host and path leave nothing with the whole URL', async () => {
+    await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
+      expect(await ok(client, 'capture_link', { url: 'https://www./' }))
+        .toMatchObject({ url: 'https://www./', label: 'https://www./' });
     });
   });
 

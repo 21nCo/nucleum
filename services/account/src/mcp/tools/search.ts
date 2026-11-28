@@ -14,22 +14,27 @@ const MAX_LIMIT = 50;
  * app's v1 search route covers (SearchFn over the indexed resources its
  * tokens reach without a shared filter; every indexed one for `nucleum`).
  * It calls that route as the caller, so the route's scope check, app
- * filter and field projection apply, and it declares the route's result
- * as its output schema. It needs only the app's read scope.
+ * filter and field projection apply. It declares no output schema, so its
+ * errors keep `structuredContent.error` like every other tool (the MCP
+ * server drops structured content from errors of tools that declare one);
+ * the description gives the result shape instead. It needs only the app's
+ * read scope.
  */
 export function searchTool(app: InterfaceApp): McpFnToolDefinition<McpCaller> {
   const { restPath, scopes } = interfaceContract[app];
   const searchable = searchableResources(app);
   const covered = searchable
-    .map((resource) => `\`${resource}\` (${interfaceResources[resource as keyof typeof interfaceResources].description.replace(/\.$/, '')})`)
+    .map((resource) =>
+      `\`${resource}\` (${interfaceResources[resource as keyof typeof interfaceResources].description.replace(/\.$/, '')}; ` +
+      `read with \`${getToolName(resource)}\`)`)
     .join(', ');
   return {
     name: 'search',
     title: 'Search records',
     description:
-      `Finds ${app} records whose text matches \`q\` and returns them best match first, each with its ` +
-      `resource, id, relevance score and fields. Covers ${covered}. Pass \`resource\` to search only one ` +
-      `of them; read a match again with its \`get_<resource>\` tool. ` +
+      `Finds ${app} records whose text matches \`q\` and returns \`{ data: [{ resource, id, score, record }] }\`, ` +
+      `best match first, where \`record\` holds the fields the resource's get tool returns. ` +
+      `Covers ${covered}. Pass \`resource\` to search only one of them. ` +
       `Requires ${scopes.read}${app === 'nucleum' ? '' : ' (or nucleum)'}.`,
     inputSchema: {
       type: 'object',
@@ -47,26 +52,6 @@ export function searchTool(app: InterfaceApp): McpFnToolDefinition<McpCaller> {
       required: ['q'],
       additionalProperties: false
     } as McpFnObjectSchema,
-    outputSchema: {
-      type: 'object',
-      properties: {
-        data: {
-          type: 'array',
-          description: 'Matches, best first.',
-          items: {
-            type: 'object',
-            properties: {
-              resource: { type: 'string', enum: searchable },
-              id: { type: 'string' },
-              score: { type: 'number' },
-              record: { type: 'object', description: 'The record\'s fields, as its get tool returns them.' }
-            },
-            required: ['resource', 'id', 'score', 'record']
-          }
-        }
-      },
-      required: ['data']
-    } as McpFnObjectSchema,
     annotations: readAnnotations,
     metadata: { [SCOPES_METADATA]: [scopes.read] },
     handler: async (args, caller) => {
@@ -76,4 +61,9 @@ export function searchTool(app: InterfaceApp): McpFnToolDefinition<McpCaller> {
       return toolResult(await caller.callApi({ method: 'GET', path: `${restPath}/search`, query }));
     }
   };
+}
+
+/** The generated get tool of a resource: `get_` and its name in snake_case, as tools.ts names route tools. */
+function getToolName(resource: string): string {
+  return `get_${resource.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)}`;
 }
