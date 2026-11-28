@@ -11,6 +11,56 @@
   },
   "tools": [
     {
+      "name": "capture_link",
+      "title": "Capture a link",
+      "description": "Saves a web page link as a note (a `WEB_PAGE` node) and returns the node. `url` must be an absolute http or https URL; its `#fragment` is dropped. `label` defaults to the URL's host and path. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The page's http or https URL."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The note's title; defaults to the URL's host and path."
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes to keep with the link."
+          },
+          "isStarred": {
+            "type": "boolean",
+            "description": "Star the note."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{1,255}$",
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "metadata": {
+        "nucleum/requiredScopes": [
+          "nucleum:read",
+          "nucleum:write"
+        ]
+      }
+    },
+    {
       "name": "create_collection",
       "title": "Create a collection",
       "description": "Create a collection. Collections and types of the app's records. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
@@ -1489,7 +1539,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Search records. Full-text search over node, file, collection, property, view, linkTag, space, objective, task, event. Requires nucleum:read.",
+      "description": "Finds nucleum records whose text matches `q` and returns `{ data: [{ resource, id, score, record }] }`, best match first, where `record` holds the fields the resource's get tool returns. Covers `node` (Notes, links and other memory nodes; read with `get_node`), `file` (File records; uploads go through the files API; read with `get_file`), `collection` (Collections and types of the app's records; read with `get_collection`), `property` (Properties defined for the app's records; read with `get_property`), `view` (Saved collection views; read with `get_view`), `linkTag` (Tags applied to links between records; read with `get_link_tag`), `space` (Spaces that group items from the app; read with `get_space`), `objective` (Goals, projects and routines with optional parents; read with `get_objective`), `task` (Dated tasks, optionally under an objective; read with `get_task`), `event` (Calendar events; read with `get_event`). Pass `resource` to search only one of them. Requires nucleum:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1497,7 +1547,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Search text (required)."
+            "description": "Text to search for."
           },
           "resource": {
             "type": "string",
@@ -1519,7 +1569,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
-            "default": 20
+            "default": 20,
+            "description": "Most matches to return."
           }
         },
         "required": [
@@ -1913,5 +1964,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "1d065f5fe14933574b160a130b6cb46833f0a726edefe1b34ccf46d6146b1b5f"
+  "hash": "dccd492005f2fd072d3839718c6f82f769b5222431d2d18b2c4c0391e950dca6"
 }

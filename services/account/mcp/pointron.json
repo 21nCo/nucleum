@@ -1292,7 +1292,7 @@
     {
       "name": "search",
       "title": "Search records",
-      "description": "Search records. Full-text search over objective, task, event. Requires pointron:read (or nucleum).",
+      "description": "Finds pointron records whose text matches `q` and returns `{ data: [{ resource, id, score, record }] }`, best match first, where `record` holds the fields the resource's get tool returns. Covers `objective` (Goals, projects and routines with optional parents; read with `get_objective`), `task` (Dated tasks, optionally under an objective; read with `get_task`), `event` (Calendar events; read with `get_event`). Pass `resource` to search only one of them. Requires pointron:read (or nucleum).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1300,7 +1300,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 256,
-            "description": "Search text (required)."
+            "description": "Text to search for."
           },
           "resource": {
             "type": "string",
@@ -1315,7 +1315,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
-            "default": 20
+            "default": 20,
+            "description": "Most matches to return."
           }
         },
         "required": [
@@ -1654,5 +1655,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "bd2b581bf60da88bcb663f1784170d6778e1cf57ae992fb35ab6c51d7676388b"
+  "hash": "0c5a7cf7e831e3025f40d10f6cc45f8185e9367a0d620c2512528946a13cd131"
 }

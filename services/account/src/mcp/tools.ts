@@ -1,6 +1,5 @@
 import {
   defineMcpFnServer,
-  structuredResult,
   type McpFnObjectSchema,
   type McpFnServerDeclaration,
   type McpFnToolDefinition,
@@ -18,60 +17,25 @@ import {
 } from '@nucleum/schema/interfaces';
 import { createInterfaceApiRouter, notVisible } from '../api/router.js';
 import { resourceSegment } from '../api/resources.js';
+import { REPLACED_ROUTE_TOOLS, handWrittenTools } from './tools/index.js';
+import {
+  IDEMPOTENCY_ARGUMENT,
+  SCOPES_METADATA,
+  idempotencySchema,
+  readAnnotations,
+  toolResult,
+  type JsonSchema,
+  type McpApiCall,
+  type McpCaller
+} from './tools/shared.js';
 
-type JsonSchema = Record<string, unknown>;
-type CallToolResult = ReturnType<typeof structuredResult>;
-type ToolAnnotations = NonNullable<McpFnToolDefinition<McpCaller>['annotations']>;
-
-/** One call a tool makes to its app's v1 REST API. */
-export interface McpApiCall {
-  method: 'GET' | 'POST' | 'PATCH';
-  /** The route path with its parameters filled in and percent-encoded. */
-  path: string;
-  query?: URLSearchParams;
-  body?: Record<string, unknown>;
-  idempotencyKey?: string;
-}
-
-/**
- * The trusted context of one MCP request: the app, the scopes the caller's
- * token holds for it, and a way to call that app's v1 API as the caller.
- * Built by the HTTP route after authentication, never from tool arguments.
- */
-export interface McpCaller {
-  app: InterfaceApp;
-  scopes: readonly string[];
-  callApi(call: McpApiCall): Promise<Response>;
-}
+export { SCOPES_METADATA, type McpApiCall, type McpCaller };
 
 /** One app's MCP server declaration and the scope gate its runtime needs. */
 export interface InterfaceMcpServer {
   declaration: McpFnServerDeclaration<McpCaller>;
   toolVisibility(input: McpFnToolVisibilityInput<McpCaller>): Promise<boolean>;
 }
-
-/** Tool argument that carries the v1 API's `Idempotency-Key`. */
-const IDEMPOTENCY_ARGUMENT = 'idempotencyKey';
-/** Tool metadata key listing the scopes a tool needs. */
-export const SCOPES_METADATA = 'nucleum/requiredScopes';
-/** Problem members that become the tool error's code and message rather than details. */
-const PROBLEM_MEMBERS = new Set(['type', 'title', 'status', 'detail', 'code']);
-
-const idempotencySchema: JsonSchema = {
-  type: 'string',
-  pattern: '^[\\x21-\\x7e]{1,255}$',
-  description:
-    'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with ' +
-    'the same key and arguments does not write again and returns the record\'s current state. A key is ' +
-    'remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`.'
-};
-
-const readAnnotations: ToolAnnotations = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: false
-};
 
 /**
  * DataFn executor handed to the `@mcpfn/datafn` adapter, which here only
@@ -96,10 +60,12 @@ function refuseDirectDatafn(): never {
 /**
  * Builds one app's MCP server from its v1 REST routes, which the interface
  * contract generates: a tool per route (list, get, create and update for
- * each exposed resource, and search), never a delete or bulk tool. Read
- * tools need the app's read scope and write tools its read and write
- * scopes, as the routes do. The declaration has no side effects, so the
- * same one serves requests and produces the checked-in manifest.
+ * each exposed resource), never a delete or bulk tool, plus the
+ * hand-written tools of `./tools/`, which replace the generated tool of the
+ * same name (`search`). Read tools need the app's read scope and write
+ * tools its read and write scopes, as the routes do. The declaration has
+ * no side effects, so the same one serves requests and produces the
+ * checked-in manifest.
  */
 export function createInterfaceMcpServer(app: InterfaceApp): InterfaceMcpServer {
   const scopes = interfaceContract[app].scopes;
@@ -113,9 +79,13 @@ export function createInterfaceMcpServer(app: InterfaceApp): InterfaceMcpServer 
   const contracts = new Map(resolveInterfaceResources(app)
     .map((contract) => [resourceSegment(contract.resource), contract]));
   for (const route of createInterfaceApiRouter(app).getRoutes()) {
+    if (REPLACED_ROUTE_TOOLS.has((route.meta as unknown as RouteMeta).operationId)) continue;
     const needed = route.method === 'GET' ? [scopes.read] : [scopes.read, scopes.write];
     const resource = (route.meta as { tags?: string[] } | undefined)?.tags?.[0] ?? '';
     adapter.registerTool(routeTool(route, contracts.get(resource), needed), { scopes: needed });
+  }
+  for (const tool of handWrittenTools(app)) {
+    adapter.registerTool(tool, { scopes: tool.metadata?.[SCOPES_METADATA] as string[] });
   }
   return {
     declaration: defineMcpFnServer<McpCaller>({
@@ -136,7 +106,7 @@ interface RouteMeta {
 
 /**
  * The tool that calls one v1 route, given the contract of the resource it
- * serves (search serves none). Its `scopes` are recorded in the tool's
+ * serves. Its `scopes` are recorded in the tool's
  * metadata, so the manifest snapshot also catches a change of them.
  */
 function routeTool(
@@ -160,8 +130,7 @@ function routeTool(
   };
   const required = [
     ...(item ? ['id'] : []),
-    ...(route.method === 'POST' ? meta.body?.required ?? [] : []),
-    ...(meta.operationId === 'search' ? ['q'] : [])
+    ...(route.method === 'POST' ? meta.body?.required ?? [] : [])
   ];
   return {
     name,
@@ -225,29 +194,4 @@ function toolDescription(route: Route, meta: RouteMeta, resourceDescription: str
       'the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then.'
     : '';
   return `${meta.summary}. ${resourceDescription}${update} ${scope} Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`.replace(/\s+/g, ' ');
-}
-
-/**
- * The tool result for a v1 API response: its JSON body as structured
- * content, or a tool error that keeps the problem's code, its detail as the
- * message and its other members (such as `errors`) with the status as details.
- * The error is thrown as a plain `{ code, message, details }` object, which
- * reaches the client with its code; an Error's would be withheld.
- */
-async function toolResult(response: Response): Promise<CallToolResult> {
-  const body = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (response.ok && body !== null && typeof body === 'object' && !Array.isArray(body)) {
-    return structuredResult(body);
-  }
-  const problem = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {};
-  const retryAfter = response.headers.get('retry-after');
-  throw {
-    code: typeof problem.code === 'string' ? problem.code : 'api_error',
-    message: typeof problem.detail === 'string' ? problem.detail : `The API answered ${response.status}.`,
-    details: {
-      status: response.status,
-      ...Object.fromEntries(Object.entries(problem).filter(([member]) => !PROBLEM_MEMBERS.has(member))),
-      ...(retryAfter ? { retryAfter } : {})
-    }
-  };
 }
