@@ -68,6 +68,7 @@
     <Button
       icon="cross"
       tooltip="Close"
+      ariaLabel="Close"
       size={Size.sm}
       style={ButtonStyle.PLAIN}
       testId="sub-objective-peek-close"

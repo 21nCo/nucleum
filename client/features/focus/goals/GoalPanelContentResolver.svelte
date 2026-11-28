@@ -104,6 +104,7 @@
             <Button
               icon="x-circle"
               tooltip="Close"
+              ariaLabel="Close"
               size={Size.sm}
               style={ButtonStyle.PLAIN}
               onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}

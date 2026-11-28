@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -61,6 +62,9 @@
   let isBusy = $state(false);
   let activeIndex = $state(0);
   let input = $state<HTMLInputElement | undefined>();
+  let addButton = $state<HTMLButtonElement | undefined>();
+  /** Id of the choices list; each choice's id adds its index. */
+  const listId = `resource-identity-list-${generateSimpleRandomId()}`;
 
   /** The typed name the last successful search looked up. */
   let searchedQuery = $state("");
@@ -159,12 +163,14 @@
     }
   }
 
+  /** Leaves the search, returning focus to "Add to collection…". */
   function stopAdding() {
     isAdding = false;
     query = "";
     searched = [];
     searchedQuery = "";
     failedQuery = undefined;
+    tick().then(() => addButton?.focus());
   }
 
   async function add(id: IRecordId) {
@@ -245,14 +251,25 @@
         class="flex-1 min-w-0 bg-transparent text-b1 text-fgs1 placeholder:text-fgs3 outline-none"
         placeholder="Find or create a collection"
         aria-label="Find or create a collection"
+        role="combobox"
+        aria-expanded="true"
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-activedescendant={rowCount > 0 ? `${listId}-${activeIndex}` : undefined}
         data-testid="resource-identity-search"
       />
     </div>
-    <div class="flex flex-col gap-0.5 max-h-64 overflow-y-auto pt-1" role="listbox">
+    <div
+      class="flex flex-col gap-0.5 max-h-64 overflow-y-auto pt-1"
+      role="listbox"
+      id={listId}
+      aria-label="Collections"
+    >
       {#each choices.matches as collection, index (collection.id.toString())}
         <button
           type="button"
           role="option"
+          id={`${listId}-${index}`}
           aria-selected={index === activeIndex}
           class={cn(
             "flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1",
@@ -271,6 +288,7 @@
         <button
           type="button"
           role="option"
+          id={`${listId}-${index}`}
           aria-selected={index === activeIndex}
           class={cn(
             "flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1",
@@ -345,6 +363,7 @@
     {/each}
     {#if !isReadOnly}
       <button
+        bind:this={addButton}
         type="button"
         class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs2 hover:bg-bgs2 hover:text-fgs1"
         data-testid="resource-identity-add"

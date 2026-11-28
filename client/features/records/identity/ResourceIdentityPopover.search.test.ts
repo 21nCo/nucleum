@@ -167,4 +167,25 @@ describe("ResourceIdentityPopover collection search", () => {
     expect(view.getByTestId("resource-identity-search-failed")).toBeTruthy();
     expect(view.queryByTestId("resource-identity-create")).toBeNull();
   });
+
+  it("names the highlighted collection for the search field and hands focus back on Escape", async () => {
+    const view = await openSearch("Old");
+    mocks.recent.at(-1)!.resolve([]);
+    answerSearch(OLD);
+    await settle();
+    const field = view.getByRole("combobox", {
+      name: "Find or create a collection"
+    });
+    const list = view.getByRole("listbox", { name: "Collections" });
+    expect(field.getAttribute("aria-controls")).toBe(list.id);
+    const active = field.getAttribute("aria-activedescendant")!;
+    expect(document.getElementById(active)?.textContent).toContain("Old team");
+
+    await fireEvent.keyDown(field, { key: "Escape" });
+    await settle();
+    expect(view.queryByTestId("resource-identity-search")).toBeNull();
+    expect(document.activeElement).toBe(
+      view.getByTestId("resource-identity-add")
+    );
+  });
 });

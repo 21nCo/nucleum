@@ -45,6 +45,7 @@
       <Button
         icon={actionIcon}
         tooltip={actionLabel}
+        ariaLabel={actionLabel}
         size={Size.xs}
         style={ButtonStyle.PLAIN}
         testId={actionTestId}

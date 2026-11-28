@@ -18,7 +18,6 @@ vi.mock("@nucleum/datafn/datafn.store", () => ({
 
 import {
   containsPattern,
-  namePattern,
   queryCollectionsNamed
 } from "@nucleum/features/records/identity/identity-collections";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -35,10 +34,6 @@ describe("collection name patterns", () => {
 
   it("turns LIKE wildcards and the escape character into one-character wildcards", () => {
     expect(containsPattern("50%_off\\now")).toBe("%50__off_now%");
-  });
-
-  it("matches a whole name for the exact lookup", () => {
-    expect(namePattern("50%")).toBe("50_");
   });
 });
 
@@ -59,13 +54,21 @@ describe("queryCollectionsNamed", () => {
     expect(mocks.queries.map((q) => q.offset)).toEqual([0, 200]);
   });
 
-  it("matches in any letter case and stops when the names run out", async () => {
-    mocks.pages = [[{ id: "collection:w", label: "Work" }]];
+  it("matches in any letter case, ignores spaces around a saved name, and stops when the names run out", async () => {
+    mocks.pages = [[{ id: "collection:w", label: " Work " }]];
     expect(
       (await queryCollectionsNamed(Resource.node, "work")).map((c) => c.id)
     ).toEqual(["collection:w"]);
     mocks.pages = [lookalikes(3, "c")];
     expect(await queryCollectionsNamed(Resource.node, "50%%")).toEqual([]);
     expect(mocks.queries.at(-1)?.offset).toBe(0);
+  });
+
+  it("looks names up by what they contain, so padded names are found", async () => {
+    mocks.pages = [[]];
+    await queryCollectionsNamed(Resource.node, " Work ");
+    expect(mocks.queries[0]?.filters).toMatchObject({
+      label: { $ilike: "%Work%" }
+    });
   });
 });

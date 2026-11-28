@@ -33,8 +33,8 @@
     onClearTarget,
     onSelect,
     onAddSection,
-    onAddDivider,
-    onCreateNode
+    onAddDivider = undefined,
+    onCreateNode = undefined
   }: {
     product: Product;
     spaceId: string;
@@ -52,10 +52,16 @@
       targetId: string | undefined
     ) => void;
     onAddSection: () => void;
-    /** Adds a divider line, which can carry a label. */
-    onAddDivider: () => void;
-    /** Opens Capture in the space to write a new node, added here on save. */
-    onCreateNode: () => void;
+    /**
+     * Adds a divider line, which can carry a label. Left out where dividers
+     * do not show, such as on the wall, which then offers no Divider.
+     */
+    onAddDivider?: () => void;
+    /**
+     * Opens Capture in the space to write a new node, added here on save.
+     * Left out, a new node is created untitled like other records.
+     */
+    onCreateNode?: () => void;
   } = $props();
 
   let newMenuAnchor = $state<HTMLSpanElement | undefined>();
@@ -80,7 +86,7 @@
           icon: resolveResourceIcon(resource),
           callback: async () => {
             newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
-            if (resource === Resource.node) onCreateNode();
+            if (resource === Resource.node && onCreateNode) onCreateNode();
             else await create(resource);
           }
         }))
@@ -98,15 +104,19 @@
               onAddSection();
             }
           },
-          {
-            label: "Divider",
-            value: "divider",
-            icon: "minus",
-            callback: async () => {
-              newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
-              onAddDivider();
-            }
-          }
+          ...(onAddDivider
+            ? [
+                {
+                  label: "Divider",
+                  value: "divider",
+                  icon: "minus",
+                  callback: async () => {
+                    newMenuAnchor?.dispatchEvent(new CustomEvent("hide"));
+                    onAddDivider();
+                  }
+                }
+              ]
+            : [])
         ]
       }
     ];

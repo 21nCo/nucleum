@@ -64,10 +64,20 @@
   let draftTarget: ActiveSpaceStore | undefined;
   let isDraftFresh = false;
 
+  /**
+   * Keeps the draft of a rename in this header. A compact header shows no
+   * name field: the top bar renames the space and saves it itself, so no
+   * draft is kept that could write an older name back afterwards.
+   */
   $effect(() => {
     const target = editedStore;
     const isEditing = isTitleEditing;
+    const isDraftShown = !isCompact;
     untrack(() => {
+      if (!isDraftShown) {
+        draftTarget = undefined;
+        return;
+      }
       if (draftTarget && draftTarget !== target) commitDraft(draftTarget);
       if (!isEditing) {
         draftTarget = undefined;

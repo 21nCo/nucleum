@@ -17,11 +17,6 @@ export function containsPattern(search: string) {
   return `%${literalPattern(search)}%`;
 }
 
-/** A case-insensitive LIKE pattern for names that are `name`. */
-export function namePattern(name: string) {
-  return literalPattern(name);
-}
-
 const PAGE_SIZE = 200;
 
 function toIdentityCollection(record: any): IdentityCollection {
@@ -66,16 +61,16 @@ export async function queryAddableCollections(
 
 /**
  * Active collections that hold `resource` items named `name`, in any letter
- * case. The lookup pages through every name the pattern matches, since
- * LIKE's own characters in `name` widen it, until a name that is `name`
- * turns up or none are left.
+ * case and ignoring spaces around the saved name. The lookup pages through
+ * every name containing it (LIKE's own characters in `name` widen that)
+ * until a name that is `name` turns up or none are left.
  */
 export async function queryCollectionsNamed(
   resource: Resource,
   name: string
 ): Promise<IdentityCollection[]> {
   const wanted = name.trim().toLowerCase();
-  const label = { $ilike: namePattern(name) };
+  const label = { $ilike: containsPattern(name.trim()) };
   for (let offset = 0; ; offset += PAGE_SIZE) {
     const page = await queryPage(resource, label, offset);
     const named = page
