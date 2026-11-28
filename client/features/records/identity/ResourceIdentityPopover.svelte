@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -50,22 +50,34 @@
 
   let isAdding = $state(false);
   let query = $state("");
-  let candidates = $state<IdentityCollection[]>([]);
+  /** The most recently changed collections, loaded when adding starts. */
+  let recent = $state<IdentityCollection[]>([]);
+  /** Collections found by the search for `searchedQuery`. */
+  let searched = $state<IdentityCollection[]>([]);
   let isLoading = $state(false);
   let isBusy = $state(false);
   let activeIndex = $state(0);
   let input = $state<HTMLInputElement | undefined>();
 
-  /** The typed name the last finished search looked up. */
+  /** The typed name the last successful search looked up. */
   let searchedQuery = $state("");
+  /** The typed name whose search failed, until it is retried. */
+  let failedQuery = $state<string | undefined>(undefined);
   let searchToken = 0;
+  const candidates = $derived.by(() => {
+    const known = new Set(recent.map((c) => c.id.toString()));
+    return [...recent, ...searched.filter((c) => !known.has(c.id.toString()))];
+  });
   /**
    * Whether the matches are complete for what is typed: the recent
-   * collections loaded and, with a name typed, the search for it finished.
+   * collections loaded and, with a name typed, the search for it succeeded.
    * Create is offered only then, so an existing collection is not made twice.
    */
   const isSettled = $derived(
     !isLoading && (!query.trim() || searchedQuery === query.trim())
+  );
+  const isSearchFailed = $derived(
+    !!query.trim() && failedQuery === query.trim()
   );
   const resolvedChoices = $derived(
     resolveAddChoices(candidates, collections, query)
@@ -80,21 +92,30 @@
   $effect(() => {
     const needle = query.trim();
     if (!isAdding || !needle) return;
+    untrack(() => search(needle));
+  });
+
+  /** Looks up collections named like `needle`; only the latest lookup counts. */
+  function search(needle: string) {
     const token = ++searchToken;
     queryAddableCollections(collectionResource, needle)
       .then((found) => {
         if (token !== searchToken) return;
-        const known = new Set(candidates.map((c) => c.id.toString()));
-        const added = found.filter((c) => !known.has(c.id.toString()));
-        if (added.length) candidates = [...candidates, ...added];
+        searched = found;
+        searchedQuery = needle;
+        failedQuery = undefined;
       })
       .catch((error) => {
+        if (token !== searchToken) return;
         logger.error({ at: "ResourceIdentityPopover.search", error });
-      })
-      .finally(() => {
-        if (token === searchToken) searchedQuery = needle;
+        failedQuery = needle;
       });
-  });
+  }
+
+  function retrySearch() {
+    failedQuery = undefined;
+    search(query.trim());
+  }
   const rowCount = $derived(
     choices.matches.length + (choices.createLabel ? 1 : 0)
   );
@@ -111,7 +132,7 @@
     input?.focus();
     isLoading = true;
     try {
-      candidates = await queryAddableCollections(collectionResource);
+      recent = await queryAddableCollections(collectionResource);
     } catch (error) {
       logger.error({ at: "ResourceIdentityPopover.startAdding", error });
       toasts.error();
@@ -123,7 +144,9 @@
   function stopAdding() {
     isAdding = false;
     query = "";
+    searched = [];
     searchedQuery = "";
+    failedQuery = undefined;
   }
 
   async function add(id: IRecordId) {
@@ -246,7 +269,19 @@
           <span class="truncate">Create “{choices.createLabel}”</span>
         </button>
       {/if}
-      {#if rowCount === 0}
+      {#if isSearchFailed}
+        <div
+          class="flex items-center justify-between gap-2 px-2 py-2 text-b2 text-fgs3"
+          data-testid="resource-identity-search-failed"
+        >
+          <span>Could not look up collections</span>
+          <button
+            type="button"
+            class="px-2 py-0.5 rounded-md text-fgs1 hover:bg-bgs2"
+            onclick={retrySearch}>Retry</button
+          >
+        </div>
+      {:else if rowCount === 0}
         <div class="px-2 py-2 text-b2 text-fgs3">
           {isSettled ? "Type a name to create a collection" : "Loading…"}
         </div>

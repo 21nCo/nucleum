@@ -58,6 +58,33 @@
     isJumpSettled = true;
   }
 
+  /** The nearest element around `element` that scrolls, or the page. */
+  function scrollerOf(element: Element | null) {
+    for (let node = element; node; node = node.parentElement) {
+      const overflow = getComputedStyle(node).overflowY;
+      if (
+        (overflow === "auto" || overflow === "scroll") &&
+        node.scrollHeight > node.clientHeight
+      ) {
+        return node;
+      }
+    }
+    return document.scrollingElement ?? document.documentElement;
+  }
+
+  /**
+   * Whether a wheel, touch or key on `target` scrolls the note's headings:
+   * it sits in the scroller holding the heading jumped to, not in a side
+   * panel beside it.
+   */
+  function isInNoteScroller(target: EventTarget | null) {
+    const heading = jumpedId ? document.getElementById(jumpedId) : null;
+    if (!heading) return true;
+    const element =
+      target instanceof Element ? target : document.activeElement;
+    return scrollerOf(element) === scrollerOf(heading);
+  }
+
   /**
    * Whether a scroll moved the note's headings: the page itself, or a
    * scroller holding the heading jumped to, not a side panel beside it.
@@ -80,8 +107,8 @@
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updateCurrent);
     };
-    const onManualScroll = () => {
-      jumpedId = undefined;
+    const onManualScroll = (event: Event) => {
+      if (isInNoteScroller(event.target)) jumpedId = undefined;
     };
     const manualScrollEvents = ["wheel", "touchmove", "keydown"] as const;
     window.addEventListener("scrollend", settleJump, { capture: true });
