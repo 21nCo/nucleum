@@ -59,18 +59,22 @@
       $appearance.darkColorSchemeId
     )
   );
+  /** Set while the per-mode switch is on, before dark mode differs. */
+  let prefersPerMode = $state(false);
   /**
    * Whether dark mode has its own settings: its own font or app style, or a
-   * dark scheme outside the light scheme's family.
+   * dark scheme outside the light scheme's family. Follows the saved
+   * settings, so applying a profile updates it.
    */
-  let isPerMode = $state(
-    resolveDarkAppStyle(get(appearance).darkAppStyle) !== null ||
-      resolveDarkTypeface(get(userPreferences).appearance?.darkTypeface) !==
+  const isPerMode = $derived(
+    prefersPerMode ||
+      resolveDarkAppStyle($appearance.darkAppStyle) !== null ||
+      resolveDarkTypeface($userPreferences.appearance?.darkTypeface) !==
         null ||
       !findColorSchemeFamilyByPair(
         schemeFamilies,
-        get(appearance).lightColorSchemeId,
-        get(appearance).darkColorSchemeId
+        $appearance.lightColorSchemeId,
+        $appearance.darkColorSchemeId
       )
   );
   /** Studio schemes draw their own frame; others can borrow their dark variant's. */
@@ -94,7 +98,6 @@
   let editingMode = $state<Theme>(
     get(appearance).theme === Theme.DARK ? Theme.DARK : Theme.LIGHT
   );
-  // Switching between light and dark brings that mode's settings up.
   $effect(() => {
     editingMode = shownMode;
   });
@@ -108,7 +111,7 @@
    * turning them off makes dark mode follow light mode again.
    */
   function setPerMode(isOn: boolean) {
-    isPerMode = isOn;
+    prefersPerMode = isOn;
     if (isOn) {
       editingMode = Theme.DARK;
       userPreferences.setAppearance({
@@ -178,7 +181,6 @@
         onChange={(event) => setPerMode(event.detail)}
       />
     </div>
-    <!-- The mode tabs sit with the settings they switch, apart from the toggle. -->
     <div class="flex flex-col gap-6 w-full">
       {#if isPerMode}
         <div class="flex justify-center">

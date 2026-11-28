@@ -33,10 +33,12 @@ vi.mock(
 );
 
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
+import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import AppearanceSettings from "./AppearanceSettings.svelte";
 
 const redDark = "colorscheme:clean_tidyred_dark";
 const redLight = "colorscheme:clean_tidyred_light";
+const blueDark = "colorscheme:clean_tidyblue_dark";
 
 async function flush() {
   for (let i = 0; i < 3; i++) {
@@ -104,5 +106,46 @@ describe("AppearanceSettings switch for separate dark mode settings", () => {
     expect(
       screen.getByTestId("color-scheme-family-picker").textContent
     ).toContain("Default");
+  });
+});
+
+describe("AppearanceSettings follows saved dark mode settings", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="popovers"></div>';
+    appearance.setDarkAppStyle(null);
+    userPreferences.setAppearance({ darkTypeface: null });
+    appearance.update((a) => ({
+      ...a,
+      lightColorSchemeId: redLight,
+      darkColorSchemeId: redDark
+    }));
+  });
+
+  it("shows separate light and dark settings when a mixed pair is applied while open", async () => {
+    render(AppearanceSettings);
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
+
+    appearance.update((a) => ({ ...a, darkColorSchemeId: blueDark }));
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+    expect(screen.queryByTestId("color-scheme-family-picker")).toBeNull();
+  });
+
+  it("keeps the switch on after turning it on while both modes match", async () => {
+    render(AppearanceSettings);
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+    expect(screen.queryByTestId("color-scheme-family-picker")).toBeNull();
+
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
   });
 });
