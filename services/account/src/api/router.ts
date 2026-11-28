@@ -1074,7 +1074,7 @@ export async function createRecordSet(
       const records = buildRecordSet(write, ids);
       await refuseEncrypted(caller).catch(async (error: unknown) => {
         if (keyed.enabled && error instanceof ApiProblem && error.code === 'end_to_end_encrypted') {
-          await indexReplayedSet(app, caller, contract.resource, ids);
+          await retractRefusedSet(app, caller, contract.resource, records);
         }
         throw error;
       });
@@ -1557,6 +1557,7 @@ const REPLAY_INDEX_PASSES = 3;
 
 /** The search index a replay updates, and the set and namespace it updates. */
 interface ReplayIndexing {
+  app: InterfaceApp;
   index: NonNullable<ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>>;
   caller: Caller;
   resource: string;
@@ -1598,15 +1599,15 @@ async function indexReplayedSet(
   if (!index) return;
   const namespace = resolveAccountUserNamespace(caller.actorId);
   const replay: ReplayIndexing = {
-    index, caller, resource, namespace, ids,
+    app, index, caller, resource, namespace, ids,
     tagged: (row) => ({ ...row, __ns: namespace, ...(index.regionId ? { __region: index.regionId } : {}) })
   };
   const sent = new Map<string, string>();
   const upserted = new Set<string>();
   try {
     for (let pass = 0; pass <= REPLAY_INDEX_PASSES; pass += 1) {
-      if (!(await stillUnencrypted(replay, upserted))) return;
-      const { upserts, removals } = await replayChanges(app, replay, sent);
+      if (!(await stillUnencrypted(replay, sent, upserted))) return;
+      const { upserts, removals } = await replayChanges(replay, sent);
       if (upserts.length === 0 && removals.length === 0) return;
       if (upserts.length > 0) {
         for (const row of upserts) upserted.add(String(row.id));
@@ -1615,7 +1616,7 @@ async function indexReplayedSet(
             caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
             return false;
           });
-        if (!(await stillUnencrypted(replay, upserted)) || !applied) return;
+        if (!(await stillUnencrypted(replay, sent, upserted)) || !applied) return;
       }
       if (removals.length > 0) await index.provider.updateIndices({ resource, records: removals.map(replay.tagged), operation: 'delete' });
       if (pass === REPLAY_INDEX_PASSES) {
@@ -1634,7 +1635,6 @@ async function indexReplayedSet(
  * the document of each id, or that it was removed.
  */
 async function replayChanges(
-  app: InterfaceApp,
   replay: ReplayIndexing,
   sent: Map<string, string>
 ): Promise<{ upserts: Row[]; removals: Row[] }> {
@@ -1649,7 +1649,7 @@ async function replayChanges(
       sent.set(id, removed);
       continue;
     }
-    const visible = visibleRow(app, replay.resource, row);
+    const visible = visibleRow(replay.app, replay.resource, row);
     if (visible === null) continue;
     const document = canonicalJson(visible);
     if (sent.get(id) !== document) upserts.push(visible);
@@ -1667,55 +1667,94 @@ async function storedById(replay: ReplayIndexing, ids: readonly string[]): Promi
 /**
  * Reads the account's end-to-end encryption setting for a replay that is
  * indexing, and returns whether it is off. Otherwise the replay must stop,
- * and the documents it may remove are removed: with encryption on, those
- * of every id of the set, so a later replay completes a removal an earlier
- * one could not; with the setting unreadable, only those of the ids this
- * replay upserted. Of these it removes, from a fresh stored read, only the
- * documents of rows that are missing, trashed or unedited (`retractable`),
- * never one another write indexed since; if that read fails, it removes
- * nothing. Each failure is logged and none is thrown.
+ * and it removes documents it may remove. With encryption on: every
+ * document this replay upserted, whatever happened to its row since, as
+ * its plaintext may have landed last; and, from a fresh stored read, that
+ * of every other id of the set whose row is missing, trashed or unedited
+ * (`retractable`), so a later replay completes a removal an earlier one
+ * could not. With the setting unreadable: only the documents of ids this
+ * replay upserted whose fresh stored row is missing, trashed, or still the
+ * revision it sent (`sent`), never one a newer write indexed; if that read
+ * fails, nothing. Each failure is logged and none is thrown.
  */
-async function stillUnencrypted(replay: ReplayIndexing, upserted: ReadonlySet<string>): Promise<boolean> {
+async function stillUnencrypted(
+  replay: ReplayIndexing,
+  sent: ReadonlyMap<string, string>,
+  upserted: ReadonlySet<string>
+): Promise<boolean> {
   const { caller, resource } = replay;
   const log = (message: string, error: unknown) => caller.services.logError?.(message, failureSummary(error));
-  let candidates: readonly string[];
+  let encryption: 'on' | 'off' | 'unread';
   try {
-    if (!encryptionEnabled(await caller.services.readStored('kv', E2EE_SETTINGS_ID, replay.namespace))) return true;
-    candidates = replay.ids;
+    encryption = encryptionEnabled(await caller.services.readStored('kv', E2EE_SETTINGS_ID, replay.namespace)) ? 'on' : 'off';
   } catch (error) {
-    log('v1 API encryption setting read failed; the unedited replayed documents are removed', error);
-    candidates = replay.ids.filter((id) => upserted.has(id));
+    log('v1 API encryption setting read failed; the replayed documents no newer write replaced are removed', error);
+    encryption = 'unread';
   }
-  if (candidates.length === 0) return false;
-  let retractions: Row[];
+  if (encryption === 'off') return true;
+  const retractions = new Set(encryption === 'on' ? upserted : []);
+  const candidates = encryption === 'on' ? replay.ids.filter((id) => !upserted.has(id)) : [...upserted];
   try {
-    const stored = await storedById(replay, candidates);
-    retractions = candidates.filter((id) => retractable(resource, stored.get(id))).map((id) => replay.tagged({ id }));
+    const stored = candidates.length > 0 ? await storedById(replay, candidates) : new Map<string, Row>();
+    for (const id of candidates) {
+      const row = stored.get(id);
+      const document = sent.get(id);
+      if (retractable(resource, row) || (row && document !== undefined && sentRevision(replay, row) === document)) retractions.add(id);
+    }
   } catch (error) {
     log('v1 API search index cleanup read failed; replayed documents may remain', error);
-    return false;
   }
-  if (retractions.length === 0) return false;
-  try {
-    await replay.index.provider.updateIndices({ resource, records: retractions, operation: 'delete' });
-  } catch (error) {
-    log('v1 API search index cleanup failed; replayed documents may remain', error);
+  if (retractions.size > 0) {
+    try {
+      await replay.index.provider.updateIndices({ resource, records: [...retractions].map((id) => replay.tagged({ id })), operation: 'delete' });
+    } catch (error) {
+      log('v1 API search index cleanup failed; replayed documents may remain', error);
+    }
   }
   return false;
 }
 
+/** The document a replay would send for a stored row, as `replayChanges` records it in `sent`. */
+function sentRevision(replay: ReplayIndexing, row: Row): string | undefined {
+  const visible = visibleRow(replay.app, replay.resource, row);
+  return visible === null ? undefined : canonicalJson(visible);
+}
+
 /**
- * Whether a replay may remove the search document of a set's row, read
- * fresh: the row is missing or trashed, or still the revision the set
- * inserted. DataFn's timestamps capability gives an insert one time for
- * `createdAt` and `updatedAt` and moves `updatedAt` on every later write,
- * so an edited row keeps the document its own write indexed. An edit in
- * the insert's millisecond reads as unedited.
+ * Whether a replay may remove the search document of a set's row it did
+ * not upsert, read fresh: the row is missing or trashed, or still the
+ * revision the set inserted. DataFn's timestamps capability gives an
+ * insert one time for `createdAt` and `updatedAt` and moves `updatedAt` on
+ * every later write, so an edited row keeps the document its own write
+ * indexed. An edit in the insert's millisecond reads as unedited.
  */
 function retractable(resource: string, row: Row | undefined): boolean {
   if (!row || (hasCapability(resource, 'trash') && row.trashedAt != null)) return true;
   const created = timeOf(row.createdAt);
   return Number.isFinite(created) && created === timeOf(row.updatedAt);
+}
+
+/**
+ * Before a keyed retry is refused for encryption, removes the documents an
+ * earlier replay of the same body could not (see `stillUnencrypted`), so
+ * the retry completes that cleanup whatever path it takes. It only removes
+ * documents, and only when this body's set is stored (`keyedProvenance`);
+ * a fresh key or another body changes nothing.
+ */
+async function retractRefusedSet(app: InterfaceApp, caller: Caller, resource: string, records: readonly Row[]): Promise<void> {
+  const index = caller.services.getSearchIndex?.();
+  if (!index) return;
+  try {
+    if (await keyedProvenance(caller, resource, records) !== 'proven') return;
+  } catch (error) {
+    caller.services.logError?.('v1 API search index cleanup read failed; replayed documents may remain', failureSummary(error));
+    return;
+  }
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  await stillUnencrypted({
+    app, index, caller, resource, namespace, ids: records.map((record) => String(record.id)),
+    tagged: (row) => ({ ...row, __ns: namespace, ...(index.regionId ? { __region: index.regionId } : {}) })
+  }, new Map(), new Set());
 }
 
 function isMutationResult(value: unknown): value is MutationResult {

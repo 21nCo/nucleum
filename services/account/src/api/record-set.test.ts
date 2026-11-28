@@ -657,7 +657,7 @@ describe('createRecordSet', () => {
       }
     });
 
-    it('removes the unedited documents of earlier passes when encryption turns on during a later upsert, keeping an edited block\'s', async () => {
+    it('removes the documents of earlier passes when encryption turns on during a later upsert', async () => {
       const { first, retry } = await capture();
       const block = String(first[2].id);
       try {
@@ -671,14 +671,14 @@ describe('createRecordSet', () => {
           partialUpsertAt: 2
         });
         expect(rows).toEqual(first);
-        expect([...services.index.keys()]).toEqual([block]);
-        expect(new Set(services.removalAttempts)).toEqual(new Set(first.filter((row) => row.id !== block).map((row) => String(row.id))));
+        expect(services.index.size).toBe(0);
+        expect(new Set(services.removalAttempts)).toEqual(new Set(first.map((row) => String(row.id))));
       } finally {
         await seed(encryption(false));
       }
     });
 
-    it('removes a document of an earlier pass whose removal is pending when encryption turns on during a later upsert, keeping an edited block\'s', async () => {
+    it('removes a document of an earlier pass whose removal is pending when encryption turns on during a later upsert', async () => {
       const { first, retry } = await capture();
       const edited = String(first[2].id);
       const trashed = String(first[3].id);
@@ -695,8 +695,7 @@ describe('createRecordSet', () => {
           partialUpsertAt: 2
         });
         expect(rows).toEqual(first);
-        expect([...services.index.keys()]).toEqual([edited]);
-        expect(services.removalAttempts).toContain(trashed);
+        expect(services.index.size).toBe(0);
       } finally {
         await seed(encryption(false));
       }
@@ -708,7 +707,7 @@ describe('createRecordSet', () => {
       expect(rows).toEqual(first);
       expect(services.index.size).toBe(0);
       expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
-      expect(indexLog(services.logged)).toEqual(['v1 API encryption setting read failed; the unedited replayed documents are removed']);
+      expect(indexLog(services.logged)).toEqual(['v1 API encryption setting read failed; the replayed documents no newer write replaced are removed']);
     });
 
     it('keeps the document of a row edited during its upsert when the encryption setting cannot be read after it', async () => {
@@ -728,7 +727,7 @@ describe('createRecordSet', () => {
       expect(new Set(services.removalAttempts)).toEqual(new Set(first.slice(1).map((row) => String(row.id))));
       expect(indexLog(services.logged)).toEqual([
         'v1 API search index update failed; the write stands',
-        'v1 API encryption setting read failed; the unedited replayed documents are removed'
+        'v1 API encryption setting read failed; the replayed documents no newer write replaced are removed'
       ]);
     });
 
@@ -739,7 +738,7 @@ describe('createRecordSet', () => {
       expect(services.removalAttempts).toEqual([]);
       expect(services.index.size).toBe(first.length);
       expect(indexLog(services.logged)).toEqual([
-        'v1 API encryption setting read failed; the unedited replayed documents are removed',
+        'v1 API encryption setting read failed; the replayed documents no newer write replaced are removed',
         'v1 API search index cleanup read failed; replayed documents may remain'
       ]);
     });
@@ -760,23 +759,20 @@ describe('createRecordSet', () => {
       }
     });
 
-    it('keeps the document of a block the app edits after encryption turns on and removes the unedited ones', async () => {
-      const { first, retry } = await capture();
+    it('removes the unedited documents of the set and keeps a block the app edited once the key is sent again with encryption on', async () => {
+      const { first, again } = await capture();
       const block = String(first[2].id);
-      const index = new Map<string, Body>();
+      const index = new Map<string, Body>(first.map((row) => [String(row.id), row]));
+      await seed(encryption(true));
       try {
-        const { services, rows } = await retry({
-          index,
-          partialUpsert: async () => {
-            await seed(encryption(true));
-            await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Encrypted step', text: 'Encrypted step' } });
-            index.set(block, { id: block, label: 'Encrypted step', text: 'Encrypted step' });
-          }
-        });
-        expect(rows).toEqual(first);
+        await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Encrypted step', text: 'Encrypted step' } });
+        index.set(block, { id: block, label: 'Encrypted step', text: 'Encrypted step' });
+        const { services, response } = await again({ index });
+        if (path === 'a finished key') expect((await created(response)).map((row) => row.id)).toEqual(first.map((row) => row.id));
+        else await problem(response, 409, 'end_to_end_encrypted');
         expect([...index.keys()]).toEqual([block]);
         expect(index.get(block)).toMatchObject({ label: 'Encrypted step' });
-        expect(new Set(services.removalAttempts)).toEqual(new Set(first.filter((row) => row.id !== block).map((row) => String(row.id))));
+        expect(services.indexed).toEqual([]);
       } finally {
         await seed(encryption(false));
       }
@@ -857,6 +853,22 @@ describe('createRecordSet', () => {
       expect(await created(replayed)).toEqual(first);
       expect(retry.indexed).toEqual([]);
       expect([...retry.unindexed].sort()).toEqual(first.map((row) => String(row.id)).sort());
+    } finally {
+      await seed(encryption(false));
+    }
+  });
+
+  it('changes no search document when a fresh key or the key with another body is refused for encryption', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    await created(await servicesAround().send({ text, idempotencyKey }));
+    await seed(encryption(true));
+    try {
+      for (const input of [{ text: 'Other text', idempotencyKey }, { text, idempotencyKey: `record-set-${randomUUID()}` }]) {
+        const services = servicesAround();
+        await problem(await services.send(input), 409, 'end_to_end_encrypted');
+        expect(services.removalAttempts).toEqual([]);
+        expect(services.indexed).toEqual([]);
+      }
     } finally {
       await seed(encryption(false));
     }
