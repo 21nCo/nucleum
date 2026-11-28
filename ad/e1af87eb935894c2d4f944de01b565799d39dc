@@ -1,0 +1,29 @@
+services/account/mcp/memotron.json
+  s_b1ae52485a92e3::t_62590675c5727e 911,1157
+services/account/mcp/nucleum.json
+  s_b1ae52485a92e3::t_afc06cdb2ad1ce 1542,1967
+services/account/mcp/pointron.json
+  s_b1ae52485a92e3::t_a33fc952eacda0 1295,1658
+services/account/src/mcp/tools/capture-link.ts
+  s_b1ae52485a92e3::t_633e99935558d4 86-89,92
+services/account/src/mcp/tools/search.ts
+  s_b1ae52485a92e3::t_9f961ce6cb886c 17-21,27-29,35-37,65-69
+services/account/src/mcp/tools/tools.test.ts
+  s_b1ae52485a92e3::t_7e2d5febf50912 83-86,158,161,166-183,230-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ade1af87eb935894c2d4f944de01b565799d39dc",
+  "prompts": {},
+  "sessions": {
+    "s_b1ae52485a92e3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d6440004-b85a-4209-a12a-e7ae6fe5dd58",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
