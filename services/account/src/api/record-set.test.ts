@@ -89,11 +89,12 @@ function servicesAround(hooks: {
   /** Reports every failed step as a PostgreSQL sync database does a duplicate insert: an internal failed query. */
   failsAsPostgres?: boolean;
   /**
-   * Makes the first upsert store only its first document, run this outside
-   * the write's async context, and then fail, as a bulk request whose other
-   * items failed.
+   * Makes an upsert (the first, or the `partialUpsertAt`-th) store only its
+   * first document, run this outside the write's async context, and then
+   * fail, as a bulk request whose other items failed.
    */
   partialUpsert?: () => Promise<void>;
+  partialUpsertAt?: number;
   /** Fails every read of the encryption setting made after an upsert was sent. */
   encryptionReadFails?: boolean;
   /** Fails every search index removal, after recording its ids in `removalAttempts`. */
@@ -111,6 +112,7 @@ function servicesAround(hooks: {
   /** Every message logged through `logError`, in order. */
   const logged: string[] = [];
   let upsertSent = false;
+  let upsertCount = 0;
   let partialUpsert = hooks.partialUpsert ?? null;
   let beforeIndex = hooks.beforeIndex ?? null;
   let beforeWrite = hooks.beforeWrite ?? null;
@@ -135,13 +137,16 @@ function servicesAround(hooks: {
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
     getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
       if (update.operation === 'delete') removalAttempts.push(...(update.records as Body[]).map((record) => String(record.id)));
-      else upsertSent = true;
+      else {
+        upsertSent = true;
+        upsertCount += 1;
+      }
       if (hooks.indexFails) throw new Error('search provider unavailable');
       if (update.operation === 'delete' && hooks.deleteFails) throw new Error('search provider unavailable');
       const run = beforeIndex;
       beforeIndex = null;
       if (run) await outside(() => run(index));
-      const partial = update.operation === 'delete' ? null : partialUpsert;
+      const partial = update.operation === 'delete' || upsertCount !== (hooks.partialUpsertAt ?? 1) ? null : partialUpsert;
       if (partial) {
         partialUpsert = null;
         const [stored] = update.records as Body[];
@@ -620,6 +625,27 @@ describe('createRecordSet', () => {
         expect(services.index.size).toBe(0);
         expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
         expect(indexLog(services.logged)).toEqual(['v1 API search index update failed; the write stands']);
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('removes the documents of earlier passes when encryption turns on during a later upsert', async () => {
+      const { first, retry } = await capture();
+      const block = String(first[2].id);
+      try {
+        const { services, rows } = await retry({
+          // An edit makes the second pass send the block alone; encryption turns on during that upsert.
+          beforeIndex: async (index) => {
+            await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Edited step', text: 'Edited step' } });
+            index.set(block, { ...index.get(block), id: block, label: 'Edited step', text: 'Edited step' });
+          },
+          partialUpsert: () => seed(encryption(true)),
+          partialUpsertAt: 2
+        });
+        expect(rows).toEqual(first);
+        expect(services.index.size).toBe(0);
+        expect(new Set(services.removalAttempts)).toEqual(new Set(first.map((row) => String(row.id))));
       } finally {
         await seed(encryption(false));
       }
