@@ -1073,6 +1073,7 @@ export async function createRecordSet(
     return await keyed.write(async (committed) => {
       const records = buildRecordSet(write, ids);
       await refuseEncrypted(caller);
+      if (keyed.enabled && await keyedProvenance(caller, contract.resource, records) === 'reused') throw idempotencyKeyReused();
       const payloads = await Promise.all(records.map(async (record, index) => {
         const stored = { ...record };
         applyDerivedFields(contract, stored);
@@ -1092,7 +1093,7 @@ export async function createRecordSet(
           (row, index) => holdsRecord(references, row, records[index]));
       } catch (error) {
         if (!(error instanceof RecordSetRejected)) throw error;
-        const provenance = keyed.enabled ? await keyedProvenance(caller, contract.resource, ids) : 'none';
+        const provenance = keyed.enabled ? await keyedProvenance(caller, contract.resource, records) : 'none';
         if (provenance === 'proven') return await replay(committed);
         if (provenance === 'reused') throw idempotencyKeyReused();
         if (keyed.enabled && error.used) throw idempotencyConflict();
@@ -1111,7 +1112,7 @@ export async function createRecordSet(
         return respond(answered.map((row) => project(contract, row)), result.deduped === true);
       }
       if (!keyed.enabled) throw mutationProblem(result, caller);
-      const provenance = await keyedProvenance(caller, contract.resource, ids);
+      const provenance = await keyedProvenance(caller, contract.resource, records);
       if (provenance === 'proven') return await replay(committed);
       if (provenance === 'reused') throw idempotencyKeyReused();
       throw isIdConflict(result) ? idempotencyConflict() : mutationProblem(result, caller);
@@ -1135,18 +1136,32 @@ async function recordSetIds(resource: string, keyed: KeyedWrite, size: number): 
 }
 
 /**
- * What storage shows about an earlier write of a keyed set whose write did
- * not commit, read as stored (removed records gone, trashed ones kept):
- * `proven` when a record after the first holds its id, which only this body
- * derives; `reused` when only the first id is held, which the key with
- * another body also derives; `none` when no id is held. A set none of whose
- * later records remain replays only through its finished claim.
+ * What storage shows about an earlier write with this key, read as stored
+ * (removed records gone, trashed ones kept). `proven` when this body wrote
+ * the set: a record after the first holds its id, which only this body
+ * derives, or the first record (written in the same transaction) names one
+ * of those ids. `reused` when another body did: the first record holds its
+ * id without naming this body's records, or, with the first record gone,
+ * records still point at its id where this body's records would. `none`
+ * when nothing shows an earlier write.
  */
-async function keyedProvenance(caller: Caller, resource: string, ids: readonly string[]): Promise<'proven' | 'reused' | 'none'> {
-  const stored = new Set((await caller.services.findStored(resource, [{ field: 'id', operator: 'in', value: [...ids] }],
-    resolveAccountUserNamespace(caller.actorId))).map((row) => String(row.id)));
-  if (ids.slice(1).some((id) => stored.has(id))) return 'proven';
-  return stored.has(ids[0]) ? 'reused' : 'none';
+async function keyedProvenance(caller: Caller, resource: string, records: readonly Row[]): Promise<'proven' | 'reused' | 'none'> {
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  const ids = records.map((record) => String(record.id));
+  const later = ids.slice(1);
+  const stored = new Map((await caller.services.findStored(resource, [{ field: 'id', operator: 'in', value: ids }], namespace))
+    .map((row) => [String(row.id), row]));
+  const first = stored.get(ids[0]);
+  if (later.some((id) => stored.has(id))) return 'proven';
+  if (first !== undefined) {
+    const named = canonicalJson(first);
+    return later.some((id) => named.includes(JSON.stringify(id))) ? 'proven' : 'reused';
+  }
+  const links = new Set(records.slice(1).flatMap((record) => Object.keys(record).filter((name) => record[name] === ids[0])));
+  for (const field of links) {
+    if ((await caller.services.findStored(resource, [{ field, operator: 'eq', value: ids[0] }], namespace)).length > 0) return 'reused';
+  }
+  return 'none';
 }
 
 /** The records `write` builds for `ids`, checked to hold exactly those ids in order. */

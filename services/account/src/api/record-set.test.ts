@@ -655,9 +655,9 @@ describe('createRecordSet', () => {
       { text: 'Plain line', title: 'Plain line', idempotencyKey }, hooks);
     await problem(response, 422, 'idempotency_key_reused');
     expect(claims.size).toBe(0);
-    const tried = retry.transacts.flat().map((step) => step.mutation.id).filter((id) => !rows.some((row) => row.id === id));
-    expect(tried.length).toBeGreaterThan(0);
-    expect(await storedNodes(tried)).toEqual([]);
+    // The stored root shows another body's blocks, so nothing is written.
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
     expect(retry.indexed).toEqual([]);
     expect(retry.unindexed).toEqual([]);
   });
@@ -673,6 +673,33 @@ describe('createRecordSet', () => {
       await problem(await servicesAround(hooks).send({ text: 'Plain line\nOther line', idempotencyKey }), 422,
         'idempotency_key_reused');
     }
+  });
+
+  it('replays the same one-line body whose only block was deleted on every path, from the root alone', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = await created(await servicesAround().send({ text: 'Plain line', idempotencyKey }));
+    await seed({ resource: 'node', operation: 'delete', id: String(first[1].id) });
+    for (const hooks of [{}, { rewrite: lostReplay }, { rewrite: lostReplay, failsAsPostgres: true }]) {
+      const response = await servicesAround(hooks).send({ text: 'Plain line', idempotencyKey });
+      expect(response.headers.get('idempotent-replayed')).toBe('true');
+      expect(await created(response)).toEqual([first[0]]);
+    }
+    expect(await storedNodes([String(first[1].id)])).toEqual([]);
+  });
+
+  it('refuses the key with another body once the root is gone and the first body\'s blocks remain', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = await created(await servicesAround().send({ text: 'Plain line', idempotencyKey }));
+    const holder = `node:${randomUUID()}`;
+    await seed({ resource: 'node', operation: 'insert', id: holder, record: { label: 'Holder', contentType: 'SIMPLE_TEXT' } },
+      { resource: 'node', operation: 'merge', id: String(first[1].id), record: { parent: holder } },
+      { resource: 'node', operation: 'delete', id: String(first[0].id) });
+    for (const hooks of [{}, { rewrite: lostReplay }]) {
+      const retry = servicesAround(hooks);
+      await problem(await retry.send({ text: 'Other line', idempotencyKey }), 422, 'idempotency_key_reused');
+      expect(retry.transacts).toEqual([]);
+    }
+    expect(await storedNodes([String(first[0].id)])).toEqual([]);
   });
 
   it('replays the same body after an edit with the edited record on every path', async () => {
