@@ -70,6 +70,13 @@ function servicesAround(hooks: {
   transactionReads?: (transaction: StoredTransaction) => StoredTransaction;
   /** Fails the write's first database transaction as unsupported, before its check runs. */
   failFirstTransaction?: boolean;
+  /**
+   * Sends each step as a transact call of its own and stops at the first
+   * failed one, as DataFn retries a transact call when its transaction is
+   * unsupported from the start: each step then runs, and is checked, in a
+   * database transaction of its own.
+   */
+  stepwise?: boolean;
   idempotencyStore?: ConditionalKVStoreAdapter;
 } = {}) {
   const transacts: Step[][] = [];
@@ -107,7 +114,19 @@ function servicesAround(hooks: {
           const run = beforeWrite;
           beforeWrite = null;
           if (run) await outside(run);
-          return executor.transact<TResult>(payload, context);
+          if (!hooks.stepwise) return executor.transact<TResult>(payload, context);
+          const results: unknown[] = [];
+          for (const step of steps) {
+            try {
+              const result = await executor.transact<{ ok: boolean; results: unknown[] }>({ steps: [step] }, context);
+              results.push(...result.results);
+              if (!result.ok) return { ok: false, results } as TResult;
+            } catch (error) {
+              results.push({ ok: false, errors: [{ code: 'INTERNAL', message: String(error) }] });
+              return { ok: false, results } as TResult;
+            }
+          }
+          return { ok: true, results } as TResult;
         }
       };
       return { executor: wrapped } as unknown as SyncServer;
@@ -146,6 +165,9 @@ async function problem(response: Response, status: number, code: string): Promis
 }
 
 const text = '# Plan\nFirst step\n## Detail\n- More';
+
+/** Gives each step a mutation id DataFn has no replay record for, as after its replay record expired. */
+const lostReplay = (steps: Step[]) => steps.forEach((step) => { step.mutation.mutationId = `${String(step.mutation.mutationId)}-lost`; });
 
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
@@ -334,12 +356,47 @@ describe('createRecordSet', () => {
 
   it('answers a keyed set with every record removed with idempotency_conflict with and without a finished key', async () => {
     const { first, finished, replayed, unclaimed, states } = await replayAfter((rows) =>
-      seed(...rows.map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
+      // Blocks before the root, which a SQL database's parent reference requires.
+      seed(...[...rows].reverse().map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
     expect(states).toEqual([]);
     expect(await storedNodes(first.map((row) => String(row.id)))).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
+  });
+
+  it('restores no removed root when DataFn retries a keyed set step by step, answering as the one-transaction write does', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = await created(await servicesAround().send({ text, idempotencyKey }));
+    const root = String(first[0].id);
+    await seed({ resource: 'node', operation: 'delete', id: root });
+    const blocks = first.slice(1).map((row) => String(row.id));
+    expect(await storedNodes(blocks)).toHaveLength(blocks.length);
+    // Neither the key's claim nor DataFn's replay records remain.
+    await problem(await servicesAround({ rewrite: lostReplay }).send({ text, idempotencyKey }), 409, 'idempotency_conflict');
+    const stepwise = servicesAround({ rewrite: lostReplay, stepwise: true });
+    await problem(await stepwise.send({ text, idempotencyKey }), 409, 'idempotency_conflict');
+    // The retry stored the root alone, and its check rolled it back: the blocks are an earlier write's.
+    expect(stepwise.checks.count).toBe(1);
+    expect(await storedNodes([root])).toEqual([]);
+    expect(await storedNodes(blocks)).toHaveLength(blocks.length);
+    expect(stepwise.indexed).toEqual([]);
+  });
+
+  it('restores no removed block when DataFn retries a keyed set step by step, answering as a finished key does', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = claimStore();
+    const first = await created(await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey }));
+    const removed = String(first[2].id);
+    await seed({ resource: 'node', operation: 'delete', id: removed });
+    const finished = await created(await servicesAround({ idempotencyStore: claims }).send({ text, idempotencyKey }));
+    expect(finished).toEqual(first.filter((row) => row.id !== removed));
+    const stepwise = servicesAround({ rewrite: lostReplay, stepwise: true });
+    const replayed = await stepwise.send({ text, idempotencyKey });
+    expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+    expect(await created(replayed)).toEqual(finished);
+    expect(await storedNodes([removed])).toEqual([]);
+    expect(stepwise.indexed).toEqual([]);
   });
 
   it('refuses the write inside its transaction when encryption turns on after the route check', async () => {
@@ -361,7 +418,6 @@ describe('createRecordSet', () => {
     expect(deduped.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(deduped)).toEqual(first);
     // One it no longer recognises meets the stored ids, which hold this text's tree.
-    const lostReplay = (steps: Step[]) => steps.forEach((step) => { step.mutation.mutationId = `${String(step.mutation.mutationId)}-lost`; });
     const replayed = await servicesAround({ rewrite: lostReplay }).send({ text, idempotencyKey });
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
     expect(await created(replayed)).toEqual(first);

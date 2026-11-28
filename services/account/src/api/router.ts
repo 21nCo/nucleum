@@ -1033,6 +1033,8 @@ export async function createRecordSet(
   try {
     const contract = resolveInterfaceResources(app).find((entry) => entry.resource === write.resource);
     if (!contract?.create) throw new Error(`${app} creates no ${write.resource} records.`);
+    // The set's check tells this write's rows by the time DataFn stamps on them.
+    if (!hasCapability(contract.resource, 'timestamps')) throw new Error(`${write.resource} records carry no creation time.`);
     if (!Number.isInteger(write.size) || write.size < 1 || write.size > MAX_RECORD_SET) {
       throw new Error(`A record set holds 1 to ${MAX_RECORD_SET} records.`);
     }
@@ -1073,8 +1075,9 @@ export async function createRecordSet(
           (row, index) => holdsRecord(references, row, records[index]));
       } catch (error) {
         if (!(error instanceof RecordSetRejected)) throw error;
-        // Rolled back: a record of an earlier write with this key was removed
-        // or trashed since, or another record holds one of the ids. A keyed
+        // Rolled back: an earlier write with this key stored some of its ids
+        // (a record of it may have been removed or trashed since), or
+        // another record holds one of them. A keyed
         // set answers as a finished key does, from what is still visible; a
         // set whose ids show no earlier write stored nothing.
         const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records) : null;
@@ -1088,7 +1091,7 @@ export async function createRecordSet(
       }
       const { result, rows } = outcome;
       if (result.ok) {
-        // The check committed the set only with every record visible.
+        // The check committed the set only with every record visible and written by this write.
         if (rows.length !== ids.length || rows.some((row) => row === null)) {
           throw new Error('v1 record set committed without reading every record back');
         }
@@ -1295,8 +1298,9 @@ class WriteRolledBack extends Error {
 class RecordSetRejected extends Error {
   /**
    * @param used Whether the check saw that the set's ids were written before
-   * this write: a row another write left (trashed, or holding another
-   * record), or no row at all, which only a replayed (deduped) step leaves.
+   * this write: a row another write left (stored before this write, trashed,
+   * or holding another record), or no row at all, which only a replayed
+   * (deduped) step leaves.
    */
   constructor(readonly used: boolean) {
     super('v1 record set rolled back by its in-transaction check');
@@ -1328,11 +1332,13 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  *
  * With `holds`, the mutations are a set that commits only whole: the check
  * also rolls the write back, and it throws `RecordSetRejected`, unless every
- * id holds a visible row that `holds` accepts for its mutation, so a set
- * commits only when this token reads all of it back. DataFn retries a
- * transact call one step at a time when its transaction fails as
- * unsupported, and the check then runs after one step alone, so that step
- * commits only when the rest of the set is already stored as built.
+ * id holds a visible row that `holds` accepts for its mutation and that this
+ * write stored (created no earlier than the transact call started), so a
+ * set commits only when this token reads all of it back as this write's
+ * rows. DataFn retries a transact call one step at a time when its
+ * transaction fails as unsupported, and the check then runs after one step
+ * alone: the rest of the set is either missing or left by an earlier write,
+ * so no step of a set commits on its own.
  */
 async function mutateAll(
   app: InterfaceApp,
@@ -1359,7 +1365,8 @@ async function mutateAll(
           stored.push(await transaction.read(payload.resource as string, payload.id as string, namespace));
         }
         const rows = stored.map((row, index) => visibleRow(app, payloads[index].resource as string, row));
-        const accepted = stored.map((row, index) => row !== null && rows[index] !== null && (holds?.(row, index) ?? true));
+        const accepted = stored.map((row, index) => row !== null && rows[index] !== null &&
+          (holds === undefined || (holds(row, index) && writtenSince(row, started))));
         if (holds && !accepted.every(Boolean)) {
           inTransaction.rejected = true;
           inTransaction.used = stored.every((row) => row === null) ||
@@ -1385,6 +1392,8 @@ async function mutateAll(
     if (inTransaction.rejected) throw new RecordSetRejected(inTransaction.used);
   };
   let response: TransactResult;
+  // DataFn stamps an inserted row's `createdAt` with this process's clock.
+  const started = Date.now();
   try {
     response = await run(() => caller.services.inWriteTransaction(check, async () => {
       try {
@@ -1421,6 +1430,21 @@ async function mutateAll(
     result: { ok: true, deduped: results.every((step) => step.deduped === true) },
     rows: inTransaction.rows
   };
+}
+
+/**
+ * Whether a row was created no earlier than `started`: DataFn's timestamps
+ * capability sets `createdAt` to the insert's time, which a SQL database
+ * may return as a numeric string. A row without a readable time proves
+ * nothing.
+ */
+function writtenSince(row: Row, started: number): boolean {
+  const value = row.createdAt;
+  const time = value instanceof Date ? value.getTime()
+    : typeof value === 'number' || typeof value === 'bigint' || (typeof value === 'string' && /^\d+$/.test(value))
+      ? Number(value)
+      : Number.NaN;
+  return Number.isFinite(time) && time >= started;
 }
 
 /**
