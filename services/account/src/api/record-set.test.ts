@@ -88,6 +88,16 @@ function servicesAround(hooks: {
   beforeIndex?: (index: Map<string, Body>) => Promise<void>;
   /** Reports every failed step as a PostgreSQL sync database does a duplicate insert: an internal failed query. */
   failsAsPostgres?: boolean;
+  /**
+   * Makes the first upsert store only its first document, run this outside
+   * the write's async context, and then fail, as a bulk request whose other
+   * items failed.
+   */
+  partialUpsert?: () => Promise<void>;
+  /** Fails every read of the encryption setting made after an upsert was sent. */
+  encryptionReadFails?: boolean;
+  /** Fails every search index removal, after recording its ids in `removalAttempts`. */
+  deleteFails?: boolean;
 } = {}) {
   const transacts: Step[][] = [];
   /** Every document upserted, in order. */
@@ -96,6 +106,12 @@ function servicesAround(hooks: {
   const unindexed: string[] = [];
   /** The search index as the updates leave it, by id. */
   const index = new Map<string, Body>();
+  /** The ids of every removal sent to the search index, whether it applied or failed. */
+  const removalAttempts: string[] = [];
+  /** Every message logged through `logError`, in order. */
+  const logged: string[] = [];
+  let upsertSent = false;
+  let partialUpsert = hooks.partialUpsert ?? null;
   let beforeIndex = hooks.beforeIndex ?? null;
   let beforeWrite = hooks.beforeWrite ?? null;
   let failTransaction = hooks.failFirstTransaction === true;
@@ -103,7 +119,10 @@ function servicesAround(hooks: {
   const outside = AsyncResource.bind((run: () => Promise<void>) => run());
   const services: InterfaceApiServices = {
     authenticate: (request) => harness.services.auth.provider.authenticate(request),
-    readStored: harness.services.readSyncRecord,
+    readStored: async (resource, id, namespace) => {
+      if (hooks.encryptionReadFails && upsertSent && id === 'kv:nucleum:e2ee') throw new Error('kv store unavailable');
+      return harness.services.readSyncRecord(resource, id, namespace);
+    },
     findStored: harness.services.findSyncRecords,
     inWriteTransaction: (check, write) => harness.services.inSyncWriteTransaction(async (transaction) => {
       if (failTransaction) {
@@ -115,10 +134,22 @@ function servicesAround(hooks: {
     }, write),
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
     getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
+      if (update.operation === 'delete') removalAttempts.push(...(update.records as Body[]).map((record) => String(record.id)));
+      else upsertSent = true;
       if (hooks.indexFails) throw new Error('search provider unavailable');
+      if (update.operation === 'delete' && hooks.deleteFails) throw new Error('search provider unavailable');
       const run = beforeIndex;
       beforeIndex = null;
       if (run) await outside(() => run(index));
+      const partial = update.operation === 'delete' ? null : partialUpsert;
+      if (partial) {
+        partialUpsert = null;
+        const [stored] = update.records as Body[];
+        indexed.push(stored);
+        index.set(String(stored.id), stored);
+        await outside(partial);
+        throw new Error('bulk upsert failed for some items');
+      }
       for (const record of update.records as Body[]) {
         if (update.operation === 'delete') {
           unindexed.push(String(record.id));
@@ -129,7 +160,7 @@ function servicesAround(hooks: {
         }
       }
     } } }),
-    logError: () => undefined,
+    logError: (message) => { logged.push(message); },
     getSyncServer: async () => {
       const executor = (await harness.services.getSyncServer()).executor;
       const wrapped: Executor = {
@@ -167,8 +198,11 @@ function servicesAround(hooks: {
     captureNote((write) => createRecordSet('memotron', services, new Request(`${base}/mcp/memotron`, {
       method: 'POST', headers
     }), write), input);
-  return { send, transacts, indexed, unindexed, index, checks };
+  return { send, transacts, indexed, unindexed, removalAttempts, logged, index, checks };
 }
+
+/** The logged messages about the search index and the encryption setting it depends on. */
+const indexLog = (logged: readonly string[]) => logged.filter((message) => /search index|encryption setting/.test(message));
 
 /** A failed insert as the PostgreSQL sync adapter reports it: DataFn sees a failed query, not a duplicate. */
 const postgresFailure = { ok: false, errors: [{ code: 'INTERNAL', message: 'Failed query: insert into "node"', path: '$' }] };
@@ -576,6 +610,51 @@ describe('createRecordSet', () => {
       } finally {
         await seed(encryption(false));
       }
+    });
+
+    it('removes every document of a partly failed upsert when encryption turns on during it', async () => {
+      const { first, retry } = await capture();
+      try {
+        const { services, rows } = await retry({ partialUpsert: () => seed(encryption(true)) });
+        expect(rows).toEqual(first);
+        expect(services.index.size).toBe(0);
+        expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
+        expect(indexLog(services.logged)).toEqual(['v1 API search index update failed; the write stands']);
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('removes the documents it sent when the encryption setting cannot be read after its upsert', async () => {
+      const { first, retry } = await capture();
+      const { services, rows } = await retry({ encryptionReadFails: true });
+      expect(rows).toEqual(first);
+      expect(services.index.size).toBe(0);
+      expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
+      expect(indexLog(services.logged)).toEqual(['v1 API encryption setting read failed; the replayed documents are removed']);
+    });
+
+    it('logs a failed removal of the documents it sent and still answers the replay', async () => {
+      const { first, retry } = await capture();
+      try {
+        const { services, rows } = await retry({ partialUpsert: () => seed(encryption(true)), deleteFails: true });
+        expect(rows).toEqual(first);
+        expect([...services.removalAttempts].sort()).toEqual(first.map((row) => String(row.id)).sort());
+        expect(indexLog(services.logged)).toEqual([
+          'v1 API search index update failed; the write stands',
+          'v1 API search index cleanup failed; replayed documents may remain'
+        ]);
+      } finally {
+        await seed(encryption(false));
+      }
+    });
+
+    it('logs a failed upsert and removes nothing while encryption stays off', async () => {
+      const { first, retry } = await capture();
+      const { services, rows } = await retry({ indexFails: true });
+      expect(rows).toEqual(first);
+      expect(services.removalAttempts).toEqual([]);
+      expect(indexLog(services.logged)).toEqual(['v1 API search index update failed; the write stands']);
     });
 
     it('indexes the stored parent of a block moved since the capture', async () => {
