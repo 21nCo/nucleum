@@ -72,11 +72,13 @@ export function captureLinkTool(app: InterfaceApp): McpFnToolDefinition<McpCalle
 
 /**
  * An http or https scheme, `//` and a non-empty authority with no whitespace,
- * slash or backslash, checked on the raw input: the URL parser would
- * otherwise repair `https:///reports` or `https:/example.test` into a URL
- * with a different host than the one given.
+ * slash or backslash, and no backslash after it, checked on the raw input:
+ * the URL parser would otherwise repair `https:///reports`,
+ * `https:/example.test` or `https://example.test/a\\b` into a different URL
+ * than the one given. Other path, query and fragment characters are left to
+ * the parser, which percent-encodes them.
  */
-const ABSOLUTE_HTTP_URL = /^https?:\/\/[^\s/\\?#]+(?:[/?#]\S*)?$/i;
+const ABSOLUTE_HTTP_URL = /^https?:\/\/[^\s/\\?#]+(?:[/?#][^\\]*)?$/i;
 
 /** The URL without its fragment, or null unless it is an absolute http or https URL with a host. */
 function webPageUrl(text: string): URL | null {

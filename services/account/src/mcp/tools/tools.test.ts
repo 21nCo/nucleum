@@ -262,10 +262,23 @@ describe('capture_link', () => {
   it('refuses a URL that is not an absolute http or https URL and writes nothing', async () => {
     await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
       const before = await webPages(client);
+      for (const url of ['example.test/page', '/relative', 'ftp://example.test/file', 'javascript:alert(1)', 'mailto:a@example.test']) {
+        expect(await failure(client, 'capture_link', { url }), url).toEqual({
+          code: 'validation_failed',
+          message: 'The request body is invalid.',
+          details: { status: 422, errors: [{ pointer: '/url', detail: 'url must be an absolute http or https URL.' }] }
+        });
+      }
+      expect(await webPages(client)).toEqual(before);
+    });
+  });
+
+  it('refuses a URL the parser would repair into another destination and writes nothing', async () => {
+    await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
+      const before = await webPages(client);
       for (const url of [
-        'example.test/page', '/relative', 'ftp://example.test/file', 'javascript:alert(1)', 'mailto:a@example.test',
         'https:///reports', 'https:/example.test/path', 'https:\\\\example.test/path', 'https://\\example.test/path',
-        'https://exa\nmple.test/page', 'https://example.test/pa\tge', 'https://exa mple.test/page'
+        'https://example.test/a\\b', 'https://exa\nmple.test/page', 'https://example.test/pa\tge', 'https://exa mple.test/page'
       ]) {
         expect(await failure(client, 'capture_link', { url }), url).toEqual({
           code: 'validation_failed',
@@ -274,6 +287,15 @@ describe('capture_link', () => {
         });
       }
       expect(await webPages(client)).toEqual(before);
+    });
+  });
+
+  it('keeps encoded backslashes and percent-encodes spaces and Unicode in the path and query', async () => {
+    await withClient('memotron', await appToken('memotron', 'write'), async (client) => {
+      expect(await ok(client, 'capture_link', { url: 'https://example.test/a%5Cb' }))
+        .toMatchObject({ url: 'https://example.test/a%5Cb' });
+      expect(await ok(client, 'capture_link', { url: 'https://example.test/a b\u202Fc?q=d\u202Fe#f\u202Fg' }))
+        .toMatchObject({ url: 'https://example.test/a%20b%E2%80%AFc?q=d%E2%80%AFe' });
     });
   });
 });
