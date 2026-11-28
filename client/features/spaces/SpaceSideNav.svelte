@@ -241,7 +241,6 @@
   }
 
   function closeItem() {
-    // Closing a record opened from inside the item returns to the item.
     if (drilledResource) {
       drilledResource = undefined;
       return;
@@ -262,7 +261,6 @@
     );
   }
 
-  // Option+Up/Down steps through items and sub spaces, as clicking them does.
   const itemListViews = useContextZoneSubViews(
     () => ({
       values: collectShownResourceItems(items)

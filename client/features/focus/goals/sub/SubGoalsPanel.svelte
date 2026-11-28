@@ -133,7 +133,6 @@
 
   function onSubObjectiveClick(id: IRecordId, event?: MouseEvent) {
     if (peek?.isEnabled() && !(event && navigation.determineClickAccessMode(event))) {
-      // A peek replaces the full Properties panel in the side panel.
       if ($objective.panel === ResourcePanelType.PROPERTIES) {
         objective.switchPanel(ResourcePanelType.OVERVIEW);
         peek.peek(id.toString());

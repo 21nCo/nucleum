@@ -92,7 +92,6 @@
 </script>
 
 {#snippet avatarSlot()}
-  <!-- The anchor holds the picker; the standard button inside opens it. -->
   <span
     bind:this={avatarAnchor}
     class={cn(

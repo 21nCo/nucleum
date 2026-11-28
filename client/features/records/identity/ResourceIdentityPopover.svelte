@@ -223,7 +223,6 @@
           class="flex flex-1 min-w-0 items-center gap-2.5 px-2 py-1.5 text-left text-b1 text-fgs1"
           data-testid="resource-identity-collection"
           onclick={(event) => {
-            // Read the handler before closing: closing unmounts this popover.
             const open = onOpenCollection;
             const close = closeCallback;
             open(event, collection.id);
@@ -255,8 +254,6 @@
         class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs2 hover:bg-bgs2 hover:text-fgs1"
         data-testid="resource-identity-add"
         onclick={(event) => {
-          // The button leaves the page as the search replaces it; keep the
-          // click from reading as one outside the popover.
           event.stopPropagation();
           void startAdding();
         }}

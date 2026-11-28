@@ -158,7 +158,6 @@
     "relative flex flex-row justify-center items-center",
     {
       "opacity-70 cursor-not-allowed hover:opacity-50": isDisabled || isLoading,
-      // The ghost style keeps the text size around it, such as a title's.
       "gap-4": size === Size.lg,
       "gap-2": size === Size.md || size === Size.sm,
       "gap-1": size === Size.xs,
@@ -167,8 +166,6 @@
       "text-b3 dp:text-b2": size === Size.sm && style !== ButtonStyle.GHOST,
       "text-b4 dp:text-b3": size === Size.xs && style !== ButtonStyle.GHOST,
       "p-1.5": isIconOnlyButton && !isCell && !isBoxed && !isSquare,
-      // A boxed cell takes its row's height: square for an icon or when
-      // asked, its content's width otherwise.
       "h-full": isCell,
       "w-full": isExpandToFullWidth,
       "aspect-square shrink-0":
@@ -188,7 +185,6 @@
     },
     style === ButtonStyle.GHOST && {
       "text-fgs1": true,
-      // The same shade as a toggle's hover, one level above the surface.
       [ghostHoverClass(parentBgIndex + 1)]: true,
       "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
       "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,

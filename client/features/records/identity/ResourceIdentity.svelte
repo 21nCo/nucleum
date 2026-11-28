@@ -100,7 +100,6 @@
   }
 </script>
 
-<!-- The anchor holds the popover; the standard button inside opens it. -->
 <span
   bind:this={ref}
   class={cn("inline-flex shrink-0 items-center", isBar && "self-stretch")}
@@ -146,7 +145,6 @@
         class="shrink-0"
       />
     {:else}
-      <!-- One row, so the button's gap doesn't pull the tiles apart. -->
       <span
         class="inline-flex items-center"
         data-testid="resource-identity-stack"

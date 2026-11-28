@@ -79,7 +79,6 @@
     "flex relative items-center justify-center",
     {
       [$shape.radiusClass]: !isCell,
-      // A boxed cell is a square as tall as its row.
       "h-full aspect-square shrink-0": isCell,
       [`${bg(parentBgIndex)}-striped`]: isHovering && !on,
       [bg(parentBgIndex)]: on

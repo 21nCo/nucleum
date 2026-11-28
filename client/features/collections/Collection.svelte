@@ -713,7 +713,6 @@
             "otop:pt-12": !$collection.cover || positionFromTop === 0,
             "max-w-full overflow-x-auto":
               accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
-            // The top bar holds the title bar; the bar stays mounted to fill it.
             hidden: isTitleBarInTopBar
           })}
         >
@@ -895,7 +894,6 @@
         <main
           class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
             "overflow-auto": isSingleViewMode,
-            // With the title bar in the top bar and no view tabs, items need room above.
             "pt-4":
               isTitleBarInTopBar &&
               !(
@@ -939,7 +937,6 @@
       />
     {/if}
   </div>
-  <!-- Outside the scrolling body, so it stays at the bottom of the page. -->
   {#if $collection.isInEditMode && !isCoverPickerOpen}
     <EditModeCloseButton placement="bottom" onClose={closeEditMode} />
   {/if}

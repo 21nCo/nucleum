@@ -49,8 +49,6 @@ const framePaletteVariables = Object.fromEntries(
   colorSchemes.flatMap((cs) => {
     const authored = splitFramePalette(cs.colors).framePalette;
     const darkSource = resolveDarkFrameSource(cs, colorSchemes);
-    // A light scheme without its own frame palette gets one from its dark
-    // sibling; ThemeLayer only reads it when the frame tone is dark.
     const tokens = cs.hasFramePalette
       ? authored
       : darkSource

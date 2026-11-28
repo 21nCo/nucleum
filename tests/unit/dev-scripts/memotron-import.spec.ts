@@ -4,7 +4,6 @@ import {
   cleanMemotronItem
 } from "../../../scripts/dev/real-data/memotron-import";
 
-// Synthetic records only; shaped like raw Memotron DynamoDB items.
 const base = {
   PK: "user:fake#node",
   SK: "node:a",

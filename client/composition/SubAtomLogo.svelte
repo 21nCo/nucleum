@@ -56,8 +56,6 @@
   });
 </script>
 
-<!-- Sized to the logo: the SVGs below are absolutely positioned, so a
-     stretched wrapper would let them grow to the whole container's width. -->
 <div class="relative w-fit">
   <div
     bind:this={logoRoot}

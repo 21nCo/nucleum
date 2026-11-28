@@ -47,7 +47,6 @@
     const sub = mdStore.subscribe((x: IMarkdownStore) => {
       refresh(x.blocks);
     });
-    // Scrolling anywhere (the page or a panel) moves the current section.
     const onScroll = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(updateCurrent);

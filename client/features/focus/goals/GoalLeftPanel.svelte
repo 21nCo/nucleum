@@ -63,13 +63,11 @@
       <RecordStatusBanner resource={objective} />
     </div>
   {:else}
-    <!-- The top bar holds the title and collections; only the banner stays. -->
     <div class="px-3 pt-3 empty:hidden"><RecordStatusBanner resource={objective} /></div>
   {/if}
   <div
     class={cn({
       "px-3": $objective.subObjectivesLayout === SubObjectivesLayout.STEPS,
-      // Without the header above, keep the layout switcher off the top edge.
       "pt-3": isTitleInContextZone && !$objective.isInEditMode
     })}
   >

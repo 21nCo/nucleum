@@ -1070,7 +1070,6 @@ class NodeActions {
             record: {
               config: {
                 readingWidth: value,
-                // Kept in step for clients that only know full width.
                 isWidened: value === ReadingWidth.Full
               }
             }
@@ -1453,7 +1452,6 @@ export function resolveVisibleActions(
 
 export function resolvePanelOptions(node: INode) {
   const nodeActions = new NodeActions(node);
-  // The default view is named for the node itself, such as Markdown or Web page.
   const typeLabel = resolveNodeContentLabel(node.contentType);
   const overviewPanel = {
     value: ResourcePanelType.OVERVIEW,
@@ -1476,7 +1474,6 @@ export function resolvePanelOptions(node: INode) {
       nodeStaticActions.activityPane
     ];
   }
-  // Web and media notes open on the overview; Maximize (Z) gives the content the whole page.
   const baseActions: IToggleItem[] = [
     overviewPanel,
     nodeActions.linksPane(),

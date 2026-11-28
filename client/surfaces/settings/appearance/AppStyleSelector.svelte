@@ -29,7 +29,6 @@
   <div
     class={cn("text-b2 mt-2", {
       "flex flex-wrap gap-4": size === Size.md,
-      // Small cards share one row, a third of the width each.
       "grid grid-cols-3 gap-3": size === Size.sm
     })}
     role="group"

@@ -29,7 +29,6 @@ export function groupWallItems(items: ISpaceNavItem[] = []): ISpaceWallLevel {
     if (item.type === SpaceNavItemType.SECTION) {
       groups.push({ section: item, ...groupWallItems(item.children) });
     } else if (item.type === SpaceNavItemType.DIVIDER) {
-      // Dividers order the side nav; the wall has no place for them.
       continue;
     } else {
       resources.push(item);

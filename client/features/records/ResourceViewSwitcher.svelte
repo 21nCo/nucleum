@@ -140,7 +140,6 @@
       contextMenuResolver={keyedMenuResolver}
     />
   </ContextZoneContent>
-  <!-- The top bar title's own save and cancel close a title edit. -->
   {#if isEditBarShown}
     <ResourcePanelSwitcher
       variant="edit-bar"

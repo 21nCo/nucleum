@@ -318,7 +318,6 @@ export function resolvePanelOptions(
     isThreeColumned?: boolean;
   }
 ) {
-  // The default view is named for the objective itself.
   const overview = {
     value: ResourcePanelType.OVERVIEW,
     label: "Objective",
@@ -431,7 +430,6 @@ export function resolveObjectiveContextMenu(
     ]
   };
   if (accessPoint === ResourceAccessPoint.SELF) {
-    // The objective's own page: the same groups and order as every page.
     return buildResourceMenu({
       state: [resourceActions.star()],
       edit: [

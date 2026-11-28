@@ -101,8 +101,6 @@
   </div>
   {label}
   {#if isActive}
-    <!-- Small cards sit flush with the column, so their marker stays on the
-         card's edge instead of outside it. -->
     <div
       class={cn("absolute border-2 inset-0 left-0 top-0 border-aps1", {
         "active-marker rounded-lg": size == Size.md,

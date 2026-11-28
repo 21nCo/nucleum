@@ -115,7 +115,6 @@
   }
 </script>
 
-<!-- In edit mode the close edit mode buttons at the bottom and in the top bar leave it. -->
 {#snippet editButton()}
   {#if !isEditMode}
     <Button

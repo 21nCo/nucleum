@@ -204,7 +204,6 @@
 
 <div
   class={cn("w-full", {
-    // Labelled items in the framed styles get more room around them.
     "app-framed:my-1": layoutContext === LayoutContext.THIN_WITH_LABEL && isShowLabel
   })}
   use:popover={resolveTooltipPopover(layoutContext)}

@@ -187,7 +187,6 @@
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
-            // Note and side panel sit together, centred in a capped body.
             "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[88rem]":
               !isWidened &&
               !isConstrainedWidth &&
@@ -229,7 +228,6 @@
                   readingWidth === ReadingWidth.Wide &&
                   !isConstrainedWidth &&
                   !isOverviewPanelShown,
-                // Beside the overview panel the content shrinks from its reading width.
                 "min-w-[36rem] w-full justify-self-center":
                   isOverviewPanelShown && !isWidened
               })}

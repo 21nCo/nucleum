@@ -257,8 +257,6 @@
   }}
   data-testid={testId}
   class={cn(
-    // A boxed action fills its cell in the boxed style; elsewhere it is a
-    // control of its background size.
     isBoxed &&
       !children &&
       (isCell ? "flex h-full shrink-0" : "flex items-center shrink-0"),

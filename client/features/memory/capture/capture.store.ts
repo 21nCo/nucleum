@@ -1167,7 +1167,6 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return;
     }
 
-    // A host page that embeds the Capture takes the saved nodes itself.
     const onSaved = params?.source?.onSaved;
     if (onSaved && !params?.isEmbedContext) {
       for (const record of result) {

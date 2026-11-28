@@ -189,7 +189,6 @@
   function saveLabel() {
     if (!isEditing) return;
     const trimmed = editLabel.trim();
-    // A divider's label is optional, so it can be cleared.
     if ((trimmed || isDivider) && trimmed !== item.label)
       nav.onRename(item.id, trimmed);
     else nav.onCancelEdit();
@@ -298,7 +297,6 @@
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
   >
-    <!-- A nested item shows its expand chevron where its icon goes. -->
     {#if isExpandable}
       <button
         type="button"
@@ -330,8 +328,6 @@
         />
       </div>
     {:else if isDivider}
-      <!-- A labelled divider renames from its label; an unlabelled one is a
-           line that takes a label from a click, hinted only in edit mode. -->
       <button
         type="button"
         class="flex flex-1 min-w-0 items-center gap-2 h-6 text-left"
@@ -414,7 +410,6 @@
       </button>
     {/if}
     {#if isActive && resourceItem && !isSubSpace && !nav.isEditMode}
-      <!-- Covers the whole row: clicking the open item closes it. -->
       <span
         class="pointer-events-none absolute inset-0 flex items-center justify-end pr-3 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 group-hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
         data-testid="space-item-close-hint"

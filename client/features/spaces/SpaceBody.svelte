@@ -227,7 +227,6 @@
   </ContextZoneContent>
 {/if}
 
-<!-- Sub spaces focused below the root, after its name; each focuses that level. -->
 {#snippet focusedPathTrail(isCompact: boolean, onPick: (depth: number) => void)}
   {#each focusedPath as level, index (level.id)}
     <span class="shrink-0 px-0.5 text-fgs3" aria-hidden="true">/</span>
@@ -255,7 +254,6 @@
   <SpaceTopBarTitle {store} />
 {/snippet}
 
-<!-- A focused sub space: the spaces above it, on the row over its title. -->
 {#snippet ancestorTrail()}
   <span
     class="flex items-center min-w-0 gap-0.5"
@@ -276,7 +274,6 @@
 {/snippet}
 
 {#snippet spaceHostTitle()}
-  <!-- Above an item opened inside the space: the space (or a level of it) closes the item. -->
   <SpaceTopBarTitle
     store={viewStore}
     isCompact={true}

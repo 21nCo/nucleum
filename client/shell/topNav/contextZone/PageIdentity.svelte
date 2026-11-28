@@ -178,7 +178,6 @@
       {/key}
     {/if}
     {#if isTitleHidden}
-      <!-- The page shows its own title in the body. -->
     {:else if titleContent}
       {#key titleContent}
         <div

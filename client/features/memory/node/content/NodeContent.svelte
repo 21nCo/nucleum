@@ -610,8 +610,6 @@
           {mdId}
           params={{
             isReadOnly: isReadOnlyMode || isOpenedIncomplete,
-            // An opened note waits for a click before its editor takes the
-            // cursor, so keys such as Option+Up/Down keep working.
             isPreventFocusOnLoad: true
           }}
           bind:md={$node.md}

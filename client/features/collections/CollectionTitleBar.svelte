@@ -294,7 +294,6 @@
       onUnstar={() => collection.modify({ isStarred: false })}
     />
     {#if $collection.type === CollectionType.TYPED}
-      <!-- Not a cell: room on both sides from the cells around it. -->
       <span class="flex items-center px-2 app-framed:px-1">
         {@render propertiesIndicator()}
       </span>
