@@ -80,9 +80,21 @@ function servicesAround(hooks: {
   idempotencyStore?: ConditionalKVStoreAdapter;
   /** Fails every search index update, as an unavailable search provider would. */
   indexFails?: boolean;
+  /**
+   * Runs once at the first search index update, before it applies and
+   * outside the write's async context: as another request committing (and
+   * updating `index` itself) between the write's read and its index update.
+   */
+  beforeIndex?: (index: Map<string, Body>) => Promise<void>;
 } = {}) {
   const transacts: Step[][] = [];
+  /** Every document upserted, in order. */
   const indexed: Body[] = [];
+  /** The ids of every document removed, in order. */
+  const unindexed: string[] = [];
+  /** The search index as the updates leave it, by id. */
+  const index = new Map<string, Body>();
+  let beforeIndex = hooks.beforeIndex ?? null;
   let beforeWrite = hooks.beforeWrite ?? null;
   let failTransaction = hooks.failFirstTransaction === true;
   const checks = { count: 0 };
@@ -102,7 +114,18 @@ function servicesAround(hooks: {
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
     getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
       if (hooks.indexFails) throw new Error('search provider unavailable');
-      indexed.push(...update.records as Body[]);
+      const run = beforeIndex;
+      beforeIndex = null;
+      if (run) await outside(() => run(index));
+      for (const record of update.records as Body[]) {
+        if (update.operation === 'delete') {
+          unindexed.push(String(record.id));
+          index.delete(String(record.id));
+        } else {
+          indexed.push(record);
+          index.set(String(record.id), record);
+        }
+      }
     } } }),
     logError: () => undefined,
     getSyncServer: async () => {
@@ -141,7 +164,7 @@ function servicesAround(hooks: {
     captureNote((write) => createRecordSet('memotron', services, new Request(`${base}/mcp/memotron`, {
       method: 'POST', headers
     }), write), input);
-  return { send, transacts, indexed, checks };
+  return { send, transacts, indexed, unindexed, index, checks };
 }
 
 /** An idempotency claim store in memory, so a finished key answers from its stored set. */
@@ -460,6 +483,95 @@ describe('createRecordSet', () => {
     expect(await storedNodes([removed])).toEqual([]);
     // The id-conflict replay indexes the visible records, never the removed block.
     expect(stepwise.indexed.map((row) => row.id)).toEqual(finished.map((row) => row.id));
+  });
+
+  /** The three ways a keyed retry replays a stored set, each answering 201 replayed. */
+  const replayPaths = {
+    /** The key's claim is done: the set is read back. */
+    'a finished key': () => {
+      const claims = new Map<string, string>();
+      return { first: () => ({ idempotencyStore: claimStore(claims) }), retry: () => ({ idempotencyStore: claimStore(claims) }) };
+    },
+    /** No claim remains: the set is written again and DataFn replays every step. */
+    'a DataFn-deduped retry': () => ({ first: () => ({}), retry: () => ({}) }),
+    /** Neither the claim nor DataFn's replay records remain: the write meets its stored ids. */
+    'an id conflict': () => ({ first: () => ({}), retry: () => ({ rewrite: lostReplay }) })
+  };
+
+  describe.each(Object.keys(replayPaths) as (keyof typeof replayPaths)[])('a replay through %s', (path) => {
+    async function capture(retryHooks: Parameters<typeof servicesAround>[0] = {}) {
+      const idempotencyKey = `record-set-${randomUUID()}`;
+      const hooks = replayPaths[path]();
+      const first = await created(await servicesAround(hooks.first()).send({ text, idempotencyKey }));
+      return {
+        first,
+        retry: async (extra: Parameters<typeof servicesAround>[0] = {}) => {
+          const services = servicesAround({ ...hooks.retry(), ...retryHooks, ...extra });
+          const response = await services.send({ text, idempotencyKey });
+          expect(response.headers.get('idempotent-replayed')).toBe('true');
+          return { services, rows: await created(response) };
+        }
+      };
+    }
+
+    it.each([
+      ['trashed', (id: string, index: Map<string, Body>) => seed({ resource: 'node', operation: 'trash', id })
+        // DataFn indexes a trashed record as stored.
+        .then(() => { index.set(id, { ...index.get(id), id, trashedAt: Date.now() }); })],
+      ['deleted', (id: string, index: Map<string, Body>) => seed({ resource: 'node', operation: 'delete', id })
+        .then(() => { index.delete(id); })]
+    ])('leaves no search document for a block %s between its read and its index update', async (_, remove) => {
+      const { first, retry } = await capture();
+      const block = String(first[2].id);
+      const { services, rows } = await retry({ beforeIndex: (index) => remove(block, index) });
+      // The replay read the block before it went: the answer holds it.
+      expect(rows).toEqual(first);
+      expect(services.index.has(block)).toBe(false);
+      expect([...services.index.keys()]).toEqual(first.filter((row) => row.id !== block).map((row) => row.id));
+      expect(services.unindexed).toEqual([block]);
+    });
+
+    it('indexes the newer text of a block edited between its read and its index update', async () => {
+      const { first, retry } = await capture();
+      const block = String(first[2].id);
+      const { services, rows } = await retry({
+        beforeIndex: async (index) => {
+          await seed({ resource: 'node', operation: 'merge', id: block, record: { label: 'Edited step', text: 'Edited step' } });
+          index.set(block, { ...index.get(block), id: block, label: 'Edited step', text: 'Edited step' });
+        }
+      });
+      expect(rows).toEqual(first);
+      expect(services.index.get(block)).toMatchObject({ label: 'Edited step', text: 'Edited step', __ns: resolveAccountUserNamespace(actorId) });
+      expect(services.index.size).toBe(first.length);
+    });
+
+    it('indexes the stored parent of a block moved since the capture', async () => {
+      const { first, retry } = await capture();
+      // The capture puts the list item under the root; it moves under the first heading.
+      const heading = String(first[1].id);
+      const block = String(first[4].id);
+      await seed({ resource: 'node', operation: 'merge', id: block, record: { parent: heading } });
+      const { services } = await retry();
+      expect(services.index.get(block)).toMatchObject({ parent: heading });
+      expect(services.index.get(String(first[2].id))).toMatchObject({ parent: String(first[0].id) });
+    });
+  });
+
+  it('answers a finished key as before and indexes nothing once the account turns encryption on', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const claims = new Map<string, string>();
+    const first = await created(await servicesAround({ idempotencyStore: claimStore(claims) }).send({ text, idempotencyKey }));
+    await seed(encryption(true));
+    try {
+      const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+      const replayed = await retry.send({ text, idempotencyKey });
+      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+      expect(await created(replayed)).toEqual(first);
+      expect(retry.indexed).toEqual([]);
+      expect(retry.unindexed).toEqual([]);
+    } finally {
+      await seed(encryption(false));
+    }
   });
 
   it('refuses the write inside its transaction when encryption turns on after the route check', async () => {

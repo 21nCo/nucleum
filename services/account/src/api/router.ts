@@ -1046,18 +1046,18 @@ export async function createRecordSet(
       status: 201,
       headers: replayed ? { 'idempotent-replayed': 'true' } : {}
     });
-    // Every 201 replay, whichever path reached it, indexes the records still
-    // visible: the first write may have stopped or failed before indexing.
-    // Removed or trashed records stay out and are never restored.
-    const replay = async (stored: ReplayedSet): Promise<Response> => {
-      await indexWritten(caller, contract.resource, ...stored.visible);
-      return respond(stored.answer, true);
+    // Every 201 replay, whichever path reached it, brings the search index up
+    // to the set as stored: the first write may have stopped or failed before
+    // indexing. Removed or trashed records are never restored.
+    const replay = async (answer: Row[]): Promise<Response> => {
+      await indexReplayedSet(app, caller, contract.resource, ids);
+      return respond(answer, true);
     };
     if (keyed.state === 'done') {
       // The finished claim binds the key to this body, so records edited since replay as they are now.
-      const stored = await replayKeyedRecordSet(app, contract, caller, buildRecordSet(write, ids), false);
-      if (stored === null) throw idempotencyConflict();
-      return await replay(stored);
+      const answer = await replayKeyedRecordSet(app, contract, caller, buildRecordSet(write, ids), false);
+      if (answer === null) throw idempotencyConflict();
+      return await replay(answer);
     }
     // The same records may be mid-write; waiting is cheaper than racing their ids.
     if (keyed.state === 'in_progress') throw idempotencyInProgress();
@@ -1089,14 +1089,14 @@ export async function createRecordSet(
         // another record holds one of them. A keyed
         // set answers as a finished key does, from what is still visible; a
         // set whose ids show no earlier write stored nothing.
-        const stored = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records, true) : null;
-        if (stored === null) {
+        const answer = keyed.enabled ? await replayKeyedRecordSet(app, contract, caller, records, true) : null;
+        if (answer === null) {
           if (keyed.enabled && error.used) throw idempotencyConflict();
           caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
           throw new ApiProblem(500, 'internal', 'The request could not be completed.');
         }
         await committed();
-        return await replay(stored);
+        return await replay(answer);
       }
       const { result, rows } = outcome;
       if (result.ok) {
@@ -1111,10 +1111,10 @@ export async function createRecordSet(
         return respond(answered.map((row) => project(contract, row)), result.deduped === true);
       }
       if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
-      const stored = await replayKeyedRecordSet(app, contract, caller, records, true);
-      if (stored === null) throw idempotencyConflict();
+      const answer = await replayKeyedRecordSet(app, contract, caller, records, true);
+      if (answer === null) throw idempotencyConflict();
       await committed();
-      return await replay(stored);
+      return await replay(answer);
     });
   } catch (error) {
     return toProblem(error, services).toResponse();
@@ -1138,19 +1138,8 @@ function buildRecordSet(write: RecordSetWrite, ids: readonly string[]): Row[] {
 }
 
 /**
- * A keyed set read back for a replay: `visible` holds its visible records
- * whole for the search index (a read may leave a reference field out; the
- * built record holds it, and the stored fields win), and `answer` the rows
- * as read, projected as the create answer.
- */
-interface ReplayedSet {
-  visible: Row[];
-  answer: Row[];
-}
-
-/**
  * Reads a keyed set back for a replay: its visible records in write order,
- * ones removed or trashed since left out. The set's first record must still
+ * projected as the create answer, ones removed or trashed since left out. The set's first record must still
  * be visible, else `idempotency_conflict`. With `verify` (the write found
  * its ids taken, with no finished claim binding the key to this body),
  * every visible record must still hold the fields this body builds, else
@@ -1164,22 +1153,18 @@ async function replayKeyedRecordSet(
   caller: Caller,
   records: readonly Row[],
   verify: boolean
-): Promise<ReplayedSet | null> {
+): Promise<Row[] | null> {
   const ids = records.map((record) => String(record.id));
   const rows = await readRecordSet(app, contract, caller, ids);
   if (rows.size === 0) return null;
   if (!rows.has(ids[0])) throw idempotencyConflict();
   const references = new Set(referenceFields(contract));
-  const replayed = records.flatMap((record) => {
+  return records.flatMap((record) => {
     const row = rows.get(String(record.id));
     if (row === undefined) return [];
     if (verify && !holdsRecord(references, row, record)) throw idempotencyKeyReused();
-    return [{ record, row }];
+    return [project(contract, row)];
   });
-  return {
-    visible: replayed.map(({ record, row }) => ({ ...record, ...row })),
-    answer: replayed.map(({ row }) => project(contract, row))
-  };
 }
 
 /**
@@ -1525,6 +1510,67 @@ async function indexWritten(caller: Caller, resource: string, ...stored: Row[]):
       })),
       operation: 'upsert'
     });
+  } catch (error) {
+    caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
+  }
+}
+
+/** How many times a replay reads its set back to bring the search index up to the stored rows. */
+const REPLAY_INDEX_PASSES = 3;
+
+/**
+ * Brings the search index up to the stored rows of a replayed record set.
+ * A replay reads its rows outside any write, so a delete, trash or edit may
+ * commit, and update the index, between that read and the replay's index
+ * update. Each pass reads the set's ids as stored (reference fields
+ * included, which a DataFn query leaves out), upserts each visible row that
+ * differs from what this replay last sent, and removes the document of each
+ * id that is missing or trashed. It stops when a read after its updates
+ * finds nothing to change: a change that commits after that read updates
+ * the index itself, after this replay's updates. A row of a type outside
+ * this app's view is left as the index holds it, since the index serves
+ * every app of the account. Nothing is indexed while the account has
+ * end-to-end encryption on, whose apps index their own encrypted content.
+ * As in `indexWritten`, a failed update is logged and does not fail the
+ * answer.
+ */
+async function indexReplayedSet(
+  app: InterfaceApp,
+  caller: Caller,
+  resource: string,
+  ids: readonly string[]
+): Promise<void> {
+  const index = caller.services.getSearchIndex?.();
+  if (!index) return;
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  const tagged = (row: Row) => ({ ...row, __ns: namespace, ...(index.regionId ? { __region: index.regionId } : {}) });
+  const removed = '';
+  // What this replay last sent for each id: the document's canonical JSON, or `removed`.
+  const sent = new Map<string, string>();
+  try {
+    for (let pass = 0; pass < REPLAY_INDEX_PASSES; pass += 1) {
+      if (encryptionEnabled(await caller.services.readStored('kv', E2EE_SETTINGS_ID, namespace))) return;
+      const stored = new Map((await caller.services.findStored(resource, [{ field: 'id', operator: 'in', value: [...ids] }], namespace))
+        .map((row) => [String(row.id), row]));
+      const upserts: Row[] = [];
+      const removals: Row[] = [];
+      for (const id of ids) {
+        const row = stored.get(id) ?? null;
+        if (row === null || (hasCapability(resource, 'trash') && row.trashedAt != null)) {
+          if (sent.get(id) !== removed) removals.push({ id });
+          sent.set(id, removed);
+          continue;
+        }
+        const visible = visibleRow(app, resource, row);
+        if (visible === null) continue;
+        const document = canonicalJson(visible);
+        if (sent.get(id) !== document) upserts.push(visible);
+        sent.set(id, document);
+      }
+      if (upserts.length === 0 && removals.length === 0) return;
+      if (upserts.length > 0) await index.provider.updateIndices({ resource, records: upserts.map(tagged), operation: 'upsert' });
+      if (removals.length > 0) await index.provider.updateIndices({ resource, records: removals.map(tagged), operation: 'delete' });
+    }
   } catch (error) {
     caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
   }
