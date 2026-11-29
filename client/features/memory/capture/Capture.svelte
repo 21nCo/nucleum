@@ -303,6 +303,7 @@
                 <TypeSelector
                   selected={$captureStore.method}
                   isHideTypeShortcuts={$captureStore.isCaptureFromCollectionPage}
+                  isPasteOffered={!onSaved}
                   onSelect={onTypeSelect}
                   onCapture={(event) =>
                     captureStore.handleCapture(event, {
