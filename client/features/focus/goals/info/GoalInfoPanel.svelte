@@ -173,7 +173,6 @@
       resource={Resource.objective}
       parentBgIndex={isConstrainedWidth ? 1 : 2}
       isPinnedOnly={isPropertiesPinnedOnly}
-      isVisibleProps={!isPropertiesPinnedOnly}
       onShowAll={isPropertiesPinnedOnly
         ? () => objective.switchPanel(ResourcePanelType.PROPERTIES)
         : undefined}

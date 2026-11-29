@@ -230,7 +230,7 @@
           </span>
           <span class="h-3 flex gap-3 items-center">
             {#if isCollapserHovered}
-              {#if context === "mainpanel"}
+              {#if context === "mainpanel" && onShowAll}
                 <Button
                   label="See all"
                   icon="proceed"

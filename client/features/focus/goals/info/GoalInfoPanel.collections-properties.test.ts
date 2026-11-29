@@ -128,7 +128,7 @@ describe("an objective's properties", () => {
     renderPanel({ isPropertiesPinnedOnly: false });
     const pane = mocks.panes.at(-1)!;
     expect(pane.isPinnedOnly).toBe(false);
-    expect(pane.isVisibleProps).toBe(true);
+    expect(pane.isVisibleProps).toBeFalsy();
     expect(pane.onShowAll).toBeUndefined();
   });
 });

@@ -142,6 +142,7 @@
     "./records/resource-action-keys": "./records/resource-action-keys.ts",
     "./records/subtype-switcher-params": "./records/subtype-switcher-params.ts",
     "./records/EditableTopBarTitle.svelte": "./records/EditableTopBarTitle.svelte",
+    "./records/reported-save-error": "./records/reported-save-error.ts",
     "./records/resource-menu": "./records/resource-menu.ts",
     "./records/overview/OverviewSection.svelte": "./records/overview/OverviewSection.svelte",
     "./records/identity/ResourceIdentity.svelte": "./records/identity/ResourceIdentity.svelte",
