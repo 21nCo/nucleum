@@ -913,12 +913,17 @@ async function createRecord(
   });
   if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
   // A lapsed key whose holder stored this body's record replays it without
-  // writing, as a settled key does (also once encryption is on, and leaving
-  // the search index alone). With no such record its write answers 409
-  // until the claim ends (`KeyState`).
+  // writing, as a settled key does (also once encryption is on), and brings
+  // the search index up to it with the encryption-aware reconciliation
+  // record-set replays use, since the holder may have stopped before
+  // indexing. With no such record, or when storage cannot be read, its
+  // write answers 409 until the claim ends (`KeyState`).
   if (keyed.state === 'lapsed') {
-    const stored = await storedKeyedRecord(app, contract, caller, id, body);
-    if (stored) return respond(stored, true);
+    const stored = await lapsedEvidence(caller, keyed, () => storedKeyedRecord(app, contract, caller, id, body));
+    if (stored) {
+      await indexReplayedSet(app, caller, contract.resource, [id]);
+      return respond(stored, true);
+    }
   }
   // A create still in progress under this key needs no wait: its id is
   // taken, so this insert either replays it by its mutation id or fails the
@@ -940,16 +945,23 @@ async function createRecord(
       await committed();
       // A replayed create whose record is gone meanwhile has nothing to answer with.
       if (row === null) throw result.deduped === true ? idempotencyConflict() : notVisible(contract, id);
-      // A replay leaves the index to the write it replays, as every replay
-      // does, so it never writes a plaintext document an encryption change could strand.
-      if (result.deduped !== true) await indexWritten(caller, contract.resource, row);
+      // A replay reconciles the index with the stored row, rechecking
+      // encryption, since the write it replays may have failed to index.
+      if (result.deduped === true) await indexReplayedSet(app, caller, contract.resource, [id]);
+      else await indexWritten(caller, contract.resource, row);
       return respond(project(contract, await withScopedItems(app, caller, contract.resource, row)), result.deduped === true);
     }
     if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
     const stored = await matchKeyedRecord(app, contract, caller, id, body);
     await committed();
     return respond(stored, true);
-  }, async () => (await storedKeyedRecord(app, contract, caller, id, body)) !== null);
+  }, async () => {
+    // Storage shows the create committed although this request failed: it
+    // settles the key, so bring the index up to the record it never indexed.
+    if ((await storedKeyedRecord(app, contract, caller, id, body)) === null) return false;
+    await indexReplayedSet(app, caller, contract.resource, [id]);
+    return true;
+  });
 }
 
 async function updateRecord(
@@ -1100,7 +1112,7 @@ export async function createRecordSet(
       // body wrote it, then without writing, as a settled key's does (also
       // once encryption is on, and as a conflict once the set is hidden).
       // With no stored set its write answers 409 until the claim ends (`KeyState`).
-      const provenance = await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids));
+      const provenance = await lapsedEvidence(caller, keyed, () => keyedProvenance(caller, contract.resource, buildRecordSet(write, ids)));
       if (provenance === 'reused') throw idempotencyKeyReused();
       if (provenance === 'proven') return await replay(async () => undefined);
     }
@@ -1326,6 +1338,21 @@ function unsetField(resource: string, name: string, value: unknown): boolean {
     readonly { name: string; default?: unknown }[] | undefined)?.find((field) => field.name === name);
   return declared?.default !== undefined &&
     canonicalJson(value) === canonicalJson(serializeField(resolveApiField(resource, name), declared.default));
+}
+
+/**
+ * Reads a lapsed key's stored evidence. A read that fails proves nothing,
+ * so the request answers 409 with the claim's Retry-After, as a lapsed key
+ * without evidence does, and writes nothing.
+ */
+async function lapsedEvidence<T>(caller: Caller, keyed: KeyedWrite, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ApiProblem && error.status < 500) throw error;
+    caller.services.logError?.('v1 idempotency evidence read failed for a lapsed key', failureSummary(error));
+    throw idempotencyInProgress(keyed);
+  }
 }
 
 function isIdConflict(result: MutationResult): boolean {

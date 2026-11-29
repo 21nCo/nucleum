@@ -75,6 +75,8 @@ function servicesAround(hooks: {
   loseCommitAcknowledgement?: boolean;
   /** Fails the first read of the encryption setting, before the write reaches DataFn. */
   encryptionReadFailsOnce?: boolean;
+  /** Fails every lookup of stored records, as a sync database that is unavailable. */
+  storedLookupsFail?: boolean;
   /**
    * Sends each step as a transact call of its own and stops at the first
    * failed one, as DataFn retries a transact call when its transaction is
@@ -149,6 +151,7 @@ function servicesAround(hooks: {
     },
     findStored: async (resource, where, namespace) => {
       if (hooks.storedReadFails && upsertSent && resource === 'node') throw new Error('sync database unavailable');
+      if (hooks.storedLookupsFail) throw new Error('sync database unavailable');
       return harness.services.findSyncRecords(resource, where, namespace);
     },
     inWriteTransaction: async (check, write) => {
@@ -1173,6 +1176,17 @@ describe('createRecordSet', () => {
     expect(retry.transacts).toEqual([]);
     expect(await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)))).toEqual([]);
     expect([...claims.keys()].every((key) => key.startsWith('v1-idempotency-claim:'))).toBe(true);
+  });
+
+  it('answers a lapsed key whose stored set cannot be read 409 with Retry-After and never writes it', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    await created(await servicesAround({ idempotencyStore: unsettledClaims(claims) }).send({ text, idempotencyKey }));
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims), storedLookupsFail: true });
+    const response = await retry.send({ text, idempotencyKey });
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
+    expect(retry.transacts).toEqual([]);
   });
 
   it('answers a lapsed key whose committed set was trashed since with idempotency_conflict, also once encryption is on', async () => {
