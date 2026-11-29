@@ -1055,29 +1055,20 @@ describe('v1 routes on PostgreSQL-like storage', () => {
     it.each([
       { method: 'POST', path: '/v1/pointron/tasks', key: 'settled-create', body: { label: 'Once', dateUnix: 1_700_000_000_000 }, status: 201 },
       { method: 'PATCH', path: '/v1/pointron/tasks/task:a', key: 'settled-update', body: { label: 'Renamed' }, status: 200 }
-    ])('brings the search index up to a settled $method it replays', async ({ method, path, key, body, status }) => {
-      let indexUp = false;
-      const upserts: Row[] = [];
-      const updateIndices = async (update: { records: Row[]; operation: string }) => {
-        if (!indexUp) throw new Error('search provider unavailable');
-        if (update.operation === 'upsert') upserts.push(...update.records);
-      };
+    ])('replays a settled $method without touching the search index', async ({ method, path, key, body, status }) => {
+      const updates: Row[] = [];
       const { services, mutations } = createPostgresLikeServices([task('task:a', null)], {
         idempotencyStore: mapStore().store,
-        logError: () => undefined,
-        getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+        getSearchIndex: () => ({ provider: { updateIndices: async (update: Row) => { updates.push(update); } } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
       });
       const init = { method, headers: { 'idempotency-key': key }, body: JSON.stringify(body) };
-      // The write settles its key, then its index update fails.
-      const first = await send(services, path, init);
-      expect(first.status).toBe(status);
-      const { id } = await first.json() as Row;
-      expect(upserts).toEqual([]);
-      indexUp = true;
+      expect((await send(services, path, init)).status).toBe(status);
+      const written = updates.length;
       const retry = await send(services, path, init);
       expect(retry.status).toBe(status);
       expect(retry.headers.get('idempotent-replayed')).toBe('true');
-      expect(upserts).toEqual([expect.objectContaining({ id, ...body })]);
+      // As before ApiFn: a replay never writes a plaintext document an encryption change could strand.
+      expect(updates).toHaveLength(written);
       expect(mutations).toHaveLength(1);
     });
 

@@ -911,12 +911,7 @@ async function createRecord(
       ...(replayed ? { 'idempotent-replayed': 'true' } : {})
     }
   });
-  if (keyed.state === 'done') {
-    const stored = await keyedRecord(app, contract, caller, id);
-    // The first write settles its key before indexing, so it may have stopped between the two.
-    await indexReplayedSet(app, caller, contract.resource, [id]);
-    return respond(stored, true);
-  }
+  if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
   // A lapsed key whose holder stored this body's record replays it without
   // writing, as a settled key does (also once encryption is on), and brings
   // the search index up to it, which the holder may not have reached. With
@@ -975,12 +970,7 @@ async function updateRecord(
   const respond = (record: Row, replayed: boolean) => Response.json(record, {
     headers: replayed ? { 'idempotent-replayed': 'true' } : {}
   });
-  if (keyed.state === 'done') {
-    const stored = await getRecord(app, contract, caller, id);
-    // The first write settles its key before indexing, so it may have stopped between the two.
-    await indexReplayedSet(app, caller, contract.resource, [id]);
-    return respond(stored, true);
-  }
+  if (keyed.state === 'done') return respond(await getRecord(app, contract, caller, id), true);
   // Two overlapping updates would each derive fields such as a completion
   // time, so the later one waits for the first instead of writing.
   if (keyed.state === 'in_progress' || keyed.state === 'lapsed') throw idempotencyInProgress(keyed);
