@@ -991,6 +991,8 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
         Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron error=insufficient_scope"' } })],
       ["a 403 whose error value runs into other text", () =>
         Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope"junk' } })],
+      ["a 403 whose Bearer scheme runs into a comma", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer,error="insufficient_scope"' } })],
       ["a JSON-RPC answer holding both a result and an error", () =>
         Response.json({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {}, error: { code: -32603, message: "failed" } })],
       ["a JSON-RPC answer whose result is an array", () => Response.json({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: [] })],

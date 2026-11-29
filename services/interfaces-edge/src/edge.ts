@@ -425,7 +425,7 @@ function isPingResult(text: string, ended: boolean): boolean {
 
 /** The `error` parameter of a Bearer challenge, read with a linear scan that keeps quoted values whole. */
 function bearerError(challenge: string): string | null {
-  if (!/^bearer\b/i.test(challenge)) return null;
+  if (!/^bearer(?: |$)/i.test(challenge)) return null;
   const params = challenge.slice('bearer'.length);
   let at = 0;
   while (at < params.length) {
