@@ -1,0 +1,25 @@
+services/interfaces-edge/README.md
+  s_b27a5210947179::t_c3d95650661b14 34-40,46-50
+services/interfaces-edge/src/edge.ts
+  s_b27a5210947179::t_8e3f59a2b95a68 3,35-42,57-60,96-97,138-145,156-157,160-161,163-164,166-169,171,173-199,201,207-225
+services/interfaces-edge/src/metadata.ts
+  s_b27a5210947179::t_c4724017c0cf8e 21-23,26-33,79-81,83,90,92
+tests/unit/interfaces-edge/edge.spec.ts
+  s_b27a5210947179::t_62a0d6ea455709 3-8,366,517-697
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b5b896b70fe0f57731459da02ac6cbfba1202c83",
+  "prompts": {},
+  "sessions": {
+    "s_b27a5210947179": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_b27a5210947179",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
