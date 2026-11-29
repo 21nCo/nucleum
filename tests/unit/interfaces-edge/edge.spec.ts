@@ -413,6 +413,19 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     }
   });
 
+  it("does not wait for a failed region's body to be discarded before answering", async () => {
+    const stuckFailure = () =>
+      new Response(new ReadableStream({ cancel: () => new Promise<void>(() => undefined) }), { status: 503 });
+    const { handle, seen } = harness({
+      insouth: stuckFailure,
+      useast: stuckFailure,
+      euwest: () => new Response(null, { status: 204 })
+    });
+    const response = await handle(new Request("https://api.memotron.app/v1/memotron/nodes", { method: "OPTIONS" }));
+    expect(response.status).toBe(204);
+    expect(seen.map((call) => call.region)).toEqual(["insouth", "useast", "euwest"]);
+  });
+
   it("tries later regions when the first cannot answer a preflight, keeping the cache untouched", async () => {
     const corsHeaders = { "access-control-allow-origin": "https://web.memotron.app", "access-control-allow-methods": "GET" };
     const { handle, seen, entries } = harness({

@@ -95,7 +95,8 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
  * Sends a request that any region answers alike (a preflight, a request
  * without a token) to each region in turn, abandoning a region that does not
  * answer within the deadline, and returns the first answer that is not a
- * server error, else the first failure. It never uses the token cache.
+ * server error, else the first failure. Failed answers are discarded without
+ * waiting, and the token cache is never used.
  */
 async function sendToHealthyRegion(
   site: EdgeSite,
@@ -105,10 +106,10 @@ async function sendToHealthyRegion(
   for (const region of site.regions) {
     const response = await send(region, UNAUTHENTICATED_REGION_DEADLINE_MS);
     if (response.status < 500) {
-      await discard(failure);
+      void discard(failure);
       return response;
     }
-    if (failure) await discard(response);
+    if (failure) void discard(response);
     else failure = response;
   }
   return failure ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
