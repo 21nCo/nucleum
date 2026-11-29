@@ -35,8 +35,8 @@ export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
 export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 
 /**
- * How long a region lookup waits for one region's token probe (its answer,
- * then the body of a 2xx answer) before it gives up on it, and for the cached
+ * How long a region lookup waits for one region's token probe, from sending it
+ * through reading a 2xx answer's body, before it counts as a failure, and for the cached
  * region's answer before it also probes the other regions in case the cache
  * entry is stale.
  */
@@ -144,11 +144,14 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     const issuer = site.regions.find((region) => region.id === issuerId);
     if (issuer) return answer(await deliver(issuer));
     const probe = async (region: EdgeRegion): Promise<Probe> => {
+      const started = Date.now();
       const response = await dispatch(region, (signal) => probeRequest(request, site, region, signal), LOOKUP_PROBE_DEADLINE_MS);
-      const kind = await classifyProbe(response);
-      if (kind === 'failure') return { region, kind, response };
+      const kind = await classifyProbe(response, LOOKUP_PROBE_DEADLINE_MS - (Date.now() - started));
+      if (kind === 'failure' && isRetryableFailure(response)) return { region, kind, response };
       void discard(response);
-      return { region, kind, response: null };
+      if (kind !== 'failure') return { region, kind, response: null };
+      options.log?.('Regional request failed', { region: region.id, error: 'ProbeBodyTimeout' });
+      return { region, kind, response: problem(504, 'region_timeout', 'The region did not answer in time; retry the request.') };
     };
     return answer(await sendToLookedUpRegion(site, token, { send: deliver, probe }, options));
   };
@@ -353,24 +356,28 @@ function rejectsToken(response: Response): boolean {
 /**
  * What a token probe's answer shows. Proof is positive only: a 2xx whose body
  * holds the result of the edge's `ping` (JSON, or an SSE `data:` line), or a
- * 403 Bearer `insufficient_scope`. A 2xx body is read within the probe
- * deadline and size limit; the caller discards what is left of it.
+ * 403 Bearer `insufficient_scope`. A 2xx body is read within the rest of the
+ * probe deadline (`remainingMs`) and the size limit; a body that does not
+ * arrive in time or fails is a failure.
  */
-async function classifyProbe(response: Response): Promise<ProbeKind> {
+async function classifyProbe(response: Response, remainingMs: number): Promise<ProbeKind> {
   if (rejectsToken(response)) return 'rejection';
   if (isRetryableFailure(response)) return 'failure';
   const challenge = response.headers.get('www-authenticate') ?? '';
   if (response.status === 403 && /^bearer\b/i.test(challenge) && /\berror="?insufficient_scope\b/i.test(challenge)) return 'proof';
   if (response.status < 200 || response.status >= 300) return 'inconclusive';
-  return (await holdsPingResult(response)) ? 'proof' : 'inconclusive';
+  const found = await holdsPingResult(response, remainingMs);
+  if (found === null) return 'failure';
+  return found ? 'proof' : 'inconclusive';
 }
 
 /**
  * Whether a probe answer's body holds the `ping` result, checked as each chunk
  * arrives (an SSE stream may stay open after its event), within the size
- * limit and the probe deadline. The rest of the body is cancelled.
+ * limit; null if the body fails or does not arrive within `ms`. The rest of
+ * the body is cancelled.
  */
-async function holdsPingResult(response: Response): Promise<boolean> {
+async function holdsPingResult(response: Response, ms: number): Promise<boolean | null> {
   const reader = response.body?.getReader();
   if (!reader) return false;
   const read = async (): Promise<boolean> => {
@@ -383,7 +390,7 @@ async function holdsPingResult(response: Response): Promise<boolean> {
     }
     return isPingResult(text + decoder.decode());
   };
-  const found = await raceDeadline(read().catch(() => false), LOOKUP_PROBE_DEADLINE_MS, false);
+  const found = await raceDeadline(read().catch(() => null), Math.max(ms, 0), null);
   void reader.cancel().catch(() => undefined);
   return found;
 }

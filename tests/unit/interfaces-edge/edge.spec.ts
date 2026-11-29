@@ -944,6 +944,24 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       expect(cacheWrites).toEqual([]);
     });
 
+    it("gives a probe one deadline through its body: a 2xx whose body stalls is a failure, its stream cancelled", async () => {
+      await withStepTimers(async () => {
+        let streamCancelled = false;
+        const stalledBody = () =>
+          new Response(new ReadableStream({ cancel: () => void (streamCancelled = true) }), { headers: { "content-type": "application/json" } });
+        const { handle, sent, cacheWrites, kept } = stalledHarness({ insouth: () => after(3_000, stalledBody) }, {});
+        const { response, elapsed } = await settle(handle(apiWrite()));
+        await Promise.all(kept);
+        expect(response.status).toBe(504);
+        expect(await response.json()).toMatchObject({ code: "region_timeout" });
+        expect(elapsed).toBeGreaterThanOrEqual(LOOKUP_PROBE_DEADLINE_MS);
+        expect(elapsed).toBeLessThanOrEqual(LOOKUP_PROBE_DEADLINE_MS + 200);
+        expect(sent).toEqual(["useast"]);
+        expect(cacheWrites).toEqual([]);
+        expect(streamCancelled).toBe(true);
+      });
+    });
+
     it("takes a matching SSE ping event as proof as soon as it arrives, even while the stream stays open", async () => {
       const key = await tokenKey();
       await withStepTimers(async () => {

@@ -39,8 +39,9 @@ every request to the caller's home region.
   `insufficient_scope`. A 5xx, 429 or timeout is a failure; any other answer
   (such as a routing 404, 400, 405, 406 or 415 from a region without the MCP
   route) is inconclusive and never picks or caches a region. Every region is
-  probed at once, each probe (and a 2xx body, read until the `ping` result
-  arrives) gets 5 seconds, and the first proof picks the region. A token lives in one region, so no request runs in
+  probed at once, each probe gets 5 seconds from sending it through its 2xx
+  body (read until the `ping` result arrives; past that it is a failure),
+  and the first proof picks the region. A token lives in one region, so no request runs in
   two.
   - The cached region's answer is returned as is (a server error or a 429
     too, as it may have served the request) unless it is a 401 Bearer
