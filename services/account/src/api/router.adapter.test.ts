@@ -212,6 +212,15 @@ function createPostgresLikeServices(rows: Row[], overrides: Partial<InterfaceApi
   };
 }
 
+/** Services whose in-transaction reads pass through `map`. */
+function mapTransactionReads(services: InterfaceApiServices, map: (read: StoredReader) => StoredReader): InterfaceApiServices {
+  return {
+    ...services,
+    inWriteTransaction: (check, write) =>
+      services.inWriteTransaction((transaction) => check({ ...transaction, read: map(transaction.read) }), write)
+  };
+}
+
 async function send(services: InterfaceApiServices, path: string, init: RequestInit = {}): Promise<Response> {
   const router = createInterfaceApiRouter('pointron', services);
   return router.handle(new Request(`http://api.test${path}`, {
@@ -886,6 +895,50 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
     });
 
+    it.each(stores)('keeps a key bound when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
+      const rows: Row[] = [];
+      const { services, hold, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      const headers = { 'idempotency-key': 'overlap-then-rate-limited' };
+      const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
+      const slow = holdNext(hold);
+      const holder = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      await slow.reached;
+      // An overlapping request with the same body writes the record (the approved 201).
+      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body })).status).toBe(201);
+      slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
+      expect((await holder).status).toBe(429);
+      const attempts = mutations.length;
+      const other = await send(services, '/v1/pointron/tasks', {
+        method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+      });
+      expect(other.status).toBe(422);
+      expect(mutations).toHaveLength(attempts);
+      const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      expect(again.headers.get('idempotent-replayed')).toBe('true');
+    });
+
+    it.each(stores)('frees a key whose create its own transaction rolled back, on $name', async ({ create }) => {
+      const rows: Row[] = [];
+      const base = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      let failRead = true;
+      const services = mapTransactionReads(base.services, (read) => async (resource, id, namespace) => {
+        if (resource === 'task' && failRead) {
+          failRead = false;
+          throw new Error('read failed');
+        }
+        return read(resource, id, namespace);
+      });
+      const headers = { 'idempotency-key': 'rolled-back-create' };
+      const body = { label: 'Once', dateUnix: 1_700_000_000_000 };
+      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: JSON.stringify(body) })).status).toBe(500);
+      expect(rows.filter((row) => row.resource === 'task')).toEqual([]);
+      // Nothing committed, so a corrected body may use the key straight away.
+      const corrected = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: JSON.stringify({ ...body, label: 'Corrected' }) });
+      expect(corrected.status).toBe(201);
+      expect(corrected.headers.get('idempotent-replayed')).toBeNull();
+      expect(await corrected.json()).toMatchObject({ label: 'Corrected' });
+    });
+
     it.each(stores)('answers a lapsed create whose record was trashed since with idempotency_conflict, also once encryption is on, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const kv = create();
@@ -1120,15 +1173,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       const stored = rows.find((row) => row.id === record.id) as Row;
       expect(record).toMatchObject({ ...write.body, updatedAt: stored.updatedAt });
     });
-
-    /** Services whose in-transaction reads pass through `map`. */
-    function mapTransactionReads(services: InterfaceApiServices, map: (read: StoredReader) => StoredReader): InterfaceApiServices {
-      return {
-        ...services,
-        inWriteTransaction: (check, write) =>
-          services.inWriteTransaction((transaction) => check({ ...transaction, read: map(transaction.read) }), write)
-      };
-    }
 
     it.each(writes)('rolls a $method back and answers a logged 500 when its in-transaction readback fails', async (write) => {
       const logError = vi.fn();

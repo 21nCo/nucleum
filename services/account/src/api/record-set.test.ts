@@ -359,6 +359,19 @@ describe('createRecordSet', () => {
     expect(indexed).toEqual([]);
   });
 
+  it('frees the key of a keyed set its own transaction rolled back, so a retry writes it straight away', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ failFirstTransaction: true, idempotencyStore: claimStore(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect(await storedNodes(first.transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    const rows = await created(await retry.send({ text, idempotencyKey }));
+    expect(rows).toHaveLength(5);
+    expect(retry.transacts).toHaveLength(1);
+  });
+
   it('stores text whose default title or lines split a surrogate pair, with well-formed strings', async () => {
     const lone = String.fromCharCode(0xd83d);
     for (const input of [

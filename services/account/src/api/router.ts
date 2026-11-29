@@ -1155,7 +1155,7 @@ export async function createRecordSet(
         if (provenance === 'reused') throw idempotencyKeyReused();
         if (keyed.enabled && error.used) throw idempotencyConflict();
         caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
-        throw new ApiProblem(500, 'internal', 'The request could not be completed.');
+        throw rolledBack(new ApiProblem(500, 'internal', 'The request could not be completed.'));
       }
       const { result, rows } = outcome;
       if (result.ok) {
@@ -1398,6 +1398,14 @@ interface TransactResult {
   results?: unknown[];
 }
 
+/** 5xx answers raised after the write's own transaction was rolled back, so nothing of it committed. */
+const rolledBackProblems = new WeakSet<ApiProblem>();
+
+function rolledBack(problem: ApiProblem): ApiProblem {
+  rolledBackProblems.add(problem);
+  return problem;
+}
+
 /**
  * Thrown inside a write's transaction to roll it back. Its message quotes
  * nothing stored, and it never reads as an unsupported feature, which would
@@ -1502,7 +1510,7 @@ async function mutateAll(
     if (inTransaction.encrypted) throw encryptedProblem();
     if (inTransaction.failure !== undefined) {
       caller.services.logError?.('v1 API write readback failed; the write was rolled back', failureSummary(inTransaction.failure));
-      throw new ApiProblem(500, 'internal', 'The request could not be completed.');
+      throw rolledBack(new ApiProblem(500, 'internal', 'The request could not be completed.'));
     }
     // Whether DataFn reports the rolled-back step as thrown or as a failed result.
     if (inTransaction.rejected) throw new RecordSetRejected(inTransaction.used);
@@ -2017,13 +2025,12 @@ interface KeyedWrite {
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
-   * before that frees the claim this request holds, unless it is not an
-   * answer of its own (a 5xx or an unexpected error, which a commit whose
-   * acknowledgement was lost also raises) and the write passes `stored`:
-   * then the claim settles when `stored` finds this body's write under the
-   * key (by this request or an overlapping one) and otherwise stays bound
-   * and lapses, since that write may still commit. A settled key is never
-   * freed.
+   * before that frees the claim this request holds. A write that passes
+   * `stored` settles it instead when `stored` finds this body's write under
+   * the key (by this request or an overlapping one), and keeps it bound to
+   * lapse when the failure is not an answer of its own or a rollback (a
+   * commit whose acknowledgement was lost raises such a failure), since that
+   * write may still commit. A settled key is never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
@@ -2120,12 +2127,14 @@ async function idempotency(
       // A write that never stored frees only the claim this request holds;
       // once a write settles the key, it stays bound for the retention window.
       if (!stored) {
-        const ambiguous = !(error instanceof ApiProblem) || error.status >= 500;
-        if (!ambiguous || !written) {
-          await requests.release(token).catch(logFailure);
-        } else if (await written().catch((probe: unknown) => { logFailure(probe); return false; })) {
-          await committed();
-        }
+        // A 4xx is this request's own answer, and a rolled-back 5xx stored
+        // nothing; any other failure may hide a commit.
+        const definite = error instanceof ApiProblem && (error.status < 500 || rolledBackProblems.has(error));
+        // An idempotency answer was read from the key's own evidence already.
+        const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
+        const found = written && !answered ? await written().catch((probe: unknown) => { logFailure(probe); return null; }) : false;
+        if (found === true) await committed();
+        else if (definite || !written) await requests.release(token).catch(logFailure);
         // Otherwise the write may still commit (or an admitted retry may):
         // the claim stays bound to this body and lapses, and its keyed ids
         // recover the write.
