@@ -774,6 +774,96 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       });
     });
 
+    it.each(stores)('keeps a key bound once a lapsed retry wrote it and the holder then fails, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const rows: Row[] = [];
+        const { services, hold, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+        const headers = { 'idempotency-key': 'retried-then-failed' };
+        const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
+        const slow = holdNext(hold);
+        const holder = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        await slow.reached;
+        advance(61_000);
+        const retry = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        expect(retry.status).toBe(201);
+        // The holder's own insert then fails without an answer of its own.
+        slow.finish(new Error('connection reset'));
+        expect((await holder).status).toBe(500);
+        const attempts = mutations.length;
+        const other = await send(services, '/v1/pointron/tasks', {
+          method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+        });
+        expect(other.status).toBe(422);
+        // The key stayed bound to its body, so the other body never reached DataFn.
+        expect(mutations).toHaveLength(attempts);
+        const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        expect(again.headers.get('idempotent-replayed')).toBe('true');
+        expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+      });
+    });
+
+    it.each(stores)('keeps a create bound to its body when its commit is acknowledged as failed, also once encryption is on, on $name', async ({ create }) => {
+      const rows: Row[] = [];
+      const { services, afterCommit, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      const init = { method: 'POST', headers: { 'idempotency-key': 'lost-commit-ack' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+      afterCommit(async () => { throw new Error('connection lost before COMMIT was acknowledged'); });
+      expect((await send(services, '/v1/pointron/tasks', init)).status).toBe(500);
+      expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+      rows.push({ resource: 'kv', id: 'kv:nucleum:e2ee', value: { version: 1, enabled: true, updatedAt: 1 } });
+      const retry = await send(services, '/v1/pointron/tasks', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(await retry.json()).toMatchObject({ label: 'Once' });
+      expect(mutations).toHaveLength(1);
+    });
+
+    it.each(stores)('answers a lapsed create whose record was trashed since with idempotency_conflict, also once encryption is on, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const kv = create();
+        const rows: Row[] = [];
+        const { services, mutations } = createPostgresLikeServices(rows, { logError: () => undefined });
+        const init = { method: 'POST', headers: { 'idempotency-key': 'trashed-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+        expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', init)).status).toBe(201);
+        const [stored] = rows.filter((row) => row.resource === 'task');
+        stored.trashedAt = 1_800_000_000_500;
+        rows.push({ resource: 'kv', id: 'kv:nucleum:e2ee', value: { version: 1, enabled: true, updatedAt: 1 } });
+        advance(61_000);
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
+        expect(retry.status).toBe(409);
+        expect(await retry.json()).toMatchObject({ code: 'idempotency_conflict' });
+        expect(mutations).toHaveLength(1);
+      });
+    });
+
+    it.each([
+      { method: 'POST', path: '/v1/pointron/tasks', key: 'settled-create', body: { label: 'Once', dateUnix: 1_700_000_000_000 }, status: 201 },
+      { method: 'PATCH', path: '/v1/pointron/tasks/task:a', key: 'settled-update', body: { label: 'Renamed' }, status: 200 }
+    ])('brings the search index up to a settled $method it replays', async ({ method, path, key, body, status }) => {
+      let indexUp = false;
+      const upserts: Row[] = [];
+      const updateIndices = async (update: { records: Row[]; operation: string }) => {
+        if (!indexUp) throw new Error('search provider unavailable');
+        if (update.operation === 'upsert') upserts.push(...update.records);
+      };
+      const { services, mutations } = createPostgresLikeServices([task('task:a', null)], {
+        idempotencyStore: mapStore().store,
+        logError: () => undefined,
+        getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+      });
+      const init = { method, headers: { 'idempotency-key': key }, body: JSON.stringify(body) };
+      // The write settles its key, then its index update fails.
+      const first = await send(services, path, init);
+      expect(first.status).toBe(status);
+      const { id } = await first.json() as Row;
+      expect(upserts).toEqual([]);
+      indexUp = true;
+      const retry = await send(services, path, init);
+      expect(retry.status).toBe(status);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(upserts).toEqual([expect.objectContaining({ id, ...body })]);
+      expect(mutations).toHaveLength(1);
+    });
+
     it.each(stores)('keeps a newer claim when a holder whose claim expired fails, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const { services, mutations, hold } = createPostgresLikeServices([task('task:a', null)], {

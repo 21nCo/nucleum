@@ -911,7 +911,12 @@ async function createRecord(
       ...(replayed ? { 'idempotent-replayed': 'true' } : {})
     }
   });
-  if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
+  if (keyed.state === 'done') {
+    const stored = await keyedRecord(app, contract, caller, id);
+    // The first write settles its key before indexing, so it may have stopped between the two.
+    await indexReplayedSet(app, caller, contract.resource, [id]);
+    return respond(stored, true);
+  }
   // A lapsed key whose holder stored this body's record replays it without
   // writing, as a settled key does (also once encryption is on), and brings
   // the search index up to it, which the holder may not have reached.
@@ -921,6 +926,9 @@ async function createRecord(
       await indexReplayedSet(app, caller, contract.resource, [id]);
       return respond(stored, true);
     }
+    // A record stored under the key and hidden since answers as a settled
+    // key's replay does, never as a new write (whatever the encryption setting).
+    if (await hiddenRecord(app, contract, caller, id)) throw idempotencyConflict();
   }
   // A create still in progress (or lapsed with no matching record) under this
   // key needs no wait: its id is taken, so this insert either replays it by
@@ -942,14 +950,16 @@ async function createRecord(
       await committed();
       // A replayed create whose record is gone meanwhile has nothing to answer with.
       if (row === null) throw result.deduped === true ? idempotencyConflict() : notVisible(contract, id);
-      await indexWritten(caller, contract.resource, row);
+      // A replay reconciles the index with the stored row, rechecking encryption.
+      if (result.deduped === true) await indexReplayedSet(app, caller, contract.resource, [id]);
+      else await indexWritten(caller, contract.resource, row);
       return respond(project(contract, await withScopedItems(app, caller, contract.resource, row)), result.deduped === true);
     }
     if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
     const stored = await matchKeyedRecord(app, contract, caller, id, body);
     await committed();
     return respond(stored, true);
-  });
+  }, async () => (await storedKeyedRecord(app, contract, caller, id, body)) !== null);
 }
 
 async function updateRecord(
@@ -966,7 +976,12 @@ async function updateRecord(
   const respond = (record: Row, replayed: boolean) => Response.json(record, {
     headers: replayed ? { 'idempotent-replayed': 'true' } : {}
   });
-  if (keyed.state === 'done') return respond(await getRecord(app, contract, caller, id), true);
+  if (keyed.state === 'done') {
+    const stored = await getRecord(app, contract, caller, id);
+    // The first write settles its key before indexing, so it may have stopped between the two.
+    await indexReplayedSet(app, caller, contract.resource, [id]);
+    return respond(stored, true);
+  }
   // Two overlapping updates would each derive fields such as a completion
   // time, so the later one waits for the first instead of writing.
   if (keyed.state === 'in_progress' || keyed.state === 'lapsed') throw idempotencyInProgress(keyed);
@@ -1157,7 +1172,7 @@ export async function createRecordSet(
       if (provenance === 'proven') return await replay(committed);
       if (provenance === 'reused') throw idempotencyKeyReused();
       throw isIdConflict(result) ? idempotencyConflict() : mutationProblem(result, caller);
-    });
+    }, async () => await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids)) === 'proven');
   } catch (error) {
     return toProblem(error, services).toResponse();
   }
@@ -1312,6 +1327,13 @@ async function storedKeyedRecord(
     if (error instanceof ApiProblem && (error.code === 'idempotency_conflict' || error.code === 'idempotency_key_reused')) return null;
     throw error;
   }
+}
+
+/** Whether a record with this id is stored for the account but hidden from this token (trashed, or out of this app's view). */
+async function hiddenRecord(app: InterfaceApp, contract: InterfaceResourceContract, caller: Caller, id: string): Promise<boolean> {
+  const row = await caller.services.readStored(contract.resource, id, resolveAccountUserNamespace(caller.actorId));
+  if (row === null) return false;
+  return (hasCapability(contract.resource, 'trash') && row.trashedAt != null) || visibleRow(app, contract.resource, row) === null;
 }
 
 function isIdConflict(result: MutationResult): boolean {
@@ -1994,10 +2016,17 @@ interface KeyedWrite {
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
-   * before that frees the claim this request holds; a settled key is never
-   * freed.
+   * before that frees the claim this request holds, unless it is not an
+   * answer of its own (a 5xx or an unexpected error, which a commit whose
+   * acknowledgement was lost also raises) and `stored` finds this body's
+   * write under the key, by this request or an overlapping one: then the
+   * claim settles. When `stored` cannot be read the claim is left to lapse.
+   * A settled key is never freed.
    */
-  write(perform: (committed: () => Promise<void>) => Promise<Response>): Promise<Response>;
+  write(
+    perform: (committed: () => Promise<void>) => Promise<Response>,
+    stored?: () => Promise<boolean>
+  ): Promise<Response>;
 }
 
 /** A claim written before ApiFn's protocol, read during the switch's compatibility window. */
@@ -2022,8 +2051,11 @@ interface KeyClaim {
  * Interim contract (owner decision 2026-11-29, TIDY-688): until TIDY-687
  * couples replay to DataFn's transaction receipts, a lapsed update answers
  * 409 until its claim ends and a write that throws before committing frees
- * its claim; overlapping keyed creates stay one write through their keyed
- * id. A durable claim store for Node, evicting released claims and a lapsed
+ * its claim (a create or record set whose keyed write storage shows settles
+ * instead); overlapping keyed creates stay one write through their keyed
+ * id. A lapsed create edited since it committed proves its body only
+ * through DataFn's mutation-id replay, which an account with encryption on
+ * refuses. A durable claim store for Node, evicting released claims and a lapsed
  * rerun after the keyed record was hard-deleted are deferred to TIDY-689.
  */
 async function idempotency(
@@ -2034,7 +2066,8 @@ async function idempotency(
   target: string[],
   status: number
 ): Promise<KeyedWrite> {
-  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>) => perform(async () => undefined);
+  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: () => Promise<boolean>) =>
+    perform(async () => undefined);
   if (value === null) {
     return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
   }
@@ -2069,7 +2102,7 @@ async function idempotency(
   }
   const { token } = claimed;
   const logFailure = (error: unknown) => caller.services.logError?.('v1 idempotency key update failed', failureSummary(error));
-  return keyed('new', async (perform) => {
+  return keyed('new', async (perform, written) => {
     let stored = false;
     const committed = async () => {
       if (stored) return;
@@ -2084,7 +2117,12 @@ async function idempotency(
     } catch (error) {
       // A write that never stored frees only the claim this request holds;
       // once a write settles the key, it stays bound for the retention window.
-      if (!stored) await requests.release(token).catch(logFailure);
+      if (!stored) {
+        const ambiguous = !(error instanceof ApiProblem) || error.status >= 500;
+        const found = ambiguous && written ? await written().catch((probe: unknown) => { logFailure(probe); return null; }) : false;
+        if (found === true) await committed();
+        else if (found === false) await requests.release(token).catch(logFailure);
+      }
       throw error;
     }
   });

@@ -71,6 +71,8 @@ function servicesAround(hooks: {
   transactionReads?: (transaction: StoredTransaction) => StoredTransaction;
   /** Fails the write's first database transaction as unsupported, before its check runs. */
   failFirstTransaction?: boolean;
+  /** Fails the first database transaction after it commits, as a connection lost before COMMIT is acknowledged. */
+  loseCommitAcknowledgement?: boolean;
   /**
    * Sends each step as a transact call of its own and stops at the first
    * failed one, as DataFn retries a transact call when its transaction is
@@ -129,6 +131,7 @@ function servicesAround(hooks: {
   let beforeIndex = hooks.beforeIndex ?? null;
   let beforeWrite = hooks.beforeWrite ?? null;
   let failTransaction = hooks.failFirstTransaction === true;
+  let loseAcknowledgement = hooks.loseCommitAcknowledgement === true;
   const checks = { count: 0 };
   const outside = AsyncResource.bind((run: () => Promise<void>) => run());
   const services: InterfaceApiServices = {
@@ -141,14 +144,21 @@ function servicesAround(hooks: {
       if (hooks.storedReadFails && upsertSent && resource === 'node') throw new Error('sync database unavailable');
       return harness.services.findSyncRecords(resource, where, namespace);
     },
-    inWriteTransaction: (check, write) => harness.services.inSyncWriteTransaction(async (transaction) => {
-      if (failTransaction) {
-        failTransaction = false;
-        throw new Error('savepoints not supported');
+    inWriteTransaction: async (check, write) => {
+      const committed = await harness.services.inSyncWriteTransaction(async (transaction) => {
+        if (failTransaction) {
+          failTransaction = false;
+          throw new Error('savepoints not supported');
+        }
+        checks.count += 1;
+        await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
+      }, write);
+      if (loseAcknowledgement) {
+        loseAcknowledgement = false;
+        throw new Error('connection lost before COMMIT was acknowledged');
       }
-      checks.count += 1;
-      await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
-    }, write),
+      return committed;
+    },
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
     getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
       if (update.operation === 'delete') removalAttempts.push(...(update.records as Body[]).map((record) => String(record.id)));
@@ -1145,6 +1155,28 @@ describe('createRecordSet', () => {
     await problem(await retry.send(other), 422, 'idempotency_key_reused');
     expect(retry.transacts).toEqual([]);
     expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
+  });
+
+  it('keeps a key bound to its set when the commit is acknowledged as failed, so a retry replays it, also once encryption is on', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ idempotencyStore: claimStore(claims), loseCommitAcknowledgement: true });
+    const failed = await first.send({ text, idempotencyKey });
+    expect(failed.status, await failed.clone().text()).toBe(500);
+    // The set committed, so its key settles rather than being released.
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['completed']);
+    const rows = await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)));
+    expect(rows).toHaveLength(5);
+    await seed(encryption(true));
+    try {
+      const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+      const replayed = await retry.send({ text, idempotencyKey });
+      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+      expect((await created(replayed)).map((row) => row.id)).toEqual(first.transacts[0].map((step) => step.mutation.id));
+      expect(retry.transacts).toEqual([]);
+    } finally {
+      await seed(encryption(false));
+    }
   });
 
   it('refuses input it cannot store before writing', async () => {
