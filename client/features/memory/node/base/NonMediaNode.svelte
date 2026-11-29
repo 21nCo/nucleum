@@ -4,7 +4,10 @@
     resolveReadingWidth
   } from "@nucleum/features/memory/node/reading-width";
   import { untrack } from "svelte";
-  import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
+  import {
+    isNodeContentShownNarrow,
+    isNodeSidePanelOpen
+  } from "@nucleum/features/memory/node/node-layout";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
@@ -208,7 +211,7 @@
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
         >
-          {#if !isConstrainedWidth || (isConstrainedWidth && ($node.panel === ResourcePanelType.DEFAULT || $node.panel === ResourcePanelType.CONTENT || $node.panel === ResourcePanelType.NONE))}
+          {#if !isConstrainedWidth || isNodeContentShownNarrow($node.panel)}
             {#if isOverviewPanelShown}
               <div class="flex min-w-0">
                 <TableOfContents

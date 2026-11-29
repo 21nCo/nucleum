@@ -21,6 +21,16 @@
     /** With `isCompact`: shows the space itself, closing the open item. */
     onSelect?: () => void;
   } = $props();
+
+  /**
+   * Saves a new space name. The store reports a failed save as false, which
+   * is turned into a rejection so the title field keeps the typed name.
+   */
+  async function renameSpace(label: string) {
+    if (!(await store.updateLabel(label))) {
+      throw new Error("Could not save the space name");
+    }
+  }
 </script>
 
 {#if isCompact}
@@ -57,7 +67,7 @@
     testId="space-top-bar-title"
     isEditing={Boolean($store?.isTitleEditing)}
     onEditingChange={(value) => store.setTitleEditing(value)}
-    onRename={(label) => store.updateLabel(label)}
+    onRename={renameSpace}
     onAvatarChange={(avatar) => store.updateAvatar(avatar)}
   />
 {/if}

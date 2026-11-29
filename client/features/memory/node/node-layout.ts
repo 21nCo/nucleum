@@ -24,6 +24,20 @@ export function isNodeSidePanelOpen(
 }
 
 /**
+ * Whether a non-media note shows its document at a constrained width, where
+ * the document and a side panel take turns. Its own tab, the overview it
+ * opens on, shows the document, as do the content and default views.
+ */
+export function isNodeContentShownNarrow(panel: string | undefined) {
+  return (
+    panel === ResourcePanelType.DEFAULT ||
+    panel === ResourcePanelType.CONTENT ||
+    panel === ResourcePanelType.NONE ||
+    panel === ResourcePanelType.OVERVIEW
+  );
+}
+
+/**
  * Narrowest container width, in pixels, at which a node page keeps its wide
  * layout. Markdown and heading nodes lay out content between a gutter and a
  * table of contents; an open side panel needs room for the content column

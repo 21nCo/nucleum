@@ -15,6 +15,7 @@ import {
 } from "@nucleum/features/spaces/space.type";
 import {
   cloneNavItems,
+  findItemPath,
   hasEquivalentNavItem,
   indentItem,
   insertItem,
@@ -358,7 +359,12 @@ export class ActiveSpaceStore {
     return isSaved ? section.id : undefined;
   }
 
-  /** Adds a record, capturing its label and avatar as a fallback, and returns the item id, or undefined when saving fails. */
+  /**
+   * Adds a record, capturing its label and avatar as a fallback, and returns
+   * the item id, or undefined when saving fails. A section removed in the
+   * meantime, such as while Capture saved, leaves the record at the top of
+   * the space, and says so, rather than reporting an add that did not happen.
+   */
   async addResource(params: {
     resourceId: IRecordId;
     label?: string;
@@ -374,12 +380,19 @@ export class ActiveSpaceStore {
       resourceId: params.resourceId,
       resourceType: determineResourceType(params.resourceId)
     };
-    const isSaved = await this.persistItems(
-      insertItem(this.readItems(), item, {
-        parentId: params.parentId,
-        index: params.index
-      })
-    );
+    const current = this.readItems();
+    let items = insertItem(current, item, {
+      parentId: params.parentId,
+      index: params.index
+    });
+    const isParentGone = !findItemPath(items, item.id);
+    if (isParentGone) items = insertItem(current, item);
+    const isSaved = await this.persistItems(items);
+    if (isSaved && isParentGone) {
+      toasts.success(
+        "Its section was removed, so it was added at the top of the space"
+      );
+    }
     return isSaved ? item.id : undefined;
   }
 
