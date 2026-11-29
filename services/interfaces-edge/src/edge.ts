@@ -35,10 +35,17 @@ export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 /**
  * How long a region lookup waits for one region's answer before it also asks
  * the next region. The slow attempt is kept, never resent and never aborted,
- * because the region may hold the token and already be serving the request;
- * if no later region accepts the token, its answer is still awaited.
+ * because the region may hold the token and already be serving the request.
  */
 export const LOOKUP_REGION_DEADLINE_MS = 5_000;
+
+/**
+ * How long a region lookup waits in all. Past it, a lookup that still has a
+ * region pending answers with a retryable failure from another region, else
+ * 504, and never claims the token is unknown, since the pending region may
+ * hold it and may have served the request.
+ */
+export const LOOKUP_TOTAL_DEADLINE_MS = 30_000;
 
 /**
  * Serves an app's stable MCP and API hosts. Metadata is answered here without
@@ -138,11 +145,14 @@ async function sendToHealthyRegion(
  * token, so a rate limit there passes through, and the cached region is
  * forgotten only when it rejects the token, never when it is slow.
  *
- * A region that has not answered within the deadline is left pending while
- * the next one is asked, so one stalled region cannot hold back the token's
- * home. Each region gets the request once; pending answers are weighed as
- * they arrive after the other regions, and late ones are discarded once an
- * answer is chosen.
+ * A region that has not answered within the probe deadline is left pending
+ * while the next one is asked, so one stalled region cannot hold back the
+ * token's home; each region gets the request once, and every pending answer
+ * is weighed as soon as it arrives. While a region is pending, a later answer
+ * is returned at once only if it proves the token; one that could come before
+ * authentication (such as a 404) is held, because the pending region may be
+ * serving the request. The whole lookup is bounded by the total deadline, and
+ * late answers are discarded once the lookup ends.
  */
 async function sendToLookedUpRegion(
   site: EdgeSite,
@@ -154,73 +164,107 @@ async function sendToLookedUpRegion(
   const cachedId = await cacheCall(options, 'get', () => options.regionCache.get(key));
   const cached = site.regions.find((region) => region.id === cachedId);
   const order = cached ? [cached, ...site.regions.filter((region) => region !== cached)] : site.regions;
-  const pending: PendingAnswer[] = [];
-  let failure: Response | null = null;
-  let rejection: Response | null = null;
-
-  const weigh = async (region: EdgeRegion, response: Response): Promise<Response | null> => {
-    if (rejectsToken(response)) {
-      if (region === cached) await cacheCall(options, 'delete', () => options.regionCache.delete(key));
-      void discard(rejection);
-      rejection = response;
-      return null;
-    }
-    if (region !== cached && isRetryableFailure(response)) {
-      if (failure) void discard(response);
-      else failure = response;
-      return null;
-    }
-    void discard(failure);
-    void discard(rejection);
-    if (region !== cached && provesToken(response)) await cacheCall(options, 'put', () => options.regionCache.put(key, region.id));
-    return response;
+  const held: HeldAnswers = { failure: null, rejection: null, preAuth: null };
+  const inFlight: Attempt[] = [];
+  const total = delay(LOOKUP_TOTAL_DEADLINE_MS);
+  let probe = delay(null);
+  let next = 0;
+  let fresh: Attempt | null = null;
+  const launch = () => {
+    probe.cancel();
+    const region = order[next++];
+    fresh = { region, answer: send(region) };
+    inFlight.push(fresh);
+    probe = delay(next < order.length ? LOOKUP_REGION_DEADLINE_MS : null);
   };
 
-  const chosen = await (async () => {
-    for (const region of order) {
-      const answer = send(region);
-      const response = await withinDeadline(answer, LOOKUP_REGION_DEADLINE_MS);
-      if (response === null) {
-        pending.push({ region, answer });
+  try {
+    launch();
+    while (inFlight.length > 0) {
+      const event = await Promise.race<{ attempt: Attempt; response: Response } | 'probe' | 'total'>([
+        ...inFlight.map((attempt) => attempt.answer.then((response) => ({ attempt, response }))),
+        probe.promise.then(() => 'probe' as const),
+        total.promise.then(() => 'total' as const)
+      ]);
+      if (event === 'total') break;
+      if (event === 'probe') {
+        launch();
         continue;
       }
-      const result = await weigh(region, response);
-      if (result) return result;
+      const { attempt, response } = event;
+      inFlight.splice(inFlight.indexOf(attempt), 1);
+      const chosen = await weighLookupAnswer(attempt.region, response, { cached, othersPending: inFlight.length > 0, held, key, options });
+      if (chosen) return chosen;
+      if (attempt === fresh && next < order.length) launch();
     }
-    while (pending.length > 0) {
-      const next = await Promise.race(pending.map((entry) => entry.answer.then((response) => ({ entry, response }))));
-      pending.splice(pending.indexOf(next.entry), 1);
-      const result = await weigh(next.entry.region, next.response);
-      if (result) return result;
-    }
-    return null;
-  })();
-  for (const entry of pending) void entry.answer.then(discard);
-  if (chosen) return chosen;
-  if (failure) {
-    void discard(rejection);
-    return failure;
+  } finally {
+    probe.cancel();
+    total.cancel();
+    for (const attempt of inFlight) void attempt.answer.then(discard);
   }
-  return rejection ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+  const answer = inFlight.length > 0
+    ? held.failure ?? problem(504, 'region_timeout', 'The home region did not answer in time; the request may have been processed.')
+    : held.preAuth ?? held.failure ?? held.rejection ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+  for (const other of [held.failure, held.rejection, held.preAuth]) if (other !== answer) void discard(other);
+  return answer;
 }
 
-/** A region's answer that missed the lookup deadline and is still awaited. */
-interface PendingAnswer {
+/** A region's answer the lookup is waiting for. */
+interface Attempt {
   region: EdgeRegion;
   answer: Promise<Response>;
 }
 
-/** The answer if it arrives within the deadline, else null; the answer itself is left running. */
-async function withinDeadline(answer: Promise<Response>, deadlineMs: number): Promise<Response | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), deadlineMs);
-  });
-  try {
-    return await Promise.race([answer, deadline]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
+/** Answers a lookup keeps in case no region gives a better one. */
+interface HeldAnswers {
+  /** The first retryable failure. */
+  failure: Response | null;
+  /** The last token rejection. */
+  rejection: Response | null;
+  /** The latest answer that could come before authentication, held while another region was pending. */
+  preAuth: Response | null;
+}
+
+/**
+ * Weighs one region's lookup answer: returns it if it ends the lookup, else
+ * holds it and returns null. A rejection by the cached region forgets it, and
+ * a later region's answer that proves the token is cached.
+ */
+async function weighLookupAnswer(
+  region: EdgeRegion,
+  response: Response,
+  lookup: { cached: EdgeRegion | undefined; othersPending: boolean; held: HeldAnswers; key: string; options: InterfacesEdgeOptions }
+): Promise<Response | null> {
+  const { cached, held, key, options } = lookup;
+  if (rejectsToken(response)) {
+    if (region === cached) await cacheCall(options, 'delete', () => options.regionCache.delete(key));
+    void discard(held.rejection);
+    held.rejection = response;
+    return null;
   }
+  if (region !== cached && isRetryableFailure(response)) {
+    if (held.failure) void discard(response);
+    else held.failure = response;
+    return null;
+  }
+  const proves = provesToken(response);
+  if (region !== cached && !proves && lookup.othersPending) {
+    void discard(held.preAuth);
+    held.preAuth = response;
+    return null;
+  }
+  for (const other of [held.failure, held.rejection, held.preAuth]) void discard(other);
+  if (region !== cached && proves) await cacheCall(options, 'put', () => options.regionCache.put(key, region.id));
+  return response;
+}
+
+/** A timer that resolves after `ms` (never, for null) and can be cancelled. */
+function delay(ms: number | null): { promise: Promise<void>; cancel: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => {
+    if (ms !== null) timer = setTimeout(resolve, ms);
+  });
+  return { promise, cancel: () => timer !== undefined && clearTimeout(timer) };
 }
 
 /** A server error or rate limit: the region may hold the token but could not serve it now. */

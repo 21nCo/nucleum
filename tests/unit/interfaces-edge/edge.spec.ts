@@ -3,6 +3,7 @@ import { parseEdgeConfig } from "../../../services/interfaces-edge/src/config";
 import {
   createInterfacesEdge,
   LOOKUP_REGION_DEADLINE_MS,
+  LOOKUP_TOTAL_DEADLINE_MS,
   MAX_FORWARDED_BODY_BYTES,
   UNAUTHENTICATED_REGION_DEADLINE_MS
 } from "../../../services/interfaces-edge/src/edge";
@@ -568,7 +569,7 @@ describe("interfaces edge: challenges only name metadata for the exact URL", () 
 
   it("serves no metadata for a malformed API path and names none in its challenge", async () => {
     const { handle } = harness();
-    for (const path of ["/v1/memotron/nodes/", "/v1/memotron//nodes", "/v1/memotron/", "/v1/memotron/nodes/%2e"]) {
+    for (const path of ["/v1/memotron/nodes/", "/v1/memotron//nodes", "/v1/memotron/", "/v1/memotron/nodes/%2e", "/v1/memotron/nodes/%ZZ", "/v1/memotron/nodes/%FF"]) {
       const metadata = await handle(new Request(`https://api.memotron.app/.well-known/oauth-protected-resource${path}`));
       expect(metadata.status, path).toBe(404);
     }
@@ -690,6 +691,69 @@ describe("interfaces edge: region lookup with a stalled region", () => {
       expect(cancelled).toBe(false);
       await advanceUntil(() => cancelled);
       expect(cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bounds the wait when every other region rejects the token, never calling the token unknown", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const { handle, sent, aborted, entries } = stalledHarness({ insouth: never });
+      const { response, elapsed } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(504);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+      expect(elapsed).toBeLessThanOrEqual(LOOKUP_TOTAL_DEADLINE_MS + 100);
+      expect(sent).toEqual(["insouth", "useast", "euwest"]);
+      expect(aborted).toEqual([]);
+      expect(entries.has(key)).toBe(false);
+
+      const failing = stalledHarness({ insouth: never, euwest: async () => Response.json({ code: "unavailable" }, { status: 503 }) });
+      const { response: failure } = await settle(failing.handle(mcpCall(PAT)));
+      expect(failure.status).toBe(503);
+      expect(failing.sent).toEqual(["insouth", "useast", "euwest"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns a slow region's answer as soon as it arrives, while later regions are still being asked", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const created = () => Response.json({ id: "node-1" }, { status: 201 });
+      const { handle, sent, entries } = stalledHarness(
+        { euwest: () => after(LOOKUP_REGION_DEADLINE_MS + 1_000, created), insouth: never, useast: never },
+        { [key]: "euwest" }
+      );
+      const { response, elapsed } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(201);
+      expect(elapsed).toBeLessThanOrEqual(LOOKUP_REGION_DEADLINE_MS + 1_100);
+      expect(sent).toEqual(["euwest", "insouth"]);
+      expect(entries.get(key)).toBe("euwest");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a later region's answer that could come before authentication while the home region is still serving", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const created = () => Response.json({ id: "node-1" }, { status: 201 });
+      const notFound = async () => Response.json({ code: "not_found" }, { status: 404 });
+      const cachedHome = stalledHarness({ euwest: () => after(LOOKUP_REGION_DEADLINE_MS + 2_000, created), insouth: notFound }, { [key]: "euwest" });
+      const { response: fromCached } = await settle(cachedHome.handle(mcpCall(PAT)));
+      expect(fromCached.status).toBe(201);
+      expect(cachedHome.sent).toEqual(["euwest", "insouth", "useast"]);
+      expect(cachedHome.entries.get(key)).toBe("euwest");
+
+      const coldHome = stalledHarness({ insouth: () => after(LOOKUP_REGION_DEADLINE_MS + 2_000, created), useast: notFound });
+      const { response: fromCold } = await settle(coldHome.handle(mcpCall(PAT)));
+      expect(fromCold.status).toBe(201);
+      expect(coldHome.sent).toEqual(["insouth", "useast", "euwest"]);
+      expect(coldHome.entries.get(key)).toBe("insouth");
     } finally {
       vi.useRealTimers();
     }

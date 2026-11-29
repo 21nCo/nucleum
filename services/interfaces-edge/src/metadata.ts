@@ -28,9 +28,15 @@ export function isResourcePath(site: EdgeSite, pathname: string): boolean {
   return site.kind === 'api' && pathname.startsWith(root) && pathname.slice(root.length).split('/').every(isPlainSegment);
 }
 
-/** A path segment that is neither empty nor a dot segment, plain or percent-encoded. */
+/** A path segment that is neither empty nor a dot segment, plain or percent-encoded, and decodes as UTF-8. */
 function isPlainSegment(segment: string): boolean {
-  return segment !== '' && !/^(?:\.|%2e){1,2}$/i.test(segment);
+  if (segment === '' || /^(?:\.|%2e){1,2}$/i.test(segment)) return false;
+  try {
+    decodeURIComponent(segment);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -34,17 +34,20 @@ every request to the caller's home region.
   cached, because other 4xx answers can come before authentication. A region
   that has not answered within 5 seconds is left pending, never resent or
   aborted (it may be the token's home, already serving the request), while
-  the next region is asked; its answer is still used if no later region
-  accepts the token, and is discarded once another answer is chosen. A slow
-  cached region stays cached unless it rejects the token or another region
-  accepts it.
+  the next region is asked, and its answer is used as soon as it arrives.
+  While a region is pending, a later answer that could come before
+  authentication (such as a 404) is held rather than returned. The lookup
+  waits 30 seconds in all; a region still pending then gets a 504 (or another
+  region's retryable failure), never a 401. Late answers are discarded. A
+  slow cached region stays cached unless it rejects the token or another
+  region accepts it.
 
 Every forwarded request keeps its method, path, query, headers (except
 `Cookie`, so `Authorization` and `CF-Connecting-IP` reach the region) and
 body; bodies over 4 MiB are refused (413) because the edge buffers them to
 resend. Regional Bearer challenges get the stable `resource_metadata` of the
 requested path, whose metadata names that exact URL as `resource`. A URL with
-a query, or an API path with an empty or dot segment, has no metadata that
+a query, or an API path with an empty, dot or undecodable segment, has no metadata that
 names it exactly (RFC 9728 §3.3), so its challenge carries no
 `resource_metadata` (a regional one is removed), and such paths get no
 metadata document.
