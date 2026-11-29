@@ -615,55 +615,80 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(await store.get(legacyClaimKey('fresh'))).toBeNull();
     });
 
-    it.each(stores)('lets a retry take over a claim whose holder outlived its lease, and fences the late holder, on $name', async ({ create }) => {
+    it.each(stores)('keeps a lapsed update claim bound to its body and writes once, on $name', async ({ create }) => {
       await withClock(async (advance) => {
-        const logError = vi.fn();
-        const { services, mutations, hold } = createPostgresLikeServices([task('task:a', null)], {
-          idempotencyStore: create(), logError
-        });
+        const { services, mutations, hold } = createPostgresLikeServices([task('task:a', null)], { idempotencyStore: create() });
         const patch = patchWith('slow-write', { label: 'Renamed' });
-        const lost = holdNext(hold);
+        const slow = holdNext(hold);
         const first = send(services, '/v1/pointron/tasks/task:a', patch);
-        await lost.reached;
-        // Within the lease the key is still being written.
+        await slow.reached;
         const early = await send(services, '/v1/pointron/tasks/task:a', patch);
         expect(early.status).toBe(409);
-        expect(await early.json()).toMatchObject({ code: 'idempotency_in_progress' });
+        expect(early.headers.get('retry-after')).toBe('1');
         advance(61_000);
-        // After it the retry claims the key again and reruns the write.
-        const retry = await send(services, '/v1/pointron/tasks/task:a', patch);
-        expect(retry.status).toBe(200);
-        const written = await retry.json() as Row;
-        expect(written).toMatchObject({ label: 'Renamed' });
-        lost.finish();
-        expect((await first).status).toBe(200);
-        // The late holder could not settle over the newer claim.
-        expect(logError).toHaveBeenCalledWith('v1 idempotency key was taken over before its write settled', {});
+        // Past the lease nothing shows whether the write committed, so the key is never reopened.
+        const lapsed = await send(services, '/v1/pointron/tasks/task:a', patch);
+        expect(lapsed.status).toBe(409);
+        expect(await lapsed.json()).toMatchObject({ code: 'idempotency_in_progress' });
+        expect(Number(lapsed.headers.get('retry-after'))).toBeGreaterThan(80_000);
+        const other = await send(services, '/v1/pointron/tasks/task:a', patchWith('slow-write', { label: 'Other' }));
+        expect(other.status).toBe(422);
+        expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
+        // The slow holder still settles its own claim, and retries replay it.
+        slow.finish();
+        const done = await first;
+        expect(done.status).toBe(200);
+        const written = await done.json() as Row;
         const replay = await send(services, '/v1/pointron/tasks/task:a', patch);
         expect(replay.status).toBe(200);
         expect(replay.headers.get('idempotent-replayed')).toBe('true');
-        const merges = mutations.filter((mutation) => mutation.operation === 'merge');
-        // Both runs carry the one DataFn mutation id, which DataFn replays instead of writing twice.
-        expect(merges).toHaveLength(2);
-        expect(new Set(merges.map((mutation) => `${String(mutation.clientId)}/${String(mutation.mutationId)}`)).size).toBe(1);
+        expect(await replay.json()).toEqual(written);
+        expect(mutations.filter((mutation) => mutation.operation === 'merge')).toHaveLength(1);
       });
     });
 
-    it.each(stores)('keeps a newer claim when the holder it replaced fails, on $name', async ({ create }) => {
+    it.each(stores)('replays a create whose holder was lost before settling through its keyed id, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const rows: Row[] = [];
+        const { services, hold } = createPostgresLikeServices(rows, { idempotencyStore: create() });
+        const headers = { 'idempotency-key': 'lost-holder' };
+        const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
+        const lost = holdNext(hold);
+        void send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        await lost.reached;
+        // The holder's process is gone: it never writes, settles or releases.
+        advance(61_000);
+        const retry = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        expect(retry.status).toBe(201);
+        const created = await retry.json() as Row;
+        const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        expect(again.status).toBe(201);
+        expect(again.headers.get('idempotent-replayed')).toBe('true');
+        expect(await again.json()).toEqual(created);
+        const other = await send(services, '/v1/pointron/tasks', {
+          method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+        });
+        expect(other.status).toBe(422);
+        expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+      });
+    });
+
+    it.each(stores)('keeps a newer claim when a holder whose claim expired fails, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const { services, mutations, hold } = createPostgresLikeServices([task('task:a', null)], {
           idempotencyStore: create(), logError: () => undefined
         });
         const patch = patchWith('stale-release', { label: 'Renamed' });
-        const lost = holdNext(hold);
+        const stale = holdNext(hold);
         const first = send(services, '/v1/pointron/tasks/task:a', patch);
-        await lost.reached;
-        advance(61_000);
+        await stale.reached;
+        // Past the claim's retention the key is free, and a newer request claims it.
+        advance(86_400_000 + 1_000);
         const newer = holdNext(hold);
         const second = send(services, '/v1/pointron/tasks/task:a', patch);
         await newer.reached;
-        // The replaced holder's write fails: its release must not free the newer claim.
-        lost.finish(new DatafnExecutorError({ code: 'INTERNAL', message: 'database unavailable' }, 500));
+        // The stale holder's write fails: its release must not free the newer claim.
+        stale.finish(new DatafnExecutorError({ code: 'INTERNAL', message: 'database unavailable' }, 500));
         expect((await first).status).toBe(500);
         const overlapping = await send(services, '/v1/pointron/tasks/task:a', patch);
         expect(overlapping.status).toBe(409);
@@ -674,6 +699,22 @@ describe('v1 routes on PostgreSQL-like storage', () => {
         expect(replay.headers.get('idempotent-replayed')).toBe('true');
         expect(mutations.filter((mutation) => mutation.operation === 'merge')).toHaveLength(2);
       });
+    });
+
+    it.each(stores)('claims a key for any JSON the route accepts, however deeply nested, on $name', async ({ create }) => {
+      const { services } = createPostgresLikeServices([], { idempotencyStore: create() });
+      let value: unknown = 1;
+      for (let depth = 0; depth < 300; depth += 1) value = [value];
+      const init = {
+        method: 'POST',
+        headers: { 'idempotency-key': 'deep-value' },
+        body: JSON.stringify({ label: 'Nested', event: 'focus', startUnix: 1_700_000_000_000, value })
+      };
+      const created = await send(services, '/v1/pointron/events', init);
+      expect(created.status, await created.clone().text()).toBe(201);
+      const retry = await send(services, '/v1/pointron/events', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
     });
 
     it('settles a key with the write\'s status only, never the record it stored', async () => {

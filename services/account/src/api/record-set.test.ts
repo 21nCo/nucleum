@@ -1081,6 +1081,24 @@ describe('createRecordSet', () => {
     expect(transacts).toEqual([]);
   });
 
+  it('asks a request overlapping a set still being written under its ApiFn claim to retry without writing', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    let overlapping: { response: Response; transacts: unknown[] } | undefined;
+    const first = servicesAround({
+      idempotencyStore: claimStore(claims),
+      beforeWrite: async () => {
+        const other = servicesAround({ idempotencyStore: claimStore(claims) });
+        overlapping = { response: await other.send({ text, idempotencyKey }), transacts: other.transacts };
+      }
+    });
+    expect(await created(await first.send({ text, idempotencyKey }))).toHaveLength(5);
+    if (!overlapping) throw new Error('The overlapping request never ran.');
+    await problem(overlapping.response, 409, 'idempotency_in_progress');
+    expect(overlapping.response.headers.get('retry-after')).toBe('1');
+    expect(overlapping.transacts).toEqual([]);
+  });
+
   it('refuses input it cannot store before writing', async () => {
     const { send, transacts } = servicesAround();
     await problem(await send({ text: ' \n\t' }), 422, 'validation_failed');
