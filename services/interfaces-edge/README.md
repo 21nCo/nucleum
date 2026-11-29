@@ -23,24 +23,30 @@ every request to the caller's home region.
   the region lookup or its cache.
 - **A token whose `iss` is a region's account origin** (a JWT) goes to that
   region only.
+- **A request with a token** waits at most 60 seconds for the region's
+  answer; past that the edge answers 504 `region_timeout` (the request may
+  have been processed) and the attempt keeps running, never aborted or resent.
 - **Any other token** (a personal access token) is sent once, to its home
   region: the region the colo last saw prove it (Cache API, one hour, keyed by
   the token's SHA-256; the read waits at most 1 second), else the region whose
   token probe proves it. The probe is an MCP `ping` to `/mcp/<app>` carrying
-  only the token (and `CF-Connecting-IP`): a region authenticates the token
-  before it reads the message, answering 401 Bearer for a token it does not
-  hold and 403 `insufficient_scope` for one without the app's scope, and then
-  answers `ping` without doing any work. Every region is probed at once, each
-  probe is aborted after 5 seconds, and the first success or missing-scope 403
+  only the token, `Origin` and `CF-Connecting-IP`: a region authenticates the
+  token on that POST before anything else, answering 401 Bearer for a token
+  it does not hold, and then answers `ping` without doing any work, so any
+  other answer that is not a 5xx or 429 proves the token. Every region is
+  probed at once, each probe is aborted after 5 seconds, and the first proof
   picks the region. A token lives in one region, so no request runs in two.
   - The cached region's answer is returned as is (a server error, a 429 or a
     slow answer too, as it may have served the request) unless it is a 401
     Bearer rejection, which a region gives before any work; then the other
     regions are probed.
-  - Without a region that proves the token the request is not sent: the
-    answer is the first probe failure in config order (5xx, a 504 for a probe
-    that timed out, or a 429 with its `Retry-After`), else the 401 when every
-    region rejects the token, else a 502.
+  - When every region rejects the token, the request goes to the first
+    region, which answers it before any work: its routing answer (404, 405
+    with `Allow`, 400) or its 401, with its CORS headers.
+  - Otherwise, without a region that proves the token, the request is not
+    sent: the answer is the first probe failure in config order (5xx, a 504
+    for a probe that timed out, or a 429 with its `Retry-After`), with the
+    region's CORS headers, as the probe carried `Origin`.
   - A lookup makes one cache write, in the background through `ctx.waitUntil`:
     the proving region, or a delete when the cached region rejected the token
     and no region proved it. Unused probe answers are discarded.

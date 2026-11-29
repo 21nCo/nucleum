@@ -42,9 +42,17 @@ export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 export const LOOKUP_PROBE_DEADLINE_MS = 5_000;
 
 /**
- * The token probe: an MCP `ping`. A region authenticates the token before it
- * reads the message (401 Bearer for an unknown token, 403 insufficient_scope
- * for one without the app's scope) and then answers `ping` without any work.
+ * How long the edge waits for a region's answer to a request it sent there
+ * with a token. Past it, the edge answers 504, saying the request may have
+ * been processed, and keeps the attempt running (never aborted or resent).
+ */
+export const REGION_ANSWER_DEADLINE_MS = 60_000;
+
+/**
+ * The token probe: an MCP `ping`. A region authenticates the token on a POST
+ * to its MCP path before anything else (401 Bearer for an unknown token) and
+ * then answers `ping` without any work, so any other answer that is not a
+ * retryable failure proves the token.
  */
 const PROBE_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: 'interfaces-edge-probe', method: 'ping' });
 
@@ -64,7 +72,8 @@ export const REGION_CACHE_READ_DEADLINE_MS = 1_000;
  * - any other token goes to the region that last accepted it, else to the
  *   region whose token probe proves it. A token lives in one region only, so
  *   the request is sent once, to that region, unless the region rejects the
- *   token, which it does before any work.
+ *   token, which it does before any work; a token no region knows goes to the
+ *   first region, which rejects it (or routes it) before any work.
  *
  * A challenge names stable metadata only when a document names the exact
  * requested URL as its resource, so a URL with a query or a malformed path
@@ -109,6 +118,15 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     };
     const send = (region: EdgeRegion, deadlineMs?: number) =>
       dispatch(region, (signal) => regionalRequest(request, region, path + url.search, body, signal), deadlineMs);
+    /** Sends a request with a token; past the answer deadline the attempt is kept running and its answer discarded. */
+    const deliver = async (region: EdgeRegion): Promise<Response> => {
+      const attempt = send(region);
+      const response = await raceDeadline(attempt, REGION_ANSWER_DEADLINE_MS, null);
+      if (response) return response;
+      const late = attempt.then(discard);
+      if (options.waitUntil) options.waitUntil(late);
+      return problem(504, 'region_timeout', 'The home region did not answer in time; the request may have been processed.');
+    };
     const challenged = !url.href.includes('?') && isResourcePath(site, url.pathname) ? url.pathname : null;
     const answer = (response: Response) => withResourceMetadata(site, challenged, response);
 
@@ -116,10 +134,10 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     if (!token || request.method === 'OPTIONS') return answer(await sendToHealthyRegion(site, send));
     const issuerId = issuerRegion(token, options.config.issuers);
     const issuer = site.regions.find((region) => region.id === issuerId);
-    if (issuer) return answer(await send(issuer));
+    if (issuer) return answer(await deliver(issuer));
     const probe = (region: EdgeRegion) =>
       dispatch(region, (signal) => probeRequest(request, site, region, signal), LOOKUP_PROBE_DEADLINE_MS);
-    return answer(await sendToLookedUpRegion(site, token, { send, probe }, options));
+    return answer(await sendToLookedUpRegion(site, token, { send: deliver, probe }, options));
   };
 }
 
@@ -155,10 +173,13 @@ async function sendToHealthyRegion(
  * region the request went to is returned as is, server errors and slow
  * answers included, because it may have served the request.
  *
- * Without a region that proves the token, the request is not sent: the
- * answer is the first retryable probe failure in config order (a server
- * error, a timeout or a rate limit, as the token's region may be among them),
- * else the rejection when every region rejects the token, else a 502.
+ * When every region rejects the token, the request goes to the first region
+ * (or the cached region's rejection is kept), which answers it before any
+ * work: its routing answer (404, 405, 400) or its 401, with its CORS headers.
+ * Otherwise, without a region that proves the token, the request is not sent
+ * and the answer is the first retryable probe failure in config order (a
+ * server error, a timeout or a rate limit, as the token's region may be among
+ * them). Each request goes out under the answer deadline.
  *
  * Each lookup makes at most one cache write (the proving region, or deleting
  * a cached region that rejected the token), in the background through
@@ -187,15 +208,13 @@ async function sendToLookedUpRegion(
     return regional.send(home);
   }
   if (cached) background(cacheCall(options, 'delete', () => options.regionCache.delete(key)));
-  const chosen = answers.find(isRetryableFailure) ?? unconfirmedAnswer(rejection, answers);
-  for (const response of [rejection, ...answers]) if (response !== chosen) void discard(response);
-  return chosen;
-}
-
-/** Without a proving region or a retryable failure: the rejection when every region rejects the token, else a 502. */
-function unconfirmedAnswer(rejection: Response | null, answers: Response[]): Response {
-  const unknown = answers.every(rejectsToken) ? rejection ?? answers.at(-1) : undefined;
-  return unknown ?? problem(502, 'region_unavailable', 'No region confirmed the token, so the request was not sent; retry it.');
+  const failure = answers.find(isRetryableFailure);
+  for (const response of answers) if (response !== failure) void discard(response);
+  if (failure) {
+    void discard(rejection);
+    return failure;
+  }
+  return rejection ?? regional.send(site.regions[0]);
 }
 
 /**
@@ -247,9 +266,9 @@ function rejectsToken(response: Response): boolean {
   return response.status === 401 && /^bearer\b/i.test(response.headers.get('www-authenticate') ?? '');
 }
 
-/** Whether a probe shows the region authenticated the token: a success, or a 403 for a missing scope. */
+/** Whether a probe shows the region authenticated the token: any answer but a rejection or a retryable failure. */
 function provesToken(response: Response): boolean {
-  return response.ok || (response.status === 403 && /insufficient_scope/.test(response.headers.get('www-authenticate') ?? ''));
+  return !rejectsToken(response) && !isRetryableFailure(response);
 }
 
 /** The regional path of a stable one: `/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>/...` on the API host. */
@@ -286,13 +305,13 @@ function regionalRequest(
 }
 
 /**
- * The token probe for a region: a `ping` to the app's MCP path carrying only
- * the caller's token (and client address), so no origin or session check can
- * answer before authentication.
+ * The token probe for a region: a `ping` to the app's MCP path carrying the
+ * caller's token, origin (so a probe answer the edge returns has the region's
+ * CORS headers) and client address, and nothing else.
  */
 function probeRequest(request: Request, site: EdgeSite, region: EdgeRegion, signal: AbortSignal): Request {
   const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json, text/event-stream' });
-  for (const name of ['authorization', 'cf-connecting-ip']) {
+  for (const name of ['authorization', 'origin', 'cf-connecting-ip']) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
