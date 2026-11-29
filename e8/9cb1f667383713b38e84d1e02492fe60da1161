@@ -1,0 +1,29 @@
+services/interfaces-edge/src/edge.ts
+  s_8fc168127004c1::t_5cab92a102d347 98-99,109,112
+tests/unit/interfaces-edge/edge.spec.ts
+  s_9a0d03a3fa2f7b::t_d6168c2dbb2721 416-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e89cb1f667383713b38e84d1e02492fe60da1161",
+  "prompts": {},
+  "sessions": {
+    "s_8fc168127004c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "24198e3e-0d4d-41b8-aa73-c0e3d7a846b6",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_9a0d03a3fa2f7b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22615-26c9-7102-9cd2-abd283cdb4a4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
