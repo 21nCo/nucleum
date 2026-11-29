@@ -1099,6 +1099,34 @@ describe('createRecordSet', () => {
     expect(overlapping.transacts).toEqual([]);
   });
 
+  it('replays a set whose holder committed but never settled once its lease lapsed, without writing, also once encryption is on', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    // The holder commits, then its settle never lands (a lost process or a store outage).
+    const unsettled = { ...claimStore(claims), compareAndSet: async () => { throw new Error('store unavailable'); } };
+    const first = servicesAround({ idempotencyStore: unsettled as unknown as ConditionalKVStoreAdapter });
+    const rows = await created(await first.send({ text, idempotencyKey }));
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
+    // Reads the pending claim as one whose lease has run out.
+    const lapsedStore = {
+      ...claimStore(claims),
+      get: async (key: string) => {
+        const raw = claims.get(key);
+        return raw === undefined ? null : JSON.stringify({ ...JSON.parse(raw) as Body, leaseExpiresAt: 0 });
+      }
+    } as unknown as ConditionalKVStoreAdapter;
+    await seed(encryption(true));
+    try {
+      const retry = servicesAround({ idempotencyStore: lapsedStore });
+      const replayed = await retry.send({ text, idempotencyKey });
+      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+      expect((await created(replayed)).map((row) => row.id)).toEqual(rows.map((row) => row.id));
+      expect(retry.transacts).toEqual([]);
+    } finally {
+      await seed(encryption(false));
+    }
+  });
+
   it('refuses input it cannot store before writing', async () => {
     const { send, transacts } = servicesAround();
     await problem(await send({ text: ' \n\t' }), 422, 'validation_failed');

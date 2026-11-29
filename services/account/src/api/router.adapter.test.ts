@@ -629,7 +629,10 @@ describe('v1 routes on PostgreSQL-like storage', () => {
         // Past the lease nothing shows whether the write committed, so the key is never reopened.
         const lapsed = await send(services, '/v1/pointron/tasks/task:a', patch);
         expect(lapsed.status).toBe(409);
-        expect(await lapsed.json()).toMatchObject({ code: 'idempotency_in_progress' });
+        const problemBody = await lapsed.json() as Row;
+        expect(problemBody).toMatchObject({ code: 'idempotency_in_progress' });
+        // The write may have applied, so the answer never sends the client to a fresh key.
+        expect(String(problemBody.detail)).not.toMatch(/new key/);
         expect(Number(lapsed.headers.get('retry-after'))).toBeGreaterThan(80_000);
         const other = await send(services, '/v1/pointron/tasks/task:a', patchWith('slow-write', { label: 'Other' }));
         expect(other.status).toBe(422);
@@ -670,6 +673,33 @@ describe('v1 routes on PostgreSQL-like storage', () => {
         });
         expect(other.status).toBe(422);
         expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+      });
+    });
+
+    it.each(stores)('replays a create that committed before its holder stopped settling, without writing, once encryption is on, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const kv = create();
+        // The holder commits, then its settle never lands (a lost process or a store outage).
+        const unsettled = new Proxy(kv, {
+          get: (target, name) => name === 'compareAndSet'
+            ? async () => { throw new Error('store unavailable'); }
+            : Reflect.get(target, name, target)
+        });
+        const rows: Row[] = [];
+        const first = createPostgresLikeServices(rows, { idempotencyStore: unsettled, logError: () => undefined });
+        const init = { method: 'POST', headers: { 'idempotency-key': 'unsettled-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+        const created = await send(first.services, '/v1/pointron/tasks', init);
+        expect(created.status).toBe(201);
+        const record = await created.json() as Row;
+        advance(61_000);
+        rows.push({ resource: 'kv', id: 'kv:nucleum:e2ee', value: { version: 1, enabled: true, updatedAt: 1 } });
+        const { services, mutations } = createPostgresLikeServices(rows, { idempotencyStore: kv });
+        const retry = await send(services, '/v1/pointron/tasks', init);
+        expect(retry.status).toBe(201);
+        expect(retry.headers.get('idempotent-replayed')).toBe('true');
+        expect(retry.headers.get('location')).toBe(created.headers.get('location'));
+        expect(await retry.json()).toEqual(record);
+        expect(mutations).toEqual([]);
       });
     });
 

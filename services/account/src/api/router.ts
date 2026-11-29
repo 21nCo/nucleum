@@ -912,8 +912,15 @@ async function createRecord(
     }
   });
   if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
-  // A create still in progress (or lapsed) under this key needs no wait: its
-  // id is taken, so this insert either replays it or fails the body match.
+  // A lapsed key whose holder stored its record replays that record without
+  // writing, as a settled key does (also once encryption is on).
+  if (keyed.state === 'lapsed') {
+    const stored = await storedKeyedRecord(app, contract, caller, id, body);
+    if (stored) return respond(stored, true);
+  }
+  // A create still in progress (or lapsed with nothing stored) under this key
+  // needs no wait: its id is taken, so this insert either replays it or fails
+  // the body match.
   return keyed.write(async (committed) => {
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
@@ -1084,8 +1091,19 @@ export async function createRecordSet(
       return await replay(async () => undefined);
     }
     if (keyed.state === 'in_progress') throw idempotencyInProgress();
-    // A lapsed key reruns the set: its keyed ids meet a set the lost holder
-    // committed, which replays, and a set it never committed is written once.
+    if (keyed.state === 'lapsed') {
+      // A set the lapsed holder committed replays without writing, as a
+      // settled key's does (also once encryption is on).
+      const answer = await replayKeyedRecordSet(app, contract, caller, ids);
+      if (answer !== null) {
+        buildRecordSet(write, ids);
+        await indexReplayedSet(app, caller, contract.resource, ids);
+        return respond(answer, true);
+      }
+    }
+    // A lapsed key with no visible set reruns it: its keyed ids meet a set
+    // the holder commits meanwhile, which replays, and an uncommitted set is
+    // written once.
     return await keyed.write(async (committed) => {
       const records = buildRecordSet(write, ids);
       await refuseEncrypted(caller).catch(async (error: unknown) => {
@@ -1272,6 +1290,22 @@ async function matchKeyedRecord(
     canonicalJson(stored[name] ?? null) === canonicalJson(serializeField(resolveApiField(contract.resource, name), value)));
   if (!matches) throw idempotencyKeyReused();
   return stored;
+}
+
+/** `matchKeyedRecord`, or null while no record with the keyed id is visible. */
+async function storedKeyedRecord(
+  app: InterfaceApp,
+  contract: InterfaceResourceContract,
+  caller: Caller,
+  id: string,
+  body: Row
+): Promise<Row | null> {
+  try {
+    return await matchKeyedRecord(app, contract, caller, id, body);
+  } catch (error) {
+    if (error instanceof ApiProblem && error.code === 'idempotency_conflict') return null;
+    throw error;
+  }
 }
 
 function isIdConflict(result: MutationResult): boolean {
@@ -2124,7 +2158,7 @@ function invalidIdempotencyKey(): ApiProblem {
 function idempotencyInProgress(keyed?: KeyedWrite): ApiProblem {
   if (keyed?.state === 'lapsed') {
     return new ApiProblem(409, 'idempotency_in_progress',
-      'A request with this Idempotency-Key stopped before it was known to finish; retry after Retry-After or send the update with a new key.',
+      'A request with this Idempotency-Key stopped before it was known to finish, and it may have applied; read the record before retrying, or retry with this key after Retry-After.',
       {}, { 'retry-after': String(Math.max(1, keyed.retryAfterSeconds ?? 1)) });
   }
   return new ApiProblem(409, 'idempotency_in_progress',
