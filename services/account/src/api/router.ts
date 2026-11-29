@@ -1307,9 +1307,13 @@ async function matchKeyedRecord(
 }
 
 /**
- * `matchKeyedRecord`, or null while no record with the keyed id is visible or
- * it no longer holds this body: an edit since the keyed write, or another
- * body's write, which only DataFn's mutation-id replay tells apart.
+ * The visible record this body's keyed create stored, or null when storage
+ * does not prove it: no record with the keyed id is visible, or it no longer
+ * holds exactly this body (an edit since, or another body's write, such as
+ * one that set a field this body leaves out). Unlike `matchKeyedRecord`'s
+ * id-conflict replay, a field this body leaves out must be unset or hold its
+ * schema default, so a body that only a subset of the record matches never
+ * replays or settles a claim on it.
  */
 async function storedKeyedRecord(
   app: InterfaceApp,
@@ -1318,12 +1322,24 @@ async function storedKeyedRecord(
   id: string,
   body: Row
 ): Promise<Row | null> {
+  let stored: Row;
   try {
-    return await matchKeyedRecord(app, contract, caller, id, body);
+    stored = await matchKeyedRecord(app, contract, caller, id, body);
   } catch (error) {
     if (error instanceof ApiProblem && (error.code === 'idempotency_conflict' || error.code === 'idempotency_key_reused')) return null;
     throw error;
   }
+  const omitted = (contract.create || []).filter((name) => !(name in body));
+  return omitted.every((name) => unsetField(contract.resource, name, stored[name])) ? stored : null;
+}
+
+/** Whether a stored value is what a create that leaves the field out stores: nothing, or the field's schema default. */
+function unsetField(resource: string, name: string, value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  const declared = (nucleumDatafnSchema.resources.find((entry) => entry.name === resource)?.fields as
+    readonly { name: string; default?: unknown }[] | undefined)?.find((field) => field.name === name);
+  return declared?.default !== undefined &&
+    canonicalJson(value) === canonicalJson(serializeField(resolveApiField(resource, name), declared.default));
 }
 
 function isIdConflict(result: MutationResult): boolean {
@@ -1388,12 +1404,16 @@ interface TransactResult {
 }
 
 /**
- * Callers whose write reached DataFn and has no known outcome yet: it may
- * have committed (a commit whose acknowledgement was lost raises such a
- * failure). A write leaves it once DataFn returns a result (committed, or
- * failed and stored nothing) or its in-transaction check rolls it back.
+ * How far a caller's latest write got. `in_doubt` from its DataFn call
+ * while it may have committed: DataFn reported it committed, or it failed
+ * after its in-transaction check passed (the check runs inside each sync
+ * transaction just before COMMIT, so a commit whose acknowledgement was lost
+ * fails so). `dispatched` once it reached DataFn and stored nothing: DataFn
+ * answered with a failed result, the check rolled it back, or it failed
+ * before any transaction reached the check (DataFn's own refusal, or a
+ * transaction that never opened). No entry: it never reached DataFn.
  */
-const writesInDoubt = new WeakSet<Caller>();
+const writeProgress = new WeakMap<Caller, 'dispatched' | 'in_doubt'>();
 
 /**
  * Thrown inside a write's transaction to roll it back. Its message quotes
@@ -1498,7 +1518,7 @@ async function mutateAll(
   const settle = () => {
     if (!inTransaction.encrypted && inTransaction.failure === undefined && !inTransaction.rejected) return;
     // The in-transaction check rolled the write back, so nothing of it committed.
-    writesInDoubt.delete(caller);
+    writeProgress.set(caller, 'dispatched');
     if (inTransaction.encrypted) throw encryptedProblem();
     if (inTransaction.failure !== undefined) {
       caller.services.logError?.('v1 API write readback failed; the write was rolled back', failureSummary(inTransaction.failure));
@@ -1510,7 +1530,7 @@ async function mutateAll(
   let response: TransactResult;
   // DataFn stamps an inserted row's `createdAt` with this process's clock.
   const started = Date.now();
-  writesInDoubt.add(caller);
+  writeProgress.set(caller, 'in_doubt');
   try {
     response = await run(() => caller.services.inWriteTransaction(check, async () => {
       try {
@@ -1529,14 +1549,16 @@ async function mutateAll(
     }), 'write', caller.services);
   } catch (error) {
     settle();
+    // No transaction reached its COMMIT without passing the check first.
+    if (!inTransaction.checked) writeProgress.set(caller, 'dispatched');
     throw error;
   }
-  // DataFn answered: the write committed, or its failed result stored nothing.
-  writesInDoubt.delete(caller);
   settle();
   const steps = Array.isArray(response.results) ? response.results : [];
   const failed = steps.find((step) => !isMutationResult(step) || (!step.ok && step.rolledBack !== true));
   if (failed !== undefined || steps.length !== payloads.length) {
+    // DataFn stores every step or none, and reported this one failed.
+    writeProgress.set(caller, 'dispatched');
     const result = isMutationResult(failed)
       ? failed
       : { ok: false, errors: [{ code: 'INTERNAL', message: 'DataFn returned no mutation result.' }] };
@@ -2025,10 +2047,9 @@ interface KeyedWrite {
    * before that frees the claim this request holds. A write that passes
    * `stored` and reached DataFn settles it instead when `stored` finds this
    * body's write under the key (by this request or an overlapping one), and
-   * keeps it bound to lapse when DataFn gave no outcome and the failure is
-   * not an answer of its own (a commit whose acknowledgement was lost raises
-   * such a failure), since that write may still commit. A settled key is
-   * never freed.
+   * keeps it bound to lapse while that write may have committed (see
+   * `writeProgress`), whatever answer the request then gives. A settled key
+   * is never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
@@ -2123,26 +2144,26 @@ async function idempotency(
       const settled = await requests.settle(token, { status }).catch(logFailure);
       if (settled?.outcome === 'stale') caller.services.logError?.('v1 idempotency key settled after its claim was replaced', {});
     };
-    writesInDoubt.delete(caller);
+    writeProgress.delete(caller);
     try {
       return await perform(committed);
     } catch (error) {
       // A write that never stored frees only the claim this request holds;
       // once a write settles the key, it stays bound for the retention window.
       if (!stored) {
-        // Only a write that reached DataFn with no known outcome may have
-        // committed; a 4xx is this request's own answer either way.
-        const inDoubt = writesInDoubt.has(caller);
-        const definite = !inDoubt || (error instanceof ApiProblem && error.status < 500);
+        // Only a write that reached DataFn and may have committed keeps the
+        // claim; whatever answer replaced its failure (such as a reference
+        // check's 422), the commit stays in doubt.
+        const progress = writeProgress.get(caller);
         // An idempotency answer was read from the key's own evidence already.
         const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
         // Storage may show this body's keyed write (this request's, or an
         // overlapping create's) only once this request reached DataFn.
-        const found = written && inDoubt && !answered
+        const found = written && progress !== undefined && !answered
           ? await written().catch((probe: unknown) => { logFailure(probe); return null; })
           : false;
         if (found === true) await committed();
-        else if (definite || !written) await requests.release(token).catch(logFailure);
+        else if (progress !== 'in_doubt' || !written) await requests.release(token).catch(logFailure);
         // Otherwise the write may still commit: the claim stays bound to
         // this body and lapses, and a retry replays only what its keyed ids
         // show stored.
