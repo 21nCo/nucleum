@@ -5,6 +5,7 @@ import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import type { SyncContext, SyncServer } from '../datafn/server.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import { createMapAtomicKv } from '../testing/atomic-kv.js';
 import { captureNote, type CaptureNoteInput } from '../mcp/tools/capture-note.js';
 import { buildNoteTree } from '../mcp/tools/note-tree.js';
 import { createRecordSet, type InterfaceApiServices, type StoredTransaction } from './router.js';
@@ -248,25 +249,20 @@ async function asPostgres(transact: () => Promise<{ ok: boolean; results: unknow
 }
 
 /** An idempotency claim store in memory, so a finished key answers from its stored set. */
-function claimStore(claims = new Map<string, string>()): ConditionalKVStoreAdapter {
-  return {
-    setIfAbsent: async ({ key, value }: { key: string; value: string }) => {
-      const existing = claims.get(key);
-      if (existing !== undefined) return { inserted: false, existing };
-      claims.set(key, value);
-      return { inserted: true };
-    },
-    compareAndSet: async ({ key, expected, value }: { key: string; expected: string | null; value: string }) => {
-      const existing = claims.get(key) ?? null;
-      if (existing !== expected) return { updated: false, ...(existing === null ? {} : { existing }) };
-      claims.set(key, value);
-      return { updated: true };
-    },
-    set: async ({ key, value }: { key: string; value: string }) => { claims.set(key, value); },
-    get: async (key: string) => claims.get(key) ?? null,
-    delete: async (key: string) => { claims.delete(key); }
-  } as unknown as ConditionalKVStoreAdapter;
-}
+const claimStore = (claims = new Map<string, string>()): ConditionalKVStoreAdapter => createMapAtomicKv(claims);
+
+/** `claimStore` whose claim updates fail, so a holder's settle or release never lands (a lost process or a store outage). */
+const unsettledClaims = (claims: Map<string, string>) =>
+  ({ ...claimStore(claims), compareAndSet: async () => { throw new Error('store unavailable'); } }) as unknown as ConditionalKVStoreAdapter;
+
+/** `claimStore` reading each pending claim as one whose lease has run out. */
+const lapsedClaims = (claims: Map<string, string>) => ({
+  ...claimStore(claims),
+  get: async (key: string) => {
+    const raw = claims.get(key);
+    return raw === undefined ? null : JSON.stringify({ ...JSON.parse(raw) as Body, leaseExpiresAt: 0 });
+  }
+}) as unknown as ConditionalKVStoreAdapter;
 
 async function created(response: Response): Promise<Body[]> {
   expect(response.status, await response.clone().text()).toBe(201);
@@ -1102,22 +1098,13 @@ describe('createRecordSet', () => {
   it('replays a set whose holder committed but never settled once its lease lapsed, without writing, also once encryption is on', async () => {
     const claims = new Map<string, string>();
     const idempotencyKey = `record-set-${randomUUID()}`;
-    // The holder commits, then its settle never lands (a lost process or a store outage).
-    const unsettled = { ...claimStore(claims), compareAndSet: async () => { throw new Error('store unavailable'); } };
-    const first = servicesAround({ idempotencyStore: unsettled as unknown as ConditionalKVStoreAdapter });
+    // The holder commits, then its settle never lands.
+    const first = servicesAround({ idempotencyStore: unsettledClaims(claims) });
     const rows = await created(await first.send({ text, idempotencyKey }));
     expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
-    // Reads the pending claim as one whose lease has run out.
-    const lapsedStore = {
-      ...claimStore(claims),
-      get: async (key: string) => {
-        const raw = claims.get(key);
-        return raw === undefined ? null : JSON.stringify({ ...JSON.parse(raw) as Body, leaseExpiresAt: 0 });
-      }
-    } as unknown as ConditionalKVStoreAdapter;
     await seed(encryption(true));
     try {
-      const retry = servicesAround({ idempotencyStore: lapsedStore });
+      const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
       const replayed = await retry.send({ text, idempotencyKey });
       expect(replayed.headers.get('idempotent-replayed')).toBe('true');
       expect((await created(replayed)).map((row) => row.id)).toEqual(rows.map((row) => row.id));
@@ -1125,6 +1112,39 @@ describe('createRecordSet', () => {
     } finally {
       await seed(encryption(false));
     }
+  });
+
+  it('answers a lapsed key whose committed set was trashed since with idempotency_conflict, also once encryption is on', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const rows = await created(await servicesAround({ idempotencyStore: unsettledClaims(claims) }).send({ text, idempotencyKey }));
+    await seed(...rows.map((row) => ({ resource: 'node', operation: 'trash', id: String(row.id) })));
+    await seed(encryption(true));
+    try {
+      const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+      // As a settled key's replay answers a hidden set, never the write path's encryption refusal.
+      await problem(await retry.send({ text, idempotencyKey }), 409, 'idempotency_conflict');
+      expect(retry.transacts).toEqual([]);
+    } finally {
+      await seed(encryption(false));
+    }
+    expect((await storedNodes(rows.map((row) => String(row.id)))).every((row) => row.trashedAt != null)).toBe(true);
+  });
+
+  it('refuses a lapsed key whose stored set another body wrote, without replaying its root', async () => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const other = { text: 'Plain line', title: 'Plain line', idempotencyKey };
+    // Another body's set holds the key's root id after that body's claim ended.
+    const rows = await created(await servicesAround().send({ text: 'Plain line', idempotencyKey }));
+    const claims = new Map<string, string>();
+    // This body's holder was refused before writing and its release never landed.
+    const refused = servicesAround({ idempotencyStore: unsettledClaims(claims) });
+    await problem(await refused.send(other), 422, 'idempotency_key_reused');
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+    await problem(await retry.send(other), 422, 'idempotency_key_reused');
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
   });
 
   it('refuses input it cannot store before writing', async () => {

@@ -912,15 +912,19 @@ async function createRecord(
     }
   });
   if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
-  // A lapsed key whose holder stored its record replays that record without
-  // writing, as a settled key does (also once encryption is on).
+  // A lapsed key whose holder stored this body's record replays it without
+  // writing, as a settled key does (also once encryption is on), and brings
+  // the search index up to it, which the holder may not have reached.
   if (keyed.state === 'lapsed') {
     const stored = await storedKeyedRecord(app, contract, caller, id, body);
-    if (stored) return respond(stored, true);
+    if (stored) {
+      await indexReplayedSet(app, caller, contract.resource, [id]);
+      return respond(stored, true);
+    }
   }
-  // A create still in progress (or lapsed with nothing stored) under this key
-  // needs no wait: its id is taken, so this insert either replays it or fails
-  // the body match.
+  // A create still in progress (or lapsed with no matching record) under this
+  // key needs no wait: its id is taken, so this insert either replays it by
+  // its mutation id (also once edited since) or fails the body match.
   return keyed.write(async (committed) => {
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
@@ -1092,16 +1096,14 @@ export async function createRecordSet(
     }
     if (keyed.state === 'in_progress') throw idempotencyInProgress();
     if (keyed.state === 'lapsed') {
-      // A set the lapsed holder committed replays without writing, as a
-      // settled key's does (also once encryption is on).
-      const answer = await replayKeyedRecordSet(app, contract, caller, ids);
-      if (answer !== null) {
-        buildRecordSet(write, ids);
-        await indexReplayedSet(app, caller, contract.resource, ids);
-        return respond(answer, true);
-      }
+      // A set stored under this key replays only when storage proves this
+      // body wrote it, then without writing, as a settled key's does (also
+      // once encryption is on, and as a conflict once the set is hidden).
+      const provenance = await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids));
+      if (provenance === 'reused') throw idempotencyKeyReused();
+      if (provenance === 'proven') return await replay(async () => undefined);
     }
-    // A lapsed key with no visible set reruns it: its keyed ids meet a set
+    // A lapsed key with no stored set reruns it: its keyed ids meet a set
     // the holder commits meanwhile, which replays, and an uncommitted set is
     // written once.
     return await keyed.write(async (committed) => {
@@ -1292,7 +1294,11 @@ async function matchKeyedRecord(
   return stored;
 }
 
-/** `matchKeyedRecord`, or null while no record with the keyed id is visible. */
+/**
+ * `matchKeyedRecord`, or null while no record with the keyed id is visible or
+ * it no longer holds this body: an edit since the keyed write, or another
+ * body's write, which only DataFn's mutation-id replay tells apart.
+ */
 async function storedKeyedRecord(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
@@ -1303,7 +1309,7 @@ async function storedKeyedRecord(
   try {
     return await matchKeyedRecord(app, contract, caller, id, body);
   } catch (error) {
-    if (error instanceof ApiProblem && error.code === 'idempotency_conflict') return null;
+    if (error instanceof ApiProblem && (error.code === 'idempotency_conflict' || error.code === 'idempotency_key_reused')) return null;
     throw error;
   }
 }

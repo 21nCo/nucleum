@@ -9,6 +9,7 @@ import type { AuthFnSession } from 'authfn';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import type { SyncServer } from '../datafn/server.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
+import { createMapAtomicKv } from '../testing/atomic-kv.js';
 import { createInterfaceApiRouter, type InterfaceApiServices, type StoredReader, type StoredTransaction } from './router.js';
 
 /**
@@ -529,24 +530,7 @@ describe('v1 routes on PostgreSQL-like storage', () => {
   describe('Idempotency-Key claims through ApiFn request idempotency', () => {
     /** An atomic conditional KV store over a Map, so a test can read the claim records it holds. */
     function mapStore(values = new Map<string, string>()): { values: Map<string, string>; store: ConditionalKVStoreAdapter } {
-      const store = {
-        get: async (key: string) => values.get(key) ?? null,
-        set: async ({ key, value }: { key: string; value: string }) => { values.set(key, value); },
-        delete: async (key: string) => { values.delete(key); },
-        setIfAbsent: async ({ key, value }: { key: string; value: string }) => {
-          const existing = values.get(key);
-          if (existing !== undefined) return { inserted: false, existing };
-          values.set(key, value);
-          return { inserted: true };
-        },
-        compareAndSet: async ({ key, expected, value }: { key: string; expected: string | null; value: string }) => {
-          const existing = values.get(key) ?? null;
-          if (existing !== expected) return { updated: false, ...(existing === null ? {} : { existing }) };
-          values.set(key, value);
-          return { updated: true };
-        }
-      };
-      return { values, store };
+      return { values, store: createMapAtomicKv(values) };
     }
 
     const stores = [
@@ -700,6 +684,93 @@ describe('v1 routes on PostgreSQL-like storage', () => {
         expect(retry.headers.get('location')).toBe(created.headers.get('location'));
         expect(await retry.json()).toEqual(record);
         expect(mutations).toEqual([]);
+      });
+    });
+
+    /** `kv` whose claim updates fail, so a holder commits and its settle never lands (a lost process or a store outage). */
+    const unsettledStore = (kv: ConditionalKVStoreAdapter) => new Proxy(kv, {
+      get: (target, name) => name === 'compareAndSet'
+        ? async () => { throw new Error('store unavailable'); }
+        : Reflect.get(target, name, target)
+    });
+
+    /**
+     * Answers an insert whose mutation id already committed as DataFn's
+     * replay record does: ok and deduped, storing nothing of its record, and
+     * read back in its transaction as the row is now.
+     */
+    function withMutationReplay(services: InterfaceApiServices): InterfaceApiServices {
+      const committed = new Set<string>();
+      return {
+        ...services,
+        getSyncServer: async () => {
+          const { executor } = await services.getSyncServer();
+          const transact = async (payload: { steps: { mutation: Row }[] }, context?: unknown) => {
+            const [{ mutation }] = payload.steps;
+            const replayed = mutation.operation === 'insert' && committed.has(String(mutation.mutationId));
+            const steps = replayed ? [{ mutation: { ...mutation, operation: 'update', record: {} } }] : payload.steps;
+            const result = await executor.transact({ ...payload, steps }, context as never) as { ok: boolean; results: Row[] };
+            if (result.ok && mutation.operation === 'insert') committed.add(String(mutation.mutationId));
+            return replayed ? { ...result, results: [{ ...result.results[0], deduped: true }] } : result;
+          };
+          return { executor: { ...executor, transact } } as unknown as SyncServer;
+        }
+      };
+    }
+
+    it.each(stores)('replays a lapsed create edited since it committed through its DataFn mutation id, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const kv = create();
+        const rows: Row[] = [];
+        const base = createPostgresLikeServices(rows, { logError: () => undefined });
+        const services = withMutationReplay(base.services);
+        const init = { method: 'POST', headers: { 'idempotency-key': 'edited-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+        const created = await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', init);
+        expect(created.status).toBe(201);
+        const { id } = await created.json() as Row;
+        const rename = { method: 'PATCH', body: JSON.stringify({ label: 'Renamed' }) };
+        expect((await send(services, `/v1/pointron/tasks/${encodeURIComponent(String(id))}`, rename)).status).toBe(200);
+        advance(61_000);
+        // The renamed record no longer holds the body, but the key's own mutation replays.
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
+        expect(retry.status).toBe(201);
+        expect(retry.headers.get('idempotent-replayed')).toBe('true');
+        expect(retry.headers.get('location')).toBe(created.headers.get('location'));
+        expect(await retry.json()).toMatchObject({ id, label: 'Renamed' });
+        const other = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', {
+          ...init, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+        });
+        expect(other.status).toBe(422);
+        expect(rows.filter((row) => row.resource === 'task')).toEqual([expect.objectContaining({ id, label: 'Renamed' })]);
+      });
+    });
+
+    it.each(stores)('brings the search index up to a lapsed create it replays, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const kv = create();
+        let indexUp = false;
+        const upserts: Row[] = [];
+        const updateIndices = async (update: { records: Row[]; operation: string }) => {
+          if (!indexUp) throw new Error('search provider unavailable');
+          if (update.operation === 'upsert') upserts.push(...update.records);
+        };
+        const { services, mutations } = createPostgresLikeServices([], {
+          logError: () => undefined,
+          getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+        });
+        const init = { method: 'POST', headers: { 'idempotency-key': 'unindexed-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+        // The holder commits, then neither its index update nor its settle lands.
+        const created = await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', init);
+        expect(created.status).toBe(201);
+        const { id } = await created.json() as Row;
+        expect(upserts).toEqual([]);
+        advance(61_000);
+        indexUp = true;
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
+        expect(retry.status).toBe(201);
+        expect(retry.headers.get('idempotent-replayed')).toBe('true');
+        expect(upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
+        expect(mutations).toHaveLength(1);
       });
     });
 
