@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { accountAuthority } from '../../account/scripts/wrangler-config.mjs';
+import { accountAuthority, workerName } from '../../account/scripts/wrangler-config.mjs';
 
 const serviceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * The edge config of an environment: for each app of the account service's
  * `productDomains`, its stable MCP and API hosts (from `config/edge.json`)
- * and the account origin of every region the environment deploys, in the
- * account config's region order.
+ * and, for every region the environment deploys (in the account config's
+ * region order), the region's account origin for the app and the service
+ * binding to its account Worker.
  */
 export function edgeApps(accountConfig, edgeConfig, environment) {
   const envConfig = accountConfig.environments?.[environment];
@@ -22,18 +23,49 @@ export function edgeApps(accountConfig, edgeConfig, environment) {
     app,
     mcpHost: renderHost(hosts.mcp, app, domain),
     apiHost: renderHost(hosts.api, app, domain),
-    regions: regionIds.map((id) => ({ id, authority: accountAuthority(accountConfig, environment, id, domain) }))
+    regions: regionIds.map((id) => ({
+      id,
+      authority: accountAuthority(accountConfig, environment, id, domain),
+      binding: regionBinding(id),
+      service: workerName(accountConfig, environment, id)
+    }))
   }));
 }
 
+/** The service binding name of a region's account Worker, such as `ACCOUNT_INSOUTH`. */
+export function regionBinding(regionId) {
+  return `ACCOUNT_${regionId.toUpperCase().replaceAll('-', '_')}`;
+}
+
 /**
- * The Wrangler config of an environment's edge Worker. Routes are left out
+ * The route patterns of an app's stable hosts. The MCP host is new and wholly
+ * the edge's. The API host may already serve other traffic (the live
+ * `api.<app domain>` hosts are the legacy product API), so only the app's
+ * versioned API and its protected resource metadata are routed to the edge.
+ */
+export function edgeRoutePatterns(entry) {
+  const api = `/v1/${entry.app}`;
+  return [
+    `${entry.mcpHost}/*`,
+    `${entry.apiHost}${api}`,
+    `${entry.apiHost}${api}/*`,
+    `${entry.apiHost}/.well-known/oauth-protected-resource`,
+    `${entry.apiHost}/.well-known/oauth-protected-resource${api}`
+  ];
+}
+
+/**
+ * The Wrangler config of an environment's edge Worker. Each region's account
+ * Worker is a service binding: the account hosts are Worker routes in the
+ * stable hosts' zones, and a Worker's `fetch` to a host in its own zone goes
+ * to the origin without running the Worker routed there. Routes are left out
  * unless `includeRoutes` is set: like the account hosts, they are attached
  * once when the stable hosts go live.
  */
 export function renderEdgeConfig(accountConfig, edgeConfig, environment, options = {}) {
   const apps = edgeApps(accountConfig, edgeConfig, environment);
   const zoneName = accountConfig.environments[environment].hosts?.zoneName;
+  const services = new Map(apps.flatMap((entry) => entry.regions.map((region) => [region.binding, region.service])));
   const lines = [
     kv('name', `${edgeConfig.workerNamePrefix}-${environment}`),
     kv('main', options.main ?? edgeConfig.main),
@@ -41,12 +73,18 @@ export function renderEdgeConfig(accountConfig, edgeConfig, environment, options
     'workers_dev = false',
     '',
     '[vars]',
-    kv('INTERFACES_EDGE_CONFIG', JSON.stringify({ apps }))
+    kv('INTERFACES_EDGE_CONFIG', JSON.stringify({ apps: apps.map(({ regions, ...entry }) => ({
+      ...entry,
+      regions: regions.map(({ id, authority, binding }) => ({ id, authority, binding }))
+    })) }))
   ];
+  for (const [binding, service] of services) {
+    lines.push('', '[[services]]', kv('binding', binding), kv('service', service));
+  }
   if (options.includeRoutes) {
     for (const entry of apps) {
-      for (const host of [entry.mcpHost, entry.apiHost]) {
-        lines.push('', '[[routes]]', kv('pattern', `${host}/*`));
+      for (const pattern of edgeRoutePatterns(entry)) {
+        lines.push('', '[[routes]]', kv('pattern', pattern));
         lines.push(kv('zone_name', zoneName ?? accountConfig.productDomains[entry.app]));
       }
     }

@@ -7,7 +7,7 @@ const config = JSON.stringify({
       app: "pointron",
       mcpHost: "mcp.pointron.app",
       apiHost: "api.pointron.app",
-      regions: [{ id: "insouth", authority: "https://account-insouth.pointron.app" }]
+      regions: [{ id: "insouth", authority: "https://account-insouth.pointron.app", binding: "ACCOUNT_INSOUTH" }]
     }
   ]
 });
@@ -42,10 +42,49 @@ describe("interfaces edge worker", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it("forwards through the region's service binding, never the global fetch", async () => {
+    vi.stubGlobal("caches", { default: fakeCache() });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const binding = { fetch: vi.fn(async (_request: Request) => Response.json({ ok: true })) };
+    const response = await worker.fetch(
+      new Request("https://mcp.pointron.app/mcp?trace=1", {
+        method: "POST",
+        headers: { authorization: "Bearer test-personal-access-token", "cf-connecting-ip": "192.0.2.1" },
+        body: "{}"
+      }),
+      { INTERFACES_EDGE_CONFIG: config, ACCOUNT_INSOUTH: binding as unknown as Fetcher }
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    const [forwarded] = binding.fetch.mock.calls[0];
+    expect(forwarded.url).toBe("https://account-insouth.pointron.app/mcp/pointron?trace=1");
+    expect(forwarded.method).toBe("POST");
+    expect(forwarded.headers.get("authorization")).toBe("Bearer test-personal-access-token");
+    expect(forwarded.headers.get("cf-connecting-ip")).toBe("192.0.2.1");
+    expect(await forwarded.text()).toBe("{}");
+  });
+
+  it("answers 503 without forwarding when a configured service binding is missing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    for (const ACCOUNT_INSOUTH of [undefined, "not-a-binding"]) {
+      const response = await worker.fetch(new Request("https://mcp.pointron.app/mcp", { method: "POST" }), {
+        INTERFACES_EDGE_CONFIG: config,
+        ACCOUNT_INSOUTH
+      });
+      expect(response.status).toBe(503);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it("serves metadata from its config", async () => {
     vi.stubGlobal("caches", { default: fakeCache() });
     const response = await worker.fetch(new Request("https://mcp.pointron.app/.well-known/oauth-protected-resource"), {
-      INTERFACES_EDGE_CONFIG: config
+      INTERFACES_EDGE_CONFIG: config,
+      ACCOUNT_INSOUTH: { fetch: vi.fn() } as unknown as Fetcher
     });
     expect(await response.json()).toMatchObject({ resource: "https://mcp.pointron.app/mcp" });
   });

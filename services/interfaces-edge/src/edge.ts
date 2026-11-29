@@ -1,17 +1,18 @@
 import type { EdgeRegion, EdgeSite, ResolvedEdgeConfig } from './config.js';
 import {
-  isMetadataPath,
+  metadataResource,
   problem,
   protectedResourceMetadata,
-  unauthenticated,
+  resourcePathFor,
   withResourceMetadata
 } from './metadata.js';
 import { bearerToken, issuerRegion, tokenCacheKey, type RegionCache } from './region.js';
 
+/** What the edge needs from its Worker: its config, regional transport, region cache and logging. */
 export interface InterfacesEdgeOptions {
   config: ResolvedEdgeConfig;
-  /** Sends a request to a region. */
-  fetch: (request: Request) => Promise<Response>;
+  /** Sends a request, already addressed to the region's account origin, to that region's account Worker. */
+  fetch: (region: EdgeRegion, request: Request) => Promise<Response>;
   regionCache: RegionCache;
   /** Receives failures to log. Never given a token, header or body. */
   log?: (message: string, details: Record<string, unknown>) => void;
@@ -26,19 +27,25 @@ export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
 
 /**
  * Serves an app's stable MCP and API hosts. Metadata is answered here without
- * a token. Every other request on a served path goes to the caller's home
- * region with its headers (cookies aside): the region that issued a JWT
- * token, else the region that last accepted the token, else each region in
- * turn until one does not reject it. A token lives in one region only, and a
- * region rejects an unknown token before any work, so trying it elsewhere has
- * no side effects.
+ * a token. Every other request on a served path goes to a region with its
+ * headers (cookies aside), and regional Bearer challenges name the stable
+ * metadata:
+ *
+ * - a CORS preflight or a request without a Bearer token goes to the first
+ *   region, which answers it as every region does (CORS, 401 challenge, 405);
+ * - a JWT token goes to the region that issued it;
+ * - any other token goes to the region that last accepted it, else to each
+ *   region in turn until one does not reject it. A token lives in one region
+ *   only, and a region rejects an unknown token before any work, so trying it
+ *   elsewhere has no side effects.
  */
 export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: Request) => Promise<Response> {
   return async (request) => {
     const url = new URL(request.url);
     const site = options.config.sites.get(url.hostname.toLowerCase());
     if (!site) return problem(404, 'not_found', 'No interface is served at this host.');
-    if (isMetadataPath(site, url.pathname)) return metadataResponse(site, request.method);
+    const metadata = metadataResource(site, url.pathname);
+    if (metadata) return metadataResponse(site, metadata, request.method);
     const path = regionalPath(site, url.pathname);
     if (!path) return problem(404, 'not_found', `Nothing is served at this path; use ${site.origin}${site.kind === 'mcp' ? '/mcp' : `/v1/${site.app}`}.`);
 
@@ -48,26 +55,32 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     }
     const send = async (region: EdgeRegion): Promise<Response> => {
       try {
-        return await options.fetch(regionalRequest(request, region, path + url.search, body));
+        return await options.fetch(region, regionalRequest(request, region, path + url.search, body));
       } catch (error) {
         options.log?.('Regional request failed', { region: region.id, error: error instanceof Error ? error.name : typeof error });
         return problem(502, 'region_unavailable', 'The home region did not answer; retry the request.');
       }
     };
+    const resource = resourcePathFor(site, url.pathname);
+    const answer = (response: Response) => withResourceMetadata(site, resource, response);
 
     const token = bearerToken(request);
-    if (!token) {
-      // A CORS preflight carries no token and is answered alike in every region.
-      return request.method === 'OPTIONS' ? send(site.regions[0]) : unauthenticated(site);
-    }
+    if (!token || request.method === 'OPTIONS') return answer(await send(site.regions[0]));
     const issuerId = issuerRegion(token, options.config.issuers);
     const issuer = site.regions.find((region) => region.id === issuerId);
-    if (issuer) return withResourceMetadata(site, await send(issuer));
-    return withResourceMetadata(site, await sendToLookedUpRegion(site, token, send, options));
+    if (issuer) return answer(await send(issuer));
+    return answer(await sendToLookedUpRegion(site, token, send, options));
   };
 }
 
-/** Tries the cached region, then every other region, keeping the first answer that does not reject the token. */
+/**
+ * Tries the cached region, then every other region, and returns the first
+ * answer that neither rejects the token nor is a retryable failure (a server
+ * error or a rate limit, which may come from the token's own region). Without
+ * such an answer it returns the first retryable failure, else the last
+ * rejection. The cached region's answer is returned unless it rejects the
+ * token, so a rate limit there passes through.
+ */
 async function sendToLookedUpRegion(
   site: EdgeSite,
   token: string,
@@ -91,8 +104,7 @@ async function sendToLookedUpRegion(
     if (rejectsToken(response)) {
       await discard(rejection);
       rejection = response;
-    } else if (response.status >= 500) {
-      // The token may live in this region: answer with its failure unless another region accepts the token.
+    } else if (isRetryableFailure(response)) {
       if (failure) await discard(response);
       else failure = response;
     } else {
@@ -105,8 +117,12 @@ async function sendToLookedUpRegion(
     await discard(rejection);
     return failure;
   }
-  // Every configured region was tried, so a rejection is always held here.
-  return rejection ?? unauthenticated(site);
+  return rejection ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+}
+
+/** A server error or rate limit: the region may hold the token but could not serve it now. */
+function isRetryableFailure(response: Response): boolean {
+  return response.status >= 500 || response.status === 429;
 }
 
 /** A 401 Bearer challenge: the region does not know the token, or it expired or was revoked. */
@@ -131,9 +147,14 @@ function regionalPath(site: EdgeSite, pathname: string): string | null {
   return pathname === `/v1/${site.app}` || pathname.startsWith(`/v1/${site.app}/`) ? pathname : null;
 }
 
+/**
+ * The request to send a region: the same method, headers, query and body,
+ * addressed to the region's account origin. Cookies are dropped because the
+ * stable hosts share the product's cookie domain and the API and MCP never
+ * read cookies.
+ */
 function regionalRequest(request: Request, region: EdgeRegion, pathAndQuery: string, body: ArrayBuffer | null): Request {
   const headers = new Headers(request.headers);
-  // Stable hosts share the product's cookie domain; the API and MCP never read cookies.
   headers.delete('cookie');
   headers.delete('host');
   return new Request(new URL(pathAndQuery, region.authority), {
@@ -144,7 +165,8 @@ function regionalRequest(request: Request, region: EdgeRegion, pathAndQuery: str
   });
 }
 
-function metadataResponse(site: EdgeSite, method: string): Response {
+/** The RFC 9728 metadata of one of the site's resources, readable from any origin. */
+function metadataResponse(site: EdgeSite, resource: string, method: string): Response {
   const cors = { 'access-control-allow-origin': '*' };
   if (method === 'OPTIONS') {
     return new Response(null, {
@@ -155,7 +177,7 @@ function metadataResponse(site: EdgeSite, method: string): Response {
   if (method !== 'GET' && method !== 'HEAD') {
     return problem(405, 'method_not_allowed', 'Use GET for this path.', { allow: 'GET, HEAD, OPTIONS' });
   }
-  const response = Response.json(protectedResourceMetadata(site), {
+  const response = Response.json(protectedResourceMetadata(site, resource), {
     headers: { ...cors, 'cache-control': 'public, max-age=3600' }
   });
   return method === 'HEAD' ? new Response(null, { headers: response.headers }) : response;

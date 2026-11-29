@@ -11,11 +11,15 @@ every request to the caller's home region.
 ## Routing
 
 - **Metadata** is answered at the edge without a token:
-  `/.well-known/oauth-protected-resource` and its resource-suffixed form
-  (`/mcp` or `/v1/<app>`), naming the stable URL. No authorization server is
-  listed until OAuth for remote MCP ships.
-- **No Bearer token**: a 401 whose `WWW-Authenticate` points at that metadata.
-  CORS preflights go to the first region, since every region answers them alike.
+  `/.well-known/oauth-protected-resource/<resource>` for each resource
+  (`/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>` on the API host),
+  naming that stable URL as `resource`, and the bare
+  `/.well-known/oauth-protected-resource` for the first of them. No
+  authorization server is listed until OAuth for remote MCP ships.
+- **CORS preflights and requests without a Bearer token** go to the first
+  region, which answers them as every region does (CORS headers, the 401
+  challenge, 405 for a method the endpoint does not serve). They never use
+  the region lookup or its cache.
 - **A token whose `iss` is a region's account origin** (a JWT) goes to that
   region only.
 - **Any other token** (a personal access token) goes to the region the colo
@@ -23,18 +27,36 @@ every request to the caller's home region.
   to each region in config order until one does not answer with a 401 Bearer
   challenge. A token lives in one region and regions reject unknown tokens
   before doing any work, so trying another region has no side effects. A
-  server error from a region is returned unless another region accepts the
-  token. Only a success or a missing-scope 403 is cached, because other 4xx
-  answers can come before authentication.
+  server error or a 429 from a region is returned only if no later region
+  accepts the token, and is never cached; one from the token's issuer or
+  cached region is returned as is. Only a success or a missing-scope 403 is
+  cached, because other 4xx answers can come before authentication.
 
-Request headers are kept except `Cookie`; bodies over 4 MiB are refused (413)
-because the edge buffers them to resend. Regional Bearer challenges get the
-stable `resource_metadata` added.
+Every forwarded request keeps its method, path, query, headers (except
+`Cookie`, so `Authorization` and `CF-Connecting-IP` reach the region) and
+body; bodies over 4 MiB are refused (413) because the edge buffers them to
+resend. Regional Bearer challenges get the stable `resource_metadata` of the
+requested resource.
+
+## Transport
+
+The account hosts are Worker routes in the same zones as the stable hosts,
+and a Worker's `fetch` to a host in its own zone goes to the origin without
+running the Worker routed there. So each region's account Worker
+(`nucleus-account-<env>-<region>`) is a service binding (`ACCOUNT_<REGION>`),
+and the edge sends the request, addressed to the regional account origin,
+through it. The Worker answers 503 if its config names a binding it lacks.
 
 ## Config
 
-`config/edge.json` holds the stable host templates per environment; regions
-and regional account origins come from `services/account/config/environments.json`.
+`config/edge.json` holds the stable host templates per environment; regions,
+regional account origins and account Worker names come from
+`services/account/config/environments.json`.
+
+Routes: the MCP host is new, so `mcp.<app domain>/*` goes to the edge. The
+live `api.<app domain>` hosts already serve the legacy product API (such as
+`/account/n/action` and `/oauth/<provider>`), so only `/v1/<app>`,
+`/v1/<app>/*` and the API's two metadata paths are routed to the edge.
 
 ```sh
 npm --workspace @21n/interfaces-edge run config -- live              # .wrangler/wrangler.live.toml

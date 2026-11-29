@@ -10,13 +10,14 @@ const config = parseEdgeConfig(
       app,
       mcpHost: `mcp.${app}.app`,
       apiHost: `api.${app}.app`,
-      regions: regions.map((id) => ({ id, authority: `https://account-${id}.${app}.app` }))
+      regions: regions.map((id) => ({ id, authority: `https://account-${id}.${app}.app`, binding: `ACCOUNT_${id.toUpperCase()}` }))
     }))
   })
 );
 
 const PAT = "test-personal-access-token";
 const METADATA_MCP = "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp";
+const METADATA_MCP_APP = "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp/memotron";
 
 /** A JWT-shaped token whose payload names `iss`, built at runtime; the edge never verifies its signature. */
 function jwtFrom(iss: string): string {
@@ -49,8 +50,8 @@ function harness(answers: Record<string, () => Response> = {}, initialCache: Rec
   const handle = createInterfacesEdge({
     config,
     regionCache: cache,
-    fetch: async (request) => {
-      const region = /account-([a-z]+)\./.exec(new URL(request.url).hostname)![1];
+    fetch: async ({ id: region, authority }, request) => {
+      expect(new URL(request.url).origin).toBe(authority);
       seen.push({ region, url: request.url, method: request.method, headers: request.headers, body: await request.text() });
       const answer = answers[region];
       if (answer) return answer();
@@ -64,8 +65,9 @@ function harness(answers: Record<string, () => Response> = {}, initialCache: Rec
 }
 
 const ok = () => Response.json({ ok: true });
-const mcpCall = (token: string | null, init: RequestInit = {}) =>
-  new Request("https://mcp.memotron.app/mcp", {
+const rateLimited = () => Response.json({ code: "rate_limited" }, { status: 429 });
+const mcpCall = (token: string | null, init: RequestInit = {}, url = "https://mcp.memotron.app/mcp") =>
+  new Request(url, {
     method: "POST",
     ...init,
     headers: {
@@ -101,6 +103,15 @@ describe("interfaces edge: forwarding by token region", () => {
     expect(response.status).toBe(401);
     expect(seen.map((call) => call.region)).toEqual(["euwest"]);
     expect(response.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP}"`);
+  });
+
+  it("passes the issuing region's rate limit through without trying other regions", async () => {
+    const { handle, seen, entries } = harness({ insouth: rateLimited, useast: ok });
+    const response = await handle(mcpCall(jwtFrom("https://account-insouth.memotron.app")));
+
+    expect(response.status).toBe(429);
+    expect(seen.map((call) => call.region)).toEqual(["insouth"]);
+    expect(entries.size).toBe(0);
   });
 
   it("looks the region up when the issuer is not a configured region", async () => {
@@ -171,6 +182,36 @@ describe("interfaces edge: forwarding by region lookup", () => {
     expect(entries.size).toBe(0);
   });
 
+  it("keeps looking past a region's rate limit, caching only the region that accepts the token", async () => {
+    const { handle, seen, entries } = harness({ insouth: rateLimited, euwest: ok });
+    const response = await handle(mcpCall(PAT));
+
+    expect(response.status).toBe(200);
+    expect(seen.map((call) => call.region)).toEqual(["insouth", "useast", "euwest"]);
+    expect([...entries.values()]).toEqual(["euwest"]);
+  });
+
+  it("answers with a region's rate limit, uncached, when no region accepts the token", async () => {
+    const { handle, entries } = harness({ useast: rateLimited });
+    const response = await handle(mcpCall(PAT));
+
+    expect(response.status).toBe(429);
+    expect(entries.size).toBe(0);
+  });
+
+  it("passes the cached region's rate limit through without trying other regions", async () => {
+    const first = harness({ useast: ok });
+    await first.handle(mcpCall(PAT));
+    const key = [...first.entries.keys()][0];
+
+    const { handle, seen, entries } = harness({ useast: rateLimited, insouth: ok }, { [key]: "useast" });
+    const response = await handle(mcpCall(PAT));
+
+    expect(response.status).toBe(429);
+    expect(seen.map((call) => call.region)).toEqual(["useast"]);
+    expect(entries.get(key)).toBe("useast");
+  });
+
   it("answers 502 when a region cannot be reached and no other region knows the token", async () => {
     const { handle } = harness({
       insouth: () => {
@@ -208,20 +249,38 @@ describe("interfaces edge: forwarding by region lookup", () => {
 });
 
 describe("interfaces edge: unauthenticated and metadata requests", () => {
+  const mcpMetadata = (resource: string) => ({
+    resource,
+    bearer_methods_supported: ["header"],
+    scopes_supported: ["memotron:read", "memotron:write", "nucleum:read", "nucleum:write"],
+    resource_name: "Memotron MCP server"
+  });
+
   it("serves MCP protected resource metadata naming the stable URL without a token or a region", async () => {
     const { handle, seen } = harness();
     for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"]) {
       const response = await handle(new Request(`https://mcp.memotron.app${path}`));
       expect(response.status).toBe(200);
       expect(response.headers.get("access-control-allow-origin")).toBe("*");
-      expect(await response.json()).toEqual({
-        resource: "https://mcp.memotron.app/mcp",
-        bearer_methods_supported: ["header"],
-        scopes_supported: ["memotron:read", "memotron:write", "nucleum:read", "nucleum:write"],
-        resource_name: "Memotron MCP server"
-      });
+      expect(await response.json()).toEqual(mcpMetadata("https://mcp.memotron.app/mcp"));
     }
     expect(seen).toHaveLength(0);
+  });
+
+  it("serves the app MCP path's own metadata, and its challenges point there", async () => {
+    const { handle, seen } = harness();
+    const metadata = await handle(new Request(METADATA_MCP_APP));
+    expect(metadata.status).toBe(200);
+    expect(await metadata.json()).toEqual(mcpMetadata("https://mcp.memotron.app/mcp/memotron"));
+    expect(seen).toHaveLength(0);
+
+    const appPath = await handle(mcpCall(PAT, {}, "https://mcp.memotron.app/mcp/memotron"));
+    expect(appPath.status).toBe(401);
+    expect(appPath.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP_APP}"`);
+    expect(seen.every((call) => new URL(call.url).pathname === "/mcp/memotron")).toBe(true);
+
+    const barePath = await handle(mcpCall(PAT));
+    expect(barePath.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP}"`);
   });
 
   it("serves API metadata for the app's stable API root", async () => {
@@ -240,22 +299,74 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     expect(seen).toHaveLength(0);
   });
 
-  it("challenges a request without a Bearer token at the edge, pointing at the metadata", async () => {
-    const { handle, seen } = harness({ insouth: ok });
-    for (const authorization of [undefined, `Basic ${PAT}`]) {
-      const response = await handle(mcpCall(null, { headers: authorization ? { authorization } : {} }));
+  it("sends a token-less browser request to the first region, keeping its CORS headers and naming the stable metadata", async () => {
+    const corsHeaders = {
+      "access-control-allow-origin": "https://web.memotron.app",
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "www-authenticate"
+    };
+    const { handle, seen, entries } = harness({
+      insouth: () =>
+        Response.json(
+          { code: "unauthenticated" },
+          { status: 401, headers: { ...corsHeaders, "www-authenticate": 'Bearer realm="memotron"' } }
+        )
+    });
+    for (const authorization of [undefined, "Basic test-basic-credentials"]) {
+      const headers: Record<string, string> = { origin: "https://web.memotron.app" };
+      if (authorization) headers.authorization = authorization;
+      const response = await handle(mcpCall(null, { headers }));
       expect(response.status).toBe(401);
+      expect(response.headers.get("access-control-allow-origin")).toBe("https://web.memotron.app");
+      expect(response.headers.get("access-control-expose-headers")).toBe("www-authenticate");
       expect(response.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP}"`);
     }
-    expect(seen).toHaveLength(0);
+    expect(seen.map((call) => call.region)).toEqual(["insouth", "insouth"]);
+    expect(seen[0].headers.get("origin")).toBe("https://web.memotron.app");
+    expect(entries.size).toBe(0);
   });
 
-  it("passes a CORS preflight to the first region", async () => {
-    const { handle, seen } = harness({ insouth: () => new Response(null, { status: 204 }) });
-    const response = await handle(new Request("https://api.memotron.app/v1/memotron/nodes", { method: "OPTIONS" }));
+  it("lets the first region answer a token-less GET of the MCP endpoint with its 405", async () => {
+    const { handle, seen } = harness({
+      insouth: () => Response.json({ code: "method_not_allowed" }, { status: 405, headers: { allow: "POST" } })
+    });
+    const response = await handle(new Request("https://mcp.memotron.app/mcp", { method: "GET" }));
 
-    expect(response.status).toBe(204);
-    expect(seen.map((call) => [call.region, call.method])).toEqual([["insouth", "OPTIONS"]]);
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("POST");
+    expect(seen.map((call) => [call.region, call.method])).toEqual([["insouth", "GET"]]);
+  });
+
+  it("sends every CORS preflight, even one carrying a token, to the first region without looking up or caching", async () => {
+    const { handle, seen, entries } = harness({
+      insouth: () => new Response(null, { status: 204 }),
+      useast: () => new Response(null, { status: 204 })
+    });
+    for (const headers of [{}, { authorization: `Bearer ${PAT}` }, { authorization: `Bearer ${jwtFrom("https://account-useast.memotron.app")}` }]) {
+      const response = await handle(new Request("https://api.memotron.app/v1/memotron/nodes", { method: "OPTIONS", headers }));
+      expect(response.status).toBe(204);
+    }
+    expect(seen.map((call) => [call.region, call.method])).toEqual([
+      ["insouth", "OPTIONS"],
+      ["insouth", "OPTIONS"],
+      ["insouth", "OPTIONS"]
+    ]);
+    expect(entries.size).toBe(0);
+  });
+
+  it("replaces a regional resource_metadata with the stable one", async () => {
+    const { handle } = harness({
+      insouth: () =>
+        Response.json({}, {
+          status: 401,
+          headers: {
+            "www-authenticate":
+              'Bearer resource_metadata="https://account-insouth.memotron.app/.well-known/oauth-protected-resource", realm="memotron"'
+          }
+        })
+    });
+    const response = await handle(mcpCall(null));
+    expect(response.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP}"`);
   });
 
   it("serves nothing outside the host's app paths", async () => {
@@ -264,8 +375,10 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     const paths = [
       "https://mcp.memotron.app/mcp/nucleum",
       "https://mcp.memotron.app/v1/memotron/nodes",
+      "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp/nucleum",
       "https://api.memotron.app/v1/nucleum/nodes",
       "https://api.memotron.app/v1/memotronx",
+      "https://api.memotron.app/account/n/action",
       "https://api.memotron.app/.well-known/oauth-protected-resource/mcp",
       "https://account-insouth.memotron.app/v1/memotron/nodes"
     ];

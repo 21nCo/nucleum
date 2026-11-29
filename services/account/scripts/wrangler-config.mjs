@@ -481,7 +481,8 @@ function cookieDomain(envConfig, domain) {
   return `.${value.replace(/^\./, '')}`;
 }
 
-function workerName(config, environment, regionId) {
+/** The script name of a region's account Worker; the interfaces edge binds to it. */
+export function workerName(config, environment, regionId) {
   return `${config.workerNamePrefix}-${environment}-${regionId}`;
 }
 
