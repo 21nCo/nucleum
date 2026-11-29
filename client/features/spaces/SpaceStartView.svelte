@@ -103,7 +103,7 @@
         />
         <span class="text-b2 text-fgs3">
           {hasItems
-            ? "Pages, collections and goals open here. Items you open show up here next time."
+            ? "Items you open show up here next time."
             : onNewPage
               ? "Write a page or add existing items to start building it."
               : "Add existing items to start building it."}

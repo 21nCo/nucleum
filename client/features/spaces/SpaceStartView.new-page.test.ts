@@ -36,4 +36,20 @@ describe("an empty space's start view", () => {
       screen.getByText("Add existing items to start building it.")
     ).toBeTruthy();
   });
+
+  it("names no record types once the space has items", () => {
+    render(SpaceStartView, {
+      props: {
+        recent: [],
+        starred: [],
+        targets: {},
+        hasItems: true,
+        onOpen: () => undefined,
+        onEditItems: () => undefined
+      }
+    });
+    expect(
+      screen.getByText("Items you open show up here next time.")
+    ).toBeTruthy();
+  });
 });
