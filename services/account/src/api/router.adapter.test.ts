@@ -87,6 +87,8 @@ function createPostgresLikeServices(rows: Row[], overrides: Partial<InterfaceApi
   let beforeQuery: ((count: number) => void) | null = null;
   /** Runs once after a transact call commits and before it returns, when set. */
   let afterCommit: (() => Promise<void>) | null = null;
+  /** Whether an insert stamps `createdAt` with this process's clock, as DataFn's timestamps capability does. */
+  let stampCreated = false;
   /** The in-transaction check of the write running in the current async context. */
   const checks = new AsyncLocalStorage<(transaction: StoredTransaction) => Promise<void>>();
   const readRow: StoredReader = async (resource, id, namespace) => {
@@ -126,7 +128,7 @@ function createPostgresLikeServices(rows: Row[], overrides: Partial<InterfaceApi
         // As DataFn's executor does for one mutation's CONFLICT envelope.
         throw new DatafnExecutorError({ code: 'CONFLICT', message: 'Record already exists', details: { path: 'id' } }, 409);
       }
-      rows.push({ resource: payload.resource, id: payload.id, ...(payload.record as Row), updatedAt: ++clock });
+      rows.push({ resource: payload.resource, id: payload.id, ...(payload.record as Row), ...(stampCreated ? { createdAt: Date.now() } : {}), updatedAt: ++clock });
       return { ok: true, affectedIds: [payload.id], deduped: false };
     }
     const guard = payload.if as Row | undefined;
@@ -208,7 +210,8 @@ function createPostgresLikeServices(rows: Row[], overrides: Partial<InterfaceApi
     storedReads,
     hold: (next: (() => Promise<void>) | null) => { gate = next; },
     afterCommit: (next: (() => Promise<void>) | null) => { afterCommit = next; },
-    onQuery: (next: ((count: number) => void) | null) => { beforeQuery = next; }
+    onQuery: (next: ((count: number) => void) | null) => { beforeQuery = next; },
+    stampCreatedAt: () => { stampCreated = true; }
   };
 }
 
@@ -796,50 +799,59 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(mutations).toHaveLength(1);
     });
 
-    it.each(stores)('keeps a key refusing another body when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
+    it.each(stores)('keeps a key bound when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
       const rows: Row[] = [];
-      const { services, hold } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      const { services, hold, mutations, stampCreatedAt } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      stampCreatedAt();
       const headers = { 'idempotency-key': 'overlap-then-rate-limited' };
-      const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
+      const body = JSON.stringify({ label: 'Once', isChecked: false, dateUnix: 1_700_000_000_000 });
       const slow = holdNext(hold);
       const holder = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
       await slow.reached;
       // An overlapping request with the same body writes the record (the approved 201).
-      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body })).status).toBe(201);
+      const overlap = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      expect(overlap.status).toBe(201);
       slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
       expect((await holder).status).toBe(429);
-      // The holder's refused write frees its claim, as before ApiFn; the keyed record still binds the key.
+      const attempts = mutations.length;
+      // A body that only leaves out a defaulted field stores the same record, yet the key stays this body's.
       const other = await send(services, '/v1/pointron/tasks', {
-        method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+        method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
       });
       expect(other.status).toBe(422);
       expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
+      expect(mutations).toHaveLength(attempts);
       const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      expect(again.status).toBe(201);
       expect(again.headers.get('idempotent-replayed')).toBe('true');
-      expect(rows.filter((row) => row.resource === 'task')).toEqual([expect.objectContaining({ label: 'Once' })]);
+      expect(again.headers.get('location')).toBe(overlap.headers.get('location'));
     });
 
-    it('frees a key whose create DataFn refused, even on a record an older body that set a defaulted field stored under it', async () => {
-      const { values, store } = mapStore();
-      const rows: Row[] = [];
-      const { services, hold } = createPostgresLikeServices(rows, { logError: () => undefined });
-      const headers = { 'idempotency-key': 'defaulted-field-after-retention' };
-      const explicit = JSON.stringify({ label: 'Once', isChecked: false, dateUnix: 1_700_000_000_000 });
-      // An older body stated the field's default and wrote the keyed record; its claim has since ended.
-      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit })).status).toBe(201);
-      // A body that leaves the field out claims the key, and DataFn refuses its insert.
-      const slow = holdNext(hold);
-      const refused = send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', {
-        method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
+    it('frees a key whose create DataFn refused, even on a record an older claim\'s body that set a defaulted field stored under it', async () => {
+      await withClock(async (advance) => {
+        const { values, store } = mapStore();
+        const rows: Row[] = [];
+        const { services, hold, stampCreatedAt } = createPostgresLikeServices(rows, { logError: () => undefined });
+        stampCreatedAt();
+        const headers = { 'idempotency-key': 'defaulted-field-after-retention' };
+        const explicit = JSON.stringify({ label: 'Once', isChecked: false, dateUnix: 1_700_000_000_000 });
+        // An older body stated the field's default and wrote the keyed record; its claim has since ended.
+        expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit })).status).toBe(201);
+        advance(86_400_000 + 61_000);
+        // A body that leaves the field out claims the key, and DataFn refuses its insert.
+        const slow = holdNext(hold);
+        const refused = send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', {
+          method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
+        });
+        await slow.reached;
+        slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
+        expect((await refused).status).toBe(429);
+        // The record predates this claim, so the refused write never settles the key on it.
+        expect(claimStates(values)).toEqual(['released']);
+        const retry = await send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit });
+        expect(retry.status).toBe(201);
+        expect(retry.headers.get('idempotent-replayed')).toBe('true');
       });
-      await slow.reached;
-      slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
-      expect((await refused).status).toBe(429);
-      // Storage cannot tell the older body's record from this one's, so the refused write never settles the key on it.
-      expect(claimStates(values)).toEqual(['released']);
-      const retry = await send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit });
-      expect(retry.status).toBe(201);
-      expect(retry.headers.get('idempotent-replayed')).toBe('true');
     });
 
     it.each(stores)('frees a key whose create its own transaction rolled back, on $name', async ({ create }) => {

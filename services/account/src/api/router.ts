@@ -898,6 +898,7 @@ async function createRecord(
   if (visible && !visible.includes(String(body.resource))) {
     throw validationProblem([{ pointer: '/resource', detail: `resource must be one of ${visible.join(', ')}.` }]);
   }
+  const claimedAt = Date.now();
   const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['create', contract.resource], 201);
   // A keyed create derives its id from the key, so a retry that misses
   // DataFn's replay record (overlapping or interrupted) meets the first row.
@@ -942,10 +943,18 @@ async function createRecord(
     const stored = await matchKeyedRecord(app, contract, caller, id, body);
     await committed();
     return respond(stored, true);
-  }, async () => {
+  }, async (progress) => {
     // Storage shows the create committed although this request failed: it
     // settles the key, so bring the index up to the record it never indexed.
-    if ((await storedKeyedRecord(app, contract, caller, id, body)) === null) return false;
+    const stored = await storedKeyedRecord(app, contract, caller, id, body);
+    if (stored === null) return false;
+    // When DataFn definitely stored nothing for this request, the record is
+    // an overlapping create's only if it was written while this request held
+    // the key. A record an older claim's body stored predates this claim by
+    // the retention window, and storage cannot otherwise tell it from this
+    // body's when the two differ only in a defaulted field. The lease allows
+    // for clock skew between the instances that stamp `createdAt`.
+    if (progress === 'dispatched' && !writtenSince(stored, claimedAt - IDEMPOTENCY_LEASE_MS)) return false;
     await indexReplayedSet(app, caller, contract.resource, [id]);
     return true;
   });
@@ -1389,7 +1398,8 @@ interface TransactResult {
  * before any transaction reached the check (DataFn's own refusal, or a
  * transaction that never opened). No entry: it never reached DataFn.
  */
-const writeProgress = new WeakMap<Caller, 'dispatched' | 'in_doubt'>();
+type WriteProgress = 'dispatched' | 'in_doubt';
+const writeProgress = new WeakMap<Caller, WriteProgress>();
 
 /**
  * Thrown inside a write's transaction to roll it back. Its message quotes
@@ -2008,15 +2018,16 @@ interface KeyedWrite {
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
-   * before that frees the claim this request holds, as does a write DataFn
-   * definitely did not store. A write that passes `stored` and may have
-   * committed (see `writeProgress`) settles it instead when `stored` finds
-   * this body's write under the key, and otherwise keeps it bound to lapse,
-   * whatever answer the request then gives. A settled key is never freed.
+   * before that frees the claim this request holds. A write that passes
+   * `stored` and reached DataFn settles it instead when `stored` finds this
+   * body's write under the key (this request's, or an overlapping one's),
+   * and keeps it bound to lapse while its own write may have committed (see
+   * `writeProgress`), whatever answer the request then gives. A settled key
+   * is never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
-    stored?: () => Promise<boolean>
+    stored?: (progress: WriteProgress) => Promise<boolean>
   ): Promise<Response>;
 }
 
@@ -2060,7 +2071,7 @@ async function idempotency(
   target: string[],
   status: number
 ): Promise<KeyedWrite> {
-  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: () => Promise<boolean>) =>
+  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: (progress: WriteProgress) => Promise<boolean>) =>
     perform(async () => undefined);
   if (value === null) {
     return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
@@ -2115,16 +2126,14 @@ async function idempotency(
       if (!stored) {
         // Only a write that reached DataFn and may have committed keeps the
         // claim; whatever answer replaced its failure (such as a reference
-        // check's 422), the commit stays in doubt. A write DataFn definitely
-        // did not store frees it, as before ApiFn: a retry then replays an
-        // overlapping create through its keyed id, and a record another body
-        // stored under the key (which storage cannot tell apart from this
-        // body's when they differ only in a defaulted field) never settles it.
+        // check's 422), the commit stays in doubt.
         const progress = writeProgress.get(caller);
         // An idempotency answer was read from the key's own evidence already.
         const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
-        const found = written && progress === 'in_doubt' && !answered
-          ? await written().catch((probe: unknown) => { logFailure(probe); return null; })
+        // Storage may show this body's keyed write (this request's, or an
+        // overlapping create's) only once this request reached DataFn.
+        const found = written && progress !== undefined && !answered
+          ? await written(progress).catch((probe: unknown) => { logFailure(probe); return null; })
           : false;
         if (found === true) await committed();
         else if (progress !== 'in_doubt' || !written) await requests.release(token).catch(logFailure);
