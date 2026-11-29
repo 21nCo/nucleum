@@ -312,7 +312,7 @@ describe("interfaces edge: forwarding by region lookup", () => {
     expect(entries.size).toBe(0);
   });
 
-  it("treats any probe answer but a rejection or a retryable failure as proof of the token's region", async () => {
+  it("takes a missing-scope 403 as proof of the token's region, but not a 403 without a Bearer challenge", async () => {
     const forbidden = () =>
       Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron", error="insufficient_scope"' } });
     const scope = harness({ insouth: forbidden });
@@ -324,8 +324,8 @@ describe("interfaces edge: forwarding by region lookup", () => {
 
     const originDenied = harness({ useast: ok }, {}, { useast: () => Response.json({ code: "forbidden" }, { status: 403 }) });
     expect((await originDenied.handle(mcpCall(PAT))).status).toBe(200);
-    expect(originDenied.seen.map((call) => call.region)).toEqual(["useast"]);
-    expect([...originDenied.entries.values()]).toEqual(["useast"]);
+    expect(originDenied.seen.map((call) => call.region)).toEqual(["insouth", "useast"]);
+    expect(originDenied.entries.size).toBe(0);
   });
 
   it("refuses a body too large to replay without calling a region", async () => {
@@ -855,6 +855,104 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
         expect(aborted).not.toContain("insouth");
         expect(kept.length).toBeGreaterThan(0);
       }
+    });
+  });
+
+  describe("only a positive probe proof picks or caches a region", () => {
+    const inconclusive = [400, 404, 405, 406, 415].map((code) => [code] as const);
+    const sse = () =>
+      new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`, {
+        headers: { "content-type": "text/event-stream" }
+      });
+    const missingScope = () =>
+      Response.json({ code: "insufficient_scope" }, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron", error="insufficient_scope"' } });
+
+    it.each(inconclusive)("cold: an earlier region's probe %i is inconclusive; the home's pong gets the request once and the cache", async (code) => {
+      const key = await tokenKey();
+      await withStepTimers(async () => {
+        const { handle, sent, entries, cacheWrites, kept } = stalledHarness(
+          { insouth: async () => status(code)(), useast: () => after(500, pong) },
+          { insouth: async () => status(code)(), useast: async () => status(201)() }
+        );
+        const { response } = await settle(handle(apiWrite()));
+        await Promise.all(kept);
+        expect(response.status).toBe(201);
+        expect(sent).toEqual(["useast"]);
+        expect(cacheWrites).toEqual(["put useast"]);
+        expect(entries.get(key)).toBe("useast");
+      });
+    });
+
+    it.each(inconclusive)("cached home slower than the probe deadline: another region's probe %i never takes the request from it", async (code) => {
+      const key = await tokenKey();
+      await withStepTimers(async () => {
+        const { handle, sent, probed, aborted, entries, cacheWrites, kept } = stalledHarness(
+          { insouth: async () => status(code)() },
+          { useast: () => after(6_000, status(201)), insouth: async () => status(code)() },
+          { [key]: "useast" }
+        );
+        const { response } = await settle(handle(apiWrite()));
+        await Promise.all(kept);
+        expect(response.status).toBe(201);
+        expect(sent).toEqual(["useast"]);
+        expect(probed).toEqual(["insouth", "euwest"]);
+        expect(aborted).toEqual([]);
+        expect(cacheWrites).toEqual([]);
+        expect(entries.get(key)).toBe("useast");
+      });
+    });
+
+    it("without a proof, sends to an inconclusive region first in config order and caches nothing", async () => {
+      const lives = stalledHarness({ insouth: async () => status(404)() }, { insouth: async () => status(201)() });
+      expect((await lives.handle(apiWrite())).status).toBe(201);
+      await Promise.all(lives.kept);
+      expect(lives.sent).toEqual(["insouth"]);
+      expect(lives.cacheWrites).toEqual([]);
+
+      const unknown = stalledHarness({ insouth: async () => status(404)() }, {});
+      expect((await unknown.handle(apiWrite())).status).toBe(401);
+      await Promise.all(unknown.kept);
+      expect(unknown.sent).toEqual(["insouth", "useast"]);
+      expect(unknown.cacheWrites).toEqual([]);
+    });
+
+    it("without a proof and with a failed probe, never sends to an inconclusive region and returns the failure", async () => {
+      const { handle, sent, cacheWrites, kept } = stalledHarness(
+        { insouth: async () => status(404)(), useast: async () => status(503)() },
+        { insouth: async () => status(201)() }
+      );
+      const response = await handle(apiWrite());
+      await Promise.all(kept);
+      expect(response.status).toBe(503);
+      expect(sent).toEqual(["euwest"]);
+      expect(cacheWrites).toEqual([]);
+    });
+
+    it("takes a 2xx probe answer without the ping result as inconclusive", async () => {
+      for (const answer of [ok, () => Response.json({ jsonrpc: "2.0", id: "another-id", result: {} }), () => new Response("not json")]) {
+        const { handle, sent, cacheWrites, kept } = stalledHarness({ insouth: async () => answer() }, {});
+        expect((await handle(apiWrite())).status).toBe(401);
+        await Promise.all(kept);
+        expect(sent).toEqual(["insouth", "useast"]);
+        expect(cacheWrites).toEqual([]);
+      }
+    });
+
+    it.each([
+      ["a JSON pong", pong],
+      ["an SSE pong", sse],
+      ["a missing-scope 403", missingScope]
+    ])("routes to and caches the region whose probe gives %s, behind an earlier inconclusive 404", async (_name, proof) => {
+      const key = await tokenKey();
+      const { handle, sent, entries, cacheWrites, kept } = stalledHarness(
+        { insouth: async () => status(404)(), useast: async () => proof() },
+        { insouth: async () => status(404)(), useast: async () => status(201)() }
+      );
+      expect((await handle(apiWrite())).status).toBe(201);
+      await Promise.all(kept);
+      expect(sent).toEqual(["useast"]);
+      expect(cacheWrites).toEqual(["put useast"]);
+      expect(entries.get(key)).toBe("useast");
     });
   });
 

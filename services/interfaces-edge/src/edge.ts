@@ -35,9 +35,10 @@ export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
 export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 
 /**
- * How long a region lookup waits for one region's token probe before it
- * aborts it, and for the cached region's answer before it also probes the
- * other regions in case the cache entry is stale.
+ * How long a region lookup waits for one region's token probe (its answer,
+ * then the body of a 2xx answer) before it gives up on it, and for the cached
+ * region's answer before it also probes the other regions in case the cache
+ * entry is stale.
  */
 export const LOOKUP_PROBE_DEADLINE_MS = 5_000;
 
@@ -50,12 +51,17 @@ export const REGION_ANSWER_DEADLINE_MS = 60_000;
 
 /**
  * The token probe: an MCP `ping`. A region authenticates the token on a POST
- * to its MCP path before anything else (401 Bearer for an unknown token) and
- * then answers `ping` without any other work (authenticating records the
- * token's last use), so any other answer that is not a retryable failure
- * proves the token.
+ * to its MCP path before anything else (401 Bearer for an unknown token, 403
+ * Bearer `insufficient_scope` for a token without the app's scope) and then
+ * answers `ping` without any other work (authenticating records the token's
+ * last use). Only that `ping` result or that 403 proves the token; see
+ * {@link classifyProbe}.
  */
-const PROBE_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: 'interfaces-edge-probe', method: 'ping' });
+const PROBE_ID = 'interfaces-edge-probe';
+const PROBE_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: PROBE_ID, method: 'ping' });
+
+/** The largest probe answer body the edge reads to find the `ping` result. */
+const PROBE_ANSWER_MAX_CHARS = 64 * 1024;
 
 /** How long a lookup waits for the region cache; a slow cache only costs a lookup. */
 export const REGION_CACHE_READ_DEADLINE_MS = 1_000;
@@ -71,10 +77,11 @@ export const REGION_CACHE_READ_DEADLINE_MS = 1_000;
  *   it the same way (CORS, 401 challenge, 405);
  * - a JWT token goes to the region that issued it;
  * - any other token goes to the region that last accepted it, else to the
- *   region whose token probe proves it. A token lives in one region only, so
- *   the request is sent once, to that region, unless the region rejects the
- *   token, which it does before any work; a token no region knows goes to the
- *   first region, which rejects it (or routes it) before any work.
+ *   region whose token probe proves it (its `ping` result or a 403
+ *   `insufficient_scope`). A token lives in one region only, so the request
+ *   is sent once, to that region, unless the region rejects the token, which
+ *   it does before any work; without a proof the request only moves to
+ *   another region after a 401 Bearer rejection.
  *
  * A challenge names stable metadata only when a document names the exact
  * requested URL as its resource, so a URL with a query or a malformed path
@@ -136,8 +143,13 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     const issuerId = issuerRegion(token, options.config.issuers);
     const issuer = site.regions.find((region) => region.id === issuerId);
     if (issuer) return answer(await deliver(issuer));
-    const probe = (region: EdgeRegion) =>
-      dispatch(region, (signal) => probeRequest(request, site, region, signal), LOOKUP_PROBE_DEADLINE_MS);
+    const probe = async (region: EdgeRegion): Promise<Probe> => {
+      const response = await dispatch(region, (signal) => probeRequest(request, site, region, signal), LOOKUP_PROBE_DEADLINE_MS);
+      const kind = await classifyProbe(response);
+      if (kind === 'failure') return { region, kind, response };
+      void discard(response);
+      return { region, kind, response: null };
+    };
     return answer(await sendToLookedUpRegion(site, token, { send: deliver, probe }, options));
   };
 }
@@ -174,23 +186,21 @@ async function sendToHealthyRegion(
  *
  * - the cached region's answer is returned unless it rejects the token; if it
  *   has not answered within the probe deadline, the other regions are probed
- *   meanwhile, and one that proves the token (the cached region is stale and
- *   will reject it) gets the request and replaces the cache entry;
+ *   meanwhile, and only one that proves the token (the cached region is stale
+ *   and will reject it) gets the request and replaces the cache entry; else
+ *   the cached region's answer is awaited, under the answer deadline;
  * - a cached region that rejects the token leads to probing the others;
- * - without a region that proves the token, the request goes to a region that
- *   rejected it, which answers before any work (a routing answer such as 404,
- *   405 or 400, or its 401), and that answer is returned unless it is a
- *   rejection and another region's probe failed (5xx, timeout or 429): the
- *   token may live there, so the first such failure is returned.
+ * - without a region that proves the token, see {@link answerUnproven}.
  *
- * Each request goes out under the answer deadline. Each lookup makes at most
- * one cache write, in the background through `waitUntil`, and the cache read
- * is bounded.
+ * An inconclusive probe answer (see {@link classifyProbe}) never picks or
+ * caches a region. Each request goes out under the answer deadline. Each
+ * lookup makes at most one cache write, in the background through
+ * `waitUntil`, and the cache read is bounded.
  */
 async function sendToLookedUpRegion(
   site: EdgeSite,
   token: string,
-  regional: { send: (region: EdgeRegion) => Promise<Response>; probe: (region: EdgeRegion) => Promise<Response> },
+  regional: { send: (region: EdgeRegion) => Promise<Response>; probe: (region: EdgeRegion) => Promise<Probe> },
   options: InterfacesEdgeOptions
 ): Promise<Response> {
   const background = (work: Promise<unknown>) => (options.waitUntil ? options.waitUntil(work) : void work);
@@ -231,10 +241,20 @@ async function sendToLookedUpRegion(
   return answerUnproven(answers, rejection, regional.send);
 }
 
-/** A token probe's answer from one region. */
+/**
+ * What a token probe shows about a region: `proof` that it holds the token,
+ * `rejection` (a 401 Bearer: it does not), `failure` (5xx, 429 or no answer:
+ * it may, but cannot serve now) or `inconclusive` (any other answer, such as a
+ * routing 404, 400, 405, 406 or 415 from a region without the MCP route: it
+ * may hold the token).
+ */
+type ProbeKind = 'proof' | 'rejection' | 'failure' | 'inconclusive';
+
+/** A token probe's result from one region; the answer is kept for a failure only. */
 interface Probe {
   region: EdgeRegion;
-  response: Response;
+  kind: ProbeKind;
+  response: Response | null;
 }
 
 /** The region whose probe proved the token, else every probe's answer in config order. */
@@ -244,56 +264,71 @@ interface Search {
 }
 
 /**
- * Without a region that proves the token: the answer of a region that
- * rejected it (the cached region's, else one the request is sent to now),
- * unless that is a rejection and a probe failed, as the token may live in the
- * failed region; then the first probe failure.
+ * Without a region that proves the token, the request goes in config order to
+ * the regions whose probe was inconclusive (only when no probe failed, as the
+ * token may live in the failed region) and then to the first region that
+ * rejected the token, unless the cached region already did. It moves on only
+ * after a 401 Bearer rejection, which a region gives before any work, so it
+ * never runs in two regions. The first other answer is returned (a routing
+ * answer such as 404, 405 or 400 with its CORS headers, or the home region's
+ * answer); after only rejections, the first probe failure, else the last
+ * rejection. Nothing is cached.
  */
 async function answerUnproven(
   answers: Probe[],
   rejection: Response | null,
   send: (region: EdgeRegion) => Promise<Response>
 ): Promise<Response> {
-  const failure = answers.find((probe) => isRetryableFailure(probe.response))?.response ?? null;
-  const rejecting = answers.find((probe) => rejectsToken(probe.response))?.region;
+  const failure = answers.find((probe) => probe.kind === 'failure')?.response ?? null;
   for (const { response } of answers) if (response !== failure) void discard(response);
-  const routed = rejection ?? (rejecting ? await send(rejecting) : null);
-  if (routed && !(failure && rejectsToken(routed))) {
-    void discard(failure);
-    return routed;
+  const rejecting = rejection ? undefined : answers.find((probe) => probe.kind === 'rejection')?.region;
+  const targets = answers
+    .filter((probe) => (probe.kind === 'inconclusive' && !failure) || probe.region === rejecting)
+    .map((probe) => probe.region);
+  let rejected = rejection;
+  for (const region of targets) {
+    const response = await send(region);
+    void discard(rejected);
+    if (!rejectsToken(response)) {
+      void discard(failure);
+      return response;
+    }
+    rejected = response;
   }
-  void discard(routed);
-  return failure ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+  if (failure) {
+    void discard(rejected);
+    return failure;
+  }
+  return rejected ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
 }
 
 /**
  * Probes every region at once and settles on the first that proves the
  * token, discarding the other probes' answers in the background; without
  * one, it waits for every probe (each bounded by the probe deadline) and
- * returns their answers in config order.
+ * returns them in config order. Only a proof ends the wait early.
  */
 async function findHome(
   regions: EdgeRegion[],
-  probe: (region: EdgeRegion) => Promise<Response>,
+  probe: (region: EdgeRegion) => Promise<Probe>,
   background: (work: Promise<unknown>) => void
 ): Promise<Search> {
   const probes = regions.map(probe);
   const home = await new Promise<EdgeRegion | null>((resolve) => {
     let left = probes.length;
     if (left === 0) resolve(null);
-    probes.forEach((answer, index) =>
-      void answer.then((response) => {
-        if (provesToken(response)) resolve(regions[index]);
+    for (const pending of probes) {
+      void pending.then((result) => {
+        if (result.kind === 'proof') resolve(result.region);
         else if (--left === 0) resolve(null);
-      })
-    );
+      });
+    }
   });
   if (home) {
-    for (const answer of probes) background(answer.then(discard));
+    for (const pending of probes) background(pending.then((result) => discard(result.response)));
     return { home, answers: [] };
   }
-  const responses = await Promise.all(probes);
-  return { home: null, answers: regions.map((region, index) => ({ region, response: responses[index] })) };
+  return { home: null, answers: await Promise.all(probes) };
 }
 
 /** The promise's value if it settles within `ms`, else `fallback`. */
@@ -316,9 +351,53 @@ function rejectsToken(response: Response): boolean {
   return response.status === 401 && /^bearer\b/i.test(response.headers.get('www-authenticate') ?? '');
 }
 
-/** Whether a probe shows the region authenticated the token: any answer but a rejection or a retryable failure. */
-function provesToken(response: Response): boolean {
-  return !rejectsToken(response) && !isRetryableFailure(response);
+/**
+ * What a token probe's answer shows. Proof is positive only: a 2xx whose body
+ * holds the result of the edge's `ping` (JSON, or an SSE `data:` line), or a
+ * 403 Bearer `insufficient_scope`. A 2xx body is read within the probe
+ * deadline and size limit; the caller discards what is left of it.
+ */
+async function classifyProbe(response: Response): Promise<ProbeKind> {
+  if (rejectsToken(response)) return 'rejection';
+  if (isRetryableFailure(response)) return 'failure';
+  const challenge = response.headers.get('www-authenticate') ?? '';
+  if (response.status === 403 && /^bearer\b/i.test(challenge) && /\berror="?insufficient_scope\b/i.test(challenge)) return 'proof';
+  if (response.status < 200 || response.status >= 300) return 'inconclusive';
+  const text = await readProbeAnswer(response);
+  return text !== null && isPingResult(text) ? 'proof' : 'inconclusive';
+}
+
+/** A probe answer's body as text, or null past the size limit or the probe deadline. */
+async function readProbeAnswer(response: Response): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const read = async (): Promise<string | null> => {
+    const decoder = new TextDecoder();
+    let text = '';
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      text += decoder.decode(next.value, { stream: true });
+      if (text.length > PROBE_ANSWER_MAX_CHARS) return null;
+    }
+    return text + decoder.decode();
+  };
+  const text = await raceDeadline(read().catch(() => null), LOOKUP_PROBE_DEADLINE_MS, null);
+  if (text === null) void reader.cancel().catch(() => undefined);
+  return text;
+}
+
+/** Whether a body holds the JSON-RPC result of the edge's `ping`, as JSON or in an SSE `data:` line. */
+function isPingResult(text: string): boolean {
+  const messages = [text, ...text.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5))];
+  return messages.some((message) => {
+    try {
+      const parsed: unknown = JSON.parse(message);
+      if (typeof parsed !== 'object' || parsed === null) return false;
+      const { jsonrpc, id, result } = parsed as Record<string, unknown>;
+      return jsonrpc === '2.0' && id === PROBE_ID && typeof result === 'object' && result !== null;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /** The regional path of a stable one: `/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>/...` on the API host. */
