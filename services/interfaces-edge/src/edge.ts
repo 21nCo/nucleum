@@ -36,9 +36,9 @@ export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 
 /**
  * How long a region lookup waits for one region's token probe, from sending it
- * through reading a 2xx answer's body, before it counts as a failure, and for the cached
- * region's answer before it also probes the other regions in case the cache
- * entry is stale.
+ * through reading a 2xx answer's whole body, before it counts as a failure,
+ * and for the cached region's answer before it also probes the other regions
+ * in case the cache entry is stale.
  */
 export const LOOKUP_PROBE_DEADLINE_MS = 5_000;
 
@@ -53,15 +53,19 @@ export const REGION_ANSWER_DEADLINE_MS = 60_000;
  * The token probe: an MCP `ping`. A region authenticates the token on a POST
  * to its MCP path before anything else (401 Bearer for an unknown token, 403
  * Bearer `insufficient_scope` for a token without the app's scope) and then
- * answers `ping` without any other work (authenticating records the token's
- * last use). Only that `ping` result or that 403 proves the token; see
- * {@link classifyProbe}.
+ * answers `ping` with a JSON body (the regional route sets
+ * `enableJsonResponse`) without any other work (authenticating records the
+ * token's last use). Only that `ping` result or that 403 proves the token;
+ * see {@link classifyProbe}.
  */
 const PROBE_ID = 'interfaces-edge-probe';
 const PROBE_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: PROBE_ID, method: 'ping' });
 
-/** The largest probe answer body the edge reads to find the `ping` result. */
-const PROBE_ANSWER_MAX_CHARS = 64 * 1024;
+/** The largest probe answer body, in bytes, the edge reads to find the `ping` result; a larger one is inconclusive. */
+const PROBE_ANSWER_MAX_BYTES = 64 * 1024;
+
+/** The Retry-After, in seconds, of the edge's 503 when it cannot tell which region holds a token. */
+const REGION_UNKNOWN_RETRY_AFTER_SECONDS = '5';
 
 /** How long a lookup waits for the region cache; a slow cache only costs a lookup. */
 export const REGION_CACHE_READ_DEADLINE_MS = 1_000;
@@ -80,8 +84,7 @@ export const REGION_CACHE_READ_DEADLINE_MS = 1_000;
  *   region whose token probe proves it (its `ping` result or a 403
  *   `insufficient_scope`). A token lives in one region only, so the request
  *   is sent once, to that region, unless the region rejects the token, which
- *   it does before any work; without a proof the request only moves to
- *   another region after a 401 Bearer rejection.
+ *   it does before any work; without a proof, see {@link answerUnproven}.
  *
  * A challenge names stable metadata only when a document names the exact
  * requested URL as its resource, so a URL with a query or a malformed path
@@ -267,41 +270,37 @@ interface Search {
 }
 
 /**
- * Without a region that proves the token, the request goes in config order to
- * the regions whose probe was inconclusive (one may be the home region), then
- * to the first region that rejected the token for its routing answer, unless
- * the cached region already rejected it. It moves on only after a 401 Bearer
- * rejection, which a region gives before any work, so it never runs in two
- * regions. The first other answer is returned (the home region's answer, or a
- * routing answer such as 404, 405 or 400 with its CORS headers); after only
- * rejections, the first probe failure, as the token may live in the failed
- * region, else the last rejection. Nothing is cached.
+ * Without a region that proves the token, one total rule decides, from the
+ * candidates: the regions whose probe failed or was inconclusive (the cached
+ * region is never probed, so one that rejected the token is never a
+ * candidate). Nothing is cached.
+ *
+ * - No candidate (every region rejected the token): the cached region's
+ *   rejection if it gave one, else the request goes once to the first region,
+ *   which rejects it before any work, for its routing or 401 answer.
+ * - One candidate: it is the only region that may hold the token, so the
+ *   request goes there once and its answer is returned as is.
+ * - Two or more: the request goes nowhere, as it may live in either. The
+ *   first probe failure in config order is returned as the region gave it
+ *   (status, Retry-After, CORS), else a 503 `region_unknown` with Retry-After.
  */
 async function answerUnproven(
   answers: Probe[],
   rejection: Response | null,
   send: (region: EdgeRegion) => Promise<Response>
 ): Promise<Response> {
-  const failure = answers.find((probe) => probe.kind === 'failure')?.response ?? null;
+  const candidates = answers.filter((probe) => probe.kind === 'failure' || probe.kind === 'inconclusive');
+  const failure = candidates.length > 1 ? (candidates.find((probe) => probe.kind === 'failure')?.response ?? null) : null;
   for (const { response } of answers) if (response !== failure) void discard(response);
-  const rejecting = rejection ? undefined : answers.find((probe) => probe.kind === 'rejection')?.region;
-  const targets = answers.filter((probe) => probe.kind === 'inconclusive').map((probe) => probe.region);
-  if (rejecting) targets.push(rejecting);
-  let rejected = rejection;
-  for (const region of targets) {
-    const response = await send(region);
-    void discard(rejected);
-    if (!rejectsToken(response)) {
-      void discard(failure);
-      return response;
-    }
-    rejected = response;
-  }
-  if (failure) {
-    void discard(rejected);
-    return failure;
-  }
-  return rejected ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+  if (candidates.length === 0) return rejection ?? send(answers[0].region);
+  void discard(rejection);
+  if (candidates.length === 1) return send(candidates[0].region);
+  return (
+    failure ??
+    problem(503, 'region_unknown', 'The region holding this token cannot be told now; retry the request.', {
+      'retry-after': REGION_UNKNOWN_RETRY_AFTER_SECONDS
+    })
+  );
 }
 
 /**
@@ -354,101 +353,80 @@ function rejectsToken(response: Response): boolean {
 }
 
 /**
- * What a token probe's answer shows. Proof is positive only: a 2xx whose body
- * holds the result of the edge's `ping` (JSON, or an SSE `data:` line), or a
- * 403 Bearer `insufficient_scope`. A 2xx body is read within the rest of the
- * probe deadline (`remainingMs`) and the size limit; a body that does not
- * arrive in time or fails is a failure.
+ * What a token probe's answer shows. Proof is positive only: a 2xx
+ * `application/json` answer whose whole body, at most
+ * {@link PROBE_ANSWER_MAX_BYTES} and read within the rest of the probe
+ * deadline (`remainingMs`), is the result of the edge's `ping`; or a 403 with
+ * one Bearer challenge whose one `error` is `insufficient_scope`. A body that
+ * fails or does not finish in time is a failure; any other answer (an SSE or
+ * other non-JSON 2xx, a larger body, a malformed challenge) is inconclusive.
  */
 async function classifyProbe(response: Response, remainingMs: number): Promise<ProbeKind> {
   if (rejectsToken(response)) return 'rejection';
   if (isRetryableFailure(response)) return 'failure';
-  if (response.status === 403 && bearerError(response.headers.get('www-authenticate') ?? '') === 'insufficient_scope') return 'proof';
-  if (response.status < 200 || response.status >= 300) return 'inconclusive';
-  const found = await holdsPingResult(response, remainingMs);
-  if (found === null) return 'failure';
-  return found ? 'proof' : 'inconclusive';
-}
-
-/**
- * Whether a probe answer's body holds the `ping` result, checked as each chunk
- * arrives (an SSE stream may stay open after its event), within the size
- * limit; null if the body fails or does not arrive within `ms`. The rest of
- * the body is cancelled.
- */
-async function holdsPingResult(response: Response, ms: number): Promise<boolean | null> {
-  const reader = response.body?.getReader();
-  if (!reader) return false;
-  const read = async (): Promise<boolean> => {
-    const decoder = new TextDecoder();
-    let text = '';
-    for (let next = await reader.read(); !next.done; next = await reader.read()) {
-      text += decoder.decode(next.value, { stream: true });
-      if (text.length > PROBE_ANSWER_MAX_CHARS) return false;
-      if (isPingResult(text, false)) return true;
-    }
-    return isPingResult(text + decoder.decode(), true);
-  };
-  const found = await raceDeadline(read().catch(() => null), Math.max(ms, 0), null);
-  void reader.cancel().catch(() => undefined);
-  return found;
-}
-
-/**
- * Whether a body holds the JSON-RPC result of the edge's `ping`: in a complete
- * SSE event (ended by a blank line; an unfinished last event is dropped, as
- * SSE does), or, once the body has ended, as the whole JSON body.
- */
-function isPingResult(text: string, ended: boolean): boolean {
-  const events = text.split(/\r?\n\r?\n/);
-  events.pop();
-  const data = events.map((event) =>
-    event
-      .split(/\r?\n/)
-      .filter((line) => line.startsWith('data:'))
-      .map((line) => line.slice(5))
-      .join('\n')
-  );
-  const messages = ended ? [text, ...data] : data;
-  return messages.some((message) => {
-    try {
-      const parsed: unknown = JSON.parse(message);
-      if (typeof parsed !== 'object' || parsed === null) return false;
-      const { jsonrpc, id, result } = parsed as Record<string, unknown>;
-      const success = typeof result === 'object' && result !== null && !Array.isArray(result) && !('error' in parsed);
-      return jsonrpc === '2.0' && id === PROBE_ID && success;
-    } catch {
-      return false;
-    }
-  });
-}
-
-/** The `error` parameter of a Bearer challenge, read with a linear scan that keeps quoted values whole. */
-function bearerError(challenge: string): string | null {
-  if (!/^bearer(?: |$)/i.test(challenge)) return null;
-  const params = challenge.slice('bearer'.length);
-  let at = 0;
-  while (at < params.length) {
-    while (params[at] === ' ' || params[at] === ',') at++;
-    const equals = params.indexOf('=', at);
-    if (equals < 0) return null;
-    const name = params.slice(at, equals).trim().toLowerCase();
-    let value: string;
-    if (params[equals + 1] === '"') {
-      const close = params.indexOf('"', equals + 2);
-      if (close < 0) return null;
-      value = params.slice(equals + 2, close);
-      at = close + 1;
-      const next = params.slice(at).trimStart();
-      if (next !== '' && !next.startsWith(',')) return null;
-    } else {
-      const comma = params.indexOf(',', equals + 1);
-      at = comma < 0 ? params.length : comma;
-      value = params.slice(equals + 1, at).trim();
-    }
-    if (name === 'error') return value;
+  if (response.status === 403) {
+    return bearerError(response.headers.get('www-authenticate') ?? '') === 'insufficient_scope' ? 'proof' : 'inconclusive';
   }
-  return null;
+  const mediaType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (response.status < 200 || response.status >= 300 || mediaType !== 'application/json' || !response.body) return 'inconclusive';
+  const reader = response.body.getReader();
+  const body = await raceDeadline(readAll(reader, PROBE_ANSWER_MAX_BYTES).catch(() => null), Math.max(remainingMs, 0), null);
+  void reader.cancel().catch(() => undefined);
+  if (body === null) return 'failure';
+  return body !== 'too_large' && isPingResult(new TextDecoder().decode(body)) ? 'proof' : 'inconclusive';
+}
+
+/** Whether a whole JSON body is the JSON-RPC success of the edge's `ping`: a non-array result object and no error. */
+function isPingResult(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
+    const { jsonrpc, id, result } = parsed as Record<string, unknown>;
+    const success = typeof result === 'object' && result !== null && !Array.isArray(result) && !('error' in parsed);
+    return jsonrpc === '2.0' && id === PROBE_ID && success;
+  } catch {
+    return false;
+  }
+}
+
+const AUTH_TOKEN = /[!#$%&'*+.^_`|~0-9A-Za-z-]+/y;
+const QUOTED_STRING = /"((?:[^"\\]|\\.)*)"/y;
+const OWS = /[ \t]*/y;
+
+/**
+ * The `error` parameter of a header holding exactly one Bearer challenge,
+ * read with a linear scan: null when the header is malformed, holds another
+ * challenge or a token68, or names `error` more than once.
+ */
+function bearerError(challenge: string): string | null {
+  const scheme = /^bearer +/i.exec(challenge);
+  if (!scheme) return null;
+  const at = { index: scheme[0].length };
+  const match = (pattern: RegExp) => {
+    pattern.lastIndex = at.index;
+    const found = pattern.exec(challenge);
+    if (found) at.index = pattern.lastIndex;
+    return found;
+  };
+  let error: string | null = null;
+  let errors = 0;
+  for (;;) {
+    const name = match(AUTH_TOKEN);
+    match(OWS);
+    if (!name || challenge[at.index++] !== '=') return null;
+    match(OWS);
+    const quoted = match(QUOTED_STRING);
+    const value = quoted ? quoted[1].replace(/\\(.)/g, '$1') : match(AUTH_TOKEN)?.[0];
+    if (value === undefined) return null;
+    if (name[0].toLowerCase() === 'error') {
+      error = value;
+      errors++;
+    }
+    match(OWS);
+    if (at.index === challenge.length) return errors === 1 ? error : null;
+    if (challenge[at.index++] !== ',') return null;
+    match(OWS);
+  }
 }
 
 /** The regional path of a stable one: `/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>/...` on the API host. */
@@ -527,14 +505,18 @@ async function readBody(request: Request): Promise<ArrayBuffer | null | 'too_lar
   if (request.method === 'GET' || request.method === 'HEAD' || !request.body) return null;
   if (Number(request.headers.get('content-length') ?? 0) > MAX_FORWARDED_BODY_BYTES) return 'too_large';
   const reader = request.body.getReader();
+  const body = await readAll(reader, MAX_FORWARDED_BODY_BYTES);
+  if (body === 'too_large') await reader.cancel();
+  return body === 'too_large' ? body : body.buffer;
+}
+
+/** A stream's bytes, counted as they arrive, or `too_large` as soon as they pass `max`; the caller cancels the rest. */
+async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>, max: number): Promise<Uint8Array<ArrayBuffer> | 'too_large'> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     size += next.value.byteLength;
-    if (size > MAX_FORWARDED_BODY_BYTES) {
-      await reader.cancel();
-      return 'too_large';
-    }
+    if (size > max) return 'too_large';
     chunks.push(next.value);
   }
   const body = new Uint8Array(size);
@@ -543,7 +525,7 @@ async function readBody(request: Request): Promise<ArrayBuffer | null | 'too_lar
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return body.buffer;
+  return body;
 }
 
 async function discard(response: Response | null): Promise<void> {

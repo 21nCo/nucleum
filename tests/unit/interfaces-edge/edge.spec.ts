@@ -221,13 +221,13 @@ describe("interfaces edge: forwarding by region lookup", () => {
     expect(entries.size).toBe(0);
   });
 
-  it("answers with a region's probe failure over other regions' rejections, the request reaching only a region that rejects the token", async () => {
+  it("sends the request once to the only region whose probe failed when every other region rejects the token, caching nothing", async () => {
     for (const failure of [() => new Response("unavailable", { status: 503 }), rateLimited]) {
-      const { handle, seen, entries } = harness({}, {}, { useast: failure });
+      const { handle, seen, entries } = harness({ useast: () => Response.json({ created: true }, { status: 201 }) }, {}, { useast: failure });
       const response = await handle(mcpCall(PAT));
 
-      expect(response.status).toBe(failure().status);
-      expect(seen.map((call) => call.region)).toEqual(["insouth"]);
+      expect(response.status).toBe(201);
+      expect(seen.map((call) => call.region)).toEqual(["useast"]);
       expect(entries.size).toBe(0);
     }
   });
@@ -257,17 +257,22 @@ describe("interfaces edge: forwarding by region lookup", () => {
     }
   });
 
-  it("answers 502 when a region cannot be probed and no other region knows the token", async () => {
-    const { handle, seen } = harness({}, {}, {
-      insouth: () => {
-        throw new TypeError("network");
-      }
-    });
+  it("sends to the one region that cannot be probed when the others reject the token, and answers 502 when two cannot be probed", async () => {
+    const network = () => {
+      throw new TypeError("network");
+    };
+    const single = harness({ insouth: ok }, {}, { insouth: network });
+    expect((await single.handle(mcpCall(PAT))).status).toBe(200);
+    expect(single.seen.map((call) => call.region)).toEqual(["insouth"]);
+    expect(single.entries.size).toBe(0);
+
+    const { handle, seen, entries } = harness({}, {}, { insouth: network, useast: network });
     const response = await handle(mcpCall(PAT));
 
     expect(response.status).toBe(502);
     expect(await response.json()).toMatchObject({ code: "region_unavailable" });
-    expect(seen.map((call) => call.region)).toEqual(["useast"]);
+    expect(seen).toEqual([]);
+    expect(entries.size).toBe(0);
   });
 
   it("returns the first region's routing answer and CORS headers for a token no region knows", async () => {
@@ -289,26 +294,27 @@ describe("interfaces edge: forwarding by region lookup", () => {
     expect(probed).toHaveLength(3);
   });
 
-  it("returns a probe's rate limit with its Retry-After and CORS headers, as the region gave them", async () => {
+  it("returns a probe's rate limit with its Retry-After and CORS headers, as the region gave them, when another region may also hold the token", async () => {
     const limited = () =>
       Response.json({ code: "rate_limited" }, { status: 429, headers: { "retry-after": "7", "access-control-allow-origin": "https://app.example" } });
-    const { handle, seen } = harness({}, {}, { useast: limited });
+    const { handle, seen, entries } = harness({}, {}, { useast: limited, euwest: () => Response.json({ code: "not_found" }, { status: 404 }) });
     const response = await handle(mcpCall(PAT, { headers: { origin: "https://app.example" } }));
 
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("7");
     expect(response.headers.get("access-control-allow-origin")).toBe("https://app.example");
-    expect(seen.map((call) => call.region)).toEqual(["insouth"]);
+    expect(seen).toEqual([]);
+    expect(entries.size).toBe(0);
   });
 
-  it("keeps a routing answer that comes before authentication when another region's probe fails", async () => {
+  it("returns the routing answer of the only region whose probe failed, the request reaching no region that rejected the token", async () => {
     const notAllowed = () => Response.json({ code: "method_not_allowed" }, { status: 405, headers: { allow: "POST" } });
-    const { handle, seen, entries } = harness({ insouth: notAllowed }, {}, { insouth: rejectedProbe, useast: rateLimited });
+    const { handle, seen, entries } = harness({ useast: notAllowed }, {}, { insouth: rejectedProbe, useast: rateLimited });
     const response = await handle(new Request("https://mcp.memotron.app/mcp", { headers: { authorization: `Bearer ${PAT}` } }));
 
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toBe("POST");
-    expect(seen.map((call) => [call.region, call.method])).toEqual([["insouth", "GET"]]);
+    expect(seen.map((call) => [call.region, call.method])).toEqual([["useast", "GET"]]);
     expect(entries.size).toBe(0);
   });
 
@@ -827,16 +833,30 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
     });
   });
 
-  it("answers 504 after the probe deadline when no region proves the token, never calling it unknown or sending it where it may live", async () => {
+  it("sends the request once to a home whose ping outlasts the probe deadline when every other region rejects the token", async () => {
     await withStepTimers(async () => {
-      const { handle, sent, aborted, entries } = stalledHarness({ useast: never }, {});
+      const { handle, sent, aborted, cacheWrites, kept } = stalledHarness({ useast: never }, { useast: async () => status(201)() });
+      const { response, elapsed } = await settle(handle(apiWrite()));
+      await Promise.all(kept);
+      expect(response.status).toBe(201);
+      expect(elapsed).toBeGreaterThanOrEqual(LOOKUP_PROBE_DEADLINE_MS);
+      expect(elapsed).toBeLessThanOrEqual(LOOKUP_PROBE_DEADLINE_MS + 200);
+      expect(sent).toEqual(["useast"]);
+      expect(aborted).toEqual(["useast"]);
+      expect(cacheWrites).toEqual([]);
+    });
+  });
+
+  it("answers 504 after the probe deadline when two regions may hold the token, sending the request nowhere", async () => {
+    await withStepTimers(async () => {
+      const { handle, sent, aborted, entries } = stalledHarness({ useast: never, euwest: never }, {});
       const { response, elapsed } = await settle(handle(apiWrite()));
       expect(response.status).toBe(504);
       expect(await response.json()).toMatchObject({ code: "region_timeout" });
       expect(elapsed).toBeGreaterThanOrEqual(LOOKUP_PROBE_DEADLINE_MS);
       expect(elapsed).toBeLessThanOrEqual(LOOKUP_PROBE_DEADLINE_MS + 200);
-      expect(sent).toEqual(["insouth"]);
-      expect(aborted).toEqual(["useast"]);
+      expect(sent).toEqual([]);
+      expect(aborted).toEqual(["useast", "euwest"]);
       expect(entries.size).toBe(0);
     });
   });
@@ -860,10 +880,7 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
 
   describe("only a positive probe proof picks or caches a region", () => {
     const inconclusive = [400, 404, 405, 406, 415].map((code) => [code] as const);
-    const sse = () =>
-      new Response(`event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`, {
-        headers: { "content-type": "text/event-stream" }
-      });
+    const PONG_TEXT = JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} });
     const missingScope = () =>
       Response.json({ code: "insufficient_scope" }, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron", error="insufficient_scope"' } });
 
@@ -902,7 +919,7 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       });
     });
 
-    it("without a proof, sends to an inconclusive region first in config order and caches nothing", async () => {
+    it("without a proof, sends the request once to the only inconclusive region and returns its answer as is, caching nothing", async () => {
       const lives = stalledHarness({ insouth: async () => status(404)() }, { insouth: async () => status(201)() });
       expect((await lives.handle(apiWrite())).status).toBe(201);
       await Promise.all(lives.kept);
@@ -912,24 +929,36 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       const unknown = stalledHarness({ insouth: async () => status(404)() }, {});
       expect((await unknown.handle(apiWrite())).status).toBe(401);
       await Promise.all(unknown.kept);
-      expect(unknown.sent).toEqual(["insouth", "useast"]);
+      expect(unknown.sent).toEqual(["insouth"]);
       expect(unknown.cacheWrites).toEqual([]);
     });
 
-    it("without a proof, lets an inconclusive home serve the request despite another region's failed probe, caching nothing", async () => {
-      const { handle, sent, cacheWrites, kept } = stalledHarness(
-        { insouth: async () => status(404)(), useast: async () => status(503)() },
-        { insouth: async () => status(201)() }
+    it("without a proof, returns a home's failed probe with its Retry-After when another region is inconclusive, sending the request nowhere", async () => {
+      const { handle, sent, probed, cacheWrites, kept } = stalledHarness(
+        { insouth: async () => status(404)(), useast: async () => status(503, { "retry-after": "7" })() },
+        { insouth: async () => status(404)(), useast: async () => status(201)() }
       );
       const response = await handle(apiWrite());
       await Promise.all(kept);
-      expect(response.status).toBe(201);
-      expect(sent).toEqual(["insouth"]);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("7");
+      expect(sent).toEqual([]);
+      expect(probed).toEqual(["insouth", "useast", "euwest"]);
       expect(cacheWrites).toEqual([]);
+    });
 
-      const elsewhere = stalledHarness({ insouth: async () => status(404)(), useast: async () => status(503)() }, {});
-      expect((await elsewhere.handle(apiWrite())).status).toBe(503);
-      expect(elsewhere.sent).toEqual(["insouth", "euwest"]);
+    it("without a proof, answers 503 region_unknown with Retry-After when two regions are inconclusive, sending the request nowhere", async () => {
+      const { handle, sent, cacheWrites, kept } = stalledHarness(
+        { insouth: async () => status(404)(), useast: async () => status(404)() },
+        { insouth: async () => status(404)(), useast: async () => status(201)() }
+      );
+      const response = await handle(apiWrite());
+      await Promise.all(kept);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("5");
+      expect(await response.json()).toMatchObject({ code: "region_unknown" });
+      expect(sent).toEqual([]);
+      expect(cacheWrites).toEqual([]);
     });
 
     it("without a proof, asks inconclusive regions before a rejecting region whose routing answer could hide the home", async () => {
@@ -944,25 +973,27 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       expect(cacheWrites).toEqual([]);
     });
 
-    it("gives a probe one deadline through its body: a 2xx whose body stalls is a failure, its stream cancelled", async () => {
+    it("gives a probe one deadline through its body: a 2xx whose body stalls is a failure, its stream cancelled, and the only candidate gets the request once", async () => {
       await withStepTimers(async () => {
         let streamCancelled = false;
         const stalledBody = () =>
           new Response(new ReadableStream({ cancel: () => void (streamCancelled = true) }), { headers: { "content-type": "application/json" } });
-        const { handle, sent, cacheWrites, kept } = stalledHarness({ insouth: () => after(3_000, stalledBody) }, {});
+        const { handle, sent, cacheWrites, kept } = stalledHarness(
+          { insouth: () => after(3_000, stalledBody) },
+          { insouth: async () => status(201)() }
+        );
         const { response, elapsed } = await settle(handle(apiWrite()));
         await Promise.all(kept);
-        expect(response.status).toBe(504);
-        expect(await response.json()).toMatchObject({ code: "region_timeout" });
+        expect(response.status).toBe(201);
         expect(elapsed).toBeGreaterThanOrEqual(LOOKUP_PROBE_DEADLINE_MS);
         expect(elapsed).toBeLessThanOrEqual(LOOKUP_PROBE_DEADLINE_MS + 200);
-        expect(sent).toEqual(["useast"]);
+        expect(sent).toEqual(["insouth"]);
         expect(cacheWrites).toEqual([]);
         expect(streamCancelled).toBe(true);
       });
     });
 
-    it("takes no proof from an unfinished SSE event or JSON body that the next chunk spoils", async () => {
+    it("takes no proof from a JSON body whose first chunk looks like a pong or an SSE event until the next chunk spoils it", async () => {
       const result = JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} });
       for (const [first, rest] of [[`data: ${result}`, "x\n\n"], [result, " trailing"]]) {
         const spoiled = () =>
@@ -972,7 +1003,8 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
                 controller.enqueue(new TextEncoder().encode(first));
                 setImmediate(() => (controller.enqueue(new TextEncoder().encode(rest)), controller.close()));
               }
-            })
+            }),
+            { headers: { "content-type": "application/json" } }
           );
         const key = await tokenKey();
         const { handle, sent, entries, kept } = stalledHarness(
@@ -999,46 +1031,62 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       ["an SSE pong whose event never ends", () =>
         new Response(`data: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}`, { headers: { "content-type": "text/event-stream" } })],
       ["an SSE pong past the size limit", () =>
-        new Response(`: ${"x".repeat(70_000)}\n\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`, {
+        new Response(`: ${"x".repeat(70_000)}\n\ndata: ${PONG_TEXT}\n\n`, {
           headers: { "content-type": "text/event-stream" }
-        })]
-    ])("takes no proof from %s, so the home's proof wins", async (_name, malformed) => {
-      const key = await tokenKey();
-      const { handle, sent, entries, kept } = stalledHarness(
-        { insouth: async () => malformed(), useast: () => after(20, pong) },
-        { useast: async () => status(201)() }
-      );
+        })],
+      ["a complete SSE pong", () => new Response(`event: message\ndata: ${PONG_TEXT}\n\n`, { headers: { "content-type": "text/event-stream" } })],
+      ["an SSE pong ended by bare CR line endings", () => new Response(`data: ${PONG_TEXT}\r\r`, { headers: { "content-type": "text/event-stream" } })],
+      ["an application/json body framed as an SSE event", () => new Response(`data: ${PONG_TEXT}\n\n`, { headers: { "content-type": "application/json" } })],
+      ["a pong labelled text/plain", () => new Response(PONG_TEXT, { headers: { "content-type": "text/plain" } })],
+      ["a JSON pong of more than 64 KiB in fewer than 64 Ki characters", () =>
+        Response.json({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: { pad: "\u00e9".repeat(40_000) } })],
+      ["a 403 that repeats its error", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", error="insufficient_scope"' } })],
+      ["a 403 whose errors conflict", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", error="invalid_token"' } })],
+      ["a 403 holding a second challenge", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope", Basic realm="memotron"' } })],
+      ["a 403 whose quoted value never closes", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope' } })]
+    ])("takes no proof from %s: as the only candidate the region gets the request once, and nothing is cached", async (_name, malformed) => {
+      const { handle, sent, cacheWrites, kept } = stalledHarness({ insouth: async () => malformed() }, { insouth: async () => status(201)() });
       expect((await handle(apiWrite())).status).toBe(201);
       await Promise.all(kept);
-      expect(sent).toEqual(["useast"]);
-      expect(entries.get(key)).toBe("useast");
+      expect(sent).toEqual(["insouth"]);
+      expect(cacheWrites).toEqual([]);
     });
 
-    it("takes a matching SSE ping event as proof as soon as it arrives, even while the stream stays open", async () => {
-      const key = await tokenKey();
-      await withStepTimers(async () => {
-        let streamCancelled = false;
-        const event = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`;
-        const openStream = () =>
-          new Response(
-            new ReadableStream({
-              start: (controller) => controller.enqueue(new TextEncoder().encode(event)),
-              cancel: () => void (streamCancelled = true)
-            }),
-            { headers: { "content-type": "text/event-stream" } }
-          );
-        const { handle, sent, entries, kept } = stalledHarness(
-          { insouth: async () => status(503)(), useast: async () => openStream() },
-          { useast: async () => status(201)() }
+    it("reads a JSON probe body up to exactly 64 KiB by byte count, in any chunks, and parses it once at its end", async () => {
+      const bare = JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: { pad: "" } });
+      const exact = bare.replace('"pad":""', `"pad":"${"x".repeat(64 * 1024 - bare.length)}"`);
+      expect(new TextEncoder().encode(exact).byteLength).toBe(64 * 1024);
+      const chunked = (text: string, size: number) => () => {
+        const bytes = new TextEncoder().encode(text);
+        return new Response(
+          new ReadableStream({
+            start: (controller) => {
+              for (let at = 0; at < bytes.length; at += size) controller.enqueue(bytes.slice(at, at + size));
+              controller.close();
+            }
+          }),
+          { headers: { "content-type": "application/json; charset=utf-8" } }
         );
-        const { response, elapsed } = await settle(handle(apiWrite()));
-        await Promise.all(kept);
-        expect(response.status).toBe(201);
-        expect(elapsed).toBeLessThan(LOOKUP_PROBE_DEADLINE_MS);
-        expect(sent).toEqual(["useast"]);
-        expect(entries.get(key)).toBe("useast");
-        expect(streamCancelled).toBe(true);
-      });
+      };
+      for (const [proof, cached] of [[chunked(exact, 64 * 1024), true], [chunked(exact, 97), true], [chunked(`${exact} `, 64 * 1024 + 1), false]] as const) {
+        const parse = vi.spyOn(JSON, "parse");
+        try {
+          const key = await tokenKey();
+          parse.mockClear();
+          const { handle, sent, entries, kept } = stalledHarness({ insouth: async () => proof() }, { insouth: async () => status(201)() });
+          expect((await handle(apiWrite())).status).toBe(201);
+          await Promise.all(kept);
+          expect(sent).toEqual(["insouth"]);
+          expect(entries.has(key)).toBe(cached);
+          expect(parse.mock.calls.filter(([text]) => String(text).includes("interfaces-edge-probe")).length).toBe(cached ? 1 : 0);
+        } finally {
+          parse.mockRestore();
+        }
+      }
     });
 
     it("takes a 2xx probe answer without the ping result as inconclusive", async () => {
@@ -1046,14 +1094,13 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
         const { handle, sent, cacheWrites, kept } = stalledHarness({ insouth: async () => answer() }, {});
         expect((await handle(apiWrite())).status).toBe(401);
         await Promise.all(kept);
-        expect(sent).toEqual(["insouth", "useast"]);
+        expect(sent).toEqual(["insouth"]);
         expect(cacheWrites).toEqual([]);
       }
     });
 
     it.each([
       ["a JSON pong", pong],
-      ["an SSE pong", sse],
       ["a missing-scope 403", missingScope]
     ])("routes to and caches the region whose probe gives %s, behind an earlier inconclusive 404", async (_name, proof) => {
       const key = await tokenKey();
