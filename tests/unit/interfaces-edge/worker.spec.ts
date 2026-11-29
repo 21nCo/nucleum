@@ -58,7 +58,11 @@ describe("interfaces edge worker", () => {
 
     expect(response.status).toBe(200);
     expect(fetchSpy).not.toHaveBeenCalled();
-    const [forwarded] = binding.fetch.mock.calls[0];
+    expect(binding.fetch).toHaveBeenCalledTimes(2);
+    const [probe] = binding.fetch.mock.calls[0];
+    expect(probe.url).toBe("https://account-insouth.pointron.app/mcp/pointron");
+    expect(probe.headers.get("authorization")).toBe("Bearer test-personal-access-token");
+    const [forwarded] = binding.fetch.mock.calls[1];
     expect(forwarded.url).toBe("https://account-insouth.pointron.app/mcp/pointron?trace=1");
     expect(forwarded.method).toBe("POST");
     expect(forwarded.headers.get("authorization")).toBe("Bearer test-personal-access-token");

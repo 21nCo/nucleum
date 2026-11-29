@@ -23,25 +23,27 @@ every request to the caller's home region.
   the region lookup or its cache.
 - **A token whose `iss` is a region's account origin** (a JWT) goes to that
   region only.
-- **Any other token** (a personal access token) goes to the region the colo
-  last saw accept it (Cache API, one hour, keyed by the token's SHA-256), else
-  to each region in config order until one does not answer with a 401 Bearer
-  challenge. A token lives in one region and regions reject unknown tokens
-  before doing any work, so trying another region has no side effects. A
-  server error or a 429 from a region is returned only if no later region
-  accepts the token, and is never cached; one from the token's issuer or
-  cached region is returned as is. Only a success or a missing-scope 403 is
-  cached, because other 4xx answers can come before authentication. A region
-  that has not answered within 5 seconds is left pending, never resent or
-  aborted (it may be the token's home, already serving the request), while
-  the next region is asked. An answer that proves the token is used as soon
-  as it arrives; any other answer waits for the regions before it, so the
-  configured order still decides which answer or retryable failure is
-  returned. The lookup waits 30 seconds in all; if a region is still pending
-  then, the answer is a 504, never a 401. Pending attempts and cache writes
-  are kept running through `ctx.waitUntil`, late answers are discarded, and
-  the cache read waits at most 1 second. A slow cached region stays cached
-  unless it rejects the token or another region accepts it.
+- **Any other token** (a personal access token) is sent once, to its home
+  region: the region the colo last saw prove it (Cache API, one hour, keyed by
+  the token's SHA-256; the read waits at most 1 second), else the region whose
+  token probe proves it. The probe is an MCP `ping` to `/mcp/<app>` carrying
+  only the token (and `CF-Connecting-IP`): a region authenticates the token
+  before it reads the message, answering 401 Bearer for a token it does not
+  hold and 403 `insufficient_scope` for one without the app's scope, and then
+  answers `ping` without doing any work. Every region is probed at once, each
+  probe is aborted after 5 seconds, and the first success or missing-scope 403
+  picks the region. A token lives in one region, so no request runs in two.
+  - The cached region's answer is returned as is (a server error, a 429 or a
+    slow answer too, as it may have served the request) unless it is a 401
+    Bearer rejection, which a region gives before any work; then the other
+    regions are probed.
+  - Without a region that proves the token the request is not sent: the
+    answer is the first probe failure in config order (5xx, a 504 for a probe
+    that timed out, or a 429 with its `Retry-After`), else the 401 when every
+    region rejects the token, else a 502.
+  - A lookup makes one cache write, in the background through `ctx.waitUntil`:
+    the proving region, or a delete when the cached region rejected the token
+    and no region proved it. Unused probe answers are discarded.
 
 Every forwarded request keeps its method, path, query, headers (except
 `Cookie`, so `Authorization` and `CF-Connecting-IP` reach the region) and
