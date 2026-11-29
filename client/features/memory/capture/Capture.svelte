@@ -46,6 +46,7 @@
   import EdgeButton from "@21n/ui/elements/button/EdgeButton.svelte";
   import {
     closeCapturePageAfterReset,
+    dismissCapture,
     closeCaptureLayer,
     isCaptureSaveShortcut,
     resetCaptureAfterSave
@@ -329,7 +330,7 @@
             >
               <button
                 class="flex w-12 h-12 text-fgs3 hover:bg-bgs3 bg-bgs2 rounded-full items-center justify-center"
-                onclick={reset}
+                onclick={() => dismissCapture(reset, onClose)}
               >
                 <Icon icon="cross" />
               </button>
