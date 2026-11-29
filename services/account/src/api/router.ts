@@ -912,19 +912,6 @@ async function createRecord(
     }
   });
   if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
-  // A lapsed key whose holder stored this body's record replays it without
-  // writing, as a settled key does (also once encryption is on), and brings
-  // the search index up to it with the encryption-aware reconciliation
-  // record-set replays use, since the holder may have stopped before
-  // indexing. With no such record, or when storage cannot be read, its
-  // write answers 409 until the claim ends (`KeyState`).
-  if (keyed.state === 'lapsed') {
-    const stored = await lapsedEvidence(caller, keyed, () => storedKeyedRecord(app, contract, caller, id, body));
-    if (stored) {
-      await indexReplayedSet(app, caller, contract.resource, [id]);
-      return respond(stored, true);
-    }
-  }
   // A create still in progress under this key needs no wait: its id is
   // taken, so this insert either replays it by its mutation id or fails the
   // body match.
@@ -981,7 +968,7 @@ async function updateRecord(
   if (keyed.state === 'done') return respond(await getRecord(app, contract, caller, id), true);
   // Two overlapping updates would each derive fields such as a completion
   // time, so the later one waits for the first instead of writing.
-  if (keyed.state === 'in_progress' || keyed.state === 'lapsed') throw idempotencyInProgress(keyed);
+  if (keyed.state === 'in_progress') throw idempotencyInProgress();
   return keyed.write(async (committed) => {
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
@@ -1107,15 +1094,6 @@ export async function createRecordSet(
       return await replay(async () => undefined);
     }
     if (keyed.state === 'in_progress') throw idempotencyInProgress();
-    if (keyed.state === 'lapsed') {
-      // A set stored under this key replays only when storage proves this
-      // body wrote it, then without writing, as a settled key's does (also
-      // once encryption is on, and as a conflict once the set is hidden).
-      // With no stored set its write answers 409 until the claim ends (`KeyState`).
-      const provenance = await lapsedEvidence(caller, keyed, () => keyedProvenance(caller, contract.resource, buildRecordSet(write, ids)));
-      if (provenance === 'reused') throw idempotencyKeyReused();
-      if (provenance === 'proven') return await replay(async () => undefined);
-    }
     return await keyed.write(async (committed) => {
       const records = buildRecordSet(write, ids);
       await refuseEncrypted(caller).catch(async (error: unknown) => {
@@ -1338,21 +1316,6 @@ function unsetField(resource: string, name: string, value: unknown): boolean {
     readonly { name: string; default?: unknown }[] | undefined)?.find((field) => field.name === name);
   return declared?.default !== undefined &&
     canonicalJson(value) === canonicalJson(serializeField(resolveApiField(resource, name), declared.default));
-}
-
-/**
- * Reads a lapsed key's stored evidence. A read that fails proves nothing,
- * so the request answers 409 with the claim's Retry-After, as a lapsed key
- * without evidence does, and writes nothing.
- */
-async function lapsedEvidence<T>(caller: Caller, keyed: KeyedWrite, read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
-    if (error instanceof ApiProblem && error.status < 500) throw error;
-    caller.services.logError?.('v1 idempotency evidence read failed for a lapsed key', failureSummary(error));
-    throw idempotencyInProgress(keyed);
-  }
 }
 
 function isIdConflict(result: MutationResult): boolean {
@@ -2026,16 +1989,7 @@ async function readBody(ctx: RouteContext): Promise<unknown> {
   }
 }
 
-/**
- * `lapsed`: the request holding the key outlived its lease without settling
- * (a lost process, or a write slower than the lease), so whether its write
- * committed is unknown until its claim expires. A create or record set whose
- * keyed write storage proves for this body replays it without writing; any
- * other request answers 409 with `Retry-After` until the claim ends, and
- * never writes under a claim it does not hold: fencing such a write against
- * the holder's is TIDY-687's (owner decision 2026-11-30).
- */
-type KeyState = 'new' | 'in_progress' | 'lapsed' | 'done';
+type KeyState = 'new' | 'in_progress' | 'done';
 
 interface KeyedWrite {
   enabled: boolean;
@@ -2047,14 +2001,11 @@ interface KeyedWrite {
   mutation: Row;
   /**
    * `done` when a request with this key and body already wrote, and
-   * `in_progress` while one is still writing, `lapsed` when one stopped
-   * without settling; `new` otherwise.
+   * `in_progress` while one is still writing; `new` otherwise.
    */
   state: KeyState;
-  /** For a `lapsed` key: seconds until its claim ends. */
-  retryAfterSeconds?: number;
   /**
-   * Runs the write; for a `lapsed` key it answers 409 without running it. `perform` calls `committed` as soon as its mutation is
+   * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
    * before that frees the claim this request holds. A write that passes
@@ -2085,16 +2036,19 @@ interface KeyClaim {
  * it refuses the key with another body, answers a settled key without
  * writing again, and shows a key still being written. Every claim write
  * replaces the record only at the version it read, so a holder whose claim
- * was replaced can neither settle nor free the newer claim. A claim whose
- * holder outlived its lease without settling stays bound to its body: with
- * no commit evidence it is never taken over (see `KeyState`).
+ * was replaced can neither settle nor free the newer claim.
+ *
+ * A lapsed key (its holder outlived its lease without settling: a lost
+ * process, or a write slower than the lease) may have committed, which
+ * ApiFn's `"none"` recovery cannot tell, so it answers 409 with the claim's
+ * `Retry-After` here, before any handler reads storage or writes: no replay
+ * from stored evidence and no write under a claim this request does not hold.
  *
  * Interim contract (owner decisions 2026-11-29 and 2026-11-30, TIDY-688):
  * until TIDY-687 couples replay to DataFn's transaction receipts and fences
- * writes by the claim, a lapsed key answers 409 until its claim ends unless
- * storage proves a create's or record set's keyed write for this body; an
- * update that throws before committing frees its claim, while a create or
- * record set keeps it after an ambiguous failure (settled when storage shows
+ * writes by the claim (recovering or taking over a lapsed key), an update
+ * that throws before committing frees its claim, while a create or record
+ * set keeps it after an ambiguous failure (settled when storage shows
  * its keyed write); overlapping keyed creates stay one write through their
  * keyed id. A durable claim store for Node and evicting released claims are
  * deferred to TIDY-689.
@@ -2138,11 +2092,7 @@ async function idempotency(
     case 'conflict': throw idempotencyKeyReused();
     case 'replay': return keyed('done');
     case 'in_progress': return keyed('in_progress');
-    case 'indeterminate': {
-      // Nothing writes under a lapsed claim this request does not hold.
-      const lapsed: KeyedWrite = { ...keyed('lapsed'), retryAfterSeconds: Math.ceil(claimed.retryAfterMs / 1000) };
-      return { ...lapsed, write: async () => { throw idempotencyInProgress(lapsed); } };
-    }
+    case 'indeterminate': throw lapsedKeyInProgress(claimed.retryAfterMs);
     case 'acquired': break;
   }
   const { token } = claimed;
@@ -2266,12 +2216,14 @@ function invalidIdempotencyKey(): ApiProblem {
   return parameterProblem('Idempotency-Key', 'Idempotency-Key must be 1 to 255 visible ASCII characters.');
 }
 
-function idempotencyInProgress(keyed?: KeyedWrite): ApiProblem {
-  if (keyed?.state === 'lapsed') {
-    return new ApiProblem(409, 'idempotency_in_progress',
-      'A request with this Idempotency-Key stopped before it was known to finish, and it may have applied; read the record before retrying, or retry with this key after Retry-After.',
-      {}, { 'retry-after': String(Math.max(1, keyed.retryAfterSeconds ?? 1)) });
-  }
+/** A lapsed key answers 409 until its claim ends: its holder's write may have committed. */
+function lapsedKeyInProgress(retryAfterMs: number): ApiProblem {
+  return new ApiProblem(409, 'idempotency_in_progress',
+    'A request with this Idempotency-Key stopped before it was known to finish, and it may have applied; read the record before retrying, or retry with this key after Retry-After.',
+    {}, { 'retry-after': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) });
+}
+
+function idempotencyInProgress(): ApiProblem {
   return new ApiProblem(409, 'idempotency_in_progress',
     'A request with this Idempotency-Key is still being processed; retry shortly.', {}, { 'retry-after': '1' });
 }

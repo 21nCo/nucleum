@@ -75,8 +75,6 @@ function servicesAround(hooks: {
   loseCommitAcknowledgement?: boolean;
   /** Fails the first read of the encryption setting, before the write reaches DataFn. */
   encryptionReadFailsOnce?: boolean;
-  /** Fails every lookup of stored records, as a sync database that is unavailable. */
-  storedLookupsFail?: boolean;
   /**
    * Sends each step as a transact call of its own and stops at the first
    * failed one, as DataFn retries a transact call when its transaction is
@@ -119,6 +117,8 @@ function servicesAround(hooks: {
   beforeUpserts?: ((index: Map<string, Body>) => Promise<void>)[];
 } = {}) {
   const transacts: Step[][] = [];
+  /** Every lookup of stored records or the encryption setting, by resource and id, in order. */
+  const lookups: string[] = [];
   /** Every document upserted, in order. */
   const indexed: Body[] = [];
   /** The ids of every document removed, in order. */
@@ -142,6 +142,7 @@ function servicesAround(hooks: {
   const services: InterfaceApiServices = {
     authenticate: (request) => harness.services.auth.provider.authenticate(request),
     readStored: async (resource, id, namespace) => {
+      lookups.push(`${resource}:${id}`);
       if (hooks.encryptionReadFails && upsertSent && id === 'kv:nucleum:e2ee') throw new Error('kv store unavailable');
       if (failEncryptionRead && id === 'kv:nucleum:e2ee') {
         failEncryptionRead = false;
@@ -150,8 +151,8 @@ function servicesAround(hooks: {
       return harness.services.readSyncRecord(resource, id, namespace);
     },
     findStored: async (resource, where, namespace) => {
+      lookups.push(resource);
       if (hooks.storedReadFails && upsertSent && resource === 'node') throw new Error('sync database unavailable');
-      if (hooks.storedLookupsFail) throw new Error('sync database unavailable');
       return harness.services.findSyncRecords(resource, where, namespace);
     },
     inWriteTransaction: async (check, write) => {
@@ -239,7 +240,7 @@ function servicesAround(hooks: {
     captureNote((write) => createRecordSet('memotron', services, new Request(`${base}/mcp/memotron`, {
       method: 'POST', headers
     }), write), input);
-  return { send, transacts, indexed, unindexed, removalAttempts, logged, index, checks };
+  return { send, transacts, lookups, indexed, unindexed, removalAttempts, logged, index, checks };
 }
 
 /**
@@ -1142,23 +1143,22 @@ describe('createRecordSet', () => {
     expect(overlapping.transacts).toEqual([]);
   });
 
-  it('replays a set whose holder committed but never settled once its lease lapsed, without writing, also once encryption is on', async () => {
+  it('answers a lapsed key whose holder committed this body\'s set 409 with Retry-After, without reading or replaying the set or writing', async () => {
     const claims = new Map<string, string>();
     const idempotencyKey = `record-set-${randomUUID()}`;
     // The holder commits, then its settle never lands.
     const first = servicesAround({ idempotencyStore: unsettledClaims(claims) });
     const rows = await created(await first.send({ text, idempotencyKey }));
     expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
-    await seed(encryption(true));
-    try {
-      const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
-      const replayed = await retry.send({ text, idempotencyKey });
-      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
-      expect((await created(replayed)).map((row) => row.id)).toEqual(rows.map((row) => row.id));
-      expect(retry.transacts).toEqual([]);
-    } finally {
-      await seed(encryption(false));
-    }
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    // Only TIDY-687's receipts can show the stored set is this body's, so it never answers as a replay.
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(response.headers.get('idempotent-replayed')).toBeNull();
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
+    expect(retry.lookups).toEqual([]);
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
   });
 
   it('answers a lapsed key with no stored set 409 with Retry-After and never writes it', async () => {
@@ -1173,53 +1173,10 @@ describe('createRecordSet', () => {
     await problem(response, 409, 'idempotency_in_progress');
     expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
     // Only TIDY-687's fence makes a rerun under a claim this request does not hold safe.
+    expect(retry.lookups).toEqual([]);
     expect(retry.transacts).toEqual([]);
     expect(await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)))).toEqual([]);
     expect([...claims.keys()].every((key) => key.startsWith('v1-idempotency-claim:'))).toBe(true);
-  });
-
-  it('answers a lapsed key whose stored set cannot be read 409 with Retry-After and never writes it', async () => {
-    const claims = new Map<string, string>();
-    const idempotencyKey = `record-set-${randomUUID()}`;
-    await created(await servicesAround({ idempotencyStore: unsettledClaims(claims) }).send({ text, idempotencyKey }));
-    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims), storedLookupsFail: true });
-    const response = await retry.send({ text, idempotencyKey });
-    await problem(response, 409, 'idempotency_in_progress');
-    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
-    expect(retry.transacts).toEqual([]);
-  });
-
-  it('answers a lapsed key whose committed set was trashed since with idempotency_conflict, also once encryption is on', async () => {
-    const claims = new Map<string, string>();
-    const idempotencyKey = `record-set-${randomUUID()}`;
-    const rows = await created(await servicesAround({ idempotencyStore: unsettledClaims(claims) }).send({ text, idempotencyKey }));
-    await seed(...rows.map((row) => ({ resource: 'node', operation: 'trash', id: String(row.id) })));
-    await seed(encryption(true));
-    try {
-      const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
-      // As a settled key's replay answers a hidden set, never the write path's encryption refusal.
-      await problem(await retry.send({ text, idempotencyKey }), 409, 'idempotency_conflict');
-      expect(retry.transacts).toEqual([]);
-    } finally {
-      await seed(encryption(false));
-    }
-    expect((await storedNodes(rows.map((row) => String(row.id)))).every((row) => row.trashedAt != null)).toBe(true);
-  });
-
-  it('refuses a lapsed key whose stored set another body wrote, without replaying its root', async () => {
-    const idempotencyKey = `record-set-${randomUUID()}`;
-    const other = { text: 'Plain line', title: 'Plain line', idempotencyKey };
-    // Another body's set holds the key's root id after that body's claim ended.
-    const rows = await created(await servicesAround().send({ text: 'Plain line', idempotencyKey }));
-    const claims = new Map<string, string>();
-    // This body's holder was refused before writing and its release never landed.
-    const refused = servicesAround({ idempotencyStore: unsettledClaims(claims) });
-    await problem(await refused.send(other), 422, 'idempotency_key_reused');
-    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
-    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
-    await problem(await retry.send(other), 422, 'idempotency_key_reused');
-    expect(retry.transacts).toEqual([]);
-    expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
   });
 
   it('keeps a key bound to its set when the commit is acknowledged as failed, so a retry replays it, also once encryption is on', async () => {

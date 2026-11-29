@@ -707,33 +707,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       });
     });
 
-    it.each(stores)('replays a create that committed before its holder stopped settling, without writing, once encryption is on, on $name', async ({ create }) => {
-      await withClock(async (advance) => {
-        const kv = create();
-        // The holder commits, then its settle never lands (a lost process or a store outage).
-        const unsettled = new Proxy(kv, {
-          get: (target, name) => name === 'compareAndSet'
-            ? async () => { throw new Error('store unavailable'); }
-            : Reflect.get(target, name, target)
-        });
-        const rows: Row[] = [];
-        const first = createPostgresLikeServices(rows, { idempotencyStore: unsettled, logError: () => undefined });
-        const init = { method: 'POST', headers: { 'idempotency-key': 'unsettled-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
-        const created = await send(first.services, '/v1/pointron/tasks', init);
-        expect(created.status).toBe(201);
-        const record = await created.json() as Row;
-        advance(61_000);
-        rows.push({ resource: 'kv', id: 'kv:nucleum:e2ee', value: { version: 1, enabled: true, updatedAt: 1 } });
-        const { services, mutations } = createPostgresLikeServices(rows, { idempotencyStore: kv });
-        const retry = await send(services, '/v1/pointron/tasks', init);
-        expect(retry.status).toBe(201);
-        expect(retry.headers.get('idempotent-replayed')).toBe('true');
-        expect(retry.headers.get('location')).toBe(created.headers.get('location'));
-        expect(await retry.json()).toEqual(record);
-        expect(mutations).toEqual([]);
-      });
-    });
-
     /** `kv` whose claim updates fail, so a holder commits and its settle never lands (a lost process or a store outage). */
     const unsettledStore = (kv: ConditionalKVStoreAdapter) => new Proxy(kv, {
       get: (target, name) => name === 'compareAndSet'
@@ -742,25 +715,29 @@ describe('v1 routes on PostgreSQL-like storage', () => {
     });
 
     it.each([
+      { name: 'left as this body wrote it', change: () => undefined },
       { name: 'edited', change: (stored: Row) => { stored.label = 'Renamed'; } },
       { name: 'trashed', change: (stored: Row) => { stored.trashedAt = 1_800_000_000_500; } },
       { name: 'hard-deleted', change: (stored: Row, rows: Row[]) => { rows.splice(rows.indexOf(stored), 1); } }
-    ])('answers a lapsed create whose record was $name since 409 with Retry-After and never writes', async ({ change }) => {
+    ])('answers a lapsed create whose holder committed its record, $name, 409 with Retry-After, without reading it, replaying or writing', async ({ change }) => {
       await withClock(async (advance) => {
         const kv = mapStore().store;
         const rows: Row[] = [];
-        const { services, mutations } = createPostgresLikeServices(rows, { logError: () => undefined });
+        const { services, mutations, queries, storedReads } = createPostgresLikeServices(rows, { logError: () => undefined });
         const init = { method: 'POST', headers: { 'idempotency-key': 'changed-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
         // The holder commits, then its settle never lands.
         expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', init)).status).toBe(201);
         const [stored] = rows.filter((row) => row.resource === 'task');
         change(stored, rows);
         advance(61_000);
-        // Storage no longer proves this body's write, and only TIDY-687's fence makes a rerun safe.
+        const reads = { queries: queries.length, storedReads: storedReads.length };
+        // Only TIDY-687's receipts can show the stored record is this body's, so even a matching one never replays.
         const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
         expect(retry.status).toBe(409);
+        expect(retry.headers.get('idempotent-replayed')).toBeNull();
         expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
         expect(Number(retry.headers.get('retry-after'))).toBeGreaterThan(80_000);
+        expect({ queries: queries.length, storedReads: storedReads.length }).toEqual(reads);
         expect(mutations).toHaveLength(1);
       });
     });
@@ -958,28 +935,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(mutations).toHaveLength(1);
     });
 
-    it('never replays a lapsed create on a record another body stored with a field this body leaves out', async () => {
-      await withClock(async (advance) => {
-        const kv = mapStore().store;
-        const rows: Row[] = [];
-        const { services, mutations } = createPostgresLikeServices(rows, { logError: () => undefined });
-        const headers = { 'idempotency-key': 'subset-after-retention' };
-        // Another body wrote the keyed record once, and its claim has since ended.
-        const first = await send(services, '/v1/pointron/tasks', {
-          method: 'POST', headers, body: JSON.stringify({ label: 'Once', estimated: 30, dateUnix: 1_700_000_000_000 })
-        });
-        expect(first.status).toBe(201);
-        // A subset body claims the key, meets that record and never settles.
-        const subset = { method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
-        expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', subset)).status).toBe(201);
-        advance(61_000);
-        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', subset);
-        expect(retry.status).toBe(409);
-        expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
-        expect(mutations).toHaveLength(2);
-      });
-    });
-
     it('never settles a key refused before reaching DataFn on a record another body stored under it', async () => {
       const { values, store } = mapStore();
       const rows: Row[] = [];
@@ -1053,25 +1008,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
 
     const createInit = (key: string) => ({ method: 'POST', headers: { 'idempotency-key': key }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) });
 
-    it.each(stores)('brings the search index up to a lapsed create it replays, on $name', async ({ create }) => {
-      await withClock(async (advance) => {
-        const kv = create();
-        const { state, getSearchIndex } = flakyIndex();
-        const { services, mutations } = createPostgresLikeServices([], { logError: () => undefined, getSearchIndex });
-        // The holder commits, then neither its index update nor its settle lands.
-        const created = await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', createInit('unindexed-lapsed'));
-        expect(created.status).toBe(201);
-        const { id } = await created.json() as Row;
-        advance(61_000);
-        state.up = true;
-        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', createInit('unindexed-lapsed'));
-        expect(retry.status).toBe(201);
-        expect(retry.headers.get('idempotent-replayed')).toBe('true');
-        expect(state.upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
-        expect(mutations).toHaveLength(1);
-      });
-    });
-
     it('brings the search index up to a create DataFn dedupes by its mutation id', async () => {
       const { state, getSearchIndex } = flakyIndex();
       const base = createPostgresLikeServices([], { logError: () => undefined, getSearchIndex });
@@ -1113,23 +1049,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(retry.status).toBe(201);
       expect(retry.headers.get('idempotent-replayed')).toBe('true');
       expect(state.updates).toBe(updates);
-    });
-
-    it('answers a lapsed create whose stored evidence cannot be read 409 with Retry-After and never writes', async () => {
-      await withClock(async (advance) => {
-        const kv = mapStore().store;
-        let failReads = false;
-        const { services, mutations, onQuery } = createPostgresLikeServices([], { logError: () => undefined });
-        onQuery(() => { if (failReads) throw new DatafnExecutorError({ code: 'INTERNAL', message: 'database unavailable' }, 500); });
-        expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', createInit('unreadable-evidence'))).status).toBe(201);
-        advance(61_000);
-        failReads = true;
-        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', createInit('unreadable-evidence'));
-        expect(retry.status).toBe(409);
-        expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
-        expect(Number(retry.headers.get('retry-after'))).toBeGreaterThan(80_000);
-        expect(mutations).toHaveLength(1);
-      });
     });
 
     it.each(stores)('keeps a newer claim when a holder whose claim expired fails, on $name', async ({ create }) => {
