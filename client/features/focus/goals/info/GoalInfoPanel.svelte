@@ -36,27 +36,30 @@
   } from "@nucleum/shared-state/notifications/notification.type";
 
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
-  import view from "@21n/ui/environment/view.store";
-  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 
   let {
     objective,
     isConstrainedWidth = false,
+    isCollectionsInTopBar = false,
+    isPropertiesPinnedOnly = true,
     status = $bindable()
   }: {
     objective: IActiveObjectiveStore;
     isConstrainedWidth?: boolean;
+    /**
+     * Whether the top bar holds this objective's title, where its collections
+     * show beside it, so the panel leaves its own row out.
+     */
+    isCollectionsInTopBar?: boolean;
+    /**
+     * Shows only pinned properties with a "See all" that switches the
+     * objective to its Properties view. A host that doesn't render that view,
+     * such as a sub-objective peek, sets false to list every property here.
+     */
+    isPropertiesPinnedOnly?: boolean;
     status?: IInlineStatus | undefined;
   } = $props();
-  const isContextZoneHosted = contextZone.isHosted;
-  /**
-   * The top bar names the objective's collections beside its title whenever
-   * it hosts the title, so the panel leaves its own row out.
-   */
-  const isCollectionsInTopBar = $derived(
-    $isContextZoneHosted && !$view.isPortrait && !$view.isConstrainedWidth
-  );
   const isCollectionsRowShown = $derived(
     isConstrainedWidth && !isCollectionsInTopBar
   );
@@ -169,8 +172,11 @@
       item={objective}
       resource={Resource.objective}
       parentBgIndex={isConstrainedWidth ? 1 : 2}
-      isPinnedOnly={true}
-      onShowAll={() => objective.switchPanel(ResourcePanelType.PROPERTIES)}
+      isPinnedOnly={isPropertiesPinnedOnly}
+      isVisibleProps={!isPropertiesPinnedOnly}
+      onShowAll={isPropertiesPinnedOnly
+        ? () => objective.switchPanel(ResourcePanelType.PROPERTIES)
+        : undefined}
     />
   {/if}
   <InlineFeedbackText bind:feedback={status} />

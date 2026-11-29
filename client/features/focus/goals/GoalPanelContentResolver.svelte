@@ -23,11 +23,14 @@
     objective,
     isConstrainedWidth = false,
     isThreeColumned = false,
+    isCollectionsInTopBar = false,
     status = $bindable()
   }: {
     objective: IActiveObjectiveStore;
     isConstrainedWidth?: boolean;
     isThreeColumned?: boolean;
+    /** Whether the top bar holds the objective's title and collections. */
+    isCollectionsInTopBar?: boolean;
     status?: IInlineStatus | undefined;
   } = $props();
 
@@ -70,7 +73,12 @@
   {:else}
     <div class="cw:p-0 p-4 grow cw:w-full">
       {#if objectivePanel === ResourcePanelType.DEFAULT}
-        <ObjectiveInfoPanel {objective} {isConstrainedWidth} bind:status />
+        <ObjectiveInfoPanel
+          {objective}
+          {isConstrainedWidth}
+          {isCollectionsInTopBar}
+          bind:status
+        />
       {:else if objectivePanel === ResourcePanelType.SUB}
         <SubObjectivesPanel {objective} {isActiveResource} />
       {:else if objectivePanel === ResourcePanelType.ACTIVITY}

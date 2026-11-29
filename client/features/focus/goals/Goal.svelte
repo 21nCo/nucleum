@@ -251,6 +251,7 @@
                 {objective}
                 {isConstrainedWidth}
                 {isThreeColumned}
+                isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />
               {#if isConstrainedWidth}

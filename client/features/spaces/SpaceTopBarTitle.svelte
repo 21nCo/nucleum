@@ -8,6 +8,7 @@
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
   import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
+  import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import type { ActiveSpaceStore } from "@nucleum/features/spaces/space.store";
 
   let {
@@ -23,12 +24,13 @@
   } = $props();
 
   /**
-   * Saves a new space name. The store reports a failed save as false, which
-   * is turned into a rejection so the title field keeps the typed name.
+   * Saves a new space name. The store shows its own error and reports a failed
+   * save as false, which is turned into a rejection so the title field keeps
+   * the typed name without a second notice.
    */
   async function renameSpace(label: string) {
     if (!(await store.updateLabel(label))) {
-      throw new Error("Could not save the space name");
+      throw new ReportedSaveError("Could not save the space name");
     }
   }
 </script>

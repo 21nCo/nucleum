@@ -79,7 +79,7 @@
     <ResourcePageSkeleton shape="list" testId="sub-objective-peek-loading" />
   {:else}
     {#key id}
-      <ObjectiveInfoPanel {objective} />
+      <ObjectiveInfoPanel {objective} isPropertiesPinnedOnly={false} />
       <OverviewSection title="Tasks" testId="sub-objective-peek-tasks">
         <ObjectiveTasks id={id} {isActiveResource} />
       </OverviewSection>

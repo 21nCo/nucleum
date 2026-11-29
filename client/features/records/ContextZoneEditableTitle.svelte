@@ -17,6 +17,7 @@
 </script>
 
 <script lang="ts">
+  import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { get } from "svelte/store";
   import { cn } from "@21n/ui/environment/presentation";
@@ -210,6 +211,7 @@
 
   function reportSaveFailure(error: unknown) {
     logger.error({ at: "ContextZoneEditableTitle.save", error });
+    if (error instanceof ReportedSaveError) return;
     toasts.error("Could not save the title");
   }
 
