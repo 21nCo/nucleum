@@ -38,13 +38,28 @@ const EDITABLE_SELECTOR = [
   "[role='textbox']"
 ].join(",");
 
+const SPACE_ACTIVATED_SELECTOR = [
+  "button",
+  "summary",
+  "[role='button']",
+  "[role='checkbox']",
+  "[role='switch']",
+  "[role='menuitem']",
+  "[role='option']",
+  "[role='radio']",
+  "[role='tab']"
+].join(",");
+
 /**
  * Whether a key press scrolls the page: a scrolling key (Space, Page Up or
  * Down, the up and down arrows, Home, End) pressed outside a field or editor,
- * where those keys type or move the caret instead.
+ * where those keys type or move the caret instead. Space on a button or other
+ * control activates it rather than scrolling.
  */
 export function isPageScrollKey(event: Pick<KeyboardEvent, "key" | "target">) {
   if (!SCROLLING_KEYS.has(event.key)) return false;
   const target = event.target;
-  return !(target instanceof Element && target.closest(EDITABLE_SELECTOR));
+  if (!(target instanceof Element)) return true;
+  if (target.closest(EDITABLE_SELECTOR)) return false;
+  return !(event.key === " " && target.closest(SPACE_ACTIVATED_SELECTOR));
 }

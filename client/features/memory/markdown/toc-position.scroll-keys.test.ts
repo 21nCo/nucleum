@@ -24,4 +24,15 @@ describe("isPageScrollKey", () => {
       false
     );
   });
+
+  it("ignores Space that activates a button or control, but not other scrolling keys", () => {
+    const button = document.createElement("button");
+    const icon = button.appendChild(document.createElement("span"));
+    const toggle = document.createElement("div");
+    toggle.setAttribute("role", "switch");
+    expect(isPageScrollKey(press(" ", icon))).toBe(false);
+    expect(isPageScrollKey(press(" ", toggle))).toBe(false);
+    expect(isPageScrollKey(press("PageDown", button))).toBe(true);
+    expect(isPageScrollKey(press(" ", document.createElement("a")))).toBe(true);
+  });
 });
