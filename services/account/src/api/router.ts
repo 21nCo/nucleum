@@ -3,6 +3,12 @@ import { DatafnExecutorError, type DatafnExecutor, type SearchProvider } from '@
 import { stripNullsForNonNullableFields, type DatafnResourceSchema } from '@datafn/core';
 import { AuthFnError, type AuthFnSession } from 'authfn';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
+import {
+  createRequestIdempotency,
+  type IdempotencyRecord,
+  type IdempotencyRequest,
+  type IdempotencyStore
+} from '@apifn/core';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import {
   interfaceContract,
@@ -54,6 +60,7 @@ export interface InterfaceApiServices {
    * Remembers which body each `Idempotency-Key` was first sent with, so the
    * same key with another body is refused. Without it a reused key with
    * another body still never replays: creates are refused and updates apply.
+   * Claims are written only through its atomic `compareAndSet`.
    */
   idempotencyStore?: ConditionalKVStoreAdapter;
   /**
@@ -136,9 +143,20 @@ const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
 const MAX_BODY_BYTES = 65_536;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
-const IDEMPOTENCY_TTL_SECONDS = 86_400;
-/** How long a key stays claimed by a write that never finishes (a lost process). */
-const IDEMPOTENCY_PENDING_SECONDS = 60;
+/** How long a key stays bound to its body after a request claims it. */
+const IDEMPOTENCY_RETENTION_MS = 86_400_000;
+/**
+ * How long a claim holder owns its key: longer than any v1 write runs, so
+ * only a lost process (or a write far past every request limit) outlives it.
+ */
+const IDEMPOTENCY_LEASE_MS = 60_000;
+/** Where ApiFn's claim records live in the idempotency store. */
+const CLAIM_PREFIX = 'v1-idempotency-claim:';
+/**
+ * Where claims written before ApiFn's protocol live. They are read until the
+ * last of them expires (within 24 hours of the switch) and never written.
+ */
+const LEGACY_CLAIM_PREFIX = 'v1-idempotency:';
 /**
  * DataFn query metadata that keeps archived records, and records under an
  * archived ancestor, in a read. Trashed records stay hidden.
@@ -884,7 +902,7 @@ async function createRecord(
   if (visible && !visible.includes(String(body.resource))) {
     throw validationProblem([{ pointer: '/resource', detail: `resource must be one of ${visible.join(', ')}.` }]);
   }
-  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['create', contract.resource]);
+  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['create', contract.resource], 201);
   // A keyed create derives its id from the key, so a retry that misses
   // DataFn's replay record (overlapping or interrupted) meets the first row.
   const id = keyed.enabled
@@ -937,7 +955,7 @@ async function updateRecord(
   const body = validateWriteBody(contract, 'update', await readBody(ctx));
   const id = ctx.params.id;
   const before = await getRecord(app, contract, caller, id);
-  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['update', contract.resource, id]);
+  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['update', contract.resource, id], 200);
   const respond = (record: Row, replayed: boolean) => Response.json(record, {
     headers: replayed ? { 'idempotent-replayed': 'true' } : {}
   });
@@ -1046,7 +1064,7 @@ export async function createRecordSet(
     if (write.idempotencyKey !== undefined && write.size < 2) throw new Error('A keyed record set holds at least 2 records.');
     const caller = await resolveCaller(app, 'write', request, services);
     const keyed = await idempotency(app, write.idempotencyKey ?? null, caller, write.body,
-      [write.operation, contract.resource]);
+      [write.operation, contract.resource], 201);
     const ids = await recordSetIds(contract.resource, keyed, write.size);
     const respond = (rows: Row[], replayed: boolean) => Response.json({ data: rows }, {
       status: 201,
@@ -1921,23 +1939,24 @@ interface KeyedWrite {
   mutation: Row;
   /**
    * `done` when a request with this key and body already wrote, and
-   * `in_progress` while one is still writing; `new` otherwise.
+   * `in_progress` while one is still writing (or another request reclaimed
+   * a lapsed claim first); `new` otherwise.
    */
   state: KeyState;
   /**
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
-   * body for the replay window. A failure before that frees the key this
-   * request claimed; a key recorded done is never freed.
+   * body for the replay window (settling this request's claim). A failure
+   * before that frees the claim this request holds; a settled key is never
+   * freed.
    */
   write(perform: (committed: () => Promise<void>) => Promise<Response>): Promise<Response>;
 }
 
+/** A claim written before ApiFn's protocol, read during the switch's compatibility window. */
 interface KeyClaim {
   fingerprint: string;
   state: 'pending' | 'done';
-  /** Names the request holding a pending claim, so only it frees the claim. */
-  owner?: string;
 }
 
 /**
@@ -1945,69 +1964,148 @@ interface KeyClaim {
  * operation and its target (the decoded record id, not the raw path), and
  * binds it to the body. DataFn replays a repeated write by its mutation id,
  * which covers both, so another account or another body never replays this
- * write. The idempotency store refuses the key with another body, answers a
- * finished key without writing again, and shows a key still being written.
+ * write. ApiFn's request idempotency claims the key in the idempotency store:
+ * it refuses the key with another body, answers a settled key without
+ * writing again, and shows a key still being written. Every claim write
+ * replaces the record only at the version it read, so a holder whose claim
+ * was taken over can neither settle nor free the newer claim.
  */
 async function idempotency(
   app: InterfaceApp,
   value: string | null,
   caller: Caller,
   body: Row,
-  target: string[]
+  target: string[],
+  status: number
 ): Promise<KeyedWrite> {
   const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>) => perform(async () => undefined);
   if (value === null) {
     return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
   }
-  if (!IDEMPOTENCY_KEY.test(value)) {
-    throw parameterProblem('Idempotency-Key', 'Idempotency-Key must be 1 to 255 visible ASCII characters.');
-  }
+  if (!IDEMPOTENCY_KEY.test(value)) throw invalidIdempotencyKey();
   const key = await scopedKey(caller.actorId, app, target, value);
   const fingerprint = await sha256Hex(canonicalJson(body));
   const mutation = { clientId: `v1-${app}`, mutationId: await sha256Hex(`${key}\n${fingerprint}`) };
-  const store = caller.services.idempotencyStore;
-  if (!store) {
-    return { enabled: true, key, fingerprint, mutation, state: 'new', write: noClaim };
+  const keyed = (state: KeyState, write = noClaim): KeyedWrite => ({ enabled: true, key, fingerprint, mutation, state, write });
+  const kv = caller.services.idempotencyStore;
+  if (!kv) return keyed('new');
+  const legacy = await legacyKeyState(kv, key, fingerprint);
+  if (legacy) return keyed(legacy);
+  const store = claimStore(kv);
+  let lapsed: string | undefined;
+  const requests = createRequestIdempotency({
+    store,
+    leaseMs: IDEMPOTENCY_LEASE_MS,
+    retentionMs: IDEMPOTENCY_RETENTION_MS,
+    onDiagnostic: (event) => {
+      if (event.action === 'claim' && event.outcome === 'indeterminate') lapsed = event.storeKey;
+    }
+  });
+  const request: IdempotencyRequest = {
+    scope: { principal: caller.actorId, tenant: app, operation: target[0], target: JSON.stringify(target.slice(1)) },
+    key: value,
+    body
+  };
+  let claimed = await requests.claim(request);
+  if (claimed.outcome === 'indeterminate' && lapsed !== undefined) {
+    await retireLapsedClaim(store, lapsed);
+    claimed = await requests.claim(request);
   }
-  const claim = `v1-idempotency:${key}`;
-  const pending = JSON.stringify({ fingerprint, state: 'pending', owner: crypto.randomUUID() } satisfies KeyClaim);
-  const done = JSON.stringify({ fingerprint, state: 'done' } satisfies KeyClaim);
-  const result = await store.setIfAbsent({ key: claim, value: pending, ttlSeconds: IDEMPOTENCY_PENDING_SECONDS });
-  let state: KeyState = 'new';
-  if (!result.inserted) {
-    const existing = parseClaim(result.existing);
-    if (existing && existing.fingerprint !== fingerprint) throw idempotencyKeyReused();
-    state = existing?.state === 'done' ? 'done' : 'in_progress';
+  switch (claimed.outcome) {
+    case 'invalid_key': throw invalidIdempotencyKey();
+    case 'conflict': throw idempotencyKeyReused();
+    case 'replay': return keyed('done');
+    case 'in_progress':
+    case 'indeterminate': return keyed('in_progress');
+    case 'acquired': break;
   }
+  const { token } = claimed;
   const logFailure = (error: unknown) => caller.services.logError?.('v1 idempotency key update failed', failureSummary(error));
+  return keyed('new', async (perform) => {
+    let stored = false;
+    const committed = async () => {
+      if (stored) return;
+      stored = true;
+      // A replay reads the record the keyed write stored, so the claim
+      // records only that the write committed, never the record itself.
+      const settled = await requests.settle(token, { status }).catch(logFailure);
+      if (settled?.outcome === 'stale') caller.services.logError?.('v1 idempotency key was taken over before its write settled', {});
+    };
+    try {
+      return await perform(committed);
+    } catch (error) {
+      // A write that never stored frees only the claim this request holds;
+      // once a write settles the key, it stays bound for the retention window.
+      if (!stored) await requests.release(token).catch(logFailure);
+      throw error;
+    }
+  });
+}
+
+/**
+ * The state of a key claimed before ApiFn's protocol: such a claim keeps
+ * answering as it did (another body is refused, a finished key replays, a
+ * pending or unreadable one is still being written) until it expires. Null
+ * when the key has no such claim.
+ */
+async function legacyKeyState(kv: ConditionalKVStoreAdapter, key: string, fingerprint: string): Promise<KeyState | null> {
+  const raw = await kv.get(`${LEGACY_CLAIM_PREFIX}${key}`);
+  if (raw === null || raw === undefined) return null;
+  const existing = parseClaim(raw);
+  if (existing && existing.fingerprint !== fingerprint) throw idempotencyKeyReused();
+  return existing?.state === 'done' ? 'done' : 'in_progress';
+}
+
+/**
+ * ApiFn's claim records over the account's conditional KV store, one JSON
+ * value per key. A record is written only through the store's atomic
+ * `compareAndSet` against the exact value whose version was checked (or its
+ * `setIfAbsent` when the key holds nothing), and expires with the record.
+ */
+function claimStore(kv: ConditionalKVStoreAdapter): IdempotencyStore {
+  const compareAndSet = kv.compareAndSet?.bind(kv);
+  if (!compareAndSet) throw new Error('The v1 idempotency store needs an atomic compareAndSet.');
   return {
-    enabled: true,
-    key,
-    fingerprint,
-    mutation,
-    state,
-    write: async (perform) => {
-      let stored = false;
-      const committed = async () => {
-        if (stored) return;
-        stored = true;
-        await store.set({ key: claim, value: done, ttlSeconds: IDEMPOTENCY_TTL_SECONDS }).catch(logFailure);
-      };
-      try {
-        return await perform(committed);
-      } catch (error) {
-        // A write that never stored frees only the pending claim this request
-        // made; once any request records the key done, it stays bound.
-        if (!stored && result.inserted) await releaseClaim(store, claim, pending).catch(logFailure);
-        throw error;
-      }
+    get: async (storeKey) => {
+      const raw = await kv.get(`${CLAIM_PREFIX}${storeKey}`);
+      // An empty value is the tombstone a deleted record leaves.
+      return raw ? JSON.parse(raw) as IdempotencyRecord : null;
+    },
+    compareAndSet: async (storeKey, expectedVersion, next) => {
+      const key = `${CLAIM_PREFIX}${storeKey}`;
+      const raw = await kv.get(key);
+      const version = raw ? (JSON.parse(raw) as Partial<IdempotencyRecord>).version : null;
+      if (version !== expectedVersion) return false;
+      const value = next === null ? '' : JSON.stringify(next);
+      const ttlSeconds = Math.max(1, Math.ceil(((next?.expiresAt ?? Date.now()) - Date.now()) / 1000));
+      if (raw === null || raw === undefined) return (await kv.setIfAbsent({ key, value, ttlSeconds })).inserted;
+      return (await compareAndSet({ key, expected: raw, value, ttlSeconds })).updated;
     }
   };
 }
 
-/** Deletes a claim only while it still holds this request's pending value. */
-async function releaseClaim(store: ConditionalKVStoreAdapter, claim: string, pending: string): Promise<void> {
-  if (await store.get(claim) === pending) await store.delete(claim);
+/**
+ * Frees a claim whose holder's lease ran out without settling: a process lost
+ * between its claim and its settle, or a write slower than the lease. ApiFn
+ * reports such a claim indeterminate because it holds no commit evidence;
+ * here the write is its own evidence, since the next holder reruns it under
+ * the same DataFn mutation id and keyed record ids, so a commit the lost
+ * holder made replays instead of writing again. The release replaces the
+ * lapsed claim at its version, so the lost holder's late settle or release
+ * fails its version check and never clears the newer claim.
+ */
+async function retireLapsedClaim(store: IdempotencyStore, storeKey: string): Promise<void> {
+  const record = await store.get(storeKey);
+  const now = Date.now();
+  if (record?.state !== 'pending' || record.recovery !== 'none' || record.leaseExpiresAt > now) return;
+  await store.compareAndSet(storeKey, record.version, {
+    state: 'released',
+    version: crypto.randomUUID(),
+    generation: record.generation,
+    fingerprint: record.fingerprint,
+    recovery: 'none',
+    expiresAt: now + IDEMPOTENCY_RETENTION_MS
+  });
 }
 
 /** The digest naming one `Idempotency-Key` of one account, app, operation and target. */
@@ -2040,6 +2138,10 @@ function parseClaim(value: string | undefined): KeyClaim | null {
     // An unreadable claim is treated as one still being written.
   }
   return null;
+}
+
+function invalidIdempotencyKey(): ApiProblem {
+  return parameterProblem('Idempotency-Key', 'Idempotency-Key must be 1 to 255 visible ASCII characters.');
 }
 
 function idempotencyInProgress(): ApiProblem {

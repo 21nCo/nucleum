@@ -53,6 +53,7 @@
   },
   "dependencies": {
     "@21n/file-processing": "*",
+    "@apifn/core": "0.3.0",
     "@authfn/api-keys": "0.3.0",
     "@authfn/core": "0.1.1",
     "@authfn/email-otp": "0.1.8",

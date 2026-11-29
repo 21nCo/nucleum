@@ -256,6 +256,12 @@ function claimStore(claims = new Map<string, string>()): ConditionalKVStoreAdapt
       claims.set(key, value);
       return { inserted: true };
     },
+    compareAndSet: async ({ key, expected, value }: { key: string; expected: string | null; value: string }) => {
+      const existing = claims.get(key) ?? null;
+      if (existing !== expected) return { updated: false, ...(existing === null ? {} : { existing }) };
+      claims.set(key, value);
+      return { updated: true };
+    },
     set: async ({ key, value }: { key: string; value: string }) => { claims.set(key, value); },
     get: async (key: string) => claims.get(key) ?? null,
     delete: async (key: string) => { claims.delete(key); }
@@ -446,7 +452,7 @@ describe('createRecordSet', () => {
     const rows = await created(await first.send({ text, idempotencyKey }));
     expect(first.indexed).toEqual([]);
     // The failed index update does not fail the write: the key is finished.
-    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['done']);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['completed']);
     const retry = servicesAround({ idempotencyStore: claimStore(claims) });
     const replayed = await retry.send({ text, idempotencyKey });
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
@@ -503,7 +509,7 @@ describe('createRecordSet', () => {
     expect(done.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     expect(unclaimed.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     // The replay answered 201, so it finished the key.
-    expect(states).toEqual(['done']);
+    expect(states).toEqual(['completed']);
   });
 
   it('answers a keyed set whose root was trashed with idempotency_conflict with and without a finished key', async () => {
@@ -511,8 +517,8 @@ describe('createRecordSet', () => {
       seed({ resource: 'node', operation: 'trash', id: String(rows[0].id) }));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
-    // An error answer leaves the key unfinished: its claim was freed.
-    expect(states).toEqual([]);
+    // An error answer leaves the key unfinished: its claim was released.
+    expect(states).toEqual(['released']);
     expect((await storedNodes([String(first[0].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
     expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
@@ -524,7 +530,7 @@ describe('createRecordSet', () => {
       seed(...[...rows].reverse().map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
-    expect(states).toEqual([]);
+    expect(states).toEqual(['released']);
     expect(await storedNodes(first.map((row) => String(row.id)))).toEqual([]);
     expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
@@ -980,7 +986,8 @@ describe('createRecordSet', () => {
     const { rows, retry, response, claims } = await retryWithoutClaim({ text: 'Plain line', idempotencyKey },
       { text: 'Plain line', title: 'Plain line', idempotencyKey }, hooks);
     await problem(response, 422, 'idempotency_key_reused');
-    expect(claims.size).toBe(0);
+    // The refused write released its claim, so the key binds no body.
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
     // The stored root shows another body's blocks, so nothing is written.
     expect(retry.transacts).toEqual([]);
     expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
@@ -1063,8 +1070,9 @@ describe('createRecordSet', () => {
 
   it('asks a key still being written to retry without writing', async () => {
     const fingerprint = createHash('sha256').update(JSON.stringify({ text })).digest('hex');
+    // A claim the pre-ApiFn protocol wrote, still pending when this request arrives.
     const store = {
-      setIfAbsent: async () => ({ inserted: false, existing: JSON.stringify({ fingerprint, state: 'pending', owner: 'other' }) })
+      get: async () => JSON.stringify({ fingerprint, state: 'pending', owner: 'other' })
     } as unknown as ConditionalKVStoreAdapter;
     const { send, transacts } = servicesAround({ idempotencyStore: store });
     const response = await send({ text, idempotencyKey: 'record-set-in-progress' });
