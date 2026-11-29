@@ -4,7 +4,11 @@ import colorSchemesBranding from "@21n/theme/colorschemes-branding.json";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import { createRequire } from "module";
 
-import { splitFramePalette } from "./frame-palette.js";
+import {
+  deriveFramePalette,
+  resolveDarkFrameSource,
+  splitFramePalette
+} from "./frame-palette.js";
 
 const themes = [
   {
@@ -42,16 +46,27 @@ const mappedColorSchemes = colorSchemes.map((cs) => {
 });
 
 const framePaletteVariables = Object.fromEntries(
-  colorSchemes
-    .filter((cs) => cs.hasFramePalette)
-    .map((cs) => [
-      `.${cs.tailwindSelector}`,
-      Object.fromEntries(
-        Object.entries(splitFramePalette(cs.colors).framePalette).map(
-          ([name, value]) => [`--colors-${name}`, toCustomPropValue(value)]
+  colorSchemes.flatMap((cs) => {
+    const authored = splitFramePalette(cs.colors).framePalette;
+    const darkSource = resolveDarkFrameSource(cs, colorSchemes);
+    const tokens = cs.hasFramePalette
+      ? authored
+      : darkSource
+        ? deriveFramePalette(cs.colors, darkSource.colors)
+        : undefined;
+    if (!tokens) return [];
+    return [
+      [
+        `.${cs.tailwindSelector}`,
+        Object.fromEntries(
+          Object.entries(tokens).map(([name, value]) => [
+            `--colors-${name}`,
+            toCustomPropValue(value)
+          ])
         )
-      )
-    ])
+      ]
+    ];
+  })
 );
 
 export default {
@@ -277,6 +292,26 @@ export default {
         "cs_solarized_dark",
         "cs_graphite_light",
         "cs_graphite_dark",
+        "cs_ember_light",
+        "cs_ember_dark",
+        "cs_glacier_light",
+        "cs_glacier_dark",
+        "cs_lilac_light",
+        "cs_lilac_dark",
+        "cs_moss_light",
+        "cs_moss_dark",
+        "cs_catppuccin_light",
+        "cs_catppuccin_dark",
+        "cs_tokyonight_light",
+        "cs_tokyonight_dark",
+        "cs_gruvbox_light",
+        "cs_gruvbox_dark",
+        "cs_one_light",
+        "cs_one_dark",
+        "cs_kanagawa_light",
+        "cs_kanagawa_dark",
+        "cs_rosepine_light",
+        "cs_rosepine_dark",
         "border-brs1",
         "border-brs2",
         "border-brs3",

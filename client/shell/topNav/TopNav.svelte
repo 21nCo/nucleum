@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import TitleDensityScope from "@nucleum/shell/topNav/contextZone/TitleDensityScope.svelte";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
@@ -25,6 +26,8 @@
   import TopNavToasts from "@nucleum/shell/topNav/TopNavToasts.svelte";
   import TopBarCloseButton from "@nucleum/shell/topNav/TopBarCloseButton.svelte";
   import NavigatorPill from "@nucleum/shell/topNav/NavigatorPill.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
+  import { contextSwap } from "@nucleum/shell/topNav/contextZone/context-zone-motion";
   import PanelActionGroup from "@nucleum/shell/topNav/PanelActionGroup.svelte";
   import { isToastBesideActions } from "@nucleum/shell/topNav/toast-placement";
   import { isToastRaisedAboveModal } from "@nucleum/shell/overlays/raised-toasts";
@@ -100,7 +103,13 @@
   const bulkEditContext = bulkEditStore.context;
   const bulkEditSubContext = bulkEditStore.subContext;
   const activeEntry = contextZone.active;
+  /** Host entry, such as a space, that the shown nested entry sits after. */
+  const hostEntry = contextZone.nestHost;
   const activePane = contextZone.pane;
+  /** The shown entry's edit mode, or its host's, such as a space around an item. */
+  const closeEditMode = $derived(
+    $activeEntry?.onCloseEditMode ?? $hostEntry?.onCloseEditMode
+  );
   const visiblePanes = contextZone.visiblePanes;
 
   let isHideMenuLabels = $state(readHideMenuLabels());
@@ -337,6 +346,50 @@
   });
 </script>
 
+{#snippet nestedTitles()}
+  {@const host = $hostEntry?.hostTitle}
+  {@const above = $activeEntry?.aboveTitle}
+  <div
+    class="relative flex flex-col justify-center gap-1 min-w-0"
+    data-testid="top-bar-nested-titles"
+  >
+    <div
+      class="flex items-center min-w-0 h-4 gap-0.5 text-b3 font-normal text-fgs2"
+      data-testid="top-bar-host-title"
+    >
+      {#if host}
+        {#key $hostEntry?.key}
+          <span class="flex items-center min-w-0 shrink-[2]" in:contextSwap
+            >{@render host()}</span
+          >
+        {/key}
+      {/if}
+      {#if host && above}
+        <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+      {/if}
+      {#if above}
+        <span
+          class="flex items-center min-w-0 [&_button]:text-b3 [&_button]:text-fgs2"
+          data-testid="top-bar-above-title">{@render above()}</span
+        >
+      {/if}
+    </div>
+    {#if $activeEntry?.title && !($activeEntry.isTitleHidden && !$hostEntry)}
+      {#key $activeEntry.key}
+        <div
+          class="flex items-center min-w-0 h-6 app-framed:text-base"
+          data-testid="top-bar-nested-title"
+          in:contextSwap
+        >
+          <TitleDensityScope density="compact">
+            {@render $activeEntry.title()}
+          </TitleDensityScope>
+        </div>
+      {/key}
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet rhombusAction(state: TopNavPanelActionState)}
   <TopNavLeftMenuItem
     action={Action.RHOMBUS}
@@ -354,7 +407,7 @@
 <div class="app-chrome hidden otopl:!block w-full min-h-6 h-6 bg-bgs2"></div>
 <div
   class={cn(
-    "app-chrome flex shrink-0 items-center w-full h-12 min-h-12 max-h-12 bg-bgs2 userdata border-b border-brs3",
+    "app-chrome flex shrink-0 items-center w-full h-12 min-h-12 max-h-12 bg-bgs2 userdata border-b border-chrome-line",
     "app-framed:border-b-0 app-framed:h-[calc(3rem+2*var(--app-shell-gap))] app-framed:min-h-[calc(3rem+2*var(--app-shell-gap))] app-framed:max-h-[calc(3rem+2*var(--app-shell-gap))]"
   )}
   data-testid="top-bar"
@@ -395,6 +448,7 @@
       <div
         class={cn(
           "app-content context-tab relative z-10 flex min-w-0 shrink h-[calc(100%+1px)] -mb-px border-r border-b border-brs3",
+          "has-[[data-cell-end]:focus-within]:border-r-aps1",
           "app-framed:self-end app-framed:h-[calc(100%-var(--app-shell-gap)+1px)] app-framed:-mb-px app-framed:border-0 app-framed:rounded-t-[var(--app-tab-radius)]",
           tabSurface
         )}
@@ -403,18 +457,22 @@
       >
         <div
           bind:this={tabInnerRef}
-          class="flex items-center h-full min-w-0 overflow-x-auto overflow-y-hidden pl-2 pr-4"
+          class="flex items-center h-full min-w-0 overflow-x-auto overflow-y-hidden pl-2 pr-0 app-framed:pr-4"
         >
           {#if subject && !isBulkMode}
             <PageIdentity
               {subject}
               backId={isPageFullScreen ? undefined : subjectBack?.id}
-              titleContent={$activeEntry?.title}
+              titleContent={$hostEntry || $activeEntry?.aboveTitle
+                ? nestedTitles
+                : $activeEntry?.title}
+              isTitleHidden={!$hostEntry && !!$activeEntry?.isTitleHidden}
+              onLocalBack={$hostEntry?.onNestedBack}
               onBack={isPageFullScreen
                 ? undefined
                 : () => navigation.backInTrail()}
             />
-            {#if $activeEntry}
+            {#if $activeEntry && ($hostEntry || !($activeEntry.isTitleHidden && (isPageFullScreen || !subjectBack)))}
               <div
                 class="shrink-0 w-px h-5 mx-3 bg-brs3 app-framed:bg-transparent"
                 aria-hidden="true"
@@ -433,10 +491,26 @@
               onClear: () => bulkEditStore.reset()
             })}
           {:else if $activeEntry}
+            {#if $hostEntry && !$hostEntry.hostTitle}
+              {#key $hostEntry.key}
+                <div
+                  class="flex items-center h-full shrink-0"
+                  data-testid="top-bar-host-entry"
+                  in:contextSwap
+                >
+                  {@render $hostEntry.content()}
+                </div>
+              {/key}
+              <div
+                class="shrink-0 w-px h-5 mx-3 bg-brs3 app-framed:bg-transparent"
+                aria-hidden="true"
+              ></div>
+            {/if}
             {#key $activeEntry.key}
               <div
                 bind:this={entryRef}
                 class="flex items-center h-full min-w-0"
+                in:contextSwap
               >
                 {@render $activeEntry.content()}
               </div>
@@ -447,6 +521,11 @@
             </div>
           {/if}
         </div>
+      </div>
+    {/if}
+    {#if closeEditMode && !isBulkMode}
+      <div class="flex items-center shrink-0 h-full app-framed:mx-2">
+        <EditModeCloseButton placement="top-bar" onClose={closeEditMode} />
       </div>
     {/if}
     {#each panesAfter as item (item.pane.id)}

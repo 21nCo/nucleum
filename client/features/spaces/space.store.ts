@@ -15,6 +15,7 @@ import {
 } from "@nucleum/features/spaces/space.type";
 import {
   cloneNavItems,
+  findItemPath,
   hasEquivalentNavItem,
   indentItem,
   insertItem,
@@ -24,7 +25,8 @@ import {
   normalizeNavItems,
   outdentItem,
   removeItemById,
-  updateItemLabel
+  updateItemLabel,
+  updateItemFields
 } from "@nucleum/features/spaces/space.utils";
 import {
   determineResourceType,
@@ -324,6 +326,12 @@ export class ActiveSpaceStore {
     return this.mutate({ label });
   }
 
+  /** Sets or clears the space's avatar. */
+  async updateAvatar(avatar: IActiveSpace["avatar"] | undefined) {
+    this.update((prev) => (prev ? { ...prev, avatar } : prev));
+    return this.mutate({ avatar: avatar ?? null } as never);
+  }
+
   async updateView(view: SpaceView) {
     this.viewRevision++;
     this.update((prev) => (prev ? { ...prev, view } : prev));
@@ -351,7 +359,13 @@ export class ActiveSpaceStore {
     return isSaved ? section.id : undefined;
   }
 
-  /** Adds a record, capturing its label and avatar as a fallback, and returns the item id, or undefined when saving fails. */
+  /**
+   * Adds a record, capturing its label and avatar as a fallback, and returns
+   * the item id, or undefined when saving fails. A record that cannot go into
+   * its section goes at the top of the space instead, rather than being
+   * reported as added while missing; when the section was removed in the
+   * meantime, such as while Capture saved, a notice says where it went.
+   */
   async addResource(params: {
     resourceId: IRecordId;
     label?: string;
@@ -367,13 +381,45 @@ export class ActiveSpaceStore {
       resourceId: params.resourceId,
       resourceType: determineResourceType(params.resourceId)
     };
+    const current = this.readItems();
+    let items = insertItem(current, item, {
+      parentId: params.parentId,
+      index: params.index
+    });
+    const isLeftOut = !findItemPath(items, item.id);
+    if (isLeftOut) items = insertItem(current, item, { index: 0 });
+    const isSectionGone =
+      !!params.parentId && !findItemPath(current, params.parentId);
+    const isSaved = await this.persistItems(items);
+    if (isSaved && isSectionGone) {
+      toasts.success(
+        "Its section was removed, so it was added at the top of the space"
+      );
+    }
+    return isSaved ? item.id : undefined;
+  }
+
+  /** Adds a divider line, optionally labelled, and returns its id. */
+  async addDivider(params: { label?: string; parentId?: string; index?: number }) {
+    const divider: ISpaceNavItem = {
+      id: generateSimpleRandomId(),
+      type: SpaceNavItemType.DIVIDER,
+      label: params.label ?? ""
+    };
     const isSaved = await this.persistItems(
-      insertItem(this.readItems(), item, {
+      insertItem(this.readItems(), divider, {
         parentId: params.parentId,
         index: params.index
       })
     );
-    return isSaved ? item.id : undefined;
+    return isSaved ? divider.id : undefined;
+  }
+
+  /** Merges fields into one item, such as whether a page lists its headings. */
+  async updateNavItem(itemId: string, patch: Partial<ISpaceNavItem>) {
+    return this.persistItems(
+      updateItemFields(this.readItems(), itemId, patch)
+    );
   }
 
   async updateNavItemLabel(itemId: string, label: string) {

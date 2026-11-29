@@ -15,7 +15,18 @@
     }
   });
 
+  /** A locked, archived or trashed note's side note can be read, not edited. */
+  const isReadOnly = $derived(
+    !!(
+      $node.isInReadOnlyMode ||
+      $node.isLocked ||
+      $node.isArchived ||
+      $node.trashedAt != null
+    )
+  );
+
   function onChange(event: CustomEvent<string | undefined>) {
+    if (isReadOnly) return;
     notesContent = event.detail ?? "";
     node.modify({ notes: notesContent });
   }
@@ -30,8 +41,8 @@
       id={inputId}
       placeholder="Add notes"
       bind:content={notesContent}
+      {isReadOnly}
       onChange={onChange}
-      onDebouncedChange={onChange}
     />
   </button>
 </div>
