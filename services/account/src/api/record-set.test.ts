@@ -73,6 +73,8 @@ function servicesAround(hooks: {
   failFirstTransaction?: boolean;
   /** Fails the first database transaction after it commits, as a connection lost before COMMIT is acknowledged. */
   loseCommitAcknowledgement?: boolean;
+  /** Fails the first read of the encryption setting, before the write reaches DataFn. */
+  encryptionReadFailsOnce?: boolean;
   /**
    * Sends each step as a transact call of its own and stops at the first
    * failed one, as DataFn retries a transact call when its transaction is
@@ -132,12 +134,17 @@ function servicesAround(hooks: {
   let beforeWrite = hooks.beforeWrite ?? null;
   let failTransaction = hooks.failFirstTransaction === true;
   let loseAcknowledgement = hooks.loseCommitAcknowledgement === true;
+  let failEncryptionRead = hooks.encryptionReadFailsOnce === true;
   const checks = { count: 0 };
   const outside = AsyncResource.bind((run: () => Promise<void>) => run());
   const services: InterfaceApiServices = {
     authenticate: (request) => harness.services.auth.provider.authenticate(request),
     readStored: async (resource, id, namespace) => {
       if (hooks.encryptionReadFails && upsertSent && id === 'kv:nucleum:e2ee') throw new Error('kv store unavailable');
+      if (failEncryptionRead && id === 'kv:nucleum:e2ee') {
+        failEncryptionRead = false;
+        throw new Error('kv store unavailable');
+      }
       return harness.services.readSyncRecord(resource, id, namespace);
     },
     findStored: async (resource, where, namespace) => {
@@ -369,6 +376,20 @@ describe('createRecordSet', () => {
     const retry = servicesAround({ idempotencyStore: claimStore(claims) });
     const rows = await created(await retry.send({ text, idempotencyKey }));
     expect(rows).toHaveLength(5);
+    expect(retry.transacts).toHaveLength(1);
+  });
+
+  it('frees the key of a keyed set that failed before reaching DataFn, so a retry writes it straight away', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ encryptionReadFailsOnce: true, idempotencyStore: claimStore(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect(first.transacts).toEqual([]);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    expect(response.headers.get('idempotent-replayed')).toBeNull();
+    expect(await created(response)).toHaveLength(5);
     expect(retry.transacts).toHaveLength(1);
   });
 

@@ -895,6 +895,82 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(await corrected.json()).toMatchObject({ label: 'Corrected' });
     });
 
+    /** The states of the claim records `values` holds. */
+    const claimStates = (values: Map<string, string>) => [...values.values()].map((value) => (JSON.parse(value) as Row).state);
+
+    it('frees a key whose create failed before reaching DataFn, so a retry writes it straight away', async () => {
+      const { values, store } = mapStore();
+      const rows: Row[] = [];
+      const base = createPostgresLikeServices(rows, { idempotencyStore: store, logError: () => undefined });
+      let failRead = true;
+      const services: InterfaceApiServices = {
+        ...base.services,
+        readStored: async (resource, id, namespace) => {
+          // The encryption setting's read fails once, before anything is dispatched.
+          if (failRead && id === 'kv:nucleum:e2ee') {
+            failRead = false;
+            throw new Error('kv store unavailable');
+          }
+          return base.services.readStored(resource, id, namespace);
+        }
+      };
+      const init = { method: 'POST', headers: { 'idempotency-key': 'failed-before-dispatch' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+      expect((await send(services, '/v1/pointron/tasks', init)).status).toBe(500);
+      expect(base.mutations).toEqual([]);
+      expect(claimStates(values)).toEqual(['released']);
+      const retry = await send(services, '/v1/pointron/tasks', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBeNull();
+      expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+    });
+
+    it('frees a key whose create DataFn answered with a failed result, so a retry writes it straight away', async () => {
+      const { values, store } = mapStore();
+      const rows: Row[] = [];
+      const base = createPostgresLikeServices(rows, { idempotencyStore: store, logError: () => undefined });
+      let fail = true;
+      const services: InterfaceApiServices = {
+        ...base.services,
+        getSyncServer: async () => {
+          const { executor } = await base.services.getSyncServer();
+          // DataFn rolls its transaction back and reports the failed step: nothing was stored.
+          const transact = async (payload: unknown, context?: unknown) => {
+            if (!fail) return executor.transact(payload as never, context as never);
+            fail = false;
+            return { ok: false, results: [{ ok: false, errors: [{ code: 'INTERNAL', message: 'transaction rolled back' }] }] };
+          };
+          return { executor: { ...executor, transact } } as unknown as SyncServer;
+        }
+      };
+      const init = { method: 'POST', headers: { 'idempotency-key': 'failed-result' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+      expect((await send(services, '/v1/pointron/tasks', init)).status).toBe(500);
+      expect(claimStates(values)).toEqual(['released']);
+      const retry = await send(services, '/v1/pointron/tasks', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBeNull();
+      expect(rows.filter((row) => row.resource === 'task')).toHaveLength(1);
+    });
+
+    it('never settles a key refused before reaching DataFn on a record another body stored under it', async () => {
+      const { values, store } = mapStore();
+      const rows: Row[] = [];
+      const { services, mutations } = createPostgresLikeServices(rows, { logError: () => undefined });
+      const headers = { 'idempotency-key': 'reused-after-retention' };
+      const superset = JSON.stringify({ label: 'Once', estimated: 30, dateUnix: 1_700_000_000_000 });
+      // Another body wrote the keyed record once, and its claim has since ended.
+      const first = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: superset });
+      expect(first.status, await first.clone().text()).toBe(201);
+      rows.push({ resource: 'kv', id: 'kv:nucleum:e2ee', value: { version: 1, enabled: true, updatedAt: 1 } });
+      const subset = await send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', {
+        method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
+      });
+      expect(subset.status).toBe(409);
+      expect(await subset.json()).toMatchObject({ code: 'end_to_end_encrypted' });
+      // The refusal is this request's own answer: the key is freed, not bound to the subset body.
+      expect(claimStates(values)).toEqual(['released']);
+      expect(mutations).toHaveLength(1);
+    });
+
     it.each([
       { method: 'POST', path: '/v1/pointron/tasks', key: 'settled-create', body: { label: 'Once', dateUnix: 1_700_000_000_000 }, status: 201 },
       { method: 'PATCH', path: '/v1/pointron/tasks/task:a', key: 'settled-update', body: { label: 'Renamed' }, status: 200 }

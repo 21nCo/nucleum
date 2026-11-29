@@ -1151,7 +1151,7 @@ export async function createRecordSet(
         if (provenance === 'reused') throw idempotencyKeyReused();
         if (keyed.enabled && error.used) throw idempotencyConflict();
         caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
-        throw rolledBack(new ApiProblem(500, 'internal', 'The request could not be completed.'));
+        throw new ApiProblem(500, 'internal', 'The request could not be completed.');
       }
       const { result, rows } = outcome;
       if (result.ok) {
@@ -1387,13 +1387,13 @@ interface TransactResult {
   results?: unknown[];
 }
 
-/** 5xx answers raised after the write's own transaction was rolled back, so nothing of it committed. */
-const rolledBackProblems = new WeakSet<ApiProblem>();
-
-function rolledBack(problem: ApiProblem): ApiProblem {
-  rolledBackProblems.add(problem);
-  return problem;
-}
+/**
+ * Callers whose write reached DataFn and has no known outcome yet: it may
+ * have committed (a commit whose acknowledgement was lost raises such a
+ * failure). A write leaves it once DataFn returns a result (committed, or
+ * failed and stored nothing) or its in-transaction check rolls it back.
+ */
+const writesInDoubt = new WeakSet<Caller>();
 
 /**
  * Thrown inside a write's transaction to roll it back. Its message quotes
@@ -1496,17 +1496,21 @@ async function mutateAll(
     throw new WriteRolledBack();
   };
   const settle = () => {
+    if (!inTransaction.encrypted && inTransaction.failure === undefined && !inTransaction.rejected) return;
+    // The in-transaction check rolled the write back, so nothing of it committed.
+    writesInDoubt.delete(caller);
     if (inTransaction.encrypted) throw encryptedProblem();
     if (inTransaction.failure !== undefined) {
       caller.services.logError?.('v1 API write readback failed; the write was rolled back', failureSummary(inTransaction.failure));
-      throw rolledBack(new ApiProblem(500, 'internal', 'The request could not be completed.'));
+      throw new ApiProblem(500, 'internal', 'The request could not be completed.');
     }
     // Whether DataFn reports the rolled-back step as thrown or as a failed result.
-    if (inTransaction.rejected) throw new RecordSetRejected(inTransaction.used);
+    throw new RecordSetRejected(inTransaction.used);
   };
   let response: TransactResult;
   // DataFn stamps an inserted row's `createdAt` with this process's clock.
   const started = Date.now();
+  writesInDoubt.add(caller);
   try {
     response = await run(() => caller.services.inWriteTransaction(check, async () => {
       try {
@@ -1527,6 +1531,8 @@ async function mutateAll(
     settle();
     throw error;
   }
+  // DataFn answered: the write committed, or its failed result stored nothing.
+  writesInDoubt.delete(caller);
   settle();
   const steps = Array.isArray(response.results) ? response.results : [];
   const failed = steps.find((step) => !isMutationResult(step) || (!step.ok && step.rolledBack !== true));
@@ -2017,11 +2023,12 @@ interface KeyedWrite {
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
    * before that frees the claim this request holds. A write that passes
-   * `stored` settles it instead when `stored` finds this body's write under
-   * the key (by this request or an overlapping one), and keeps it bound to
-   * lapse when the failure is not an answer of its own or a rollback (a
-   * commit whose acknowledgement was lost raises such a failure), since that
-   * write may still commit. A settled key is never freed.
+   * `stored` and reached DataFn settles it instead when `stored` finds this
+   * body's write under the key (by this request or an overlapping one), and
+   * keeps it bound to lapse when DataFn gave no outcome and the failure is
+   * not an answer of its own (a commit whose acknowledgement was lost raises
+   * such a failure), since that write may still commit. A settled key is
+   * never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
@@ -2116,18 +2123,24 @@ async function idempotency(
       const settled = await requests.settle(token, { status }).catch(logFailure);
       if (settled?.outcome === 'stale') caller.services.logError?.('v1 idempotency key settled after its claim was replaced', {});
     };
+    writesInDoubt.delete(caller);
     try {
       return await perform(committed);
     } catch (error) {
       // A write that never stored frees only the claim this request holds;
       // once a write settles the key, it stays bound for the retention window.
       if (!stored) {
-        // A 4xx is this request's own answer, and a rolled-back 5xx stored
-        // nothing; any other failure may hide a commit.
-        const definite = error instanceof ApiProblem && (error.status < 500 || rolledBackProblems.has(error));
+        // Only a write that reached DataFn with no known outcome may have
+        // committed; a 4xx is this request's own answer either way.
+        const inDoubt = writesInDoubt.has(caller);
+        const definite = !inDoubt || (error instanceof ApiProblem && error.status < 500);
         // An idempotency answer was read from the key's own evidence already.
         const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
-        const found = written && !answered ? await written().catch((probe: unknown) => { logFailure(probe); return null; }) : false;
+        // Storage may show this body's keyed write (this request's, or an
+        // overlapping create's) only once this request reached DataFn.
+        const found = written && inDoubt && !answered
+          ? await written().catch((probe: unknown) => { logFailure(probe); return null; })
+          : false;
         if (found === true) await committed();
         else if (definite || !written) await requests.release(token).catch(logFailure);
         // Otherwise the write may still commit: the claim stays bound to
