@@ -17,11 +17,12 @@ export function resourcePaths(site: EdgeSite): string[] {
 }
 
 /**
- * The resource a served request path belongs to: `/mcp/<app>` for itself and
- * `/mcp` for the bare MCP path, or the API root for every API path.
+ * Whether a path is a protected resource of the site: one of its resource
+ * paths, or any path under the app's API root, which is its own resource so
+ * that its metadata `resource` is the URL the client requested (RFC 9728 §3.3).
  */
-export function resourcePathFor(site: EdgeSite, pathname: string): string {
-  return resourcePaths(site).includes(pathname) ? pathname : resourcePaths(site)[0];
+export function isResourcePath(site: EdgeSite, pathname: string): boolean {
+  return resourcePaths(site).includes(pathname) || (site.kind === 'api' && pathname.startsWith(`/v1/${site.app}/`));
 }
 
 /**
@@ -31,7 +32,9 @@ export function resourcePathFor(site: EdgeSite, pathname: string): string {
  */
 export function metadataResource(site: EdgeSite, pathname: string): string | null {
   if (pathname === METADATA_PATH) return resourcePaths(site)[0];
-  return resourcePaths(site).find((resource) => pathname === `${METADATA_PATH}${resource}`) ?? null;
+  if (!pathname.startsWith(`${METADATA_PATH}/`)) return null;
+  const resource = pathname.slice(METADATA_PATH.length);
+  return isResourcePath(site, resource) ? resource : null;
 }
 
 /** The stable metadata URL of a resource, derived from it as RFC 9728 describes. */

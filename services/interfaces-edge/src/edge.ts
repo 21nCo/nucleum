@@ -3,7 +3,6 @@ import {
   metadataResource,
   problem,
   protectedResourceMetadata,
-  resourcePathFor,
   withResourceMetadata
 } from './metadata.js';
 import { bearerToken, issuerRegion, tokenCacheKey, type RegionCache } from './region.js';
@@ -32,7 +31,8 @@ export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
  * metadata:
  *
  * - a CORS preflight or a request without a Bearer token goes to the first
- *   region, which answers it as every region does (CORS, 401 challenge, 405);
+ *   region that answers it without a server error, as every region answers
+ *   it the same way (CORS, 401 challenge, 405);
  * - a JWT token goes to the region that issued it;
  * - any other token goes to the region that last accepted it, else to each
  *   region in turn until one does not reject it. A token lives in one region
@@ -61,16 +61,35 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
         return problem(502, 'region_unavailable', 'The home region did not answer; retry the request.');
       }
     };
-    const resource = resourcePathFor(site, url.pathname);
-    const answer = (response: Response) => withResourceMetadata(site, resource, response);
+    const answer = (response: Response) => withResourceMetadata(site, url.pathname, response);
 
     const token = bearerToken(request);
-    if (!token || request.method === 'OPTIONS') return answer(await send(site.regions[0]));
+    if (!token || request.method === 'OPTIONS') return answer(await sendToHealthyRegion(site, send));
     const issuerId = issuerRegion(token, options.config.issuers);
     const issuer = site.regions.find((region) => region.id === issuerId);
     if (issuer) return answer(await send(issuer));
     return answer(await sendToLookedUpRegion(site, token, send, options));
   };
+}
+
+/**
+ * Sends a request that any region answers alike (a preflight, a request
+ * without a token) to each region in turn, and returns the first answer that
+ * is not a server error, else the first server error. It never uses the token
+ * cache.
+ */
+async function sendToHealthyRegion(site: EdgeSite, send: (region: EdgeRegion) => Promise<Response>): Promise<Response> {
+  let failure: Response | null = null;
+  for (const region of site.regions) {
+    const response = await send(region);
+    if (response.status < 500) {
+      await discard(failure);
+      return response;
+    }
+    if (failure) await discard(response);
+    else failure = response;
+  }
+  return failure ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
 }
 
 /**

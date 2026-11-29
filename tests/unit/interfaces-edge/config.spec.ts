@@ -85,6 +85,7 @@ describe("interfaces edge config generation", () => {
       "https://api.memotron.app/v1/memotron/nodes?limit=5",
       "https://api.memotron.app/.well-known/oauth-protected-resource",
       "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron",
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron/nodes",
       "https://api.pointron.app/v1/pointron/nodes"
     ]) {
       expect(routed(url), url).toBe(true);
@@ -95,7 +96,8 @@ describe("interfaces edge config generation", () => {
       "https://api.pointron.app/oauth/apple",
       "https://api.pointron.app/",
       "https://api.memotron.app/v1/pointron/nodes",
-      "https://api.memotron.app/v1"
+      "https://api.memotron.app/v1",
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/pointron/nodes"
     ]) {
       expect(routed(url), url).toBe(false);
     }

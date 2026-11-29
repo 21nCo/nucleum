@@ -12,13 +12,14 @@ every request to the caller's home region.
 
 - **Metadata** is answered at the edge without a token:
   `/.well-known/oauth-protected-resource/<resource>` for each resource
-  (`/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>` on the API host),
-  naming that stable URL as `resource`, and the bare
+  (`/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>` and every path under
+  it on the API host), naming that stable URL as `resource`, and the bare
   `/.well-known/oauth-protected-resource` for the first of them. No
   authorization server is listed until OAuth for remote MCP ships.
 - **CORS preflights and requests without a Bearer token** go to the first
-  region, which answers them as every region does (CORS headers, the 401
-  challenge, 405 for a method the endpoint does not serve). They never use
+  region that answers without a server error (every region answers them
+  alike: CORS headers, the 401 challenge, 405 for a method the endpoint does
+  not serve); a region that fails or answers 5xx is skipped. They never use
   the region lookup or its cache.
 - **A token whose `iss` is a region's account origin** (a JWT) goes to that
   region only.
@@ -36,7 +37,7 @@ Every forwarded request keeps its method, path, query, headers (except
 `Cookie`, so `Authorization` and `CF-Connecting-IP` reach the region) and
 body; bodies over 4 MiB are refused (413) because the edge buffers them to
 resend. Regional Bearer challenges get the stable `resource_metadata` of the
-requested resource.
+requested path, whose metadata names that exact URL as `resource`.
 
 ## Transport
 
@@ -56,7 +57,8 @@ regional account origins and account Worker names come from
 Routes: the MCP host is new, so `mcp.<app domain>/*` goes to the edge. The
 live `api.<app domain>` hosts already serve the legacy product API (such as
 `/account/n/action` and `/oauth/<provider>`), so only `/v1/<app>`,
-`/v1/<app>/*` and the API's two metadata paths are routed to the edge.
+`/v1/<app>/*`, the bare metadata path and the metadata of `/v1/<app>` and
+the paths under it are routed to the edge.
 
 ```sh
 npm --workspace @21n/interfaces-edge run config -- live              # .wrangler/wrangler.live.toml

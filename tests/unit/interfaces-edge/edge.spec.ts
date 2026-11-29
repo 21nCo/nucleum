@@ -354,6 +354,70 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     expect(entries.size).toBe(0);
   });
 
+  it("points a nested API path's challenge at metadata whose resource is that exact URL", async () => {
+    const { handle } = harness();
+    const url = "https://api.memotron.app/v1/memotron/nodes";
+    for (const headers of [{}, { authorization: `Bearer ${PAT}` }]) {
+      const response = await handle(new Request(`${url}?limit=5`, { headers }));
+      expect(response.status).toBe(401);
+      const challenge = response.headers.get("www-authenticate") ?? "";
+      const metadataUrl = /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
+      expect(metadataUrl).toBe("https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron/nodes");
+      const metadata = await handle(new Request(metadataUrl ?? ""));
+      expect(metadata.status).toBe(200);
+      expect(await metadata.json()).toMatchObject({ resource: url, resource_name: "Memotron API" });
+    }
+  });
+
+  it("tries later regions when the first cannot answer a preflight, keeping the cache untouched", async () => {
+    const corsHeaders = { "access-control-allow-origin": "https://web.memotron.app", "access-control-allow-methods": "GET" };
+    const { handle, seen, entries } = harness({
+      insouth: () => {
+        throw new TypeError("network");
+      },
+      useast: () => Response.json({ code: "unavailable" }, { status: 503 }),
+      euwest: () => new Response(null, { status: 204, headers: corsHeaders })
+    });
+    for (const headers of [{ origin: "https://web.memotron.app" }, { origin: "https://web.memotron.app", authorization: `Bearer ${PAT}` }]) {
+      const response = await handle(new Request("https://api.memotron.app/v1/memotron/nodes", { method: "OPTIONS", headers }));
+      expect(response.status).toBe(204);
+      expect(response.headers.get("access-control-allow-origin")).toBe("https://web.memotron.app");
+    }
+    expect(seen.map((call) => call.region)).toEqual(["insouth", "useast", "euwest", "insouth", "useast", "euwest"]);
+    expect(entries.size).toBe(0);
+  });
+
+  it("tries later regions for a token-less request, but keeps the first definitive answer", async () => {
+    const failing = harness({ insouth: () => Response.json({ code: "unavailable" }, { status: 503 }) });
+    const challenged = await failing.handle(mcpCall(null));
+    expect(challenged.status).toBe(401);
+    expect(challenged.headers.get("www-authenticate")).toBe(`Bearer realm="memotron", resource_metadata="${METADATA_MCP}"`);
+    expect(failing.seen.map((call) => call.region)).toEqual(["insouth", "useast"]);
+    expect(failing.entries.size).toBe(0);
+
+    const denying = harness({ insouth: () => new Response(null, { status: 403 }), useast: () => new Response(null, { status: 204 }) });
+    const denied = await denying.handle(
+      new Request("https://api.memotron.app/v1/memotron", { method: "OPTIONS", headers: { origin: "https://elsewhere.example" } })
+    );
+    expect(denied.status).toBe(403);
+    expect(denying.seen.map((call) => call.region)).toEqual(["insouth"]);
+  });
+
+  it("answers with the first region's failure when no region can answer a preflight", async () => {
+    const { handle, seen, entries } = harness({
+      insouth: () => Response.json({ code: "first" }, { status: 503 }),
+      useast: () => {
+        throw new TypeError("network");
+      },
+      euwest: () => Response.json({ code: "last" }, { status: 500 })
+    });
+    const response = await handle(new Request("https://mcp.memotron.app/mcp", { method: "OPTIONS" }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ code: "first" });
+    expect(seen.map((call) => call.region)).toEqual(["insouth", "useast", "euwest"]);
+    expect(entries.size).toBe(0);
+  });
+
   it("replaces a regional resource_metadata with the stable one", async () => {
     const { handle } = harness({
       insouth: () =>
@@ -380,6 +444,9 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
       "https://api.memotron.app/v1/memotronx",
       "https://api.memotron.app/account/n/action",
       "https://api.memotron.app/.well-known/oauth-protected-resource/mcp",
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/nucleum/nodes",
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotronx",
+      "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp/memotron/nodes",
       "https://account-insouth.memotron.app/v1/memotron/nodes"
     ];
     for (const url of paths) {

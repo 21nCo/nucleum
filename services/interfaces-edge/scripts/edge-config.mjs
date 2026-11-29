@@ -41,7 +41,8 @@ export function regionBinding(regionId) {
  * The route patterns of an app's stable hosts. The MCP host is new and wholly
  * the edge's. The API host may already serve other traffic (the live
  * `api.<app domain>` hosts are the legacy product API), so only the app's
- * versioned API and its protected resource metadata are routed to the edge.
+ * versioned API and the protected resource metadata of its paths are routed
+ * to the edge.
  */
 export function edgeRoutePatterns(entry) {
   const api = `/v1/${entry.app}`;
@@ -50,7 +51,8 @@ export function edgeRoutePatterns(entry) {
     `${entry.apiHost}${api}`,
     `${entry.apiHost}${api}/*`,
     `${entry.apiHost}/.well-known/oauth-protected-resource`,
-    `${entry.apiHost}/.well-known/oauth-protected-resource${api}`
+    `${entry.apiHost}/.well-known/oauth-protected-resource${api}`,
+    `${entry.apiHost}/.well-known/oauth-protected-resource${api}/*`
   ];
 }
 
