@@ -452,7 +452,8 @@ function productDomains(config) {
   return Array.from(new Set(Object.values(config.productDomains ?? { default: config.accountDomain }).filter(Boolean)));
 }
 
-function accountAuthority(config, environment, regionId, domain = config.accountDomain) {
+/** The origin of a region's account host for a product domain; the interfaces edge forwards to it. */
+export function accountAuthority(config, environment, regionId, domain = config.accountDomain) {
   return `https://${accountHost(config, environment, regionId, domain)}`;
 }
 
