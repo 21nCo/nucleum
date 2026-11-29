@@ -19,3 +19,32 @@ export function resolveCurrentHeadingId(
   }
   return current;
 }
+
+const SCROLLING_KEYS = new Set([
+  " ",
+  "PageUp",
+  "PageDown",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End"
+]);
+
+const EDITABLE_SELECTOR = [
+  "input",
+  "textarea",
+  "select",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[role='textbox']"
+].join(",");
+
+/**
+ * Whether a key press scrolls the page: a scrolling key (Space, Page Up or
+ * Down, the up and down arrows, Home, End) pressed outside a field or editor,
+ * where those keys type or move the caret instead.
+ */
+export function isPageScrollKey(event: Pick<KeyboardEvent, "key" | "target">) {
+  if (!SCROLLING_KEYS.has(event.key)) return false;
+  const target = event.target;
+  return !(target instanceof Element && target.closest(EDITABLE_SELECTOR));
+}

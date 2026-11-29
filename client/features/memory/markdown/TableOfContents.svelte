@@ -14,6 +14,7 @@
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import {
+    isPageScrollKey,
     resolveCurrentHeadingId,
     TOC_READING_LINE
   } from "@nucleum/features/memory/markdown/toc-position";
@@ -121,6 +122,7 @@
       frame = requestAnimationFrame(updateCurrent);
     };
     const onManualScroll = (event: Event) => {
+      if (event instanceof KeyboardEvent && !isPageScrollKey(event)) return;
       if (isInNoteScroller(event.target)) jumpedId = undefined;
     };
     const manualScrollEvents = ["wheel", "touchmove", "keydown"] as const;

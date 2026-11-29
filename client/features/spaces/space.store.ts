@@ -361,9 +361,10 @@ export class ActiveSpaceStore {
 
   /**
    * Adds a record, capturing its label and avatar as a fallback, and returns
-   * the item id, or undefined when saving fails. A section removed in the
-   * meantime, such as while Capture saved, leaves the record at the top of
-   * the space, and says so, rather than reporting an add that did not happen.
+   * the item id, or undefined when saving fails. A record that cannot go into
+   * its section goes at the top of the space instead, rather than being
+   * reported as added while missing; when the section was removed in the
+   * meantime, such as while Capture saved, a notice says where it went.
    */
   async addResource(params: {
     resourceId: IRecordId;
@@ -385,10 +386,12 @@ export class ActiveSpaceStore {
       parentId: params.parentId,
       index: params.index
     });
-    const isParentGone = !findItemPath(items, item.id);
-    if (isParentGone) items = insertItem(current, item);
+    const isLeftOut = !findItemPath(items, item.id);
+    if (isLeftOut) items = insertItem(current, item, { index: 0 });
+    const isSectionGone =
+      !!params.parentId && !findItemPath(current, params.parentId);
     const isSaved = await this.persistItems(items);
-    if (isSaved && isParentGone) {
+    if (isSaved && isSectionGone) {
       toasts.success(
         "Its section was removed, so it was added at the top of the space"
       );

@@ -58,8 +58,8 @@ describe("adding a record to a section that was removed", () => {
     });
     expect(id).toBeDefined();
     expect(store.readItems().map((item) => item.resourceId)).toEqual([
-      "node:kept",
-      "node:captured"
+      "node:captured",
+      "node:kept"
     ]);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "Its section was removed, so it was added at the top of the space"
@@ -83,6 +83,30 @@ describe("adding a record to a section that was removed", () => {
     expect(
       store.readItems()[0].children?.map((item) => item.resourceId)
     ).toEqual(["node:captured"]);
+    expect(mocks.toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("puts it at the top without a notice when the parent exists but is not a section", async () => {
+    const store = ActiveSpaceStore.resolve("space:sections-record-parent");
+    mocks.select.mockResolvedValue({
+      id: "space:sections-record-parent",
+      label: "Space",
+      items: [
+        {
+          id: "kept",
+          label: "Kept",
+          type: "resource",
+          resourceId: "node:kept",
+          resourceType: "node"
+        }
+      ]
+    });
+    await store.init();
+    await store.addResource({ resourceId: "node:captured", parentId: "kept" });
+    expect(store.readItems().map((item) => item.resourceId)).toEqual([
+      "node:captured",
+      "node:kept"
+    ]);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 });
