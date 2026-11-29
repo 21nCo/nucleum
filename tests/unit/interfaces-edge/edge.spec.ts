@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseEdgeConfig } from "../../../services/interfaces-edge/src/config";
-import { createInterfacesEdge, MAX_FORWARDED_BODY_BYTES, UNAUTHENTICATED_REGION_DEADLINE_MS } from "../../../services/interfaces-edge/src/edge";
+import {
+  createInterfacesEdge,
+  LOOKUP_REGION_DEADLINE_MS,
+  MAX_FORWARDED_BODY_BYTES,
+  UNAUTHENTICATED_REGION_DEADLINE_MS
+} from "../../../services/interfaces-edge/src/edge";
 import type { RegionCache } from "../../../services/interfaces-edge/src/region";
 
 const regions = ["insouth", "useast", "euwest"];
@@ -358,7 +363,7 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     const { handle } = harness();
     const url = "https://api.memotron.app/v1/memotron/nodes";
     for (const headers of [{}, { authorization: `Bearer ${PAT}` }]) {
-      const response = await handle(new Request(`${url}?limit=5`, { headers }));
+      const response = await handle(new Request(url, { headers }));
       expect(response.status).toBe(401);
       const challenge = response.headers.get("www-authenticate") ?? "";
       const metadataUrl = /resource_metadata="([^"]+)"/.exec(challenge)?.[1];
@@ -507,5 +512,186 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
       expect((await handle(new Request(url, { headers: auth }))).status, url).toBe(404);
     }
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("interfaces edge: challenges only name metadata for the exact URL", () => {
+  const regionalChallenge = (status: number, params: string) => () =>
+    Response.json({ code: "unauthenticated" }, { status, headers: { "www-authenticate": `Bearer ${params}` } });
+  const resourceMetadataOf = (response: Response) =>
+    /resource_metadata="([^"]+)"/.exec(response.headers.get("www-authenticate") ?? "")?.[1];
+
+  it("omits resource_metadata for a URL with a query, on every dispatch path, removing the regional one", async () => {
+    const regional = 'realm="memotron", resource_metadata="https://account-useast.memotron.app/.well-known/oauth-protected-resource"';
+    const { handle } = harness({ useast: regionalChallenge(401, regional) });
+    const jwt = jwtFrom("https://account-useast.memotron.app");
+    for (const url of [
+      "https://api.memotron.app/v1/memotron/nodes?limit=5",
+      "https://api.memotron.app/v1/memotron?",
+      "https://mcp.memotron.app/mcp?x=1",
+      "https://mcp.memotron.app/mcp/memotron?x=1"
+    ]) {
+      for (const authorization of [null, `Bearer ${PAT}`, `Bearer ${jwt}`]) {
+        const response = await handle(new Request(url, { method: "POST", body: "{}", headers: authorization ? { authorization } : {} }));
+        expect(response.status, url).toBe(401);
+        const challenge = response.headers.get("www-authenticate") ?? "";
+        expect(challenge, `${url} ${authorization}`).toMatch(/^Bearer\b/);
+        expect(challenge, `${url} ${authorization}`).not.toContain("resource_metadata");
+      }
+    }
+  });
+
+  it("omits resource_metadata from a missing-scope 403 for a URL with a query", async () => {
+    const jwt = jwtFrom("https://account-useast.memotron.app");
+    const { handle } = harness({ useast: regionalChallenge(403, 'error="insufficient_scope", scope="memotron:write"') });
+    const response = await handle(
+      new Request("https://api.memotron.app/v1/memotron/nodes?limit=5", { method: "POST", body: "{}", headers: { authorization: `Bearer ${jwt}` } })
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer error="insufficient_scope", scope="memotron:write"');
+  });
+
+  it("names metadata whose resource is the exact URL for every query-less resource it challenges", async () => {
+    const { handle } = harness();
+    const jwt = jwtFrom("https://account-useast.memotron.app");
+    for (const url of ["https://api.memotron.app/v1/memotron/nodes/node-1", "https://mcp.memotron.app/mcp", "https://mcp.memotron.app/mcp/memotron"]) {
+      for (const authorization of [null, `Bearer ${PAT}`, `Bearer ${jwt}`]) {
+        const response = await handle(new Request(url, { method: "POST", body: "{}", headers: authorization ? { authorization } : {} }));
+        const metadataUrl = resourceMetadataOf(response);
+        expect(metadataUrl, `${url} ${authorization}`).toBeDefined();
+        const metadata = await handle(new Request(metadataUrl ?? ""));
+        expect(metadata.status).toBe(200);
+        expect((await metadata.json()).resource).toBe(url);
+      }
+    }
+  });
+
+  it("serves no metadata for a malformed API path and names none in its challenge", async () => {
+    const { handle } = harness();
+    for (const path of ["/v1/memotron/nodes/", "/v1/memotron//nodes", "/v1/memotron/", "/v1/memotron/nodes/%2e"]) {
+      const metadata = await handle(new Request(`https://api.memotron.app/.well-known/oauth-protected-resource${path}`));
+      expect(metadata.status, path).toBe(404);
+    }
+    for (const path of ["/v1/memotron/nodes/", "/v1/memotron//nodes"]) {
+      const response = await handle(new Request(`https://api.memotron.app${path}`));
+      expect(response.status, path).toBe(401);
+      expect(resourceMetadataOf(response), path).toBeUndefined();
+    }
+  });
+});
+
+describe("interfaces edge: region lookup with a stalled region", () => {
+  const never = () => new Promise<Response>(() => undefined);
+  const after = (ms: number, response: () => Response) =>
+    new Promise<Response>((resolve) => setTimeout(() => resolve(response()), ms));
+  const rejection = () => Response.json({ code: "unauthenticated" }, { status: 401, headers: { "www-authenticate": 'Bearer realm="memotron"' } });
+
+  async function tokenKey(): Promise<string> {
+    const first = harness({ insouth: ok });
+    await first.handle(mcpCall(PAT));
+    return [...first.entries.keys()][0];
+  }
+
+  function stalledHarness(answers: Record<string, () => Promise<Response>>, initialCache: Record<string, string> = {}) {
+    const sent: string[] = [];
+    const aborted: string[] = [];
+    const { cache, entries } = memoryCache(initialCache);
+    const handle = createInterfacesEdge({
+      config,
+      regionCache: cache,
+      fetch: async ({ id }, request) => {
+        sent.push(id);
+        request.signal.addEventListener("abort", () => aborted.push(id));
+        return (answers[id] ?? (async () => rejection()))();
+      }
+    });
+    return { handle, sent, aborted, entries };
+  }
+
+  /** Real event-loop turns let the token digest finish; fake time then moves in small steps until `done`. */
+  async function advanceUntil(done: () => boolean): Promise<number> {
+    const started = Date.now();
+    for (let step = 0; step < 1000 && !done(); step++) {
+      await new Promise((resolve) => setImmediate(resolve));
+      if (!done()) await vi.advanceTimersByTimeAsync(100);
+    }
+    return Date.now() - started;
+  }
+
+  async function settle(pending: Promise<Response>): Promise<{ response: Response; elapsed: number }> {
+    let response: Response | undefined;
+    void pending.then((value) => (response = value));
+    const elapsed = await advanceUntil(() => response !== undefined);
+    if (!response) throw new Error("The edge did not answer.");
+    return { response, elapsed };
+  }
+
+  const useStepTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+
+  it("asks the next region when one stalls, answering from the token's home and caching it", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const { handle, sent, aborted, entries } = stalledHarness({ insouth: never, useast: async () => ok() });
+      const { response, elapsed } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(200);
+      expect(elapsed).toBeLessThanOrEqual(LOOKUP_REGION_DEADLINE_MS + 100);
+      expect(sent).toEqual(["insouth", "useast"]);
+      expect(aborted).toEqual([]);
+      expect(entries.get(key)).toBe("useast");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never resends to a slow home region, and returns its answer when every other region rejects the token", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const { handle, sent, aborted, entries } = stalledHarness({ insouth: () => after(LOOKUP_REGION_DEADLINE_MS * 2, ok) });
+      const { response } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(200);
+      expect(sent).toEqual(["insouth", "useast", "euwest"]);
+      expect(aborted).toEqual([]);
+      expect(entries.get(key)).toBe("insouth");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a slow cached region cached, and replaces it only when another region proves the token", async () => {
+    const key = await tokenKey();
+    useStepTimers();
+    try {
+      const slowHome = stalledHarness({ euwest: () => after(LOOKUP_REGION_DEADLINE_MS * 2, ok) }, { [key]: "euwest" });
+      const { response: fromHome } = await settle(slowHome.handle(mcpCall(PAT)));
+      expect(fromHome.status).toBe(200);
+      expect(slowHome.sent).toEqual(["euwest", "insouth", "useast"]);
+      expect(slowHome.entries.get(key)).toBe("euwest");
+
+      const moved = stalledHarness({ euwest: never, insouth: async () => ok() }, { [key]: "euwest" });
+      const { response: fromNewHome } = await settle(moved.handle(mcpCall(PAT)));
+      expect(fromNewHome.status).toBe(200);
+      expect(moved.sent).toEqual(["euwest", "insouth"]);
+      expect(moved.entries.get(key)).toBe("insouth");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("discards the late answer of a region it stopped waiting for", async () => {
+    useStepTimers();
+    try {
+      let cancelled = false;
+      const late = () => new Response(new ReadableStream({ cancel: () => void (cancelled = true) }), { status: 401, headers: { "www-authenticate": "Bearer" } });
+      const { handle } = stalledHarness({ insouth: () => after(LOOKUP_REGION_DEADLINE_MS * 3, late), useast: async () => ok() });
+      const { response } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(200);
+      expect(cancelled).toBe(false);
+      await advanceUntil(() => cancelled);
+      expect(cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

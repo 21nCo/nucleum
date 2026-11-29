@@ -1,5 +1,6 @@
 import type { EdgeRegion, EdgeSite, ResolvedEdgeConfig } from './config.js';
 import {
+  isResourcePath,
   metadataResource,
   problem,
   protectedResourceMetadata,
@@ -32,6 +33,14 @@ export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
 export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 
 /**
+ * How long a region lookup waits for one region's answer before it also asks
+ * the next region. The slow attempt is kept, never resent and never aborted,
+ * because the region may hold the token and already be serving the request;
+ * if no later region accepts the token, its answer is still awaited.
+ */
+export const LOOKUP_REGION_DEADLINE_MS = 5_000;
+
+/**
  * Serves an app's stable MCP and API hosts. Metadata is answered here without
  * a token. Every other request on a served path goes to a region with its
  * headers (cookies aside), and regional Bearer challenges name the stable
@@ -45,6 +54,10 @@ export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
  *   region in turn until one does not reject it. A token lives in one region
  *   only, and a region rejects an unknown token before any work, so trying it
  *   elsewhere has no side effects.
+ *
+ * A challenge names stable metadata only when a document names the exact
+ * requested URL as its resource, so a URL with a query or a malformed path
+ * gets no `resource_metadata`.
  */
 export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: Request) => Promise<Response> {
   return async (request) => {
@@ -80,7 +93,8 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
         if (timer !== undefined) clearTimeout(timer);
       }
     };
-    const answer = (response: Response) => withResourceMetadata(site, url.pathname, response);
+    const challenged = !url.href.includes('?') && isResourcePath(site, url.pathname) ? url.pathname : null;
+    const answer = (response: Response) => withResourceMetadata(site, challenged, response);
 
     const token = bearerToken(request);
     if (!token || request.method === 'OPTIONS') return answer(await sendToHealthyRegion(site, send));
@@ -121,7 +135,14 @@ async function sendToHealthyRegion(
  * error or a rate limit, which may come from the token's own region). Without
  * such an answer it returns the first retryable failure, else the last
  * rejection. The cached region's answer is returned unless it rejects the
- * token, so a rate limit there passes through.
+ * token, so a rate limit there passes through, and the cached region is
+ * forgotten only when it rejects the token, never when it is slow.
+ *
+ * A region that has not answered within the deadline is left pending while
+ * the next one is asked, so one stalled region cannot hold back the token's
+ * home. Each region gets the request once; pending answers are weighed as
+ * they arrive after the other regions, and late ones are discarded once an
+ * answer is chosen.
  */
 async function sendToLookedUpRegion(
   site: EdgeSite,
@@ -132,34 +153,74 @@ async function sendToLookedUpRegion(
   const key = await tokenCacheKey(token);
   const cachedId = await cacheCall(options, 'get', () => options.regionCache.get(key));
   const cached = site.regions.find((region) => region.id === cachedId);
+  const order = cached ? [cached, ...site.regions.filter((region) => region !== cached)] : site.regions;
+  const pending: PendingAnswer[] = [];
   let failure: Response | null = null;
   let rejection: Response | null = null;
-  if (cached) {
-    const response = await send(cached);
-    if (!rejectsToken(response)) return response;
-    rejection = response;
-    await cacheCall(options, 'delete', () => options.regionCache.delete(key));
-  }
-  for (const region of site.regions) {
-    if (region === cached) continue;
-    const response = await send(region);
+
+  const weigh = async (region: EdgeRegion, response: Response): Promise<Response | null> => {
     if (rejectsToken(response)) {
-      await discard(rejection);
+      if (region === cached) await cacheCall(options, 'delete', () => options.regionCache.delete(key));
+      void discard(rejection);
       rejection = response;
-    } else if (isRetryableFailure(response)) {
-      if (failure) await discard(response);
-      else failure = response;
-    } else {
-      await Promise.all([discard(failure), discard(rejection)]);
-      if (provesToken(response)) await cacheCall(options, 'put', () => options.regionCache.put(key, region.id));
-      return response;
+      return null;
     }
-  }
+    if (region !== cached && isRetryableFailure(response)) {
+      if (failure) void discard(response);
+      else failure = response;
+      return null;
+    }
+    void discard(failure);
+    void discard(rejection);
+    if (region !== cached && provesToken(response)) await cacheCall(options, 'put', () => options.regionCache.put(key, region.id));
+    return response;
+  };
+
+  const chosen = await (async () => {
+    for (const region of order) {
+      const answer = send(region);
+      const response = await withinDeadline(answer, LOOKUP_REGION_DEADLINE_MS);
+      if (response === null) {
+        pending.push({ region, answer });
+        continue;
+      }
+      const result = await weigh(region, response);
+      if (result) return result;
+    }
+    while (pending.length > 0) {
+      const next = await Promise.race(pending.map((entry) => entry.answer.then((response) => ({ entry, response }))));
+      pending.splice(pending.indexOf(next.entry), 1);
+      const result = await weigh(next.entry.region, next.response);
+      if (result) return result;
+    }
+    return null;
+  })();
+  for (const entry of pending) void entry.answer.then(discard);
+  if (chosen) return chosen;
   if (failure) {
-    await discard(rejection);
+    void discard(rejection);
     return failure;
   }
   return rejection ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
+}
+
+/** A region's answer that missed the lookup deadline and is still awaited. */
+interface PendingAnswer {
+  region: EdgeRegion;
+  answer: Promise<Response>;
+}
+
+/** The answer if it arrives within the deadline, else null; the answer itself is left running. */
+async function withinDeadline(answer: Promise<Response>, deadlineMs: number): Promise<Response | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), deadlineMs);
+  });
+  try {
+    return await Promise.race([answer, deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /** A server error or rate limit: the region may hold the token but could not serve it now. */
