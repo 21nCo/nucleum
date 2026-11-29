@@ -363,8 +363,7 @@ function rejectsToken(response: Response): boolean {
 async function classifyProbe(response: Response, remainingMs: number): Promise<ProbeKind> {
   if (rejectsToken(response)) return 'rejection';
   if (isRetryableFailure(response)) return 'failure';
-  const challenge = response.headers.get('www-authenticate') ?? '';
-  if (response.status === 403 && /^bearer\b/i.test(challenge) && /\berror="?insufficient_scope\b/i.test(challenge)) return 'proof';
+  if (response.status === 403 && bearerError(response.headers.get('www-authenticate') ?? '') === 'insufficient_scope') return 'proof';
   if (response.status < 200 || response.status >= 300) return 'inconclusive';
   const found = await holdsPingResult(response, remainingMs);
   if (found === null) return 'failure';
@@ -385,8 +384,8 @@ async function holdsPingResult(response: Response, ms: number): Promise<boolean 
     let text = '';
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       text += decoder.decode(next.value, { stream: true });
-      if (isPingResult(text, false)) return true;
       if (text.length > PROBE_ANSWER_MAX_CHARS) return false;
+      if (isPingResult(text, false)) return true;
     }
     return isPingResult(text + decoder.decode(), true);
   };
@@ -397,12 +396,12 @@ async function holdsPingResult(response: Response, ms: number): Promise<boolean 
 
 /**
  * Whether a body holds the JSON-RPC result of the edge's `ping`: in a complete
- * SSE event (ended by a blank line, or by the end of the body), or, once the
- * body has ended, as the whole JSON body.
+ * SSE event (ended by a blank line; an unfinished last event is dropped, as
+ * SSE does), or, once the body has ended, as the whole JSON body.
  */
 function isPingResult(text: string, ended: boolean): boolean {
   const events = text.split(/\r?\n\r?\n/);
-  if (!ended) events.pop();
+  events.pop();
   const data = events.map((event) =>
     event
       .split(/\r?\n/)
@@ -421,6 +420,32 @@ function isPingResult(text: string, ended: boolean): boolean {
       return false;
     }
   });
+}
+
+/** The `error` parameter of a Bearer challenge, read with a linear scan that keeps quoted values whole. */
+function bearerError(challenge: string): string | null {
+  if (!/^bearer\b/i.test(challenge)) return null;
+  const params = challenge.slice('bearer'.length);
+  let at = 0;
+  while (at < params.length) {
+    while (params[at] === ' ' || params[at] === ',') at++;
+    const equals = params.indexOf('=', at);
+    if (equals < 0) return null;
+    const name = params.slice(at, equals).trim().toLowerCase();
+    let value: string;
+    if (params[equals + 1] === '"') {
+      const close = params.indexOf('"', equals + 2);
+      if (close < 0) return null;
+      value = params.slice(equals + 2, close);
+      at = close + 1;
+    } else {
+      const comma = params.indexOf(',', equals + 1);
+      at = comma < 0 ? params.length : comma;
+      value = params.slice(equals + 1, at).trim();
+    }
+    if (name === 'error') return value;
+  }
+  return null;
 }
 
 /** The regional path of a stable one: `/mcp` and `/mcp/<app>` on the MCP host, `/v1/<app>/...` on the API host. */

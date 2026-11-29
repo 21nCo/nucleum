@@ -986,6 +986,27 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       }
     });
 
+    it.each([
+      ["a 403 whose realm only mentions insufficient_scope", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron error=insufficient_scope"' } })],
+      ["an SSE pong whose event never ends", () =>
+        new Response(`data: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}`, { headers: { "content-type": "text/event-stream" } })],
+      ["an SSE pong past the size limit", () =>
+        new Response(`: ${"x".repeat(70_000)}\n\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`, {
+          headers: { "content-type": "text/event-stream" }
+        })]
+    ])("takes no proof from %s, so the home's proof wins", async (_name, malformed) => {
+      const key = await tokenKey();
+      const { handle, sent, entries, kept } = stalledHarness(
+        { insouth: async () => malformed(), useast: () => after(20, pong) },
+        { useast: async () => status(201)() }
+      );
+      expect((await handle(apiWrite())).status).toBe(201);
+      await Promise.all(kept);
+      expect(sent).toEqual(["useast"]);
+      expect(entries.get(key)).toBe("useast");
+    });
+
     it("takes a matching SSE ping event as proof as soon as it arrives, even while the stream stays open", async () => {
       const key = await tokenKey();
       await withStepTimers(async () => {
