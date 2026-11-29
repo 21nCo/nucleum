@@ -677,6 +677,27 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       });
     });
 
+    it.each(stores)('answers a lapsed update whose holder committed 409 with Retry-After, without replaying or writing again, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const kv = create();
+        const { services, mutations, queries, storedReads } = createPostgresLikeServices([task('task:a', null)], { logError: () => undefined });
+        const patch = patchWith('committed-update', { label: 'Renamed' });
+        // The holder commits, then its settle never lands (a lost process or a store outage).
+        expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks/task:a', patch)).status).toBe(200);
+        advance(61_000);
+        const merges = mutations.length;
+        const reads = queries.length + storedReads.length;
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks/task:a', patch);
+        expect(retry.status).toBe(409);
+        expect(retry.headers.get('idempotent-replayed')).toBeNull();
+        expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
+        expect(Number(retry.headers.get('retry-after'))).toBeGreaterThan(80_000);
+        expect(mutations).toHaveLength(merges);
+        // Only the target's existence check reads storage, before the key is looked up, as before ApiFn.
+        expect(queries.length + storedReads.length - reads).toBeLessThanOrEqual(1);
+      });
+    });
+
     it.each(stores)('answers a lapsed create with no stored record 409 with Retry-After and never writes, then frees the key its holder fails before committing, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const rows: Row[] = [];
@@ -775,9 +796,9 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(mutations).toHaveLength(1);
     });
 
-    it.each(stores)('keeps a key bound when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
+    it.each(stores)('keeps a key refusing another body when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
       const rows: Row[] = [];
-      const { services, hold, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      const { services, hold } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
       const headers = { 'idempotency-key': 'overlap-then-rate-limited' };
       const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
       const slow = holdNext(hold);
@@ -787,14 +808,38 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body })).status).toBe(201);
       slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
       expect((await holder).status).toBe(429);
-      const attempts = mutations.length;
+      // The holder's refused write frees its claim, as before ApiFn; the keyed record still binds the key.
       const other = await send(services, '/v1/pointron/tasks', {
         method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
       });
       expect(other.status).toBe(422);
-      expect(mutations).toHaveLength(attempts);
+      expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
       const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
       expect(again.headers.get('idempotent-replayed')).toBe('true');
+      expect(rows.filter((row) => row.resource === 'task')).toEqual([expect.objectContaining({ label: 'Once' })]);
+    });
+
+    it('frees a key whose create DataFn refused, even on a record an older body that set a defaulted field stored under it', async () => {
+      const { values, store } = mapStore();
+      const rows: Row[] = [];
+      const { services, hold } = createPostgresLikeServices(rows, { logError: () => undefined });
+      const headers = { 'idempotency-key': 'defaulted-field-after-retention' };
+      const explicit = JSON.stringify({ label: 'Once', isChecked: false, dateUnix: 1_700_000_000_000 });
+      // An older body stated the field's default and wrote the keyed record; its claim has since ended.
+      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit })).status).toBe(201);
+      // A body that leaves the field out claims the key, and DataFn refuses its insert.
+      const slow = holdNext(hold);
+      const refused = send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', {
+        method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
+      });
+      await slow.reached;
+      slow.finish(new DatafnExecutorError({ code: 'RATE_LIMITED', message: 'slow down' }, 429));
+      expect((await refused).status).toBe(429);
+      // Storage cannot tell the older body's record from this one's, so the refused write never settles the key on it.
+      expect(claimStates(values)).toEqual(['released']);
+      const retry = await send({ ...services, idempotencyStore: store }, '/v1/pointron/tasks', { method: 'POST', headers, body: explicit });
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
     });
 
     it.each(stores)('frees a key whose create its own transaction rolled back, on $name', async ({ create }) => {

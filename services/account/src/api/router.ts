@@ -2008,12 +2008,11 @@ interface KeyedWrite {
    * Runs the write. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
-   * before that frees the claim this request holds. A write that passes
-   * `stored` and reached DataFn settles it instead when `stored` finds this
-   * body's write under the key (by this request or an overlapping one), and
-   * keeps it bound to lapse while that write may have committed (see
-   * `writeProgress`), whatever answer the request then gives. A settled key
-   * is never freed.
+   * before that frees the claim this request holds, as does a write DataFn
+   * definitely did not store. A write that passes `stored` and may have
+   * committed (see `writeProgress`) settles it instead when `stored` finds
+   * this body's write under the key, and otherwise keeps it bound to lapse,
+   * whatever answer the request then gives. A settled key is never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
@@ -2116,13 +2115,15 @@ async function idempotency(
       if (!stored) {
         // Only a write that reached DataFn and may have committed keeps the
         // claim; whatever answer replaced its failure (such as a reference
-        // check's 422), the commit stays in doubt.
+        // check's 422), the commit stays in doubt. A write DataFn definitely
+        // did not store frees it, as before ApiFn: a retry then replays an
+        // overlapping create through its keyed id, and a record another body
+        // stored under the key (which storage cannot tell apart from this
+        // body's when they differ only in a defaulted field) never settles it.
         const progress = writeProgress.get(caller);
         // An idempotency answer was read from the key's own evidence already.
         const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
-        // Storage may show this body's keyed write (this request's, or an
-        // overlapping create's) only once this request reached DataFn.
-        const found = written && progress !== undefined && !answered
+        const found = written && progress === 'in_doubt' && !answered
           ? await written().catch((probe: unknown) => { logFailure(probe); return null; })
           : false;
         if (found === true) await committed();
