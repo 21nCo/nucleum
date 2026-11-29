@@ -61,6 +61,49 @@
       }
     },
     {
+      "name": "capture_note",
+      "title": "Capture a note",
+      "description": "Saves markdown text as a note, as the app's markdown capture does: a `NODULAR_MARKDOWN` node holding a block node per line. Lines starting with `#` to `####` and a space are headings, which hold the lines below them; `>`, `\"` or `“` and a space quotes; `!` and a space callouts; three backticks code; `-` or `*` and a space list items; `+`, `[ ]`, `[]` or `[x]` and a space, or `- [ ]` or `- [x]` and two spaces, checklist items; `1.` and a space numbered items; a line of only `---` or `===` a divider; any other line text. `text` may hold 99 lines. `title` defaults to the first line, cut to 100 characters. Returns `{ note, blocks }`: the note node and its block nodes in line order. Requires memotron:write (or nucleum). Pass `idempotencyKey` to make retries safe.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "The note as markdown text."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "The note's title; defaults to the first line of the text."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{1,255}$",
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`."
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "metadata": {
+        "nucleum/requiredScopes": [
+          "memotron:read",
+          "memotron:write"
+        ]
+      }
+    },
+    {
       "name": "create_collection",
       "title": "Create a collection",
       "description": "Create a collection. Collections and types of the app's records. Requires memotron:write (or nucleum). Pass `idempotencyKey` to make retries safe.",
@@ -1154,5 +1197,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "50b34404aab8784abdfe1c7626a016609203fba63621ce82c2d95cf40398a3a9"
+  "hash": "f5790a6ce22699da4c7579f5b40c9a0a5751afeb682816fa025b99f277b40204"
 }

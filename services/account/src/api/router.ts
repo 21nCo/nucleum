@@ -119,6 +119,8 @@ interface MutationResult {
   affectedIds?: string[];
   errors?: { code?: string; message?: string; path?: string }[];
   deduped?: boolean;
+  /** Set by DataFn on a step that succeeded before a later step of its transact call failed. */
+  rolledBack?: boolean;
 }
 
 interface SearchHit {
@@ -882,7 +884,7 @@ async function createRecord(
   if (visible && !visible.includes(String(body.resource))) {
     throw validationProblem([{ pointer: '/resource', detail: `resource must be one of ${visible.join(', ')}.` }]);
   }
-  const keyed = await idempotency(app, request, caller, body, ['create', contract.resource]);
+  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['create', contract.resource]);
   // A keyed create derives its id from the key, so a retry that misses
   // DataFn's replay record (overlapping or interrupted) meets the first row.
   const id = keyed.enabled
@@ -935,7 +937,7 @@ async function updateRecord(
   const body = validateWriteBody(contract, 'update', await readBody(ctx));
   const id = ctx.params.id;
   const before = await getRecord(app, contract, caller, id);
-  const keyed = await idempotency(app, request, caller, body, ['update', contract.resource, id]);
+  const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['update', contract.resource, id]);
   const respond = (record: Row, replayed: boolean) => Response.json(record, {
     headers: replayed ? { 'idempotent-replayed': 'true' } : {}
   });
@@ -984,6 +986,242 @@ async function updateRecord(
     await indexWritten(caller, contract.resource, row);
     return respond(project(contract, await withScopedItems(app, caller, contract.resource, row)), result.deduped === true);
   });
+}
+
+/** The most records one `createRecordSet` write stores: DataFn's limit on the steps of a transact call. */
+export const MAX_RECORD_SET = 100;
+
+/**
+ * A set of new records of one resource that a server function (such as a
+ * capture tool) stores together. The records come from server code, which
+ * builds every field, so they skip the create route's field allowlist and
+ * reference checks; a record may name only records of the set before it.
+ */
+export interface RecordSetWrite {
+  resource: string;
+  /** Names the operation an `Idempotency-Key` is scoped to, such as `capture_note`. */
+  operation: string;
+  /** The caller's input the set is built from: an `Idempotency-Key` is bound to it, as to a v1 body. */
+  body: Row;
+  idempotencyKey?: string;
+  /**
+   * How many records `build` returns, from 1 to `MAX_RECORD_SET`; at least 2
+   * with an `Idempotency-Key`, whose records after the first carry the
+   * body's fingerprint in their ids.
+   */
+  size: number;
+  /**
+   * The records, given their ids in write order: record `i` must have
+   * `ids[i]`. The same body must always build the same records.
+   */
+  build(ids: readonly string[]): Row[];
+}
+
+/**
+ * Stores a set of new records in one DataFn transact call as the bearer
+ * token of `request`, which needs the app's write scope, with the v1 create
+ * route's rules applied to the whole set: a write to an account with
+ * end-to-end encryption is refused inside its transaction and stores
+ * nothing, a failed record rolls every record back, an `Idempotency-Key`
+ * derives every id (the first from the key, the rest from the key and the
+ * body, so a repeat replays the first set and the key with another body
+ * fails with `idempotency_key_reused`), and each stored record is indexed
+ * for search after the commit. Answers 201 with
+ * `{ data: [records] }` in write order, or the problem a v1 route would give.
+ */
+export async function createRecordSet(
+  app: InterfaceApp,
+  services: InterfaceApiServices,
+  request: Request,
+  write: RecordSetWrite
+): Promise<Response> {
+  try {
+    const contract = resolveInterfaceResources(app).find((entry) => entry.resource === write.resource);
+    if (!contract?.create) throw new Error(`${app} creates no ${write.resource} records.`);
+    // The set's check tells this write's rows by the time DataFn stamps on them.
+    if (!hasCapability(contract.resource, 'timestamps')) throw new Error(`${write.resource} records carry no creation time.`);
+    if (!Number.isInteger(write.size) || write.size < 1 || write.size > MAX_RECORD_SET) {
+      throw new Error(`A record set holds 1 to ${MAX_RECORD_SET} records.`);
+    }
+    if (write.idempotencyKey !== undefined && write.size < 2) throw new Error('A keyed record set holds at least 2 records.');
+    const caller = await resolveCaller(app, 'write', request, services);
+    const keyed = await idempotency(app, write.idempotencyKey ?? null, caller, write.body,
+      [write.operation, contract.resource]);
+    const ids = await recordSetIds(contract.resource, keyed, write.size);
+    const respond = (rows: Row[], replayed: boolean) => Response.json({ data: rows }, {
+      status: 201,
+      headers: replayed ? { 'idempotent-replayed': 'true' } : {}
+    });
+    /**
+     * Every 201 replay answers from the set's visible rows as they are now
+     * and brings the search index up to the stored rows: the first write may
+     * have stopped or failed before indexing. Removed or trashed records are
+     * never restored.
+     */
+    const replay = async (committed: () => Promise<void>): Promise<Response> => {
+      const answer = await replayKeyedRecordSet(app, contract, caller, ids);
+      if (answer === null) throw idempotencyConflict();
+      await committed();
+      await indexReplayedSet(app, caller, contract.resource, ids);
+      return respond(answer, true);
+    };
+    if (keyed.state === 'done') {
+      buildRecordSet(write, ids);
+      return await replay(async () => undefined);
+    }
+    if (keyed.state === 'in_progress') throw idempotencyInProgress();
+    return await keyed.write(async (committed) => {
+      const records = buildRecordSet(write, ids);
+      await refuseEncrypted(caller).catch(async (error: unknown) => {
+        if (keyed.enabled && error instanceof ApiProblem && error.code === 'end_to_end_encrypted') {
+          await retractRefusedSet(app, caller, contract.resource, records);
+        }
+        throw error;
+      });
+      if (keyed.enabled && await keyedProvenance(caller, contract.resource, records) === 'reused') throw idempotencyKeyReused();
+      const payloads = await Promise.all(records.map(async (record, index) => {
+        const stored = { ...record };
+        applyDerivedFields(contract, stored);
+        return {
+          resource: contract.resource,
+          version: 1,
+          operation: 'insert',
+          id: ids[index],
+          record: stored,
+          ...(keyed.enabled ? { ...keyed.mutation, mutationId: await sha256Hex(`${String(keyed.mutation.mutationId)}\n${index}`) } : {})
+        };
+      }));
+      const references = new Set(referenceFields(contract));
+      let outcome: WrittenSet;
+      try {
+        outcome = await mutateAll(app, caller, payloads,
+          (row, index) => holdsRecord(references, row, records[index]));
+      } catch (error) {
+        if (!(error instanceof RecordSetRejected)) throw error;
+        const provenance = keyed.enabled ? await keyedProvenance(caller, contract.resource, records) : 'none';
+        if (provenance === 'proven') return await replay(committed);
+        if (provenance === 'reused') throw idempotencyKeyReused();
+        if (keyed.enabled && error.used) throw idempotencyConflict();
+        caller.services.logError?.('v1 record set rolled back: its ids did not hold its records', failureSummary(error));
+        throw new ApiProblem(500, 'internal', 'The request could not be completed.');
+      }
+      const { result, rows } = outcome;
+      if (result.ok) {
+        if (rows.length !== ids.length || rows.some((row) => row === null)) {
+          throw new Error('v1 record set committed without reading every record back');
+        }
+        await committed();
+        const written = rows as Row[];
+        await indexWritten(caller, contract.resource, ...written);
+        const answered = await Promise.all(written.map((row) => withScopedItems(app, caller, contract.resource, row)));
+        return respond(answered.map((row) => project(contract, row)), result.deduped === true);
+      }
+      if (!keyed.enabled) throw mutationProblem(result, caller);
+      const provenance = await keyedProvenance(caller, contract.resource, records);
+      if (provenance === 'proven') return await replay(committed);
+      if (provenance === 'reused') throw idempotencyKeyReused();
+      throw isIdConflict(result) ? idempotencyConflict() : mutationProblem(result, caller);
+    });
+  } catch (error) {
+    return toProblem(error, services).toResponse();
+  }
+}
+
+/**
+ * The ids of a record set, random without a key. With one, the first id
+ * derives from the key alone, so the key with another body meets it, and
+ * every later id from the key, the body's fingerprint and the position, so
+ * the stored set shows which body wrote it.
+ */
+async function recordSetIds(resource: string, keyed: KeyedWrite, size: number): Promise<string[]> {
+  return Promise.all(Array.from({ length: size }, async (_, index) => {
+    if (!keyed.enabled) return `${resourceIdPrefix(resource)}:${crypto.randomUUID()}`;
+    return keyedId(resource, await sha256Hex(index === 0 ? `${keyed.key}\n0` : `${keyed.key}\n${keyed.fingerprint}\n${index}`));
+  }));
+}
+
+/**
+ * What storage shows about an earlier write with this key, read as stored
+ * (removed records gone, trashed ones kept). `proven` when this body wrote
+ * the set: a record after the first holds its id, which only this body
+ * derives, or the first record (written in the same transaction) names one
+ * of those ids. `reused` when another body did: the first record holds its
+ * id without naming this body's records, or, with the first record gone,
+ * records still point at its id where this body's records would. `none`
+ * when nothing shows an earlier write.
+ */
+async function keyedProvenance(caller: Caller, resource: string, records: readonly Row[]): Promise<'proven' | 'reused' | 'none'> {
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  const ids = records.map((record) => String(record.id));
+  const later = ids.slice(1);
+  const stored = new Map((await caller.services.findStored(resource, [{ field: 'id', operator: 'in', value: ids }], namespace))
+    .map((row) => [String(row.id), row]));
+  const first = stored.get(ids[0]);
+  if (later.some((id) => stored.has(id))) return 'proven';
+  if (first !== undefined) {
+    const named = canonicalJson(first);
+    return later.some((id) => named.includes(JSON.stringify(id))) ? 'proven' : 'reused';
+  }
+  const links = new Set(records.slice(1).flatMap((record) => Object.keys(record).filter((name) => record[name] === ids[0])));
+  for (const field of links) {
+    if ((await caller.services.findStored(resource, [{ field, operator: 'eq', value: ids[0] }], namespace)).length > 0) return 'reused';
+  }
+  return 'none';
+}
+
+/** The records `write` builds for `ids`, checked to hold exactly those ids in order. */
+function buildRecordSet(write: RecordSetWrite, ids: readonly string[]): Row[] {
+  const records = write.build(ids);
+  if (records.length !== ids.length || records.some((record, index) => record.id !== ids[index])) {
+    throw new Error('A record set built records other than the ids it was given.');
+  }
+  return records;
+}
+
+/**
+ * Reads a keyed set back for a replay of the body that wrote it: its visible
+ * records in write order as they are now, projected as the create answer,
+ * ones removed or trashed since left out. The set's first record must still
+ * be visible, else `idempotency_conflict`. Null when no record of the set is
+ * visible.
+ */
+async function replayKeyedRecordSet(
+  app: InterfaceApp,
+  contract: InterfaceResourceContract,
+  caller: Caller,
+  ids: readonly string[]
+): Promise<Row[] | null> {
+  const rows = await readRecordSet(app, contract, caller, ids);
+  if (rows.size === 0) return null;
+  if (!rows.has(ids[0])) throw idempotencyConflict();
+  return ids.flatMap((id) => {
+    const row = rows.get(id);
+    return row === undefined ? [] : [project(contract, row)];
+  });
+}
+
+/**
+ * Whether a stored row holds every field of a record a write built,
+ * reference fields aside, which a DataFn read may leave out. Only a write's
+ * in-transaction check uses it: a replay is authorized by the set's ids.
+ */
+function holdsRecord(references: ReadonlySet<string>, row: Row, record: Row): boolean {
+  return Object.entries(record).every(([name, value]) =>
+    references.has(name) || canonicalJson(row[name] ?? null) === canonicalJson(value ?? null));
+}
+
+/** The records of a set visible to this token, by id. */
+async function readRecordSet(
+  app: InterfaceApp,
+  contract: InterfaceResourceContract,
+  caller: Caller,
+  ids: readonly string[]
+): Promise<Map<string, Row>> {
+  const query = recordQuery(app, contract.resource, ids[0]);
+  query.filters = { ...query.filters as Row, id: { in: [...ids] } };
+  if ('limit' in query) query.limit = ids.length;
+  const result = await run<QueryResult>(() => caller.executor.query(query, caller.context), 'read', caller.services);
+  return new Map(result.data.filter((row) => ids.includes(String(row.id))).map((row) => [String(row.id), row]));
 }
 
 /** Reads the record a finished keyed create wrote. */
@@ -1069,6 +1307,13 @@ interface Written {
   row: Row | null;
 }
 
+/** A multi-mutation write's outcome and the records it stored, in the order of its mutations. */
+interface WrittenSet {
+  result: MutationResult;
+  /** Empty when the write failed; null for a stored record not visible to this token. */
+  rows: (Row | null)[];
+}
+
 interface TransactResult {
   ok?: boolean;
   results?: unknown[];
@@ -1086,31 +1331,88 @@ class WriteRolledBack extends Error {
   }
 }
 
+/** A record set's write rolled back because its ids did not all hold the records it built. */
+class RecordSetRejected extends Error {
+  /**
+   * @param used Whether the check saw that the set's ids were written before
+   * this write: a row another write left (stored before this write, trashed,
+   * or holding another record), or no row at all, which only a replayed
+   * (deduped) step leaves.
+   */
+  constructor(readonly used: boolean) {
+    super('v1 record set rolled back by its in-transaction check');
+    this.name = 'RecordSetRejected';
+  }
+}
+
 /**
- * Runs one mutation in a DataFn transact call, whose one rate-limit and
- * authorization check runs before anything is stored. Inside the same
- * database transaction, after the mutation, it checks the namespace's
- * end-to-end encryption setting again (turned on since the route's check:
- * the write rolls back and answers 409) and reads the written row by id, so
- * the answer and the index hold exactly this write's revision. A query step
- * in the transact call would load every row of the resource (DataFn pushes
- * no filter down there). A failed mutation comes back as a failed result;
- * other failures, a failed readback included (it rolls the write back), come
- * back as problems.
+ * Runs one mutation in a DataFn transact call, as `mutateAll` runs several,
+ * and reads back the record it wrote.
  */
 async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<Written> {
-  const resource = payload.resource as string;
+  const { result, rows } = await mutateAll(app, caller, [payload]);
+  return { result, row: rows[0] ?? null };
+}
+
+/**
+ * Runs mutations of one resource as the steps of one DataFn transact call,
+ * whose one rate-limit and authorization check runs before anything is
+ * stored and which stores every step or none. Inside the same database
+ * transaction, after the mutations, it checks the namespace's end-to-end
+ * encryption setting again (turned on since the route's check: the write
+ * rolls back and answers 409) and reads each written row by id, so the
+ * answer and the index hold exactly this write's revisions. A query step in
+ * the transact call would load every row of the resource (DataFn pushes no
+ * filter down there). A failed mutation comes back as the failed step's
+ * result; other failures, a failed readback included (it rolls the write
+ * back), come back as problems.
+ *
+ * With `holds`, the mutations are a set that commits only whole: the check
+ * also rolls the write back, and it throws `RecordSetRejected`, unless every
+ * id holds a visible row that `holds` accepts for its mutation and that this
+ * write stored (created no earlier than the transact call started), so a
+ * set commits only when this token reads all of it back as this write's
+ * rows. DataFn retries a transact call one step at a time when its
+ * transaction fails as unsupported, and the check then runs after one step
+ * alone: the rest of the set is either missing or left by an earlier write,
+ * so no step of a set commits on its own.
+ */
+async function mutateAll(
+  app: InterfaceApp,
+  caller: Caller,
+  payloads: readonly Row[],
+  holds?: (stored: Row, index: number) => boolean
+): Promise<WrittenSet> {
   const namespace = resolveAccountUserNamespace(caller.actorId);
-  const inTransaction: { checked: boolean; encrypted: boolean; failure?: unknown; row: Row | null } =
-    { checked: false, encrypted: false, row: null };
+  const inTransaction: {
+    checked: boolean;
+    encrypted: boolean;
+    rejected: boolean;
+    used: boolean;
+    failure?: unknown;
+    rows: (Row | null)[];
+  } = { checked: false, encrypted: false, rejected: false, used: false, rows: [] };
   const check = async (transaction: StoredTransaction) => {
     try {
       if (encryptionEnabled(await transaction.read('kv', E2EE_SETTINGS_ID, namespace))) {
         inTransaction.encrypted = true;
       } else {
-        inTransaction.row = visibleRow(app, resource, await transaction.read(resource, payload.id as string, namespace));
-        inTransaction.checked = true;
-        return;
+        const stored: (Row | null)[] = [];
+        for (const payload of payloads) {
+          stored.push(await transaction.read(payload.resource as string, payload.id as string, namespace));
+        }
+        const rows = stored.map((row, index) => visibleRow(app, payloads[index].resource as string, row));
+        const accepted = stored.map((row, index) => row !== null && rows[index] !== null &&
+          (holds === undefined || (holds(row, index) && writtenSince(row, started))));
+        if (holds && !accepted.every(Boolean)) {
+          inTransaction.rejected = true;
+          inTransaction.used = stored.every((row) => row === null) ||
+            stored.some((row, index) => row !== null && !accepted[index]);
+        } else {
+          inTransaction.rows = rows;
+          inTransaction.checked = true;
+          return;
+        }
       }
     } catch (error) {
       inTransaction.failure = error;
@@ -1123,12 +1425,16 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
       caller.services.logError?.('v1 API write readback failed; the write was rolled back', failureSummary(inTransaction.failure));
       throw new ApiProblem(500, 'internal', 'The request could not be completed.');
     }
+    // Whether DataFn reports the rolled-back step as thrown or as a failed result.
+    if (inTransaction.rejected) throw new RecordSetRejected(inTransaction.used);
   };
   let response: TransactResult;
+  // DataFn stamps an inserted row's `createdAt` with this process's clock.
+  const started = Date.now();
   try {
     response = await run(() => caller.services.inWriteTransaction(check, async () => {
       try {
-        return await caller.executor.transact({ steps: [{ mutation: payload }] }, caller.context) as TransactResult;
+        return await caller.executor.transact({ steps: payloads.map((mutation) => ({ mutation })) }, caller.context) as TransactResult;
       } catch (error) {
         if (error instanceof DatafnExecutorError && error.code === 'CONFLICT') {
           const path = (error.details as { path?: unknown } | undefined)?.path;
@@ -1146,14 +1452,39 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
     throw error;
   }
   settle();
-  const [step] = Array.isArray(response.results) ? response.results : [];
-  const result = isMutationResult(step)
-    ? step
-    : { ok: false, errors: [{ code: 'INTERNAL', message: 'DataFn returned no mutation result.' }] };
-  if (!result.ok) return { result, row: null };
+  const steps = Array.isArray(response.results) ? response.results : [];
+  const failed = steps.find((step) => !isMutationResult(step) || (!step.ok && step.rolledBack !== true));
+  if (failed !== undefined || steps.length !== payloads.length) {
+    const result = isMutationResult(failed)
+      ? failed
+      : { ok: false, errors: [{ code: 'INTERNAL', message: 'DataFn returned no mutation result.' }] };
+    return { result, rows: [] };
+  }
   // DataFn runs every successful transact mutation, a replay included, in one transaction.
   if (!inTransaction.checked) throw new Error('v1 write finished without its in-transaction check');
-  return { result, row: inTransaction.row };
+  const results = steps as MutationResult[];
+  return {
+    result: { ok: true, deduped: results.every((step) => step.deduped === true) },
+    rows: inTransaction.rows
+  };
+}
+
+/**
+ * Whether a row was created no earlier than `started`: DataFn's timestamps
+ * capability sets `createdAt` to the insert's time, which a SQL database
+ * may return as a numeric string. A row without a readable time proves
+ * nothing.
+ */
+function writtenSince(row: Row, started: number): boolean {
+  const time = timeOf(row.createdAt);
+  return Number.isFinite(time) && time >= started;
+}
+
+/** A stored DataFn time in milliseconds, or NaN when it is not one. */
+function timeOf(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === 'number' || typeof value === 'bigint' || (typeof value === 'string' && /^\d+$/.test(value))) return Number(value);
+  return Number.NaN;
 }
 
 /**
@@ -1198,27 +1529,260 @@ function visibleRow(app: InterfaceApp, resource: string, row: Row | null): Row |
 }
 
 /**
- * Indexes a record a v1 write committed. DataFn's ordinary mutation route
+ * Indexes the records a v1 write committed. DataFn's ordinary mutation route
  * indexes the stored record after its write, but its transact call does not,
  * so the API does the same with the sync server's provider and namespace.
  * As in DataFn, a failed index update is logged and does not fail the write.
  */
-async function indexWritten(caller: Caller, resource: string, stored: Row): Promise<void> {
+async function indexWritten(caller: Caller, resource: string, ...stored: Row[]): Promise<void> {
   const index = caller.services.getSearchIndex?.();
   if (!index) return;
   try {
     await index.provider.updateIndices({
       resource,
-      records: [{
-        ...stored,
+      records: stored.map((row) => ({
+        ...row,
         __ns: resolveAccountUserNamespace(caller.actorId),
         ...(index.regionId ? { __region: index.regionId } : {})
-      }],
+      })),
       operation: 'upsert'
     });
   } catch (error) {
     caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
   }
+}
+
+/** How many passes a replay makes, each ending on a read, before its final reconciliation. */
+const REPLAY_INDEX_PASSES = 3;
+
+/** The search index a replay updates, and the set and namespace it updates. */
+interface ReplayIndexing {
+  app: InterfaceApp;
+  index: NonNullable<ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>>;
+  caller: Caller;
+  resource: string;
+  namespace: string;
+  ids: readonly string[];
+  tagged: (row: Row) => Row;
+}
+
+/**
+ * Brings the search index up to the stored rows of a replayed record set.
+ * A replay reads its rows outside any write, so a delete, trash or edit may
+ * commit, and update the index, between that read and the replay's index
+ * update. Each pass reads the set's ids as stored (reference fields
+ * included, which a DataFn query leaves out), upserts each visible row that
+ * differs from what this replay last sent, and removes the document of each
+ * id that is missing or trashed. It stops when a pass's read finds nothing
+ * to change: a change that commits after that read updates the index
+ * itself, after this replay's updates. When `REPLAY_INDEX_PASSES` passes
+ * all made changes, one more read reconciles the index the same way, with
+ * no read after it, and its ids are logged as possibly stale. A row of a
+ * type outside this app's view is left as the index holds it, since the
+ * index serves every app of the account. Nothing is indexed while the
+ * account has end-to-end encryption on, whose apps index their own
+ * encrypted content: the setting is read through `stillUnencrypted` before
+ * each pass and after each upsert, whether the upsert succeeded or failed,
+ * since a bulk upsert that fails may still have stored some of its
+ * documents. A keyed retry refused for encryption runs it too, so the
+ * removal an earlier replay could not complete is completed whatever path
+ * the retry takes. When an upsert fails while encryption stays off, no
+ * later pass reads the set again, so the pass first re-reads its missing
+ * and trashed ids (`stillRemoved`), removes the documents of those still
+ * missing or trashed, and stops. As in `indexWritten`, a failed update is
+ * logged and does not fail the answer.
+ */
+async function indexReplayedSet(
+  app: InterfaceApp,
+  caller: Caller,
+  resource: string,
+  ids: readonly string[]
+): Promise<void> {
+  const index = caller.services.getSearchIndex?.();
+  if (!index) return;
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  const replay: ReplayIndexing = {
+    app, index, caller, resource, namespace, ids,
+    tagged: (row) => ({ ...row, __ns: namespace, ...(index.regionId ? { __region: index.regionId } : {}) })
+  };
+  const sent = new Map<string, string>();
+  const upserted = new Set<string>();
+  try {
+    for (let pass = 0; pass <= REPLAY_INDEX_PASSES; pass += 1) {
+      if (!(await stillUnencrypted(replay, sent, upserted))) return;
+      const { upserts, removals } = await replayChanges(replay, sent);
+      if (upserts.length === 0 && removals.length === 0) return;
+      let applied = true;
+      if (upserts.length > 0) {
+        for (const row of upserts) upserted.add(String(row.id));
+        applied = await index.provider.updateIndices({ resource, records: upserts.map(replay.tagged), operation: 'upsert' })
+          .then(() => true, (error: unknown) => {
+            caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
+            return false;
+          });
+        if (!(await stillUnencrypted(replay, sent, upserted))) return;
+      }
+      const due = applied ? removals : await stillRemoved(replay, sent, removals);
+      if (due.length > 0) await index.provider.updateIndices({ resource, records: due.map(replay.tagged), operation: 'delete' });
+      if (!applied) return;
+      if (pass === REPLAY_INDEX_PASSES) {
+        const stale = [...upserts, ...removals].map((row) => String(row.id)).join(', ');
+        caller.services.logError?.(`v1 API search index may be stale for ${stale} after the replay pass limit`, {});
+      }
+    }
+  } catch (error) {
+    caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
+  }
+}
+
+/**
+ * One replay pass's read: the visible rows that differ from what this
+ * replay last sent, and the ids missing or trashed since. `sent` records
+ * the document of each id, or that it was removed.
+ */
+async function replayChanges(
+  replay: ReplayIndexing,
+  sent: Map<string, string>
+): Promise<{ upserts: Row[]; removals: Row[] }> {
+  const removed = '';
+  const stored = await storedById(replay, replay.ids);
+  const upserts: Row[] = [];
+  const removals: Row[] = [];
+  for (const id of replay.ids) {
+    const row = stored.get(id);
+    if (!row || (hasCapability(replay.resource, 'trash') && row.trashedAt != null)) {
+      if (sent.get(id) !== removed) removals.push({ id });
+      sent.set(id, removed);
+      continue;
+    }
+    const visible = visibleRow(replay.app, replay.resource, row);
+    if (visible === null) continue;
+    const document = canonicalJson(visible);
+    if (sent.get(id) !== document) upserts.push(visible);
+    sent.set(id, document);
+  }
+  return { upserts, removals };
+}
+
+/**
+ * The removals of a pass whose upsert failed that a fresh stored read still
+ * shows missing or trashed, so a row restored or re-created during that
+ * upsert keeps the document its own write indexed. `sent` forgets the ids
+ * that came back. If the read fails, nothing is removed and it is logged.
+ */
+async function stillRemoved(replay: ReplayIndexing, sent: Map<string, string>, removals: readonly Row[]): Promise<Row[]> {
+  if (removals.length === 0) return [];
+  try {
+    const stored = await storedById(replay, removals.map((row) => String(row.id)));
+    const back = removals.filter((row) => {
+      const found = stored.get(String(row.id));
+      return found !== undefined && !(hasCapability(replay.resource, 'trash') && found.trashedAt != null);
+    });
+    for (const row of back) sent.delete(String(row.id));
+    return removals.filter((row) => !back.includes(row));
+  } catch (error) {
+    replay.caller.services.logError?.('v1 API search index removal read failed; nothing is removed', failureSummary(error));
+    return [];
+  }
+}
+
+/** The stored rows of these ids, trashed ones included, by id. */
+async function storedById(replay: ReplayIndexing, ids: readonly string[]): Promise<Map<string, Row>> {
+  const rows = await replay.caller.services.findStored(replay.resource, [{ field: 'id', operator: 'in', value: [...ids] }], replay.namespace);
+  return new Map(rows.map((row) => [String(row.id), row]));
+}
+
+/**
+ * Reads the account's end-to-end encryption setting for a replay that is
+ * indexing, and returns whether it is off. Otherwise the replay must stop,
+ * and it removes documents it may remove. With encryption on: every
+ * document this replay upserted, whatever happened to its row since, as
+ * its plaintext may have landed last; and, from a fresh stored read, that
+ * of every other id of the set whose row is missing, trashed or unedited
+ * (`retractable`), so a later replay completes a removal an earlier one
+ * could not. With the setting unreadable: only the documents of ids this
+ * replay upserted whose fresh stored row is missing, trashed, or still the
+ * revision it sent (`sent`), never one a newer write indexed; if that read
+ * fails, nothing. Each failure is logged and none is thrown.
+ */
+async function stillUnencrypted(
+  replay: ReplayIndexing,
+  sent: ReadonlyMap<string, string>,
+  upserted: ReadonlySet<string>
+): Promise<boolean> {
+  const { caller, resource } = replay;
+  const log = (message: string, error: unknown) => caller.services.logError?.(message, failureSummary(error));
+  let encryption: 'on' | 'off' | 'unread';
+  try {
+    encryption = encryptionEnabled(await caller.services.readStored('kv', E2EE_SETTINGS_ID, replay.namespace)) ? 'on' : 'off';
+  } catch (error) {
+    log('v1 API encryption setting read failed; the replayed documents no newer write replaced are removed', error);
+    encryption = 'unread';
+  }
+  if (encryption === 'off') return true;
+  const retractions = new Set(encryption === 'on' ? upserted : []);
+  const candidates = encryption === 'on' ? replay.ids.filter((id) => !upserted.has(id)) : [...upserted];
+  try {
+    const stored = candidates.length > 0 ? await storedById(replay, candidates) : new Map<string, Row>();
+    for (const id of candidates) {
+      const row = stored.get(id);
+      const document = sent.get(id);
+      if (retractable(resource, row) || (row && document !== undefined && sentRevision(replay, row) === document)) retractions.add(id);
+    }
+  } catch (error) {
+    log('v1 API search index cleanup read failed; replayed documents may remain', error);
+  }
+  if (retractions.size > 0) {
+    try {
+      await replay.index.provider.updateIndices({ resource, records: [...retractions].map((id) => replay.tagged({ id })), operation: 'delete' });
+    } catch (error) {
+      log('v1 API search index cleanup failed; replayed documents may remain', error);
+    }
+  }
+  return false;
+}
+
+/** The document a replay would send for a stored row, as `replayChanges` records it in `sent`. */
+function sentRevision(replay: ReplayIndexing, row: Row): string | undefined {
+  const visible = visibleRow(replay.app, replay.resource, row);
+  return visible === null ? undefined : canonicalJson(visible);
+}
+
+/**
+ * Whether a replay may remove the search document of a set's row it did
+ * not upsert, read fresh: the row is missing or trashed, or still the
+ * revision the set inserted. DataFn's timestamps capability gives an
+ * insert one time for `createdAt` and `updatedAt` and moves `updatedAt` on
+ * every later write, so an edited row keeps the document its own write
+ * indexed. An edit in the insert's millisecond reads as unedited.
+ */
+function retractable(resource: string, row: Row | undefined): boolean {
+  if (!row || (hasCapability(resource, 'trash') && row.trashedAt != null)) return true;
+  const created = timeOf(row.createdAt);
+  return Number.isFinite(created) && created === timeOf(row.updatedAt);
+}
+
+/**
+ * Before a keyed retry is refused for encryption, removes the documents an
+ * earlier replay of the same body could not (see `stillUnencrypted`), so
+ * the retry completes that cleanup whatever path it takes. It only removes
+ * documents, and only when this body's set is stored (`keyedProvenance`);
+ * a fresh key or another body changes nothing.
+ */
+async function retractRefusedSet(app: InterfaceApp, caller: Caller, resource: string, records: readonly Row[]): Promise<void> {
+  const index = caller.services.getSearchIndex?.();
+  if (!index) return;
+  try {
+    if (await keyedProvenance(caller, resource, records) !== 'proven') return;
+  } catch (error) {
+    caller.services.logError?.('v1 API search index cleanup read failed; replayed documents may remain', failureSummary(error));
+    return;
+  }
+  const namespace = resolveAccountUserNamespace(caller.actorId);
+  await stillUnencrypted({
+    app, index, caller, resource, namespace, ids: records.map((record) => String(record.id)),
+    tagged: (row) => ({ ...row, __ns: namespace, ...(index.regionId ? { __region: index.regionId } : {}) })
+  }, new Map(), new Set());
 }
 
 function isMutationResult(value: unknown): value is MutationResult {
@@ -1351,6 +1915,8 @@ interface KeyedWrite {
   enabled: boolean;
   /** Digest of the caller, app, operation, target and key; empty without a key. */
   key: string;
+  /** Digest of the body the key is bound to; empty without a key. */
+  fingerprint: string;
   /** DataFn's replay identity: the scoped key and the body. */
   mutation: Row;
   /**
@@ -1384,15 +1950,14 @@ interface KeyClaim {
  */
 async function idempotency(
   app: InterfaceApp,
-  request: Request,
+  value: string | null,
   caller: Caller,
   body: Row,
   target: string[]
 ): Promise<KeyedWrite> {
-  const value = request.headers.get('idempotency-key');
   const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>) => perform(async () => undefined);
   if (value === null) {
-    return { enabled: false, key: '', mutation: {}, state: 'new', write: noClaim };
+    return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
   }
   if (!IDEMPOTENCY_KEY.test(value)) {
     throw parameterProblem('Idempotency-Key', 'Idempotency-Key must be 1 to 255 visible ASCII characters.');
@@ -1402,7 +1967,7 @@ async function idempotency(
   const mutation = { clientId: `v1-${app}`, mutationId: await sha256Hex(`${key}\n${fingerprint}`) };
   const store = caller.services.idempotencyStore;
   if (!store) {
-    return { enabled: true, key, mutation, state: 'new', write: noClaim };
+    return { enabled: true, key, fingerprint, mutation, state: 'new', write: noClaim };
   }
   const claim = `v1-idempotency:${key}`;
   const pending = JSON.stringify({ fingerprint, state: 'pending', owner: crypto.randomUUID() } satisfies KeyClaim);
@@ -1418,6 +1983,7 @@ async function idempotency(
   return {
     enabled: true,
     key,
+    fingerprint,
     mutation,
     state,
     write: async (perform) => {
