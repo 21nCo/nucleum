@@ -25,6 +25,13 @@ export interface InterfacesEdgeOptions {
 export const MAX_FORWARDED_BODY_BYTES = 4 * 1024 * 1024;
 
 /**
+ * How long a preflight or a request without a token waits for one region
+ * before it is abandoned and the next region is tried, so a stalled region
+ * cannot keep a healthy one from answering.
+ */
+export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
+
+/**
  * Serves an app's stable MCP and API hosts. Metadata is answered here without
  * a token. Every other request on a served path goes to a region with its
  * headers (cookies aside), and regional Bearer challenges name the stable
@@ -53,12 +60,24 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     if (body === 'too_large') {
       return problem(413, 'body_too_large', `The body may hold at most ${MAX_FORWARDED_BODY_BYTES} bytes.`);
     }
-    const send = async (region: EdgeRegion): Promise<Response> => {
+    const send = async (region: EdgeRegion, deadlineMs?: number): Promise<Response> => {
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await options.fetch(region, regionalRequest(request, region, path + url.search, body));
+        const sent = options.fetch(region, regionalRequest(request, region, path + url.search, body, controller.signal));
+        if (deadlineMs === undefined) return await sent;
+        const deadline = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            reject(Object.assign(new Error('The region did not answer in time.'), { name: 'TimeoutError' }));
+          }, deadlineMs);
+        });
+        return await Promise.race([sent, deadline]);
       } catch (error) {
         options.log?.('Regional request failed', { region: region.id, error: error instanceof Error ? error.name : typeof error });
         return problem(502, 'region_unavailable', 'The home region did not answer; retry the request.');
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
     };
     const answer = (response: Response) => withResourceMetadata(site, url.pathname, response);
@@ -74,14 +93,17 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
 
 /**
  * Sends a request that any region answers alike (a preflight, a request
- * without a token) to each region in turn, and returns the first answer that
- * is not a server error, else the first server error. It never uses the token
- * cache.
+ * without a token) to each region in turn, abandoning a region that does not
+ * answer within the deadline, and returns the first answer that is not a
+ * server error, else the first failure. It never uses the token cache.
  */
-async function sendToHealthyRegion(site: EdgeSite, send: (region: EdgeRegion) => Promise<Response>): Promise<Response> {
+async function sendToHealthyRegion(
+  site: EdgeSite,
+  send: (region: EdgeRegion, deadlineMs?: number) => Promise<Response>
+): Promise<Response> {
   let failure: Response | null = null;
   for (const region of site.regions) {
-    const response = await send(region);
+    const response = await send(region, UNAUTHENTICATED_REGION_DEADLINE_MS);
     if (response.status < 500) {
       await discard(failure);
       return response;
@@ -172,7 +194,13 @@ function regionalPath(site: EdgeSite, pathname: string): string | null {
  * stable hosts share the product's cookie domain and the API and MCP never
  * read cookies.
  */
-function regionalRequest(request: Request, region: EdgeRegion, pathAndQuery: string, body: ArrayBuffer | null): Request {
+function regionalRequest(
+  request: Request,
+  region: EdgeRegion,
+  pathAndQuery: string,
+  body: ArrayBuffer | null,
+  signal: AbortSignal
+): Request {
   const headers = new Headers(request.headers);
   headers.delete('cookie');
   headers.delete('host');
@@ -180,7 +208,8 @@ function regionalRequest(request: Request, region: EdgeRegion, pathAndQuery: str
     method: request.method,
     headers,
     body,
-    redirect: 'manual'
+    redirect: 'manual',
+    signal
   });
 }
 

@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseEdgeConfig } from "../../../services/interfaces-edge/src/config";
-import { createInterfacesEdge, MAX_FORWARDED_BODY_BYTES } from "../../../services/interfaces-edge/src/edge";
+import { createInterfacesEdge, MAX_FORWARDED_BODY_BYTES, UNAUTHENTICATED_REGION_DEADLINE_MS } from "../../../services/interfaces-edge/src/edge";
 import type { RegionCache } from "../../../services/interfaces-edge/src/region";
 
 const regions = ["insouth", "useast", "euwest"];
@@ -369,6 +369,50 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
     }
   });
 
+  it("serves no metadata for paths outside the host's resources", async () => {
+    const { handle, seen } = harness();
+    for (const url of [
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/nucleum/nodes",
+      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotronx",
+      "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp/memotron/nodes"
+    ]) {
+      expect((await handle(new Request(url))).status, url).toBe(404);
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("abandons a region that stalls on a token-less request or preflight and asks the next one", async () => {
+    vi.useFakeTimers();
+    try {
+      const aborted: string[] = [];
+      const { cache, entries } = memoryCache();
+      const handle = createInterfacesEdge({
+        config,
+        regionCache: cache,
+        fetch: async ({ id }, request) => {
+          if (id !== "insouth") return new Response(null, { status: 204, headers: { "x-region": id } });
+          return new Promise<Response>((_, reject) => {
+            request.signal.addEventListener("abort", () => {
+              aborted.push(request.method);
+              reject(request.signal.reason);
+            });
+          });
+        }
+      });
+      for (const init of [{ method: "OPTIONS" }, { method: "POST", body: "{}" }]) {
+        const pending = handle(new Request("https://mcp.memotron.app/mcp", init));
+        await vi.advanceTimersByTimeAsync(UNAUTHENTICATED_REGION_DEADLINE_MS);
+        const response = await pending;
+        expect(response.status).toBe(204);
+        expect(response.headers.get("x-region")).toBe("useast");
+      }
+      expect(aborted).toEqual(["OPTIONS", "POST"]);
+      expect(entries.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("tries later regions when the first cannot answer a preflight, keeping the cache untouched", async () => {
     const corsHeaders = { "access-control-allow-origin": "https://web.memotron.app", "access-control-allow-methods": "GET" };
     const { handle, seen, entries } = harness({
@@ -444,9 +488,6 @@ describe("interfaces edge: unauthenticated and metadata requests", () => {
       "https://api.memotron.app/v1/memotronx",
       "https://api.memotron.app/account/n/action",
       "https://api.memotron.app/.well-known/oauth-protected-resource/mcp",
-      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/nucleum/nodes",
-      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotronx",
-      "https://mcp.memotron.app/.well-known/oauth-protected-resource/mcp/memotron/nodes",
       "https://account-insouth.memotron.app/v1/memotron/nodes"
     ];
     for (const url of paths) {

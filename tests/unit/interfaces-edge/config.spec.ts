@@ -85,7 +85,6 @@ describe("interfaces edge config generation", () => {
       "https://api.memotron.app/v1/memotron/nodes?limit=5",
       "https://api.memotron.app/.well-known/oauth-protected-resource",
       "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron",
-      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron/nodes",
       "https://api.pointron.app/v1/pointron/nodes"
     ]) {
       expect(routed(url), url).toBe(true);
@@ -96,11 +95,18 @@ describe("interfaces edge config generation", () => {
       "https://api.pointron.app/oauth/apple",
       "https://api.pointron.app/",
       "https://api.memotron.app/v1/pointron/nodes",
-      "https://api.memotron.app/v1",
-      "https://api.memotron.app/.well-known/oauth-protected-resource/v1/pointron/nodes"
+      "https://api.memotron.app/v1"
     ]) {
       expect(routed(url), url).toBe(false);
     }
+  });
+
+  it("routes the metadata of every path under the app's API root, and of no other app", () => {
+    const patterns = routePatterns(renderEdgeConfig(accountConfig, edgeConfig, "live", { includeRoutes: true }));
+    const routed = (url: string) => patterns.some((pattern) => routeMatches(pattern, url));
+    expect(routed("https://api.memotron.app/.well-known/oauth-protected-resource/v1/memotron/nodes")).toBe(true);
+    expect(routed("https://api.pointron.app/.well-known/oauth-protected-resource/v1/pointron/nodes/test-node-id")).toBe(true);
+    expect(routed("https://api.memotron.app/.well-known/oauth-protected-resource/v1/pointron/nodes")).toBe(false);
   });
 
   it("refuses an environment without stable hosts", () => {
