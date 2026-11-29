@@ -948,13 +948,13 @@ async function createRecord(
     // settles the key, so bring the index up to the record it never indexed.
     const stored = await storedKeyedRecord(app, contract, caller, id, body);
     if (stored === null) return false;
-    // When DataFn definitely stored nothing for this request, the record is
-    // an overlapping create's only if it was written while this request held
+    // Unless this request's own write may have committed, the record is an
+    // overlapping create's only if it was written while this request held
     // the key. A record an older claim's body stored predates this claim by
     // the retention window, and storage cannot otherwise tell it from this
     // body's when the two differ only in a defaulted field. The lease allows
     // for clock skew between the instances that stamp `createdAt`.
-    if (progress === 'dispatched' && !writtenSince(stored, claimedAt - IDEMPOTENCY_LEASE_MS)) return false;
+    if (progress !== 'in_doubt' && !writtenSince(stored, claimedAt - IDEMPOTENCY_LEASE_MS)) return false;
     await indexReplayedSet(app, caller, contract.resource, [id]);
     return true;
   });
@@ -969,16 +969,23 @@ async function updateRecord(
 ): Promise<Response> {
   const body = validateWriteBody(contract, 'update', await readBody(ctx));
   const id = ctx.params.id;
-  const before = await getRecord(app, contract, caller, id);
+  // The key is looked up before the target is read, so a lapsed key answers
+  // 409 with its Retry-After even once the record is gone or hidden.
   const keyed = await idempotency(app, request.headers.get('idempotency-key'), caller, body, ['update', contract.resource, id], 200);
   const respond = (record: Row, replayed: boolean) => Response.json(record, {
     headers: replayed ? { 'idempotent-replayed': 'true' } : {}
   });
   if (keyed.state === 'done') return respond(await getRecord(app, contract, caller, id), true);
-  // Two overlapping updates would each derive fields such as a completion
-  // time, so the later one waits for the first instead of writing.
-  if (keyed.state === 'in_progress') throw idempotencyInProgress();
+  if (keyed.state === 'in_progress') {
+    await getRecord(app, contract, caller, id);
+    // Two overlapping updates would each derive fields such as a completion
+    // time, so the later one waits for the first instead of writing.
+    throw idempotencyInProgress();
+  }
   return keyed.write(async (committed) => {
+    // A target gone or hidden answers 404 before anything is stored, which
+    // frees the claim this request holds.
+    const before = await getRecord(app, contract, caller, id);
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
     const record = { ...body };
@@ -1154,7 +1161,8 @@ export async function createRecordSet(
       if (provenance === 'proven') return await replay(committed);
       if (provenance === 'reused') throw idempotencyKeyReused();
       throw isIdConflict(result) ? idempotencyConflict() : mutationProblem(result, caller);
-    }, async () => await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids)) === 'proven');
+    }, async (progress) => progress !== undefined &&
+      await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids)) === 'proven');
   } catch (error) {
     return toProblem(error, services).toResponse();
   }
@@ -2019,15 +2027,15 @@ interface KeyedWrite {
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
    * before that frees the claim this request holds. A write that passes
-   * `stored` and reached DataFn settles it instead when `stored` finds this
-   * body's write under the key (this request's, or an overlapping one's),
-   * and keeps it bound to lapse while its own write may have committed (see
-   * `writeProgress`), whatever answer the request then gives. A settled key
-   * is never freed.
+   * `stored` settles it instead when `stored` (given how far this request's
+   * own write got) finds this body's write under the key (this request's, or
+   * an overlapping one's), and keeps it bound to lapse while its own write
+   * may have committed (see `writeProgress`), whatever answer the request
+   * then gives. A settled key is never freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
-    stored?: (progress: WriteProgress) => Promise<boolean>
+    stored?: (progress: WriteProgress | undefined) => Promise<boolean>
   ): Promise<Response>;
 }
 
@@ -2071,7 +2079,7 @@ async function idempotency(
   target: string[],
   status: number
 ): Promise<KeyedWrite> {
-  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: (progress: WriteProgress) => Promise<boolean>) =>
+  const noClaim = (perform: (committed: () => Promise<void>) => Promise<Response>, _stored?: (progress: WriteProgress | undefined) => Promise<boolean>) =>
     perform(async () => undefined);
   if (value === null) {
     return { enabled: false, key: '', fingerprint: '', mutation: {}, state: 'new', write: noClaim };
@@ -2130,9 +2138,9 @@ async function idempotency(
         const progress = writeProgress.get(caller);
         // An idempotency answer was read from the key's own evidence already.
         const answered = error instanceof ApiProblem && error.status < 500 && error.code.startsWith('idempotency_');
-        // Storage may show this body's keyed write (this request's, or an
-        // overlapping create's) only once this request reached DataFn.
-        const found = written && progress !== undefined && !answered
+        // Storage may show this body's keyed write: this request's, or an
+        // overlapping create's, which may commit before this request fails.
+        const found = written && !answered
           ? await written(progress).catch((probe: unknown) => { logFailure(probe); return null; })
           : false;
         if (found === true) await committed();

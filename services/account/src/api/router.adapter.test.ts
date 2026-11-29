@@ -696,9 +696,42 @@ describe('v1 routes on PostgreSQL-like storage', () => {
         expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
         expect(Number(retry.headers.get('retry-after'))).toBeGreaterThan(80_000);
         expect(mutations).toHaveLength(merges);
-        // Only the target's existence check reads storage, before the key is looked up, as before ApiFn.
-        expect(queries.length + storedReads.length - reads).toBeLessThanOrEqual(1);
+        expect(queries.length + storedReads.length).toBe(reads);
       });
+    });
+
+    it.each([
+      { name: 'deleted', change: (rows: Row[]) => { rows.splice(rows.findIndex((row) => row.id === 'task:a'), 1); } },
+      { name: 'trashed', change: (rows: Row[]) => { (rows.find((row) => row.id === 'task:a') as Row).trashedAt = 1_800_000_000_500; } }
+    ])('answers a lapsed update whose target was $name since 409 with Retry-After, and another body 422, never 404', async ({ change }) => {
+      await withClock(async (advance) => {
+        const kv = mapStore().store;
+        const rows = [task('task:a', null)];
+        const { services, mutations } = createPostgresLikeServices(rows, { logError: () => undefined });
+        const patch = patchWith('gone-target', { label: 'Renamed' });
+        // The holder commits, then its settle never lands.
+        expect((await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks/task:a', patch)).status).toBe(200);
+        change(rows);
+        advance(61_000);
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks/task:a', patch);
+        expect(retry.status).toBe(409);
+        expect(await retry.json()).toMatchObject({ code: 'idempotency_in_progress' });
+        expect(Number(retry.headers.get('retry-after'))).toBeGreaterThan(80_000);
+        const other = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks/task:a', patchWith('gone-target', { label: 'Other' }));
+        expect(other.status).toBe(422);
+        expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
+        expect(mutations).toHaveLength(1);
+      });
+    });
+
+    it('frees the claim of an update whose target is gone, so the key answers 404 again rather than 409', async () => {
+      const { values, store } = mapStore();
+      const { services, mutations } = createPostgresLikeServices([], { idempotencyStore: store });
+      const patch = patchWith('missing-target', { label: 'Renamed' });
+      expect((await send(services, '/v1/pointron/tasks/task:a', patch)).status).toBe(404);
+      expect([...values.values()].map((value) => (JSON.parse(value) as Row).state)).toEqual(['released']);
+      expect((await send(services, '/v1/pointron/tasks/task:a', patch)).status).toBe(404);
+      expect(mutations).toEqual([]);
     });
 
     it.each(stores)('answers a lapsed create with no stored record 409 with Retry-After and never writes, then frees the key its holder fails before committing, on $name', async ({ create }) => {
@@ -821,6 +854,46 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(other.status).toBe(422);
       expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
       expect(mutations).toHaveLength(attempts);
+      const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      expect(again.status).toBe(201);
+      expect(again.headers.get('idempotent-replayed')).toBe('true');
+      expect(again.headers.get('location')).toBe(overlap.headers.get('location'));
+    });
+
+    it('keeps a key bound when the holder fails before reaching DataFn after an overlapping create wrote it', async () => {
+      const rows: Row[] = [];
+      const base = createPostgresLikeServices(rows, { idempotencyStore: mapStore().store, logError: () => undefined });
+      base.stampCreatedAt();
+      let release!: () => void;
+      let held: Promise<void> | null = new Promise<void>((resolve) => { release = resolve; });
+      let reached!: () => void;
+      const reading = new Promise<void>((resolve) => { reached = resolve; });
+      // The holder's encryption-setting read waits, then fails (a kv store outage).
+      const services: InterfaceApiServices = { ...base.services, readStored: async (resource, id, namespace) => {
+        if (id === 'kv:nucleum:e2ee' && held) {
+          const wait = held;
+          held = null;
+          reached();
+          await wait;
+          throw new Error('kv store unavailable');
+        }
+        return base.services.readStored(resource, id, namespace);
+      } };
+      const headers = { 'idempotency-key': 'overlap-then-read-failure' };
+      const body = JSON.stringify({ label: 'Once', isChecked: false, dateUnix: 1_700_000_000_000 });
+      const holder = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      await reading;
+      const overlap = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+      expect(overlap.status).toBe(201);
+      release();
+      expect((await holder).status).toBe(500);
+      const attempts = base.mutations.length;
+      const other = await send(services, '/v1/pointron/tasks', {
+        method: 'POST', headers, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 })
+      });
+      expect(other.status).toBe(422);
+      expect(await other.json()).toMatchObject({ code: 'idempotency_key_reused' });
+      expect(base.mutations).toHaveLength(attempts);
       const again = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
       expect(again.status).toBe(201);
       expect(again.headers.get('idempotent-replayed')).toBe('true');
