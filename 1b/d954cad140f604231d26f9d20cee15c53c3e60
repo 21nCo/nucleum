@@ -1,0 +1,35 @@
+services/account/package.json
+  s_9bdc18f3e3bb7a::t_325e4e953d6424 56
+services/account/src/api/record-set.test.ts
+  s_9bdc18f3e3bb7a::t_60a6762b96a8f5 259-264,455,512,520-521,533,989-990,1073,1075
+services/account/src/api/router.adapter.test.ts
+  s_b1eef171f203fc::t_a3967ba55c463c 2,9,529-695
+services/account/src/api/router.ts
+  s_b1eef171f203fc::t_1bfaf909ed81a5 6-11,63,146-159,905,958,1067,1942-1943,1949-1951,1956,1967-1971,1978-1979,1985,1989-2012,2014-2020,2022,2024-2067,2069-2082,2087-2108,2143-2146
+package-lock.json
+  s_b1eef171f203fc::t_818269e27dcf53 35628,35690-35717
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1bd954cad140f604231d26f9d20cee15c53c3e60",
+  "prompts": {},
+  "sessions": {
+    "s_9bdc18f3e3bb7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "486e6542-e91c-40ae-8f6a-0f7da25d9b0a",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_b1eef171f203fc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "477deda7-2939-4669-8bf2-85528861cbfb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
