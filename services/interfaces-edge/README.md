@@ -34,13 +34,14 @@ every request to the caller's home region.
   cached, because other 4xx answers can come before authentication. A region
   that has not answered within 5 seconds is left pending, never resent or
   aborted (it may be the token's home, already serving the request), while
-  the next region is asked, and its answer is used as soon as it arrives.
-  While a region is pending, a later answer that could come before
-  authentication (such as a 404) is held rather than returned. The lookup
-  waits 30 seconds in all; a region still pending then gets a 504 (or another
-  region's retryable failure), never a 401. Late answers are discarded. A
-  slow cached region stays cached unless it rejects the token or another
-  region accepts it.
+  the next region is asked. An answer that proves the token is used as soon
+  as it arrives; any other answer waits for the regions before it, so the
+  configured order still decides which answer or retryable failure is
+  returned. The lookup waits 30 seconds in all; if a region is still pending
+  then, the answer is a 504, never a 401. Pending attempts and cache writes
+  are kept running through `ctx.waitUntil`, late answers are discarded, and
+  the cache read waits at most 1 second. A slow cached region stays cached
+  unless it rejects the token or another region accepts it.
 
 Every forwarded request keeps its method, path, query, headers (except
 `Cookie`, so `Authorization` and `CF-Connecting-IP` reach the region) and

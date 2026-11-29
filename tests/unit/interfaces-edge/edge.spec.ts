@@ -5,6 +5,7 @@ import {
   LOOKUP_REGION_DEADLINE_MS,
   LOOKUP_TOTAL_DEADLINE_MS,
   MAX_FORWARDED_BODY_BYTES,
+  REGION_CACHE_READ_DEADLINE_MS,
   UNAUTHENTICATED_REGION_DEADLINE_MS
 } from "../../../services/interfaces-edge/src/edge";
 import type { RegionCache } from "../../../services/interfaces-edge/src/region";
@@ -593,20 +594,26 @@ describe("interfaces edge: region lookup with a stalled region", () => {
     return [...first.entries.keys()][0];
   }
 
-  function stalledHarness(answers: Record<string, () => Promise<Response>>, initialCache: Record<string, string> = {}) {
+  function stalledHarness(
+    answers: Record<string, () => Promise<Response>>,
+    initialCache: Record<string, string> = {},
+    cacheOverrides: Partial<RegionCache> = {}
+  ) {
     const sent: string[] = [];
     const aborted: string[] = [];
+    const kept: Promise<unknown>[] = [];
     const { cache, entries } = memoryCache(initialCache);
     const handle = createInterfacesEdge({
       config,
-      regionCache: cache,
+      regionCache: { ...cache, ...cacheOverrides },
+      waitUntil: (work) => void kept.push(work),
       fetch: async ({ id }, request) => {
         sent.push(id);
         request.signal.addEventListener("abort", () => aborted.push(id));
         return (answers[id] ?? (async () => rejection()))();
       }
     });
-    return { handle, sent, aborted, entries };
+    return { handle, sent, aborted, entries, kept };
   }
 
   /** Real event-loop turns let the token digest finish; fake time then moves in small steps until `done`. */
@@ -711,7 +718,7 @@ describe("interfaces edge: region lookup with a stalled region", () => {
 
       const failing = stalledHarness({ insouth: never, euwest: async () => Response.json({ code: "unavailable" }, { status: 503 }) });
       const { response: failure } = await settle(failing.handle(mcpCall(PAT)));
-      expect(failure.status).toBe(503);
+      expect(failure.status).toBe(504);
       expect(failing.sent).toEqual(["insouth", "useast", "euwest"]);
     } finally {
       vi.useRealTimers();
@@ -754,6 +761,44 @@ describe("interfaces edge: region lookup with a stalled region", () => {
       expect(fromCold.status).toBe(201);
       expect(coldHome.sent).toEqual(["insouth", "useast", "euwest"]);
       expect(coldHome.entries.get(key)).toBe("insouth");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the configured order: an earlier region's authenticated or rate-limited answer beats a later one", async () => {
+    useStepTimers();
+    try {
+      const conflict = () => Response.json({ code: "idempotency_in_progress" }, { status: 409, headers: { "retry-after": "1" } });
+      const authenticated = stalledHarness({ insouth: () => after(LOOKUP_REGION_DEADLINE_MS + 2_000, conflict), useast: never });
+      const { response: first } = await settle(authenticated.handle(mcpCall(PAT)));
+      expect(first.status).toBe(409);
+      expect(first.headers.get("retry-after")).toBe("1");
+
+      const limited = () => Response.json({ code: "rate_limited" }, { status: 429, headers: { "retry-after": "7" } });
+      const ordered = stalledHarness({
+        insouth: () => after(LOOKUP_REGION_DEADLINE_MS + 2_000, limited),
+        useast: async () => Response.json({ code: "unavailable" }, { status: 503 })
+      });
+      const { response: second } = await settle(ordered.handle(mcpCall(PAT)));
+      expect(second.status).toBe(429);
+      expect(second.headers.get("retry-after")).toBe("7");
+      expect(ordered.sent).toEqual(["insouth", "useast", "euwest"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not let a stalled region cache hold the lookup back, and keeps pending work alive after answering", async () => {
+    useStepTimers();
+    try {
+      const stalledCache = { get: () => new Promise<string | null>(() => undefined), put: () => new Promise<void>(() => undefined) };
+      const { handle, sent, kept } = stalledHarness({ insouth: never, useast: async () => ok() }, {}, stalledCache);
+      const { response, elapsed } = await settle(handle(mcpCall(PAT)));
+      expect(response.status).toBe(200);
+      expect(elapsed).toBeLessThanOrEqual(REGION_CACHE_READ_DEADLINE_MS + LOOKUP_REGION_DEADLINE_MS + 100);
+      expect(sent).toEqual(["insouth", "useast"]);
+      expect(kept).toHaveLength(2);
     } finally {
       vi.useRealTimers();
     }

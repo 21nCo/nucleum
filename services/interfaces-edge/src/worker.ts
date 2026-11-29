@@ -47,7 +47,7 @@ export function cacheApiRegionCache(cache: Cache, origin: string): RegionCache {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     if (!parsed || parsed.raw !== env.INTERFACES_EDGE_CONFIG) {
       try {
         parsed = { raw: env.INTERFACES_EDGE_CONFIG, config: parseEdgeConfig(env.INTERFACES_EDGE_CONFIG) };
@@ -75,7 +75,8 @@ export default {
         return binding.fetch(regional);
       },
       regionCache: cacheApiRegionCache(caches.default, new URL(request.url).origin),
-      log: (message, details) => console.error(message, details)
+      log: (message, details) => console.error(message, details),
+      waitUntil: ctx ? (work) => ctx.waitUntil(work) : undefined
     })(request);
   }
 };
