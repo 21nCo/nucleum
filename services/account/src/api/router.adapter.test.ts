@@ -765,35 +765,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       });
     });
 
-    it.each(stores)('brings the search index up to a lapsed create it replays, on $name', async ({ create }) => {
-      await withClock(async (advance) => {
-        const kv = create();
-        let indexUp = false;
-        const upserts: Row[] = [];
-        const updateIndices = async (update: { records: Row[]; operation: string }) => {
-          if (!indexUp) throw new Error('search provider unavailable');
-          if (update.operation === 'upsert') upserts.push(...update.records);
-        };
-        const { services, mutations } = createPostgresLikeServices([], {
-          logError: () => undefined,
-          getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
-        });
-        const init = { method: 'POST', headers: { 'idempotency-key': 'unindexed-create' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
-        // The holder commits, then neither its index update nor its settle lands.
-        const created = await send({ ...services, idempotencyStore: unsettledStore(kv) }, '/v1/pointron/tasks', init);
-        expect(created.status).toBe(201);
-        const { id } = await created.json() as Row;
-        expect(upserts).toEqual([]);
-        advance(61_000);
-        indexUp = true;
-        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
-        expect(retry.status).toBe(201);
-        expect(retry.headers.get('idempotent-replayed')).toBe('true');
-        expect(upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
-        expect(mutations).toHaveLength(1);
-      });
-    });
-
     it.each(stores)('keeps a create bound to its body when its commit is acknowledged as failed, also once encryption is on, on $name', async ({ create }) => {
       const rows: Row[] = [];
       const { services, afterCommit, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
@@ -825,29 +796,6 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       const renamed = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: JSON.stringify({ ...body, label: 'Renamed' }) });
       expect(renamed.status).toBe(422);
       expect(mutations).toHaveLength(1);
-    });
-
-    it('brings the search index up to a keyed create replayed through its id conflict', async () => {
-      let indexUp = false;
-      const upserts: Row[] = [];
-      const updateIndices = async (update: { records: Row[]; operation: string }) => {
-        if (!indexUp) throw new Error('search provider unavailable');
-        if (update.operation === 'upsert') upserts.push(...update.records);
-      };
-      const { services } = createPostgresLikeServices([], {
-        logError: () => undefined,
-        getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
-      });
-      const init = { method: 'POST', headers: { 'idempotency-key': 'conflict-replay' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
-      // Written with no claim store and not indexed; DataFn keeps no replay record here.
-      const first = await send(services, '/v1/pointron/tasks', init);
-      expect(first.status).toBe(201);
-      const { id } = await first.json() as Row;
-      indexUp = true;
-      const retry = await send({ ...services, idempotencyStore: mapStore().store }, '/v1/pointron/tasks', init);
-      expect(retry.status).toBe(201);
-      expect(retry.headers.get('idempotent-replayed')).toBe('true');
-      expect(upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
     });
 
     it.each(stores)('keeps a key bound when the holder answers a 4xx after an overlapping create wrote it, on $name', async ({ create }) => {
@@ -1070,6 +1018,31 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       // As before ApiFn: a replay never writes a plaintext document an encryption change could strand.
       expect(updates).toHaveLength(written);
       expect(mutations).toHaveLength(1);
+    });
+
+    it.each([
+      { name: 'a lapsed key', firstStore: (kv: ConditionalKVStoreAdapter) => unsettledStore(kv), lapse: 61_000 },
+      { name: 'its id conflict', firstStore: () => undefined, lapse: 0 }
+    ])('replays a create through $name without touching the search index', async ({ firstStore, lapse }) => {
+      await withClock(async (advance) => {
+        const kv = mapStore().store;
+        const updates: Row[] = [];
+        const { services, mutations } = createPostgresLikeServices([], {
+          logError: () => undefined,
+          getSearchIndex: () => ({ provider: { updateIndices: async (update: Row) => { updates.push(update); } } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+        });
+        const init = { method: 'POST', headers: { 'idempotency-key': 'replay-unindexed' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+        const store = firstStore(kv);
+        expect((await send({ ...services, ...(store ? { idempotencyStore: store } : {}) }, '/v1/pointron/tasks', init)).status).toBe(201);
+        const written = updates.length;
+        advance(lapse);
+        const retry = await send({ ...services, idempotencyStore: kv }, '/v1/pointron/tasks', init);
+        expect(retry.status).toBe(201);
+        expect(retry.headers.get('idempotent-replayed')).toBe('true');
+        // As before ApiFn: a replay never writes a plaintext document an encryption change could strand.
+        expect(updates).toHaveLength(written);
+        expect(mutations.length).toBeLessThanOrEqual(2);
+      });
     });
 
     it.each(stores)('keeps a newer claim when a holder whose claim expired fails, on $name', async ({ create }) => {

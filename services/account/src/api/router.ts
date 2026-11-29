@@ -913,15 +913,12 @@ async function createRecord(
   });
   if (keyed.state === 'done') return respond(await keyedRecord(app, contract, caller, id), true);
   // A lapsed key whose holder stored this body's record replays it without
-  // writing, as a settled key does (also once encryption is on), and brings
-  // the search index up to it, which the holder may not have reached. With
-  // no such record its write answers 409 until the claim ends (`KeyState`).
+  // writing, as a settled key does (also once encryption is on, and leaving
+  // the search index alone). With no such record its write answers 409
+  // until the claim ends (`KeyState`).
   if (keyed.state === 'lapsed') {
     const stored = await storedKeyedRecord(app, contract, caller, id, body);
-    if (stored) {
-      await indexReplayedSet(app, caller, contract.resource, [id]);
-      return respond(stored, true);
-    }
+    if (stored) return respond(stored, true);
   }
   // A create still in progress under this key needs no wait: its id is
   // taken, so this insert either replays it by its mutation id or fails the
@@ -943,15 +940,12 @@ async function createRecord(
       await committed();
       // A replayed create whose record is gone meanwhile has nothing to answer with.
       if (row === null) throw result.deduped === true ? idempotencyConflict() : notVisible(contract, id);
-      // A replay reconciles the index with the stored row, rechecking encryption.
-      if (result.deduped === true) await indexReplayedSet(app, caller, contract.resource, [id]);
-      else await indexWritten(caller, contract.resource, row);
+      await indexWritten(caller, contract.resource, row);
       return respond(project(contract, await withScopedItems(app, caller, contract.resource, row)), result.deduped === true);
     }
     if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
     const stored = await matchKeyedRecord(app, contract, caller, id, body);
     await committed();
-    await indexReplayedSet(app, caller, contract.resource, [id]);
     return respond(stored, true);
   }, async () => (await storedKeyedRecord(app, contract, caller, id, body)) !== null);
 }
