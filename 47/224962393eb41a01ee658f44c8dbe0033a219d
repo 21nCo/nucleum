@@ -1,0 +1,19 @@
+client/features/collections/properties/PropertiesListView.see-all.test.ts
+  s_c1ab9a5d1a1a26::t_49dd6ef3c8cb8c 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47224962393eb41a01ee658f44c8dbe0033a219d",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

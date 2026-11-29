@@ -1,0 +1,25 @@
+client/features/focus/goals/info/GoalInfoPanel.collections-properties.test.ts
+  s_c1ab9a5d1a1a26::t_a365fb45fb78f0 131
+client/features/collections/properties/PropertiesListView.see-all.test.ts
+  s_c1ab9a5d1a1a26::t_32983a0e0b863c 1-73
+client/features/collections/properties/PropertiesListView.svelte
+  s_c1ab9a5d1a1a26::t_a365fb45fb78f0 233
+client/features/package.json
+  s_c1ab9a5d1a1a26::t_a365fb45fb78f0 145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "723a129dc386872c2bc2115985276bae50b89d50",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
