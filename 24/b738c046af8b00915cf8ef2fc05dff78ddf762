@@ -1,0 +1,24 @@
+client/features/memory/capture/Capture.svelte
+  s_c1ab9a5d1a1a26::t_64468a09bcf212 306
+client/features/memory/capture/TypeSelector.svelte
+  s_c1ab9a5d1a1a26::t_d0e10424e4213e 71,121
+  s_c1ab9a5d1a1a26::t_64468a09bcf212 31,37-41,113
+client/features/memory/capture/TypeSelector.paste.test.ts
+  s_c1ab9a5d1a1a26::t_d0e10424e4213e 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24b738c046af8b00915cf8ef2fc05dff78ddf762",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
