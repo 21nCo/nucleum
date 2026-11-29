@@ -940,7 +940,9 @@ async function createRecord(
       await committed();
       // A replayed create whose record is gone meanwhile has nothing to answer with.
       if (row === null) throw result.deduped === true ? idempotencyConflict() : notVisible(contract, id);
-      await indexWritten(caller, contract.resource, row);
+      // A replay leaves the index to the write it replays, as every replay
+      // does, so it never writes a plaintext document an encryption change could strand.
+      if (result.deduped !== true) await indexWritten(caller, contract.resource, row);
       return respond(project(contract, await withScopedItems(app, caller, contract.resource, row)), result.deduped === true);
     }
     if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);

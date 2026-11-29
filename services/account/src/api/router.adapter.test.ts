@@ -1045,6 +1045,41 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       });
     });
 
+    it('replays a create DataFn dedupes by its mutation id without touching the search index', async () => {
+      const updates: Row[] = [];
+      const base = createPostgresLikeServices([], {
+        logError: () => undefined,
+        getSearchIndex: () => ({ provider: { updateIndices: async (update: Row) => { updates.push(update); } } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+      });
+      // DataFn answers an insert whose mutation id already committed as its replay record does: ok, deduped, storing nothing.
+      const committed = new Set<string>();
+      const services: InterfaceApiServices = {
+        ...base.services,
+        getSyncServer: async () => {
+          const { executor } = await base.services.getSyncServer();
+          const transact = async (payload: { steps: { mutation: Row }[] }, context?: unknown) => {
+            const [{ mutation }] = payload.steps;
+            const replayed = committed.has(String(mutation.mutationId));
+            const steps = replayed ? [{ mutation: { ...mutation, operation: 'update', record: {} } }] : payload.steps;
+            const result = await executor.transact({ ...payload, steps }, context as never) as { ok: boolean; results: Row[] };
+            if (result.ok) committed.add(String(mutation.mutationId));
+            return replayed ? { ...result, results: [{ ...result.results[0], deduped: true }] } : result;
+          };
+          return { executor: { ...executor, transact } } as unknown as SyncServer;
+        }
+      };
+      // An overlapping create writes without the key's claim, so the key is not settled when the next request arrives.
+      const init = { method: 'POST', headers: { 'idempotency-key': 'deduped-replay' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+      const first = await send(services, '/v1/pointron/tasks', init);
+      expect(first.status).toBe(201);
+      const written = updates.length;
+      const retry = await send(services, '/v1/pointron/tasks', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(retry.headers.get('location')).toBe(first.headers.get('location'));
+      expect(updates).toHaveLength(written);
+    });
+
     it.each(stores)('keeps a newer claim when a holder whose claim expired fails, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const { services, mutations, hold } = createPostgresLikeServices([task('task:a', null)], {
