@@ -40,9 +40,6 @@ vi.mock(
   () => ({ default: () => {} })
 );
 
-import type { ColorScheme } from "@21n/theme/appearance.type";
-import colorSchemes from "@21n/theme/colorschemes.json";
-import { resolveColorSchemeFamilies } from "@21n/theme/colorscheme-catalog";
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import AppearanceSettings from "./AppearanceSettings.svelte";

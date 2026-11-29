@@ -18,7 +18,7 @@ export function openIdentityCollection(event: MouseEvent, id: IRecordId) {
     [AccessMode.PAGE]: id.toString(),
     [`${AccessMode.PAGE}At`]: new Date().getTime()
   };
-  navigation.closeResource({ accessMode: AccessMode.PAGE });
+  void navigation.closeResource({ accessMode: AccessMode.PAGE });
   setTimeout(() => {
     navigation.gotoPath(`/${Action.LIBRARY}/${Resource.collection}/all`, {
       queryParams
