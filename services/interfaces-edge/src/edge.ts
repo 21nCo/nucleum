@@ -36,8 +36,8 @@ export const UNAUTHENTICATED_REGION_DEADLINE_MS = 5_000;
 
 /**
  * How long a region lookup waits for one region's token probe before it
- * aborts it. A probe has no side effects, and the request itself is only sent
- * once a probe has found the token's region, so the lookup never waits longer.
+ * aborts it, and for the cached region's answer before it also probes the
+ * other regions in case the cache entry is stale.
  */
 export const LOOKUP_PROBE_DEADLINE_MS = 5_000;
 
@@ -51,8 +51,9 @@ export const REGION_ANSWER_DEADLINE_MS = 60_000;
 /**
  * The token probe: an MCP `ping`. A region authenticates the token on a POST
  * to its MCP path before anything else (401 Bearer for an unknown token) and
- * then answers `ping` without any work, so any other answer that is not a
- * retryable failure proves the token.
+ * then answers `ping` without any other work (authenticating records the
+ * token's last use), so any other answer that is not a retryable failure
+ * proves the token.
  */
 const PROBE_MESSAGE = JSON.stringify({ jsonrpc: '2.0', id: 'interfaces-edge-probe', method: 'ping' });
 
@@ -166,24 +167,25 @@ async function sendToHealthyRegion(
 }
 
 /**
- * Sends a request with an opaque token once, to the token's region: the
- * cached region, else the region whose probe proves the token. A region
- * rejects an unknown token before any work, so only such a rejection from the
- * cached region leads to probing the other regions. Any other answer from the
- * region the request went to is returned as is, server errors and slow
- * answers included, because it may have served the request.
+ * Sends a request with an opaque token to the token's region: the cached
+ * region, else the region whose probe proves the token. A token lives in one
+ * region and a region rejects a token it does not hold before any work, so
+ * the request only runs where the token lives:
  *
- * When every region rejects the token, the request goes to the first region
- * (or the cached region's rejection is kept), which answers it before any
- * work: its routing answer (404, 405, 400) or its 401, with its CORS headers.
- * Otherwise, without a region that proves the token, the request is not sent
- * and the answer is the first retryable probe failure in config order (a
- * server error, a timeout or a rate limit, as the token's region may be among
- * them). Each request goes out under the answer deadline.
+ * - the cached region's answer is returned unless it rejects the token; if it
+ *   has not answered within the probe deadline, the other regions are probed
+ *   meanwhile, and one that proves the token (the cached region is stale and
+ *   will reject it) gets the request and replaces the cache entry;
+ * - a cached region that rejects the token leads to probing the others;
+ * - without a region that proves the token, the request goes to a region that
+ *   rejected it, which answers before any work (a routing answer such as 404,
+ *   405 or 400, or its 401), and that answer is returned unless it is a
+ *   rejection and another region's probe failed (5xx, timeout or 429): the
+ *   token may live there, so the first such failure is returned.
  *
- * Each lookup makes at most one cache write (the proving region, or deleting
- * a cached region that rejected the token), in the background through
- * `waitUntil`, and the cache read is bounded.
+ * Each request goes out under the answer deadline. Each lookup makes at most
+ * one cache write, in the background through `waitUntil`, and the cache read
+ * is bounded.
  */
 async function sendToLookedUpRegion(
   site: EdgeSite,
@@ -195,26 +197,73 @@ async function sendToLookedUpRegion(
   const key = await tokenCacheKey(token);
   const cachedId = await raceDeadline(cacheCall(options, 'get', () => options.regionCache.get(key)), REGION_CACHE_READ_DEADLINE_MS, null);
   const cached = site.regions.find((region) => region.id === cachedId);
+  const others = site.regions.filter((region) => region !== cached);
+  const sendHome = (home: EdgeRegion) => {
+    background(cacheCall(options, 'put', () => options.regionCache.put(key, home.id)));
+    return regional.send(home);
+  };
+  let search: Promise<Search> | null = null;
   let rejection: Response | null = null;
   if (cached) {
-    const response = await regional.send(cached);
-    if (!rejectsToken(response)) return response;
+    const attempt = regional.send(cached);
+    let response = await raceDeadline(attempt, LOOKUP_PROBE_DEADLINE_MS, null);
+    if (!response) {
+      search = findHome(others, regional.probe, background);
+      const first = await Promise.race<Response | EdgeRegion>([attempt, search.then<Response | EdgeRegion>(({ home }) => home ?? attempt)]);
+      if (!(first instanceof Response)) {
+        background(attempt.then(discard));
+        return sendHome(first);
+      }
+      response = first;
+    }
+    if (!rejectsToken(response)) {
+      if (search) background(search.then(({ answers }) => Promise.all(answers.map((probe) => discard(probe.response)))));
+      return response;
+    }
     rejection = response;
   }
-  const { home, answers } = await findHome(site.regions.filter((region) => region !== cached), regional.probe, background);
+  const { home, answers } = await (search ?? findHome(others, regional.probe, background));
   if (home) {
-    background(cacheCall(options, 'put', () => options.regionCache.put(key, home.id)));
     void discard(rejection);
-    return regional.send(home);
+    return sendHome(home);
   }
   if (cached) background(cacheCall(options, 'delete', () => options.regionCache.delete(key)));
-  const failure = answers.find(isRetryableFailure);
-  for (const response of answers) if (response !== failure) void discard(response);
-  if (failure) {
-    void discard(rejection);
-    return failure;
+  return answerUnproven(answers, rejection, regional.send);
+}
+
+/** A token probe's answer from one region. */
+interface Probe {
+  region: EdgeRegion;
+  response: Response;
+}
+
+/** The region whose probe proved the token, else every probe's answer in config order. */
+interface Search {
+  home: EdgeRegion | null;
+  answers: Probe[];
+}
+
+/**
+ * Without a region that proves the token: the answer of a region that
+ * rejected it (the cached region's, else one the request is sent to now),
+ * unless that is a rejection and a probe failed, as the token may live in the
+ * failed region; then the first probe failure.
+ */
+async function answerUnproven(
+  answers: Probe[],
+  rejection: Response | null,
+  send: (region: EdgeRegion) => Promise<Response>
+): Promise<Response> {
+  const failure = answers.find((probe) => isRetryableFailure(probe.response))?.response ?? null;
+  const rejecting = answers.find((probe) => rejectsToken(probe.response))?.region;
+  for (const { response } of answers) if (response !== failure) void discard(response);
+  const routed = rejection ?? (rejecting ? await send(rejecting) : null);
+  if (routed && !(failure && rejectsToken(routed))) {
+    void discard(failure);
+    return routed;
   }
-  return rejection ?? regional.send(site.regions[0]);
+  void discard(routed);
+  return failure ?? problem(502, 'region_unavailable', 'No region answered; retry the request.');
 }
 
 /**
@@ -227,7 +276,7 @@ async function findHome(
   regions: EdgeRegion[],
   probe: (region: EdgeRegion) => Promise<Response>,
   background: (work: Promise<unknown>) => void
-): Promise<{ home: EdgeRegion | null; answers: Response[] }> {
+): Promise<Search> {
   const probes = regions.map(probe);
   const home = await new Promise<EdgeRegion | null>((resolve) => {
     let left = probes.length;
@@ -243,7 +292,8 @@ async function findHome(
     for (const answer of probes) background(answer.then(discard));
     return { home, answers: [] };
   }
-  return { home: null, answers: await Promise.all(probes) };
+  const responses = await Promise.all(probes);
+  return { home: null, answers: regions.map((region, index) => ({ region, response: responses[index] })) };
 }
 
 /** The promise's value if it settles within `ms`, else `fallback`. */
