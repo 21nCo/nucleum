@@ -71,6 +71,7 @@
 
   const store = ActiveSpaceStore.resolve(spaceId);
   const product = $derived($appStore.product);
+  const isPageCreatable = $derived(isSpaceItemOpenable(Resource.node, product));
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
@@ -776,7 +777,7 @@
         {targets}
         hasItems={items.length > 0}
         onOpen={openItem}
-        onNewPage={() => startCapture()}
+        onNewPage={isPageCreatable ? () => startCapture() : undefined}
         onEditItems={() => store.setEditMode(true)}
       />
     {:else}

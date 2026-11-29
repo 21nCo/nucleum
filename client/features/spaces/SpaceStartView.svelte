@@ -30,8 +30,11 @@
     /** Whether the space holds any items yet. */
     hasItems: boolean;
     onOpen: (item: ISpaceResourceNavItem) => void;
-    /** Writes a new page in this space. */
-    onNewPage: () => void;
+    /**
+     * Writes a new page in this space. Left out where the app can't hold pages
+     * in a space, and New page isn't offered.
+     */
+    onNewPage?: () => void;
     /** Starts editing the space's items. */
     onEditItems: () => void;
   } = $props();
@@ -101,24 +104,28 @@
         <span class="text-b2 text-fgs3">
           {hasItems
             ? "Pages, collections and goals open here. Items you open show up here next time."
-            : "Write a page or add existing items to start building it."}
+            : onNewPage
+              ? "Write a page or add existing items to start building it."
+              : "Add existing items to start building it."}
         </span>
       </div>
     {/if}
     <div class="flex flex-wrap gap-2">
-      <Button
-        label="New page"
-        icon="plus"
-        size={Size.sm}
-        variant={ButtonVariant.PRIMARY}
-        testId="space-start-new-page"
-        onclick={onNewPage}
-      />
+      {#if onNewPage}
+        <Button
+          label="New page"
+          icon="plus"
+          size={Size.sm}
+          variant={ButtonVariant.PRIMARY}
+          testId="space-start-new-page"
+          onclick={onNewPage}
+        />
+      {/if}
       <Button
         label="Add items"
         icon="edit"
         size={Size.sm}
-        variant={ButtonVariant.SECONDARY}
+        variant={onNewPage ? ButtonVariant.SECONDARY : ButtonVariant.PRIMARY}
         testId="space-start-edit"
         onclick={onEditItems}
       />
