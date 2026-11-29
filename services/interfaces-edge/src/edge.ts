@@ -385,19 +385,32 @@ async function holdsPingResult(response: Response, ms: number): Promise<boolean 
     let text = '';
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       text += decoder.decode(next.value, { stream: true });
-      if (isPingResult(text)) return true;
+      if (isPingResult(text, false)) return true;
       if (text.length > PROBE_ANSWER_MAX_CHARS) return false;
     }
-    return isPingResult(text + decoder.decode());
+    return isPingResult(text + decoder.decode(), true);
   };
   const found = await raceDeadline(read().catch(() => null), Math.max(ms, 0), null);
   void reader.cancel().catch(() => undefined);
   return found;
 }
 
-/** Whether a body holds the JSON-RPC result of the edge's `ping`, as JSON or in an SSE `data:` line. */
-function isPingResult(text: string): boolean {
-  const messages = [text, ...text.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5))];
+/**
+ * Whether a body holds the JSON-RPC result of the edge's `ping`: in a complete
+ * SSE event (ended by a blank line, or by the end of the body), or, once the
+ * body has ended, as the whole JSON body.
+ */
+function isPingResult(text: string, ended: boolean): boolean {
+  const events = text.split(/\r?\n\r?\n/);
+  if (!ended) events.pop();
+  const data = events.map((event) =>
+    event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5))
+      .join('\n')
+  );
+  const messages = ended ? [text, ...data] : data;
   return messages.some((message) => {
     try {
       const parsed: unknown = JSON.parse(message);

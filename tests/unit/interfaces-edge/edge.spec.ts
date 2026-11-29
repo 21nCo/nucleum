@@ -962,6 +962,30 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       });
     });
 
+    it("takes no proof from an unfinished SSE event or JSON body that the next chunk spoils", async () => {
+      const result = JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} });
+      for (const [first, rest] of [[`data: ${result}`, "x\n\n"], [result, " trailing"]]) {
+        const spoiled = () =>
+          new Response(
+            new ReadableStream({
+              start: (controller) => {
+                controller.enqueue(new TextEncoder().encode(first));
+                setImmediate(() => (controller.enqueue(new TextEncoder().encode(rest)), controller.close()));
+              }
+            })
+          );
+        const key = await tokenKey();
+        const { handle, sent, entries, kept } = stalledHarness(
+          { insouth: async () => spoiled(), useast: () => after(20, pong) },
+          { useast: async () => status(201)() }
+        );
+        expect((await handle(apiWrite())).status).toBe(201);
+        await Promise.all(kept);
+        expect(sent).toEqual(["useast"]);
+        expect(entries.get(key)).toBe("useast");
+      }
+    });
+
     it("takes a matching SSE ping event as proof as soon as it arrives, even while the stream stays open", async () => {
       const key = await tokenKey();
       await withStepTimers(async () => {
