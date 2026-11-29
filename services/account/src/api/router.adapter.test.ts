@@ -817,6 +817,75 @@ describe('v1 routes on PostgreSQL-like storage', () => {
       expect(mutations).toHaveLength(1);
     });
 
+    it.each(stores)('keeps a key bound while a lapsed retry is still writing when the holder fails, on $name', async ({ create }) => {
+      await withClock(async (advance) => {
+        const rows: Row[] = [];
+        const { services, hold, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+        const headers = { 'idempotency-key': 'holder-fails-mid-retry' };
+        const body = JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 });
+        const slow = holdNext(hold);
+        const holder = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        await slow.reached;
+        advance(61_000);
+        const admitted = holdNext(hold);
+        const retry = send(services, '/v1/pointron/tasks', { method: 'POST', headers, body });
+        await admitted.reached;
+        // The holder fails while the retry it admitted has not committed yet.
+        slow.finish(new Error('connection reset'));
+        expect((await holder).status).toBe(500);
+        const attempts = mutations.length;
+        const other = await send(services, '/v1/pointron/tasks', {
+          method: 'POST', headers, body: JSON.stringify({ label: 'Other', dateUnix: 1_700_000_000_000 })
+        });
+        expect(other.status).toBe(422);
+        expect(mutations).toHaveLength(attempts);
+        admitted.finish();
+        expect(await (await retry).json()).toMatchObject({ label: 'Once' });
+        expect(rows.filter((row) => row.resource === 'task')).toEqual([expect.objectContaining({ label: 'Once' })]);
+      });
+    });
+
+    it.each(stores)('keeps a create bound to its body when its commit acknowledgement fails after an edit, on $name', async ({ create }) => {
+      const rows: Row[] = [];
+      const { services, afterCommit, mutations } = createPostgresLikeServices(rows, { idempotencyStore: create(), logError: () => undefined });
+      const headers = { 'idempotency-key': 'edited-before-ack' };
+      afterCommit(async () => {
+        // Another request renames the record before this write's acknowledgement is lost.
+        const [stored] = rows.filter((row) => row.resource === 'task');
+        stored.label = 'Renamed';
+        throw new Error('connection lost before COMMIT was acknowledged');
+      });
+      const body = { label: 'Once', dateUnix: 1_700_000_000_000 };
+      expect((await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: JSON.stringify(body) })).status).toBe(500);
+      // Storage no longer proves the body, but nothing proves a rollback either.
+      const renamed = await send(services, '/v1/pointron/tasks', { method: 'POST', headers, body: JSON.stringify({ ...body, label: 'Renamed' }) });
+      expect(renamed.status).toBe(422);
+      expect(mutations).toHaveLength(1);
+    });
+
+    it('brings the search index up to a keyed create replayed through its id conflict', async () => {
+      let indexUp = false;
+      const upserts: Row[] = [];
+      const updateIndices = async (update: { records: Row[]; operation: string }) => {
+        if (!indexUp) throw new Error('search provider unavailable');
+        if (update.operation === 'upsert') upserts.push(...update.records);
+      };
+      const { services } = createPostgresLikeServices([], {
+        logError: () => undefined,
+        getSearchIndex: () => ({ provider: { updateIndices } }) as unknown as ReturnType<NonNullable<InterfaceApiServices['getSearchIndex']>>
+      });
+      const init = { method: 'POST', headers: { 'idempotency-key': 'conflict-replay' }, body: JSON.stringify({ label: 'Once', dateUnix: 1_700_000_000_000 }) };
+      // Written with no claim store and not indexed; DataFn keeps no replay record here.
+      const first = await send(services, '/v1/pointron/tasks', init);
+      expect(first.status).toBe(201);
+      const { id } = await first.json() as Row;
+      indexUp = true;
+      const retry = await send({ ...services, idempotencyStore: mapStore().store }, '/v1/pointron/tasks', init);
+      expect(retry.status).toBe(201);
+      expect(retry.headers.get('idempotent-replayed')).toBe('true');
+      expect(upserts).toEqual([expect.objectContaining({ id, label: 'Once' })]);
+    });
+
     it.each(stores)('answers a lapsed create whose record was trashed since with idempotency_conflict, also once encryption is on, on $name', async ({ create }) => {
       await withClock(async (advance) => {
         const kv = create();

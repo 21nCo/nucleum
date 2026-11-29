@@ -958,6 +958,7 @@ async function createRecord(
     if (!keyed.enabled || !isIdConflict(result)) throw mutationProblem(result, caller);
     const stored = await matchKeyedRecord(app, contract, caller, id, body);
     await committed();
+    await indexReplayedSet(app, caller, contract.resource, [id]);
     return respond(stored, true);
   }, async () => (await storedKeyedRecord(app, contract, caller, id, body)) !== null);
 }
@@ -2018,10 +2019,11 @@ interface KeyedWrite {
    * body for the replay window (settling this request's claim). A failure
    * before that frees the claim this request holds, unless it is not an
    * answer of its own (a 5xx or an unexpected error, which a commit whose
-   * acknowledgement was lost also raises) and `stored` finds this body's
-   * write under the key, by this request or an overlapping one: then the
-   * claim settles. When `stored` cannot be read the claim is left to lapse.
-   * A settled key is never freed.
+   * acknowledgement was lost also raises) and the write passes `stored`:
+   * then the claim settles when `stored` finds this body's write under the
+   * key (by this request or an overlapping one) and otherwise stays bound
+   * and lapses, since that write may still commit. A settled key is never
+   * freed.
    */
   write(
     perform: (committed: () => Promise<void>) => Promise<Response>,
@@ -2051,8 +2053,8 @@ interface KeyClaim {
  * Interim contract (owner decision 2026-11-29, TIDY-688): until TIDY-687
  * couples replay to DataFn's transaction receipts, a lapsed update answers
  * 409 until its claim ends and a write that throws before committing frees
- * its claim (a create or record set whose keyed write storage shows settles
- * instead); overlapping keyed creates stay one write through their keyed
+ * its claim (a create or record set keeps it after an ambiguous failure,
+ * settled when storage shows its keyed write); overlapping keyed creates stay one write through their keyed
  * id. A lapsed create edited since it committed proves its body only
  * through DataFn's mutation-id replay, which an account with encryption on
  * refuses. A durable claim store for Node, evicting released claims and a lapsed
@@ -2119,9 +2121,14 @@ async function idempotency(
       // once a write settles the key, it stays bound for the retention window.
       if (!stored) {
         const ambiguous = !(error instanceof ApiProblem) || error.status >= 500;
-        const found = ambiguous && written ? await written().catch((probe: unknown) => { logFailure(probe); return null; }) : false;
-        if (found === true) await committed();
-        else if (found === false) await requests.release(token).catch(logFailure);
+        if (!ambiguous || !written) {
+          await requests.release(token).catch(logFailure);
+        } else if (await written().catch((probe: unknown) => { logFailure(probe); return false; })) {
+          await committed();
+        }
+        // Otherwise the write may still commit (or an admitted retry may):
+        // the claim stays bound to this body and lapses, and its keyed ids
+        // recover the write.
       }
       throw error;
     }
