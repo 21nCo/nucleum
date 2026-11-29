@@ -35,7 +35,7 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 function renderList(onShowAll?: () => void) {
   return render(PropertiesListView, {
     props: {
-      values: {},
+      values: [],
       types: [
         {
           id: "collection:1",
