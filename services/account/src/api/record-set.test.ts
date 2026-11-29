@@ -1137,6 +1137,23 @@ describe('createRecordSet', () => {
     }
   });
 
+  it('answers a lapsed key with no stored set 409 with Retry-After and never writes it', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    // The holder's transaction rolls back, and its release never lands (a lost process or a store outage).
+    const first = servicesAround({ failFirstTransaction: true, idempotencyStore: unsettledClaims(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
+    // Only TIDY-687's fence makes a rerun under a claim this request does not hold safe.
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)))).toEqual([]);
+    expect([...claims.keys()].every((key) => key.startsWith('v1-idempotency-claim:'))).toBe(true);
+  });
+
   it('answers a lapsed key whose committed set was trashed since with idempotency_conflict, also once encryption is on', async () => {
     const claims = new Map<string, string>();
     const idempotencyKey = `record-set-${randomUUID()}`;

@@ -919,20 +919,18 @@ async function createRecord(
   }
   // A lapsed key whose holder stored this body's record replays it without
   // writing, as a settled key does (also once encryption is on), and brings
-  // the search index up to it, which the holder may not have reached.
+  // the search index up to it, which the holder may not have reached. With
+  // no such record its write answers 409 until the claim ends (`KeyState`).
   if (keyed.state === 'lapsed') {
     const stored = await storedKeyedRecord(app, contract, caller, id, body);
     if (stored) {
       await indexReplayedSet(app, caller, contract.resource, [id]);
       return respond(stored, true);
     }
-    // A record stored under the key and hidden since answers as a settled
-    // key's replay does, never as a new write (whatever the encryption setting).
-    if (await hiddenRecord(app, contract, caller, id)) throw idempotencyConflict();
   }
-  // A create still in progress (or lapsed with no matching record) under this
-  // key needs no wait: its id is taken, so this insert either replays it by
-  // its mutation id (also once edited since) or fails the body match.
+  // A create still in progress under this key needs no wait: its id is
+  // taken, so this insert either replays it by its mutation id or fails the
+  // body match.
   return keyed.write(async (committed) => {
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
@@ -1115,13 +1113,11 @@ export async function createRecordSet(
       // A set stored under this key replays only when storage proves this
       // body wrote it, then without writing, as a settled key's does (also
       // once encryption is on, and as a conflict once the set is hidden).
+      // With no stored set its write answers 409 until the claim ends (`KeyState`).
       const provenance = await keyedProvenance(caller, contract.resource, buildRecordSet(write, ids));
       if (provenance === 'reused') throw idempotencyKeyReused();
       if (provenance === 'proven') return await replay(async () => undefined);
     }
-    // A lapsed key with no stored set reruns it: its keyed ids meet a set
-    // the holder commits meanwhile, which replays, and an uncommitted set is
-    // written once.
     return await keyed.write(async (committed) => {
       const records = buildRecordSet(write, ids);
       await refuseEncrypted(caller).catch(async (error: unknown) => {
@@ -1328,13 +1324,6 @@ async function storedKeyedRecord(
     if (error instanceof ApiProblem && (error.code === 'idempotency_conflict' || error.code === 'idempotency_key_reused')) return null;
     throw error;
   }
-}
-
-/** Whether a record with this id is stored for the account but hidden from this token (trashed, or out of this app's view). */
-async function hiddenRecord(app: InterfaceApp, contract: InterfaceResourceContract, caller: Caller, id: string): Promise<boolean> {
-  const row = await caller.services.readStored(contract.resource, id, resolveAccountUserNamespace(caller.actorId));
-  if (row === null) return false;
-  return (hasCapability(contract.resource, 'trash') && row.trashedAt != null) || visibleRow(app, contract.resource, row) === null;
 }
 
 function isIdConflict(result: MutationResult): boolean {
@@ -1999,9 +1988,11 @@ async function readBody(ctx: RouteContext): Promise<unknown> {
 /**
  * `lapsed`: the request holding the key outlived its lease without settling
  * (a lost process, or a write slower than the lease), so whether its write
- * committed is unknown until its claim expires. A write with keyed ids
- * (a create or a record set) reruns them, which meets a committed write's
- * records; an update has no such evidence and waits for the claim to end.
+ * committed is unknown until its claim expires. A create or record set whose
+ * keyed write storage proves for this body replays it without writing; any
+ * other request answers 409 with `Retry-After` until the claim ends, and
+ * never writes under a claim it does not hold: fencing such a write against
+ * the holder's is TIDY-687's (owner decision 2026-11-30).
  */
 type KeyState = 'new' | 'in_progress' | 'lapsed' | 'done';
 
@@ -2022,7 +2013,7 @@ interface KeyedWrite {
   /** For a `lapsed` key: seconds until its claim ends. */
   retryAfterSeconds?: number;
   /**
-   * Runs the write. `perform` calls `committed` as soon as its mutation is
+   * Runs the write; for a `lapsed` key it answers 409 without running it. `perform` calls `committed` as soon as its mutation is
    * stored (before reading the record back), which binds the key to this
    * body for the replay window (settling this request's claim). A failure
    * before that frees the claim this request holds. A write that passes
@@ -2057,15 +2048,15 @@ interface KeyClaim {
  * holder outlived its lease without settling stays bound to its body: with
  * no commit evidence it is never taken over (see `KeyState`).
  *
- * Interim contract (owner decision 2026-11-29, TIDY-688): until TIDY-687
- * couples replay to DataFn's transaction receipts, a lapsed update answers
- * 409 until its claim ends and a write that throws before committing frees
- * its claim (a create or record set keeps it after an ambiguous failure,
- * settled when storage shows its keyed write); overlapping keyed creates stay one write through their keyed
- * id. A lapsed create edited since it committed proves its body only
- * through DataFn's mutation-id replay, which an account with encryption on
- * refuses. A durable claim store for Node, evicting released claims and a lapsed
- * rerun after the keyed record was hard-deleted are deferred to TIDY-689.
+ * Interim contract (owner decisions 2026-11-29 and 2026-11-30, TIDY-688):
+ * until TIDY-687 couples replay to DataFn's transaction receipts and fences
+ * writes by the claim, a lapsed key answers 409 until its claim ends unless
+ * storage proves a create's or record set's keyed write for this body; an
+ * update that throws before committing frees its claim, while a create or
+ * record set keeps it after an ambiguous failure (settled when storage shows
+ * its keyed write); overlapping keyed creates stay one write through their
+ * keyed id. A durable claim store for Node and evicting released claims are
+ * deferred to TIDY-689.
  */
 async function idempotency(
   app: InterfaceApp,
@@ -2106,7 +2097,11 @@ async function idempotency(
     case 'conflict': throw idempotencyKeyReused();
     case 'replay': return keyed('done');
     case 'in_progress': return keyed('in_progress');
-    case 'indeterminate': return { ...keyed('lapsed'), retryAfterSeconds: Math.ceil(claimed.retryAfterMs / 1000) };
+    case 'indeterminate': {
+      // Nothing writes under a lapsed claim this request does not hold.
+      const lapsed: KeyedWrite = { ...keyed('lapsed'), retryAfterSeconds: Math.ceil(claimed.retryAfterMs / 1000) };
+      return { ...lapsed, write: async () => { throw idempotencyInProgress(lapsed); } };
+    }
     case 'acquired': break;
   }
   const { token } = claimed;
@@ -2135,9 +2130,9 @@ async function idempotency(
         const found = written && !answered ? await written().catch((probe: unknown) => { logFailure(probe); return null; }) : false;
         if (found === true) await committed();
         else if (definite || !written) await requests.release(token).catch(logFailure);
-        // Otherwise the write may still commit (or an admitted retry may):
-        // the claim stays bound to this body and lapses, and its keyed ids
-        // recover the write.
+        // Otherwise the write may still commit: the claim stays bound to
+        // this body and lapses, and a retry replays only what its keyed ids
+        // show stored.
       }
       throw error;
     }
