@@ -853,6 +853,41 @@ describe('createRecordSet', () => {
       expect(indexLog(services.logged)).toEqual(logs);
     });
 
+    it.each([
+      ['restored', 'trash', (id: string, index: Map<string, Body>) => seed({ resource: 'node', operation: 'restore', id })
+        .then(() => { index.set(id, { ...index.get(id), id, trashedAt: null }); })],
+      ['re-created', 'delete', (id: string, index: Map<string, Body>) => seed({ resource: 'node', operation: 'insert', id, record: { label: 'Recreated', contentType: 'SIMPLE_TEXT' } })
+        .then(() => { index.set(id, { id, label: 'Recreated' }); })]
+    ] as const)('keeps the document of a block %s during a failed upsert while encryption stays off', async (_, operation, bringBack) => {
+      const { first, retry } = await capture();
+      const [edited, removed] = [first[2], first[3]].map((row) => String(row.id));
+      const index = new Map<string, Body>(first.map((row) => [String(row.id), row]));
+      await seed({ resource: 'node', operation: 'merge', id: edited, record: { label: 'Edited step', text: 'Edited step' } });
+      await seed({ resource: 'node', operation, id: removed });
+      if (operation === 'trash') index.set(removed, { ...index.get(removed), id: removed, trashedAt: Date.now() });
+      else index.delete(removed);
+      const { services } = await retry({ index, partialUpsert: () => bringBack(removed, index) });
+      expect(services.removalAttempts).toEqual([]);
+      expect(index.get(removed)).toBeDefined();
+      expect(index.get(removed)?.trashedAt ?? null).toBeNull();
+      expect(indexLog(services.logged)).toEqual(['v1 API search index update failed; the write stands']);
+    });
+
+    it('removes nothing and logs both failures when the removals cannot be read again after a failed upsert', async () => {
+      const { first, retry } = await capture();
+      const [edited, trashed] = [first[2], first[3]].map((row) => String(row.id));
+      const index = new Map<string, Body>(first.map((row) => [String(row.id), row]));
+      await seed({ resource: 'node', operation: 'merge', id: edited, record: { label: 'Edited step', text: 'Edited step' } });
+      await seed({ resource: 'node', operation: 'trash', id: trashed });
+      const { services } = await retry({ index, upsertFails: true, storedReadFails: true });
+      expect(services.removalAttempts).toEqual([]);
+      expect(index.has(trashed)).toBe(true);
+      expect(indexLog(services.logged)).toEqual([
+        'v1 API search index update failed; the write stands',
+        'v1 API search index removal read failed; nothing is removed'
+      ]);
+    });
+
     it('indexes the stored parent of a block moved since the capture', async () => {
       const { first, retry } = await capture();
       // The capture puts the list item under the root; it moves under the first heading.

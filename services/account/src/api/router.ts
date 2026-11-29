@@ -1586,10 +1586,11 @@ interface ReplayIndexing {
  * since a bulk upsert that fails may still have stored some of its
  * documents. A keyed retry refused for encryption runs it too, so the
  * removal an earlier replay could not complete is completed whatever path
- * the retry takes. When an upsert fails while encryption stays off, the
- * pass still removes the documents of its missing and trashed ids, then
- * stops. As in `indexWritten`, a failed update is logged and does not fail
- * the answer.
+ * the retry takes. When an upsert fails while encryption stays off, no
+ * later pass reads the set again, so the pass first re-reads its missing
+ * and trashed ids (`stillRemoved`), removes the documents of those still
+ * missing or trashed, and stops. As in `indexWritten`, a failed update is
+ * logged and does not fail the answer.
  */
 async function indexReplayedSet(
   app: InterfaceApp,
@@ -1621,7 +1622,8 @@ async function indexReplayedSet(
           });
         if (!(await stillUnencrypted(replay, sent, upserted))) return;
       }
-      if (removals.length > 0) await index.provider.updateIndices({ resource, records: removals.map(replay.tagged), operation: 'delete' });
+      const due = applied ? removals : await stillRemoved(replay, sent, removals);
+      if (due.length > 0) await index.provider.updateIndices({ resource, records: due.map(replay.tagged), operation: 'delete' });
       if (!applied) return;
       if (pass === REPLAY_INDEX_PASSES) {
         const stale = [...upserts, ...removals].map((row) => String(row.id)).join(', ');
@@ -1660,6 +1662,28 @@ async function replayChanges(
     sent.set(id, document);
   }
   return { upserts, removals };
+}
+
+/**
+ * The removals of a pass whose upsert failed that a fresh stored read still
+ * shows missing or trashed, so a row restored or re-created during that
+ * upsert keeps the document its own write indexed. `sent` forgets the ids
+ * that came back. If the read fails, nothing is removed and it is logged.
+ */
+async function stillRemoved(replay: ReplayIndexing, sent: Map<string, string>, removals: readonly Row[]): Promise<Row[]> {
+  if (removals.length === 0) return [];
+  try {
+    const stored = await storedById(replay, removals.map((row) => String(row.id)));
+    const back = removals.filter((row) => {
+      const found = stored.get(String(row.id));
+      return found !== undefined && !(hasCapability(replay.resource, 'trash') && found.trashedAt != null);
+    });
+    for (const row of back) sent.delete(String(row.id));
+    return removals.filter((row) => !back.includes(row));
+  } catch (error) {
+    replay.caller.services.logError?.('v1 API search index removal read failed; nothing is removed', failureSummary(error));
+    return [];
+  }
 }
 
 /** The stored rows of these ids, trashed ones included, by id. */
