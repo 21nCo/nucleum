@@ -80,6 +80,8 @@ function servicesAround(hooks: {
   idempotencyStore?: ConditionalKVStoreAdapter;
   /** Fails every search index update, as an unavailable search provider would. */
   indexFails?: boolean;
+  /** Fails every search index upsert; removals still apply. */
+  upsertFails?: boolean;
   /**
    * Runs once at the first search index update, before it applies and
    * outside the write's async context: as another request committing (and
@@ -154,6 +156,7 @@ function servicesAround(hooks: {
         upsertCount += 1;
       }
       if (hooks.indexFails) throw new Error('search provider unavailable');
+      if (hooks.upsertFails && update.operation !== 'delete') throw new Error('search provider unavailable');
       if (update.operation === 'delete' && hooks.deleteFails) throw new Error('search provider unavailable');
       const run = beforeIndex ?? (update.operation === 'delete' ? undefined : hooks.beforeUpserts?.[upsertCount - 1]);
       beforeIndex = null;
@@ -827,6 +830,27 @@ describe('createRecordSet', () => {
       expect(rows).toEqual(first);
       expect(services.removalAttempts).toEqual([]);
       expect(indexLog(services.logged)).toEqual(['v1 API search index update failed; the write stands']);
+    });
+
+    it.each([
+      ['removes', { upsertFails: true }, ['v1 API search index update failed; the write stands']],
+      ['logs a failed removal of', { indexFails: true }, ['v1 API search index update failed; the write stands', 'v1 API search index update failed; the write stands']]
+    ] as const)('%s the documents of a trashed and a deleted block when the upsert of an edited record fails while encryption stays off', async (_, failure, logs) => {
+      const { first, retry } = await capture();
+      const [edited, trashed, deleted] = [first[2], first[3], first[4]].map((row) => String(row.id));
+      const index = new Map<string, Body>(first.map((row) => [String(row.id), row]));
+      await seed({ resource: 'node', operation: 'merge', id: edited, record: { label: 'Edited step', text: 'Edited step' } });
+      await seed({ resource: 'node', operation: 'trash', id: trashed });
+      index.set(trashed, { ...index.get(trashed), id: trashed, trashedAt: Date.now() });
+      await seed({ resource: 'node', operation: 'delete', id: deleted });
+      const { services } = await retry({ index, ...failure });
+      expect([...services.removalAttempts].sort()).toEqual([trashed, deleted].sort());
+      if ('upsertFails' in failure) {
+        expect(index.has(trashed)).toBe(false);
+        expect(index.has(deleted)).toBe(false);
+      }
+      expect(index.get(edited)).not.toMatchObject({ label: 'Edited step' });
+      expect(indexLog(services.logged)).toEqual(logs);
     });
 
     it('indexes the stored parent of a block moved since the capture', async () => {

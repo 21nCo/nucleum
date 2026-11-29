@@ -1586,8 +1586,10 @@ interface ReplayIndexing {
  * since a bulk upsert that fails may still have stored some of its
  * documents. A keyed retry refused for encryption runs it too, so the
  * removal an earlier replay could not complete is completed whatever path
- * the retry takes. As in `indexWritten`, a failed update is logged and does
- * not fail the answer.
+ * the retry takes. When an upsert fails while encryption stays off, the
+ * pass still removes the documents of its missing and trashed ids, then
+ * stops. As in `indexWritten`, a failed update is logged and does not fail
+ * the answer.
  */
 async function indexReplayedSet(
   app: InterfaceApp,
@@ -1609,16 +1611,18 @@ async function indexReplayedSet(
       if (!(await stillUnencrypted(replay, sent, upserted))) return;
       const { upserts, removals } = await replayChanges(replay, sent);
       if (upserts.length === 0 && removals.length === 0) return;
+      let applied = true;
       if (upserts.length > 0) {
         for (const row of upserts) upserted.add(String(row.id));
-        const applied = await index.provider.updateIndices({ resource, records: upserts.map(replay.tagged), operation: 'upsert' })
+        applied = await index.provider.updateIndices({ resource, records: upserts.map(replay.tagged), operation: 'upsert' })
           .then(() => true, (error: unknown) => {
             caller.services.logError?.('v1 API search index update failed; the write stands', failureSummary(error));
             return false;
           });
-        if (!(await stillUnencrypted(replay, sent, upserted)) || !applied) return;
+        if (!(await stillUnencrypted(replay, sent, upserted))) return;
       }
       if (removals.length > 0) await index.provider.updateIndices({ resource, records: removals.map(replay.tagged), operation: 'delete' });
+      if (!applied) return;
       if (pass === REPLAY_INDEX_PASSES) {
         const stale = [...upserts, ...removals].map((row) => String(row.id)).join(', ');
         caller.services.logError?.(`v1 API search index may be stale for ${stale} after the replay pass limit`, {});
