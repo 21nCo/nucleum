@@ -265,14 +265,14 @@ interface Search {
 
 /**
  * Without a region that proves the token, the request goes in config order to
- * the regions whose probe was inconclusive (only when no probe failed, as the
- * token may live in the failed region) and then to the first region that
- * rejected the token, unless the cached region already did. It moves on only
- * after a 401 Bearer rejection, which a region gives before any work, so it
- * never runs in two regions. The first other answer is returned (a routing
- * answer such as 404, 405 or 400 with its CORS headers, or the home region's
- * answer); after only rejections, the first probe failure, else the last
- * rejection. Nothing is cached.
+ * the regions whose probe was inconclusive (one may be the home region), then
+ * to the first region that rejected the token for its routing answer, unless
+ * the cached region already rejected it. It moves on only after a 401 Bearer
+ * rejection, which a region gives before any work, so it never runs in two
+ * regions. The first other answer is returned (the home region's answer, or a
+ * routing answer such as 404, 405 or 400 with its CORS headers); after only
+ * rejections, the first probe failure, as the token may live in the failed
+ * region, else the last rejection. Nothing is cached.
  */
 async function answerUnproven(
   answers: Probe[],
@@ -282,9 +282,8 @@ async function answerUnproven(
   const failure = answers.find((probe) => probe.kind === 'failure')?.response ?? null;
   for (const { response } of answers) if (response !== failure) void discard(response);
   const rejecting = rejection ? undefined : answers.find((probe) => probe.kind === 'rejection')?.region;
-  const targets = answers
-    .filter((probe) => (probe.kind === 'inconclusive' && !failure) || probe.region === rejecting)
-    .map((probe) => probe.region);
+  const targets = answers.filter((probe) => probe.kind === 'inconclusive').map((probe) => probe.region);
+  if (rejecting) targets.push(rejecting);
   let rejected = rejection;
   for (const region of targets) {
     const response = await send(region);
@@ -363,26 +362,30 @@ async function classifyProbe(response: Response): Promise<ProbeKind> {
   const challenge = response.headers.get('www-authenticate') ?? '';
   if (response.status === 403 && /^bearer\b/i.test(challenge) && /\berror="?insufficient_scope\b/i.test(challenge)) return 'proof';
   if (response.status < 200 || response.status >= 300) return 'inconclusive';
-  const text = await readProbeAnswer(response);
-  return text !== null && isPingResult(text) ? 'proof' : 'inconclusive';
+  return (await holdsPingResult(response)) ? 'proof' : 'inconclusive';
 }
 
-/** A probe answer's body as text, or null past the size limit or the probe deadline. */
-async function readProbeAnswer(response: Response): Promise<string | null> {
+/**
+ * Whether a probe answer's body holds the `ping` result, checked as each chunk
+ * arrives (an SSE stream may stay open after its event), within the size
+ * limit and the probe deadline. The rest of the body is cancelled.
+ */
+async function holdsPingResult(response: Response): Promise<boolean> {
   const reader = response.body?.getReader();
-  if (!reader) return null;
-  const read = async (): Promise<string | null> => {
+  if (!reader) return false;
+  const read = async (): Promise<boolean> => {
     const decoder = new TextDecoder();
     let text = '';
     for (let next = await reader.read(); !next.done; next = await reader.read()) {
       text += decoder.decode(next.value, { stream: true });
-      if (text.length > PROBE_ANSWER_MAX_CHARS) return null;
+      if (isPingResult(text)) return true;
+      if (text.length > PROBE_ANSWER_MAX_CHARS) return false;
     }
-    return text + decoder.decode();
+    return isPingResult(text + decoder.decode());
   };
-  const text = await raceDeadline(read().catch(() => null), LOOKUP_PROBE_DEADLINE_MS, null);
-  if (text === null) void reader.cancel().catch(() => undefined);
-  return text;
+  const found = await raceDeadline(read().catch(() => false), LOOKUP_PROBE_DEADLINE_MS, false);
+  void reader.cancel().catch(() => undefined);
+  return found;
 }
 
 /** Whether a body holds the JSON-RPC result of the edge's `ping`, as JSON or in an SSE `data:` line. */

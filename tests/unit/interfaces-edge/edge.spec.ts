@@ -324,7 +324,7 @@ describe("interfaces edge: forwarding by region lookup", () => {
 
     const originDenied = harness({ useast: ok }, {}, { useast: () => Response.json({ code: "forbidden" }, { status: 403 }) });
     expect((await originDenied.handle(mcpCall(PAT))).status).toBe(200);
-    expect(originDenied.seen.map((call) => call.region)).toEqual(["insouth", "useast"]);
+    expect(originDenied.seen.map((call) => call.region)).toEqual(["useast"]);
     expect(originDenied.entries.size).toBe(0);
   });
 
@@ -916,16 +916,59 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
       expect(unknown.cacheWrites).toEqual([]);
     });
 
-    it("without a proof and with a failed probe, never sends to an inconclusive region and returns the failure", async () => {
+    it("without a proof, lets an inconclusive home serve the request despite another region's failed probe, caching nothing", async () => {
       const { handle, sent, cacheWrites, kept } = stalledHarness(
         { insouth: async () => status(404)(), useast: async () => status(503)() },
         { insouth: async () => status(201)() }
       );
       const response = await handle(apiWrite());
       await Promise.all(kept);
-      expect(response.status).toBe(503);
-      expect(sent).toEqual(["euwest"]);
+      expect(response.status).toBe(201);
+      expect(sent).toEqual(["insouth"]);
       expect(cacheWrites).toEqual([]);
+
+      const elsewhere = stalledHarness({ insouth: async () => status(404)(), useast: async () => status(503)() }, {});
+      expect((await elsewhere.handle(apiWrite())).status).toBe(503);
+      expect(elsewhere.sent).toEqual(["insouth", "euwest"]);
+    });
+
+    it("without a proof, asks inconclusive regions before a rejecting region whose routing answer could hide the home", async () => {
+      const { handle, sent, cacheWrites, kept } = stalledHarness(
+        { useast: async () => status(415)() },
+        { insouth: async () => status(404)(), useast: async () => status(201)() }
+      );
+      const response = await handle(apiWrite());
+      await Promise.all(kept);
+      expect(response.status).toBe(201);
+      expect(sent).toEqual(["useast"]);
+      expect(cacheWrites).toEqual([]);
+    });
+
+    it("takes a matching SSE ping event as proof as soon as it arrives, even while the stream stays open", async () => {
+      const key = await tokenKey();
+      await withStepTimers(async () => {
+        let streamCancelled = false;
+        const event = `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}\n\n`;
+        const openStream = () =>
+          new Response(
+            new ReadableStream({
+              start: (controller) => controller.enqueue(new TextEncoder().encode(event)),
+              cancel: () => void (streamCancelled = true)
+            }),
+            { headers: { "content-type": "text/event-stream" } }
+          );
+        const { handle, sent, entries, kept } = stalledHarness(
+          { insouth: async () => status(503)(), useast: async () => openStream() },
+          { useast: async () => status(201)() }
+        );
+        const { response, elapsed } = await settle(handle(apiWrite()));
+        await Promise.all(kept);
+        expect(response.status).toBe(201);
+        expect(elapsed).toBeLessThan(LOOKUP_PROBE_DEADLINE_MS);
+        expect(sent).toEqual(["useast"]);
+        expect(entries.get(key)).toBe("useast");
+        expect(streamCancelled).toBe(true);
+      });
     });
 
     it("takes a 2xx probe answer without the ping result as inconclusive", async () => {

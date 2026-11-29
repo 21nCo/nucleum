@@ -39,8 +39,8 @@ every request to the caller's home region.
   `insufficient_scope`. A 5xx, 429 or timeout is a failure; any other answer
   (such as a routing 404, 400, 405, 406 or 415 from a region without the MCP
   route) is inconclusive and never picks or caches a region. Every region is
-  probed at once, each probe (and a 2xx body) gets 5 seconds, and the first
-  proof picks the region. A token lives in one region, so no request runs in
+  probed at once, each probe (and a 2xx body, read until the `ping` result
+  arrives) gets 5 seconds, and the first proof picks the region. A token lives in one region, so no request runs in
   two.
   - The cached region's answer is returned as is (a server error or a 429
     too, as it may have served the request) unless it is a 401 Bearer
@@ -51,12 +51,12 @@ every request to the caller's home region.
     gets the request and the cache entry. Otherwise the edge keeps waiting
     for the cached region's answer and leaves the cache as it is.
   - Without a region that proves the token, the request goes in config order
-    to the regions whose probe was inconclusive (only when no probe failed)
-    and then to the first region that rejected it (unless the cached region
-    already did), moving on only after a 401 Bearer rejection, which a region
-    gives before any work. The first other answer is returned: a routing
-    answer (404, 405 with `Allow`, 400) or the home region's answer, with its
-    CORS headers. After only rejections, the first probe failure in config
+    to the regions whose probe was inconclusive (one may be the home region)
+    and then to the first region that rejected it, for its routing answer
+    (unless the cached region already rejected it), moving on only after a
+    401 Bearer rejection, which a region gives before any work. The first
+    other answer is returned: the home region's answer or a routing answer
+    (404, 405 with `Allow`, 400), with its CORS headers. After only rejections, the first probe failure in config
     order is returned (5xx, a 504 for a probe that timed out, or a 429 with
     its `Retry-After`, with the region's CORS headers, as the probe carried
     `Origin`), since the token may live in the failed region, else the 401.
