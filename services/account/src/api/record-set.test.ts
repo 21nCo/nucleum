@@ -5,6 +5,7 @@ import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import type { SyncContext, SyncServer } from '../datafn/server.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import { createMapAtomicKv } from '../testing/atomic-kv.js';
 import { captureNote, type CaptureNoteInput } from '../mcp/tools/capture-note.js';
 import { buildNoteTree } from '../mcp/tools/note-tree.js';
 import { createRecordSet, type InterfaceApiServices, type StoredTransaction } from './router.js';
@@ -70,6 +71,10 @@ function servicesAround(hooks: {
   transactionReads?: (transaction: StoredTransaction) => StoredTransaction;
   /** Fails the write's first database transaction as unsupported, before its check runs. */
   failFirstTransaction?: boolean;
+  /** Fails the first database transaction after it commits, as a connection lost before COMMIT is acknowledged. */
+  loseCommitAcknowledgement?: boolean;
+  /** Fails the first read of the encryption setting, before the write reaches DataFn. */
+  encryptionReadFailsOnce?: boolean;
   /**
    * Sends each step as a transact call of its own and stops at the first
    * failed one, as DataFn retries a transact call when its transaction is
@@ -112,6 +117,8 @@ function servicesAround(hooks: {
   beforeUpserts?: ((index: Map<string, Body>) => Promise<void>)[];
 } = {}) {
   const transacts: Step[][] = [];
+  /** Every lookup of stored records or the encryption setting, by resource and id, in order. */
+  const lookups: string[] = [];
   /** Every document upserted, in order. */
   const indexed: Body[] = [];
   /** The ids of every document removed, in order. */
@@ -128,26 +135,41 @@ function servicesAround(hooks: {
   let beforeIndex = hooks.beforeIndex ?? null;
   let beforeWrite = hooks.beforeWrite ?? null;
   let failTransaction = hooks.failFirstTransaction === true;
+  let loseAcknowledgement = hooks.loseCommitAcknowledgement === true;
+  let failEncryptionRead = hooks.encryptionReadFailsOnce === true;
   const checks = { count: 0 };
   const outside = AsyncResource.bind((run: () => Promise<void>) => run());
   const services: InterfaceApiServices = {
     authenticate: (request) => harness.services.auth.provider.authenticate(request),
     readStored: async (resource, id, namespace) => {
+      lookups.push(`${resource}:${id}`);
       if (hooks.encryptionReadFails && upsertSent && id === 'kv:nucleum:e2ee') throw new Error('kv store unavailable');
+      if (failEncryptionRead && id === 'kv:nucleum:e2ee') {
+        failEncryptionRead = false;
+        throw new Error('kv store unavailable');
+      }
       return harness.services.readSyncRecord(resource, id, namespace);
     },
     findStored: async (resource, where, namespace) => {
+      lookups.push(resource);
       if (hooks.storedReadFails && upsertSent && resource === 'node') throw new Error('sync database unavailable');
       return harness.services.findSyncRecords(resource, where, namespace);
     },
-    inWriteTransaction: (check, write) => harness.services.inSyncWriteTransaction(async (transaction) => {
-      if (failTransaction) {
-        failTransaction = false;
-        throw new Error('savepoints not supported');
+    inWriteTransaction: async (check, write) => {
+      const committed = await harness.services.inSyncWriteTransaction(async (transaction) => {
+        if (failTransaction) {
+          failTransaction = false;
+          throw new Error('savepoints not supported');
+        }
+        checks.count += 1;
+        await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
+      }, write);
+      if (loseAcknowledgement) {
+        loseAcknowledgement = false;
+        throw new Error('connection lost before COMMIT was acknowledged');
       }
-      checks.count += 1;
-      await check(hooks.transactionReads ? hooks.transactionReads(transaction) : transaction);
-    }, write),
+      return committed;
+    },
     ...(hooks.idempotencyStore ? { idempotencyStore: hooks.idempotencyStore } : {}),
     getSearchIndex: () => ({ provider: { updateIndices: async (update) => {
       if (update.operation === 'delete') removalAttempts.push(...(update.records as Body[]).map((record) => String(record.id)));
@@ -218,7 +240,7 @@ function servicesAround(hooks: {
     captureNote((write) => createRecordSet('memotron', services, new Request(`${base}/mcp/memotron`, {
       method: 'POST', headers
     }), write), input);
-  return { send, transacts, indexed, unindexed, removalAttempts, logged, index, checks };
+  return { send, transacts, lookups, indexed, unindexed, removalAttempts, logged, index, checks };
 }
 
 /**
@@ -248,19 +270,20 @@ async function asPostgres(transact: () => Promise<{ ok: boolean; results: unknow
 }
 
 /** An idempotency claim store in memory, so a finished key answers from its stored set. */
-function claimStore(claims = new Map<string, string>()): ConditionalKVStoreAdapter {
-  return {
-    setIfAbsent: async ({ key, value }: { key: string; value: string }) => {
-      const existing = claims.get(key);
-      if (existing !== undefined) return { inserted: false, existing };
-      claims.set(key, value);
-      return { inserted: true };
-    },
-    set: async ({ key, value }: { key: string; value: string }) => { claims.set(key, value); },
-    get: async (key: string) => claims.get(key) ?? null,
-    delete: async (key: string) => { claims.delete(key); }
-  } as unknown as ConditionalKVStoreAdapter;
-}
+const claimStore = (claims = new Map<string, string>()): ConditionalKVStoreAdapter => createMapAtomicKv(claims);
+
+/** `claimStore` whose claim updates fail, so a holder's settle or release never lands (a lost process or a store outage). */
+const unsettledClaims = (claims: Map<string, string>) =>
+  ({ ...claimStore(claims), compareAndSet: async () => { throw new Error('store unavailable'); } }) as unknown as ConditionalKVStoreAdapter;
+
+/** `claimStore` reading each pending claim as one whose lease has run out. */
+const lapsedClaims = (claims: Map<string, string>) => ({
+  ...claimStore(claims),
+  get: async (key: string) => {
+    const raw = claims.get(key);
+    return raw === undefined ? null : JSON.stringify({ ...JSON.parse(raw) as Body, leaseExpiresAt: 0 });
+  }
+}) as unknown as ConditionalKVStoreAdapter;
 
 async function created(response: Response): Promise<Body[]> {
   expect(response.status, await response.clone().text()).toBe(201);
@@ -345,6 +368,33 @@ describe('createRecordSet', () => {
     await problem(await send({ text, idempotencyKey: `record-set-${randomUUID()}` }), 500, 'internal');
     expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
     expect(indexed).toEqual([]);
+  });
+
+  it('frees the key of a keyed set its own transaction rolled back, so a retry writes it straight away', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ failFirstTransaction: true, idempotencyStore: claimStore(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect(await storedNodes(first.transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    const rows = await created(await retry.send({ text, idempotencyKey }));
+    expect(rows).toHaveLength(5);
+    expect(retry.transacts).toHaveLength(1);
+  });
+
+  it('frees the key of a keyed set that failed before reaching DataFn, so a retry writes it straight away', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ encryptionReadFailsOnce: true, idempotencyStore: claimStore(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect(first.transacts).toEqual([]);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
+    const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    expect(response.headers.get('idempotent-replayed')).toBeNull();
+    expect(await created(response)).toHaveLength(5);
+    expect(retry.transacts).toHaveLength(1);
   });
 
   it('stores text whose default title or lines split a surrogate pair, with well-formed strings', async () => {
@@ -446,7 +496,7 @@ describe('createRecordSet', () => {
     const rows = await created(await first.send({ text, idempotencyKey }));
     expect(first.indexed).toEqual([]);
     // The failed index update does not fail the write: the key is finished.
-    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['done']);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['completed']);
     const retry = servicesAround({ idempotencyStore: claimStore(claims) });
     const replayed = await retry.send({ text, idempotencyKey });
     expect(replayed.headers.get('idempotent-replayed')).toBe('true');
@@ -503,7 +553,7 @@ describe('createRecordSet', () => {
     expect(done.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     expect(unclaimed.indexed.map((row) => row.id)).toEqual(remaining.map((row) => row.id));
     // The replay answered 201, so it finished the key.
-    expect(states).toEqual(['done']);
+    expect(states).toEqual(['completed']);
   });
 
   it('answers a keyed set whose root was trashed with idempotency_conflict with and without a finished key', async () => {
@@ -511,8 +561,8 @@ describe('createRecordSet', () => {
       seed({ resource: 'node', operation: 'trash', id: String(rows[0].id) }));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
-    // An error answer leaves the key unfinished: its claim was freed.
-    expect(states).toEqual([]);
+    // An error answer leaves the key unfinished: its claim was released.
+    expect(states).toEqual(['released']);
     expect((await storedNodes([String(first[0].id)]))[0]).toMatchObject({ trashedAt: expect.any(Number) });
     expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
@@ -524,7 +574,7 @@ describe('createRecordSet', () => {
       seed(...[...rows].reverse().map((row) => ({ resource: 'node', operation: 'delete', id: String(row.id) }))));
     await problem(finished, 409, 'idempotency_conflict');
     await problem(replayed, 409, 'idempotency_conflict');
-    expect(states).toEqual([]);
+    expect(states).toEqual(['released']);
     expect(await storedNodes(first.map((row) => String(row.id)))).toEqual([]);
     expect(done.indexed).toEqual([]);
     expect(unclaimed.indexed).toEqual([]);
@@ -980,7 +1030,8 @@ describe('createRecordSet', () => {
     const { rows, retry, response, claims } = await retryWithoutClaim({ text: 'Plain line', idempotencyKey },
       { text: 'Plain line', title: 'Plain line', idempotencyKey }, hooks);
     await problem(response, 422, 'idempotency_key_reused');
-    expect(claims.size).toBe(0);
+    // The refused write released its claim, so the key binds no body.
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
     // The stored root shows another body's blocks, so nothing is written.
     expect(retry.transacts).toEqual([]);
     expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
@@ -1063,14 +1114,91 @@ describe('createRecordSet', () => {
 
   it('asks a key still being written to retry without writing', async () => {
     const fingerprint = createHash('sha256').update(JSON.stringify({ text })).digest('hex');
+    // A claim the pre-ApiFn protocol wrote, still pending when this request arrives.
     const store = {
-      setIfAbsent: async () => ({ inserted: false, existing: JSON.stringify({ fingerprint, state: 'pending', owner: 'other' }) })
+      get: async () => JSON.stringify({ fingerprint, state: 'pending', owner: 'other' })
     } as unknown as ConditionalKVStoreAdapter;
     const { send, transacts } = servicesAround({ idempotencyStore: store });
     const response = await send({ text, idempotencyKey: 'record-set-in-progress' });
     await problem(response, 409, 'idempotency_in_progress');
     expect(response.headers.get('retry-after')).toBe('1');
     expect(transacts).toEqual([]);
+  });
+
+  it('asks a request overlapping a set still being written under its ApiFn claim to retry without writing', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    let overlapping: { response: Response; transacts: unknown[] } | undefined;
+    const first = servicesAround({
+      idempotencyStore: claimStore(claims),
+      beforeWrite: async () => {
+        const other = servicesAround({ idempotencyStore: claimStore(claims) });
+        overlapping = { response: await other.send({ text, idempotencyKey }), transacts: other.transacts };
+      }
+    });
+    expect(await created(await first.send({ text, idempotencyKey }))).toHaveLength(5);
+    if (!overlapping) throw new Error('The overlapping request never ran.');
+    await problem(overlapping.response, 409, 'idempotency_in_progress');
+    expect(overlapping.response.headers.get('retry-after')).toBe('1');
+    expect(overlapping.transacts).toEqual([]);
+  });
+
+  it('answers a lapsed key whose holder committed this body\'s set 409 with Retry-After, without reading or replaying the set or writing', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    // The holder commits, then its settle never lands.
+    const first = servicesAround({ idempotencyStore: unsettledClaims(claims) });
+    const rows = await created(await first.send({ text, idempotencyKey }));
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    // Only TIDY-687's receipts can show the stored set is this body's, so it never answers as a replay.
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(response.headers.get('idempotent-replayed')).toBeNull();
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
+    expect(retry.lookups).toEqual([]);
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(rows.map((row) => String(row.id)))).toHaveLength(rows.length);
+  });
+
+  it('answers a lapsed key with no stored set 409 with Retry-After and never writes it', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    // The holder's transaction rolls back, and its release never lands (a lost process or a store outage).
+    const first = servicesAround({ failFirstTransaction: true, idempotencyStore: unsettledClaims(claims) });
+    await problem(await first.send({ text, idempotencyKey }), 500, 'internal');
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['pending']);
+    const retry = servicesAround({ idempotencyStore: lapsedClaims(claims) });
+    const response = await retry.send({ text, idempotencyKey });
+    await problem(response, 409, 'idempotency_in_progress');
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(80_000);
+    // Only TIDY-687's fence makes a rerun under a claim this request does not hold safe.
+    expect(retry.lookups).toEqual([]);
+    expect(retry.transacts).toEqual([]);
+    expect(await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)))).toEqual([]);
+    expect([...claims.keys()].every((key) => key.startsWith('v1-idempotency-claim:'))).toBe(true);
+  });
+
+  it('keeps a key bound to its set when the commit is acknowledged as failed, so a retry replays it, also once encryption is on', async () => {
+    const claims = new Map<string, string>();
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    const first = servicesAround({ idempotencyStore: claimStore(claims), loseCommitAcknowledgement: true });
+    const failed = await first.send({ text, idempotencyKey });
+    expect(failed.status, await failed.clone().text()).toBe(500);
+    // The set committed, so its key settles rather than being released.
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['completed']);
+    const rows = await storedNodes(first.transacts[0].map((step) => String(step.mutation.id)));
+    expect(rows).toHaveLength(5);
+    await seed(encryption(true));
+    try {
+      const retry = servicesAround({ idempotencyStore: claimStore(claims) });
+      const replayed = await retry.send({ text, idempotencyKey });
+      expect(replayed.headers.get('idempotent-replayed')).toBe('true');
+      expect((await created(replayed)).map((row) => row.id)).toEqual(first.transacts[0].map((step) => step.mutation.id));
+      expect(retry.transacts).toEqual([]);
+    } finally {
+      await seed(encryption(false));
+    }
   });
 
   it('refuses input it cannot store before writing', async () => {
