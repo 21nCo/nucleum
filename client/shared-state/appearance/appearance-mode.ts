@@ -1,13 +1,13 @@
 import { Theme } from "@21n/theme/appearance.type";
 import { AppStyle, resolveAppStyle } from "@21n/theme/app-style";
 
+/** The font the app uses when none was picked, as the theme layer applies it. */
+export const DEFAULT_TYPEFACE = "Twenty One Native";
+
 /**
  * Settings that can differ between light and dark mode. The light values are
  * the shared ones; a dark value set to null (or left out) follows light.
  */
-/** The font the app uses when none was picked, as the theme layer applies it. */
-export const DEFAULT_TYPEFACE = "Twenty One Native";
-
 export type AppearanceModeFields = {
   appStyle?: AppStyle;
   darkAppStyle?: AppStyle | null;

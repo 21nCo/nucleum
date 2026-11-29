@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,5 +64,30 @@ describe("SpaceHeader in the compact layout", () => {
 
     expect(sub.updateLabel.mock.calls).toEqual([["New name"]]);
     expect(root.updateLabel).not.toHaveBeenCalled();
+  });
+
+  it("saves a name typed in the full header when the header turns compact mid-rename", async () => {
+    const sub = fakeSpace("space:sub", "Old name");
+    const props = {
+      store: sub.store,
+      parentLabel: "Root",
+      view: SpaceView.SIDENAV,
+      isCompact: false,
+      onBack: () => undefined,
+      onTogglePin: () => undefined,
+      onViewChange: () => undefined
+    };
+    const view = render(SpaceHeader, { props });
+    await settle();
+    sub.store.setTitleEditing(true);
+    await settle();
+    await fireEvent.input(view.getByTestId("space-title-input"), {
+      target: { value: "Typed name" }
+    });
+    await settle();
+
+    await view.rerender({ ...props, isCompact: true });
+    await settle();
+    expect(sub.updateLabel.mock.calls).toEqual([["Typed name"]]);
   });
 });

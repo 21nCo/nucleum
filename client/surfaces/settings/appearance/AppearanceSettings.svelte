@@ -106,10 +106,6 @@
   const darkAppStyle = $derived(resolveDarkAppStyle($appearance.darkAppStyle));
 
   /**
-   * Turning per-mode settings on starts dark mode as a copy of light mode;
-   * turning them off makes dark mode follow light mode again.
-   */
-  /**
    * The light and dark schemes in use when the switch was turned on in this
    * view. Turning it off puts them back while they are still in use, so a
    * round trip leaves the schemes as they were.
@@ -118,6 +114,10 @@
     { lightId?: string; darkId?: string } | undefined
   >(undefined);
 
+  /**
+   * Turning per-mode settings on starts dark mode as a copy of light mode;
+   * turning them off makes dark mode follow light mode again.
+   */
   function setPerMode(isOn: boolean) {
     if (isOn) {
       editingMode = Theme.DARK;

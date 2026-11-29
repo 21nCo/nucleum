@@ -67,7 +67,8 @@
   /**
    * Keeps the draft of a rename in this header. A compact header shows no
    * name field: the top bar renames the space and saves it itself, so no
-   * draft is kept that could write an older name back afterwards.
+   * draft is kept that could write an older name back afterwards. A draft
+   * typed here before the header turned compact is saved, not dropped.
    */
   $effect(() => {
     const target = editedStore;
@@ -75,6 +76,7 @@
     const isDraftShown = !isCompact;
     untrack(() => {
       if (!isDraftShown) {
+        if (draftTarget) commitDraft(draftTarget);
         draftTarget = undefined;
         return;
       }
