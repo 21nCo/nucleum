@@ -415,7 +415,8 @@ function isPingResult(text: string, ended: boolean): boolean {
       const parsed: unknown = JSON.parse(message);
       if (typeof parsed !== 'object' || parsed === null) return false;
       const { jsonrpc, id, result } = parsed as Record<string, unknown>;
-      return jsonrpc === '2.0' && id === PROBE_ID && typeof result === 'object' && result !== null;
+      const success = typeof result === 'object' && result !== null && !Array.isArray(result) && !('error' in parsed);
+      return jsonrpc === '2.0' && id === PROBE_ID && success;
     } catch {
       return false;
     }
@@ -438,6 +439,8 @@ function bearerError(challenge: string): string | null {
       if (close < 0) return null;
       value = params.slice(equals + 2, close);
       at = close + 1;
+      const next = params.slice(at).trimStart();
+      if (next !== '' && !next.startsWith(',')) return null;
     } else {
       const comma = params.indexOf(',', equals + 1);
       at = comma < 0 ? params.length : comma;

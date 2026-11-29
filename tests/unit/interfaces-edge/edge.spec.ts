@@ -989,6 +989,11 @@ describe("interfaces edge: region lookup with a slow or stalled region", () => {
     it.each([
       ["a 403 whose realm only mentions insufficient_scope", () =>
         Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer realm="memotron error=insufficient_scope"' } })],
+      ["a 403 whose error value runs into other text", () =>
+        Response.json({}, { status: 403, headers: { "www-authenticate": 'Bearer error="insufficient_scope"junk' } })],
+      ["a JSON-RPC answer holding both a result and an error", () =>
+        Response.json({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {}, error: { code: -32603, message: "failed" } })],
+      ["a JSON-RPC answer whose result is an array", () => Response.json({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: [] })],
       ["an SSE pong whose event never ends", () =>
         new Response(`data: ${JSON.stringify({ jsonrpc: "2.0", id: "interfaces-edge-probe", result: {} })}`, { headers: { "content-type": "text/event-stream" } })],
       ["an SSE pong past the size limit", () =>
