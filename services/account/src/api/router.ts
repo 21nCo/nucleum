@@ -2012,6 +2012,13 @@ interface KeyClaim {
  * was replaced can neither settle nor free the newer claim. A claim whose
  * holder outlived its lease without settling stays bound to its body: with
  * no commit evidence it is never taken over (see `KeyState`).
+ *
+ * Interim contract (owner decision 2026-11-29, TIDY-688): until TIDY-687
+ * couples replay to DataFn's transaction receipts, a lapsed update answers
+ * 409 until its claim ends and a write that throws before committing frees
+ * its claim; overlapping keyed creates stay one write through their keyed
+ * id. A durable claim store for Node, evicting released claims and a lapsed
+ * rerun after the keyed record was hard-deleted are deferred to TIDY-689.
  */
 async function idempotency(
   app: InterfaceApp,
@@ -2081,7 +2088,9 @@ async function idempotency(
  * The state of a key claimed before ApiFn's protocol: such a claim keeps
  * answering as it did (another body is refused, a finished key replays, a
  * pending or unreadable one is still being written) until it expires. Null
- * when the key has no such claim.
+ * when the key has no such claim. Nothing writes this shape any more, so the
+ * Worker rolls out as a single version across the 24-hour window in which
+ * such claims can still exist (owner decision 2026-11-29).
  */
 async function legacyKeyState(kv: ConditionalKVStoreAdapter, key: string, fingerprint: string): Promise<KeyState | null> {
   const raw = await kv.get(`${LEGACY_CLAIM_PREFIX}${key}`);
