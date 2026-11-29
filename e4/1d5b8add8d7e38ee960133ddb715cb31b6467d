@@ -1,0 +1,46 @@
+client/features/spaces/SpaceSideNav.svelte
+  s_c1ab9a5d1a1a26::t_cabe37b10330c7 536,557,571,573-575
+  s_c1ab9a5d1a1a26::t_8430fd3a365b7d 496,498-503,544-548,550
+  s_c1ab9a5d1a1a26::t_43ca1b0ce43d1b 12,170
+  s_c1ab9a5d1a1a26::t_c6adee94a78bc0 9-11,13-14,77-79,167-169,171-173
+client/features/memory/node/node.panel-options.test.ts
+  s_c1ab9a5d1a1a26::t_29af9bc8a6d197 35-40
+client/features/spaces/space-maximize-return.ts
+  s_c1ab9a5d1a1a26::t_43ca1b0ce43d1b 1-3,22-30
+  s_c1ab9a5d1a1a26::t_c6adee94a78bc0 4-21,31
+client/features/memory/markdown/TableOfContents.svelte
+  s_c1ab9a5d1a1a26::t_8430fd3a365b7d 47,50-58,65,73,85-86,132-134
+client/features/spaces/SpaceSideNav.capture-target.test.ts
+  s_c1ab9a5d1a1a26::t_29af9bc8a6d197 264-286
+client/features/spaces/space-maximize-return.test.ts
+  s_c1ab9a5d1a1a26::t_c6adee94a78bc0 1-3,5-18,29-30
+  s_c1ab9a5d1a1a26::t_d3678a6ccc30f4 4,19-28
+client/features/memory/node/node.store.ts
+  s_c1ab9a5d1a1a26::t_589d9b08e17bd6 10
+  s_c1ab9a5d1a1a26::t_2a2436c92df6a0 1487-1488
+client/features/records/identity/ResourceIdentity.svelte
+  s_c1ab9a5d1a1a26::t_762841892871d7 103-130
+client/features/memory/markdown/content/InlineMarkdownTextInput.svelte
+  s_c1ab9a5d1a1a26::t_2a2436c92df6a0 1314
+client/features/records/identity/ResourceIdentity.open-state.test.ts
+  s_c1ab9a5d1a1a26::t_e53681a853652b 1-4,14-101
+  s_c1ab9a5d1a1a26::t_ca84c0558eccf5 5-13
+client/features/memory/node/floatingBar/NodePanelSwitcher.svelte
+  s_c1ab9a5d1a1a26::t_dec9316788e371 23-25,70-102,119-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e41d5b8add8d7e38ee960133ddb715cb31b6467d",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,91 @@
+client/ui/elements/input/TextInput.svelte
+  s_c1ab9a5d1a1a26::t_b2dfca27736340 27,72-73,427,465,539
+client/features/spaces/SpaceSideNav.svelte
+  s_c1ab9a5d1a1a26::t_d07385d5005cc2 39-43,278,332-351,357,363-365,372-395,397-399,610-614
+  s_c1ab9a5d1a1a26::t_c833474f811e70 461-462,468-469,471-473,499-500,517
+  s_c1ab9a5d1a1a26::t_d84b9b39b75a1a 477-486,692
+  s_c1ab9a5d1a1a26::t_bf45662c2b85d4 459-460,463-467,689,691,693
+client/surfaces/settings/appearance/InterfaceSizeSetting.svelte
+  s_c1ab9a5d1a1a26::t_998c191ee3dea6 40-41
+scripts/dev/real-data/README.md
+  s_c1ab9a5d1a1a26::t_b4a718b4b021be 47-50
+client/features/spaces/space-item-create.ts
+  s_c1ab9a5d1a1a26::t_b1cea7f4a41922 2,39-40,49-51,53-60,65-77
+client/features/records/identity/body-title-visibility.test.ts
+  s_c1ab9a5d1a1a26::t_a9bad2868887ea 1-60
+client/surfaces/settings/appearance/AppearanceSettings.test.ts
+  s_c1ab9a5d1a1a26::t_dca1f239c73b95 151-164
+client/features/spaces/SpaceSideNav.sub-space-enter.test.ts
+  s_c1ab9a5d1a1a26::t_f3c2ade9b6f5c8 1-220
+client/features/collections/collection.utils.ts
+  s_c1ab9a5d1a1a26::t_b1cea7f4a41922 1,348-350,352-362,370
+  s_c1ab9a5d1a1a26::t_b5c44b9bd01507 333
+client/features/memory/node/identity/NodeIdentity.svelte
+  s_c1ab9a5d1a1a26::t_f422e57f80a671 6,65
+client/features/memory/node/content/MediaContent.svelte
+  s_c1ab9a5d1a1a26::t_d05b4eea696bdd 81
+client/shared-state/preferences/interface-size.ts
+  s_c1ab9a5d1a1a26::t_ee5e98088e6bd3 21-23,29-30
+client/features/records/ContextZoneEditableTitle.read-only.test.ts
+  s_c1ab9a5d1a1a26::t_2c528a92e6641b 1-82
+client/ui/elements/slider/Slider.svelte
+  s_c1ab9a5d1a1a26::t_998c191ee3dea6 9-11,19-22,32-33
+client/features/records/identity/ResourceIdentity.svelte
+  s_c1ab9a5d1a1a26::t_f422e57f80a671 33,49-56,134
+client/features/memory/node/base/NonMediaNode.svelte
+  s_c1ab9a5d1a1a26::t_a9bad2868887ea 77-79
+  s_c1ab9a5d1a1a26::t_b80ad6378be954 25-28,313-318
+  s_c1ab9a5d1a1a26::t_df5529f2e9afd2 24
+client/features/spaces/SpaceSideNav.capture-target.test.ts
+  s_c1ab9a5d1a1a26::t_3cf21b3e3d73c8 164
+  s_c1ab9a5d1a1a26::t_3a48d90f49e8d9 1-65,68-73,75-163,165-199
+  s_c1ab9a5d1a1a26::t_4f35c07bb52167 66-67,74
+client/features/spaces/space-item-create.test.ts
+  s_c1ab9a5d1a1a26::t_017d81edce6972 1-47
+client/features/records/ContextZoneEditableTitle.svelte
+  s_c1ab9a5d1a1a26::t_ca312dff23b547 43-44,67-68,224-230,239
+client/shared-state/preferences/interface-size.test.ts
+  s_c1ab9a5d1a1a26::t_ee5e98088e6bd3 27-37
+client/surfaces/settings/appearance/InterfaceSizeSetting.test.ts
+  s_c1ab9a5d1a1a26::t_998c191ee3dea6 1-26
+client/features/records/identity/body-title-visibility.ts
+  s_c1ab9a5d1a1a26::t_b80ad6378be954 7-9,24-25,29-31,36-37
+  s_c1ab9a5d1a1a26::t_e6fa99175e03b5 26
+  s_c1ab9a5d1a1a26::t_da981a1840410b 27-28
+scripts/dev/real-data/build-import.ts
+  s_c1ab9a5d1a1a26::t_c5ca05181d895a 63-64,73-80,90,100
+  s_c1ab9a5d1a1a26::t_a378ee47478fea 12,21,58-62,65-72,81-82,102-103
+client/features/focus/goals/GoalPanelSwitcher.svelte
+  s_c1ab9a5d1a1a26::t_f422e57f80a671 3,154
+client/features/spaces/SpaceBody.svelte
+  s_c1ab9a5d1a1a26::t_23649b114845d1 147-149,159-160
+client/features/memory/node/floatingBar/NodePanelSwitcher.svelte
+  s_c1ab9a5d1a1a26::t_b80ad6378be954 17-20,99-101
+  s_c1ab9a5d1a1a26::t_ca312dff23b547 128
+client/features/records/identity/ResourceIdentityPopover.svelte
+  s_c1ab9a5d1a1a26::t_f422e57f80a671 26,40-44,110-111
+client/features/memory/common/linkbox/LinkSearch.svelte
+  s_c1ab9a5d1a1a26::t_b1cea7f4a41922 172,174-178
+client/features/spaces/SpaceBody.keyed-maximize.test.ts
+  s_c1ab9a5d1a1a26::t_23649b114845d1 1-138
+client/surfaces/settings/appearance/AppearanceSettings.svelte
+  s_c1ab9a5d1a1a26::t_e873134da82416 65-66,69
+client/features/focus/goals/sub/SubGoalsPanel.svelte
+  s_c1ab9a5d1a1a26::t_cb857a4bbec893 128,134-144,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0fb45411265217ab5aff74c6f06cc6c4b2d3b99d",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
