@@ -202,7 +202,12 @@
   }
 </script>
 
-<div class="w-full" use:popover={resolveTooltipPopover(layoutContext)}>
+<div
+  class={cn("w-full", {
+    "app-framed:my-1": layoutContext === LayoutContext.THIN_WITH_LABEL && isShowLabel
+  })}
+  use:popover={resolveTooltipPopover(layoutContext)}
+>
   <button
     bind:this={popRef}
     class={cn(
@@ -211,7 +216,7 @@
         layoutContext === LayoutContext.MINIMIZED) && {
         "bg-aps3 border-aps2 border text-aps1 hover:bg-aps2 hover:bg-opacity-70":
           isActive && isOutlineStyle,
-        "hover:bg-bgs3-striped hover:border-brs3": !isActive,
+        "hover:bg-bgs3-striped hover:border-chrome-cell-line": !isActive,
         [abg()]: isActive && !isOutlineStyle,
         "border border-transparent": !isActive && isOutlineStyle
       },
@@ -223,7 +228,7 @@
       layoutContext === LayoutContext.THIN_WITH_LABEL && {
         "bg-aps3 border-y text-aps1 hover:bg-aps2 hover:bg-opacity-70":
           isActive && !isShowLabel,
-        "border-y border-transparent hover:bg-bgs3-striped hover:border-brs3 transition-all":
+        "border-y border-transparent hover:bg-bgs3-striped hover:border-chrome-cell-line transition-all":
           !isActive && !isShowLabel,
         "border-aps2":
           isActive && (!dev_mixedPanel || !$appStore.currentComponent?.panel),
@@ -251,7 +256,7 @@
         "w-full py-2 rounded-md":
           layoutContext === LayoutContext.THIN_WITH_LABEL,
         border: layoutContext === LayoutContext.THIN_WITH_LABEL && isShowLabel,
-        "hover:bg-bgs3-striped hover:border-brs3":
+        "hover:bg-bgs3-striped hover:border-chrome-cell-line":
           layoutContext === LayoutContext.THIN_WITH_LABEL &&
           isShowLabel &&
           !isActive,
@@ -269,7 +274,7 @@
         <!-- <RiveAnimatedIcon icon={item.icon ?? ""} bind:this={rive} /> -->
         <div
           class={cn("w-6 flex flex-col gap-1 items-center justify-center", {
-            "app-framed:w-12 app-framed:h-12 app-framed:rounded-[var(--app-control-radius)] app-framed:transition-colors":
+            "app-framed:w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:transition-colors":
               layoutContext === LayoutContext.THIN_WITH_LABEL,
             "app-framed:bg-aps3":
               layoutContext === LayoutContext.THIN_WITH_LABEL && isActive,

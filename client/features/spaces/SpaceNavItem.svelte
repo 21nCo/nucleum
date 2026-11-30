@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -10,6 +12,10 @@
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
   import SpaceHeadingTree from "@nucleum/features/spaces/SpaceHeadingTree.svelte";
+  import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
+  import { popover } from "@21n/ui/actions/popover.action";
+  import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import {
     SpaceNavItemType,
     type ISpaceNavItem,
@@ -41,9 +47,10 @@
 
   let editLabel = $state("");
   let dropPosition = $state<SpaceDropPosition | null>(null);
-  let renameInput = $state<HTMLInputElement>();
+  let renameInput = $state<TextInput>();
 
   const isSection = $derived(item.type === SpaceNavItemType.SECTION);
+  const isDivider = $derived(item.type === SpaceNavItemType.DIVIDER);
   const resourceItem = $derived(
     item.type === SpaceNavItemType.RESOURCE
       ? (item as ISpaceResourceNavItem)
@@ -70,13 +77,22 @@
   const isExpanded = $derived(
     isSection ? !nav.collapsedIds.has(item.id) : nav.expandedIds.has(item.id)
   );
-  const isEditing = $derived(nav.isEditMode && nav.editingItemId === item.id);
+  /**
+   * Sections rename from a double click and dividers from a click, in any
+   * mode; other rows only in edit mode.
+   */
+  const isEditing = $derived(
+    nav.editingItemId === item.id &&
+      (nav.isEditMode || isDivider || isSection)
+  );
   const isActive = $derived(nav.activeItemId === item.id);
   const isAddTarget = $derived(
     nav.isEditMode && isSection && nav.targetSectionId === item.id
   );
   const label = $derived(
-    isSection
+    isDivider
+      ? item.label || "Divider"
+      : isSection
       ? item.label || "Untitled section"
       : pageItem
         ? pageRoute?.label || item.label || pageItem.path
@@ -99,7 +115,36 @@
         : undefined
   );
   const isUnavailable = $derived(isSpaceItemBlocked(status));
-  const hasHeadings = $derived(isMarkdownPage && !isUnavailable);
+  /** Headings list only when turned on for this page in the space. */
+  const isHeadingsShown = $derived(Boolean(resourceItem?.isHeadingsShown));
+  const hasHeadings = $derived(
+    isMarkdownPage && !isUnavailable && isHeadingsShown
+  );
+
+  /** The row's right-click menu: what this space shows for the item. */
+  function resolveRowMenu() {
+    const items = [];
+    if (isMarkdownPage && resourceItem) {
+      items.push({
+        label: isHeadingsShown ? "Hide headings" : "Show headings",
+        value: "headings",
+        icon: "list",
+        callback: async () =>
+          nav.onUpdateItem(item.id, { isHeadingsShown: !isHeadingsShown })
+      });
+    }
+    items.push({
+      label: isSection
+        ? "Delete section"
+        : isDivider
+          ? "Remove divider"
+          : "Remove from space",
+      value: "remove",
+      icon: "trash",
+      callback: async () => nav.onDelete(item, label)
+    });
+    return [{ group: "space", heading: "Space options", items }];
+  }
   const isExpandable = $derived(
     (isSection && (item.children?.length ?? 0) > 0) || hasHeadings
   );
@@ -107,8 +152,7 @@
   $effect(() => {
     if (isEditing) {
       editLabel = untrack(() => item.label);
-      renameInput?.focus();
-      renameInput?.select();
+      void tick().then(() => renameInput?.focus());
     }
   });
 
@@ -145,19 +189,13 @@
   function saveLabel() {
     if (!isEditing) return;
     const trimmed = editLabel.trim();
-    if (trimmed && trimmed !== item.label) nav.onRename(item.id, trimmed);
+    if ((trimmed || isDivider) && trimmed !== item.label)
+      nav.onRename(item.id, trimmed);
     else nav.onCancelEdit();
   }
 
-  function onRenameKeydown(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      saveLabel();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      nav.onCancelEdit();
-    }
+  function onRenameKeyup(event: CustomEvent<{ event: KeyboardEvent }>) {
+    if (event.detail.event.key === "Escape") nav.onCancelEdit();
   }
 
   function handleDragStart(event: DragEvent) {
@@ -221,7 +259,7 @@
 </script>
 
 <li
-  class="flex flex-col w-full"
+  class={cn("flex flex-col w-full", isDivider && "pt-4")}
   data-id={item.id}
   data-testid="space-nav-item"
   data-item-type={item.type}
@@ -231,7 +269,9 @@
       "group relative flex items-center gap-1 pr-1 py-1 border-y transition-colors",
       {
         "bg-bgs2 border-brs2 app-framed:bg-bgs3": isActive || isAddTarget,
-        "border-transparent hover:bg-bgs2-striped": !isActive && !isAddTarget,
+        "border-transparent hover:bg-bgs2-striped":
+          !isActive && !isAddTarget && !isDivider,
+        "border-transparent": isDivider,
         "opacity-50": nav.draggedItemId === item.id,
         "border-t-aps1": dropPosition === "before",
         "border-b-aps1": dropPosition === "after",
@@ -242,6 +282,14 @@
     )}
     style:padding-left={`${Math.min(depth * 1, 5) + 0.25}rem`}
     role="presentation"
+    use:popover={{
+      content: ContextMenu,
+      placement: Placement.BottomLeft,
+      triggerMethod: [PopoverTriggerMethod.RIGHT_CLICK],
+      id: `space-nav-item-menu-${item.id}`,
+      groupId: "spaceNavItemContextMenuGroup",
+      componentProps: { menuResolver: resolveRowMenu }
+    }}
     draggable={nav.isEditMode && !isEditing}
     ondragstart={handleDragStart}
     ondragend={handleDragEnd}
@@ -252,7 +300,7 @@
     {#if isExpandable}
       <button
         type="button"
-        class="flex items-center justify-center w-6 h-6 shrink-0 rounded-md hover:bg-bgs3"
+        class="flex items-center justify-center w-6 h-6 -mr-1 shrink-0 rounded-md hover:bg-bgs3"
         aria-label={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
         aria-expanded={isExpanded}
         onclick={() => nav.onToggle(item.id, isSection)}
@@ -263,18 +311,40 @@
           size={Size.sm}
         />
       </button>
-    {:else}
-      <span class="w-6 shrink-0"></span>
     {/if}
     {#if isEditing}
-      <input
-        bind:this={renameInput}
-        bind:value={editLabel}
-        class="flex-1 min-w-0 px-2 py-1 rounded-md bg-bgs1 border border-brs2 text-b2 outline-none focus:border-aps1"
-        aria-label="Section name"
-        onkeydown={onRenameKeydown}
-        onblur={saveLabel}
-      />
+      <div class="flex-1 min-w-0" data-testid="space-nav-rename">
+        <TextInput
+          bind:this={renameInput}
+          bind:value={editLabel}
+          fieldSize={Size.sm}
+          placeholder={isDivider ? "Divider label (optional)" : "Section name"}
+          isShowSaveControl={true}
+          isPreventKeyboardToolbar={true}
+          onSave={saveLabel}
+          onCancel={() => nav.onCancelEdit()}
+          onEnter={saveLabel}
+          onKeyup={onRenameKeyup}
+        />
+      </div>
+    {:else if isDivider}
+      <button
+        type="button"
+        class="flex flex-1 min-w-0 items-center gap-2 h-6 text-left"
+        aria-label={item.label ? `Rename ${item.label}` : "Add a label"}
+        data-testid="space-nav-divider"
+        onclick={() => nav.onStartEdit(item.id)}
+      >
+        {#if item.label || nav.isEditMode}
+          <span
+            class={cn(
+              "shrink-0 max-w-[70%] truncate text-b4 font-medium uppercase tracking-wide",
+              item.label ? "text-fgs3" : "text-fgs4"
+            )}>{item.label || "Add label"}</span
+          >
+        {/if}
+        <span class="flex-1 h-px bg-brs2" aria-hidden="true"></span>
+      </button>
     {:else}
       <button
         type="button"
@@ -290,11 +360,15 @@
         aria-disabled={isUnavailable ? "true" : undefined}
         title={status?.text}
         onclick={activate}
+        ondblclick={() => {
+          if (isSection) nav.onStartEdit(item.id);
+        }}
         onkeydown={onRowKeydown}
       >
         <span
           class={cn("flex w-5 h-5 shrink-0 items-center justify-center", {
-            "opacity-50": Boolean(status)
+            "opacity-50": Boolean(status),
+            hidden: isExpandable
           })}
         >
           {#if avatar}
@@ -335,37 +409,45 @@
         {/if}
       </button>
     {/if}
+    {#if isActive && resourceItem && !isSubSpace && !nav.isEditMode}
+      <span
+        class="pointer-events-none absolute inset-0 flex items-center justify-end pr-3 rounded-[inherit] bg-bgs3-striped text-b4 text-fgs3 opacity-0 group-hover:opacity-100 transition-opacity [mask-image:linear-gradient(to_left,black_30%,transparent_80%)] [-webkit-mask-image:linear-gradient(to_left,black_30%,transparent_80%)]"
+        data-testid="space-item-close-hint"
+        aria-hidden="true"
+      >
+        Click to close
+      </span>
+    {/if}
     {#if nav.isEditMode && !isEditing}
       <div class="flex shrink-0 items-center">
         {#if isSection}
-          <button
-            type="button"
-            class="p-1 rounded-md hover:bg-bgs3"
-            aria-label={`Add section inside ${label}`}
-            title="Add section inside"
+          <Button
+            icon="plus"
+            size={Size.sm}
+            tooltip="Add section inside"
+            ariaLabel={`Add section inside ${label}`}
             onclick={() => nav.onAddSection(item.id)}
-          >
-            <Icon icon="plus" size={Size.sm} class="stroke-fgs2" />
-          </button>
-          <button
-            type="button"
-            class="p-1 rounded-md hover:bg-bgs3"
-            aria-label={`Rename ${label}`}
-            title="Rename"
+          />
+          <Button
+            icon="edit"
+            size={Size.sm}
+            tooltip="Rename"
+            ariaLabel={`Rename ${label}`}
             onclick={() => nav.onStartEdit(item.id)}
-          >
-            <Icon icon="edit" size={Size.sm} class="stroke-fgs2" />
-          </button>
+          />
         {/if}
-        <button
-          type="button"
-          class="p-1 rounded-md hover:bg-bgs3"
-          aria-label={isSection ? `Delete ${label}` : `Remove ${label}`}
-          title={isSection ? "Delete section" : "Remove from space"}
+        <Button
+          icon="trash"
+          size={Size.sm}
+          type="danger"
+          tooltip={isSection
+            ? "Delete section"
+            : isDivider
+              ? "Remove divider"
+              : "Remove from space"}
+          ariaLabel={isSection ? `Delete ${label}` : `Remove ${label}`}
           onclick={() => nav.onDelete(item, label)}
-        >
-          <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
-        </button>
+        />
       </div>
     {/if}
   </div>

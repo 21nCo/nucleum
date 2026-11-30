@@ -28,6 +28,8 @@ export function groupWallItems(items: ISpaceNavItem[] = []): ISpaceWallLevel {
   for (const item of items ?? []) {
     if (item.type === SpaceNavItemType.SECTION) {
       groups.push({ section: item, ...groupWallItems(item.children) });
+    } else if (item.type === SpaceNavItemType.DIVIDER) {
+      continue;
     } else {
       resources.push(item);
     }
