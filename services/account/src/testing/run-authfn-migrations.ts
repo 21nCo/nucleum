@@ -198,18 +198,20 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
 
 /**
  * `sql` with every comment replaced by a space: `--` to the end of the line
- * (LF or CR) and (nested) block comments, outside single-quoted strings,
- * double-quoted identifiers and dollar-quoted strings (`$$` or an ASCII
- * `$tag$`). One linear scan. Returns null for SQL it cannot read safely: a
+ * (LF or CR) and (nested) block comments, outside single-quoted strings and
+ * double-quoted identifiers. The body of a dollar-quoted string (`$$` or an
+ * ASCII `$tag$`) is scanned the same way, as PostgreSQL runs a `DO` or
+ * function body as SQL. Returns null for SQL it cannot read safely: a
  * non-ASCII character (which may continue an identifier), a backslash (an
- * escape string) or a `$` that opens no such dollar quote and is neither a
- * parameter (`$1`) nor inside an identifier.
+ * escape string), an unterminated dollar quote, or a `$` that opens no such
+ * dollar quote and is neither a parameter (`$1`) nor inside an identifier.
  */
 function stripSqlComments(sql: string): string | null {
   if (sql.includes("\\") || /[^\x00-\x7f]/.test(sql)) return null;
   let result = "";
   let depth = 0;
   let quote = "";
+  let bodyStart = 0;
   let lineComment = false;
   for (let index = 0; index < sql.length; index += 1) {
     const pair = sql.slice(index, index + 2);
@@ -223,8 +225,10 @@ function stripSqlComments(sql: string): string | null {
         result += depth === 0 ? " " : "";
       }
     } else if (quote) {
+      const text = quotedText(sql, index, quote, bodyStart);
+      if (text === null) return null;
+      result += text;
       const closes = sql.startsWith(quote, index);
-      result += closes ? quote : sql[index];
       index += closes ? quote.length - 1 : 0;
       quote = closes ? "" : quote;
     } else if (pair === "--") {
@@ -239,9 +243,22 @@ function stripSqlComments(sql: string): string | null {
       quote = opening;
       result += quote || sql[index];
       index += Math.max(quote.length - 1, 0);
+      bodyStart = index + 1;
     }
   }
-  return result;
+  return quote.length > 1 ? null : result;
+}
+
+/**
+ * What the scan emits at `index` inside `quote`: a quoted character, nothing
+ * inside a dollar quote, the closing quote (after a dollar quote's body with
+ * its comments removed), or null when that body cannot be read.
+ */
+function quotedText(sql: string, index: number, quote: string, bodyStart: number): string | null {
+  if (!sql.startsWith(quote, index)) return quote.length > 1 ? "" : sql[index];
+  if (quote.length === 1) return quote;
+  const body = stripSqlComments(sql.slice(bodyStart, index));
+  return body === null ? null : body + quote;
 }
 
 const DOLLAR_TAG = /\$(?:[A-Za-z_]\w*)?\$/y;
@@ -257,7 +274,7 @@ function openingQuote(sql: string, index: number): string | null {
   return DOLLAR_TAG.exec(sql)?.[0] ?? null;
 }
 
-const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, or a $ that opens no ASCII $tag$ quote)";
+const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, or a $ that opens no closed ASCII $tag$ quote)";
 const DESTRUCTIVE = /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i;
 
 /**
@@ -288,6 +305,12 @@ for (const [statement, found] of [
   ["SELECT $\u00e9$ /* $\u00e9$; DROP TABLE t", UNREADABLE],
   ["SELECT 1 AS \u00e9$$, '$$/*'; DELETE/**/FROM t; -- */", UNREADABLE],
   ["SELECT 1 AS x$$, '$$/*'; DROP TABLE t; -- */", "DROP"],
+  ["DO $$ BEGIN DELETE -- prune\nFROM t; END $$", "DELETE \nFROM"],
+  ["DO $$ BEGIN ALTER TABLE t ALTER/**/COLUMN c TYPE bigint; END $$", "ALTER COLUMN"],
+  ["DO $a$ BEGIN EXECUTE $b$ DELETE/**/FROM t $b$; END $a$", "DELETE FROM"],
+  ["DO $$ BEGIN RAISE NOTICE $m$it's$m$; DELETE/**/FROM t; END $$", "DELETE FROM"],
+  ["DO $$ BEGIN DELETE/**/FROM t", UNREADABLE],
+  ["DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id); EXCEPTION WHEN duplicate_object THEN null; END $$;", null],
   [`SELECT $${"t".repeat(70)}$ /* $${"t".repeat(70)}$; DROP TABLE t`, "DROP"],
   ["SELECT $1 FROM t; DROP TABLE t", "DROP"],
   ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
