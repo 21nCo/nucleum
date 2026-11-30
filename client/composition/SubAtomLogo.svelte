@@ -56,7 +56,7 @@
   });
 </script>
 
-<div class="relative">
+<div class="relative w-fit">
   <div
     bind:this={logoRoot}
     class={cn({
@@ -79,7 +79,7 @@
         viewBox="0 0 462 462"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        class="absolute"
+        class="absolute inset-0 w-full h-full"
       >
         {#if resolvedSubatom === "nucleum"}
           <NucleusLogo {width} />

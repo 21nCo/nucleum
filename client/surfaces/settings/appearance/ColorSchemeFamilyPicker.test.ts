@@ -129,21 +129,23 @@ describe.each(cases)(
       expect(modalEscape).not.toHaveBeenCalled();
     });
 
-    it("returns focus to the trigger after picking an option", async () => {
+    it("keeps the list open after picking, marks the pick and closes on Escape", async () => {
       const onSelect = vi.fn();
       const trigger = renderPicker(onSelect);
       await open(trigger);
-      const option = screen.getAllByTestId("color-scheme-family-option")[0];
+      const option = screen.getAllByTestId("color-scheme-family-option")[1];
       option.focus();
       await fireEvent.click(option);
       await flush();
       expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("color-scheme-family-list")).toBeTruthy();
+      expect(option.getAttribute("aria-selected")).toBe("true");
+
+      await fireEvent.keyDown(option, { key: "Escape" });
+      await flush();
       expect(screen.queryByTestId("color-scheme-family-list")).toBeNull();
       expect(document.activeElement).toBe(trigger);
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
-
-      await open(trigger);
-      expect(screen.getByTestId("color-scheme-family-list")).toBeTruthy();
     });
 
     it("moves between filtered options with the arrow keys across groups and stops at the ends", async () => {
@@ -219,7 +221,7 @@ describe.each(cases)(
       expect(onSelect).toHaveBeenCalledWith(
         families.find((family) => family.id === focused.dataset.familyId)
       );
-      expect(document.activeElement).toBe(trigger);
+      expect(screen.getByTestId("color-scheme-family-list")).toBeTruthy();
     });
   }
 );

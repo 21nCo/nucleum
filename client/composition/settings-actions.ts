@@ -19,7 +19,6 @@ const settings: IAction[] = [
   settingsActions.appMenu,
   settingsActions[Action.SHORTCUTS],
   settingsActions[Action.DATETIME_SETTINGS],
-  settingsActions[Action.ACCESSIBILITY],
   settingsActions.share,
   settingsActions.about,
   settingsActions.sync
