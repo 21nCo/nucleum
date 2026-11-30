@@ -1,0 +1,27 @@
+client/composition/layers/BaseLayer.svelte
+  s_bf0544926f22ca::t_9e765b561de90b 18,48,84-89,92
+client/runtime/telemetry/posthog-redaction.ts
+  s_bf0544926f22ca::t_0e2063bfbdfd63 1-128
+client/runtime/telemetry/posthog.test.ts
+  s_bf0544926f22ca::t_a2f19351306124 1-274
+client/runtime/telemetry/posthog.ts
+  s_bf0544926f22ca::t_3e4d4da0905856 2-42,44-46,51,54-57
+client/surfaces/sharing/DatafnSharePanel.svelte
+  s_bf0544926f22ca::t_39aee2bcfadb20 222-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4a2896d90703a01f4dda8c87ea4d52eaf30ee0e",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
