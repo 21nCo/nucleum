@@ -13,6 +13,11 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import Toggle from "@21n/ui/elements/toggle/Toggle.svelte";
   import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
+  import { cn } from "@21n/ui/environment/presentation";
+  import {
+    elementControlShape as shape,
+    isBoxedCell
+  } from "@21n/ui/environment/control-shape";
   let {
     id,
     menuResolver,
@@ -59,6 +64,7 @@
     children?: Snippet | undefined;
   } = $props();
   void tooltipOptions;
+  const isCell = $derived(isBoxedCell(isBoxed, $shape));
   let contextMenuPopoverRef = $state<any>();
   const resolvedIcon = $derived(
     icon ?? ($view.isConstrainedWidth ? "more-outline-horizontal" : "more")
@@ -250,7 +256,12 @@
     isRenderAsSibling
   }}
   data-testid={testId}
-  class={className}
+  class={cn(
+    isBoxed &&
+      !children &&
+      (isCell ? "flex h-full shrink-0" : "flex items-center shrink-0"),
+    className
+  )}
   onclick={(event) => {
     if (isStopPropagation) event.stopPropagation();
   }}

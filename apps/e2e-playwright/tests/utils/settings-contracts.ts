@@ -7,8 +7,7 @@ import { getResourceRecordSurface } from "./resource-matrix";
 export type SettingsPanelKey =
   | "focus"
   | "node"
-  | "keyboardShortcuts"
-  | "accessibility";
+  | "keyboardShortcuts";
 
 export interface SettingsPanelContract {
   key: SettingsPanelKey;
@@ -54,13 +53,6 @@ function buildSettingsPanelContracts(
       sidebarName: /^Keyboard shortcuts$/i,
       titlePattern: /^Keyboard shortcuts$/i,
       anchorPatterns: [/^Command bar$/i, /^Edit mode$/i]
-    },
-    accessibility: {
-      key: "accessibility",
-      enabled: memoryProject,
-      sidebarName: /^Accessibility$/i,
-      titlePattern: /^Accessibility$/i,
-      anchorPatterns: [/^Block sizing$/i]
     }
   };
 }
