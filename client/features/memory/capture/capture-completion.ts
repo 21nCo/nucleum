@@ -159,6 +159,15 @@ export function closeCaptureLayer(layer: AccessMode) {
 }
 
 /**
+ * The narrow-width close button: clears the capture, then closes it in the
+ * page that embeds it, when there is one, as the wide-width close button does.
+ */
+export function dismissCapture(reset: () => void, onClose?: () => void) {
+  reset();
+  onClose?.();
+}
+
+/**
  * Closes the page after a capture is cleared or saved on a constrained width
  * when that capture is the page, given the layer it is rendered in, as a phone
  * page capture does. A capture in the overlay or the right panel stays open,
