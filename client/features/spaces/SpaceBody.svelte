@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
+  import { cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
   import { toSvelteStore } from "@datafn/svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -17,6 +20,8 @@
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import { resolveKeyedSpacePageMenu } from "@nucleum/features/spaces/space-page-menu";
   import { keyedContextActions } from "@nucleum/features/records/resource-action-keys";
+  import type SpaceSideNavComponent from "@nucleum/features/spaces/SpaceSideNav.svelte";
+  import SpaceTopBarTitle from "@nucleum/features/spaces/SpaceTopBarTitle.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
     contextZone,
@@ -31,7 +36,8 @@
     accessMode = undefined,
     isEmbedded = false,
     onBack,
-    onFocusSpace
+    onFocusSpace,
+    onFocusDepth = undefined
   }: {
     spaceId: string;
     /** Space one level up in the focus path, when this space is focused inside another. */
@@ -42,10 +48,13 @@
     isEmbedded?: boolean;
     onBack: () => void;
     onFocusSpace: (spaceId: string) => void;
+    /** Focuses the space at this depth of the open path; 0 is the root. */
+    onFocusDepth?: (depth: number) => void;
   } = $props();
 
   const store = ActiveSpaceStore.resolve(spaceId);
   const isContextZoneHosted = contextZone.isHosted;
+  let sideNav = $state<SpaceSideNavComponent | undefined>();
   const viewStore = $derived(
     ancestors.length ? ActiveSpaceStore.resolve(ancestors[0]) : store
   );
@@ -61,13 +70,50 @@
         )
       : undefined
   );
+  /** Spaces above this one, root first, named for the top bar's path row. */
+  const ancestorStore = $derived.by(() =>
+    toSvelteStore<{ id: string; label?: string }[]>(
+      datafn.space.signal({
+        filters: { id: { $in: ancestors } },
+        select: ["id", "label"],
+        metadata: { includeTrashed: true, includeArchived: true }
+      }),
+      { initialData: [] }
+    )
+  );
+  const ancestorPath = $derived(
+    ancestors.map((id) => ({
+      id,
+      label:
+        ($ancestorStore?.data ?? []).find((space) => space.id === id)?.label ||
+        "Untitled space"
+    }))
+  );
+  /** Spaces focused below the root, down to this one, for the top bar path. */
+  const focusedIds = $derived(
+    ancestors.length ? [...ancestors.slice(1), spaceId] : []
+  );
+  const focusedStore = $derived.by(() =>
+    toSvelteStore<{ id: string; label?: string }[]>(
+      datafn.space.signal({
+        filters: { id: { $in: focusedIds } },
+        select: ["id", "label"],
+        metadata: { includeTrashed: true, includeArchived: true }
+      }),
+      { initialData: [] }
+    )
+  );
+  const focusedPath = $derived(
+    focusedIds.map((id) => ({
+      id,
+      label:
+        ($focusedStore?.data ?? []).find((space) => space.id === id)?.label ||
+        "Untitled space"
+    }))
+  );
   let isLoaded = $state(false);
   const view = $derived($viewStore?.view ?? SpaceView.SIDENAV);
   const isPinned = $derived(appMenuStore.isSpacePinned(spaceId, $appMenuStore));
-  const rootId = $derived(ancestors[0] ?? spaceId);
-  const isRootPinned = $derived(
-    appMenuStore.isSpacePinned(rootId, $appMenuStore)
-  );
   const parentLabel = $derived(
     parentStore ? ($parentStore?.data?.[0]?.label ?? "") : undefined
   );
@@ -96,29 +142,27 @@
     else appMenuStore.pinSpace(spaceId);
   }
 
-  function toggleRootPin() {
-    if (isRootPinned) appMenuStore.unpinSpace(rootId);
-    else appMenuStore.pinSpace(rootId);
-  }
-
   /**
-   * The open space's menu for the super bar and its single-key letters. An
-   * item opened inside the space registers its own menu later in the same
-   * pane, so it takes precedence until it closes.
+   * The focused space's menu for the super bar and its single-key letters:
+   * a sub space's actions act on it, not the root. It holds Maximize, as the
+   * top bar's space menu does while its letters apply. An item opened inside
+   * the space registers its own menu later in the same pane, so it takes
+   * precedence until it closes.
    */
   function resolveSpaceMenu() {
-    if (!$viewStore) return [];
-    return resolveKeyedSpacePageMenu($viewStore, {
+    if (!$store) return [];
+    return resolveKeyedSpacePageMenu($store, {
       isKeyed: true,
-      isPinned: isRootPinned,
-      onRename: () => viewStore.setTitleEditing(true),
-      onTogglePin: toggleRootPin,
-      onChanged: () => viewStore.init(undefined, { isRecordedInRecents: false })
+      isPinned,
+      onRename: () => store.setTitleEditing(true),
+      onTogglePin: togglePin,
+      onChanged: () => store.init(undefined, { isRecordedInRecents: false }),
+      isMaximizeShown: true
     });
   }
 
   /**
-   * Whether this space and the root whose menu it shows loaded their records,
+   * Whether this space and the root whose view it shows loaded their records,
    * so their actions can run. A failed reload keeps the earlier snapshot.
    */
   const hasLoadedRecords = $derived(
@@ -136,7 +180,7 @@
   const letterTarget = keyedContextActions;
   const pane = getContextZonePane();
   const isLetterTarget = $derived(
-    $letterTarget?.id === rootId && $letterTarget.pane.id === pane.id
+    $letterTarget?.id === spaceId && $letterTarget.pane.id === pane.id
   );
 
   function changeView(next: SpaceView) {
@@ -156,24 +200,97 @@
 
 {#if isLoaded && hasLoadedRecords}
   <ContextActions
-    id={rootId}
+    id={spaceId}
     resource={Resource.space}
     resolve={resolveSpaceMenu}
   />
 {/if}
 
 {#if isLoaded && !$store?.isMissing}
-  <ContextZoneContent isInlineFallback={false} fallbackViews={layoutViews}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    fallbackViews={layoutViews}
+    title={spaceTitle}
+    hostTitle={spaceHostTitle}
+    aboveTitle={ancestors.length > 0 ? ancestorTrail : undefined}
+    onNestedBack={() => sideNav?.goBack()}
+    onCloseEditMode={$store?.isInEditMode
+      ? () => store.setEditMode(false)
+      : undefined}
+  >
     <SpaceContextZone
-      store={viewStore}
+      {store}
       {view}
-      isPinned={isRootPinned}
-      onTogglePin={toggleRootPin}
+      {isPinned}
+      onTogglePin={togglePin}
       onViewChange={changeView}
       isKeyed={isLetterTarget}
     />
   </ContextZoneContent>
 {/if}
+
+{#snippet focusedPathTrail(isCompact: boolean, onPick: (depth: number) => void)}
+  {#each focusedPath as level, index (level.id)}
+    <span class="shrink-0 px-0.5 text-fgs3" aria-hidden="true">/</span>
+    {#if index === focusedPath.length - 1 && !isCompact}
+      <span class="min-w-0 truncate px-1" data-testid="space-top-bar-focused"
+        >{level.label}</span
+      >
+    {:else}
+      <button
+        type="button"
+        class={cn(
+          "min-w-0 max-w-[10rem] truncate px-1 rounded hover:bg-bgs3 hover:text-fgs1",
+          isCompact
+            ? "h-4 leading-4 text-b3 text-fgs2"
+            : "h-8 font-normal text-fgs2"
+        )}
+        data-testid="space-top-bar-ancestor"
+        onclick={() => onPick(index + 1)}>{level.label}</button
+      >
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet spaceTitle()}
+  <SpaceTopBarTitle {store} />
+{/snippet}
+
+{#snippet ancestorTrail()}
+  <span
+    class="flex items-center min-w-0 gap-0.5"
+    data-testid="space-top-bar-ancestors"
+  >
+    {#each ancestorPath as level, index (level.id)}
+      {#if index > 0}
+        <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
+      {/if}
+      <button
+        type="button"
+        class="min-w-0 max-w-[10rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
+        data-testid="space-top-bar-ancestor"
+        onclick={() => onFocusDepth?.(index)}>{level.label}</button
+      >
+    {/each}
+  </span>
+{/snippet}
+
+{#snippet spaceHostTitle()}
+  <SpaceTopBarTitle
+    store={viewStore}
+    isCompact={true}
+    onSelect={() => {
+      sideNav?.deselect();
+      if (focusedPath.length > 0) onFocusDepth?.(0);
+    }}
+  />
+  {#if focusedPath.length > 0}
+    {@render focusedPathTrail(true, (depth) => {
+      if (depth === focusedPath.length) sideNav?.deselect();
+      else onFocusDepth?.(depth);
+    })}
+  {/if}
+{/snippet}
 
 {#snippet header()}
   <SpaceHeader
@@ -190,7 +307,7 @@
 {/snippet}
 
 {#if !isLoaded}
-  <div class="w-full h-full" data-testid="space-loading"></div>
+  <ResourcePageSkeleton shape="sidenav" testId="space-loading" />
 {:else if $store?.isLoadFailed}
   <EmptyStatusView
     mainText="Could not load this space"
@@ -211,10 +328,18 @@
   <SpaceWall {spaceId} focusChain={ancestors} {header} {onFocusSpace} />
 {:else}
   <SpaceSideNav
+    bind:this={sideNav}
     {spaceId}
     focusChain={ancestors}
     {isEmbedded}
     {header}
     {onFocusSpace}
+  />
+{/if}
+
+{#if isLoaded && $store?.isInEditMode}
+  <EditModeCloseButton
+    placement="bottom"
+    onClose={() => store.setEditMode(false)}
   />
 {/if}

@@ -19,10 +19,14 @@ vi.mock("@nucleum/datafn/datafn.store", async () =>
   ).createSpaceNavItemDatafnStub()
 );
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
-  requireCommandHost: () => ({ runAction: mocks.runAction })
+  requireCommandHost: () => ({
+    runAction: mocks.runAction,
+    resolveAction: () => ({})
+  })
 }));
 vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
   keyboardShortcuts: {
+    isChordPrefix: () => false,
     // Option+Left / Option+Right resolve to the context view commands; any
     // other key has no shortcut.
     resolveShortcut: (event: KeyboardEvent) => ({
@@ -35,6 +39,26 @@ vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
       modifiers: []
     })
   }
+}));
+vi.mock("@nucleum/shell/navigation/app-menu.store", () => ({
+  appMenuStore: {
+    subscribe: (run: (value: unknown) => void) => {
+      run({});
+      return () => undefined;
+    },
+    pinnedSpaces: () => []
+  }
+}));
+vi.mock("@nucleum/shell/navigation/pinned-spaces", async () => {
+  const { readable } = await import("svelte/store");
+  return {
+    toPinnedSpacesKey: () => "",
+    createPinnedSpacesStore: () => readable({ data: [] }),
+    orderPinnedSpaces: () => []
+  };
+});
+vi.mock("@nucleum/shell/navigation/navigation", () => ({
+  navigation: { gotoPath: vi.fn() }
 }));
 vi.mock("@nucleum/shell/navigation/top-layer", () => ({
   closeTopLayer: vi.fn()

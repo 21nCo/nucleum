@@ -1,10 +1,16 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
+  import view from "@21n/ui/environment/view.store";
+  import {
+    contextZone,
+    isResourceInContextZone
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import {
     ActiveObjectiveStore,
     resolvePanelOptions,
     type IActiveObjectiveStore
   } from "@nucleum/features/focus/goals/goal.store";
-  import PageLoadingPulse from "@21n/ui/elements/feedback/animations/PageLoadingPulse.svelte";
   import {
     AccessMode,
     ResourceAccessPoint
@@ -20,27 +26,25 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import ObjectivePanelSwitcher from "./GoalPanelSwitcher.svelte";
   import { resolvePanelParam } from "@nucleum/shared-state/resources/panelParam.mixin";
-  import {
-    BarStyle,
-    PanelSwitcherStyle
-  } from "@21n/ui/elements/switcher/switcher.enum";
-  import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
   import ObjectivePanelContentResolver from "./GoalPanelContentResolver.svelte";
   import ObjectiveLeftPanel from "./GoalLeftPanel.svelte";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
-  import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import { getContext } from "svelte";
   import { get, readable, type Writable } from "svelte/store";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import type { IContainer } from "@nucleum/shell/layout.type";
   import { resolveMinWidth } from "@nucleum/shell/layout.utils";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
-  import { UIState, UIStateScope } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
+  import {
+    UIState,
+    UIStateScope
+  } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { createSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
 
   let {
     id,
@@ -54,12 +58,25 @@
     status?: IInlineStatus | undefined;
   } = $props();
 
-  const dev_isPanelSwitcherOnTop = false;
+  const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
+  /** The top bar holds the title row, so the constrained header has nothing to show. */
+  const isTitleInContextZone = $derived(
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
+  );
 
   const container =
     getContext<Writable<IContainer | undefined>>(Context.CONTAINER) ||
     readable(undefined);
-  const objective: IActiveObjectiveStore = $derived(ActiveObjectiveStore.resolve(id));
+  const objective: IActiveObjectiveStore = $derived(
+    ActiveObjectiveStore.resolve(id)
+  );
   let isReady = $state(false);
 
   const isConstrainedWidth = $derived(
@@ -73,11 +90,31 @@
     resolvePanelOptions($objective, { isConstrainedWidth, isThreeColumned })
   );
 
+  /**
+   * On the three-column overview a sub-objective click peeks it in the side
+   * panel; its own page is a step further, from the peek's "Open page".
+   */
+  const isPeekEnabled = $derived(
+    isThreeColumned &&
+      ($objective?.panel === ResourcePanelType.OVERVIEW ||
+        $objective?.panel === ResourcePanelType.PROPERTIES)
+  );
+  const subObjectivePeek = createSubObjectivePeek(() => isPeekEnabled);
+  $effect(() => {
+    void id;
+    if (!isPeekEnabled) subObjectivePeek.close();
+    return () => subObjectivePeek.close();
+  });
+
+  /** Panels opened from the "…" menu rather than a tab. */
+  const menuPanels: string[] = [ResourcePanelType.PROPERTIES];
+
   $effect(() => {
     if (
       tabs &&
       $objective &&
       $objective.panel &&
+      !menuPanels.includes($objective.panel) &&
       !tabs.find((tab) => tab.value === $objective.panel)
     ) {
       objective.switchPanel(tabs[0].value);
@@ -150,24 +187,11 @@
       }
     });
   });
-
-  async function rearrangePanels(e: CustomEvent) {
-    if (!Array.isArray(e.detail)) {
-      return;
-    }
-    const items = e.detail;
-    await objective.modify({
-      uiState: {
-        ...($objective.uiState ?? {}),
-        tabsOrder: items
-      }
-    });
-  }
 </script>
 
 <div class="flex w-full h-full overflow-auto">
   {#await initPromise}
-    <EmptyStatusView isLoadingState={true} />
+    <ResourcePageSkeleton shape="columns" />
   {:then}
     <CustomColorPropagator
       class={cn("h-full w-full bg-gradient-to-br from-bgs1 via-bgs1", {
@@ -178,9 +202,7 @@
         ($objective?.parent ? $objective.parent?.[0]?.color : undefined)}
     >
       {#if !$objective || !isReady}
-        <div class="w-full h-full p-4">
-          <PageLoadingPulse />
-        </div>
+        <ResourcePageSkeleton shape="columns" />
       {:else if $objective}
         <div class="flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
@@ -203,7 +225,7 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
-            {#if isConstrainedWidth}
+            {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
                   "relative flex flex-col w-full overflow-auto gap-3 cw:bg-bgs2 otop:pt-12 shrink-0 border-b border-brs3 app-framed:border-transparent app-framed:!bg-transparent",
@@ -218,30 +240,6 @@
                   isConstrainedWidth={true}
                   bind:status
                 />
-                {#if dev_isPanelSwitcherOnTop}
-                  <div class="relative">
-                    <PanelSwitcher
-                      items={tabs}
-                      style={PanelSwitcherStyle.BAR}
-                      value={$objective.panel}
-                      isExpandToFullWidth={true}
-                      parentBgIndex={2}
-                      isBgBar={true}
-                      framedBarStyle={BarStyle.DOT}
-                      size={Size.sm}
-                      isRearrangeableByDefault={true}
-                      onRearrange={rearrangePanels}
-                      onSwitch={(e) => {
-                        objective.switchPanel(e.detail);
-                      }}
-                    ></PanelSwitcher>
-                    {#if isConstrainedWidth}
-                      <div
-                        class="w-10 bg-gradient-to-r from-bgs2/20 to-bgs2 absolute right-0 top-0 h-full"
-                      ></div>
-                    {/if}
-                  </div>
-                {/if}
               </div>
             {/if}
             <div
@@ -253,6 +251,7 @@
                 {objective}
                 {isConstrainedWidth}
                 {isThreeColumned}
+                isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />
               {#if isConstrainedWidth}
@@ -264,6 +263,10 @@
       {/if}
     </CustomColorPropagator>
   {:catch}
-    <EmptyStatusView mainText={ErrorMessage.DEFAULT} />
+    <EmptyStatusView
+      mainText="Could not load this objective"
+      subText="Reopen it to try again"
+      isSearchContext={false}
+    />
   {/await}
 </div>

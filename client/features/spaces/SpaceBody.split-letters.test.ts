@@ -105,6 +105,9 @@ vi.mock("@nucleum/features/spaces/SpaceSideNav.svelte", () => ({
 vi.mock("@nucleum/features/spaces/SpaceWall.svelte", () => ({
   default: () => {}
 }));
+vi.mock("@nucleum/features/spaces/SpaceTopBarTitle.svelte", () => ({
+  default: () => {}
+}));
 
 import SpaceBody from "@nucleum/features/spaces/SpaceBody.svelte";
 import ContextActionKeys from "@nucleum/surfaces/commandBar/ContextActionKeys.svelte";

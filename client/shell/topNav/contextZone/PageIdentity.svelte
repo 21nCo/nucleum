@@ -1,11 +1,14 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { contextSwap } from "@nucleum/shell/topNav/contextZone/context-zone-motion";
   import type { Snippet } from "svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { cn } from "@21n/ui/environment/presentation";
+  import TitleDensityScope from "@nucleum/shell/topNav/contextZone/TitleDensityScope.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
-  import { cn } from "@21n/ui/environment/presentation";
   import { isValidString } from "@21n/shared-utils/text.utils";
   import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -18,7 +21,9 @@
     subject,
     backId = undefined,
     titleContent = undefined,
-    onBack = undefined
+    isTitleHidden = false,
+    onBack = undefined,
+    onLocalBack = undefined
   }: {
     /** Record or page path the visible page shows. */
     subject: ContextZoneSubject;
@@ -26,6 +31,13 @@
     backId?: string;
     /** Renders in place of the title, such as an editable title. */
     titleContent?: Snippet;
+    /** Leaves out the title, keeping only the back button if any. */
+    isTitleHidden?: boolean;
+    /**
+     * Steps back within the page, such as out of an item opened inside a
+     * space; shows the back button in place of the trail's.
+     */
+    onLocalBack?: () => void;
     onBack?: () => void;
   } = $props();
 
@@ -126,47 +138,64 @@
   });
 </script>
 
-{#if (live && !isMissing) || pageAction}
+{#if ((live && !isMissing) || pageAction) && !(isTitleHidden && !(parent && onBack) && !onLocalBack)}
   <!--
     A long identity's shrink factor is large enough that it takes all of the
     shrinking until it reaches the title minimum; only then do the controls
-    beside it give up space.
+    beside it give up space. A hidden title keeps only its back controls.
   -->
   <div
     bind:this={identityRef}
     class={cn("flex items-center h-full max-w-[24rem] pl-2 pr-1 gap-1", {
-      "min-w-[8rem] shrink-[1000]": isLong,
-      "min-w-0 shrink-0": !isLong
+      "min-w-[8rem] shrink-[1000]": isLong && !isTitleHidden,
+      "min-w-0 shrink-0": !isLong || isTitleHidden
     })}
     data-testid="top-bar-page-identity"
   >
-    {#if parent && onBack}
+    {#if onLocalBack}
+      <Button
+        icon="chevron-left"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip="Back"
+        ariaLabel="Back"
+        testId="top-bar-back"
+        onclick={onLocalBack}
+      />
+    {:else if parent && onBack}
       {#key backLabel}
-        <button
-          type="button"
-          data-testid="top-bar-back"
-          aria-label={backLabel}
-          class="flex items-center justify-center h-8 w-8 shrink-0 rounded-md text-fgs2 hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:w-10 app-framed:rounded-[var(--app-control-radius)]"
-          use:tooltip={{ text: backLabel, isPlainText: true }}
+        <Button
+          icon="chevron-left"
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isBoxed={true}
+          tooltip={backLabel}
+          ariaLabel={backLabel}
+          testId="top-bar-back"
           onclick={onBack}
-        >
-          <Icon icon="chevron-left" size={Size.md} />
-        </button>
+        />
       {/key}
     {/if}
-    {#if titleContent}
-      <div
-        class="flex items-center min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
-        data-testid="top-bar-page-title"
-      >
-        {@render titleContent()}
-      </div>
-    {:else}
+    {#if !isTitleHidden && titleContent}
+      {#key titleContent}
+        <div
+          class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
+          data-testid="top-bar-page-title"
+          in:contextSwap
+        >
+          <TitleDensityScope density="bar">
+            {@render titleContent()}
+          </TitleDensityScope>
+        </div>
+      {/key}
+    {:else if !isTitleHidden}
       {#key title}
         <div
           class="flex items-center min-w-0 px-1"
           data-testid="top-bar-page-title"
           use:tooltip={{ text: title, isPlainText: true }}
+          in:contextSwap
         >
           <span
             class="flex items-center min-w-0 text-base font-medium text-fgs1 app-framed:text-h3"
