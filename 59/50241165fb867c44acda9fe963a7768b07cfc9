@@ -1,0 +1,19 @@
+.circleci/config.yml
+  s_2b71f9607403c4::t_5c0bd05059ec9c 111-121,130-140,142,146-148,151-156,159-160,193-204,207-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5950241165fb867c44acda9fe963a7768b07cfc9",
+  "prompts": {},
+  "sessions": {
+    "s_2b71f9607403c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cc4-f247-7743-9892-3312a75f7dcd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

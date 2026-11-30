@@ -1,0 +1,19 @@
+.circleci/config.yml
+  s_c8119c736807bf::t_d6659a84350e03 111-113,115-118,141-142,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ed6be063a5d07130fed2bea5a66909e13687b8f5",
+  "prompts": {},
+  "sessions": {
+    "s_c8119c736807bf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a0dba73098898e129",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
