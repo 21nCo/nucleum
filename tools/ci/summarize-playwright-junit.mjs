@@ -61,7 +61,7 @@ function findJunitFiles(dir) {
 
 /** The app a `junit-<product>-<shard>.xml` or `report-<product>-<shard>.json` file belongs to. */
 export function productOfFile(fileName) {
-  const match = /^junit-(nucleum|pointron|memotron)-/.exec(path.basename(fileName));
+  const match = /^(?:junit|report)-(nucleum|pointron|memotron)-/.exec(path.basename(fileName));
   return match ? match[1] : "unknown";
 }
 
@@ -93,7 +93,7 @@ function escapeCell(value) {
 }
 
 /** Build the Markdown summary from { product, file, title, status } records. */
-export function renderSummary(records, { shardsByProduct = {}, runErrors = [], top = 10 } = {}) {
+export function renderSummary(records, { shardsByProduct = {}, runErrors = [], missingShards = [], top = 10 } = {}) {
   const lines = ["# Weekly full Playwright run", ""];
   const total = { passed: 0, failed: 0, skipped: 0 };
   lines.push("| App | Shards with results | Passed | Failed | Skipped |", "| --- | ---: | ---: | ---: | ---: |");
@@ -109,6 +109,12 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], t
     );
   }
   lines.push(`| **all** | | ${total.passed} | ${total.failed} | ${total.skipped} |`, "");
+
+  if (missingShards.length > 0) {
+    lines.push("## Shards with no results (the job failed before Playwright wrote a report)", "");
+    for (const entry of missingShards) lines.push(`- ${entry.product} shard ${entry.shard}`);
+    lines.push("");
+  }
 
   if (runErrors.length > 0) {
     lines.push("## Shards ended early or with run errors (their skipped counts include unfinished tests)", "");
@@ -144,7 +150,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], t
 }
 
 /** Summarize every junit file below `dir` (plus the matching JSON run reports) as Markdown. */
-export function summarizeDirectory(dir, top = 10) {
+export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
   const records = [];
   const shardsByProduct = {};
   for (const file of findJunitFiles(dir)) {
@@ -154,6 +160,16 @@ export function summarizeDirectory(dir, top = 10) {
       records.push({ product, ...testCase });
     }
   }
+  const seen = new Set();
+  for (const file of findJunitFiles(dir)) {
+    seen.add(`${productOfFile(file)}-${/-(\d+)\.xml$/.exec(file)?.[1]}`);
+  }
+  const missingShards = [];
+  for (const product of products) {
+    for (let shard = 1; shard <= expectedShards; shard += 1) {
+      if (!seen.has(`${product}-${shard}`)) missingShards.push({ product, shard });
+    }
+  }
   const runErrors = [];
   for (const file of findFiles(dir, /^report-.*\.json$/)) {
     const shard = /-(\d+)\.json$/.exec(file)?.[1] ?? "?";
@@ -161,7 +177,7 @@ export function summarizeDirectory(dir, top = 10) {
       runErrors.push({ product: productOfFile(file), shard, message });
     }
   }
-  return renderSummary(records, { shardsByProduct, runErrors, top });
+  return renderSummary(records, { shardsByProduct, runErrors, missingShards, top });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
