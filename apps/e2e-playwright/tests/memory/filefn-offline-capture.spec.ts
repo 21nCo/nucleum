@@ -35,8 +35,10 @@ async function captureImage(page: Page, fileName: string) {
   await expect(page.getByTestId("resource-record-surface")).toBeVisible({
     timeout: 30_000
   });
-  const title = page.getByTestId("node-context-title");
-  await expect(title).toBeVisible();
+  const title = page
+    .getByTestId("node-context-title")
+    .and(page.getByRole("button"));
+  await expect(title).toBeVisible({ timeout: 30_000 });
   await expect(title).toHaveText(fileName, { timeout: 30_000 });
 }
 
