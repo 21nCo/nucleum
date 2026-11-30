@@ -41,6 +41,9 @@ function validateArgs(args) {
   const port = Number(args.port);
   const suite = args.suite?.trim();
   const baseUrl = args["base-url"]?.trim();
+  const shard = args.shard?.trim();
+  const reporter = args.reporter?.trim();
+  const globalTimeout = args["global-timeout"]?.trim();
 
   if (!product || !new Set(["nucleum", "memotron", "pointron"]).has(product)) {
     throw new Error(
@@ -56,8 +59,16 @@ function validateArgs(args) {
     throw new Error("Expected --port to be a positive integer");
   }
 
-  if (!suite || !new Set(["smoke", "regression"]).has(suite)) {
-    throw new Error("Expected --suite to be one of: smoke, regression");
+  if (!suite || !new Set(["smoke", "full"]).has(suite)) {
+    throw new Error("Expected --suite to be one of: smoke, full");
+  }
+
+  if (shard && !/^[1-9]\d*\/[1-9]\d*$/.test(shard)) {
+    throw new Error("Expected --shard to look like 1/4");
+  }
+
+  if (globalTimeout && !/^\d+$/.test(globalTimeout)) {
+    throw new Error("Expected --global-timeout to be milliseconds");
   }
 
   if (baseUrl) {
@@ -68,7 +79,16 @@ function validateArgs(args) {
     }
   }
 
-  return { product, workspace, port, suite, baseUrl };
+  return {
+    product,
+    workspace,
+    port,
+    suite,
+    baseUrl,
+    shard,
+    reporter,
+    globalTimeout
+  };
 }
 
 function spawnLogged(command, args, options) {
@@ -272,7 +292,17 @@ async function main() {
   const baseUrl = args.baseUrl ?? `http://127.0.0.1:${args.port}`;
   const upstreamUrl = `http://127.0.0.1:${args.port}`;
   const env = buildTestEnv(args.product, baseUrl);
-  const grep = args.suite === "smoke" ? "@smoke" : "@regression";
+  // `smoke` runs the @smoke specs; `full` runs every spec of the product's project (no grep).
+  const suiteArgs = args.suite === "smoke" ? ["--grep=@smoke"] : [];
+  const playwrightArgs = [
+    "playwright",
+    "test",
+    `--project=${args.product}`,
+    ...suiteArgs,
+    ...(args.shard ? [`--shard=${args.shard}`] : []),
+    ...(args.reporter ? [`--reporter=${args.reporter}`] : []),
+    ...(args.globalTimeout ? [`--global-timeout=${args.globalTimeout}`] : [])
+  ];
   const server = spawnLogged(
     "npm",
     [
@@ -295,14 +325,10 @@ async function main() {
   try {
     await waitForServer(upstreamUrl, server);
     await maybeSaveAuthState(env);
-    await run(
-      "npx",
-      ["playwright", "test", `--project=${args.product}`, `--grep=${grep}`],
-      {
-        cwd: e2eRoot,
-        env
-      }
-    );
+    await run("npx", playwrightArgs, {
+      cwd: e2eRoot,
+      env
+    });
   } finally {
     await stopServer(server);
   }
