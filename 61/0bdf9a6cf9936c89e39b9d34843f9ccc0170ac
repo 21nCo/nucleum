@@ -1,0 +1,23 @@
+.github/workflows/tests-weekly.yml
+  s_bf0544926f22ca::t_281f6140b8efd3 53,57,67-70,73,78,83,111,146,186
+tools/ci/summarize-playwright-junit.mjs
+  s_bf0544926f22ca::t_58426794d36282 4,148-161,164,178,195,199,202
+tools/ci/summarize-playwright-junit.test.mjs
+  s_bf0544926f22ca::t_04572abdf8aa35 6,69-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "610bdf9a6cf9936c89e39b9d34843f9ccc0170ac",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
