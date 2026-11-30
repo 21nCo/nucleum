@@ -1,0 +1,19 @@
+.github/workflows/tests-weekly.yml
+  s_bf0544926f22ca::t_6c0d59274c3454 53,71,73-76,79-82,85,198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8e879e558757272495df4ff84b3b6dade41096f",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
