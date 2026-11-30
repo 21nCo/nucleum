@@ -199,11 +199,13 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
 /**
  * `sql` with every comment replaced by a space: `--` to the end of the line
  * (LF or CR) and (nested) block comments, outside single-quoted strings,
- * double-quoted identifiers and dollar-quoted strings (`$$` or `$tag$`). One
- * linear scan; only a bounded dollar-quote tag is read with a regular
- * expression.
+ * double-quoted identifiers and dollar-quoted strings (`$$` or an ASCII
+ * `$tag$`). One linear scan. Returns null for SQL it cannot read safely: a
+ * backslash (an escape string) or a `$` that opens no such dollar quote and
+ * is neither a parameter (`$1`) nor inside an identifier.
  */
-function stripSqlComments(sql: string): string {
+function stripSqlComments(sql: string): string | null {
+  if (sql.includes("\\")) return null;
   let result = "";
   let depth = 0;
   let quote = "";
@@ -231,7 +233,9 @@ function stripSqlComments(sql: string): string {
       depth = 1;
       index += 1;
     } else {
-      quote = openingQuote(sql, index);
+      const opening = openingQuote(sql, index);
+      if (opening === null) return null;
+      quote = opening;
       result += quote || sql[index];
       index += Math.max(quote.length - 1, 0);
     }
@@ -239,16 +243,27 @@ function stripSqlComments(sql: string): string {
   return result;
 }
 
-/** The quote that opens at `index` (`'`, `"`, `$$` or `$tag$`, the latter not inside an identifier), or "". */
-function openingQuote(sql: string, index: number): string {
+const DOLLAR_TAG = /\$(?:[A-Za-z_]\w*)?\$/y;
+
+/**
+ * The quote that opens at `index` (`'`, `"`, `$$` or an ASCII `$tag$`), ""
+ * for none, or null for a `$` the scan cannot read.
+ */
+function openingQuote(sql: string, index: number): string | null {
   if (sql[index] === "'" || sql[index] === '"') return sql[index];
-  if (sql[index] !== "$" || /[\w$]/.test(sql[index - 1] ?? "")) return "";
-  return /^\$(?:[A-Za-z_]\w{0,62})?\$/.exec(sql.slice(index, index + 65))?.[0] ?? "";
+  if (sql[index] !== "$" || /[\w$]/.test(sql[index - 1] ?? "") || /\d/.test(sql[index + 1] ?? "")) return "";
+  DOLLAR_TAG.lastIndex = index;
+  return DOLLAR_TAG.exec(sql)?.[0] ?? null;
 }
 
-/** The first destructive keyword in `sql` once comments are removed, or null. */
-const destructiveStatement = (sql: string) =>
-  /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i.exec(stripSqlComments(sql))?.[0] ?? null;
+const UNREADABLE = "SQL the check cannot read (a backslash, or a $ that opens no ASCII $tag$ quote)";
+
+/** The first destructive keyword in `sql` once comments are removed, a note that it cannot be read, or null. */
+function destructiveStatement(sql: string): string | null {
+  const statements = stripSqlComments(sql);
+  if (statements === null) return UNREADABLE;
+  return /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i.exec(statements)?.[0] ?? null;
+}
 
 for (const [statement, found] of [
   ["DELETE/**/FROM nucleus_account_users", "DELETE FROM"],
@@ -263,6 +278,10 @@ for (const [statement, found] of [
   ["SELECT $$ -- $$; TRUNCATE example", "TRUNCATE"],
   ["CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1 $body$ LANGUAGE sql", null],
   ["SELECT col$x$ FROM t; DROP TABLE t", "DROP"],
+  ["SELECT E'\\'/*'; DROP TABLE t", UNREADABLE],
+  ["SELECT $\u00e9$ /* $\u00e9$; DROP TABLE t", UNREADABLE],
+  [`SELECT $${"t".repeat(70)}$ /* $${"t".repeat(70)}$; DROP TABLE t`, "DROP"],
+  ["SELECT $1 FROM t; DROP TABLE t", "DROP"],
   ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
 ] as const)
   assert.equal(destructiveStatement(statement), found, `the no-DROP check misreads: ${statement}`);
