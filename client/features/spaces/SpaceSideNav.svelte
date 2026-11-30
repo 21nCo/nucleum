@@ -1,10 +1,23 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick, type Snippet } from "svelte";
+  import SpaceStartView from "@nucleum/features/spaces/SpaceStartView.svelte";
+  import { resolveTargetLabel } from "@nucleum/features/spaces/space.utils";
+  import { resolveSpaceStartItems } from "@nucleum/features/spaces/space-start";
+  import {
+    readSpaceRecents,
+    recordSpaceRecent
+  } from "@nucleum/features/spaces/space-recents";
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import {
+    holdSpaceReturn,
+    isMaximizedNow,
+    takeSpaceReturn
+  } from "@nucleum/features/spaces/space-maximize-return";
   import { toSvelteStore } from "@datafn/svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { determineResourceType } from "@nucleum/datafn/resource.utils";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import {
     acquireDnDPage,
@@ -24,14 +37,16 @@
   import { confirmSpaceItemDelete } from "@nucleum/features/spaces/space.actions";
   import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
   import SpaceAddPanel from "@nucleum/features/spaces/SpaceAddPanel.svelte";
+  import Capture from "@nucleum/features/memory/capture/Capture.svelte";
+  import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import SpaceResourceRenderer from "@nucleum/features/spaces/SpaceResourceRenderer.svelte";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
-  import { scrollToHeading } from "@nucleum/features/spaces/space-heading-scroll";
+  import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import {
-    readSpaceSelection,
-    rememberSpaceSelection,
-    type SpaceSideNavRole
-  } from "@nucleum/features/spaces/space-selection";
+    hasLayerInFront,
+    isKeyTargetPane
+  } from "@nucleum/shell/shortcuts/page-keys";
+  import { scrollToHeading } from "@nucleum/features/spaces/space-heading-scroll";
   import {
     collectResourceItems,
     findItem,
@@ -56,15 +71,27 @@
 
   const store = ActiveSpaceStore.resolve(spaceId);
   const product = $derived($appStore.product);
+  const isPageCreatable = $derived(isSpaceItemOpenable(Resource.node, product));
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
 
-  const selectionRole: SpaceSideNavRole = isEmbedded ? "embedded" : "page";
-  const remembered = readSpaceSelection(spaceId, selectionRole);
-  let selectedItemId = $state<string | null>(
-    remembered?.selectedItemId ?? null
-  );
-  let isClosedByUser = $state(remembered?.isClosedByUser ?? false);
+  /** What the space showed before its item was maximized, when minimized back. */
+  const spaceReturn = untrack(() => takeSpaceReturn(spaceId));
+  let selectedItemId = $state<string | null>(spaceReturn?.itemId ?? null);
+  /**
+   * Set while Capture is open in the content area to write a new node, with
+   * the section the node is added to.
+   */
+  let captureTarget = $state<{ parentId?: string } | undefined>(undefined);
+  /**
+   * A record opened from inside the selected item, such as one of its sub
+   * objectives; shown in place of the item until another item is chosen.
+   */
+  let drilledResource = $state<
+    { resourceId: string; resourceType: Resource } | undefined
+  >(spaceReturn?.drilled);
+  /** Items recently opened in this space on this device, for its start view. */
+  let recentIds = $state<string[]>(readSpaceRecents(spaceId));
   let activeHeadingId = $state<string | undefined>(undefined);
   let targetSectionId = $state<string | null>(null);
   let collapsedIds = $state(new Set<string>());
@@ -87,7 +114,14 @@
   const resourceIdsKey = $derived(resourceIds.join(","));
   const targetsStore = $derived.by(() => {
     const ids = resourceIdsKey ? resourceIdsKey.split(",") : [];
-    const fields = ["id", "label", "avatar", "isArchived", "trashedAt"];
+    const fields = [
+      "id",
+      "label",
+      "avatar",
+      "isArchived",
+      "isStarred",
+      "trashedAt"
+    ];
     return toSvelteStore<Record<string, ISpaceItemTarget>>(
       datafn.recordsByIdsSignal({
         ids,
@@ -112,6 +146,14 @@
       ? (selectedItem as ISpaceResourceNavItem)
       : undefined
   );
+  const startItems = $derived(
+    resolveSpaceStartItems({
+      items,
+      targets,
+      recentIds,
+      isOpenable: isAutoOpenable
+    })
+  );
   const targetSection = $derived(
     targetSectionId ? findItem(items, targetSectionId) : undefined
   );
@@ -123,6 +165,15 @@
   onDestroy(() => {
     releaseDnDPage?.();
     cancelHeadingScroll();
+    const shownId =
+      drilledResource?.resourceId ?? selectedResource?.resourceId.toString();
+    if (selectedItemId && shownId && isMaximizedNow(shownId)) {
+      holdSpaceReturn({
+        spaceId,
+        itemId: selectedItemId,
+        drilled: drilledResource
+      });
+    }
   });
 
   $effect(() => {
@@ -133,25 +184,22 @@
     }
   });
 
+  /**
+   * A space opens with no item shown, on its start view. Only a selection that
+   * stops being openable, such as a trashed or removed item, is cleared.
+   */
   $effect(() => {
-    rememberSpaceSelection(spaceId, selectionRole, {
-      selectedItemId,
-      isClosedByUser
-    });
-  });
-
-  $effect(() => {
-    if (!isTargetsLoaded) return;
-    if (isClosedByUser && !selectedItemId) return;
-    const current = selectedItemId
-      ? findItem(items, selectedItemId)
-      : undefined;
+    if (!isTargetsLoaded || !selectedItemId) return;
+    const current = findItem(items, selectedItemId);
     if (
       current?.type === SpaceNavItemType.RESOURCE &&
-      isAutoOpenable(current as ISpaceResourceNavItem)
+      (isAutoOpenable(current as ISpaceResourceNavItem) ||
+        isSteppableSpace(current as ISpaceResourceNavItem))
     )
       return;
-    selectedItemId = findFirstOpenable(items)?.id ?? null;
+    navRevision += 1;
+    selectedItemId = null;
+    drilledResource = undefined;
     activeHeadingId = undefined;
     cancelHeadingScroll();
   });
@@ -164,10 +212,6 @@
       !!target &&
       !target.trashedAt
     );
-  }
-
-  function findFirstOpenable(list: ISpaceNavItem[]) {
-    return collectResourceItems(list).find(isAutoOpenable);
   }
 
   /**
@@ -192,46 +236,204 @@
     cancelScroll = undefined;
   }
 
-  function closeItem() {
-    isClosedByUser = true;
+  /** Shows a record opened from inside the selected item, in its place. */
+  function openWithinItem(id: string) {
+    navRevision += 1;
+    const resourceType = determineResourceType(id as never);
+    if (
+      resourceType === Resource.unknown ||
+      id === selectedResource?.resourceId?.toString()
+    ) {
+      drilledResource = undefined;
+      return;
+    }
+    drilledResource = { resourceId: id, resourceType };
+  }
+
+  /** Steps back: from a record opened inside the item, else closes the item. */
+  export function goBack() {
+    closeItem();
+  }
+
+  /** Closes whatever is open, leaving the space with no item shown. */
+  export function deselect() {
+    navRevision += 1;
+    drilledResource = undefined;
+    captureTarget = undefined;
     selectedItemId = null;
     activeHeadingId = undefined;
     cancelHeadingScroll();
   }
 
+  function closeItem() {
+    navRevision += 1;
+    if (drilledResource) {
+      drilledResource = undefined;
+      return;
+    }
+    selectedItemId = null;
+    activeHeadingId = undefined;
+    cancelHeadingScroll();
+  }
+
+  /** A sub space in the side nav that can be stepped onto and opened. */
+  function isSteppableSpace(item: ISpaceResourceNavItem) {
+    const target = targets[item.resourceId.toString()];
+    return (
+      item.resourceType === Resource.space &&
+      !!target &&
+      !target.trashedAt &&
+      !focusChain.includes(item.resourceId.toString())
+    );
+  }
+
   const itemListViews = useContextZoneSubViews(
     () => ({
       values: collectShownResourceItems(items)
-        .filter(isAutoOpenable)
+        .filter((item) => isAutoOpenable(item) || isSteppableSpace(item))
         .map((item) => item.id),
       active: selectedItemId ?? undefined,
       select: (id) => {
         const item = findItem(items, id);
-        if (item?.type === SpaceNavItemType.RESOURCE)
-          openItem(item as ISpaceResourceNavItem);
+        if (item?.type !== SpaceNavItemType.RESOURCE) return;
+        releaseRowFocus();
+        const resource = item as ISpaceResourceNavItem;
+        if (resource.resourceType === Resource.space) activateSpace(resource);
+        else openItem(resource);
       }
     }),
     { axis: "vertical" }
   );
 
+  /** Opens an item, or closes it when it is already the one shown. */
+  function toggleItem(item: ISpaceResourceNavItem) {
+    if (item.id === selectedItemId && !drilledResource) {
+      deselect();
+      return;
+    }
+    openItem(item);
+  }
+
   function openItem(item: ISpaceResourceNavItem) {
+    navRevision += 1;
+    captureTarget = undefined;
+    drilledResource = undefined;
     itemListViews.touch();
-    isClosedByUser = false;
     selectedItemId = item.id;
+    recentIds = recordSpaceRecent(spaceId, item.id);
     activeHeadingId = undefined;
     cancelHeadingScroll();
   }
 
   /** Opens a page and scrolls its content to a heading. */
   async function openHeading(item: ISpaceResourceNavItem, headingId: string) {
-    isClosedByUser = false;
+    navRevision += 1;
+    captureTarget = undefined;
+    drilledResource = undefined;
     selectedItemId = item.id;
+    recentIds = recordSpaceRecent(spaceId, item.id);
     activeHeadingId = headingId;
     cancelHeadingScroll();
     const request = scrollRequest;
     await tick();
     if (request !== scrollRequest) return;
     cancelScroll = scrollToHeading(() => contentElement, headingId);
+  }
+
+  /**
+   * Marks a sub space as the active row without opening it, as stepping with
+   * the keyboard does; Enter or its Open button opens it.
+   */
+  function activateSpace(item: ISpaceResourceNavItem) {
+    navRevision += 1;
+    captureTarget = undefined;
+    drilledResource = undefined;
+    itemListViews.touch();
+    selectedItemId = item.id;
+    activeHeadingId = undefined;
+    cancelHeadingScroll();
+  }
+
+  /**
+   * Whether the content area shows the preview of a sub space stepped onto,
+   * which Enter opens: not while Capture or a record opened from an item
+   * covers it.
+   */
+  const isSubSpacePreviewShown = $derived(
+    !captureTarget &&
+      !drilledResource &&
+      selectedResource?.resourceType === Resource.space
+  );
+
+  const keyPane = getContextZonePane();
+  let rootElement = $state<HTMLDivElement | undefined>();
+
+  /**
+   * Stepping onto another row with the keyboard moves the selection, so a
+   * row button that kept focus from an earlier click lets it go; Enter then
+   * acts on the new row rather than the old one.
+   */
+  function releaseRowFocus() {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && rootElement?.contains(focused)) {
+      focused.blur();
+    }
+  }
+
+  /**
+   * Enter opens the sub space the keyboard stepped onto, only while this
+   * space's pane is the one the user works in, nothing is in front of it,
+   * and the key comes from the page itself or a plain part of the space.
+   */
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (
+      event.key !== "Enter" ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.repeat ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      !isSubSpacePreviewShown ||
+      !isSpaceEnterTarget(event.target) ||
+      hasLayerInFront() ||
+      !isKeyTargetPane(keyPane, rootElement)
+    )
+      return;
+    event.preventDefault();
+    focusSpace(selectedResource!);
+  }
+
+  const interactiveSelector = [
+    "input",
+    "textarea",
+    "select",
+    "button",
+    "a[href]",
+    "[contenteditable]:not([contenteditable='false'])",
+    "[role='button']",
+    "[role='link']",
+    "[role='option']",
+    "[role='menuitem']",
+    "[role='tab']",
+    "[role='textbox']",
+    "[role='dialog']"
+  ].join(",");
+
+  /**
+   * Whether Enter came from the page body or a part of this space that does
+   * not handle Enter itself.
+   */
+  function isSpaceEnterTarget(target: EventTarget | null) {
+    if (target === document.body || target === document.documentElement) {
+      return true;
+    }
+    return (
+      target instanceof Element &&
+      !!rootElement?.contains(target) &&
+      !target.closest(interactiveSelector)
+    );
   }
 
   function focusSpace(item: ISpaceResourceNavItem) {
@@ -284,21 +486,82 @@
     editingItemId = id;
   }
 
+  /** Opens Capture in the content area; its saved nodes join the space. */
+  function startCapture(parentId?: string) {
+    navRevision += 1;
+    drilledResource = undefined;
+    captureTarget = { parentId };
+  }
+
+  /**
+   * Adds the nodes a Capture saved to the section it was opened for, even
+   * when the user moved on before the save finished. Only while that Capture
+   * is still the one shown does it close and open the saved note.
+   */
+  async function addCapturedNodes(
+    nodes: { id: IRecordId }[],
+    target: { parentId?: string }
+  ) {
+    const isShown = captureTarget === target;
+    if (isShown) captureTarget = undefined;
+    let since = navRevision;
+    for (const node of nodes) {
+      const isOpened = await addRecord(
+        { id: node.id.toString(), label: "" },
+        target.parentId,
+        { isOpened: isShown, since }
+      );
+      if (isOpened) since = navRevision;
+    }
+  }
+
+  /** A Capture's save and close handlers, bound to the target it opened for. */
+  function captureHandlers(target: { parentId?: string }) {
+    return {
+      onSaved: (nodes: { id: IRecordId }[]) => addCapturedNodes(nodes, target),
+      onClose: () => {
+        if (captureTarget !== target) return;
+        navRevision += 1;
+        captureTarget = undefined;
+      }
+    };
+  }
+
+  /** Adds a divider and starts naming it; the label is optional. */
+  async function addDivider(parentId?: string) {
+    const id = await store.addDivider({ parentId });
+    if (id) editingItemId = id;
+  }
+
+  /**
+   * Advances with every change of what the side nav shows, made by the user
+   * or the space, so a late save can tell that the user moved on meanwhile,
+   * even back to where they were.
+   */
+  let navRevision = 0;
+
+  /** Adds a record to the space; true when it opened the added item. */
   async function addRecord(
     record: {
       id: string;
       label: string;
       avatar?: IAvatar;
     },
-    parentId: string | undefined
+    parentId: string | undefined,
+    options: {
+      isOpened?: boolean;
+      /** The navigation revision when the add began; opens only if unchanged. */
+      since?: number;
+    } = {}
   ) {
+    const before = options.since ?? navRevision;
     const newId = await store.addResource({
       resourceId: record.id,
       label: record.label,
       avatar: record.avatar,
       parentId
     });
-    if (!newId) return;
+    if (!newId) return false;
     if (parentId) {
       const next = new Set(collapsedIds);
       next.delete(parentId);
@@ -307,11 +570,16 @@
     const added = findItem(store.readItems(), newId) as
       ISpaceResourceNavItem | undefined;
     if (
+      options.isOpened !== false &&
+      before === navRevision &&
       added &&
       added.resourceType !== Resource.space &&
       isSpaceItemOpenable(added.resourceType, product)
-    )
+    ) {
       openItem(added);
+      return true;
+    }
+    return false;
   }
 
   async function keyboardMove(id: string, move: SpaceKeyboardMove) {
@@ -371,7 +639,7 @@
     targets,
     isTargetsLoaded,
     loopIds: new Set([...focusChain, spaceId]),
-    onOpen: openItem,
+    onOpen: toggleItem,
     onOpenHeading: openHeading,
     onFocusSpace: focusSpace,
     onSelectSection: selectSection,
@@ -381,6 +649,9 @@
     onCancelEdit: () => (editingItemId = null),
     onDelete: confirmDelete,
     onAddSection: addSection,
+    onUpdateItem: (id, patch) => {
+      void store.updateNavItem(id, patch);
+    },
     onDragStart: (id) => {
       draggedItemId = id;
       isRootDragOver = false;
@@ -394,7 +665,13 @@
   });
 </script>
 
-<div class="flex h-full w-full overflow-hidden" data-testid="space-sidenav">
+<svelte:window onkeydown={onWindowKeydown} />
+
+<div
+  class="flex h-full w-full overflow-hidden"
+  data-testid="space-sidenav"
+  bind:this={rootElement}
+>
   <aside
     class={cn(
       "flex flex-col h-full shrink-0 border-r border-brs3 bg-bgs1 gap-3 app-framed:border-r-0 app-framed:bg-bgs2 app-framed:m-2 app-framed:h-[calc(100%-1rem)] app-framed:rounded-[var(--app-panel-radius)] app-framed:overflow-hidden",
@@ -456,6 +733,10 @@
         onSelect={addRecord}
         onAddSection={() =>
           addSection(targetSection ? targetSectionId! : undefined)}
+        onAddDivider={() =>
+          addDivider(targetSection ? targetSectionId! : undefined)}
+        onCreateNode={() =>
+          startCapture(targetSection ? targetSectionId! : undefined)}
       />
     {/if}
   </aside>
@@ -464,10 +745,50 @@
     bind:this={contentElement}
     data-testid="space-content"
   >
-    <SpaceResourceRenderer
-      resourceId={selectedResource?.resourceId}
-      resourceType={selectedResource?.resourceType}
-      onClose={closeItem}
-    />
+    {#if captureTarget}
+      {@const target = captureTarget}
+      <div class="w-full h-full" data-testid="space-capture">
+        {#key target}
+          <Capture {...captureHandlers(target)} />
+        {/key}
+      </div>
+    {:else if isSubSpacePreviewShown && selectedResource}
+      {@const space = selectedResource}
+      <div
+        class="flex h-full items-center justify-center px-6"
+        data-testid="space-sub-space-preview"
+      >
+        <EmptyStatusView
+          mainText={(targets[space.resourceId.toString()]
+            ? resolveTargetLabel(targets[space.resourceId.toString()])
+            : undefined) ||
+            space.label ||
+            "Sub space"}
+          subText="Sub space. Press Enter to open it."
+          actionText="Open"
+          onclick={() => focusSpace(space)}
+          isSearchContext={false}
+        />
+      </div>
+    {:else if !drilledResource && !selectedResource && isTargetsLoaded}
+      <SpaceStartView
+        recent={startItems.recent}
+        starred={startItems.starred}
+        {targets}
+        hasItems={items.length > 0}
+        onOpen={openItem}
+        onNewPage={isPageCreatable ? () => startCapture() : undefined}
+        onEditItems={() => store.setEditMode(true)}
+      />
+    {:else}
+      <SpaceResourceRenderer
+        resourceId={(drilledResource?.resourceId ??
+          selectedResource?.resourceId) as never}
+        resourceType={drilledResource?.resourceType ??
+          selectedResource?.resourceType}
+        onClose={closeItem}
+        onOpen={openWithinItem}
+      />
+    {/if}
   </main>
 </div>

@@ -6,6 +6,11 @@ const IN_PLACE_CONTEXT_KEY = Symbol("in-place-resource");
 export type InPlaceResourceOptions = {
   /** Closes the resource within its host page, such as deselecting it. */
   onClose?: () => void;
+  /**
+   * Opens another record in the same place, such as a sub objective opened
+   * from the objective shown inside a space.
+   */
+  onOpen?: (id: string) => void;
 };
 
 /**
@@ -23,6 +28,12 @@ export function isInPlaceResource() {
     getContext<InPlaceResourceOptions | undefined>(IN_PLACE_CONTEXT_KEY) !==
     undefined
   );
+}
+
+/** Open handler of the host page around an in-place resource, if any. */
+export function resolveInPlaceResourceOpen() {
+  return getContext<InPlaceResourceOptions | undefined>(IN_PLACE_CONTEXT_KEY)
+    ?.onOpen;
 }
 
 /** Close handler of the host page around an in-place resource, if any. */
