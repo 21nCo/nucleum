@@ -77,6 +77,9 @@ vi.mock("@nucleum/features/spaces/SpaceSideNav.svelte", () => ({
 vi.mock("@nucleum/features/spaces/SpaceWall.svelte", () => ({
   default: () => {}
 }));
+vi.mock("@nucleum/features/spaces/SpaceTopBarTitle.svelte", () => ({
+  default: () => {}
+}));
 vi.mock("@nucleum/features/spaces/SpaceContextZone.svelte", () => ({
   default: (_anchor: unknown, props: { isKeyed?: boolean }) => {
     mocks.zoneProps = props;

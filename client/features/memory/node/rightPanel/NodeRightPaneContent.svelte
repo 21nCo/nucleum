@@ -29,7 +29,9 @@
 >
   <div class="w-full flex items-center justify-between gap-2">
     <Text
-      content={properCase($node.panel)}
+      content={$node.panel === ResourcePanelType.SIDENOTES
+        ? "Side note"
+        : properCase($node.panel)}
       style={TextStyle.PANEL_HEADING_SMALL}
     />
     <Button
