@@ -9,6 +9,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+/** The apps the weekly run covers, in report order. */
 export const products = ["nucleum", "pointron", "memotron"];
 
 function decode(value) {
@@ -28,6 +29,7 @@ function attribute(attributes, name) {
 /** Parse one Playwright junit document into test cases: { file, title, status }. */
 export function parseJunit(xml) {
   const cases = [];
+  xml = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "").replace(/<system-(?:out|err)>[\s\S]*?<\/system-(?:out|err)>/g, "");
   const pattern = /<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g;
   let match;
   while ((match = pattern.exec(xml)) !== null) {
@@ -57,9 +59,33 @@ function findJunitFiles(dir) {
   return files.sort();
 }
 
+/** The app a `junit-<product>-<shard>.xml` or `report-<product>-<shard>.json` file belongs to. */
 export function productOfFile(fileName) {
   const match = /^junit-(nucleum|pointron|memotron)-/.exec(path.basename(fileName));
   return match ? match[1] : "unknown";
+}
+
+function findFiles(dir, pattern) {
+  const files = [];
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (pattern.test(entry.name)) files.push(full);
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return files.sort();
+}
+
+/** Run-level errors (for example the global timeout) from a Playwright JSON report. */
+export function parseRunErrors(json) {
+  try {
+    const report = JSON.parse(json);
+    return (report.errors ?? []).map((error) => String(error.message ?? error).split("\n")[0]);
+  } catch {
+    return ["unreadable run report"];
+  }
 }
 
 function escapeCell(value) {
@@ -67,7 +93,7 @@ function escapeCell(value) {
 }
 
 /** Build the Markdown summary from { product, file, title, status } records. */
-export function renderSummary(records, { shardsByProduct = {}, top = 10 } = {}) {
+export function renderSummary(records, { shardsByProduct = {}, runErrors = [], top = 10 } = {}) {
   const lines = ["# Weekly full Playwright run", ""];
   const total = { passed: 0, failed: 0, skipped: 0 };
   lines.push("| App | Shards with results | Passed | Failed | Skipped |", "| --- | ---: | ---: | ---: | ---: |");
@@ -83,6 +109,12 @@ export function renderSummary(records, { shardsByProduct = {}, top = 10 } = {}) 
     );
   }
   lines.push(`| **all** | | ${total.passed} | ${total.failed} | ${total.skipped} |`, "");
+
+  if (runErrors.length > 0) {
+    lines.push("## Shards ended early or with run errors (their skipped counts include unfinished tests)", "");
+    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${escapeCell(entry.message)}`);
+    lines.push("");
+  }
 
   const failed = records.filter((record) => record.status === "failed");
   const byFile = new Map();
@@ -111,6 +143,7 @@ export function renderSummary(records, { shardsByProduct = {}, top = 10 } = {}) 
   return lines.join("\n");
 }
 
+/** Summarize every junit file below `dir` (plus the matching JSON run reports) as Markdown. */
 export function summarizeDirectory(dir, top = 10) {
   const records = [];
   const shardsByProduct = {};
@@ -121,7 +154,14 @@ export function summarizeDirectory(dir, top = 10) {
       records.push({ product, ...testCase });
     }
   }
-  return renderSummary(records, { shardsByProduct, top });
+  const runErrors = [];
+  for (const file of findFiles(dir, /^report-.*\.json$/)) {
+    const shard = /-(\d+)\.json$/.exec(file)?.[1] ?? "?";
+    for (const message of parseRunErrors(fs.readFileSync(file, "utf8"))) {
+      runErrors.push({ product: productOfFile(file), shard, message });
+    }
+  }
+  return renderSummary(records, { shardsByProduct, runErrors, top });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

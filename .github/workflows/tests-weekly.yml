@@ -52,7 +52,7 @@ jobs:
   # The whole Playwright suite (every spec of each product's project, no grep filter), sharded across GitHub-hosted
   # runners: 3 products x 2 shards. Playwright's own global timeout (65 minutes) ends a slow shard so its junit file is
   # still written; the job timeout (80 minutes) is the hard stop. It is red until the failing specs are fixed (TIDY-776).
-  # The nightly CircleCI run only does the app smoke; the full run on CircleCI is a manual parameter (`run-nightly`).
+  # The nightly CircleCI run (and its manual `run-nightly` parameter) only does the app smoke; this workflow is the full run.
   playwright-full:
     name: playwright-full (${{ matrix.product }} ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
@@ -107,6 +107,7 @@ jobs:
           E2E_LOGIN_EMAIL: ${{ secrets.E2E_LOGIN_EMAIL }}
           E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
           VITE_ACCOUNT_BASE_URL_TEMPLATE: https://${{ matrix.product }}-account-{region}.21n.dev
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/apps/e2e-playwright/artifacts/report-${{ matrix.product }}-${{ matrix.shard }}.json
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/apps/e2e-playwright/artifacts/junit-${{ matrix.product }}-${{ matrix.shard }}.xml
         run: |
           mkdir -p apps/e2e-playwright/artifacts
@@ -136,13 +137,15 @@ jobs:
             exit 1
           fi
           sudo caddy trust
-          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/2 --reporter=list,junit --global-timeout=3900000
+          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/2 --reporter=list,junit,json --global-timeout=3900000
       - name: Upload junit results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: weekly-playwright-junit-${{ matrix.product }}-${{ matrix.shard }}
-          path: apps/e2e-playwright/artifacts/junit-*.xml
+          path: |
+            apps/e2e-playwright/artifacts/junit-*.xml
+            apps/e2e-playwright/artifacts/report-*.json
           if-no-files-found: warn
           retention-days: 30
       - name: Upload failure artifacts
@@ -172,8 +175,10 @@ jobs:
           pattern: weekly-playwright-junit-*
           path: junit
       - name: Summarize
+        shell: bash
         run: |
-          node tools/ci/summarize-playwright-junit.mjs junit --top=15 | tee playwright-summary.md >> "$GITHUB_STEP_SUMMARY"
+          node tools/ci/summarize-playwright-junit.mjs junit --top=15 > playwright-summary.md
+          cat playwright-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload summary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

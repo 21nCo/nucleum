@@ -292,7 +292,6 @@ async function main() {
   const baseUrl = args.baseUrl ?? `http://127.0.0.1:${args.port}`;
   const upstreamUrl = `http://127.0.0.1:${args.port}`;
   const env = buildTestEnv(args.product, baseUrl);
-  // `smoke` runs the @smoke specs; `full` runs every spec of the product's project (no grep).
   const suiteArgs = args.suite === "smoke" ? ["--grep=@smoke"] : [];
   const playwrightArgs = [
     "playwright",
