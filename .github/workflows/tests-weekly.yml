@@ -177,7 +177,7 @@ jobs:
       - name: Summarize
         shell: bash
         run: |
-          node tools/ci/summarize-playwright-junit.mjs junit --top=15 > playwright-summary.md
+          node tools/ci/summarize-playwright-junit.mjs junit --top=15 --shards=2 > playwright-summary.md
           cat playwright-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload summary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

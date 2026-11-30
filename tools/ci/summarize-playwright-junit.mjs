@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Merge Playwright junit files from sharded runs into one Markdown summary: counts per app and the specs that fail
- * most. Usage: node tools/ci/summarize-playwright-junit.mjs <dir> [--top=10]
+ * most. Usage: node tools/ci/summarize-playwright-junit.mjs <dir> [--top=10] [--shards=2]
  * It reads every `junit-<product>-<shard>.xml` below <dir> and prints Markdown to stdout (it never fails the job).
  */
 import fs from "node:fs";
@@ -47,16 +47,7 @@ export function parseJunit(xml) {
 }
 
 function findJunitFiles(dir) {
-  const files = [];
-  const walk = (current) => {
-    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
-      const full = path.join(current, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (/^junit-.*\.xml$/.test(entry.name)) files.push(full);
-    }
-  };
-  if (fs.existsSync(dir)) walk(dir);
-  return files.sort();
+  return findFiles(dir, /^junit-.*\.xml$/);
 }
 
 /** The app a `junit-<product>-<shard>.xml` or `report-<product>-<shard>.json` file belongs to. */
@@ -149,21 +140,24 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
   return lines.join("\n");
 }
 
+/** The shard number of a `junit-<product>-<shard>.xml` or `report-<product>-<shard>.json` file, or "?". */
+export function shardOfFile(fileName) {
+  return /-(\d+)\.(?:xml|json)$/.exec(path.basename(fileName))?.[1] ?? "?";
+}
+
 /** Summarize every junit file below `dir` (plus the matching JSON run reports) as Markdown. */
 export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
   const records = [];
   const shardsByProduct = {};
-  for (const file of findJunitFiles(dir)) {
+  const junitFiles = findJunitFiles(dir);
+  for (const file of junitFiles) {
     const product = productOfFile(file);
     shardsByProduct[product] = (shardsByProduct[product] ?? 0) + 1;
     for (const testCase of parseJunit(fs.readFileSync(file, "utf8"))) {
       records.push({ product, ...testCase });
     }
   }
-  const seen = new Set();
-  for (const file of findJunitFiles(dir)) {
-    seen.add(`${productOfFile(file)}-${/-(\d+)\.xml$/.exec(file)?.[1]}`);
-  }
+  const seen = new Set(junitFiles.map((file) => `${productOfFile(file)}-${shardOfFile(file)}`));
   const missingShards = [];
   for (const product of products) {
     for (let shard = 1; shard <= expectedShards; shard += 1) {
@@ -172,7 +166,7 @@ export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
   }
   const runErrors = [];
   for (const file of findFiles(dir, /^report-.*\.json$/)) {
-    const shard = /-(\d+)\.json$/.exec(file)?.[1] ?? "?";
+    const shard = shardOfFile(file);
     for (const message of parseRunErrors(fs.readFileSync(file, "utf8"))) {
       runErrors.push({ product: productOfFile(file), shard, message });
     }
@@ -183,10 +177,12 @@ export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const dir = process.argv[2];
   if (!dir) {
-    console.error("Usage: summarize-playwright-junit.mjs <dir> [--top=10]");
+    console.error("Usage: summarize-playwright-junit.mjs <dir> [--top=10] [--shards=2]");
     process.exit(2);
   }
+  const shardsArg = process.argv.find((arg) => arg.startsWith("--shards="));
+  const shards = shardsArg ? Number(shardsArg.slice("--shards=".length)) : 2;
   const topArg = process.argv.find((arg) => arg.startsWith("--top="));
   const top = topArg ? Number(topArg.slice("--top=".length)) : 10;
-  process.stdout.write(`${summarizeDirectory(dir, Number.isInteger(top) && top > 0 ? top : 10)}\n`);
+  process.stdout.write(`${summarizeDirectory(dir, Number.isInteger(top) && top > 0 ? top : 10, Number.isInteger(shards) && shards > 0 ? shards : 2)}\n`);
 }
