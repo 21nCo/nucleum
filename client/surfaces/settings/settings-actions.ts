@@ -9,7 +9,6 @@ import ShareToFriends from "@nucleum/surfaces/sharing/ShareToFriends.svelte";
 import AboutSettings from "@nucleum/surfaces/settings/about/AboutSettings.svelte";
 import AccountSettings from "@nucleum/surfaces/settings/account/AccountSettings.svelte";
 import AppearanceSettings from "@nucleum/surfaces/settings/appearance/AppearanceSettings.svelte";
-import AccessibilitySettings from "@nucleum/surfaces/settings/appearance/accessibility/AccessibilitySettings.svelte";
 import DateTimeSettings from "@nucleum/surfaces/settings/datetime/DateTimeSettings.svelte";
 import DeveloperSettings from "@nucleum/surfaces/settings/developer/DeveloperSettings.svelte";
 import ModSettings from "@nucleum/surfaces/settings/mod/ModSettings.svelte";
@@ -73,18 +72,6 @@ const settings: (Required<Pick<IAction, "action">> & Partial<IAction>)[] = [
     label: "Date & Time",
     icon: "calendar-blank",
     component: DateTimeSettings
-  },
-  {
-    action: Action.ACCESSIBILITY,
-    get cmdLabel() {
-      return this.modalParams?.title;
-    },
-    label: "Accessibility",
-    icon: "person-simple",
-    component: AccessibilitySettings,
-    modalParams: {
-      title: "Accessibility Settings"
-    }
   },
   {
     action: "share",

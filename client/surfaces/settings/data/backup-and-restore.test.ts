@@ -1,5 +1,12 @@
 import "fake-indexeddb/auto";
-import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
+import { Blob as NodeBlob } from "node:buffer";
+import {
+  captureUploadTestPhoto,
+  newUploadTestDevice,
+  stubUploadBrowserGlobals,
+  stubUploadObjectUrls,
+  uploadTestUserInfo
+} from "../../../../tests/fixtures/file-upload";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FileFnHttpError,
@@ -105,12 +112,8 @@ vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
   const { derived } = await import("svelte/store");
-  const handlers = new Set<(event: never) => void>();
-  const emit = (type: string, context: Record<string, unknown>) => {
-    for (const handler of handlers) {
-      handler({ type, timestampMs: Date.now(), context } as never);
-    }
-  };
+  const { createUploadSyncEvents } = await import("../../../../tests/fixtures/file-upload");
+  const { emit, subscribe } = createUploadSyncEvents();
   let pulls = 0;
   const pullNow = async () => {
     const pull = ++pulls;
@@ -125,12 +128,7 @@ vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
   };
   const datafn = new Proxy(actual.datafn, {
     get(target, key) {
-      if (key === "subscribe") {
-        return (handler: (event: never) => void) => {
-          handlers.add(handler);
-          return () => handlers.delete(handler);
-        };
-      }
+      if (key === "subscribe") return subscribe;
       if (key === "sync") return { ...target.sync, pullNow };
       if (key === "file" && data.fileQuery) {
         const { fileQuery } = data;
@@ -249,25 +247,11 @@ function cloudAccount(userId: string): UserAccount {
     dataMode: UserDataMode.CLOUD,
     sessionType: UserSessionType.RETURNING,
     userId,
-    userInfo: {
-      id: `user:${userId}`,
-      email: `${userId}@example.test`,
-      nickName: userId,
-      joinDate: new Date(0),
-      lastLogin: new Date(0),
-      region: "useast"
-    }
+    userInfo: uploadTestUserInfo(userId)
   };
 }
 
-/** A new device (or a browser whose storage was cleared). */
-function newDevice() {
-  return {
-    dapId: `device-${crypto.randomUUID()}`,
-    env: `test-${crypto.randomUUID()}`
-  };
-}
-let device = newDevice();
+let device = newUploadTestDevice();
 
 /** Boots local DataFn in the account's namespace, then signs the account in. */
 async function bootData(value: UserAccount) {
@@ -289,20 +273,62 @@ async function clearBrowser() {
   });
   await destroyNucleumDatafn();
   opfs.clear();
-  device = newDevice();
+  device = newUploadTestDevice();
 }
 
-async function capturePhoto() {
-  codec.compressImageToTargetSize.mockResolvedValueOnce(
-    new Blob(["thumb bytes"], { type: "image/jpeg" })
-  );
-  const [record] = (await fileUpload.uploadFileV2(
-    "image/png",
-    "photo.png",
-    new Blob(["photo bytes"], { type: "image/png" }),
-    { isGenerateThumbnail: true }
-  )) as { id: string; fileId: string }[];
-  return record;
+function capturePhoto() {
+  return captureUploadTestPhoto(fileUpload, codec.compressImageToTargetSize);
+}
+
+/** Verifies one photo upload and no deletions after reconnecting. */
+async function expectPhotoToUploadOnReconnect(
+  fileId: string,
+  { withThumbnail = false }: { withThumbnail?: boolean } = {}
+) {
+  goOnline();
+  await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
+  await Promise.all(replays.get(QUEUE_A) ?? []);
+  expect(sdk.uploads).toEqual([expect.objectContaining({ fileId })]);
+  if (withThumbnail) expect(sdk.artifacts).toHaveLength(1);
+  expect(sdk.deleted).toEqual([]);
+}
+
+/** Prepares a restore whose record import reports one skipped file. */
+async function preparePartialPhotoRestore() {
+  await bootData(cloudAccount("user-a"));
+  isOnline = false;
+  const record = await capturePhoto();
+  const backup = await backupFile();
+  await clearBrowser();
+  await bootData(cloudAccount("user-a"));
+  data.importResult = {
+    ok: true,
+    stats: { resources: { file: { skipped: 1 } }, joins: {} }
+  };
+  return { record, backup };
+}
+
+/** Pauses a restore at publication and replaces the locks as on a new page. */
+async function pauseRestoreBeforePublication(backup: File) {
+  let isPublishing = false;
+  getDirectory = failingWrites((path) => {
+    if (!path[2]?.startsWith("published-")) return undefined;
+    isPublishing = true;
+    return "hang";
+  });
+  void restoreBackup(backup, { triggerCloneUp: () => false });
+  await vi.waitFor(() => expect(isPublishing).toBe(true));
+  locks = createFakeLocks();
+}
+
+/** Checks that the next backup includes the queued photo. */
+async function expectNextBackupContainsPhoto(fileId: string) {
+  const next = JSON.parse(await backupText()) as {
+    fileQueue?: { files: { fileId: string }[] };
+  };
+  expect(next.fileQueue?.files).toEqual([
+    expect.objectContaining({ fileId })
+  ]);
 }
 
 async function savedRecord(id: string) {
@@ -559,14 +585,9 @@ function countQueueLocks() {
 const initialAccount = account.get();
 
 beforeEach(() => {
-  vi.stubGlobal("Blob", NodeBlob);
-  vi.stubGlobal("File", NodeFile);
-  vi.stubEnv(
-    "VITE_ACCOUNT_BASE_URL_TEMPLATE",
-    "https://account-{region}-dev.nucleum.app"
-  );
+  stubUploadBrowserGlobals();
   opfs.clear();
-  device = newDevice();
+  device = newUploadTestDevice();
   isOnline = true;
   lockNames = [];
   passes = new Map();
@@ -598,14 +619,11 @@ beforeEach(() => {
     storage: { getDirectory: () => getDirectory() }
   });
   objectUrls.clear();
-  URL.createObjectURL ??= () => "";
-  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+  stubUploadObjectUrls((blob) => {
     const url = `blob:queued-${objectUrls.size}`;
     objectUrls.set(url, blob as Blob);
     return url;
   });
-  URL.revokeObjectURL ??= () => undefined;
-  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
   configurePersistenceLogger({ error: vi.fn(), info: vi.fn() });
   sdk.started = [];
   sdk.uploads = [];
@@ -944,17 +962,7 @@ describe("backup and restore of files the account upload queue still holds", () 
   });
 
   it("keeps the queued files untouched when the records could not all be restored and none references them", async () => {
-    await bootData(cloudAccount("user-a"));
-    isOnline = false;
-    const record = await capturePhoto();
-    const backup = await backupFile();
-
-    await clearBrowser();
-    await bootData(cloudAccount("user-a"));
-    data.importResult = {
-      ok: true,
-      stats: { resources: { file: { skipped: 1 } }, joins: {} }
-    };
+    const { record, backup } = await preparePartialPhotoRestore();
     replays.clear();
 
     await expect(
@@ -972,17 +980,7 @@ describe("backup and restore of files the account upload queue still holds", () 
   });
 
   it("keeps a queued file whose record a failed restore saved, and uploads it once online", async () => {
-    await bootData(cloudAccount("user-a"));
-    isOnline = false;
-    const record = await capturePhoto();
-    const backup = await backupFile();
-
-    await clearBrowser();
-    await bootData(cloudAccount("user-a"));
-    data.importResult = {
-      ok: true,
-      stats: { resources: { file: { skipped: 1 } }, joins: {} }
-    };
+    const { record, backup } = await preparePartialPhotoRestore();
     data.isImportSaving = true;
 
     await expect(
@@ -991,14 +989,7 @@ describe("backup and restore of files the account upload queue still holds", () 
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
     expect(await readQueuedBytes(record.fileId, "full")).toBe("photo bytes");
 
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("carries a file an offline restore handed to its account's replay in the next backup, and uploads it once online", async () => {
@@ -1014,22 +1005,9 @@ describe("backup and restore of files the account upload queue still holds", () 
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
     expect(isHeldForAccount(entry)).toBe(false);
 
-    const next = JSON.parse(await backupText()) as {
-      fileQueue?: { files: { fileId: string }[] };
-    };
-    expect(next.fileQueue?.files).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
+    await expectNextBackupContainsPhoto(record.fileId);
 
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.artifacts).toHaveLength(1);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId, { withThumbnail: true });
   });
 
   it("keeps a restored file held while neither its restore nor its replay can record its adoption, and uploads it once a later replay does after the restore's hold expired", async () => {
@@ -1064,14 +1042,7 @@ describe("backup and restore of files the account upload queue still holds", () 
     );
     replays.clear();
     isOnline = false;
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("restores a file a replay removed from the queue while the restore waited for it, and uploads it once", async () => {
@@ -1085,7 +1056,7 @@ describe("backup and restore of files the account upload queue still holds", () 
       sessionType: UserSessionType.UNDETERMINED
     });
     await destroyNucleumDatafn();
-    device = newDevice();
+    device = newUploadTestDevice();
     await bootData(cloudAccount("user-a"));
     expect(await savedRecord(record.id)).toBeUndefined();
     expect(opfs.list(QUEUE_A)).toEqual([`queued_${record.fileId}`]);
@@ -1394,24 +1365,11 @@ describe("backup and restore of files the account upload queue still holds", () 
     expect(isHeldForAccount(entry)).toBe(true);
 
     await bootData(cloudAccount("user-a"));
-    const next = JSON.parse(await backupText()) as {
-      fileQueue?: { files: { fileId: string }[] };
-    };
-    expect(next.fileQueue?.files).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
+    await expectNextBackupContainsPhoto(record.fileId);
     await restoreBackup(backup, { triggerCloneUp: () => false });
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
 
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.artifacts).toHaveLength(1);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId, { withThumbnail: true });
   });
 
   it("uploads a file restored into another account once a record of its capturing account references it, and carries it in that account's backups meanwhile", async () => {
@@ -1431,22 +1389,9 @@ describe("backup and restore of files the account upload queue still holds", () 
     await bootData(cloudAccount("user-a"));
     await datafn.importData(records, { triggerCloneUp: false });
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
-    const next = JSON.parse(await backupText()) as {
-      fileQueue?: { files: { fileId: string }[] };
-    };
-    expect(next.fileQueue?.files).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
+    await expectNextBackupContainsPhoto(record.fileId);
 
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.artifacts).toHaveLength(1);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId, { withThumbnail: true });
   });
 
   it("keeps a file restored into another account as it is when its own account's restore cannot write, and uploads it once that account restores it", async () => {
@@ -1723,7 +1668,7 @@ describe("backup and restore of files the account upload queue still holds", () 
         sessionType: UserSessionType.UNDETERMINED
       });
       await destroyNucleumDatafn();
-      device = newDevice();
+      device = newUploadTestDevice();
       await bootData(cloudAccount("user-a"));
       expect(await savedRecord(record.id)).toBeUndefined();
       expect(opfs.list(QUEUE_A)).toEqual([entry]);
@@ -1769,7 +1714,7 @@ describe("backup and restore of files the account upload queue still holds", () 
         sessionType: UserSessionType.UNDETERMINED
       });
       await destroyNucleumDatafn();
-      device = newDevice();
+      device = newUploadTestDevice();
       await bootData(cloudAccount("user-a"));
       await dequeueFile(QUEUE_A, added.fileId);
       expect(opfs.list(QUEUE_A)).toEqual([entry]);
@@ -2053,7 +1998,7 @@ describe("backup and restore of files the account upload queue still holds", () 
         sessionType: UserSessionType.UNDETERMINED
       });
       await destroyNucleumDatafn();
-      device = newDevice();
+      device = newUploadTestDevice();
       data.isPullFailing = false;
       await bootData(cloudAccount("user-a"));
       expect(await savedRecord(record.id)).toBeUndefined();
@@ -2335,7 +2280,7 @@ describe("backup and restore of files the account upload queue still holds", () 
         sessionType: UserSessionType.UNDETERMINED
       });
       await destroyNucleumDatafn();
-      device = newDevice();
+      device = newUploadTestDevice();
       await bootData(cloudAccount("user-a"));
       expect(await savedRecord(record.id)).toBeUndefined();
       expect(opfs.list(QUEUE_A)).toEqual([entry]);
@@ -2465,14 +2410,7 @@ describe("restore sessions, generations and publication of queued files", () => 
       await later;
       expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
       expect(isKept(entry)).toBe(false);
-      goOnline();
-
-      await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-      await Promise.all(replays.get(QUEUE_A) ?? []);
-      expect(sdk.uploads).toEqual([
-        expect.objectContaining({ fileId: record.fileId })
-      ]);
-      expect(sdk.deleted).toEqual([]);
+      await expectPhotoToUploadOnReconnect(record.fileId);
     }
   );
 
@@ -2524,14 +2462,7 @@ describe("restore sessions, generations and publication of queued files", () => 
         "The account changed while the backup was restored"
       );
       await restoreBackup(backup, { triggerCloneUp: () => false });
-      goOnline();
-
-      await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-      await Promise.all(replays.get(QUEUE_A) ?? []);
-      expect(sdk.uploads).toEqual([
-        expect.objectContaining({ fileId: record.fileId })
-      ]);
-      expect(sdk.deleted).toEqual([]);
+      await expectPhotoToUploadOnReconnect(record.fileId);
     }
   );
 
@@ -2581,14 +2512,7 @@ describe("restore sessions, generations and publication of queued files", () => 
 
       resume();
       await later;
-      goOnline();
-
-      await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-      await Promise.all(replays.get(QUEUE_A) ?? []);
-      expect(sdk.uploads).toEqual([
-        expect.objectContaining({ fileId: record.fileId })
-      ]);
-      expect(sdk.deleted).toEqual([]);
+      await expectPhotoToUploadOnReconnect(record.fileId);
     }
   );
 
@@ -2620,14 +2544,7 @@ describe("restore sessions, generations and publication of queued files", () => 
 
     await bootData(cloudAccount("user-a"));
     await restoreBackup(backup, { triggerCloneUp: () => false });
-    goOnline();
-
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("resolves no bytes of a file a restore is still writing", async () => {
@@ -2662,15 +2579,7 @@ describe("restore sessions, generations and publication of queued files", () => 
     const entry = `queued_${record.fileId}`;
     opfs.clear();
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
-    let isPublishing = false;
-    getDirectory = failingWrites((path) => {
-      if (!path[2]?.startsWith("published-")) return undefined;
-      isPublishing = true;
-      return "hang";
-    });
-    void restoreBackup(backup, { triggerCloneUp: () => false });
-    await vi.waitFor(() => expect(isPublishing).toBe(true));
-    locks = createFakeLocks();
+    await pauseRestoreBeforePublication(backup);
     getDirectory = opfs.getDirectory;
     expect(isUnpublished(entry)).toBe(true);
     expect(opfs.list(QUEUE_A, entry)).toEqual(
@@ -3867,13 +3776,7 @@ describe("restore sessions, generations and publication of queued files", () => 
     expect(await readQueuedBytes(record.fileId, "full")).toBe("photo bytes");
 
     replays.clear();
-    goOnline();
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("sends no discard when the account switches while the replay writes the queue's change mark, and discards the file once back in its account", async () => {
@@ -4157,13 +4060,7 @@ describe("restore sessions, generations and publication of queued files", () => 
     expect(await readQueuedBytes(record.fileId, "full")).toBe("photo bytes");
 
     replays.clear();
-    goOnline();
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("records a delivered restored file in the upload log when a restore's settlement removes it, so restoring the backup again sends neither its original nor its thumbnail", async () => {
@@ -5672,13 +5569,7 @@ describe("delivery evidence, stale timers and reclaiming of queued files", () =>
 
     replays.clear();
     isOnline = false;
-    goOnline();
-    await vi.waitFor(() => expect(opfs.list(QUEUE_A)).toEqual([]));
-    await Promise.all(replays.get(QUEUE_A) ?? []);
-    expect(sdk.uploads).toEqual([
-      expect.objectContaining({ fileId: record.fileId })
-    ]);
-    expect(sdk.deleted).toEqual([]);
+    await expectPhotoToUploadOnReconnect(record.fileId);
   });
 
   it("keeps a file restored into another account for its capturing account when the restore could not mark it settled, also once its hold and its grace ended", async () => {
@@ -6368,15 +6259,7 @@ describe("binding, protection, delivery and retries of restored queued files", (
     const backup = await backupFile();
     const entry = `queued_${record.fileId}`;
     opfs.clear();
-    let isPublishing = false;
-    getDirectory = failingWrites((path) => {
-      if (!path[2]?.startsWith("published-")) return undefined;
-      isPublishing = true;
-      return "hang";
-    });
-    void restoreBackup(backup, { triggerCloneUp: () => false });
-    await vi.waitFor(() => expect(isPublishing).toBe(true));
-    locks = createFakeLocks();
+    await pauseRestoreBeforePublication(backup);
     expect(isUnpublished(entry)).toBe(true);
     let isRemovalFailing = true;
     getDirectory = failingWrites(
@@ -6884,15 +6767,7 @@ describe("confirmed removal, recoverable binding and foreign protection of queue
     const backup = await backupFile();
     const entry = `queued_${record.fileId}`;
     opfs.clear();
-    let isPublishing = false;
-    getDirectory = failingWrites((path) => {
-      if (!path[2]?.startsWith("published-")) return undefined;
-      isPublishing = true;
-      return "hang";
-    });
-    void restoreBackup(backup, { triggerCloneUp: () => false });
-    await vi.waitFor(() => expect(isPublishing).toBe(true));
-    locks = createFakeLocks();
+    await pauseRestoreBeforePublication(backup);
     expect(isUnpublished(entry)).toBe(true);
     let isRemovalFailing = true;
     let failedLookups = 0;
@@ -8999,5 +8874,427 @@ describe("backup and restore of a local-only user's files", () => {
     expect(restored?.fileId).toBeUndefined();
     expect(decode(restored?.data)).toBe("");
     expect(restored?.size).toBe(0);
+  });
+
+  const LOCAL_QUEUE = "nucleum-file-queue-local";
+  const HELD_FILES = [
+    "record.json",
+    "claim.json",
+    "committed",
+    "stale",
+    "orphaned",
+    "deleted",
+    "discarded",
+    "saved"
+  ];
+
+  /** Writes a file of a local file's entry, as the device's local queue does. */
+  async function writeLocalFile(fileId: string, name: string, text = "") {
+    const root = await opfs.getDirectory();
+    const queue = await root.getDirectoryHandle(LOCAL_QUEUE);
+    const entry = await queue.getDirectoryHandle(`queued_${fileId}`);
+    const writable = await (
+      await entry.getFileHandle(name, { create: true })
+    ).createWritable();
+    await writable.write(text);
+    await writable.close();
+  }
+
+  /** Reads the record copy, claim and marks of a local file's entry. */
+  function readHeldState(fileId: string) {
+    return HELD_FILES.map((name) => {
+      const bytes = opfs.read(LOCAL_QUEUE, `queued_${fileId}`, name);
+      return [name, bytes && new TextDecoder().decode(bytes)];
+    });
+  }
+
+  /**
+   * Captures a photo as a guest whose namespace a sign-out then retires: it
+   * cleared the device's DataFn ID, so a new guest namespace opens.
+   */
+  async function captureInRetiredGuest() {
+    await bootData(localAccount);
+    const record = await capturePhoto();
+    device = newUploadTestDevice();
+    await bootData(localAccount);
+    expect(await savedRecord(record.id)).toBeUndefined();
+    return record;
+  }
+
+  it("carries the held captures no guest record references, also a retired guest namespace's, and restores them still held", async () => {
+    const retired = await captureInRetiredGuest();
+    await writeLocalFile(retired.fileId, "stale", "changed");
+    const claimed = await capturePhoto();
+    const claim = { userId: "user-a", baseUrl: "https://files.example.test" };
+    await writeLocalFile(claimed.fileId, "claim.json", JSON.stringify(claim));
+    // The guest record of the claimed, not uploaded capture was deleted.
+    await deleteRecord(claimed.id);
+    await writeLocalFile(claimed.fileId, "orphaned");
+    // Its publish saved the record, which its account then deleted.
+    await writeLocalFile(claimed.fileId, "saved", `ok ${claimed.id}`);
+    // A guest record deleted before its change marked its capture, which
+    // has no claim, so nothing would ever settle a restored copy of it.
+    const unfenced = await capturePhoto();
+    await deleteRecord(unfenced.id);
+    const held = [retired, claimed].map(({ fileId }) => readHeldState(fileId));
+    expect(held[0][0][1]).toContain(retired.id);
+    expect(held[1][1][1]).toBe(JSON.stringify(claim));
+    expect(held[1][7][1]).toBe(`ok ${claimed.id}`);
+
+    const backup = await backupFile();
+    expect(
+      [retired, claimed].map(({ fileId }) => readHeldState(fileId))
+    ).toEqual(held);
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+
+    expect(opfs.list(LOCAL_QUEUE).sort()).toEqual(
+      [retired, claimed].map(({ fileId }) => `queued_${fileId}`).sort()
+    );
+    expect(
+      [retired, claimed].map(({ fileId }) => readHeldState(fileId))
+    ).toEqual(held);
+    expect(await readQueuedBytes(claimed.fileId, "full")).toBe("photo bytes");
+    expect(await readQueuedBytes(retired.fileId, "thumbnail")).toBe(
+      "thumb bytes"
+    );
+    expect(await savedRecord(claimed.id)).toBeUndefined();
+    expect(sdk.started).toEqual([]);
+  });
+
+  it("backs up a guest's captures while a local file of another guest namespace cannot be read, but not while one of its own cannot", async () => {
+    const other = await captureInRetiredGuest();
+    await writeLocalFile(other.fileId, "metadata.json", "{");
+    const record = await capturePhoto();
+
+    const backup = await backupFile();
+    await writeLocalFile(record.fileId, "metadata.json", "{");
+    await expect(createBackupBlob()).rejects.toThrow();
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+
+    const restored = await savedRecord(record.id);
+    expect(restored?.fileId).toBeUndefined();
+    expect(decode(restored?.data)).toBe("photo bytes");
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([]);
+  });
+
+  /** Returns a local file's entry in the device's local queue. */
+  async function localEntry(fileId: string) {
+    const root = await opfs.getDirectory();
+    const queue = await root.getDirectoryHandle(LOCAL_QUEUE);
+    return queue.getDirectoryHandle(`queued_${fileId}`);
+  }
+
+  it("leaves out of a guest backup a held capture its restore would not accept or nothing would remove, and restores its records and complete held captures", async () => {
+    const missing = await captureInRetiredGuest();
+    await (await localEntry(missing.fileId)).removeEntry("record.json");
+    const empty = await captureInRetiredGuest();
+    await writeLocalFile(empty.fileId, "record.json", "");
+    const idOnly = await captureInRetiredGuest();
+    await writeLocalFile(idOnly.fileId, "record.json", '{"id":"record-1"}');
+    // Its capture was cut short before its record was saved: nothing on the
+    // restoring device would ever commit or remove it.
+    const uncommitted = await captureInRetiredGuest();
+    await (await localEntry(uncommitted.fileId)).removeEntry("committed");
+    // A failed restore rollback fenced it (see unrestoreEntry).
+    const fenced = await captureInRetiredGuest();
+    await writeLocalFile(fenced.fileId, "claim.json", "restore-fenced");
+    const complete = await captureInRetiredGuest();
+    const record = await capturePhoto();
+
+    const backup = await backupFile();
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+
+    expect(decode((await savedRecord(record.id))?.data)).toBe("photo bytes");
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([`queued_${complete.fileId}`]);
+    expect(await readQueuedBytes(complete.fileId, "full")).toBe("photo bytes");
+  });
+
+  it("removes, before any pass sees them, the held captures a guest restore wrote when the account changes during its last write", async () => {
+    const retired = await captureInRetiredGuest();
+    const record = await capturePhoto();
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    // Another tab waits for the queue's lock while the restore writes.
+    const tab = await openQueueTab();
+    let seen: Promise<{ files: { fileId: string }[] }> | undefined;
+    let signIn: Promise<void> | undefined;
+    getDirectory = failingWrites((path) => {
+      if (path[0] !== LOCAL_QUEUE || path[2] !== "record.json") return;
+      seen ??= tab.exportQueuedFiles(LOCAL_QUEUE, async () => null, true);
+      return (signIn ??= bootData(cloudAccount("user-b")).then(() => {}));
+    });
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow("The account changed while the backup was restored");
+    getDirectory = opfs.getDirectory;
+    expect(signIn).toBeDefined();
+    await Promise.all(replays.get(LOCAL_QUEUE) ?? []);
+
+    expect((await seen)?.files).toEqual([]);
+    expect(opfs.list(LOCAL_QUEUE)).not.toContain(`queued_${retired.fileId}`);
+    expect(sdk.started).toEqual([]);
+    expect(await savedRecord(record.id)).toBeUndefined();
+  });
+
+  it("leaves a held capture whose removal a guest restore cannot confirm without its record copy, so the account signed in meanwhile never publishes it", async () => {
+    const retired = await captureInRetiredGuest();
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    const { OPFSStore } = await import("@filefn/client");
+    vi.spyOn(OPFSStore.prototype, "deletePendingUpload").mockResolvedValue();
+    let signIn: Promise<void> | undefined;
+    getDirectory = failingWrites((path) => {
+      if (path[0] !== LOCAL_QUEUE || path[2] !== "record.json") return;
+      return (signIn ??= bootData(cloudAccount("user-b")).then(() => {}));
+    });
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow("The account changed while the backup was restored");
+    getDirectory = opfs.getDirectory;
+    await Promise.all(replays.get(LOCAL_QUEUE) ?? []);
+    vi.mocked(OPFSStore.prototype.deletePendingUpload).mockRestore();
+
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([`queued_${retired.fileId}`]);
+    expect(readHeldState(retired.fileId)[0][1]).toBeUndefined();
+    expect(sdk.started).toEqual([]);
+  });
+
+  it("writes again a held capture whose entry has its record copy but not its bytes", async () => {
+    const retired = await captureInRetiredGuest();
+    const held = readHeldState(retired.fileId);
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    const root = await opfs.getDirectory();
+    const queue = await root.getDirectoryHandle(LOCAL_QUEUE, { create: true });
+    await queue.getDirectoryHandle(`queued_${retired.fileId}`, {
+      create: true
+    });
+    await writeLocalFile(retired.fileId, "record.json", held[0][1]);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+
+    expect(readHeldState(retired.fileId)).toEqual(held);
+    expect(await readQueuedBytes(retired.fileId, "full")).toBe("photo bytes");
+  });
+
+  it("keeps a held capture with its record copy and bytes a guest restore cannot read or finds uncommitted, and writes again one a failed rollback fenced", async () => {
+    const retired = await captureInRetiredGuest();
+    const held = readHeldState(retired.fileId);
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    const unreadable = Object.assign(new Error("read failed"), {
+      name: "NotReadableError"
+    });
+    getDirectory = failingWrites(
+      () => undefined,
+      undefined,
+      undefined,
+      (path) =>
+        path[0] === LOCAL_QUEUE && path[2] === "claim.json"
+          ? unreadable
+          : undefined
+    );
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow("read failed");
+    getDirectory = opfs.getDirectory;
+    expect(readHeldState(retired.fileId)).toEqual(held);
+    // Not rewritten, so a rejected restore never removes it.
+    await (await localEntry(retired.fileId)).removeEntry("committed");
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    expect(readHeldState(retired.fileId)[2][1]).toBeUndefined();
+    await writeLocalFile(retired.fileId, "committed");
+
+    await writeLocalFile(retired.fileId, "claim.json", "restore-fenced");
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    expect(readHeldState(retired.fileId)).toEqual(held);
+  });
+
+  it("keeps a held capture with a newer mark whose bytes, metadata or claim a guest restore cannot read, also when another one fails", async () => {
+    const retired = await captureInRetiredGuest();
+    const other = await captureInRetiredGuest();
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    await writeLocalFile(retired.fileId, "stale", "changed");
+    const held = readHeldState(retired.fileId);
+    const entry = `queued_${retired.fileId}`;
+    // The SDK reads an entry it cannot read as missing.
+    const { OPFSStore } = await import("@filefn/client");
+    const read = OPFSStore.prototype.getPendingUpload;
+    vi.spyOn(OPFSStore.prototype, "getPendingUpload").mockImplementation(
+      function (this: InstanceType<typeof OPFSStore>, id) {
+        return id === entry ? Promise.resolve(null) : read.call(this, id);
+      }
+    );
+    for (const name of ["data.bin", "metadata.json"]) {
+      const unreadable = new DOMException("Unreadable", "NotReadableError");
+      getDirectory = failingWrites(
+        () => undefined,
+        undefined,
+        undefined,
+        (path) =>
+          path[0] === LOCAL_QUEUE && path[1] === entry && path[2] === name
+            ? unreadable
+            : undefined
+      );
+      await expect(
+        restoreBackup(backup, { triggerCloneUp: () => false })
+      ).rejects.toThrow("Unreadable");
+      getDirectory = opfs.getDirectory;
+      expect(readHeldState(retired.fileId)).toEqual(held);
+    }
+    // Malformed metadata is never read as a whole entry, nor replaced.
+    const metadata = opfs.read(LOCAL_QUEUE, entry, "metadata.json");
+    await writeLocalFile(retired.fileId, "metadata.json", "{");
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow();
+    expect(readHeldState(retired.fileId)).toEqual(held);
+    await writeLocalFile(
+      retired.fileId,
+      "metadata.json",
+      new TextDecoder().decode(metadata)
+    );
+
+    const queue = await (await opfs.getDirectory()).getDirectoryHandle(
+      LOCAL_QUEUE
+    );
+    await queue.removeEntry(`queued_${other.fileId}`, { recursive: true });
+    vi.spyOn(OPFSStore.prototype, "stagePendingUpload").mockRejectedValue(
+      new Error("Disk full")
+    );
+    getDirectory = failingWrites(
+      () => undefined,
+      undefined,
+      undefined,
+      (path) =>
+        path[1] === entry && path[2] === "data.bin"
+          ? new DOMException("Unreadable", "NotReadableError")
+          : undefined
+    );
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow(/Disk full|Unreadable/);
+    expect(opfs.list(LOCAL_QUEUE)).not.toContain(`queued_${other.fileId}`);
+    getDirectory = opfs.getDirectory;
+    expect(readHeldState(retired.fileId)).toEqual(held);
+
+    // An entry without its bytes whose newer claim cannot be read is kept.
+    await (await localEntry(retired.fileId)).removeEntry("data.bin");
+    const claim = { userId: "user-b", baseUrl: "https://files.example.test" };
+    await writeLocalFile(retired.fileId, "claim.json", JSON.stringify(claim));
+    const partial = readHeldState(retired.fileId);
+    getDirectory = failingWrites(
+      () => undefined,
+      undefined,
+      undefined,
+      (path) =>
+        path[1] === entry && path[2] === "claim.json"
+          ? new DOMException("Unreadable", "NotReadableError")
+          : undefined
+    );
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow(/Disk full|Unreadable/);
+    getDirectory = opfs.getDirectory;
+    vi.mocked(OPFSStore.prototype.stagePendingUpload).mockRestore();
+    vi.mocked(OPFSStore.prototype.getPendingUpload).mockRestore();
+    expect(readHeldState(retired.fileId)).toEqual(partial);
+    expect(opfs.list(LOCAL_QUEUE, entry)).not.toContain("data.bin");
+  });
+
+  it("rejects a guest restore over a fenced held capture whose removal it cannot confirm, and a retry restores it unfenced", async () => {
+    const retired = await captureInRetiredGuest();
+    const held = readHeldState(retired.fileId);
+    expect(held[1][1]).toBeUndefined();
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    await writeLocalFile(retired.fileId, "claim.json", "restore-fenced");
+    const { OPFSStore } = await import("@filefn/client");
+    vi.spyOn(OPFSStore.prototype, "deletePendingUpload").mockResolvedValue();
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow("A held local file could not be replaced");
+    vi.mocked(OPFSStore.prototype.deletePendingUpload).mockRestore();
+    await Promise.all(replays.get(LOCAL_QUEUE) ?? []);
+    expect(sdk.started).toEqual([]);
+
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    expect(readHeldState(retired.fileId)).toEqual(held);
+  });
+
+  it("writes again a held capture a guest restore cut short before its record copy, so a retry restores it committed", async () => {
+    const retired = await captureInRetiredGuest();
+    const held = readHeldState(retired.fileId);
+    expect(held[2][1]).toBe("");
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    let isClosing = false;
+    getDirectory = failingWrites((path) => {
+      if (path[0] !== LOCAL_QUEUE || path[2] !== "committed") return undefined;
+      isClosing = true;
+      return "hang";
+    });
+    void restoreBackup(backup, { triggerCloneUp: () => false });
+    await vi.waitFor(() => expect(isClosing).toBe(true));
+    locks = createFakeLocks();
+    getDirectory = opfs.getDirectory;
+
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    expect(readHeldState(retired.fileId)).toEqual(held);
+    expect(await readQueuedBytes(retired.fileId, "full")).toBe("photo bytes");
+  });
+
+  it("leaves none of a guest backup's held captures when writing a later one fails", async () => {
+    const first = await captureInRetiredGuest();
+    const second = await captureInRetiredGuest();
+    const record = await capturePhoto();
+    const backup = await backupFile();
+
+    await clearBrowser();
+    await bootData(localAccount);
+    const { OPFSStore } = await import("@filefn/client");
+    const stage = OPFSStore.prototype.stagePendingUpload;
+    let stages = 0;
+    vi.spyOn(OPFSStore.prototype, "stagePendingUpload").mockImplementation(
+      function (this: InstanceType<typeof OPFSStore>, ...args) {
+        if (++stages === 2) return Promise.reject(new Error("Disk full"));
+        return stage.apply(this, args);
+      }
+    );
+    await expect(
+      restoreBackup(backup, { triggerCloneUp: () => false })
+    ).rejects.toThrow("Disk full");
+
+    expect(stages).toBe(2);
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([]);
+    expect(await savedRecord(record.id)).toBeUndefined();
+    vi.mocked(OPFSStore.prototype.stagePendingUpload).mockRestore();
+    await restoreBackup(backup, { triggerCloneUp: () => false });
+    expect(opfs.list(LOCAL_QUEUE).sort()).toEqual(
+      [first, second].map(({ fileId }) => `queued_${fileId}`).sort()
+    );
   });
 });

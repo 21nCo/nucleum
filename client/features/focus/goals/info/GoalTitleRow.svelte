@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { mount } from "@21n/ui/actions/mount.action";
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
   import Breadcrumbs from "@nucleum/shell/navigation/components/AppBreadcrumbs.svelte";
@@ -28,8 +29,15 @@
   } = $props();
 
   const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
   const isTitleInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
   );
   let labelEditVal = $state($objective.label);
   let inputRef = $state<TextInput | undefined>(undefined);

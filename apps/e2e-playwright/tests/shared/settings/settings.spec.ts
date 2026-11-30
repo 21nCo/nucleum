@@ -298,12 +298,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       timeout: 10_000
     });
 
-    const section = page.getByTestId("color-scheme-section");
-    const lightPicker = section.getByTestId("color-scheme-light-picker");
-    await section
-      .getByTestId("toggle-mixed-color-schemes")
-      .locator('input[type="checkbox"]')
-      .setChecked(true, { force: true });
+    const lightPicker = page
+      .getByTestId("color-scheme-section")
+      .getByTestId("color-scheme-family-picker");
     await expect(lightPicker).toBeVisible({ timeout: 10_000 });
 
     const lightThemes = [
@@ -317,8 +314,8 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       { name: "Solarized", id: "colorscheme:clean_solarized_light" }
     ];
 
+    await lightPicker.click({ timeout: 5_000 });
     for (const theme of lightThemes) {
-      await lightPicker.click({ timeout: 5_000 });
       await page
         .getByRole("option", { name: theme.name, exact: true })
         .first()
@@ -329,12 +326,15 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       ).toBeVisible({ timeout: 5_000 });
     }
 
-    await lightPicker.click({ timeout: 5_000 });
     await page
       .getByRole("option", { name: "Blue", exact: true })
       .first()
       .click({ timeout: 5_000 });
     await expect(lightPicker).toContainText("Blue", { timeout: 5_000 });
+    await expect(
+      page.getByRole("option", { name: "Blue", exact: true }).first()
+    ).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
 
     await closeSettings(page);
     await openAppearance(page);
@@ -346,6 +346,26 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     ).toBeVisible({ timeout: 5_000 });
   });
 
+  /**
+   * The Appearance mode controls: the "Different settings for dark mode"
+   * switch, the Light mode and Dark mode tabs it shows, and the colour scheme
+   * pickers for one or both modes.
+   */
+  function getAppearanceModeControls(page: import("@playwright/test").Page) {
+    const section = page.getByTestId("appearance-mode-section");
+    return {
+      section,
+      perModeSwitch: section
+        .getByTestId("toggle-per-mode-appearance")
+        .locator('input[type="checkbox"]'),
+      lightTab: section.getByRole("tab", { name: "Light mode" }),
+      darkTab: section.getByRole("tab", { name: "Dark mode" }),
+      familyPicker: section.getByTestId("color-scheme-family-picker"),
+      lightPicker: section.getByTestId("color-scheme-light-picker"),
+      darkPicker: section.getByTestId("color-scheme-dark-picker")
+    };
+  }
+
   test("Appearance: applying a profile with a mixed scheme pair shows separate light and dark pickers", async ({
     page
   }) => {
@@ -353,33 +373,42 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await ensureInAppOnHome(page);
     await openAppearance(page);
 
-    const section = page.getByTestId("color-scheme-section");
-    const familyPicker = section.getByTestId("color-scheme-family-picker");
-    const lightPicker = section.getByTestId("color-scheme-light-picker");
-    const darkPicker = section.getByTestId("color-scheme-dark-picker");
-    const mixedSwitch = section
-      .getByTestId("toggle-mixed-color-schemes")
-      .locator('input[type="checkbox"]');
+    const {
+      perModeSwitch,
+      lightTab,
+      darkTab,
+      familyPicker,
+      lightPicker,
+      darkPicker
+    } = getAppearanceModeControls(page);
+    const list = page.getByTestId("color-scheme-family-list");
 
-    await mixedSwitch.setChecked(true, { force: true });
+    await perModeSwitch.setChecked(true, { force: true });
+    await lightTab.click({ timeout: 5_000 });
     await lightPicker.click({ timeout: 5_000 });
     await page
       .getByRole("option", { name: "Red", exact: true })
       .first()
       .click({ timeout: 5_000 });
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden({ timeout: 5_000 });
+    await darkTab.click({ timeout: 5_000 });
     await darkPicker.click({ timeout: 5_000 });
     await page
       .getByRole("option", { name: "Blue", exact: true })
       .first()
       .click({ timeout: 5_000 });
-    await expect(
-      lightPicker.locator(
-        '[data-scheme-swatch="colorscheme:clean_tidyred_light"]'
-      )
-    ).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden({ timeout: 5_000 });
     await expect(
       darkPicker.locator(
         '[data-scheme-swatch="colorscheme:clean_tidyblue_dark"]'
+      )
+    ).toBeVisible({ timeout: 5_000 });
+    await lightTab.click({ timeout: 5_000 });
+    await expect(
+      lightPicker.locator(
+        '[data-scheme-swatch="colorscheme:clean_tidyred_light"]'
       )
     ).toBeVisible({ timeout: 5_000 });
 
@@ -393,9 +422,10 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .filter({ hasText: name });
     await expect(chip).toHaveAttribute("aria-pressed", "true");
 
-    await mixedSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false, { force: true });
     await expect(familyPicker).toContainText("Red", { timeout: 5_000 });
     await expect(lightPicker).toBeHidden();
+    await expect(lightTab).toBeHidden();
     await expect(
       profiles.getByTestId("appearance-profile-modified")
     ).toBeVisible({ timeout: 5_000 });
@@ -406,12 +436,14 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       profiles.getByTestId("appearance-profile-modified")
     ).toBeHidden({ timeout: 5_000 });
     await expect(familyPicker).toBeHidden();
-    await expect(mixedSwitch).toBeChecked();
+    await expect(perModeSwitch).toBeChecked();
+    await lightTab.click({ timeout: 5_000 });
     await expect(
       lightPicker.locator(
         '[data-scheme-swatch="colorscheme:clean_tidyred_light"]'
       )
     ).toBeVisible({ timeout: 5_000 });
+    await darkTab.click({ timeout: 5_000 });
     await expect(
       darkPicker.locator(
         '[data-scheme-swatch="colorscheme:clean_tidyblue_dark"]'
@@ -421,11 +453,14 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await closeSettings(page);
     await openAppearance(page);
     await expect(familyPicker).toBeHidden();
+    await expect(perModeSwitch).toBeChecked();
+    await lightTab.click({ timeout: 5_000 });
     await expect(
       lightPicker.locator(
         '[data-scheme-swatch="colorscheme:clean_tidyred_light"]'
       )
     ).toBeVisible({ timeout: 5_000 });
+    await darkTab.click({ timeout: 5_000 });
     await expect(
       darkPicker.locator(
         '[data-scheme-swatch="colorscheme:clean_tidyblue_dark"]'
@@ -440,7 +475,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .click();
     await page.locator('[data-context-menu-item-id="delete"]').click();
     await expect(chip).toHaveCount(0);
-    await mixedSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false, { force: true });
     await expect(familyPicker).toBeVisible({ timeout: 5_000 });
   });
 
@@ -451,18 +486,20 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await ensureInAppOnHome(page);
     await openAppearance(page);
 
-    const section = page.getByTestId("color-scheme-section");
-    const familyPicker = section.getByTestId("color-scheme-family-picker");
-    const lightPicker = section.getByTestId("color-scheme-light-picker");
-    const darkPicker = section.getByTestId("color-scheme-dark-picker");
-    const mixedSwitch = section
-      .getByTestId("toggle-mixed-color-schemes")
-      .locator('input[type="checkbox"]');
+    const {
+      perModeSwitch,
+      lightTab,
+      darkTab,
+      familyPicker,
+      lightPicker,
+      darkPicker
+    } = getAppearanceModeControls(page);
     const list = page.getByTestId("color-scheme-family-list");
     const search = list.getByTestId("color-scheme-search");
     const options = list.getByTestId("color-scheme-family-option");
 
-    await mixedSwitch.setChecked(true, { force: true });
+    await perModeSwitch.setChecked(true, { force: true });
+    await lightTab.click({ timeout: 5_000 });
     await expect(lightPicker).toBeVisible({ timeout: 10_000 });
 
     await lightPicker.click({ timeout: 5_000 });
@@ -477,7 +514,10 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
         '[data-scheme-swatch="colorscheme:clean_tidyblue_light"]'
       )
     ).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden({ timeout: 5_000 });
 
+    await darkTab.click({ timeout: 5_000 });
     await darkPicker.click({ timeout: 5_000 });
     await search.fill("oxide");
     await expect(options).toHaveCount(1);
@@ -488,12 +528,14 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
         '[data-scheme-swatch="colorscheme:clean_tidyoxide_dark"]'
       )
     ).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden({ timeout: 5_000 });
 
-    await mixedSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false, { force: true });
     await expect(familyPicker).toContainText("Default", { timeout: 5_000 });
   });
 
-  test("Appearance: Escape and keyboard picks close only the colour scheme list", async ({
+  test("Appearance: Escape closes only the colour scheme list, and keyboard picks keep it open", async ({
     page
   }) => {
     test.setTimeout(90_000);
@@ -501,20 +543,20 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openAppearance(page);
 
     const drawer = page.getByTestId("modal-appearance-settings");
-    const section = page.getByTestId("color-scheme-section");
-    const mixedSwitch = section
-      .getByTestId("toggle-mixed-color-schemes")
-      .locator('input[type="checkbox"]');
+    const { section, perModeSwitch, lightTab, darkTab } =
+      getAppearanceModeControls(page);
     const list = page.getByTestId("color-scheme-family-list");
     const search = list.getByTestId("color-scheme-search");
+    const name = /^Colour scheme /;
     const modes = [
-      { isMixed: false, name: /^Colour scheme / },
-      { isMixed: true, name: /^Light colour scheme / },
-      { isMixed: true, name: /^Dark colour scheme / }
+      { isPerMode: false, tab: undefined },
+      { isPerMode: true, tab: lightTab },
+      { isPerMode: true, tab: darkTab }
     ];
 
-    for (const { isMixed, name } of modes) {
-      await mixedSwitch.setChecked(isMixed, { force: true });
+    for (const { isPerMode, tab } of modes) {
+      await perModeSwitch.setChecked(isPerMode, { force: true });
+      if (tab) await tab.click({ timeout: 5_000 });
       const picker = section.getByRole("button", { name });
       await expect(picker).toBeVisible({ timeout: 5_000 });
       await expect(picker).toHaveAttribute("aria-expanded", "false");
@@ -539,13 +581,18 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
 
       await page.keyboard.press("Enter");
       await expect(list).toBeVisible({ timeout: 5_000 });
-      await list.getByRole("option", { name: "Red", exact: true }).focus();
+      const red = list.getByRole("option", { name: "Red", exact: true });
+      await red.focus();
       await page.keyboard.press("Enter");
+      await expect(red).toHaveAttribute("aria-selected", "true");
+      await expect(list).toBeVisible();
+      const pickedRed = section.getByRole("button", {
+        name: /^Colour scheme Red$/
+      });
+      await expect(pickedRed).toBeVisible({ timeout: 5_000 });
+      await page.keyboard.press("Escape");
       await expect(list).toBeHidden({ timeout: 5_000 });
-      const pickedName = new RegExp(`${name.source}Red$`);
-      await expect(
-        section.getByRole("button", { name: pickedName })
-      ).toBeFocused();
+      await expect(pickedRed).toBeFocused();
       await expect(drawer).toBeVisible();
     }
   });
@@ -558,21 +605,21 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openAppearance(page);
 
     const drawer = page.getByTestId("modal-appearance-settings");
-    const section = page.getByTestId("color-scheme-section");
-    const mixedSwitch = section
-      .getByTestId("toggle-mixed-color-schemes")
-      .locator('input[type="checkbox"]');
+    const { section, perModeSwitch, lightTab, darkTab } =
+      getAppearanceModeControls(page);
     const list = page.getByTestId("color-scheme-family-list");
     const search = list.getByTestId("color-scheme-search");
     const options = list.getByRole("option");
+    const name = /^Colour scheme /;
     const modes = [
-      { isMixed: false, name: /^Colour scheme / },
-      { isMixed: true, name: /^Light colour scheme / },
-      { isMixed: true, name: /^Dark colour scheme / }
+      { isPerMode: false, tab: undefined },
+      { isPerMode: true, tab: lightTab },
+      { isPerMode: true, tab: darkTab }
     ];
 
-    for (const { isMixed, name } of modes) {
-      await mixedSwitch.setChecked(isMixed, { force: true });
+    for (const { isPerMode, tab } of modes) {
+      await perModeSwitch.setChecked(isPerMode, { force: true });
+      if (tab) await tab.click({ timeout: 5_000 });
       const picker = section.getByRole("button", { name });
       await picker.focus();
       await page.keyboard.press("Enter");
@@ -600,6 +647,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       await page.keyboard.press("ArrowDown");
       const second = (await options.nth(1).innerText()).trim();
       await page.keyboard.press("Enter");
+      await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+      await expect(list).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(list).toBeHidden({ timeout: 5_000 });
       await expect(
         section.getByRole("button", {
@@ -1319,7 +1369,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
   }
 });
 
-test.describe("settings - Accessibility (shared) @settings", () => {
+test.describe("settings - Interface size (shared) @settings", () => {
   test.beforeEach(async ({ page }) => {
     await page.route("**/*", (route) => {
       const reqUrl = route.request().url();
@@ -1328,7 +1378,11 @@ test.describe("settings - Accessibility (shared) @settings", () => {
     });
   });
 
-  async function openAccessibility(page: import("@playwright/test").Page) {
+  /**
+   * Opens Appearance from the Settings sidebar and waits for its Interface
+   * size setting. Returns the slider and the label that names the size.
+   */
+  async function openInterfaceSize(page: import("@playwright/test").Page) {
     await openSettings(page);
     await expect(
       page.getByText("Settings", { exact: true }).first()
@@ -1337,181 +1391,107 @@ test.describe("settings - Accessibility (shared) @settings", () => {
     });
     await page
       .getByTestId("settings-sidebar")
-      .getByRole("button", { name: /^Accessibility$/i })
+      .getByRole("button", { name: /^Appearance$/i })
       .click({ timeout: 5_000 });
+    const setting = page.getByTestId("interface-size-setting");
+    await expect(setting).toBeVisible({ timeout: 10_000 });
+    return {
+      setting,
+      slider: setting.getByRole("slider"),
+      label: setting.getByTestId("interface-size-value")
+    };
   }
 
-  function getBlockSizingOptionButton(
-    page: import("@playwright/test").Page,
-    label: "smaller" | "default" | "larger"
-  ) {
-    return page
-      .getByText(label, { exact: true })
-      .locator("..")
-      .getByRole("button", { name: "Abc" });
-  }
-
-  test("Accessibility: navigate and assert panel and Block sizing options visible", async ({
+  test("Interface size: Appearance shows the size slider and its range", async ({
     page
   }) => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
-    await openAccessibility(page);
+    const { setting, slider, label } = await openInterfaceSize(page);
 
     await expect(
-      page.getByText("Accessibility", { exact: true }).first()
-    ).toBeVisible({
-      timeout: 5_000
-    });
+      setting.getByText("Interface size", { exact: true })
+    ).toBeVisible({ timeout: 5_000 });
+    await expect(setting.getByText("Smaller", { exact: true })).toBeVisible();
+    await expect(setting.getByText("Larger", { exact: true })).toBeVisible();
+    await expect(slider).toHaveAttribute("min", "0");
+    await expect(slider).toHaveAttribute("max", "2");
+    await expect(slider).toHaveValue("1");
+    await expect(label).toHaveText("Default");
     await expect(
-      page.getByText("Block sizing", { exact: true }).first()
-    ).toBeVisible({
-      timeout: 5_000
-    });
-    await expect(
-      page.getByText("smaller", { exact: true }).first()
-    ).toBeVisible({
-      timeout: 5_000
-    });
-    await expect(
-      page.getByText("default", { exact: true }).first()
-    ).toBeVisible({
-      timeout: 5_000
-    });
-    await expect(page.getByText("larger", { exact: true }).first()).toBeVisible(
-      {
-        timeout: 5_000
-      }
-    );
-    await expect(page.getByRole("button", { name: "Abc" }).first()).toBeVisible(
-      { timeout: 5_000 }
-    );
+      page
+        .getByTestId("settings-sidebar")
+        .getByRole("button", { name: /^Accessibility$/i })
+    ).toHaveCount(0);
   });
 
-  test("Accessibility: select smaller, default, larger and verify selection state", async ({
+  test("Interface size: smaller, default and larger name the size they set", async ({
     page
   }) => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
-    await openAccessibility(page);
+    const { slider, label } = await openInterfaceSize(page);
 
-    const smallerBtn = getBlockSizingOptionButton(page, "smaller");
-    const defaultBtn = getBlockSizingOptionButton(page, "default");
-    const largerBtn = getBlockSizingOptionButton(page, "larger");
+    await slider.fill("0");
+    await expect(label).toHaveText("Smaller -2");
 
-    await smallerBtn.click({ timeout: 5_000 });
-    await expect(smallerBtn).toHaveClass(/bg-aps1/);
+    await slider.fill("2");
+    await expect(label).toHaveText("Larger +2");
 
-    await largerBtn.click({ timeout: 5_000 });
-    await expect(largerBtn).toHaveClass(/bg-aps1/);
-
-    await defaultBtn.click({ timeout: 5_000 });
-    await expect(defaultBtn).toHaveClass(/bg-aps1/);
+    await slider.fill("1");
+    await expect(label).toHaveText("Default");
 
     await closeSettings(page);
-    await openAccessibility(page);
-    await expect(getBlockSizingOptionButton(page, "default")).toHaveClass(
-      /bg-aps1/
-    );
+    const reopened = await openInterfaceSize(page);
+    await expect(reopened.slider).toHaveValue("1");
+    await expect(reopened.label).toHaveText("Default");
   });
 
-  test("Accessibility: change Block sizing to larger, close and reopen, verify persistence", async ({
+  test("Interface size: a larger size stays after closing and reopening", async ({
     page
   }) => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
-    await openAccessibility(page);
+    const { slider, label } = await openInterfaceSize(page);
 
-    const largerBtn = getBlockSizingOptionButton(page, "larger");
-    await largerBtn.click({ timeout: 5_000 });
-    await expect(largerBtn).toHaveClass(/bg-aps1/);
+    await slider.fill("2");
+    await expect(label).toHaveText("Larger +2");
 
-    await page.getByTestId("modal-close").click({ timeout: 5_000 });
-    await expect(page.getByRole("dialog")).toBeHidden({ timeout: 5_000 });
+    await closeSettings(page);
+    const reopened = await openInterfaceSize(page);
+    await expect(reopened.slider).toHaveValue("2");
+    await expect(reopened.label).toHaveText("Larger +2");
 
-    await openAccessibility(page);
-    const largerBtnAfter = getBlockSizingOptionButton(page, "larger");
-    await expect(largerBtnAfter).toHaveClass(/bg-aps1/);
+    await reopened.slider.fill("1");
+    await expect(reopened.label).toHaveText("Default");
   });
 
-  test("Accessibility: change Block sizing and verify root font size (visual impact)", async ({
+  test("Interface size: changing it changes the root font size", async ({
     page
-  }, testInfo) => {
-    test.skip(
-      testInfo.project.name === Product.NUCLEUM ||
-        testInfo.project.name === Product.POINTRON,
-      "Known bug: sizing visually stays the same on Nucleum and Pointron"
-    );
+  }) => {
     test.setTimeout(60_000);
     await ensureInAppOnHome(page);
-    const getTodayButtonFontSizePx = async () => {
-      const todayBtn = page.getByRole("button", { name: /^Today$/i }).first();
-      await expect(todayBtn).toBeVisible({ timeout: 10_000 });
-      const size = await todayBtn.evaluate((el) => {
-        const px = getComputedStyle(el).fontSize;
-        return parseFloat(px) || 0;
-      });
-      expect(size).toBeGreaterThan(0);
-      return size;
-    };
+    const rootFontSize = () =>
+      page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).fontSize)
+      );
 
-    const waitForFontSizeToBe = async (
-      predicate: (size: number) => boolean,
-      timeoutMs = 8_000
-    ) => {
-      let last = 0;
-      await expect
-        .poll(
-          async () => {
-            last = await getTodayButtonFontSizePx();
-            return predicate(last);
-          },
-          { message: "waitForFontSizeToBe: toBe true", timeout: timeoutMs }
-        )
-        .toBe(true);
-      return last;
-    };
+    const { slider, label } = await openInterfaceSize(page);
+    await slider.fill("1");
+    await expect(label).toHaveText("Default");
+    const fontSizeDefault = await rootFontSize();
+    expect(fontSizeDefault).toBeGreaterThan(0);
 
-    await openAccessibility(page);
-    const defaultButton = getBlockSizingOptionButton(page, "default");
-    await defaultButton.click({ timeout: 5_000 });
-    await expect(defaultButton).toHaveClass(/bg-aps1/);
-    await closeSettings(page);
-    await openAccessibility(page);
-    await expect(getBlockSizingOptionButton(page, "default")).toHaveClass(
-      /bg-aps1/
-    );
-    await closeSettings(page);
-    const fontSizeDefault = await getTodayButtonFontSizePx();
+    await slider.fill("2");
+    await expect(label).toHaveText("Larger +2");
+    await expect.poll(rootFontSize).toBeGreaterThan(fontSizeDefault);
 
-    await openAccessibility(page);
-    const largerButton = getBlockSizingOptionButton(page, "larger");
-    await largerButton.click({ timeout: 5_000 });
-    await expect(largerButton).toHaveClass(/bg-aps1/);
-    await closeSettings(page);
-    await openAccessibility(page);
-    await expect(getBlockSizingOptionButton(page, "larger")).toHaveClass(
-      /bg-aps1/
-    );
-    await closeSettings(page);
-    const fontSizeLarger = await waitForFontSizeToBe(
-      (s) => s > fontSizeDefault
-    );
-    expect(fontSizeLarger).toBeGreaterThan(fontSizeDefault);
+    await slider.fill("0");
+    await expect(label).toHaveText("Smaller -2");
+    await expect.poll(rootFontSize).toBeLessThan(fontSizeDefault);
 
-    await openAccessibility(page);
-    const smallerButton = getBlockSizingOptionButton(page, "smaller");
-    await smallerButton.click({ timeout: 5_000 });
-    await expect(smallerButton).toHaveClass(/bg-aps1/);
-    await closeSettings(page);
-    await openAccessibility(page);
-    await expect(getBlockSizingOptionButton(page, "smaller")).toHaveClass(
-      /bg-aps1/
-    );
-    await closeSettings(page);
-    const fontSizeSmaller = await waitForFontSizeToBe(
-      (s) => s < fontSizeDefault
-    );
-    expect(fontSizeSmaller).toBeLessThan(fontSizeDefault);
+    await slider.fill("1");
+    await expect(label).toHaveText("Default");
+    await expect.poll(rootFontSize).toBe(fontSizeDefault);
   });
 });
