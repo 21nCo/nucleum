@@ -146,8 +146,7 @@ export const products: Record<string, IAppConfigBase> = {
           "session-settings",
           MemotronAction.NODE_SETTINGS,
           Action.DATETIME_SETTINGS,
-          Action.SHORTCUTS,
-          Action.ACCESSIBILITY
+          Action.SHORTCUTS
         ],
         section: "customization"
       },
@@ -197,8 +196,7 @@ export const products: Record<string, IAppConfigBase> = {
           Action.APPEARANCE_SETTINGS,
           MemotronAction.NODE_SETTINGS,
           Action.DATETIME_SETTINGS,
-          Action.SHORTCUTS,
-          Action.ACCESSIBILITY
+          Action.SHORTCUTS
         ],
         section: "customization"
       },
@@ -242,8 +240,7 @@ export const products: Record<string, IAppConfigBase> = {
           "analytics-settings",
           "session-settings",
           Action.DATETIME_SETTINGS,
-          Action.SHORTCUTS,
-          Action.ACCESSIBILITY
+          Action.SHORTCUTS
         ],
         section: "customization"
       },

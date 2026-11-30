@@ -49,6 +49,8 @@ export enum UIState {
    * another window does not reopen a session whose reset is still being written
    */
   closedFocusSessionId = "closedFocusSessionId",
+  /** Side nav items recently opened in each space on this device, newest first, by space id. */
+  spaceRecentItems = "spaceRecentItems",
   //Memotron
   /**
    * List of recently used capture shortcuts on capture page

@@ -54,7 +54,9 @@
       lightLabel: lightScheme?.label,
       darkLabel: darkScheme?.label,
       appStyle: style,
-      typeface: profile.settings.typeface
+      darkAppStyle: profile.settings.darkAppStyle,
+      typeface: profile.settings.typeface,
+      darkTypeface: profile.settings.darkTypeface
     })
   );
   const hasMenu = $derived(!profile.isBuiltIn && (onRename || onDelete));
