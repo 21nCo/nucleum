@@ -122,5 +122,6 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await besidePane.getByText(noteBody, { exact: true }).click();
   await expect(
     page.getByTestId("top-bar-context-zone").getByTestId("top-bar-page-title")
+      .getByText(besideRecord.label, { exact: true })
   ).toHaveText(besideRecord.label);
 });
