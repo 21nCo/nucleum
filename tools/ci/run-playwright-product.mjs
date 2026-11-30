@@ -69,8 +69,8 @@ function validateArgs(args) {
     throw new Error("Expected --shard to look like 1/4");
   }
 
-  if (trace && !["on", "off", "on-first-retry", "on-all-retries", "retain-on-failure", "retain-on-first-failure"].includes(trace)) {
-    throw new Error("Expected --trace to be a Playwright trace mode");
+  if (trace && !/^[a-z]+(?:-[a-z]+)*$/.test(trace)) {
+    throw new Error("Expected --trace to be a Playwright trace mode name (Playwright validates which)");
   }
   if (retries && !/^\d+$/.test(retries)) {
     throw new Error("Expected --retries to be a non-negative integer");
