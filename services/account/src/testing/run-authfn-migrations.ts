@@ -422,6 +422,7 @@ async function stoppedCase(pg: DisposablePostgres): Promise<void> {
   );
   stopped.sql(`SELECT pg_terminate_backend(${pid})`);
   const result = await interrupted;
+  assert.notEqual(result.status, null, "stopped: authfn:migrate hung after its session was terminated and was killed");
   assert.notEqual(result.status, 0, "stopped: authfn:migrate succeeded although its session was terminated");
   await holder.release();
   assert.deepEqual(advisoryHolders(stopped), [], "stopped: the advisory lock outlived the terminated session");

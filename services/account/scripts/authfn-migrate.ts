@@ -2,8 +2,8 @@ import path from "node:path";
 import process from "node:process";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import postgres from "postgres";
-import config from "../drizzle.authfn.config";
+import { openAuthfnMigrationClient } from "../src/db/authfn-migration-client.js";
+import config, { authfnConnection } from "../drizzle.authfn.config";
 
 /**
  * Applies the AuthFn migration history (`drizzle/authfn`, journal
@@ -21,10 +21,9 @@ export const AUTHFN_MIGRATION_LOCK_TIMEOUT = "10s";
 
 const serviceDir = path.resolve(import.meta.dirname, "..");
 const lockKey = "nucleus_account authfn migrations";
-const { out, migrations, dbCredentials } = config as {
+const { out, migrations } = config as {
   out: string;
   migrations: { schema: string; table: string };
-  dbCredentials: { url: string } | Record<string, unknown>;
 };
 
 let sessionLost = false;
@@ -41,10 +40,7 @@ const options = {
     void sql.end({ timeout: 0 });
   }
 };
-const sql =
-  "url" in dbCredentials && typeof dbCredentials.url === "string"
-    ? postgres(dbCredentials.url, options)
-    : postgres({ ...dbCredentials, ...options });
+const sql = openAuthfnMigrationClient(authfnConnection, options);
 
 try {
   await sql.unsafe(`SET lock_timeout = '${AUTHFN_MIGRATION_LOCK_TIMEOUT}'`);

@@ -56,8 +56,8 @@ const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
 
 if (!dryRun) {
   for (const region of regions) {
-    migrateDatafnDatabase(region);
-    migrateAuthfnDatabase(region);
+    migrateRegionalDatabase(region, { prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' });
+    migrateRegionalDatabase(region, { prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' });
   }
 }
 
@@ -80,42 +80,25 @@ function deployWorker(wranglerEnv) {
   run('wrangler', ['deploy', '--config', wranglerConfig, '--env', wranglerEnv, ...(dryRun ? ['--dry-run'] : []), ...bundleArgs]);
 }
 
-function migrateDatafnDatabase(region) {
-  const variable = `DATAFN_${region}_DATABASE_URL`
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_');
-  const databaseUrl = process.env[variable]?.trim();
-  if (!databaseUrl) {
-    console.error(`Cannot deploy ${environment}/${region}; set the ${variable} secret.`);
-    process.exit(1);
-  }
-  const rootCaVariable = `DATAFN_${region}_ROOT_CA_PEM`
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_');
-  run('npm', ['run', 'datafn:migrate'], {
-    DATAFN_DATABASE_URL: databaseUrl,
-    DATAFN_DEPLOY_ENVIRONMENT: environment,
-    DATAFN_DEV_ROOT_CA_PEM: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
-  });
-}
-
 /**
- * Applies the AuthFn migration history to one region's account database
- * (`AUTHFN_<REGION>_DATABASE_URL`) before any worker deploys. Dev deploys may
- * pin that database's root CA with `AUTHFN_<REGION>_ROOT_CA_PEM`.
+ * Applies one migration history to one region's database before any worker
+ * deploys. The URL comes from `<prefix>_<REGION>_DATABASE_URL` and is passed to
+ * the npm script as `urlEnv`; dev deploys may pin that database's root CA with
+ * `<prefix>_<REGION>_ROOT_CA_PEM`. A missing URL or a failed migration stops
+ * the deploy.
  */
-function migrateAuthfnDatabase(region) {
-  const variable = regionVariable('AUTHFN', region, 'DATABASE_URL');
+function migrateRegionalDatabase(region, { prefix, script, urlEnv }) {
+  const variable = regionVariable(prefix, region, 'DATABASE_URL');
   const databaseUrl = process.env[variable]?.trim();
   if (!databaseUrl) {
     console.error(`Cannot deploy ${environment}/${region}; set the ${variable} secret.`);
     process.exit(1);
   }
-  const rootCaVariable = regionVariable('AUTHFN', region, 'ROOT_CA_PEM');
-  run('npm', ['run', 'authfn:migrate'], {
-    DATABASE_URL: databaseUrl,
-    AUTHFN_DEPLOY_ENVIRONMENT: environment,
-    AUTHFN_DEV_ROOT_CA_PEM: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
+  const rootCaVariable = regionVariable(prefix, region, 'ROOT_CA_PEM');
+  run('npm', ['run', script], {
+    [urlEnv]: databaseUrl,
+    [`${prefix}_DEPLOY_ENVIRONMENT`]: environment,
+    [`${prefix}_DEV_ROOT_CA_PEM`]: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
   });
 }
 

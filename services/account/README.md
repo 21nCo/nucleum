@@ -84,8 +84,11 @@ a Postgres advisory lock, reads the journal and applies the history on one
 session, so concurrent runs apply it once, and its 10 s `lock_timeout` makes a
 run that waits on that lock or on a busy AuthFn table fail instead of queueing
 auth traffic. Deploys refuse a region whose variable is missing or whose
-migration fails. Configure these environment-scoped
-GitHub secrets under the same TLS rules as DataFn, with the optional dev CA
+migration fails. `authfn:migrate` connects with postgres.js, so a remote URL
+must use `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`
+(exact lowercase values; any other `sslrootcert` and any repeated TLS parameter
+are refused), and a dev URL with a pinned CA must name exactly one host.
+Configure these environment-scoped GitHub secrets, with the optional dev CA
 variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
 `AUTHFN_EUWEST_ROOT_CA_PEM`:
 

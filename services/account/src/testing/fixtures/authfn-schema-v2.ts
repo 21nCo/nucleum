@@ -1,7 +1,9 @@
-// Fixture: services/account/src/db/generated/authfn-schema.ts as it was before
-// the AuthFn migration history (AuthFn schema v2). run-authfn-migrations.ts
-// builds a database from it with `drizzle-kit push`, the way `db:push` built
-// the account databases, to prove the history applies on top of one.
+/**
+ * Fixture: services/account/src/db/generated/authfn-schema.ts as it was before
+ * the AuthFn migration history (AuthFn schema v2). run-authfn-migrations.ts
+ * builds a database from it with `drizzle-kit push`, the way `db:push` built
+ * the account databases, to prove the history applies on top of one.
+ */
 
 /**
  * Auto-generated Drizzle schema for authfn
