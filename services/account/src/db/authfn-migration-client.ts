@@ -86,19 +86,21 @@ export function parseAuthfnDatabaseUrl(env: Record<string, string | undefined>):
     throw invalid("DATABASE_URL must name exactly one host by DNS name or IPv4 address, with a numeric port 1-65535");
   }
 
-  const keys = [...new URLSearchParams(query).keys()];
-  const unsupported = [...new Set(keys.filter((key) => !QUERY_KEYS.has(key)))];
-  if (unsupported.length > 0) {
-    throw invalid(`DATABASE_URL supports only the query parameters ${[...QUERY_KEYS].join(", ")}; remove: ${unsupported.join(", ")}`);
-  }
-  if (new Set(keys).size !== keys.length) throw invalid("DATABASE_URL must not repeat a query parameter");
-
   let tls: ReturnType<typeof postgresUrlTarget>;
   try {
     tls = postgresUrlTarget(value);
   } catch {
     throw invalid("DATABASE_URL must be a valid URL");
   }
+  // The allowlist reads the same query parameters that decide TLS below, so a
+  // query the two readings split differently (such as `??sslmode=...`) is refused.
+  // Errors name the problem by count only, never URL content.
+  const keys = [...tls.searchParams.keys()];
+  const unsupported = new Set(keys.filter((key) => !QUERY_KEYS.has(key))).size;
+  if (query.startsWith("?") || unsupported > 0) {
+    throw invalid(`DATABASE_URL has ${Math.max(unsupported, 1)} unsupported query parameter(s); it supports only ${[...QUERY_KEYS].join(", ")}`);
+  }
+  if (new Set(keys).size !== keys.length) throw invalid("DATABASE_URL must not repeat a query parameter");
   if (!["postgres:", "postgresql:"].includes(tls.protocol) || tls.hosts.length !== 1 || tls.hosts[0] !== host) {
     throw invalid("DATABASE_URL is read differently by postgres.js");
   }

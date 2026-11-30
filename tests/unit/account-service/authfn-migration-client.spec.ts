@@ -178,9 +178,30 @@ describe("authfn:migrate DATABASE_URL", () => {
     ["an sslrootcert file", "postgres://authfn@db.example/account?sslrootcert=/etc/ca.pem&sslmode=verify-full"],
     ["a repeated TLS parameter", "postgres://authfn@db.example/account?sslmode=verify-full&sslmode=disable"],
     ["a verifying URL with an IP address", "postgres://authfn@203.0.113.10/account?sslmode=verify-full"],
-    ["a loopback URL with sslmode=require", "postgres://authfn@localhost/account?sslmode=require"]
+    ["a loopback URL with sslmode=require", "postgres://authfn@localhost/account?sslmode=require"],
+    ["a doubled ? before sslmode=require on loopback", "postgres://authfn@localhost/account??sslmode=require"],
+    ["a doubled ? before sslrootcert on loopback", "postgres://authfn@localhost/account??sslrootcert=not-system"],
+    ["a doubled ? before sslmode=verify-full on a remote host", "postgres://authfn@db.example/account??sslmode=verify-full"]
   ] as [string, string, Record<string, string>?][])("refuses %s before any client exists", (_name, value, extra = {}) => {
     expect(() => parseAuthfnDatabaseUrl({ ...url(value), ...extra })).toThrow(/^AUTHFN_MIGRATION_DATABASE_URL_INVALID: /);
+  });
+
+  it.each([
+    ["a bare unsupported key", "postgres://authfn@db.example/account?sslmode=verify-full&test-password-value"],
+    ["an unsupported key with a value", "postgres://authfn@db.example/account?sslmode=verify-full&test-password-value=test-secret-value"],
+    ["a percent-encoded unsupported key", "postgres://authfn@db.example/account?sslmode=verify-full&test%2Dpassword%2Dvalue"],
+    ["an unsupported key on loopback", "postgres://authfn@localhost/account?test-password-value"],
+    ["an unsupported key after a doubled ?", "postgres://authfn@localhost/account??test-password-value"],
+    ["an unsupported key on a dev deploy", "postgres://authfn@db.example/account?sslmode=require&test-password-value", pinnedEnv]
+  ] as [string, string, Record<string, string>?][])("names %s by count only, never by its URL content", (_name, value, extra = {}) => {
+    let message = "";
+    try {
+      parseAuthfnDatabaseUrl({ ...url(value), ...extra });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/^AUTHFN_MIGRATION_DATABASE_URL_INVALID: DATABASE_URL has \d+ unsupported query parameter/);
+    expect(message).not.toMatch(/test|password|secret|value/i);
   });
 });
 

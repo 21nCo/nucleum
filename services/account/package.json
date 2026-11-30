@@ -112,6 +112,7 @@
     "authfn-v3-multi-region": "npm:@authfn/multi-region@0.2.6",
     "authfn-v3-native-handoff": "npm:@authfn/native-handoff@0.3.1",
     "authfn-v3-password": "npm:@authfn/password@0.3.0",
+    "authfn-v3-schema-plugin": "npm:@authfn/schema-plugin@0.1.5",
     "authfn-v3-social-oauth": "npm:@authfn/social-oauth@0.2.4",
     "authfn-v3-two-factor": "npm:@authfn/two-factor@0.2.1",
     "cac": "^6.7.14",
