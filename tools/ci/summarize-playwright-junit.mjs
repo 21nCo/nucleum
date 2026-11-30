@@ -111,7 +111,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
   lines.push(`| **all** | | ${total.passed} | ${total.failed} | ${total.skipped} |`, "");
 
   if (missingShards.length > 0) {
-    lines.push("## Shards with no results (the job failed before Playwright wrote a report)", "");
+    lines.push("## Shards with no JUnit results", "");
     for (const entry of missingShards) lines.push(`- ${entry.product} shard ${entry.shard}`);
     lines.push("");
   }
