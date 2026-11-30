@@ -40,7 +40,9 @@ async function openLinks(page: Page) {
 
 /** Verifies the record identity and its unique visible body after navigation. */
 async function expectRecord(page: Page, label: string, body: string) {
-  await expect(page.getByTestId("top-bar-page-title")).toHaveText(label);
+  const title = page.locator("[data-context-zone-pane='page']").getByPlaceholder("Node title", { exact: true });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveText(label);
   await expect(page.locator("#mdContent")).toContainText(body);
 }
 
