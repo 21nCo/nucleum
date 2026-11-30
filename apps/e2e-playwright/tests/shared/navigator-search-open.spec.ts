@@ -4,6 +4,7 @@ import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.conf
 import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../utils/helpers";
+import { expectAnyLocatorVisible } from "../utils/locator-assertions";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 
 /** Selects a visible search result with arrows without assuming type ranking. */
@@ -86,17 +87,17 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   const primaryContent = hasTasks
     ? pagePane.getByTestId("task-name-input")
     : pagePane.getByText(besideRecord.label, { exact: true });
-  const primaryIdentity = hasTasks
-    ? pagePane.getByTestId("task-name-input")
-    : page.getByTestId("collection-top-bar-title").or(
+  const primaryIdentities = hasTasks
+    ? [pagePane.getByTestId("task-name-input")]
+    : [page.getByTestId("collection-top-bar-title"),
         page.getByRole("button", {
           name: `Focus pane: ${primaryRecord.label}`,
           exact: true
         })
-      );
+      ];
   await expect(pagePane).toBeVisible();
   await expect(primaryContent).toBeVisible();
-  await expect(primaryIdentity).toBeVisible();
+  const primaryIdentity = await expectAnyLocatorVisible(primaryIdentities);
   if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(primaryIdentity).toHaveText(primaryRecord.label);
   await expect(page.locator("[data-context-zone-pane='besidePage']")).toHaveCount(0);
@@ -115,9 +116,9 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await expect(besidePane.locator("#mdContent")).toContainText(noteBody);
   await expect(pagePane).toBeVisible();
   await expect(primaryContent).toBeVisible();
-  await expect(primaryIdentity).toBeVisible();
-  if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
-  else await expect(primaryIdentity).toHaveText(primaryRecord.label);
+  const retainedPrimaryIdentity = await expectAnyLocatorVisible(primaryIdentities);
+  if (hasTasks) await expect(retainedPrimaryIdentity).toHaveValue(primaryRecord.label);
+  else await expect(retainedPrimaryIdentity).toHaveText(primaryRecord.label);
   await besidePane.getByText(noteBody, { exact: true }).click();
   await expect(
     page.getByTestId("top-bar-context-zone").getByTestId("top-bar-page-title")
