@@ -274,25 +274,26 @@ function openingQuote(sql: string, index: number): string | null {
   return DOLLAR_TAG.exec(sql)?.[0] ?? null;
 }
 
-const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, or a $ that opens no closed ASCII $tag$ quote)";
+const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, a $ that opens no closed ASCII $tag$ quote, or dynamic EXECUTE)";
 const DESTRUCTIVE = /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i;
 
 /**
- * The first destructive keyword in `sql` as written (comments and strings
- * included, so no misread can hide one) or once comments are removed (so a
- * comment cannot split one), a note that it cannot be read, or null.
+ * The first destructive keyword in `sql` once comments are removed (so a
+ * comment can neither split one nor hold a false one), a note that it cannot
+ * be read (including a dynamic `EXECUTE`, whose SQL is built at run time),
+ * or null.
  */
 function destructiveStatement(sql: string): string | null {
   const statements = stripSqlComments(sql);
-  if (statements === null) return UNREADABLE;
-  return DESTRUCTIVE.exec(sql)?.[0] ?? DESTRUCTIVE.exec(statements)?.[0] ?? null;
+  if (statements === null || /\bEXECUTE\b/i.test(statements)) return UNREADABLE;
+  return DESTRUCTIVE.exec(statements)?.[0] ?? null;
 }
 
 for (const [statement, found] of [
   ["DELETE/**/FROM nucleus_account_users", "DELETE FROM"],
   ["DELETE -- keep\nFROM nucleus_account_users", "DELETE \nFROM"],
   ["DROP/* a /* nested */ comment */TABLE nucleus_account_users", "DROP"],
-  ["/* a comment */ CREATE TABLE t (id text); -- a note", null],
+  ["/* DROP TABLE */ CREATE TABLE t (id text); -- DELETE FROM t", null],
   ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
   ['CREATE TABLE "audit/*" (id int); DROP TABLE accounts', "DROP"],
   ['CREATE TABLE "audit--" (id int); DELETE FROM accounts', "DELETE FROM"],
@@ -307,7 +308,8 @@ for (const [statement, found] of [
   ["SELECT 1 AS x$$, '$$/*'; DROP TABLE t; -- */", "DROP"],
   ["DO $$ BEGIN DELETE -- prune\nFROM t; END $$", "DELETE \nFROM"],
   ["DO $$ BEGIN ALTER TABLE t ALTER/**/COLUMN c TYPE bigint; END $$", "ALTER COLUMN"],
-  ["DO $a$ BEGIN EXECUTE $b$ DELETE/**/FROM t $b$; END $a$", "DELETE FROM"],
+  ["DO $a$ BEGIN EXECUTE $b$ DELETE/**/FROM t $b$; END $a$", UNREADABLE],
+  ["DO $$ BEGIN EXECUTE 'DELETE/**/FROM nucleus_account_users'; END $$;", UNREADABLE],
   ["DO $$ BEGIN RAISE NOTICE $m$it's$m$; DELETE/**/FROM t; END $$", "DELETE FROM"],
   ["DO $$ BEGIN DELETE/**/FROM t", UNREADABLE],
   ["DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id); EXCEPTION WHEN duplicate_object THEN null; END $$;", null],
