@@ -70,7 +70,7 @@ test("summarizeDirectory attributes run errors and lists missing shards", () => 
 test("parses the shard count per app", () => {
   assert.equal(parseShards("3"), 3);
   assert.deepEqual(parseShards("nucleum:3,memotron:2"), { nucleum: 3, memotron: 2 });
-  assert.equal(parseShards("x"), 2);
+  for (const bad of ["x", "three", "nucleum:1:3", "nucleus:3", "nucleum:0"]) assert.throws(() => parseShards(bad));
 });
 
 test("expects the per-app shard counts", () => {

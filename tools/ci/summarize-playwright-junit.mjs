@@ -145,17 +145,14 @@ export function shardOfFile(fileName) {
   return /-(\d+)\.(?:xml|json)$/.exec(path.basename(fileName))?.[1] ?? "?";
 }
 
-/** Parse `--shards`: a count for every app (`2`) or per app (`nucleum:3,pointron:3,memotron:2`); bad input means 2. */
+/** Parse `--shards`: a count for every app (`2`) or per app (`nucleum:3,pointron:3,memotron:2`). Bad input throws. */
 export function parseShards(value) {
-  const entries = value.split(",").map((part) => part.split(":"));
-  if (entries.length === 1 && entries[0].length === 1) {
-    const count = Number(entries[0][0]);
-    return Number.isInteger(count) && count > 0 ? count : 2;
-  }
+  if (/^[1-9]\d*$/.test(value)) return Number(value);
   const result = {};
-  for (const [name, count] of entries) {
-    if (products.includes(name) && Number.isInteger(Number(count)) && Number(count) > 0) result[name] = Number(count);
-    else console.error(`summarize-playwright-junit: ignoring bad --shards entry "${[name, count].join(":")}"`);
+  for (const entry of value.split(",")) {
+    const match = /^(nucleum|pointron|memotron):([1-9]\d*)$/.exec(entry);
+    if (!match) throw new Error(`bad --shards entry "${entry}" (use 2 or nucleum:3,pointron:3,memotron:2)`);
+    result[match[1]] = Number(match[2]);
   }
   return result;
 }
@@ -197,7 +194,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     process.exit(2);
   }
   const shardsArg = process.argv.find((arg) => arg.startsWith("--shards="));
-  const shards = parseShards(shardsArg ? shardsArg.slice("--shards=".length) : "2");
+  let shards;
+  try {
+    shards = parseShards(shardsArg ? shardsArg.slice("--shards=".length) : "2");
+  } catch (error) {
+    console.error(`summarize-playwright-junit: ${error.message}`);
+    process.exit(2);
+  }
   const topArg = process.argv.find((arg) => arg.startsWith("--top="));
   const top = topArg ? Number(topArg.slice("--top=".length)) : 10;
   process.stdout.write(`${summarizeDirectory(dir, Number.isInteger(top) && top > 0 ? top : 10, shards)}\n`);
