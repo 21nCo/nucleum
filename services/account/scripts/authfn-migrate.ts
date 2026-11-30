@@ -14,8 +14,8 @@ import config from "../drizzle.authfn.config";
  * `drizzle.__drizzle_migrations_authfn`) on ONE Postgres session built from
  * the single parse of `DATABASE_URL` (parseAuthfnDatabaseUrl). The session
  * bounds each lock wait and statement, proves it reached the parsed database
- * as the parsed user (and over TLS when remote), refuses AuthFn tables that
- * resolve outside `public`, pins `search_path`, and only then takes the
+ * as the parsed user (and over TLS when remote), refuses AuthFn tables in any
+ * schema but `public`, pins `search_path`, and only then takes the
  * advisory lock that serializes runs
  * (prepareAuthfnMigrationSession). The lock, the journal read and the
  * migration transaction share that session, and losing the session aborts

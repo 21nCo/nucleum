@@ -261,23 +261,26 @@ export async function assertAuthfnSessionTarget(sql: Sql, target: AuthfnMigratio
 }
 
 /**
- * Refuses a database whose AuthFn tables sit in a schema other than `public`
- * that is on the session's default `search_path` (such as a role-named schema
- * `db:push` created them in). The runtime resolves AuthFn tables through that
- * path while `authfn:migrate` migrates `public`, so migrating would build a
- * second, empty set there. Throws naming each such schema.
+ * Refuses a database that holds an AuthFn table in any schema other than
+ * `public` (such as a role-named schema `db:push` created it in). The runtime
+ * resolves AuthFn tables by unqualified name through its own role's
+ * `search_path`, which this session cannot see, while `authfn:migrate`
+ * migrates `public` alone; migrating would build and journal a second, empty
+ * store while the runtime may still read the other one. Throws naming each
+ * such schema.
  */
-export async function assertAuthfnTablesInPublic(sql: Sql): Promise<void> {
+export async function assertAuthfnTablesOnlyInPublic(sql: Sql): Promise<void> {
   const rows = await sql<{ schema: string }[]>`
     SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relname::text = ANY(${sql.array(AUTHFN_TABLE_NAMES)}::text[])
-      AND n.nspname <> 'public' AND n.nspname = ANY(current_schemas(false))
+    WHERE c.relname::text = ANY(${sql.array(AUTHFN_TABLE_NAMES)}::text[]) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+      AND n.nspname <> 'public' AND n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_'
     ORDER BY 1`;
   if (rows.length > 0) {
     const schemas = rows.map((row) => `"${row.schema}"`).join(", ");
     throw new Error(
-      `${SCHEMA_CONFLICT}: AuthFn tables resolve to schema ${schemas} on the session search_path, but authfn:migrate migrates only public; ` +
-        "move those tables to public or take that schema off the role's search_path first"
+      `${SCHEMA_CONFLICT}: AuthFn tables exist in schema ${schemas} outside public, and the runtime may still read them, ` +
+        "but authfn:migrate migrates only public; move those tables to public (ALTER TABLE ... SET SCHEMA public) " +
+        "so the runtime and the history share one store, then run it again"
     );
   }
 }
@@ -285,8 +288,8 @@ export async function assertAuthfnTablesInPublic(sql: Sql): Promise<void> {
 /**
  * Prepares the one migration session: `lock_timeout` and `statement_timeout`
  * bound each wait and each statement, the session proves its target
- * (`assertAuthfnSessionTarget`), the AuthFn tables do not resolve outside
- * `public` on its default `search_path` (`assertAuthfnTablesInPublic`), then
+ * (`assertAuthfnSessionTarget`), no AuthFn table exists outside `public`
+ * (`assertAuthfnTablesOnlyInPublic`), then
  * `search_path` is pinned to `public` alone (the history creates tables by
  * unqualified name, while its guards and foreign keys name `public`), and
  * only then does it take the advisory lock that serializes runs. A mismatch
@@ -296,7 +299,7 @@ export async function prepareAuthfnMigrationSession(sql: Sql, target: AuthfnMigr
   await sql.unsafe(`SET lock_timeout = '${AUTHFN_MIGRATION_LOCK_TIMEOUT}'`);
   await sql.unsafe(`SET statement_timeout = '${AUTHFN_MIGRATION_STATEMENT_TIMEOUT}'`);
   await assertAuthfnSessionTarget(sql, target);
-  await assertAuthfnTablesInPublic(sql);
+  await assertAuthfnTablesOnlyInPublic(sql);
   await sql.unsafe("SET search_path = public");
   await sql`SELECT pg_advisory_lock(hashtext(${AUTHFN_MIGRATION_LOCK_KEY}))`;
 }

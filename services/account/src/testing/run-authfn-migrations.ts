@@ -15,6 +15,7 @@ import {
 } from "../db/authfn-migration-client";
 import { createAccountAuthPlugins } from "../auth/plugins";
 import * as authfnTables from "../db/generated/authfn-schema";
+import * as authfnV2Tables from "./fixtures/authfn-schema-v2";
 import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from "./disposable-postgres";
 
 /**
@@ -42,8 +43,8 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   nothing, and the next run completes;
  * - on a `db:push` v2 database whose role owns a schema first on the default
  *   `search_path`, the run upgrades `public` and leaves that schema empty;
- *   when `db:push` put the v2 tables in that schema, the run is refused
- *   naming it, before the advisory lock and any DDL;
+ *   when the v2 store is in that schema, or in any schema but `public`, the
+ *   run is refused naming it, before the advisory lock and any DDL;
  * - a migration session that is not connected to the parsed database as the
  *   parsed user (or is unencrypted where TLS is expected) stops before the
  *   advisory lock and before any DDL.
@@ -334,7 +335,7 @@ function assertSchema(db: Database): void {
       CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY k(attnum, ord)
       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
       WHERE t.relname ${like} AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid)
-      GROUP BY t.relname, i.relname, x.indisunique, x.indpred, x.indrelid`),
+      GROUP BY t.relname, i.relname, x.indisunique, pg_get_expr(x.indpred, x.indrelid)`),
     sorted(expected.indexes),
     `${db.name}: AuthFn indexes do not match getSchema()`
   );
@@ -358,10 +359,38 @@ function assertSchema(db: Database): void {
   );
 }
 
-/** Builds the v2 schema with `drizzle-kit push`, as `db:push` did, and stores sample rows. */
+/** The v2 fixture's tables, plain indexes and foreign keys as `v2Catalog` rows. */
+const expectedV2Catalog = sorted(
+  Object.values(authfnV2Tables).flatMap((value) => {
+    const table = getTableConfig(value as PgTable);
+    return [
+      `table|${table.name}`,
+      ...table.indexes.map((index) => `index|${table.name}|${pgName(index.config.name ?? "")}`),
+      ...table.foreignKeys.map((foreignKey) => `foreign|${table.name}|${pgName(foreignKey.getName())}`)
+    ];
+  })
+);
+
+/** The tables, plain indexes and foreign keys in `schema` (a SQL expression naming it). */
+const v2Catalog = (db: Database, schema: string) =>
+  db.rows(`SELECT 'table|' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = ${schema} AND c.relkind = 'r'
+    UNION ALL SELECT 'index|' || t.relname || '|' || i.relname FROM pg_index x
+      JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE n.nspname = ${schema} AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = x.indexrelid AND k.contype IN ('p', 'u'))
+    UNION ALL SELECT 'foreign|' || t.relname || '|' || k.conname FROM pg_constraint k
+      JOIN pg_class t ON t.oid = k.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE n.nspname = ${schema} AND k.contype = 'f'`);
+
+/**
+ * Builds the v2 schema in `public` with `drizzle-kit push`, as `db:push` did,
+ * checks it is complete (push reports a failed statement without failing),
+ * and stores sample rows.
+ */
 function pushV2WithRows(pg: DisposablePostgres, db: Database): string[] {
   run("npx", ["drizzle-kit", "push", "--dialect", "postgresql", "--schema", v2SchemaFile, "--url", pg.url(db.name), "--force"],
     { cwd: serviceDir, secrets: [pg.password] });
+  assert.deepEqual(v2Catalog(db, "'public'"), expectedV2Catalog, `${db.name}: drizzle-kit push built only part of the v2 schema`);
   assert.deepEqual(
     db.rows(`SELECT column_name FROM information_schema.columns
       WHERE table_name = 'nucleus_account_two_factor_enrollments' AND column_name IN ('failed_attempt_count', 'locked_until')`),
@@ -656,32 +685,42 @@ async function roleSchemaCase(pg: DisposablePostgres): Promise<void> {
 }
 
 /**
- * A v2 store `db:push` built while a role-named schema led the default
- * `search_path`, so its AuthFn tables live in that schema: the run exits
+ * A complete v2 store with rows in a role-named schema first on the default
+ * `search_path` (where `db:push` creates tables while that schema exists),
+ * built by pushing to `public` and moving every table there: the run exits
  * nonzero naming the schema, before the advisory lock and any DDL, so no
- * second AuthFn set or journal appears in `public` and the v2 tables keep
- * their columns and rows.
+ * second AuthFn set or journal appears in `public` and the v2 store keeps its
+ * objects and rows. Renamed to a schema the migration role's `search_path`
+ * does not list (a store only another role's runtime reads), it is refused
+ * the same way.
  */
 async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
   const db = database(pg, "role_schema_pushed");
-  db.sql("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_user); END $$");
   const rows = pushV2WithRows(pg, db);
-  const roleTables = () =>
-    db.rows(`SELECT table_name || '|' || column_name FROM information_schema.columns WHERE table_schema = current_user`);
-  const before = roleTables();
-  assert.deepEqual(publicTables(db), [], "role_schema_pushed: db:push put AuthFn tables in public, not the role schema");
-  assert(before.length > 0, "role_schema_pushed: db:push did not put the AuthFn tables in the role schema");
-  const result = await db.migrate();
-  assert.notEqual(result.status, null, `role_schema_pushed: authfn:migrate ran until it was killed:\n${result.output}`);
-  assert.notEqual(result.status, 0, "role_schema_pushed: authfn:migrate migrated public although AuthFn tables resolve to the role schema");
-  assert.match(result.output, /AUTHFN_MIGRATION_SCHEMA_CONFLICT: AuthFn tables resolve to schema "postgres"/,
-    `role_schema_pushed: authfn:migrate did not name the conflicting schema:\n${result.output}`);
-  assert.deepEqual(publicTables(db), [], "role_schema_pushed: the refused run created tables in public");
-  assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
-    "role_schema_pushed: the refused run created the journal schema");
-  assert.deepEqual(roleTables(), before, "role_schema_pushed: the refused run changed the role schema tables");
+  db.sql(`DO $$ DECLARE t text; BEGIN
+    EXECUTE format('CREATE SCHEMA %I', current_user);
+    FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+      EXECUTE format('ALTER TABLE public.%I SET SCHEMA %I', t, current_user);
+    END LOOP; END $$`);
+  assert.deepEqual(v2Catalog(db, "current_user"), expectedV2Catalog, "role_schema_pushed: the role schema does not hold the whole v2 store");
+  assert.deepEqual(publicTables(db), [], "role_schema_pushed: AuthFn tables are still in public");
+  assert.deepEqual(sampleRows(db), rows, "role_schema_pushed: the sample rows did not move with the v2 store");
+  const refused = async (schema: string) => {
+    const result = await db.migrate();
+    assert.notEqual(result.status, null, `role_schema_pushed: authfn:migrate ran until it was killed:\n${result.output}`);
+    assert.notEqual(result.status, 0, `role_schema_pushed: authfn:migrate migrated public although AuthFn tables are in ${schema}`);
+    assert(result.output.includes(`AUTHFN_MIGRATION_SCHEMA_CONFLICT: AuthFn tables exist in schema "${schema}" outside public`),
+      `role_schema_pushed: authfn:migrate did not name the schema ${schema}:\n${result.output}`);
+    assert.deepEqual(publicTables(db), [], "role_schema_pushed: the refused run created tables in public");
+    assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
+      "role_schema_pushed: the refused run created the journal schema");
+    assert.deepEqual(v2Catalog(db, `'${schema}'`), expectedV2Catalog, `role_schema_pushed: the refused run changed the v2 store in ${schema}`);
+  };
+  await refused("postgres");
   assert.deepEqual(sampleRows(db), rows, "role_schema_pushed: the sample rows changed");
-  console.log("role_schema_pushed: AuthFn tables pushed into a role-named schema stop the run before the lock and any DDL");
+  db.sql("ALTER SCHEMA postgres RENAME TO account_runtime");
+  await refused("account_runtime");
+  console.log("role_schema_pushed: a v2 store in a role-named schema, or in a schema off the migration search_path, stops the run before the lock and any DDL");
 }
 
 /**
