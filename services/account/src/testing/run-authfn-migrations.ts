@@ -198,13 +198,13 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
 
 /**
  * `sql` with every comment replaced by a space: `--` to the end of the line
- * and (nested) block comments, outside single-quoted strings. One linear scan,
- * no regular expression.
+ * and (nested) block comments, outside single-quoted strings and
+ * double-quoted identifiers. One linear scan, no regular expression.
  */
 function stripSqlComments(sql: string): string {
   let result = "";
   let depth = 0;
-  let quoted = false;
+  let quote = "";
   let lineComment = false;
   for (let index = 0; index < sql.length; index += 1) {
     const pair = sql.slice(index, index + 2);
@@ -217,8 +217,8 @@ function stripSqlComments(sql: string): string {
         index += 1;
         result += depth === 0 ? " " : "";
       }
-    } else if (quoted) {
-      quoted = sql[index] !== "'";
+    } else if (quote) {
+      quote = sql[index] === quote ? "" : quote;
       result += sql[index];
     } else if (pair === "--") {
       lineComment = true;
@@ -227,7 +227,7 @@ function stripSqlComments(sql: string): string {
       depth = 1;
       index += 1;
     } else {
-      quoted = sql[index] === "'";
+      quote = sql[index] === "'" || sql[index] === '"' ? sql[index] : "";
       result += sql[index];
     }
   }
@@ -244,6 +244,8 @@ for (const [statement, found] of [
   ["DROP/* a /* nested */ comment */TABLE nucleus_account_users", "DROP"],
   ["/* DROP TABLE */ CREATE TABLE t (id text); -- DELETE FROM t", null],
   ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
+  ['CREATE TABLE "audit/*" (id int); DROP TABLE accounts', "DROP"],
+  ['CREATE TABLE "audit--" (id int); DELETE FROM accounts', "DELETE FROM"],
   ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
 ] as const)
   assert.equal(destructiveStatement(statement), found, `the no-DROP check misreads: ${statement}`);
@@ -371,7 +373,7 @@ const expectedV2Catalog = sorted(
   })
 );
 
-/** The tables, plain indexes and foreign keys in `schema` (a SQL expression naming it). */
+/** The `nucleus_account_` tables, their plain indexes and foreign keys in `schema` (a SQL expression naming it). */
 const v2Catalog = (db: Database, schema: string) =>
   db.rows(`SELECT 'table|' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = ${schema} AND c.relkind = 'r'
@@ -380,7 +382,7 @@ const v2Catalog = (db: Database, schema: string) =>
       WHERE n.nspname = ${schema} AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = x.indexrelid AND k.contype IN ('p', 'u'))
     UNION ALL SELECT 'foreign|' || t.relname || '|' || k.conname FROM pg_constraint k
       JOIN pg_class t ON t.oid = k.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
-      WHERE n.nspname = ${schema} AND k.contype = 'f'`);
+      WHERE n.nspname = ${schema} AND k.contype = 'f'`).filter((row) => row.split("|")[1].startsWith("nucleus_account_"));
 
 /**
  * Builds the v2 schema in `public` with `drizzle-kit push`, as `db:push` did,
@@ -691,8 +693,8 @@ async function roleSchemaCase(pg: DisposablePostgres): Promise<void> {
  * nonzero naming the schema, before the advisory lock and any DDL, so no
  * second AuthFn set or journal appears in `public` and the v2 store keeps its
  * objects and rows. Renamed to a schema the migration role's `search_path`
- * does not list (a store only another role's runtime reads), it is refused
- * the same way.
+ * does not list (a store only another role's runtime reads), or moved into
+ * `information_schema`, it is refused the same way.
  */
 async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
   const db = database(pg, "role_schema_pushed");
@@ -720,7 +722,13 @@ async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
   assert.deepEqual(sampleRows(db), rows, "role_schema_pushed: the sample rows changed");
   db.sql("ALTER SCHEMA postgres RENAME TO account_runtime");
   await refused("account_runtime");
-  console.log("role_schema_pushed: a v2 store in a role-named schema, or in a schema off the migration search_path, stops the run before the lock and any DDL");
+  db.sql(`DO $$ DECLARE t text; BEGIN
+    FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'account_runtime' LOOP
+      EXECUTE format('ALTER TABLE account_runtime.%I SET SCHEMA information_schema', t);
+    END LOOP; END $$`);
+  await refused("information_schema");
+  console.log("role_schema_pushed: a v2 store in a role-named schema, a schema off the migration search_path or a system schema " +
+    "stops the run before the lock and any DDL");
 }
 
 /**

@@ -261,8 +261,9 @@ export async function assertAuthfnSessionTarget(sql: Sql, target: AuthfnMigratio
 }
 
 /**
- * Refuses a database that holds an AuthFn table in any schema other than
- * `public` (such as a role-named schema `db:push` created it in). The runtime
+ * Refuses a database that holds a persistent AuthFn relation in any schema
+ * other than `public` (such as a role-named schema `db:push` created it in),
+ * system schemas included. The runtime
  * resolves AuthFn tables by unqualified name through its own role's
  * `search_path`, which this session cannot see, while `authfn:migrate`
  * migrates `public` alone; migrating would build and journal a second, empty
@@ -273,7 +274,7 @@ export async function assertAuthfnTablesOnlyInPublic(sql: Sql): Promise<void> {
   const rows = await sql<{ schema: string }[]>`
     SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE c.relname::text = ANY(${sql.array(AUTHFN_TABLE_NAMES)}::text[]) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-      AND n.nspname <> 'public' AND n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_'
+      AND c.relpersistence <> 't' AND n.nspname <> 'public'
     ORDER BY 1`;
   if (rows.length > 0) {
     const schemas = rows.map((row) => `"${row.schema}"`).join(", ");
