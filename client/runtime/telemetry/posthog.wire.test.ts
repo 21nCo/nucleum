@@ -207,8 +207,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
       { timeout: 10_000, interval: 100 }
     );
     // Send any log record now instead of after the SDK's flush interval.
-    (posthog as any).logs.flushLogs();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    (posthog as any).logs.flushLogs("fetch");
     dispose();
 
     const payloads = await sentPayloads();
