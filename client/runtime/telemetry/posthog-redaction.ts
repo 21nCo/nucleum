@@ -1,101 +1,301 @@
 import type { CaptureResult } from "posthog-js";
 import { stringify } from "@21n/shared-utils/json.utils";
 
-const SENSITIVE_NAMES = "access_token|refresh_token|id_token|token|code|state";
-/** `?code=…`, `&state=…`, `#token=…`, also percent-encoded inside another URL. */
-const SENSITIVE_URL_VALUE = new RegExp(
-  `((?:[?&#;]|%3F|%26|%23)(?:${SENSITIVE_NAMES})(?:=|%3D))[^&#\\s"'<>\\\\]*`,
-  "gi"
-);
-/** `"token":"…"` in serialized payloads, also with escaped quotes. */
-const SENSITIVE_JSON_VALUE = new RegExp(
-  `(\\\\?"(?:${SENSITIVE_NAMES})\\\\?"\\s*:\\s*\\\\?")[^"\\\\]*`,
-  "gi"
-);
-const ABSOLUTE_URL_FRAGMENT = /(\bhttps?:\/\/[^\s"'<>#\\]*)#[^\s"'<>\\]*/gi;
-const SENSITIVE_ROUTE = /^\/(?:share|oauth)(?:\/|$)/i;
+/** URL parameters masked by the SDK itself before it builds a URL property. */
+export const SENSITIVE_URL_PARAMETERS = [
+  "token",
+  "code",
+  "state",
+  "access_token",
+  "refresh_token",
+  "id_token"
+];
+
 const REDACTED = "[redacted]";
 const MAX_DEPTH = 64;
+const MAX_SENSITIVE_SPANS = 32;
+const SENSITIVE_ROUTE = /^\/(?:share|oauth)(?:\/|$)/i;
+const SENSITIVE_EXACT_NAMES = new Set([
+  "code",
+  "state",
+  "otp",
+  "authorization",
+  "cookie",
+  "setcookie",
+  "bearer"
+]);
+const SENSITIVE_NAME_SUFFIXES = [
+  "token",
+  "secret",
+  "password",
+  "passwd",
+  "apikey",
+  "credential",
+  "credentials",
+  "authorization",
+  "cookie"
+];
+const ABSOLUTE_URL_FRAGMENT = /(\bhttps?:\/\/[^\s"'<>#\\]*)#[^\s"'<>\\]*/gi;
+const AUTH_SCHEME_VALUE = /\b(Bearer|Basic)(\s+)[\w.~+/=-]+/gi;
+const PARAMETER_SEPARATOR = String.raw`(^|[?&#;\s,(]|%3F|%26|%23)`;
+const PARAMETER_NAME = String.raw`(?:(?!%3F|%26|%23|%3D)[^=&#?;\s"'<>\\])+?`;
+const PARAMETER_PATTERN = String.raw`${PARAMETER_SEPARATOR}(${PARAMETER_NAME})(=|%3D)([^&#\s"'<>\\]*)`;
+const QUOTED_FIELD_PATTERN = String.raw`(\\?")([^"\\]{1,80})(\\?"\s*:\s*\\?")([^"\\]*)`;
+const UNQUOTED_FIELD_PATTERN = String.raw`(^|[\s,{(])([A-Za-z_$][\w$-]{0,79})(\s*:\s*)([^\s,;"'}\])]+)`;
 
-/** Events that record interactions or the page itself; never sent from sensitive routes. */
-const ROUTE_RESTRICTED_EVENTS = new Set([
+/** Interaction events; never sent when recorded on a sensitive route. */
+const INTERACTION_EVENTS = new Set([
   "$autocapture",
   "$rageclick",
   "$dead_click",
-  "$copy_autocapture",
-  "$$heatmap",
-  "$snapshot"
+  "$copy_autocapture"
 ]);
 /** rrweb FullSnapshot and IncrementalSnapshot data, compressed and masked by replay. */
 const RRWEB_DOM_EVENT_TYPES = new Set([2, 3]);
+/** Top-level properties the SDK owns: the project key travels as `token`. */
+const SDK_OWNED_PROPERTIES = new Set(["token"]);
 
 /** True for public-link and OAuth callback routes, whose URLs carry credentials. */
 export function isSensitiveCapturePath(pathname: unknown) {
   return typeof pathname === "string" && SENSITIVE_ROUTE.test(pathname);
 }
 
-/** Removes URL fragments and credential values from free text. */
-export function redactSensitiveText(text: string) {
-  return text
-    .replace(ABSOLUTE_URL_FRAGMENT, "$1")
-    .replace(SENSITIVE_URL_VALUE, `$1${REDACTED}`)
-    .replace(SENSITIVE_JSON_VALUE, `$1${REDACTED}`);
+/** True for a field or parameter name that holds a credential, in any case or naming style. */
+export function isSensitiveFieldName(name: string) {
+  const normalized = decodeName(name)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (!normalized) return false;
+  return (
+    SENSITIVE_EXACT_NAMES.has(normalized) ||
+    SENSITIVE_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+  );
+}
+
+/** Removes URL fragments, credential parameters, credential fields and auth header values from text. */
+export function redactSensitiveText(text: string): string {
+  return redactParameters(
+    text
+      .replace(ABSOLUTE_URL_FRAGMENT, "$1")
+      .replace(AUTH_SCHEME_VALUE, `$1$2${REDACTED}`)
+      .replace(new RegExp(QUOTED_FIELD_PATTERN, "g"), (match, ...groups) =>
+        isSensitiveFieldName(groups[1])
+          ? `${groups[0]}${groups[1]}${groups[2]}${REDACTED}`
+          : match
+      )
+      .replace(new RegExp(UNQUOTED_FIELD_PATTERN, "g"), (match, ...groups) =>
+        isSensitiveFieldName(groups[1])
+          ? `${groups[0]}${groups[1]}${groups[2]}${REDACTED}`
+          : match
+      )
+  );
+}
+
+/** Returns a copy of `value` with credential fields replaced and every string and key redacted. */
+export function redactSensitiveValue(value: unknown, depth = 0): unknown {
+  if (depth > MAX_DEPTH) throw new Error("Payload too deep to redact");
+  if (typeof value === "string") return redactSensitiveText(value);
+  if (value instanceof Error) return redactError(value);
+  if (Array.isArray(value))
+    return value.map((entry) => redactSensitiveValue(entry, depth + 1));
+  if (!isPlainRecord(value)) return value;
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    result[redactSensitiveText(key)] = isSensitiveFieldName(key)
+      ? REDACTED
+      : redactSensitiveValue(entry, depth + 1);
+  }
+  return result;
 }
 
 /** Converts an `errorLog` event detail into a redacted exception payload. */
 export function resolveRedactedErrorPayload(detail: any): Error | string {
   const message = detail?.message;
   if (typeof message === "string") return redactSensitiveText(message);
-  if (message) return redactSensitiveText(stringify(message) ?? "Error");
+  if (message) return stringifyRedacted(message);
   const error = detail?.error;
-  if (error instanceof Error) {
-    const redacted = new Error(redactSensitiveText(error.message));
-    redacted.name = error.name;
-    redacted.stack = error.stack && redactSensitiveText(error.stack);
-    return redacted;
-  }
+  if (error instanceof Error) return redactError(error);
   if (typeof error === "string") return redactSensitiveText(error);
-  if (error) return redactSensitiveText(stringify(error) ?? "Error");
+  if (error) return stringifyRedacted(error);
   return "Error";
 }
 
+type LogRecord = { body?: unknown; attributes?: unknown };
+
 /**
- * PostHog `before_send` filter: drops interaction and replay events on
- * sensitive routes and redacts credentials from every remaining value.
+ * Creates the PostHog filters. `noteRoute` records when the app enters and
+ * leaves a sensitive route, so data recorded there is dropped even when the
+ * SDK sends it after navigation.
  */
-export function redactPosthogEvent(
-  event: CaptureResult | null
-): CaptureResult | null {
-  if (!event) return null;
-  if (ROUTE_RESTRICTED_EVENTS.has(event.event) && isOnSensitiveRoute(event))
-    return null;
-  try {
-    const properties = event.properties ?? {};
-    const snapshotData = properties.$snapshot_data;
-    if (Array.isArray(snapshotData)) redactSnapshotData(snapshotData);
-    redactInPlace(properties, 0, "$snapshot_data");
-    if (event.$set) redactInPlace(event.$set, 0);
-    if (event.$set_once) redactInPlace(event.$set_once, 0);
-    return event;
-  } catch {
-    return null;
+export function createPosthogCaptureFilter(now: () => number = Date.now) {
+  const spans: Array<{ start: number; end: number }> = [];
+  let activeSince: number | null = null;
+
+  function noteRoute(pathname: string) {
+    const isSensitive = isSensitiveCapturePath(pathname);
+    if (isSensitive && activeSince === null) activeSince = now();
+    if (!isSensitive && activeSince !== null) {
+      spans.push({ start: activeSince, end: now() });
+      if (spans.length > MAX_SENSITIVE_SPANS) spans.shift();
+      activeSince = null;
+    }
   }
+
+  function wasSensitiveAt(time: unknown) {
+    const ms = time instanceof Date ? time.getTime() : time;
+    if (typeof ms !== "number" || !Number.isFinite(ms)) return false;
+    if (activeSince !== null && ms >= activeSince) return true;
+    return spans.some((span) => ms >= span.start && ms <= span.end);
+  }
+
+  function isOnSensitiveRoute() {
+    return (
+      activeSince !== null ||
+      isSensitiveCapturePath(globalThis.location?.pathname)
+    );
+  }
+
+  function wasRecordedOnSensitiveRoute(event: CaptureResult) {
+    const properties = event.properties ?? {};
+    return (
+      isOnSensitiveRoute() ||
+      wasSensitiveAt(event.timestamp) ||
+      isSensitiveCapturePath(properties.$pathname) ||
+      isSensitiveUrl(properties.$current_url)
+    );
+  }
+
+  function filterSnapshotData(items: unknown[]) {
+    return items.filter((item) => {
+      if (!isPlainRecord(item)) return false;
+      const data = item.data as Record<string, any> | undefined;
+      return !(
+        wasSensitiveAt(item.timestamp) ||
+        isSensitiveUrl(data?.href) ||
+        isSensitiveUrl(data?.payload?.href)
+      );
+    });
+  }
+
+  function redactSnapshotItem(item: unknown) {
+    const type = (item as { type?: unknown }).type;
+    if (typeof type === "number" && RRWEB_DOM_EVENT_TYPES.has(type))
+      return item;
+    return redactSensitiveValue(item);
+  }
+
+  function filterHeatmapData(data: unknown) {
+    if (!isPlainRecord(data)) return undefined;
+    const kept = Object.entries(data).filter(([url]) => !isSensitiveUrl(url));
+    if (!kept.length) return undefined;
+    return redactSensitiveValue(Object.fromEntries(kept));
+  }
+
+  function redactProperties(properties: Record<string, unknown>) {
+    const result: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(properties)) {
+      if (key === "$snapshot_data" && Array.isArray(entry)) {
+        result[key] = filterSnapshotData(entry).map(redactSnapshotItem);
+      } else if (key === "$heatmap_data") {
+        const heatmap = filterHeatmapData(entry);
+        if (heatmap) result[key] = heatmap;
+      } else if (SDK_OWNED_PROPERTIES.has(key)) {
+        result[key] = entry;
+      } else {
+        result[redactSensitiveText(key)] = isSensitiveFieldName(key)
+          ? REDACTED
+          : redactSensitiveValue(entry);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * PostHog `before_send`: drops interaction and replay data recorded on
+   * sensitive routes and redacts credentials from every remaining key and value.
+   */
+  function beforeSend(event: CaptureResult | null): CaptureResult | null {
+    if (!event) return null;
+    if (
+      INTERACTION_EVENTS.has(event.event) &&
+      wasRecordedOnSensitiveRoute(event)
+    )
+      return null;
+    if (event.event === "$snapshot" && isOnSensitiveRoute()) return null;
+    try {
+      const properties = redactProperties(event.properties ?? {});
+      if (event.event === "$snapshot") {
+        const data = properties.$snapshot_data;
+        if (!Array.isArray(data) || !data.length) return null;
+      }
+      if (event.event === "$$heatmap" && !properties.$heatmap_data) return null;
+      const redacted: CaptureResult = { ...event, properties };
+      if (event.$set) redacted.$set = redactSensitiveValue(event.$set) as any;
+      if (event.$set_once)
+        redacted.$set_once = redactSensitiveValue(event.$set_once) as any;
+      return redacted;
+    } catch {
+      return null;
+    }
+  }
+
+  /** PostHog `logs.beforeSend`: drops records on sensitive routes and redacts the rest. */
+  function beforeSendLog<T extends LogRecord>(record: T): T | null {
+    if (isOnSensitiveRoute()) return null;
+    try {
+      return redactSensitiveValue(record) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  return { beforeSend, beforeSendLog, noteRoute, isOnSensitiveRoute };
 }
 
-function isOnSensitiveRoute(event: CaptureResult) {
-  if (isSensitiveCapturePath(globalThis.location?.pathname)) return true;
-  const properties = event.properties ?? {};
-  if (isSensitiveCapturePath(properties.$pathname)) return true;
-  if (isSensitiveUrl(properties.$current_url)) return true;
-  const snapshotData = properties.$snapshot_data;
-  return (
-    Array.isArray(snapshotData) &&
-    snapshotData.some(
-      (item) =>
-        isSensitiveUrl(item?.data?.href) ||
-        isSensitiveUrl(item?.data?.payload?.href)
-    )
+export type PosthogCaptureFilter = ReturnType<
+  typeof createPosthogCaptureFilter
+>;
+
+function redactParameters(text: string, depth = 0): string {
+  if (depth > 8) return text;
+  return text.replace(
+    new RegExp(PARAMETER_PATTERN, "gi"),
+    (_match, separator: string, name: string, equals: string, value: string) =>
+      isSensitiveFieldName(name)
+        ? `${separator}${name}${equals}${REDACTED}`
+        : `${separator}${name}${equals}${redactParameters(value, depth + 1)}`
   );
+}
+
+function decodeName(name: string) {
+  let decoded = name;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const next = decodeURIComponent(decoded);
+      if (next === decoded) break;
+      decoded = next;
+    } catch {
+      break;
+    }
+  }
+  return decoded;
+}
+
+function redactError(error: Error) {
+  const redacted = new Error(redactSensitiveText(error.message));
+  redacted.name = error.name;
+  redacted.stack = error.stack && redactSensitiveText(error.stack);
+  return redacted;
+}
+
+function stringifyRedacted(value: unknown) {
+  try {
+    return redactSensitiveText(
+      stringify(redactSensitiveValue(value)) ?? "Error"
+    );
+  } catch {
+    return "Error";
+  }
 }
 
 function isSensitiveUrl(value: unknown) {
@@ -107,22 +307,11 @@ function isSensitiveUrl(value: unknown) {
   }
 }
 
-function redactSnapshotData(items: unknown[]) {
-  for (const item of items) {
-    const type = (item as { type?: unknown } | null)?.type;
-    if (typeof type === "number" && RRWEB_DOM_EVENT_TYPES.has(type)) continue;
-    if (item && typeof item === "object") redactInPlace(item, 0);
-  }
-}
-
-function redactInPlace(value: object, depth: number, skipKey?: string) {
-  if (depth > MAX_DEPTH) throw new Error("PostHog payload too deep to redact");
-  const record = value as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (key === skipKey) continue;
-    const entry = record[key];
-    if (typeof entry === "string") record[key] = redactSensitiveText(entry);
-    else if (entry && typeof entry === "object")
-      redactInPlace(entry, depth + 1);
-  }
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Date)
+  );
 }

@@ -45,7 +45,11 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { cn } from "@21n/ui/environment/presentation";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
-  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+  import {
+    userPreferences,
+    userPreferencesSource
+  } from "@nucleum/shared-state/preferences/user-preferences.store";
+  import { createAnalyticsConsent } from "@nucleum/composition/layers/telemetry/analytics-consent";
   import MetadataLayer from "@nucleum/shell/layers/MetadataLayer.svelte";
   import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
   import dynamicProductData from "$lib/product.json";
@@ -55,7 +59,10 @@
     resolveGlobalViewActions
   } from "@nucleum/composition/global-commands";
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
-  import { updateNucleumDatafnConnectivity } from "@nucleum/datafn/datafn.store";
+  import {
+    nucleumDatafnStatus,
+    updateNucleumDatafnConnectivity
+  } from "@nucleum/datafn/datafn.store";
 
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import {
@@ -81,15 +88,16 @@
   const productConfig = resolveProductConfig();
   setContext(PRODUCT_NAV_CONTEXT, productConfig);
 
-  const isAnalyticsEnabled = derived(
-    [appStore, userPreferences],
-    ([$app, $preferences]) =>
-      $app?.appData?.isAnalyticsEnabled === true &&
-      $preferences?.isAnonymousAnalyticsEnabled !== false
-  );
+  const isAnalyticsEnabled = createAnalyticsConsent({
+    app: appStore,
+    preferences: userPreferences,
+    source: userPreferencesSource,
+    status: nucleumDatafnStatus
+  });
+  const pathname = derived(page, ($page) => $page.url.pathname);
   onMount(() => {
     if (import.meta.env.VITE_NATIVE_EMBED !== "true")
-      return installPosthogTelemetry(isAnalyticsEnabled);
+      return installPosthogTelemetry(isAnalyticsEnabled, pathname);
   });
 
   onMount(async () => {
