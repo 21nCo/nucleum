@@ -70,7 +70,7 @@ test("create a space, organize two resource types, rename and pin it, and retain
       }
     }
     await runCommand(page, "Create a new space");
-    const nameInput = page.getByTestId("space-title-input");
+    const nameInput = page.getByTestId("space-top-bar-title-input");
     await expect(nameInput).toBeVisible();
     spaceId = new URL(page.url()).searchParams.get("page");
     await nameInput.fill(initialName);
@@ -81,7 +81,7 @@ test("create a space, organize two resource types, rename and pin it, and retain
     await expect(sideNav.getByText("No items yet", { exact: true })).toBeVisible();
     await sideNav.getByTestId("space-edit").click();
     const addPanel = sideNav.getByRole("region", { name: "Add to space", exact: true });
-    const search = addPanel.getByRole("searchbox", { name: "Search records to add" });
+    const search = addPanel.getByTestId("space-item-picker-input");
     const items = sideNav.getByRole("navigation", { name: "Space items", exact: true });
     for (const record of records) {
       await search.fill(record.label);
@@ -91,8 +91,10 @@ test("create a space, organize two resource types, rename and pin it, and retain
       await expect(items.getByRole("button", { name: record.label, exact: true })).toBeVisible();
       await expect(search).toHaveValue("");
     }
-    await sideNav.getByTestId("space-edit").click();
+    await page.getByTestId("top-bar-edit-mode-close").click();
     await expect(addPanel).toBeHidden();
+    await page.getByTestId("space-top-bar-space").click();
+    await expect(title).toHaveText(initialName);
 
     const actions = page.getByTestId("space-actions-menu");
     await actions.click();
