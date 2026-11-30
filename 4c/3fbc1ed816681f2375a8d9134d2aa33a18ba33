@@ -1,0 +1,21 @@
+.github/workflows/tests-weekly.yml
+  s_bf0544926f22ca::t_d2efa45d8022fb 58,150
+tools/ci/run-playwright-product.mjs
+  s_bf0544926f22ca::t_f8e6f07f03f581 48,72-74,99-100,313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c3fbc1ed816681f2375a8d9134d2aa33a18ba33",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
