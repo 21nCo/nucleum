@@ -3,18 +3,23 @@ import {
   isVerifiedPostgresTarget,
   postgresUrlTarget
 } from "@21n/file-processing/postgres-url";
+import { getTableName, type Table } from "drizzle-orm";
 import postgres, { type Options, type Sql } from "postgres";
+import * as authfnTables from "./generated/authfn-schema.js";
 import { devMigrationRootCa } from "./postgres-security.js";
 
 const INVALID = "AUTHFN_MIGRATION_DATABASE_URL_INVALID";
 const SESSION = "AUTHFN_MIGRATION_SESSION_TARGET_MISMATCH";
+const SCHEMA_CONFLICT = "AUTHFN_MIGRATION_SCHEMA_CONFLICT";
+/** The physical AuthFn table names of the generated schema. */
+const AUTHFN_TABLE_NAMES = Object.values(authfnTables).map((table) => getTableName(table as Table));
 const DEFAULT_PORT = 5432;
 /**
  * A user or database name: no percent-encoding, separator or control character
  * can survive it, and it is not made only of dots (WHATWG URL, and so
  * postgres.js, normalizes a `/.` or `/..` path to an empty database).
  */
-const NAME = /^(?=.*[A-Za-z0-9_])[A-Za-z0-9_.-]+$/;
+const NAME = /^(?=.*\w)[\w.-]+$/;
 const HOST = /^[A-Za-z0-9.-]+$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 /** The TLS settings; postgres.js copies any other query key into the startup message or its options. */
@@ -71,6 +76,21 @@ export function parseAuthfnDatabaseUrl(env: Record<string, string | undefined>):
     throw invalid("DATABASE_URL must be postgres://<user>@<host>[:<port>]/<database> (a password may follow the user after a colon) with one @ and one host");
   }
   const [, , userinfo, hostPort, database, query = ""] = match;
+  const { user, password } = parseUserinfo(userinfo, database);
+  const { host, port } = parseHostPort(hostPort);
+  const tls = readTlsQuery(value, query, host);
+  const target = { host, port, user, password, database };
+
+  const ca = devMigrationRootCa({
+    DATAFN_DEPLOY_ENVIRONMENT: env.AUTHFN_DEPLOY_ENVIRONMENT,
+    DATAFN_DEV_ROOT_CA_PEM: env.AUTHFN_DEV_ROOT_CA_PEM
+  });
+  if (ca) return { ...target, tls: "pinned", ca };
+  return { ...target, tls: tlsMode(tls, host) };
+}
+
+/** The user and password of the URL's userinfo, and a check that the user and the raw database are plain names. */
+function parseUserinfo(userinfo: string, database: string): { user: string; password: string } {
   const [rawUser, ...rawPassword] = userinfo.split(":");
   const user = decode(rawUser);
   const password = decode(rawPassword.join(":"));
@@ -78,23 +98,34 @@ export function parseAuthfnDatabaseUrl(env: Record<string, string | undefined>):
     throw invalid("DATABASE_URL must name a user and a database with letters, digits, _, . or - only (not only dots), without percent-encoding in the database");
   }
   if (CONTROL.test(password)) throw invalid("DATABASE_URL must not carry a control character in the password");
+  return { user, password };
+}
 
+/** One host by DNS name or IPv4 address and a numeric port 1-65535 (5432 when absent). */
+function parseHostPort(hostPort: string): { host: string; port: number } {
   const hostMatch = /^([^:]+)(?::(\d{1,5}))?$/.exec(hostPort);
   const host = hostMatch?.[1] ?? "";
   const port = hostMatch?.[2] === undefined ? DEFAULT_PORT : Number(hostMatch[2]);
   if (!HOST.test(host) || port < 1 || port > 65535) {
     throw invalid("DATABASE_URL must name exactly one host by DNS name or IPv4 address, with a numeric port 1-65535");
   }
+  return { host, port };
+}
 
+/**
+ * postgres.js's reading of `value` (`postgresUrlTarget`), checked against the
+ * query allowlist. The allowlist reads the same query parameters that decide
+ * TLS, so a query the two readings split differently (such as
+ * `??sslmode=...`) is refused. Errors name the problem by count only, never
+ * URL content.
+ */
+function readTlsQuery(value: string, query: string, host: string): ReturnType<typeof postgresUrlTarget> {
   let tls: ReturnType<typeof postgresUrlTarget>;
   try {
     tls = postgresUrlTarget(value);
   } catch {
     throw invalid("DATABASE_URL must be a valid URL");
   }
-  // The allowlist reads the same query parameters that decide TLS below, so a
-  // query the two readings split differently (such as `??sslmode=...`) is refused.
-  // Errors name the problem by count only, never URL content.
   const keys = [...tls.searchParams.keys()];
   const unsupported = new Set(keys.filter((key) => !QUERY_KEYS.has(key))).size;
   if (query.startsWith("?") || unsupported > 0) {
@@ -108,19 +139,16 @@ export function parseAuthfnDatabaseUrl(env: Record<string, string | undefined>):
   if (sslRootCert !== null && sslRootCert !== "system") {
     throw invalid("DATABASE_URL supports sslrootcert only as the exact lowercase value system");
   }
-  const target = { host, port, user, password, database };
+  return tls;
+}
 
-  const ca = devMigrationRootCa({
-    DATAFN_DEPLOY_ENVIRONMENT: env.AUTHFN_DEPLOY_ENVIRONMENT,
-    DATAFN_DEV_ROOT_CA_PEM: env.AUTHFN_DEV_ROOT_CA_PEM
-  });
-  if (ca) return { ...target, tls: "pinned", ca };
-
+/** `verify-full` to a DNS name, or no TLS to a loopback host, as postgres.js reads the URL. */
+function tlsMode(tls: ReturnType<typeof postgresUrlTarget>, host: string): "verify-full" | "loopback" {
   if (tls.ssl === "verify-full") {
     if (isIP(host) !== 0 || !/[A-Za-z]/.test(host)) {
       throw invalid("a DATABASE_URL with certificate verification must name its host by DNS name, not IP address");
     }
-    return { ...target, tls: "verify-full" };
+    return "verify-full";
   }
   if (!isVerifiedPostgresTarget(tls)) {
     throw invalid("a remote DATABASE_URL must use sslmode=verify-full, ssl=verify-full or sslrootcert=system (exact lowercase values)");
@@ -128,7 +156,7 @@ export function parseAuthfnDatabaseUrl(env: Record<string, string | undefined>):
   if (tls.ssl !== false) {
     throw invalid("a loopback DATABASE_URL supports only verify-full or no TLS parameter");
   }
-  return { ...target, tls: "loopback" };
+  return "loopback";
 }
 
 /** The session settings `authfn:migrate` may add; the target, TLS and startup parameters come from the target alone. */
@@ -154,12 +182,7 @@ export function authfnMigrationClientOptions(
   target: AuthfnMigrationTarget,
   session: AuthfnSessionOptions = {}
 ): Options<Record<string, never>> {
-  const ssl =
-    target.tls === "verify-full"
-      ? { rejectUnauthorized: true }
-      : target.tls === "pinned"
-        ? { ca: target.ca, checkServerIdentity: () => undefined, rejectUnauthorized: true }
-        : false;
+  const ssl = clientTls(target);
   const settings = Object.fromEntries(
     SESSION_KEYS.filter((key) => session[key] !== undefined).map((key) => [key, session[key]])
   ) as AuthfnSessionOptions;
@@ -174,6 +197,13 @@ export function authfnMigrationClientOptions(
     target_session_attrs: "read-write",
     connection: { application_name: AUTHFN_MIGRATION_APPLICATION_NAME }
   };
+}
+
+/** The postgres.js `ssl` option for the target's TLS mode. */
+function clientTls(target: AuthfnMigrationTarget): Options<Record<string, never>>["ssl"] {
+  if (target.tls === "verify-full") return { rejectUnauthorized: true };
+  if (target.tls === "pinned") return { ca: target.ca, checkServerIdentity: () => undefined, rejectUnauthorized: true };
+  return false;
 }
 
 /**
@@ -231,18 +261,43 @@ export async function assertAuthfnSessionTarget(sql: Sql, target: AuthfnMigratio
 }
 
 /**
- * Prepares the one migration session: `search_path` is `public` alone (the
- * history creates tables by unqualified name, while its guards and foreign
- * keys name `public`), `lock_timeout` and `statement_timeout` bound each wait
- * and each statement, the session proves its target
- * (`assertAuthfnSessionTarget`), and only then does it take the advisory lock
- * that serializes runs. A mismatch throws before any lock or DDL.
+ * Refuses a database whose AuthFn tables sit in a schema other than `public`
+ * that is on the session's default `search_path` (such as a role-named schema
+ * `db:push` created them in). The runtime resolves AuthFn tables through that
+ * path while `authfn:migrate` migrates `public`, so migrating would build a
+ * second, empty set there. Throws naming each such schema.
+ */
+export async function assertAuthfnTablesInPublic(sql: Sql): Promise<void> {
+  const rows = await sql<{ schema: string }[]>`
+    SELECT DISTINCT n.nspname AS schema FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relname::text = ANY(${sql.array(AUTHFN_TABLE_NAMES)}::text[])
+      AND n.nspname <> 'public' AND n.nspname = ANY(current_schemas(false))
+    ORDER BY 1`;
+  if (rows.length > 0) {
+    const schemas = rows.map((row) => `"${row.schema}"`).join(", ");
+    throw new Error(
+      `${SCHEMA_CONFLICT}: AuthFn tables resolve to schema ${schemas} on the session search_path, but authfn:migrate migrates only public; ` +
+        "move those tables to public or take that schema off the role's search_path first"
+    );
+  }
+}
+
+/**
+ * Prepares the one migration session: `lock_timeout` and `statement_timeout`
+ * bound each wait and each statement, the session proves its target
+ * (`assertAuthfnSessionTarget`), the AuthFn tables do not resolve outside
+ * `public` on its default `search_path` (`assertAuthfnTablesInPublic`), then
+ * `search_path` is pinned to `public` alone (the history creates tables by
+ * unqualified name, while its guards and foreign keys name `public`), and
+ * only then does it take the advisory lock that serializes runs. A mismatch
+ * or conflict throws before any lock or DDL.
  */
 export async function prepareAuthfnMigrationSession(sql: Sql, target: AuthfnMigrationTarget): Promise<void> {
-  await sql.unsafe("SET search_path = public");
   await sql.unsafe(`SET lock_timeout = '${AUTHFN_MIGRATION_LOCK_TIMEOUT}'`);
   await sql.unsafe(`SET statement_timeout = '${AUTHFN_MIGRATION_STATEMENT_TIMEOUT}'`);
   await assertAuthfnSessionTarget(sql, target);
+  await assertAuthfnTablesInPublic(sql);
+  await sql.unsafe("SET search_path = public");
   await sql`SELECT pg_advisory_lock(hashtext(${AUTHFN_MIGRATION_LOCK_KEY}))`;
 }
 

@@ -93,7 +93,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --ignore-scripts
       - name: AuthFn migration history (disposable Docker PostgreSQL)
         run: npm --workspace @21n/account-service run test:authfn:migrations
 

@@ -13,9 +13,10 @@ import config from "../drizzle.authfn.config";
  * Applies the AuthFn migration history (`drizzle/authfn`, journal
  * `drizzle.__drizzle_migrations_authfn`) on ONE Postgres session built from
  * the single parse of `DATABASE_URL` (parseAuthfnDatabaseUrl). The session
- * pins `search_path`, bounds each lock wait and statement, proves it reached
- * the parsed database as the parsed user (and over TLS when remote), and only
- * then takes the advisory lock that serializes runs
+ * bounds each lock wait and statement, proves it reached the parsed database
+ * as the parsed user (and over TLS when remote), refuses AuthFn tables that
+ * resolve outside `public`, pins `search_path`, and only then takes the
+ * advisory lock that serializes runs
  * (prepareAuthfnMigrationSession). The lock, the journal read and the
  * migration transaction share that session, and losing the session aborts
  * the run instead of reconnecting without the lock. The table locks the
@@ -63,8 +64,13 @@ try {
   await sql?.end({ timeout: 5 });
 }
 
-/** The error's message followed by its causes' (drizzle wraps the Postgres error, such as a statement timeout, in `cause`). */
+/**
+ * The error's message followed by its causes' (drizzle wraps the Postgres
+ * error, such as a statement timeout, in `cause`). A thrown string is shown
+ * as is; any other non-Error value only by its type.
+ */
 function describe(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
+  if (typeof error === "string") return error;
+  if (!(error instanceof Error)) return `a thrown ${typeof error} value`;
   return error.cause === undefined ? error.message : `${error.message}\ncaused by: ${describe(error.cause)}`;
 }

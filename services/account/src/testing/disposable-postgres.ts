@@ -5,11 +5,30 @@ import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-/** Runs a command to completion and returns its trimmed stdout, or throws with its output. */
-export function run(command: string, args: string[], options: SpawnSyncOptions = {}): string {
+/** A run() option: values to mask in its error, on top of URL passwords and `*PASSWORD=` assignments. */
+export interface RunOptions extends SpawnSyncOptions {
+  secrets?: string[];
+}
+
+/**
+ * Masks credentials in command text: every `secrets` value, the password of
+ * any URL userinfo (`scheme://user:password@`) and the value of any
+ * `<NAME>PASSWORD=` assignment.
+ */
+export function redactCredentials(text: string, secrets: string[] = []): string {
+  const masked = secrets.filter(Boolean).reduce((current, secret) => current.replaceAll(secret, "***"), text);
+  return masked
+    .replace(/(:\/\/[^\s:/@]*:)[^\s@]+@/g, "$1***@")
+    .replace(/(PASSWORD=)\S+/gi, "$1***");
+}
+
+/** Runs a command to completion and returns its trimmed stdout, or throws with its arguments and output, credentials masked. */
+export function run(command: string, args: string[], { secrets = [], ...options }: RunOptions = {}): string {
   const result = spawnSync(command, args, { encoding: "utf8", ...options });
-  if (result.status !== 0)
-    throw new Error(`${command} ${args.join(" ")} failed:\n${result.stderr || result.stdout || result.error?.message}`);
+  if (result.status !== 0) {
+    const output = String(result.stderr || result.stdout || result.error?.message || "");
+    throw new Error(redactCredentials(`${command} ${args.join(" ")} failed with status ${result.status}:\n${output}`, secrets));
+  }
   return String(result.stdout).trim();
 }
 
@@ -54,6 +73,8 @@ export interface DisposablePostgres {
   container: string;
   /** Connection URL for `database` in the container. */
   url(database: string): string;
+  /** The per-run password, for masking it in command errors (`run`'s `secrets`). */
+  password: string;
   /** Runs `input` with psql against `database` and returns its unaligned output. */
   sql(database: string, input: string): string;
   stop(): void;
@@ -67,7 +88,8 @@ export async function startDisposablePostgres(): Promise<DisposablePostgres> {
   const docker = findDocker();
   assert(docker, "Docker was not found on PATH or in a standard install location");
   const password = randomBytes(18).toString("hex");
-  const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"]);
+  const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"],
+    { secrets: [password] });
   const stop = () => {
     run(docker, ["rm", "-f", container]);
   };
@@ -82,8 +104,9 @@ export async function startDisposablePostgres(): Promise<DisposablePostgres> {
       docker,
       container,
       url: (database) => `postgres://postgres:${password}@127.0.0.1:${port}/${database}`,
+      password,
       sql: (database, input) =>
-        run(docker, ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"], { input }),
+        run(docker, ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"], { input, secrets: [password] }),
       stop
     };
   } catch (error) {

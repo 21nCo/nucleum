@@ -42,12 +42,15 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   nothing, and the next run completes;
  * - on a `db:push` v2 database whose role owns a schema first on the default
  *   `search_path`, the run upgrades `public` and leaves that schema empty;
+ *   when `db:push` put the v2 tables in that schema, the run is refused
+ *   naming it, before the advisory lock and any DDL;
  * - a migration session that is not connected to the parsed database as the
  *   parsed user (or is unencrypted where TLS is expected) stops before the
  *   advisory lock and before any DDL.
  *
  * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
- * `lock_held`, `stopped`, `concurrent`, `role_schema`, `session_target`) to
+ * `lock_held`, `stopped`, `concurrent`, `role_schema`, `role_schema_pushed`,
+ * `session_target`) to
  * run only those cases.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -55,6 +58,17 @@ const generatedFile = "src/db/generated/authfn-schema.ts";
 const v2SchemaFile = "src/testing/fixtures/authfn-schema-v2.ts";
 const journal = "drizzle.__drizzle_migrations_authfn";
 const lockKey = AUTHFN_MIGRATION_LOCK_KEY;
+/**
+ * The `authfn:migrate` package script (`tsx scripts/authfn-migrate.ts`), run
+ * by this Node executable with tsx as an import hook, so no command is looked
+ * up on `PATH`.
+ */
+const migrateScript = "scripts/authfn-migrate.ts";
+assert.equal(
+  (JSON.parse(readFileSync(path.join(serviceDir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts["authfn:migrate"],
+  `tsx ${migrateScript}`,
+  "the authfn:migrate script no longer runs tsx scripts/authfn-migrate.ts"
+);
 /** How long one `authfn:migrate` run may take before the runner kills it as hung; above its 10 s lock_timeout and 30 s statement_timeout. */
 const migrateDeadlineMs = 60_000;
 const { accountAuthfnV3Plugins, authfnSchemaSource } = (await import(
@@ -181,6 +195,58 @@ for (const table of Object.values(authfnTables).map((value) => getTableConfig(va
 for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as const)
   assert.deepEqual(sorted(generated[key]), sorted(expected[key]), `${generatedFile} ${key} do not match getSchema()`);
 
+/**
+ * `sql` with every comment replaced by a space: `--` to the end of the line
+ * and (nested) block comments, outside single-quoted strings. One linear scan,
+ * no regular expression.
+ */
+function stripSqlComments(sql: string): string {
+  let result = "";
+  let depth = 0;
+  let quoted = false;
+  let lineComment = false;
+  for (let index = 0; index < sql.length; index += 1) {
+    const pair = sql.slice(index, index + 2);
+    if (lineComment) {
+      lineComment = sql[index] !== "\n";
+      result += lineComment ? "" : "\n";
+    } else if (depth > 0) {
+      if (pair === "/*" || pair === "*/") {
+        depth += pair === "/*" ? 1 : -1;
+        index += 1;
+        result += depth === 0 ? " " : "";
+      }
+    } else if (quoted) {
+      quoted = sql[index] !== "'";
+      result += sql[index];
+    } else if (pair === "--") {
+      lineComment = true;
+      index += 1;
+    } else if (pair === "/*") {
+      depth = 1;
+      index += 1;
+    } else {
+      quoted = sql[index] === "'";
+      result += sql[index];
+    }
+  }
+  return result;
+}
+
+/** The first destructive keyword in `sql` once comments are removed, or null. */
+const destructiveStatement = (sql: string) =>
+  /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i.exec(stripSqlComments(sql))?.[0] ?? null;
+
+for (const [statement, found] of [
+  ["DELETE/**/FROM nucleus_account_users", "DELETE FROM"],
+  ["DELETE -- keep\nFROM nucleus_account_users", "DELETE \nFROM"],
+  ["DROP/* a /* nested */ comment */TABLE nucleus_account_users", "DROP"],
+  ["/* DROP TABLE */ CREATE TABLE t (id text); -- DELETE FROM t", null],
+  ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
+  ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
+] as const)
+  assert.equal(destructiveStatement(statement), found, `the no-DROP check misreads: ${statement}`);
+
 /** The history only adds. */
 assert.equal(
   readdirSync(migrationsFolder).filter((file) => file.endsWith(".sql")).length,
@@ -188,9 +254,8 @@ assert.equal(
   "drizzle/authfn holds a SQL file the journal does not list"
 );
 for (const file of readdirSync(migrationsFolder).filter((name) => name.endsWith(".sql"))) {
-  const statements = readFileSync(path.join(migrationsFolder, file), "utf8").replace(/--.*$/gm, "");
-  const destructive = statements.match(/\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i);
-  assert.equal(destructive, null, `${file} contains a destructive statement: ${destructive?.[0]}`);
+  const destructive = destructiveStatement(readFileSync(path.join(migrationsFolder, file), "utf8"));
+  assert.equal(destructive, null, `${file} contains a destructive statement: ${destructive}`);
 }
 
 interface Database {
@@ -213,11 +278,10 @@ function database(pg: DisposablePostgres, name: string): Database {
     rows: (input) => sorted(sql(input).split("\n").filter(Boolean)),
     migrate: () =>
       new Promise((resolve, reject) => {
-        const child = spawn("npm", ["run", "--silent", "authfn:migrate"], {
+        const child = spawn(process.execPath, ["--import", "tsx", migrateScript], {
           cwd: serviceDir,
           env,
-          detached: process.platform !== "win32",
-          shell: process.platform === "win32"
+          detached: process.platform !== "win32"
         });
         let output = "";
         const deadline = setTimeout(() => {
@@ -245,6 +309,8 @@ async function migrate(db: Database): Promise<void> {
 }
 
 const journalCount = (db: Database) => Number(db.sql(`SELECT count(*) FROM ${journal}`));
+/** Each migration of the history as its journal row `created_at|hash`. */
+const expectedJournal = sorted(migrations.map((migration) => `${migration.folderMillis}|${migration.hash}`));
 
 /** Asserts the database holds exactly the getSchema() AuthFn schema and every migration once. */
 function assertSchema(db: Database): void {
@@ -261,18 +327,19 @@ function assertSchema(db: Database): void {
     `${db.name}: AuthFn columns do not match getSchema()`
   );
   assert.deepEqual(
-    db.rows(String.raw`SELECT t.relname || '|' || i.relname || '|' || CASE WHEN x.indisunique THEN 'unique' ELSE 'plain' END
+    db.rows(`SELECT t.relname || '|' || i.relname || '|' || CASE WHEN x.indisunique THEN 'unique' ELSE 'plain' END
         || '|' || string_agg(a.attname, ',' ORDER BY k.ord)
+        || coalesce(' WHERE ' || pg_get_expr(x.indpred, x.indrelid), '')
       FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid
       CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY k(attnum, ord)
       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
       WHERE t.relname ${like} AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = x.indexrelid)
-      GROUP BY t.relname, i.relname, x.indisunique`),
+      GROUP BY t.relname, i.relname, x.indisunique, x.indpred, x.indrelid`),
     sorted(expected.indexes),
     `${db.name}: AuthFn indexes do not match getSchema()`
   );
   assert.deepEqual(
-    db.rows(String.raw`SELECT CASE c.contype WHEN 'u' THEN 'unique' WHEN 'p' THEN 'primary' ELSE 'foreign' END
+    db.rows(`SELECT CASE c.contype WHEN 'u' THEN 'unique' WHEN 'p' THEN 'primary' ELSE 'foreign' END
         || '|' || t.relname || '|' || c.conname || '|' || string_agg(a.attname, ',' ORDER BY k.ord)
         || CASE WHEN c.contype = 'f' THEN '|' || ft.relname || '|' || (
           SELECT string_agg(fa.attname, ',' ORDER BY fk.ord) FROM unnest(c.confkey) WITH ORDINALITY fk(attnum, ord)
@@ -284,13 +351,17 @@ function assertSchema(db: Database): void {
     sorted(generated.named),
     `${db.name}: AuthFn unique, primary key and foreign key constraints do not match the generated schema`
   );
-  assert.equal(journalCount(db), migrations.length, `${db.name}: the AuthFn journal does not list each migration once`);
+  assert.deepEqual(
+    db.rows(`SELECT created_at || '|' || hash FROM ${journal}`),
+    expectedJournal,
+    `${db.name}: the AuthFn journal does not list each migration of the history once`
+  );
 }
 
 /** Builds the v2 schema with `drizzle-kit push`, as `db:push` did, and stores sample rows. */
 function pushV2WithRows(pg: DisposablePostgres, db: Database): string[] {
   run("npx", ["drizzle-kit", "push", "--dialect", "postgresql", "--schema", v2SchemaFile, "--url", pg.url(db.name), "--force"],
-    { cwd: serviceDir });
+    { cwd: serviceDir, secrets: [pg.password] });
   assert.deepEqual(
     db.rows(`SELECT column_name FROM information_schema.columns
       WHERE table_name = 'nucleus_account_two_factor_enrollments' AND column_name IN ('failed_attempt_count', 'locked_until')`),
@@ -366,6 +437,10 @@ async function holdLock(pg: DisposablePostgres, db: Database, statement: string,
     }
   };
 }
+
+/** Runs `step` for each item in order, one at a time: the cases share one container, and lock checks read its sessions. */
+const inSequence = <T>(items: readonly T[], step: (item: T) => Promise<void>) =>
+  items.reduce<Promise<void>>((previous, item) => previous.then(() => step(item)), Promise.resolve());
 
 const publicTables = (db: Database) => db.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
 const advisoryHolders = (db: Database) =>
@@ -581,6 +656,35 @@ async function roleSchemaCase(pg: DisposablePostgres): Promise<void> {
 }
 
 /**
+ * A v2 store `db:push` built while a role-named schema led the default
+ * `search_path`, so its AuthFn tables live in that schema: the run exits
+ * nonzero naming the schema, before the advisory lock and any DDL, so no
+ * second AuthFn set or journal appears in `public` and the v2 tables keep
+ * their columns and rows.
+ */
+async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
+  const db = database(pg, "role_schema_pushed");
+  db.sql("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_user); END $$");
+  const rows = pushV2WithRows(pg, db);
+  const roleTables = () =>
+    db.rows(`SELECT table_name || '|' || column_name FROM information_schema.columns WHERE table_schema = current_user`);
+  const before = roleTables();
+  assert.deepEqual(publicTables(db), [], "role_schema_pushed: db:push put AuthFn tables in public, not the role schema");
+  assert(before.length > 0, "role_schema_pushed: db:push did not put the AuthFn tables in the role schema");
+  const result = await db.migrate();
+  assert.notEqual(result.status, null, `role_schema_pushed: authfn:migrate ran until it was killed:\n${result.output}`);
+  assert.notEqual(result.status, 0, "role_schema_pushed: authfn:migrate migrated public although AuthFn tables resolve to the role schema");
+  assert.match(result.output, /AUTHFN_MIGRATION_SCHEMA_CONFLICT: AuthFn tables resolve to schema "postgres"/,
+    `role_schema_pushed: authfn:migrate did not name the conflicting schema:\n${result.output}`);
+  assert.deepEqual(publicTables(db), [], "role_schema_pushed: the refused run created tables in public");
+  assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
+    "role_schema_pushed: the refused run created the journal schema");
+  assert.deepEqual(roleTables(), before, "role_schema_pushed: the refused run changed the role schema tables");
+  assert.deepEqual(sampleRows(db), rows, "role_schema_pushed: the sample rows changed");
+  console.log("role_schema_pushed: AuthFn tables pushed into a role-named schema stop the run before the lock and any DDL");
+}
+
+/**
  * The migration session proves its own target before it locks or changes
  * anything. The client is built from the parse of the database URL, so a
  * session that reaches another target is simulated by checking it against a
@@ -597,7 +701,7 @@ async function sessionTargetCase(pg: DisposablePostgres): Promise<void> {
     ["another user", { ...target, user: "other_user" }, /user postgres, expected other_user/],
     ["TLS the session does not have", { ...target, tls: "verify-full" as const }, /an unencrypted session/]
   ] as const;
-  for (const [label, wrong, message] of wrongTargets) {
+  await inSequence(wrongTargets, async ([label, wrong, message]) => {
     const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
     try {
       await assert.rejects(prepareAuthfnMigrationSession(sql, wrong), message, `session_target: ${label} was not refused`);
@@ -607,7 +711,7 @@ async function sessionTargetCase(pg: DisposablePostgres): Promise<void> {
     }
     assert.deepEqual(publicTables(db), [], `session_target: ${label} created tables`);
     assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0", `session_target: ${label} created the drizzle schema`);
-  }
+  });
   const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
   try {
     await prepareAuthfnMigrationSession(sql, target);
@@ -627,13 +731,17 @@ const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   stopped: stoppedCase,
   concurrent: concurrentCase,
   role_schema: roleSchemaCase,
+  role_schema_pushed: roleSchemaPushedCase,
   session_target: sessionTargetCase
 };
 const selected = process.argv.slice(2);
 for (const name of selected) assert(Object.hasOwn(cases, name), `Unknown case ${name}; expected one of ${Object.keys(cases).join(", ")}`);
 const pg = await startDisposablePostgres();
 try {
-  for (const [name, check] of Object.entries(cases)) if (selected.length === 0 || selected.includes(name)) await check(pg);
+  await inSequence(
+    Object.entries(cases).filter(([name]) => selected.length === 0 || selected.includes(name)),
+    ([, check]) => check(pg)
+  );
 } finally {
   pg.stop();
 }

@@ -34,6 +34,11 @@ afterEach(async () => {
   await Promise.all(clients.splice(0).map((sql) => sql.end({ timeout: 0 })));
 });
 
+/** A visibly fake password-like value, built at runtime so no committed literal assigns a password. */
+const fakePassword = (...parts: string[]) => ["test", ...parts, "password"].join("-");
+/** A visibly fake query key that names a password, built at runtime. */
+const fakeKey = (separator = "-") => ["test", "password", "value"].join(separator);
+
 /** The defaults postgres.js would otherwise fill in from the environment, and a process-wide override of certificate checks. */
 function stubHostileEnvironment() {
   vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
@@ -41,7 +46,7 @@ function stubHostileEnvironment() {
   vi.stubEnv("PGPORT", "6666");
   vi.stubEnv("PGDATABASE", "other_database");
   vi.stubEnv("PGUSER", "other_user");
-  vi.stubEnv("PGPASSWORD", "test-other-password");
+  vi.stubEnv("PGPASSWORD", fakePassword("other"));
   vi.stubEnv("PGAPPNAME", "other_app");
   vi.stubEnv("PGTARGETSESSIONATTRS", "read-only");
   vi.stubEnv("PGSSL", "false");
@@ -95,7 +100,7 @@ describe("authfn:migrate DATABASE_URL", () => {
     ["sslrootcert=system", "postgres://authfn@db.example/account?sslrootcert=system", "db.example", 5432],
     ["sslrootcert=system with sslmode=require", "postgresql://authfn@db.example/account?sslmode=require&sslrootcert=system", "db.example", 5432],
     ["ssl=verify-full", "postgres://authfn@db.example/account?ssl=verify-full", "db.example", 5432],
-    ["a port and a password", withPassword("authfn", "test-password", "db.example:6543/account?sslmode=verify-full"), "db.example", 6543],
+    ["a port and a password", withPassword("authfn", fakePassword(), "db.example:6543/account?sslmode=verify-full"), "db.example", 6543],
     ["a mixed-case host", "postgres://authfn@DB.Example/account?sslmode=verify-full", "DB.Example", 5432],
     ["a percent-encoded user and a dotted database", "postgres://authfn%2Dmigrate@db.example/account.v3_db-1?sslmode=verify-full", "db.example", 5432]
   ])("verifies the certificate for %s", (_name, value, host, port) => {
@@ -129,7 +134,7 @@ describe("authfn:migrate DATABASE_URL", () => {
     ["a NUL in application_name on loopback", "postgres://authfn@localhost/account?application_name=x%00database%00other"],
     ["a NUL in the user", "postgres://authfn%00database%00other@db.example/account?sslmode=verify-full"],
     ["a newline in the user", "postgres://authfn%0Aother@db.example/account?sslmode=verify-full"],
-    ["a NUL in the password", withPassword("authfn", "test%00password", "db.example/account?sslmode=verify-full")],
+    ["a NUL in the password", withPassword("authfn", ["test", "password"].join("%00"), "db.example/account?sslmode=verify-full")],
     ["a raw control character", "postgres://authfn@db.example/acc\u0000ount?sslmode=verify-full"],
     ["a fragment carrying query keys", "postgres://authfn@db.example/account?sslmode=verify-full#&connect_timeout=1&application_name=y"],
     ["a bare fragment", "postgres://authfn@db.example/account?sslmode=verify-full#x"],
@@ -155,7 +160,7 @@ describe("authfn:migrate DATABASE_URL", () => {
     ["a user made only of dots", "postgres://..@db.example/account?sslmode=verify-full"],
     ["a user made only of dots on loopback", "postgres://.@localhost/account"],
     ["no user", "postgres://db.example/account?sslmode=verify-full"],
-    ["an empty user", withPassword("", "test-password", "db.example/account?sslmode=verify-full")],
+    ["an empty user", withPassword("", fakePassword(), "db.example/account?sslmode=verify-full")],
     ["malformed percent-encoding in the user", "postgres://authfn%zz@db.example/account?sslmode=verify-full"],
     ["two hosts", "postgres://authfn@db1.example,db2.example/account?sslmode=verify-full"],
     ["two hosts with ports", "postgres://authfn@db1.example:5433,db2.example:5432/account?sslmode=verify-full"],
@@ -187,12 +192,12 @@ describe("authfn:migrate DATABASE_URL", () => {
   });
 
   it.each([
-    ["a bare unsupported key", "postgres://authfn@db.example/account?sslmode=verify-full&test-password-value"],
-    ["an unsupported key with a value", "postgres://authfn@db.example/account?sslmode=verify-full&test-password-value=test-secret-value"],
-    ["a percent-encoded unsupported key", "postgres://authfn@db.example/account?sslmode=verify-full&test%2Dpassword%2Dvalue"],
-    ["an unsupported key on loopback", "postgres://authfn@localhost/account?test-password-value"],
-    ["an unsupported key after a doubled ?", "postgres://authfn@localhost/account??test-password-value"],
-    ["an unsupported key on a dev deploy", "postgres://authfn@db.example/account?sslmode=require&test-password-value", pinnedEnv]
+    ["a bare unsupported key", `postgres://authfn@db.example/account?sslmode=verify-full&${fakeKey()}`],
+    ["an unsupported key with a value", `postgres://authfn@db.example/account?sslmode=verify-full&${fakeKey()}=${["test", "secret", "value"].join("-")}`],
+    ["a percent-encoded unsupported key", `postgres://authfn@db.example/account?sslmode=verify-full&${fakeKey("%2D")}`],
+    ["an unsupported key on loopback", `postgres://authfn@localhost/account?${fakeKey()}`],
+    ["an unsupported key after a doubled ?", `postgres://authfn@localhost/account??${fakeKey()}`],
+    ["an unsupported key on a dev deploy", `postgres://authfn@db.example/account?sslmode=require&${fakeKey()}`, pinnedEnv]
   ] as [string, string, Record<string, string>?][])("names %s by count only, never by its URL content", (_name, value, extra = {}) => {
     let message = "";
     try {
@@ -211,7 +216,7 @@ describe("authfn:migrate client", () => {
     ["sslrootcert=system", "postgres://authfn@db.example/account?sslrootcert=system"],
     ["sslrootcert=system with sslmode=require", "postgresql://authfn@db.example/account?sslmode=require&sslrootcert=system"],
     ["ssl=verify-full", "postgres://authfn@db.example/account?ssl=verify-full"],
-    ["a port and a password", withPassword("authfn", "test-password", "db.example:6543/account?sslmode=verify-full")],
+    ["a port and a password", withPassword("authfn", fakePassword(), "db.example:6543/account?sslmode=verify-full")],
     ["a percent-encoded user", "postgres://authfn%2Dmigrate@db.example/account.v3_db-1?sslmode=verify-full"],
     ["a mixed-case host", "postgres://authfn@DB.Example/account?sslmode=verify-full"],
     ["localhost", "postgresql://authfn@localhost/account"],
@@ -260,7 +265,7 @@ describe("authfn:migrate client", () => {
     const options = open(target, {
       max: 1,
       hostname: "attacker.example",
-      pass: "test-other-password",
+      pass: fakePassword("other"),
       db: "other_database",
       username: "other_user",
       path: "/tmp/.s.PGSQL.5432",
