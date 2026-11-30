@@ -73,7 +73,6 @@ export interface IProductE2ECapabilitiesConfig {
     sharedHotKeyMatrix: boolean;
     sharedShortcutCustomization: boolean;
     focusPipToggle: boolean;
-    accessibilityPanel: boolean;
   };
   records: {
     collection: boolean;
@@ -158,8 +157,7 @@ export const productE2EConfigs = {
         sharedSidebarSmoke: true,
         sharedHotKeyMatrix: true,
         sharedShortcutCustomization: true,
-        focusPipToggle: true,
-        accessibilityPanel: true
+        focusPipToggle: true
       },
       records: {
         collection: true,
@@ -241,8 +239,7 @@ export const productE2EConfigs = {
         sharedSidebarSmoke: false,
         sharedHotKeyMatrix: false,
         sharedShortcutCustomization: true,
-        focusPipToggle: false,
-        accessibilityPanel: true
+        focusPipToggle: false
       },
       records: {
         collection: true,
@@ -324,8 +321,7 @@ export const productE2EConfigs = {
         sharedSidebarSmoke: false,
         sharedHotKeyMatrix: false,
         sharedShortcutCustomization: false,
-        focusPipToggle: true,
-        accessibilityPanel: false
+        focusPipToggle: true
       },
       records: {
         collection: true,

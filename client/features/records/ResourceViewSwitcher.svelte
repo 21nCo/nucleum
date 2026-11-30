@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
   import type { Snippet } from "svelte";
   import type { Readable } from "svelte/store";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
@@ -30,7 +31,10 @@
     onAction = undefined,
     isFloatingHidden = false,
     contextMenuResolver = undefined,
-    title = undefined
+    title = undefined,
+    isTitleHidden = false,
+    aboveTitle = undefined,
+    isEditBarShown = false
   }: {
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
@@ -49,6 +53,15 @@
       | undefined;
     /** Replaces the context zone title while the tabs show there. */
     title?: Snippet;
+    /** Hides the context zone title, such as while the body shows it. */
+    isTitleHidden?: boolean;
+    /** Small row above the context zone title, such as an objective's parents. */
+    aboveTitle?: Snippet;
+    /**
+     * Keeps the close-edit-mode bar at the bottom for a resource whose edit
+     * mode edits more than its title, such as an objective's details.
+     */
+    isEditBarShown?: boolean;
   } = $props();
 
   const isInPlace = isInPlaceResource();
@@ -61,7 +74,12 @@
   const isContextZoneHosted = contextZone.isHosted;
   const contextZoneEntryWidth = contextZone.entryWidth;
   const isInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlace
+    )
   );
 
   const views = $derived<ContextZoneViews>({
@@ -72,6 +90,13 @@
     }
   });
   const contextZonePane = getContextZonePane();
+
+  /** Saves any open editor, then leaves edit mode. */
+  function closeEditMode() {
+    finishEditMode($resourceStore.id.toString(), () =>
+      $resourceStore.closeEditMode()
+    );
+  }
 
   $effect(() => {
     if (isInContextZone || panels.length < 2) return;
@@ -93,7 +118,17 @@
   />
 {/if}
 {#if isInContextZone}
-  <ContextZoneContent isInlineFallback={false} {views} {title}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    {views}
+    {title}
+    {isTitleHidden}
+    isNested={isInPlace}
+    {aboveTitle}
+    onCloseEditMode={isEditBarShown && $resourceStore.isInEditMode
+      ? closeEditMode
+      : undefined}
+  >
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
@@ -105,12 +140,14 @@
       contextMenuResolver={keyedMenuResolver}
     />
   </ContextZoneContent>
-  <ResourcePanelSwitcher
-    variant="edit-bar"
-    {resourceStore}
-    {panels}
-    {accessMode}
-  />
+  {#if isEditBarShown}
+    <ResourcePanelSwitcher
+      variant="edit-bar"
+      {resourceStore}
+      {panels}
+      {accessMode}
+    />
+  {/if}
 {:else}
   <ResourcePanelSwitcher
     {resourceStore}

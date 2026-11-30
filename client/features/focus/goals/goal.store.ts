@@ -1,4 +1,5 @@
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import { PanelSwitcherMixin } from "@nucleum/shared-state/resources/panelSwitcher.mixin";
@@ -319,9 +320,9 @@ export function resolvePanelOptions(
 ) {
   const overview = {
     value: ResourcePanelType.OVERVIEW,
-    label: "Overview",
-    icon: "overview",
-    tooltip: "Show overview"
+    label: "Objective",
+    icon: resolveResourceIcon(Resource.objective),
+    tooltip: "Show objective"
   };
 
   let items = [
@@ -428,6 +429,27 @@ export function resolveObjectiveContextMenu(
       objectiveActions.pinToQuickFocus()
     ]
   };
+  if (accessPoint === ResourceAccessPoint.SELF) {
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link(),
+        ...(isRootObjective
+          ? [objectiveActions.convertToSubObjective]
+          : [
+              objectiveActions.convertToRootObjective,
+              objectiveActions.moveObjective
+            ])
+      ],
+      page: focusGroup,
+      view: [objectiveStaticPanelActions.propertiesPane],
+      share: [resourceActions.copyLink()],
+      open: openingItems,
+      danger: [resourceActions.archive(), resourceActions.trash()]
+    });
+  }
   return [
     {
       group: "primary",

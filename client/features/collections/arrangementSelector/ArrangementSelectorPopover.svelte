@@ -56,7 +56,9 @@
   });
 </script>
 
-<div class="flex flex-col gap-2 p-2 py-4 w-56 bg-bgs1">
+<div
+  class="flex flex-col gap-2 p-2 py-4 w-56 bg-bgs1 border border-brs2 rounded-md"
+>
   <div class="px-2 text-left">
     <Text content="Arrangement" style={TextStyle.SECTION_HEADING_SMALL} />
   </div>
