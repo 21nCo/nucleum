@@ -1,0 +1,19 @@
+tools/ci/summarize-playwright-junit.mjs
+  s_633be4ed6d9a9a::t_d1dc3c1741c1c1 152-153,156-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aaf2c7bddf7cba99726d206391d68a3c1dea4314",
+  "prompts": {},
+  "sessions": {
+    "s_633be4ed6d9a9a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ba27919-7cf8-4d5b-a10c-28a9e0499ee2",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
