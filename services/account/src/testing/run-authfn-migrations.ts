@@ -201,11 +201,12 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
  * (LF or CR) and (nested) block comments, outside single-quoted strings,
  * double-quoted identifiers and dollar-quoted strings (`$$` or an ASCII
  * `$tag$`). One linear scan. Returns null for SQL it cannot read safely: a
- * backslash (an escape string) or a `$` that opens no such dollar quote and
- * is neither a parameter (`$1`) nor inside an identifier.
+ * non-ASCII character (which may continue an identifier), a backslash (an
+ * escape string) or a `$` that opens no such dollar quote and is neither a
+ * parameter (`$1`) nor inside an identifier.
  */
 function stripSqlComments(sql: string): string | null {
-  if (sql.includes("\\")) return null;
+  if (sql.includes("\\") || /[^\x00-\x7f]/.test(sql)) return null;
   let result = "";
   let depth = 0;
   let quote = "";
@@ -256,20 +257,25 @@ function openingQuote(sql: string, index: number): string | null {
   return DOLLAR_TAG.exec(sql)?.[0] ?? null;
 }
 
-const UNREADABLE = "SQL the check cannot read (a backslash, or a $ that opens no ASCII $tag$ quote)";
+const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, or a $ that opens no ASCII $tag$ quote)";
+const DESTRUCTIVE = /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i;
 
-/** The first destructive keyword in `sql` once comments are removed, a note that it cannot be read, or null. */
+/**
+ * The first destructive keyword in `sql` as written (comments and strings
+ * included, so no misread can hide one) or once comments are removed (so a
+ * comment cannot split one), a note that it cannot be read, or null.
+ */
 function destructiveStatement(sql: string): string | null {
   const statements = stripSqlComments(sql);
   if (statements === null) return UNREADABLE;
-  return /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i.exec(statements)?.[0] ?? null;
+  return DESTRUCTIVE.exec(sql)?.[0] ?? DESTRUCTIVE.exec(statements)?.[0] ?? null;
 }
 
 for (const [statement, found] of [
   ["DELETE/**/FROM nucleus_account_users", "DELETE FROM"],
   ["DELETE -- keep\nFROM nucleus_account_users", "DELETE \nFROM"],
   ["DROP/* a /* nested */ comment */TABLE nucleus_account_users", "DROP"],
-  ["/* DROP TABLE */ CREATE TABLE t (id text); -- DELETE FROM t", null],
+  ["/* a comment */ CREATE TABLE t (id text); -- a note", null],
   ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
   ['CREATE TABLE "audit/*" (id int); DROP TABLE accounts', "DROP"],
   ['CREATE TABLE "audit--" (id int); DELETE FROM accounts', "DELETE FROM"],
@@ -280,6 +286,8 @@ for (const [statement, found] of [
   ["SELECT col$x$ FROM t; DROP TABLE t", "DROP"],
   ["SELECT E'\\'/*'; DROP TABLE t", UNREADABLE],
   ["SELECT $\u00e9$ /* $\u00e9$; DROP TABLE t", UNREADABLE],
+  ["SELECT 1 AS \u00e9$$, '$$/*'; DELETE/**/FROM t; -- */", UNREADABLE],
+  ["SELECT 1 AS x$$, '$$/*'; DROP TABLE t; -- */", "DROP"],
   [`SELECT $${"t".repeat(70)}$ /* $${"t".repeat(70)}$; DROP TABLE t`, "DROP"],
   ["SELECT $1 FROM t; DROP TABLE t", "DROP"],
   ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
