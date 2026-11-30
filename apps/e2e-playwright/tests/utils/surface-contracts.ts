@@ -51,13 +51,17 @@ export function getSurfaceContract(
   return contract;
 }
 
-/**
- * Whether a normalized path is the route itself or one of its sub-paths, such as
- * `/library/collection/all` for `/library`.
- */
+/** Trim trailing slashes without changing the root pathname. */
+function trimTrailingSlashes(pathname: string): string {
+  let end = pathname.length;
+  while (end > 1 && pathname[end - 1] === "/") end--;
+  return pathname.slice(0, end) || "/";
+}
+
+/** Whether a pathname is the route itself or one of its descendants. */
 function isPathWithinRoute(pathname: string, routePathname: string): boolean {
-  const path = pathname.replace(/\/+$/, "") || "/";
-  const route = routePathname.replace(/\/+$/, "") || "/";
+  const path = trimTrailingSlashes(pathname);
+  const route = trimTrailingSlashes(routePathname);
   return path === route || path.startsWith(`${route}/`);
 }
 
@@ -95,7 +99,10 @@ export async function navigateToSurface(
   const contract = getSurfaceContract(projectName, surface);
   if (await getSurfaceVisibility(page, contract)) return;
 
-  if (contract.route && !isCurrentSurfaceRoute(page, contract.route)) {
+  if (
+    contract.route &&
+    !(contract.reuseCurrentRoute && isPageWithinRoute(page, contract.route))
+  ) {
     await page.goto(contract.route, { waitUntil: "domcontentloaded" });
     const routeVisible = await getSurfaceVisibility(page, contract);
     if (routeVisible) {
@@ -148,8 +155,7 @@ async function getSurfaceVisibility(
   page: Page,
   contract: SurfaceContract
 ): Promise<boolean> {
-  if (contract.route && !isCurrentSurfaceRoute(page, contract.route))
-    return false;
+  if (contract.route && !isPageWithinRoute(page, contract.route)) return false;
   const anchors = getAnchorLocators(page, contract);
   for (const anchor of anchors) {
     if (await anchor.isVisible().catch(() => false)) {
@@ -159,7 +165,8 @@ async function getSurfaceVisibility(
   return false;
 }
 
-function isCurrentSurfaceRoute(page: Page, route: string): boolean {
+/** Checks whether the page is on the route or a descendant, ignoring query and hash. */
+function isPageWithinRoute(page: Page, route: string): boolean {
   const currentUrl = new URL(page.url());
   return isPathWithinRoute(
     currentUrl.pathname,
