@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import {
   isVerifiedPostgresTarget,
   postgresUrlTarget
@@ -7,29 +8,45 @@ import { devMigrationRootCa, pinnedCaCredentials } from "./postgres-security.js"
 
 const INVALID = "AUTHFN_MIGRATION_DATABASE_URL_INVALID";
 const TLS_PARAMETERS = ["sslmode", "sslrootcert", "ssl"];
+const DEFAULT_PORT = 5432;
 
 /**
- * How `authfn:migrate` reaches the account database: a URL, or, on dev
- * deploys only, credentials that pin the database's root CA. A URL that asks
- * for certificate verification is rewritten to carry only
- * `sslmode=verify-full`, which postgres.js and drizzle-kit's drivers both
- * read as verifying TLS; `sslrootcert=system` is removed because postgres.js
- * would send it to the server as a startup parameter.
+ * The server postgres.js must reach: every host with its port, the database
+ * and the user, all read from `DATABASE_URL` and handed to postgres.js as
+ * explicit options, so no `PGHOST`, `PGPORT`, `PGDATABASE` or `PGUSER`
+ * fallback can apply.
+ */
+export interface AuthfnMigrationTarget {
+  hosts: string[];
+  ports: number[];
+  database: string;
+  user: string;
+}
+
+/**
+ * How `authfn:migrate` reaches the account database: a URL with
+ * certificate-verifying TLS (`tls: "verify-full"`) or a loopback URL, or, on
+ * dev deploys only, credentials that pin the database's root CA. A verifying
+ * URL is rewritten to carry only `sslmode=verify-full`, which drizzle-kit's
+ * drivers read as verifying TLS; `sslrootcert=system` is removed because
+ * postgres.js would send it to the server as a startup parameter.
  */
 export type AuthfnMigrationConnection =
-  | { kind: "url"; url: string }
-  | { kind: "pinned"; credentials: ReturnType<typeof pinnedCaCredentials> };
+  | { kind: "url"; url: string; tls: "verify-full" | "loopback"; target: AuthfnMigrationTarget }
+  | { kind: "pinned"; credentials: ReturnType<typeof pinnedCaCredentials>; target: AuthfnMigrationTarget };
 
 /**
  * Validates `DATABASE_URL` for the AuthFn migration under the rule postgres.js
  * itself applies (`postgresUrlTarget`): a postgres protocol with an authority
  * whose every host is a plain hostname with at most a numeric port (so
- * postgres.js cannot fall back to localhost or `PGHOST`), no repeated TLS
- * parameter, `sslrootcert` only as the exact value `system`, and then either
- * certificate-verifying TLS or only loopback hosts. On a dev deploy with a
- * pinned CA (`AUTHFN_DEPLOY_ENVIRONMENT=dev`, `AUTHFN_DEV_ROOT_CA_PEM`) the
- * URL must name exactly one host, which the pinned credentials then use.
- * Throws before any connection exists.
+ * postgres.js cannot fall back to localhost or `PGHOST`), a user and a
+ * database name, no repeated TLS parameter, `sslrootcert` only as the exact
+ * value `system`, and then either certificate-verifying TLS to hostnames (an
+ * IP literal is refused, because postgres.js sends no TLS server name for it
+ * and the certificate would be checked against `localhost`) or only loopback
+ * hosts. On a dev deploy with a pinned CA (`AUTHFN_DEPLOY_ENVIRONMENT=dev`,
+ * `AUTHFN_DEV_ROOT_CA_PEM`) the URL must name exactly one host, which the
+ * pinned credentials then use. Throws before any connection exists.
  */
 export function authfnMigrationConnection(
   env: Record<string, string | undefined>
@@ -47,7 +64,7 @@ export function authfnMigrationConnection(
   if (!["postgres:", "postgresql:"].includes(target.protocol)) {
     throw new Error(`${INVALID}: DATABASE_URL must use the postgres protocol`);
   }
-  requireHostAuthority(value);
+  const explicit = explicitTarget(value, target.hosts);
   for (const name of TLS_PARAMETERS) {
     if (target.searchParams.getAll(name).length > 1) {
       throw new Error(`${INVALID}: DATABASE_URL must not repeat TLS parameters`);
@@ -65,10 +82,10 @@ export function authfnMigrationConnection(
     DATAFN_DEV_ROOT_CA_PEM: env.AUTHFN_DEV_ROOT_CA_PEM
   });
   if (rootCa) {
-    if (target.hosts.length !== 1 || target.hosts[0] !== new URL(value).hostname) {
+    if (explicit.hosts.length !== 1 || explicit.hosts[0] !== new URL(value).hostname) {
       throw new Error(`${INVALID}: a dev DATABASE_URL with a pinned CA must name exactly one host`);
     }
-    return { kind: "pinned", credentials: pinnedCaCredentials(value, rootCa) };
+    return { kind: "pinned", credentials: pinnedCaCredentials(value, rootCa), target: explicit };
   }
 
   if (!isVerifiedPostgresTarget(target)) {
@@ -76,78 +93,146 @@ export function authfnMigrationConnection(
       `${INVALID}: a remote DATABASE_URL must use sslmode=verify-full, ssl=verify-full or sslrootcert=system (exact lowercase values), unless every host is loopback`
     );
   }
-  return { kind: "url", url: target.ssl === "verify-full" ? verifyFullUrl(value) : value };
+  if (target.ssl !== "verify-full") {
+    return { kind: "url", url: value, tls: "loopback", target: explicit };
+  }
+  if (explicit.hosts.some((host) => isIP(host) !== 0)) {
+    throw new Error(
+      `${INVALID}: a DATABASE_URL with certificate verification must name its hosts by DNS name, not IP address`
+    );
+  }
+  return { kind: "url", url: verifyFullUrl(value), tls: "verify-full", target: explicit };
 }
 
 /**
- * Builds the postgres.js client for `connection` and checks the options
- * postgres.js actually parsed before returning it: no `sslrootcert` startup
- * parameter, and either `ssl=verify-full`, only loopback hosts, or (pinned)
- * one host with the pinned CA. postgres.js connects lazily, so nothing
- * connects unless the check passes.
+ * Builds the postgres.js client for `connection` with the validated target
+ * and explicit TLS options, then checks the options postgres.js actually
+ * parsed before returning it. A verifying connection gets
+ * `ssl: { rejectUnauthorized: true }` (postgres.js leaves `rejectUnauthorized`
+ * unset for `ssl: "verify-full"`, so `NODE_TLS_REJECT_UNAUTHORIZED=0` would
+ * turn the check off) with Node's hostname check against each host's TLS
+ * server name; a pinned one keeps its CA and gets `rejectUnauthorized: true`.
+ * The parsed hosts, ports, database and user must equal the target, and no
+ * `sslrootcert` startup parameter may remain. postgres.js connects lazily,
+ * so nothing connects unless the check passes.
  */
 export function openAuthfnMigrationClient(
   connection: AuthfnMigrationConnection,
   options: Options<Record<string, never>>
 ): Sql {
-  const sql =
-    connection.kind === "url"
-      ? postgres(connection.url, options)
-      : postgres({ ...connection.credentials, ...options });
-  const parsed = sql.options as unknown as {
-    host: string[];
-    ssl: unknown;
-    connection: Record<string, unknown>;
-  };
-  const pinned =
-    connection.kind === "pinned" &&
-    parsed.host.length === 1 &&
-    typeof parsed.ssl === "object" &&
-    parsed.ssl !== null &&
-    "ca" in parsed.ssl;
-  const verified =
-    connection.kind === "url" &&
-    isVerifiedPostgresTarget({ hosts: parsed.host, ssl: parsed.ssl });
-  if ("sslrootcert" in parsed.connection || !(pinned || verified)) {
+  const { target } = connection;
+  const explicit = {
+    host: target.hosts,
+    port: target.ports,
+    database: target.database,
+    user: target.user
+  } as unknown as Options<Record<string, never>>;
+  let sql: Sql;
+  if (connection.kind === "pinned") {
+    sql = postgres({
+      ...connection.credentials,
+      ...options,
+      ...explicit,
+      ssl: { ...connection.credentials.ssl, rejectUnauthorized: true }
+    });
+  } else if (connection.tls === "verify-full") {
+    sql = postgres(connection.url, { ...options, ...explicit, ssl: { rejectUnauthorized: true } });
+  } else {
+    sql = postgres(connection.url, { ...options, ...explicit });
+  }
+  if (!parsedOptionsMatch(connection, sql.options as unknown as ParsedOptions)) {
     void sql.end({ timeout: 0 }).catch(() => undefined);
     throw new Error(
-      `${INVALID}: postgres.js would connect to the AuthFn database without certificate verification or with an unsupported startup parameter`
+      `${INVALID}: postgres.js would connect to the AuthFn database without certificate verification, to another target, or with an unsupported startup parameter`
     );
   }
   return sql;
 }
 
-/**
- * Refuses a URL whose authority postgres.js would not read as explicit hosts:
- * postgres.js takes the text between `://` and the first `/` or `?`, after
- * its first `@`, splits it on commas and cuts each entry at `:`. An empty
- * host, a non-numeric port or an entry with more than one `:` (such as an
- * IPv6 literal, which postgres.js cannot parse) is refused.
- */
-function requireHostAuthority(value: string): void {
-  const authority = /^postgres(?:ql)?:\/\/([^/?]*)/i.exec(value)?.[1];
-  let hosts: string;
-  try {
-    hosts = decodeURIComponent((authority ?? "").slice((authority ?? "").indexOf("@") + 1));
-  } catch {
-    hosts = "";
+/** The postgres.js options `parsedOptionsMatch` reads. */
+interface ParsedOptions {
+  host: string[];
+  port: number[];
+  database: string;
+  user: string;
+  ssl: unknown;
+  connection: Record<string, unknown>;
+}
+
+/** Whether postgres.js parsed exactly the validated target and the TLS options its connection kind requires. */
+function parsedOptionsMatch(connection: AuthfnMigrationConnection, parsed: ParsedOptions): boolean {
+  const { target } = connection;
+  const sameTarget =
+    sameList(parsed.host, target.hosts) &&
+    sameList(parsed.port, target.ports) &&
+    parsed.database === target.database &&
+    parsed.user === target.user;
+  if (!sameTarget || "sslrootcert" in parsed.connection) return false;
+  const ssl = typeof parsed.ssl === "object" && parsed.ssl !== null ? (parsed.ssl as Record<string, unknown>) : null;
+  if (connection.kind === "pinned") {
+    return parsed.host.length === 1 && ssl !== null && ssl.rejectUnauthorized === true && "ca" in ssl;
   }
-  const valid =
-    authority !== undefined &&
-    hosts.split(",").every((entry) => {
-      const [host, port, ...rest] = entry.split(":");
-      const portNumber = Number(port);
-      return (
-        /^[A-Za-z0-9._-]+$/.test(host) &&
-        rest.length === 0 &&
-        (port === undefined || (/^\d{1,5}$/.test(port) && portNumber > 0 && portNumber < 65536))
-      );
-    });
-  if (!valid) {
-    throw new Error(
-      `${INVALID}: DATABASE_URL must be postgres://[user@]host[:port][,host[:port]...]/database with a hostname and a numeric port for every host`
+  if (connection.tls === "verify-full") {
+    return (
+      ssl !== null &&
+      ssl.rejectUnauthorized === true &&
+      !("ca" in ssl) &&
+      !("checkServerIdentity" in ssl) &&
+      !("servername" in ssl) &&
+      parsed.host.every((host) => isIP(host) === 0)
     );
   }
+  return isVerifiedPostgresTarget({ hosts: parsed.host, ssl: false });
+}
+
+function sameList(actual: readonly unknown[], expected: readonly unknown[]): boolean {
+  return actual.length === expected.length && actual.every((entry, index) => entry === expected[index]);
+}
+
+/**
+ * Reads the target postgres.js would derive from `value`, refusing a URL it
+ * would complete from the environment or read differently. postgres.js takes
+ * the text between `://` and the first `/` or `?`, after its first `@`,
+ * splits it on commas and cuts each entry at `:`; it takes the user and the
+ * database from the URL with that list replaced by its first entry. An empty
+ * host, a non-numeric port, an entry with more than one `:` (such as an IPv6
+ * literal, which postgres.js cannot parse), a missing user or an empty
+ * database is refused. The hosts are `postgresUrlTarget`'s, and each must
+ * equal its entry here, so the two readings of the authority cannot disagree.
+ */
+function explicitTarget(value: string, targetHosts: readonly string[]): AuthfnMigrationTarget {
+  const authority = /^postgres(?:ql)?:\/\/([^/?]*)/i.exec(value)?.[1];
+  let hostList: string;
+  try {
+    hostList = decodeURIComponent((authority ?? "").slice((authority ?? "").indexOf("@") + 1));
+  } catch {
+    hostList = "";
+  }
+  const entries = hostList.split(",").map((entry) => {
+    const [host, port, ...rest] = entry.split(":");
+    const portNumber = Number(port);
+    const valid =
+      /^[A-Za-z0-9._-]+$/.test(host) &&
+      rest.length === 0 &&
+      (port === undefined || (/^\d{1,5}$/.test(port) && portNumber > 0 && portNumber < 65536));
+    return valid ? { host, port: port === undefined ? DEFAULT_PORT : portNumber } : null;
+  });
+  if (authority === undefined || entries.some((entry) => entry === null)) {
+    throw new Error(
+      `${INVALID}: DATABASE_URL must be postgres://user@host[:port][,host[:port]...]/database with a hostname and a numeric port for every host`
+    );
+  }
+  const hosts = [...targetHosts];
+  if (!sameList(entries.map((entry) => entry!.host), hosts)) {
+    throw new Error(`${INVALID}: DATABASE_URL hosts are read differently by postgres.js`);
+  }
+  const firstHostUrl = new URL(value.replace(hostList, hostList.split(",")[0]));
+  const user = decodeURIComponent(firstHostUrl.username);
+  const database = decodeURIComponent(firstHostUrl.pathname.slice(1));
+  if (!user || !database) {
+    throw new Error(`${INVALID}: DATABASE_URL must name a user and a database`);
+  }
+  return { hosts, ports: entries.map((entry) => entry!.port), database, user };
 }
 
 /**

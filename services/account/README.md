@@ -81,7 +81,8 @@ Deployments apply the committed history in `drizzle/authfn` (journal
 `drizzle.__drizzle_migrations_authfn`) to each selected regional account
 database before deploying any Worker, with `npm run authfn:migrate`. It takes
 a Postgres advisory lock, reads the journal and applies the history on one
-session, so concurrent runs apply it once. The whole history runs in one
+session whose `search_path` is `public`, so concurrent runs apply it once and
+a schema named after the migrating role never receives the tables. The whole history runs in one
 transaction, and every table lock it takes is held until that transaction
 commits. What is bounded is each wait and each statement: a 10 s
 `lock_timeout` fails a run that waits on the advisory lock or on a busy AuthFn
@@ -92,11 +93,15 @@ and foreign key without locking its table, and the v3 step locks only
 `otp_challenges` (writes wait while its new index builds) and, briefly before
 commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
 missing or whose migration fails. `authfn:migrate` connects with postgres.js,
-so the URL must be `postgres://[user@]host[:port][,host[:port]...]/database`
-with a hostname and numeric port for every host, a remote URL must use
-`sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system` (exact
-lowercase values; any other `sslrootcert` and any repeated TLS parameter are
-refused), and a dev URL with a pinned CA must name exactly one host.
+so the URL must be `postgres://user@host[:port][,host[:port]...]/database`
+with a user, a database and a hostname and numeric port for every host (the
+client is given them explicitly, so no `PG*` variable fills a gap), a remote
+URL must use `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`
+(exact lowercase values; any other `sslrootcert` and any repeated TLS
+parameter are refused) and name its hosts by DNS name, not IP address, and a
+dev URL with a pinned CA must name exactly one host. Certificate checks are
+set on the client itself, so `NODE_TLS_REJECT_UNAUTHORIZED` cannot turn them
+off.
 Configure these environment-scoped GitHub secrets, with the optional dev CA
 variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
 `AUTHFN_EUWEST_ROOT_CA_PEM`:

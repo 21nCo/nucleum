@@ -13,6 +13,11 @@ import config, { authfnConnection } from "../drizzle.authfn.config";
  * transaction share that session, and losing the session aborts the run
  * instead of reconnecting without the lock.
  *
+ * The session's `search_path` is `public` alone: the history creates and
+ * alters tables by unqualified name, while its guards and foreign keys name
+ * `public`, so a schema named after the migrating role (first in the default
+ * `"$user", public`) must not receive the tables instead.
+ *
  * `lock_timeout` bounds every lock wait on the session (the advisory lock
  * held by another run and the DDL locks on live AuthFn tables), and
  * `statement_timeout` bounds every statement, so a slow index build fails,
@@ -47,6 +52,7 @@ const options = {
 const sql = openAuthfnMigrationClient(authfnConnection, options);
 
 try {
+  await sql.unsafe("SET search_path = public");
   await sql.unsafe(`SET lock_timeout = '${AUTHFN_MIGRATION_LOCK_TIMEOUT}'`);
   await sql.unsafe(`SET statement_timeout = '${AUTHFN_MIGRATION_STATEMENT_TIMEOUT}'`);
   await sql`SELECT pg_advisory_lock(hashtext(${lockKey}))`;

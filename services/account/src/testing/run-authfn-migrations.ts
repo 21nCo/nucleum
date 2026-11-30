@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
@@ -29,14 +28,17 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   `lock_timeout` exits nonzero without changing anything and the next run
  *   completes, a run whose session (the one holding the advisory lock) is
  *   terminated mid-history rolls back and the next run completes, and two
- *   concurrent runs both succeed and journal each migration once;
+ *   overlapping runs (the second shown waiting on the advisory lock) both
+ *   succeed and journal each migration once;
  * - on a `db:push` v2 database, a run held after its last statement locks
  *   only the two tables v3 changes, so sign-in session writes go on, and a
  *   statement that outlasts `statement_timeout` fails the run, which changes
- *   nothing, and the next run completes.
+ *   nothing, and the next run completes;
+ * - on a `db:push` v2 database whose role owns a schema first on the default
+ *   `search_path`, the run upgrades `public` and leaves that schema empty.
  *
  * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
- * `lock_held`, `stopped`, `concurrent`) to run only those cases.
+ * `lock_held`, `stopped`, `concurrent`, `role_schema`) to run only those cases.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/authfn-schema.ts";
@@ -517,14 +519,55 @@ async function stoppedCase(pg: DisposablePostgres): Promise<void> {
   console.log("stopped: terminating the session that holds the lock mid-history rolls the run back; the next run completes");
 }
 
-/** Two concurrent runs on a fresh database. */
+/**
+ * Two overlapping runs on a fresh database: the first is held mid-history
+ * (holding the advisory lock), the second is shown waiting on that lock in
+ * `pg_locks`, and once the first is released both succeed and the journal
+ * lists each migration once.
+ */
 async function concurrentCase(pg: DisposablePostgres): Promise<void> {
   const concurrent = database(pg, "concurrent");
-  const results = await Promise.all([concurrent.migrate(), delay(50).then(() => concurrent.migrate())]);
+  const { holder, run: first, pid } = await runHeldAtJournal(pg, concurrent, "first");
+  const second = concurrent.migrate();
+  const waiters = () =>
+    concurrent.rows(`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+      AND objid = (hashtext('${lockKey}')::bigint & 4294967295)::oid
+      AND database = (SELECT oid FROM pg_database WHERE datname = 'concurrent')`);
+  const overlapped = await waitUntil(() => waiters().length === 1, 119);
+  const waiting = waiters();
+  const holders = advisoryHolders(concurrent);
+  await holder.release();
+  const results = await Promise.all([first, second]);
+  assert(overlapped, "concurrent: the second run never waited on the advisory lock the first run holds");
+  assert.deepEqual(holders, [pid], "concurrent: the held first run does not hold the advisory lock");
+  assert.notDeepEqual(waiting, [pid], "concurrent: the advisory lock waiter is the first run");
   for (const [index, outcome] of results.entries())
     assert.equal(outcome.status, 0, `concurrent: authfn:migrate run ${index + 1} failed:\n${outcome.output}`);
   assertSchema(concurrent);
-  console.log("concurrent: two simultaneous runs both succeed and journal each migration once");
+  console.log(`concurrent: run 2 (backend ${waiting[0]}) waited on the advisory lock run 1 (backend ${pid}) held; ` +
+    "both succeed and journal each migration once");
+}
+
+/**
+ * A `db:push` v2 database whose migrating role owns a schema named after it,
+ * which the default `search_path` (`"$user", public`) puts first: the run
+ * upgrades `public`, leaves the role schema empty, keeps the rows, and a
+ * second run applies nothing.
+ */
+async function roleSchemaCase(pg: DisposablePostgres): Promise<void> {
+  const roleSchema = database(pg, "role_schema");
+  const rows = pushV2WithRows(pg, roleSchema);
+  roleSchema.sql("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_user); END $$");
+  assert.equal(roleSchema.sql("SELECT (current_schemas(false))[1] = current_user"), "t",
+    "role_schema: the role schema is not first on the default search_path");
+  await migrate(roleSchema);
+  const shadow = roleSchema.rows(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = current_user`);
+  assert.deepEqual(shadow, [], "role_schema: the run created AuthFn objects in the role schema instead of public");
+  assertSchema(roleSchema);
+  assertRowsKept(roleSchema, rows);
+  await assertSecondRunAppliesNothing(roleSchema);
+  console.log("role_schema: with a role-named schema first on search_path the history upgrades public and nothing else");
 }
 
 const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
@@ -534,10 +577,11 @@ const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   statement_timeout: statementTimeoutCase,
   lock_held: lockHeldCase,
   stopped: stoppedCase,
-  concurrent: concurrentCase
+  concurrent: concurrentCase,
+  role_schema: roleSchemaCase
 };
 const selected = process.argv.slice(2);
-for (const name of selected) assert(name in cases, `Unknown case ${name}; expected one of ${Object.keys(cases).join(", ")}`);
+for (const name of selected) assert(Object.hasOwn(cases, name), `Unknown case ${name}; expected one of ${Object.keys(cases).join(", ")}`);
 const pg = await startDisposablePostgres();
 try {
   for (const [name, check] of Object.entries(cases)) if (selected.length === 0 || selected.includes(name)) await check(pg);
