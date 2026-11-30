@@ -149,12 +149,15 @@ const maxShards = 64;
 
 /** Parse `--shards`: a count for every app (`2`) or per app (`nucleum:3,pointron:3,memotron:2`). Counts run from 1 to 64. Bad input throws. */
 export function parseShards(value) {
-  if (/^[1-9]\d{0,1}$/.test(value) && Number(value) <= maxShards) return Number(value);
+  const inRange = (text) => /^\d{1,3}$/.test(text) && Number(text) >= 1 && Number(text) <= maxShards;
+  if (inRange(value)) return Number(value);
   const result = {};
   for (const entry of value.split(",")) {
-    const match = /^(nucleum|pointron|memotron):([1-9]\d{0,1})$/.exec(entry);
-    if (!match || Number(match[2]) > maxShards) throw new Error(`bad --shards entry "${entry}" (use 2 or nucleum:3,pointron:3,memotron:2)`);
-    result[match[1]] = Number(match[2]);
+    const [name, count, ...extra] = entry.split(":");
+    if (!products.includes(name) || extra.length > 0 || !inRange(count ?? "")) {
+      throw new Error(`bad --shards entry "${entry}" (use 2 or nucleum:3,pointron:3,memotron:2)`);
+    }
+    result[name] = Number(count);
   }
   return result;
 }
