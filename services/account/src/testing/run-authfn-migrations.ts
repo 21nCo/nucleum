@@ -25,14 +25,19 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   exactly that schema on a fresh database and on a database that
  *   `drizzle-kit push` built from the v2 schema with rows in it (the rows stay
  *   intact and the new columns are NULL, as AuthFn declares no default), a
- *   second run applies nothing, a run stopped mid-history leaves nothing
- *   behind and the next run completes, and two concurrent runs both succeed
- *   and journal each migration once.
+ *   second run applies nothing, a run that waits on the advisory lock past
+ *   `lock_timeout` exits nonzero without changing anything and the next run
+ *   completes, a run whose session (the one holding the advisory lock) is
+ *   terminated mid-history rolls back and the next run completes, and two
+ *   concurrent runs both succeed and journal each migration once.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/authfn-schema.ts";
 const v2SchemaFile = "src/testing/fixtures/authfn-schema-v2.ts";
 const journal = "drizzle.__drizzle_migrations_authfn";
+const lockKey = "nucleus_account authfn migrations";
+/** How long one `authfn:migrate` run may take before the runner kills it as hung; well above its 10 s lock_timeout. */
+const migrateDeadlineMs = 60_000;
 const { accountAuthfnV3Plugins, authfnSchemaSource } = (await import(
   pathToFileURL(path.join(serviceDir, "superfunctions.config.mjs")).href
 )) as {
@@ -57,6 +62,7 @@ const sorted = (values: Iterable<string>) => [...values].sort((a, b) => a.locale
 type Field = {
   type: string;
   required?: boolean;
+  defaultValue?: unknown;
   unique?: boolean;
   fieldName?: string;
   dateStorageType?: string;
@@ -95,7 +101,8 @@ for (const table of tables) {
   assert.deepEqual(table.constraints ?? [], [], `${name} declares table constraints the generator does not render`);
   for (const [key, field] of Object.entries(table.fields)) {
     const column = columnOf(table, key);
-    expected.columns.add(`${name}|${column}|${pgType(name, column, field)}|${field.required ? "NO" : "YES"}`);
+    assert.equal(field.defaultValue, undefined, `${name}.${column} declares a default the column rows do not map`);
+    expected.columns.add(`${name}|${column}|${pgType(name, column, field)}|${field.required ? "NO" : "YES"}|`);
     if (field.unique) expected.unique.add(`${name}|${column}`);
     if (field.references) {
       const target = tables.find((candidate) => candidate.modelName === field.references?.model);
@@ -109,7 +116,7 @@ for (const table of tables) {
     );
 }
 
-// The checked-in schema is the generator's output and maps getSchema() exactly.
+/** The checked-in schema is the generator's output and maps getSchema() exactly. */
 const output = mkdtempSync(path.join(tmpdir(), "authfn-schema-"));
 try {
   run("npx", ["superfunctions", "generate-schema", "--config", "./superfunctions.config.mjs", "--library", "authfn",
@@ -131,7 +138,9 @@ const generated = { tables: new Set<string>(), columns: new Set<string>(), uniqu
 for (const table of Object.values(authfnTables).map((value) => getTableConfig(value as PgTable))) {
   generated.tables.add(table.name);
   for (const column of table.columns) {
-    generated.columns.add(`${table.name}|${column.name}|${column.getSQLType()}|${column.notNull ? "NO" : "YES"}`);
+    generated.columns.add(
+      `${table.name}|${column.name}|${column.getSQLType()}|${column.notNull ? "NO" : "YES"}|${column.hasDefault ? "default" : ""}`
+    );
     if (column.isUnique) {
       generated.unique.add(`${table.name}|${column.name}`);
       generated.named.add(`unique|${table.name}|${pgName(column.uniqueName ?? "")}|${column.name}`);
@@ -153,7 +162,7 @@ for (const table of Object.values(authfnTables).map((value) => getTableConfig(va
 for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as const)
   assert.deepEqual(sorted(generated[key]), sorted(expected[key]), `${generatedFile} ${key} do not match getSchema()`);
 
-// The history only adds.
+/** The history only adds. */
 assert.equal(
   readdirSync(migrationsFolder).filter((file) => file.endsWith(".sql")).length,
   migrations.length,
@@ -169,6 +178,7 @@ interface Database {
   name: string;
   sql(input: string): string;
   rows(input: string): string[];
+  /** Runs `authfn:migrate`; a run still going after `migrateDeadlineMs` is killed and reported with status null. */
   migrate(): Promise<{ status: number | null; output: string }>;
 }
 
@@ -187,13 +197,25 @@ function database(pg: DisposablePostgres, name: string): Database {
         const child = spawn("npm", ["run", "--silent", "authfn:migrate"], {
           cwd: serviceDir,
           env,
+          detached: process.platform !== "win32",
           shell: process.platform === "win32"
         });
         let output = "";
+        const deadline = setTimeout(() => {
+          output += `\nauthfn:migrate was still running after ${migrateDeadlineMs} ms and was killed`;
+          if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGKILL");
+          else child.kill("SIGKILL");
+        }, migrateDeadlineMs);
         child.stdout.on("data", (chunk) => (output += chunk));
         child.stderr.on("data", (chunk) => (output += chunk));
-        child.on("error", reject);
-        child.on("close", (status) => resolve({ status, output }));
+        child.on("error", (error) => {
+          clearTimeout(deadline);
+          reject(error);
+        });
+        child.on("close", (status) => {
+          clearTimeout(deadline);
+          resolve({ status, output });
+        });
       })
   };
 }
@@ -214,7 +236,7 @@ function assertSchema(db: Database): void {
     `${db.name}: AuthFn tables do not match getSchema()`
   );
   assert.deepEqual(
-    db.rows(`SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable
+    db.rows(`SELECT table_name || '|' || column_name || '|' || data_type || '|' || is_nullable || '|' || coalesce(column_default, '')
       FROM information_schema.columns WHERE table_schema = 'public' AND table_name ${like}`),
     sorted(expected.columns),
     `${db.name}: AuthFn columns do not match getSchema()`
@@ -304,17 +326,45 @@ async function assertSecondRunAppliesNothing(db: Database): Promise<void> {
   assert.deepEqual(catalog(), before, `${db.name}: a second authfn:migrate run changed the database`);
 }
 
-const pg = await startDisposablePostgres();
-try {
-  // A fresh database.
+/** A psql session that holds a lock until it is released. */
+interface LockHolder {
+  pid: number;
+  release(): Promise<void>;
+}
+
+/** Opens a psql session on `db`, runs `statement` (which takes a lock) and keeps the session open until released. */
+async function holdLock(pg: DisposablePostgres, db: Database, statement: string): Promise<LockHolder> {
+  const holder = spawn(pg.docker, ["exec", "-i", pg.container, "psql", "-U", "postgres", "-d", db.name, "-v", "ON_ERROR_STOP=1", "-At"]);
+  let held = "";
+  holder.stdout.on("data", (chunk) => (held += chunk));
+  holder.stdin.write(`${statement}; SELECT 'lock-held|' || pg_backend_pid();\n`);
+  assert(await waitUntil(() => held.includes("lock-held|"), 119), `${db.name}: the lock was not taken`);
+  return {
+    pid: Number(/lock-held\|(\d+)/.exec(held)?.[1]),
+    release: async () => {
+      holder.stdin.end("COMMIT;\n");
+      await new Promise((resolve) => holder.on("close", resolve));
+    }
+  };
+}
+
+const publicTables = (db: Database) => db.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
+const advisoryHolders = (db: Database) =>
+  db.rows(`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted
+    AND objid = (hashtext('${lockKey}')::bigint & 4294967295)::oid AND database = (SELECT oid FROM pg_database WHERE datname = '${db.name}')`);
+
+/** A fresh database. */
+async function freshCase(pg: DisposablePostgres): Promise<void> {
   const fresh = database(pg, "fresh");
   await migrate(fresh);
   assertSchema(fresh);
   await assertSecondRunAppliesNothing(fresh);
   console.log(`fresh: ${migrations.length} AuthFn migrations build ${expected.tables.size} tables, ` +
     `${expected.columns.size} columns and ${expected.indexes.size} indexes matching getSchema(); a second run applies nothing`);
+}
 
-  // A database `db:push` built at v2, with rows.
+/** A database `db:push` built at v2, with rows. */
+async function pushedV2Case(pg: DisposablePostgres): Promise<void> {
   const pushed = database(pg, "pushed_v2");
   const rows = pushV2WithRows(pg, pushed);
   await migrate(pushed);
@@ -322,48 +372,83 @@ try {
   assertRowsKept(pushed, rows);
   await assertSecondRunAppliesNothing(pushed);
   console.log(`pushed_v2: the history upgrades a db:push v2 database to v3 and keeps its ${rows.length} sample rows`);
+}
 
-  // A run stopped mid-history: its migration transaction has run 0000 when it
-  // blocks on the journal insert, and is then terminated.
+/**
+ * Another session holds the migration advisory lock: the run waits at most
+ * `lock_timeout`, exits nonzero and changes nothing (the journal is read and
+ * created only after the lock), and the next run completes once the lock is free.
+ */
+async function lockHeldCase(pg: DisposablePostgres): Promise<void> {
+  const lockHeld = database(pg, "lock_held");
+  const holder = await holdLock(pg, lockHeld, `BEGIN; SELECT pg_advisory_lock(hashtext('${lockKey}'))`);
+  const started = Date.now();
+  const result = await lockHeld.migrate();
+  const waited = Date.now() - started;
+  assert.notEqual(result.status, null, `lock_held: authfn:migrate waited on the advisory lock until it was killed:\n${result.output}`);
+  assert.notEqual(result.status, 0, "lock_held: authfn:migrate succeeded although another session held the advisory lock");
+  assert.match(result.output, /lock timeout/i, `lock_held: authfn:migrate did not fail on lock_timeout:\n${result.output}`);
+  assert.deepEqual(publicTables(lockHeld), [], "lock_held: the timed-out run created tables");
+  assert.equal(lockHeld.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
+    "lock_held: the timed-out run created the journal schema");
+  await holder.release();
+  await migrate(lockHeld);
+  assertSchema(lockHeld);
+  console.log(`lock_held: a run blocked on the advisory lock exits nonzero after ${waited} ms and changes nothing; the next run completes`);
+}
+
+/**
+ * A run stopped mid-history: its migration transaction has run 0000 when it
+ * blocks on the journal insert; its session, which holds the advisory lock,
+ * is then terminated. The transaction rolls back, the lock is released, the
+ * run exits nonzero without reconnecting, and the next run completes.
+ */
+async function stoppedCase(pg: DisposablePostgres): Promise<void> {
   const stopped = database(pg, "stopped");
   stopped.sql(`CREATE SCHEMA drizzle;
     CREATE TABLE ${journal} (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);`);
-  const holder = spawn(pg.docker, ["exec", "-i", pg.container, "psql", "-U", "postgres", "-d", stopped.name, "-v", "ON_ERROR_STOP=1", "-At"]);
-  let held = "";
-  holder.stdout.on("data", (chunk) => (held += chunk));
-  holder.stdin.write(`BEGIN; LOCK TABLE ${journal} IN EXCLUSIVE MODE; SELECT 'journal-locked';\n`);
-  assert(await waitUntil(() => held.includes("journal-locked"), 119), "stopped: the journal lock was not taken");
+  const holder = await holdLock(pg, stopped, `BEGIN; LOCK TABLE ${journal} IN EXCLUSIVE MODE`);
   const interrupted = stopped.migrate();
   const blocked = () =>
     stopped.sql(`SELECT pid FROM pg_stat_activity WHERE datname = '${stopped.name}' AND wait_event_type = 'Lock'
       AND query ILIKE 'insert into%__drizzle_migrations_authfn%'`);
   assert(await waitUntil(() => blocked() !== "", 239), "stopped: authfn:migrate did not reach the journal insert");
-  // Tables created in the blocked transaction are invisible here, but it holds
-  // an exclusive lock on each of them.
+  const pid = blocked();
+  assert.deepEqual(advisoryHolders(stopped), [pid], "stopped: the session applying the history does not hold the advisory lock");
   assert(
     Number(stopped.sql(`SELECT count(*) FROM pg_locks
-      WHERE pid = ${blocked()} AND locktype = 'relation' AND mode = 'AccessExclusiveLock'`)) >= expected.tables.size,
+      WHERE pid = ${pid} AND locktype = 'relation' AND mode = 'AccessExclusiveLock'`)) >= expected.tables.size,
     "stopped: the blocked run had not created the 0000 tables in its transaction"
   );
-  stopped.sql(`SELECT pg_terminate_backend(${blocked()})`);
+  stopped.sql(`SELECT pg_terminate_backend(${pid})`);
   const result = await interrupted;
-  assert.notEqual(result.status, 0, "stopped: authfn:migrate succeeded although its connection was terminated");
-  holder.stdin.end("COMMIT;\n");
-  await new Promise((resolve) => holder.on("close", resolve));
-  assert.deepEqual(stopped.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'"), [],
-    "stopped: the terminated run left tables behind");
+  assert.notEqual(result.status, 0, "stopped: authfn:migrate succeeded although its session was terminated");
+  await holder.release();
+  assert.deepEqual(advisoryHolders(stopped), [], "stopped: the advisory lock outlived the terminated session");
+  assert.deepEqual(publicTables(stopped), [], "stopped: the terminated run left tables behind");
   assert.equal(journalCount(stopped), 0, "stopped: the terminated run left journal rows");
   await migrate(stopped);
   assertSchema(stopped);
-  console.log("stopped: a run terminated mid-history leaves nothing behind and the next run completes");
+  console.log("stopped: terminating the session that holds the lock mid-history rolls the run back; the next run completes");
+}
 
-  // Two concurrent runs on a fresh database.
+/** Two concurrent runs on a fresh database. */
+async function concurrentCase(pg: DisposablePostgres): Promise<void> {
   const concurrent = database(pg, "concurrent");
   const results = await Promise.all([concurrent.migrate(), delay(50).then(() => concurrent.migrate())]);
   for (const [index, outcome] of results.entries())
     assert.equal(outcome.status, 0, `concurrent: authfn:migrate run ${index + 1} failed:\n${outcome.output}`);
   assertSchema(concurrent);
   console.log("concurrent: two simultaneous runs both succeed and journal each migration once");
+}
+
+const pg = await startDisposablePostgres();
+try {
+  await freshCase(pg);
+  await pushedV2Case(pg);
+  await lockHeldCase(pg);
+  await stoppedCase(pg);
+  await concurrentCase(pg);
 } finally {
   pg.stop();
 }

@@ -79,9 +79,12 @@ AuthFn tables live in the regional account database (`DATABASE_URL`), and
 their schema comes from AuthFn `getSchema()` through `npm run authfn:generate`.
 Deployments apply the committed history in `drizzle/authfn` (journal
 `drizzle.__drizzle_migrations_authfn`) to each selected regional account
-database before deploying any Worker, with `npm run authfn:migrate`, which
-holds a Postgres advisory lock so concurrent runs apply it once. They refuse to
-deploy a region whose variable is missing. Configure these environment-scoped
+database before deploying any Worker, with `npm run authfn:migrate`. It takes
+a Postgres advisory lock, reads the journal and applies the history on one
+session, so concurrent runs apply it once, and its 10 s `lock_timeout` makes a
+run that waits on that lock or on a busy AuthFn table fail instead of queueing
+auth traffic. Deploys refuse a region whose variable is missing or whose
+migration fails. Configure these environment-scoped
 GitHub secrets under the same TLS rules as DataFn, with the optional dev CA
 variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
 `AUTHFN_EUWEST_ROOT_CA_PEM`:

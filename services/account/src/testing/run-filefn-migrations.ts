@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,7 +8,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { schema as datafnSchema } from "../db/generated/datafn/datafn-schema.drizzle";
 import * as filefnTables from "../db/generated/filefn/filefn-schema";
-import { findDocker, run, waitUntil } from "./disposable-postgres";
+import { run, startDisposablePostgres } from "./disposable-postgres";
 
 /**
  * Verifies the FileFn schema and migration history against `@filefn/server`
@@ -73,29 +71,16 @@ assert.deepEqual(
   "Generated FileFn tables do not match getSchema()"
 );
 
-const docker = findDocker();
-assert(docker, "Docker was not found on PATH or in a standard install location");
-
-const password = randomBytes(18).toString("hex");
-const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"]);
-
+const pg = await startDisposablePostgres();
 try {
-  const port = run(docker, ["port", container, "5432/tcp"]).split("\n")[0].split(":").pop();
-  const ready = await waitUntil(
-    () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore" }).status === 0,
-    119
-  );
-  assert(ready, "Disposable PostgreSQL did not become ready");
-
   for (const [database, order] of [
     ["filefn_first", ["filefn:migrate", "datafn:migrate"]],
     ["datafn_first", ["datafn:migrate", "filefn:migrate"]]
   ] as const) {
-    run(docker, ["exec", container, "createdb", "-U", "postgres", database]);
-    const sql = (input: string): string =>
-      run(docker, ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"], { input });
+    run(pg.docker, ["exec", pg.container, "createdb", "-U", "postgres", database]);
+    const sql = (input: string): string => pg.sql(database, input);
     const rows = (input: string): Set<string> => new Set(sql(input).split("\n").filter(Boolean));
-    const env: NodeJS.ProcessEnv = { ...process.env, DATAFN_DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:${port}/${database}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, DATAFN_DATABASE_URL: pg.url(database) };
     delete env.DATAFN_DEPLOY_ENVIRONMENT;
     const migrate = (script: string) => run("npm", ["run", "--silent", script], { cwd: serviceDir, env });
 
@@ -146,5 +131,5 @@ try {
     );
   }
 } finally {
-  run(docker, ["rm", "-f", container]);
+  pg.stop();
 }
