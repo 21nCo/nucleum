@@ -51,6 +51,15 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
         content: `${"<p>Navigator note content</p>".repeat(60)}<p>${noteBody}</p>`
       })
     : await seed.focus.objective({ label: `${term} objective` });
+  if (!hasTasks) {
+    await new DatafnSeedTransport(page, testInfo).mutate("node", {
+      operation: "relate",
+      id: besideRecord.id,
+      relations: {
+        collections: [{ $ref: primaryRecord.id, fromResource: "node", sortOrder: 0 }]
+      }
+    }, { trackInserts: false });
+  }
   if (!hasNodes) {
     await new DatafnSeedTransport(page, testInfo).mutate("objective", {
       operation: "merge",
@@ -74,6 +83,9 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await input.press("Enter");
 
   const pagePane = page.locator("[data-context-zone-pane='page']");
+  const primaryContent = hasTasks
+    ? pagePane.getByTestId("task-name-input")
+    : pagePane.getByText(besideRecord.label, { exact: true });
   const primaryIdentity = hasTasks
     ? pagePane.getByTestId("task-name-input")
     : page.getByTestId("collection-top-bar-title").or(
@@ -83,6 +95,7 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
         })
       );
   await expect(pagePane).toBeVisible();
+  await expect(primaryContent).toBeVisible();
   await expect(primaryIdentity).toBeVisible();
   if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(primaryIdentity).toHaveText(primaryRecord.label);
@@ -101,6 +114,7 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await expect(besidePane.locator("#mdContent")).toBeVisible();
   await expect(besidePane.locator("#mdContent")).toContainText(noteBody);
   await expect(pagePane).toBeVisible();
+  await expect(primaryContent).toBeVisible();
   await expect(primaryIdentity).toBeVisible();
   if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(primaryIdentity).toHaveText(primaryRecord.label);
