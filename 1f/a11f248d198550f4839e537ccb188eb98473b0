@@ -1,0 +1,31 @@
+services/account/README.md
+  s_bf0544926f22ca::t_2482740e7cbf2f 84-99
+services/account/drizzle/authfn/0000_initial_authfn.sql
+  s_bf0544926f22ca::t_891fe29aa5181a 5-7,202-350
+services/account/drizzle/authfn/0001_authfn_schema_v3.sql
+  s_bf0544926f22ca::t_c51ff69da9dd06 4-7,9
+services/account/scripts/authfn-migrate.ts
+  s_bf0544926f22ca::t_179cf9a1effdc9 16-20,23-24,51,62,68-73
+services/account/src/db/authfn-migration-client.ts
+  s_bf0544926f22ca::t_195d8b91d861a2 12-17,20,25-27,50,79,95,120-157,159,161-163
+services/account/src/testing/run-authfn-migrations.ts
+  s_bf0544926f22ca::t_bcf26cc43eb683 32-39,46,342-343,352,363-385,407-468,500,530-540,543
+tests/unit/account-service/authfn-migration-client.spec.ts
+  s_bf0544926f22ca::t_a53d3160a83c8a 30-31,33-34,68,70,79,82-91,96-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fa11f248d198550f4839e537ccb188eb98473b0",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
