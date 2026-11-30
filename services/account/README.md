@@ -75,6 +75,26 @@ the dev URLs may carry no query parameters other than `sslmode`. Pre and live
 deployments require `verify-full` or `sslrootcert=system`; remote Worker and
 Node runtime connections require the same.
 
+AuthFn tables live in the regional account database (`DATABASE_URL`), and
+their schema comes from AuthFn `getSchema()` through `npm run authfn:generate`.
+Deployments apply the committed history in `drizzle/authfn` (journal
+`drizzle.__drizzle_migrations_authfn`) to each selected regional account
+database before deploying any Worker, with `npm run authfn:migrate`, which
+holds a Postgres advisory lock so concurrent runs apply it once. They refuse to
+deploy a region whose variable is missing. Configure these environment-scoped
+GitHub secrets under the same TLS rules as DataFn, with the optional dev CA
+variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
+`AUTHFN_EUWEST_ROOT_CA_PEM`:
+
+- `AUTHFN_INSOUTH_DATABASE_URL`
+- `AUTHFN_USEAST_DATABASE_URL`
+- `AUTHFN_EUWEST_DATABASE_URL`
+
+`db:push` and `db:push:local` stay for local development only; shared
+environments use `authfn:migrate`. After changing the AuthFn schema, run
+`authfn:generate`, then `authfn:migration:generate`, keep every statement
+additive and re-runnable, and verify with `test:authfn:migrations` (Docker).
+
 Optional sync settings:
 
 ```bash
@@ -456,7 +476,7 @@ npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
 
-Deployments apply regional DataFn database migrations, then update Worker code,
+Deployments apply regional DataFn and AuthFn database migrations, then update Worker code,
 vars, bindings, placement, and Durable Object migrations. They intentionally do
 not create or mutate custom-domain routes.
 

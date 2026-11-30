@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { spawnSync, type SpawnSyncOptions } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { accessSync, constants, statSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+/** Runs a command to completion and returns its trimmed stdout, or throws with its output. */
+export function run(command: string, args: string[], options: SpawnSyncOptions = {}): string {
+  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  if (result.status !== 0)
+    throw new Error(`${command} ${args.join(" ")} failed:\n${result.stderr || result.stdout || result.error?.message}`);
+  return String(result.stdout).trim();
+}
+
+/** Whether `candidate` is an executable regular file. */
+function isExecutable(candidate: string): boolean {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the Docker CLI to an absolute path: each `PATH` entry in order,
+ * with relative and empty entries resolved against the working directory as
+ * the shell does, then the standard install locations.
+ */
+export function findDocker(): string | undefined {
+  const executable = process.platform === "win32" ? "docker.exe" : "docker";
+  return [
+    ...(process.env.PATH ?? "").split(path.delimiter).map((directory) => path.resolve(directory, executable)),
+    "/usr/bin/docker",
+    "/usr/local/bin/docker",
+    "/opt/homebrew/bin/docker",
+    "/Applications/Docker.app/Contents/Resources/bin/docker",
+    "C:/Program Files/Docker/Docker/resources/bin/docker.exe"
+  ].find(isExecutable);
+}
+
+/** Polls `isReady` up to `attempts` more times, 250 ms apart, one probe at a time. */
+export async function waitUntil(isReady: () => boolean, attempts: number): Promise<boolean> {
+  if (isReady()) return true;
+  if (attempts <= 0) return false;
+  await delay(250);
+  return waitUntil(isReady, attempts - 1);
+}
+
+/** A disposable PostgreSQL container published only on loopback. */
+export interface DisposablePostgres {
+  docker: string;
+  container: string;
+  /** Connection URL for `database` in the container. */
+  url(database: string): string;
+  /** Runs `input` with psql against `database` and returns its unaligned output. */
+  sql(database: string, input: string): string;
+  stop(): void;
+}
+
+/**
+ * Starts `postgres:17-alpine` on an ephemeral loopback port with a per-run
+ * random password and waits until it accepts connections.
+ */
+export async function startDisposablePostgres(): Promise<DisposablePostgres> {
+  const docker = findDocker();
+  assert(docker, "Docker was not found on PATH or in a standard install location");
+  const password = randomBytes(18).toString("hex");
+  const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"]);
+  const stop = () => {
+    run(docker, ["rm", "-f", container]);
+  };
+  try {
+    const port = run(docker, ["port", container, "5432/tcp"]).split("\n")[0].split(":").pop();
+    const ready = await waitUntil(
+      () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore" }).status === 0,
+      119
+    );
+    assert(ready, "Disposable PostgreSQL did not become ready");
+    return {
+      docker,
+      container,
+      url: (database) => `postgres://postgres:${password}@127.0.0.1:${port}/${database}`,
+      sql: (database, input) =>
+        run(docker, ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"], { input }),
+      stop
+    };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+}
