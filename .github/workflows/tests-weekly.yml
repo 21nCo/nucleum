@@ -53,6 +53,7 @@ jobs:
   # runners: nucleum and pointron x 3 shards, memotron x 2 (8 jobs). Playwright's own global timeout (65 minutes) ends a slow shard so its junit file is
   # still written; the job timeout (80 minutes) is the hard stop. It is red until the failing specs are fixed (TIDY-776).
   # The nightly CircleCI run (and its manual `run-nightly` parameter) only does the app smoke; this workflow is the full run.
+  # Shard counts: keep `include[].shards`, the `exclude` list and the summarizer's `--shards=` argument below in step.
   playwright-full:
     name: playwright-full (${{ matrix.product }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest

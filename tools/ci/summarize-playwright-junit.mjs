@@ -155,6 +155,7 @@ export function parseShards(value) {
   const result = {};
   for (const [name, count] of entries) {
     if (products.includes(name) && Number.isInteger(Number(count)) && Number(count) > 0) result[name] = Number(count);
+    else console.error(`summarize-playwright-junit: ignoring bad --shards entry "${[name, count].join(":")}"`);
   }
   return result;
 }
