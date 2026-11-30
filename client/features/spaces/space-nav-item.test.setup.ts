@@ -71,6 +71,7 @@ export function navFor(product: Product): ISpaceNavContext {
     onCancelEdit: noop,
     onDelete: noop,
     onAddSection: noop,
+    onUpdateItem: noop,
     onDragStart: noop,
     onDragEnd: noop,
     onDrop: noop,

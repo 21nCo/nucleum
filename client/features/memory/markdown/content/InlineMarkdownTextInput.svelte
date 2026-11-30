@@ -1311,6 +1311,7 @@
 
 {#if isReadOnly}
   <div
+    {id}
     data-type={dataType}
     bind:innerHTML
     style="max-width: 100%; width: 100%; white-space: pre-wrap; word-break: break-word;"

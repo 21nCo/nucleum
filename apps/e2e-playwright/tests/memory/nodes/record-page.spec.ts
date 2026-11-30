@@ -96,6 +96,21 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
     });
   }
 
+  /** Opens the full Side note panel from the page's "…" menu. */
+  async function openSideNotePanel(page: import("@playwright/test").Page) {
+    const menuTrigger = page
+      .getByTestId("resource-record-context-menu")
+      .filter({ visible: true })
+      .first();
+    await expect(menuTrigger).toBeVisible({ timeout: 15_000 });
+    await menuTrigger.click();
+    const sideNote = page
+      .locator(".popover [data-context-menu-item-id='sidenotes']")
+      .first();
+    await expect(sideNote).toBeVisible({ timeout: 10_000 });
+    await sideNote.click();
+  }
+
   test("open node record and assert panels/content visible", async ({
     page
   }) => {
@@ -196,17 +211,23 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
     const nodeName = `NodeCLNav-${token}`;
     const collectionName = `NColNav-${token}`;
 
-    await e2eSeed.collections.collection({
+    const collection = await e2eSeed.collections.collection({
       label: collectionName,
       resource: "node"
     });
     await e2eSeed.memory.node({ label: nodeName });
     await openNodeRecordFromLibrary(page, nodeName);
 
-    await addCollectionThroughCollectionsLane(page, collectionName);
+    await addCollectionThroughCollectionsLane(page, collectionName, {
+      existingId: collection.id
+    });
     await expectCollectionTagVisible(page, collectionName);
     await openCollectionFromCollectionsLane(page, collectionName);
-    await expectCollectionRecordOpenedFromLane(page, collectionName);
+    await expectCollectionRecordOpenedFromLane(
+      page,
+      collectionName,
+      collection.id
+    );
   });
 
   test("remove collection from node record page collections lane on current page", async ({
@@ -387,7 +408,7 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
     const nodeName = `NodeSidenotes-${Date.now()}`;
     await e2eSeed.memory.node({ label: nodeName });
     await openNodeRecordFromLibrary(page, nodeName);
-    await openNodePanel(page, /^Side notes$/i);
+    await openSideNotePanel(page);
 
     await expect(page.getByPlaceholder(/Add notes/i).first()).toBeVisible({
       timeout: 15_000
@@ -407,7 +428,7 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
     const noteText = `Persistent sidenote ${Date.now()}`;
     const node = await e2eSeed.memory.node({ label: nodeName });
     await openNodeRecordFromLibrary(page, nodeName);
-    await openNodePanel(page, /^Side notes$/i);
+    await openSideNotePanel(page);
 
     const notesInput = page.getByPlaceholder(/Add notes/i).first();
     await notesInput.waitFor({ state: "visible", timeout: 15_000 });
@@ -430,7 +451,7 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       .toContain(noteText);
 
     await openNodeRecordFromLibrary(page, nodeName);
-    await openNodePanel(page, /^Side notes$/i);
+    await openSideNotePanel(page);
 
     await expect(page.getByPlaceholder(/Add notes/i).first()).toContainText(
       noteText,

@@ -19,6 +19,12 @@ vi.mock("@nucleum/features/records/resource.actions", () => ({
         callback: async () => void calls.push("trash")
       };
     }
+    copyLink() {
+      return { value: "copyLink" };
+    }
+    maximize() {
+      return { value: "open-in-full-screen" };
+    }
   }
 }));
 
@@ -58,12 +64,13 @@ describe("space page menu", () => {
       onTogglePin,
       onChanged
     });
-    await menu[0].items.find((item) => item.value === "rename")?.callback?.();
+    const items = menu.flatMap((group) => group.items);
+    await items.find((item) => item.value === "rename")?.callback?.();
     expect(onRename).toHaveBeenCalled();
     await menu[0].items.find((item) => item.value === "pin")?.callback?.();
     expect(onTogglePin).toHaveBeenCalledTimes(1);
     expect(onChanged).not.toHaveBeenCalled();
-    expect(menu[0].items.find((item) => item.value === "pin")?.label).toBe(
+    expect(items.find((item) => item.value === "pin")?.label).toBe(
       "Unpin from app menu"
     );
   });
@@ -83,16 +90,18 @@ describe("space page menu", () => {
         .flatMap((group) => group.items)
         .map((item) => [item.value, item.hotKey]);
     expect(hints(true)).toEqual([
-      ["rename", undefined],
-      ["pin", undefined],
       ["star", "s"],
+      ["pin", undefined],
+      ["rename", undefined],
+      ["copyLink", undefined],
       ["archive", "a"],
       ["delete", "Backspace"]
     ]);
     expect(hints(false)).toEqual([
-      ["rename", undefined],
-      ["pin", undefined],
       ["star", undefined],
+      ["pin", undefined],
+      ["rename", undefined],
+      ["copyLink", undefined],
       ["archive", undefined],
       ["delete", undefined]
     ]);
@@ -116,11 +125,34 @@ describe("space page menu", () => {
     });
     expect(
       menu.flatMap((group) => group.items).map((item) => item.value)
-    ).toEqual(["rename", "pin"]);
+    ).toEqual(["pin", "rename"]);
   });
 
   it("treats a space with an id and no load failure as loaded", () => {
     expect(isSpaceLoaded({ id: "space:1" } as any)).toBe(true);
     expect(isSpaceLoaded(undefined)).toBe(false);
+  });
+
+  it("follows the shared resource menu order, with the view after edit", () => {
+    const menu = resolveSpacePageMenu({ id: "space:1" } as any, {
+      isPinned: false,
+      onRename: vi.fn(),
+      onTogglePin: vi.fn(),
+      onChanged: vi.fn(),
+      viewGroup: {
+        group: "view",
+        items: [],
+        option: { label: "View", options: [], value: "wall", onChange: vi.fn() }
+      },
+      isMaximizeShown: true
+    });
+    expect(menu.map((group) => group.group)).toEqual([
+      "state",
+      "edit",
+      "view",
+      "share",
+      "open",
+      "more"
+    ]);
   });
 });

@@ -2,7 +2,6 @@ import { render } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SpaceSideNav from "@nucleum/features/spaces/SpaceSideNav.svelte";
-import { clearSpaceSelections } from "@nucleum/features/spaces/space-selection";
 import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 import type { ISpaceNavContext } from "@nucleum/features/spaces/space-nav.type";
 
@@ -82,6 +81,16 @@ vi.mock("@nucleum/features/spaces/SpaceNavItem.svelte", () => ({
 vi.mock("@nucleum/features/spaces/SpaceAddPanel.svelte", () => ({
   default: () => {}
 }));
+vi.mock("@nucleum/features/spaces/space-recents", () => ({
+  readSpaceRecents: () => [],
+  recordSpaceRecent: () => []
+}));
+vi.mock("@nucleum/features/spaces/SpaceStartView.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/memory/capture/Capture.svelte", () => ({
+  default: () => {}
+}));
 vi.mock("@nucleum/features/spaces/SpaceResourceRenderer.svelte", () => ({
   default: (_anchor: Node, props: RendererProps) => {
     mocks.renderers.push(props);
@@ -133,16 +142,17 @@ async function mountSpace() {
 }
 
 afterEach(() => {
-  clearSpaceSelections();
   mocks.renderers = [];
   mocks.rows = [];
 });
 
 describe("Option+Up/Down in a space's side nav", () => {
-  it("steps every item while its section is open", async () => {
+  it("steps from the start view onto every item while its section is open", async () => {
     const space = await mountSpace();
-    expect(space.shown()).toBe("node:zero");
+    expect(space.shown()).toBeUndefined();
 
+    expect(await space.step(1)).toBe(true);
+    expect(space.shown()).toBe("node:zero");
     expect(await space.step(1)).toBe(true);
     expect(space.shown()).toBe("node:one");
     expect(await space.step(1)).toBe(true);
@@ -155,6 +165,8 @@ describe("Option+Up/Down in a space's side nav", () => {
     await space.toggleSection();
     expect(space.nav().collapsedIds.has("section-a")).toBe(true);
 
+    expect(await space.step(1)).toBe(true);
+    expect(space.shown()).toBe("node:zero");
     expect(await space.step(1)).toBe(true);
     expect(space.nav().activeItemId).toBe("item-three");
     expect(space.shown()).toBe("node:three");
@@ -175,6 +187,8 @@ describe("Option+Up/Down in a space's side nav", () => {
     await space.toggleSection();
     await space.toggleSection();
 
+    expect(await space.step(1)).toBe(true);
+    expect(space.shown()).toBe("node:zero");
     expect(await space.step(1)).toBe(true);
     expect(space.shown()).toBe("node:one");
     space.unmount();

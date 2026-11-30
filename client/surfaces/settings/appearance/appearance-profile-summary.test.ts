@@ -25,6 +25,19 @@ describe("resolveAppearanceProfileSummary", () => {
     ).toBe("Blue / Oxide · Semi-rounded · Sen");
   });
 
+  it("names both styles and fonts when dark mode has its own", () => {
+    expect(
+      resolveAppearanceProfileSummary({
+        lightLabel: "Lilac",
+        darkLabel: "Lilac",
+        appStyle: AppStyle.Boxed,
+        darkAppStyle: AppStyle.Rounded,
+        typeface: "Sen",
+        darkTypeface: "Inter"
+      })
+    ).toBe("Lilac · Boxed / Rounded · Sen / Inter");
+  });
+
   it("leaves out missing parts", () => {
     expect(resolveAppearanceProfileSummary({ appStyle: AppStyle.Boxed })).toBe(
       "Boxed"

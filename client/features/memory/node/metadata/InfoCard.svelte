@@ -47,9 +47,11 @@
       >{valueFormatter(value ?? "NA")}</span
     >
   </div>
-  <div
-    class="h-full flex items-center opacity-0 group-hover:opacity-100 transition-all"
-  >
-    <Icon icon="chevron-right" class="text-fgs4" />
-  </div>
+  {#if onclick}
+    <div
+      class="h-full flex items-center opacity-0 group-hover:opacity-100 transition-all"
+    >
+      <Icon icon="chevron-right" class="text-fgs4" />
+    </div>
+  {/if}
 </button>

@@ -1167,6 +1167,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return;
     }
 
+    const onSaved = params?.source?.onSaved;
+    if (onSaved && !params?.isEmbedContext) {
+      for (const record of result) {
+        appStore.addToRecents({
+          record,
+          type: Resource.node,
+          timestamp: new Date()
+        });
+      }
+      onSaved(result);
+      this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
+      await this.deletePermanently();
+      return;
+    }
+
     const shouldOpenUponSave =
       params?.isOpenOnSave ??
       uiState.getState(UIState.openNodesUponSave, {
