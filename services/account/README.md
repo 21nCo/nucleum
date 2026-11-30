@@ -92,20 +92,25 @@ On a database `db:push` built at v2, the baseline skips every existing index
 and foreign key without locking its table, and the v3 step locks only
 `otp_challenges` (writes wait while its new index builds) and, briefly before
 commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
-missing or whose migration fails. `authfn:migrate` connects with postgres.js,
-so the URL must be `postgres://user@host[:port][,host[:port]...]/database`
-with a user, a plain database name (letters, digits, `_`, `.`, `-`, no
-percent-encoding) and a hostname for every host, and a numeric port on every
-host or on none (the client is given them explicitly, so no `PG*` variable
-fills a gap). The only query parameters accepted are `sslmode`, `ssl`,
-`sslrootcert` and `application_name`, each at most once, because postgres.js
-sends any other key (such as `user`, `database` or `options`) to the server
-at startup. A remote URL must use `sslmode=verify-full`, `ssl=verify-full` or
-`sslrootcert=system` (exact lowercase values; any other `sslrootcert` is
-refused) and name its hosts by DNS name, not IP address, and a dev URL with a
-pinned CA must name exactly one host. Certificate checks are
-set on the client itself, so `NODE_TLS_REJECT_UNAUTHORIZED` cannot turn them
-off.
+missing or whose migration fails. `authfn:migrate` reads the URL once and
+builds its postgres.js client from that parse alone, never from the URL
+string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
+(the user may be followed by a colon and a password) with exactly one host, a
+user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
+no percent-encoding), no control character in the user or password, and no
+fragment. The only query parameters accepted are `sslmode`,
+`ssl` and `sslrootcert`, each at most once (any other key, `application_name`
+included, is refused). A remote URL must use `sslmode=verify-full`,
+`ssl=verify-full` or `sslrootcert=system` (exact lowercase values; any other
+`sslrootcert` is refused) and name its host by DNS name, not IP address; a
+loopback URL (`localhost`, `127.0.0.1`) takes no TLS parameter. On a dev
+deploy with a pinned CA the chain is checked against that CA and only the
+hostname check is skipped. Host, port,
+user, password, database and certificate checks are set on the client
+itself, so no `PG*` variable and no `NODE_TLS_REJECT_UNAUTHORIZED` can change
+them. Before the advisory lock and any DDL, the session checks on the server
+that `current_database()` and `session_user` are the parsed database and
+user, and that a remote session is encrypted; a mismatch fails the run.
 Configure these environment-scoped GitHub secrets, with the optional dev CA
 variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
 `AUTHFN_EUWEST_ROOT_CA_PEM`:

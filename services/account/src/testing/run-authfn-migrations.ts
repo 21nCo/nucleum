@@ -7,6 +7,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { ACCOUNT_AUTH_NAMESPACE } from "../auth/constants";
+import {
+  AUTHFN_MIGRATION_LOCK_KEY,
+  openAuthfnMigrationClient,
+  parseAuthfnDatabaseUrl,
+  prepareAuthfnMigrationSession
+} from "../db/authfn-migration-client";
 import { createAccountAuthPlugins } from "../auth/plugins";
 import * as authfnTables from "../db/generated/authfn-schema";
 import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from "./disposable-postgres";
@@ -35,16 +41,20 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   statement that outlasts `statement_timeout` fails the run, which changes
  *   nothing, and the next run completes;
  * - on a `db:push` v2 database whose role owns a schema first on the default
- *   `search_path`, the run upgrades `public` and leaves that schema empty.
+ *   `search_path`, the run upgrades `public` and leaves that schema empty;
+ * - a migration session that is not connected to the parsed database as the
+ *   parsed user (or is unencrypted where TLS is expected) stops before the
+ *   advisory lock and before any DDL.
  *
  * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
- * `lock_held`, `stopped`, `concurrent`, `role_schema`) to run only those cases.
+ * `lock_held`, `stopped`, `concurrent`, `role_schema`, `session_target`) to
+ * run only those cases.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/authfn-schema.ts";
 const v2SchemaFile = "src/testing/fixtures/authfn-schema-v2.ts";
 const journal = "drizzle.__drizzle_migrations_authfn";
-const lockKey = "nucleus_account authfn migrations";
+const lockKey = AUTHFN_MIGRATION_LOCK_KEY;
 /** How long one `authfn:migrate` run may take before the runner kills it as hung; above its 10 s lock_timeout and 30 s statement_timeout. */
 const migrateDeadlineMs = 60_000;
 const { accountAuthfnV3Plugins, authfnSchemaSource } = (await import(
@@ -570,6 +580,44 @@ async function roleSchemaCase(pg: DisposablePostgres): Promise<void> {
   console.log("role_schema: with a role-named schema first on search_path the history upgrades public and nothing else");
 }
 
+/**
+ * The migration session proves its own target before it locks or changes
+ * anything. The client is built from the parse of the database URL, so a
+ * session that reaches another target is simulated by checking it against a
+ * target naming another database, another user, or TLS it does not have:
+ * each is refused by prepareAuthfnMigrationSession before the advisory lock,
+ * with no table and no drizzle schema created; the parsed target passes and
+ * takes the lock.
+ */
+async function sessionTargetCase(pg: DisposablePostgres): Promise<void> {
+  const db = database(pg, "session_target");
+  const target = parseAuthfnDatabaseUrl({ DATABASE_URL: pg.url(db.name) });
+  const wrongTargets = [
+    ["another database", { ...target, database: "other_database" }, /database session_target, expected other_database/],
+    ["another user", { ...target, user: "other_user" }, /user postgres, expected other_user/],
+    ["TLS the session does not have", { ...target, tls: "verify-full" as const }, /an unencrypted session/]
+  ] as const;
+  for (const [label, wrong, message] of wrongTargets) {
+    const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
+    try {
+      await assert.rejects(prepareAuthfnMigrationSession(sql, wrong), message, `session_target: ${label} was not refused`);
+      assert.deepEqual(advisoryHolders(db), [], `session_target: ${label} took the advisory lock`);
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    assert.deepEqual(publicTables(db), [], `session_target: ${label} created tables`);
+    assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0", `session_target: ${label} created the drizzle schema`);
+  }
+  const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
+  try {
+    await prepareAuthfnMigrationSession(sql, target);
+    assert.equal(advisoryHolders(db).length, 1, "session_target: the parsed target did not take the advisory lock");
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+  console.log("session_target: another database, another user or missing TLS stop the session before the lock and any DDL; the parsed target passes");
+}
+
 const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   fresh: freshCase,
   pushed_v2: pushedV2Case,
@@ -578,7 +626,8 @@ const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   lock_held: lockHeldCase,
   stopped: stoppedCase,
   concurrent: concurrentCase,
-  role_schema: roleSchemaCase
+  role_schema: roleSchemaCase,
+  session_target: sessionTargetCase
 };
 const selected = process.argv.slice(2);
 for (const name of selected) assert(Object.hasOwn(cases, name), `Unknown case ${name}; expected one of ${Object.keys(cases).join(", ")}`);
