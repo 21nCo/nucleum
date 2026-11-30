@@ -118,8 +118,6 @@ const QUICK_FOCUS_SURFACE_WITH_TAB: SurfaceContract = {
 
 const LIBRARY_SURFACE: SurfaceContract = {
   route: "/library",
-  triggerRole: "button",
-  triggerName: /^Library$/i,
   anchorTestIds: ["resource-records-container", "task-library"],
   anchorRoles: [
     { role: "button", name: /^Collections(?:\s+\d+)?$/i },
