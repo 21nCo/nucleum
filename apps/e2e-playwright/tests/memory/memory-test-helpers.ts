@@ -10,6 +10,12 @@ import {
 /** Supported entry points for opening the memory Capture surface. */
 export type CaptureEntryPoint = "command" | "ui";
 
+/** A 32 x 32 opaque PNG, so the thumbnail and the original have pixels. */
+const IMAGE_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mM4oaFBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULABo2YD0ttAhSAAAAAElFTkSuQmCC",
+  "base64"
+);
+
 /** Options for creating a memory node through the shared Capture workflow. */
 export interface CreateMemoryNodeOptions {
   content?: string;
@@ -65,6 +71,28 @@ export async function openCapture(
     state: "visible",
     timeout: 15_000
   });
+}
+
+/** Uploads a test PNG through Capture and verifies its editable record title. */
+export async function captureImage(page: Page, fileName: string) {
+  await openCapture(page, "command");
+  await page.locator('[data-value="UPLOAD"]').first().click({ timeout: 5_000 });
+  await page
+    .locator('input[type="file"][accept*=".png"]')
+    .first()
+    .setInputFiles({
+      name: fileName,
+      mimeType: "image/png",
+      buffer: IMAGE_PNG
+    });
+  await expect(page.getByTestId("resource-record-surface")).toBeVisible({
+    timeout: 30_000
+  });
+  const title = page
+    .getByTestId("node-context-title")
+    .and(page.getByRole("button"));
+  await expect(title).toBeVisible({ timeout: 30_000 });
+  await expect(title).toHaveText(fileName, { timeout: 30_000 });
 }
 
 /** Fill the active Capture editor with node content and an optional title. */
