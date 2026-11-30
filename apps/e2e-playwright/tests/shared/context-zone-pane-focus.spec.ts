@@ -47,8 +47,13 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
-  const [first, second] = await seed.memory.nodes(2, {
-    prefix: "E2E pane focus"
+  const first = await seed.memory.node({
+    prefix: "E2E pane focus A",
+    content: `${"<p>First pane content</p>".repeat(60)}<p>First pane focus target</p>`
+  });
+  const second = await seed.memory.node({
+    prefix: "E2E pane focus B",
+    content: `${"<p>Second pane content</p>".repeat(60)}<p>Second pane focus target</p>`
   });
   const route = `/calendar?${new URLSearchParams({
     page: first.id,
@@ -58,20 +63,20 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
 
   const firstPane = page.locator("[data-context-zone-pane='page']");
   const secondPane = page.locator("[data-context-zone-pane='besidePage']");
-  const firstContent = firstPane.locator("#mdContent");
-  const secondContent = secondPane.locator("#mdContent");
-  await expect(firstContent).toContainText(first.label);
-  await expect(secondContent).toContainText(second.label);
+  const firstContent = firstPane.locator("#mdContent").getByText("First pane focus target", { exact: true });
+  const secondContent = secondPane.locator("#mdContent").getByText("Second pane focus target", { exact: true });
+  await expect(firstContent).toHaveText("First pane focus target");
+  await expect(secondContent).toHaveText("Second pane focus target");
 
-  await firstContent.getByText(first.label, { exact: true }).click();
+  await firstContent.click();
   await expectRecordContext(page, first.label);
   await expectStarred(page, false);
 
-  await secondContent.getByText(second.label, { exact: true }).click();
+  await secondContent.click();
   await expectRecordContext(page, second.label);
   await expectStarred(page, false);
 
-  await firstContent.getByText(first.label, { exact: true }).click();
+  await firstContent.click();
   await expectRecordContext(page, first.label);
   const zone = page.getByTestId("top-bar-context-zone");
   await zone.getByTestId("resource-record-context-menu").click();
@@ -80,7 +85,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await star.click();
   await expectStarred(page, true);
 
-  await secondContent.getByText(second.label, { exact: true }).click();
+  await secondContent.click();
   await expectRecordContext(page, second.label);
   await expectStarred(page, false);
 
@@ -105,12 +110,12 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expectStarred(page, false);
 
   await page.reload();
-  await expect(firstContent).toContainText(first.label);
-  await expect(secondContent).toContainText(second.label);
-  await firstContent.getByText(first.label, { exact: true }).click();
+  await expect(firstContent).toHaveText("First pane focus target");
+  await expect(secondContent).toHaveText("Second pane focus target");
+  await firstContent.click();
   await expectRecordContext(page, first.label);
   await expectStarred(page, true);
-  await secondContent.getByText(second.label, { exact: true }).click();
+  await secondContent.click();
   await expectRecordContext(page, second.label);
   await expectStarred(page, false);
 });
