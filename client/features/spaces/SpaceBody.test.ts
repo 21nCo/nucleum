@@ -48,6 +48,9 @@ vi.mock("@nucleum/features/spaces/SpaceSideNav.svelte", () => ({
 vi.mock("@nucleum/features/spaces/SpaceWall.svelte", () => ({
   default: () => {}
 }));
+vi.mock("@nucleum/features/spaces/SpaceTopBarTitle.svelte", () => ({
+  default: () => {}
+}));
 
 async function renderBody(parentId?: string) {
   const onBack = vi.fn();
