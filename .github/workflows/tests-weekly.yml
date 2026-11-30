@@ -50,11 +50,11 @@ jobs:
           retention-days: 14
 
   # The whole Playwright suite (every spec of each product's project, no grep filter), sharded across GitHub-hosted
-  # runners: 3 products x 2 shards. Playwright's own global timeout (65 minutes) ends a slow shard so its junit file is
+  # runners: nucleum and pointron x 3 shards, memotron x 2 (8 jobs). Playwright's own global timeout (65 minutes) ends a slow shard so its junit file is
   # still written; the job timeout (80 minutes) is the hard stop. It is red until the failing specs are fixed (TIDY-776).
   # The nightly CircleCI run (and its manual `run-nightly` parameter) only does the app smoke; this workflow is the full run.
   playwright-full:
-    name: playwright-full (${{ matrix.product }} ${{ matrix.shard }}/2)
+    name: playwright-full (${{ matrix.product }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 80
     permissions:
@@ -64,17 +64,23 @@ jobs:
       fail-fast: false
       matrix:
         product: [nucleum, pointron, memotron]
-        shard: [1, 2]
+        shard: [1, 2, 3]
+        exclude:
+          - product: memotron
+            shard: 3
         include:
           - product: nucleum
+            shards: 3
             workspace: "@nucleum/app"
             port: 5050
             domain: nucleum.21n.dev
           - product: pointron
+            shards: 3
             workspace: pointron
             port: 5001
             domain: pointron.21n.dev
           - product: memotron
+            shards: 2
             workspace: "@memotron/app"
             port: 5002
             domain: memotron.21n.dev
@@ -102,7 +108,7 @@ jobs:
           sudo apt-get install -y caddy
           sudo systemctl stop caddy 2>/dev/null || true
           sudo systemctl disable caddy 2>/dev/null || true
-      - name: Run the full Playwright suite for ${{ matrix.product }} (shard ${{ matrix.shard }}/2)
+      - name: Run the full Playwright suite for ${{ matrix.product }} (shard ${{ matrix.shard }}/${{ matrix.shards }})
         env:
           E2E_LOGIN_EMAIL: ${{ secrets.E2E_LOGIN_EMAIL }}
           E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
@@ -137,7 +143,7 @@ jobs:
             exit 1
           fi
           sudo caddy trust
-          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/2 --reporter=list,junit,json --global-timeout=3900000
+          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/${{ matrix.shards }} --reporter=list,junit,json --global-timeout=3900000
       - name: Upload junit results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -177,7 +183,7 @@ jobs:
       - name: Summarize
         shell: bash
         run: |
-          node tools/ci/summarize-playwright-junit.mjs junit --top=15 --shards=2 > playwright-summary.md
+          node tools/ci/summarize-playwright-junit.mjs junit --top=15 --shards=nucleum:3,pointron:3,memotron:2 > playwright-summary.md
           cat playwright-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload summary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

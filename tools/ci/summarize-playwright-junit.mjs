@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Merge Playwright junit files from sharded runs into one Markdown summary: counts per app and the specs that fail
- * most. Usage: node tools/ci/summarize-playwright-junit.mjs <dir> [--top=10] [--shards=2]
+ * most. Usage: node tools/ci/summarize-playwright-junit.mjs <dir> [--top=10] [--shards=nucleum:3,pointron:3,memotron:2]
  * It reads every `junit-<product>-<shard>.xml` below <dir> and prints Markdown to stdout (it never fails the job).
  */
 import fs from "node:fs";
@@ -145,8 +145,23 @@ export function shardOfFile(fileName) {
   return /-(\d+)\.(?:xml|json)$/.exec(path.basename(fileName))?.[1] ?? "?";
 }
 
+/** Parse `--shards`: a count for every app (`2`) or per app (`nucleum:3,pointron:3,memotron:2`); bad input means 2. */
+export function parseShards(value) {
+  const entries = value.split(",").map((part) => part.split(":"));
+  if (entries.length === 1 && entries[0].length === 1) {
+    const count = Number(entries[0][0]);
+    return Number.isInteger(count) && count > 0 ? count : 2;
+  }
+  const result = {};
+  for (const [name, count] of entries) {
+    if (products.includes(name) && Number.isInteger(Number(count)) && Number(count) > 0) result[name] = Number(count);
+  }
+  return result;
+}
+
 /** Summarize every junit file below `dir` (plus the matching JSON run reports) as Markdown. */
 export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
+  const expected = (product) => (typeof expectedShards === "number" ? expectedShards : (expectedShards[product] ?? 2));
   const records = [];
   const shardsByProduct = {};
   const junitFiles = findJunitFiles(dir);
@@ -160,7 +175,7 @@ export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
   const seen = new Set(junitFiles.map((file) => `${productOfFile(file)}-${shardOfFile(file)}`));
   const missingShards = [];
   for (const product of products) {
-    for (let shard = 1; shard <= expectedShards; shard += 1) {
+    for (let shard = 1; shard <= expected(product); shard += 1) {
       if (!seen.has(`${product}-${shard}`)) missingShards.push({ product, shard });
     }
   }
@@ -177,12 +192,12 @@ export function summarizeDirectory(dir, top = 10, expectedShards = 2) {
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const dir = process.argv[2];
   if (!dir) {
-    console.error("Usage: summarize-playwright-junit.mjs <dir> [--top=10] [--shards=2]");
+    console.error("Usage: summarize-playwright-junit.mjs <dir> [--top=10] [--shards=nucleum:3,pointron:3,memotron:2]");
     process.exit(2);
   }
   const shardsArg = process.argv.find((arg) => arg.startsWith("--shards="));
-  const shards = shardsArg ? Number(shardsArg.slice("--shards=".length)) : 2;
+  const shards = parseShards(shardsArg ? shardsArg.slice("--shards=".length) : "2");
   const topArg = process.argv.find((arg) => arg.startsWith("--top="));
   const top = topArg ? Number(topArg.slice("--top=".length)) : 10;
-  process.stdout.write(`${summarizeDirectory(dir, Number.isInteger(top) && top > 0 ? top : 10, Number.isInteger(shards) && shards > 0 ? shards : 2)}\n`);
+  process.stdout.write(`${summarizeDirectory(dir, Number.isInteger(top) && top > 0 ? top : 10, shards)}\n`);
 }

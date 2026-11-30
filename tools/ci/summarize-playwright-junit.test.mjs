@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { summarizeDirectory, parseJunit, parseRunErrors, productOfFile, renderSummary } from "./summarize-playwright-junit.mjs";
+import { parseShards, summarizeDirectory, parseJunit, parseRunErrors, productOfFile, renderSummary } from "./summarize-playwright-junit.mjs";
 
 const xml = `<testsuites><testsuite name="a.spec.ts" tests="4">
 <testcase name="ok" classname="focus/a.spec.ts" time="1"></testcase>
@@ -62,6 +62,23 @@ test("summarizeDirectory attributes run errors and lists missing shards", () => 
     assert.match(summary, /- nucleum shard 2: Timed out waiting 3900s/);
     assert.match(summary, /- pointron shard 1\n/);
     assert.match(summary, /- nucleum shard 2\n/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("parses the shard count per app", () => {
+  assert.equal(parseShards("3"), 3);
+  assert.deepEqual(parseShards("nucleum:3,memotron:2"), { nucleum: 3, memotron: 2 });
+  assert.equal(parseShards("x"), 2);
+});
+
+test("expects the per-app shard counts", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "junit-summary-test-"));
+  try {
+    const summary = summarizeDirectory(dir, 10, { nucleum: 3, pointron: 3, memotron: 2 });
+    assert.match(summary, /- nucleum shard 3\n/);
+    assert.doesNotMatch(summary, /- memotron shard 3/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
