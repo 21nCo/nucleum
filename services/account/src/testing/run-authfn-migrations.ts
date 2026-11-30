@@ -9,6 +9,8 @@ import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { ACCOUNT_AUTH_NAMESPACE } from "../auth/constants";
 import {
   AUTHFN_MIGRATION_LOCK_KEY,
+  assertAuthfnSessionTarget,
+  assertAuthfnTablesOnlyInPublic,
   openAuthfnMigrationClient,
   parseAuthfnDatabaseUrl,
   prepareAuthfnMigrationSession
@@ -25,8 +27,9 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  * - the checked-in Drizzle schema is what `authfn:generate` produces today,
  *   and it maps every getSchema() table, column, index, unique constraint and
  *   foreign key, and nothing else, with the `nucleus_account` prefix;
- * - the history only adds (no DROP, TRUNCATE, DELETE, UPDATE, RENAME or
- *   ALTER COLUMN statement);
+ * - the history only adds: every statement is one of the additive forms
+ *   the shipped files use (an allow-list), so none drops, truncates, deletes,
+ *   updates, renames or alters a column;
  * - in one disposable loopback PostgreSQL container, `authfn:migrate` builds
  *   exactly that schema on a fresh database and on a database that
  *   `drizzle-kit push` built from the v2 schema with rows in it (the rows stay
@@ -44,14 +47,16 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  * - on a `db:push` v2 database whose role owns a schema first on the default
  *   `search_path`, the run upgrades `public` and leaves that schema empty;
  *   when the v2 store is in that schema, or in any schema but `public`, the
- *   run is refused naming it, before the advisory lock and any DDL;
+ *   run is refused naming it, before the advisory lock and any DDL, even
+ *   when the role's `search_path` puts shadow `pg_class` and `pg_stat_ssl`
+ *   views ahead of `pg_catalog`;
  * - a migration session that is not connected to the parsed database as the
  *   parsed user (or is unencrypted where TLS is expected) stops before the
  *   advisory lock and before any DDL.
  *
  * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
  * `lock_held`, `stopped`, `concurrent`, `role_schema`, `role_schema_pushed`,
- * `session_target`) to
+ * `role_search_path_shadow`, `session_target`) to
  * run only those cases.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -197,137 +202,134 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
   assert.deepEqual(sorted(generated[key]), sorted(expected[key]), `${generatedFile} ${key} do not match getSchema()`);
 
 /**
- * `sql` with every comment replaced by a space: `--` to the end of the line
- * (LF or CR) and (nested) block comments, outside single-quoted strings and
- * double-quoted identifiers. The body of a dollar-quoted string (`$$` or an
- * ASCII `$tag$`) is scanned the same way, as PostgreSQL runs a `DO` or
- * function body as SQL. Returns null for SQL it cannot read safely: a
- * non-ASCII character (which may continue an identifier), a backslash (an
- * escape string), an unterminated dollar quote, or a `$` that opens no such
- * dollar quote and is neither a parameter (`$1`) nor inside an identifier.
+ * One SQL token: whitespace, a lower-case quoted identifier, a single-quoted
+ * string, a word, a number, `$$`, `::` or one punctuation mark. Anything else
+ * (a comment, a backslash, a carriage return, a non-ASCII character, a `$tag$`
+ * quote) is no token, so a statement holding it is refused.
  */
-function stripSqlComments(sql: string): string | null {
-  if (sql.includes("\\") || /[^\x00-\x7f]/.test(sql)) return null;
-  let result = "";
-  let depth = 0;
-  let quote = "";
-  let bodyStart = 0;
-  let lineComment = false;
-  for (let index = 0; index < sql.length; index += 1) {
-    const pair = sql.slice(index, index + 2);
-    if (lineComment) {
-      lineComment = sql[index] !== "\n" && sql[index] !== "\r";
-      result += lineComment ? "" : sql[index];
-    } else if (depth > 0) {
-      if (pair === "/*" || pair === "*/") {
-        depth += pair === "/*" ? 1 : -1;
-        index += 1;
-        result += depth === 0 ? " " : "";
-      }
-    } else if (quote) {
-      const text = quotedText(sql, index, quote, bodyStart);
-      if (text === null) return null;
-      result += text;
-      const closes = sql.startsWith(quote, index);
-      index += closes ? quote.length - 1 : 0;
-      quote = closes ? "" : quote;
-    } else if (pair === "--") {
-      lineComment = true;
-      index += 1;
-    } else if (pair === "/*") {
-      depth = 1;
-      index += 1;
-    } else {
-      const opening = openingQuote(sql, index);
-      if (opening === null) return null;
-      quote = opening;
-      result += quote || sql[index];
-      index += Math.max(quote.length - 1, 0);
-      bodyStart = index + 1;
-    }
+const SQL_TOKEN = /[ \t\n]+|"[a-z0-9_]+"|'[^']*'|[A-Za-z_]\w*|\d+|\$\$|::|[(),;.=]/y;
+
+/** `statement` as its tokens joined by one space, or null when a character belongs to no token. */
+function canonicalSql(statement: string): string | null {
+  const tokens: string[] = [];
+  SQL_TOKEN.lastIndex = 0;
+  while (SQL_TOKEN.lastIndex < statement.length) {
+    const token = SQL_TOKEN.exec(statement)?.[0];
+    if (token === undefined) return null;
+    if (token.trim() !== "") tokens.push(token);
   }
-  return quote.length > 1 ? null : result;
+  return tokens.join(" ");
+}
+
+const ID = /"[a-z0-9_]+"/.source;
+const TYPE = /(?:text|integer|boolean|json|timestamp with time zone)/.source;
+const BTREE = `ON ${ID} USING btree \\( ${ID}(?: , ${ID})* \\)`;
+const GUARDED = (guard: string, body: string) =>
+  new RegExp(`^DO \\$\\$ BEGIN IF ${guard} THEN ${body} ; END IF ; END \\$\\$(?: ;)?$`);
+const COLUMN = new RegExp(`^${ID} ${TYPE}(?: PRIMARY KEY)?(?: NOT NULL)?$`);
+const UNIQUE_CONSTRAINT = new RegExp(`^CONSTRAINT ${ID} UNIQUE \\( ${ID} \\)$`);
+const CREATE_TABLE = new RegExp(`^CREATE TABLE IF NOT EXISTS ${ID} \\( (.+) \\)(?: ;)?$`);
+
+/**
+ * The additive statement forms the history may use, as canonical SQL: a
+ * guarded `DO $$` block may hold only the one catalog check and the one
+ * statement the shipped files use, with the guard naming the object it creates.
+ */
+const ADDITIVE_FORMS: [string, RegExp][] = [
+  ["index", new RegExp(`^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS ${ID} ${BTREE}(?: ;)?$`)],
+  ["add column", new RegExp(`^ALTER TABLE ${ID} ADD COLUMN IF NOT EXISTS ${ID} ${TYPE}(?: ;)?$`)],
+  ["guarded index", GUARDED(`to_regclass \\( 'public\\.(${ID})' \\) IS NULL`,
+    `CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \\1 ${BTREE}`)],
+  ["guarded foreign key", GUARDED(
+    `NOT EXISTS \\( SELECT 1 FROM pg_constraint WHERE conrelid = 'public\\.(${ID})' :: regclass AND conname = '([a-z0-9_]+)' \\)`,
+    `ALTER TABLE \\1 ADD CONSTRAINT "\\2" FOREIGN KEY \\( ${ID} \\) REFERENCES "public" \\. ${ID} \\( ${ID} \\) ON DELETE no action ON UPDATE no action`)]
+];
+
+/**
+ * The additive form of one history statement (an allow-list): `CREATE TABLE
+ * IF NOT EXISTS` with plain columns and UNIQUE constraints, `CREATE [UNIQUE]
+ * INDEX IF NOT EXISTS`, `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` without a
+ * default, or a `DO $$` block that creates one index or foreign key when the
+ * catalog lacks it. Returns null for anything else, such as a DROP, TRUNCATE,
+ * DELETE, UPDATE, RENAME, ALTER of a column, EXECUTE, any other `DO` body, a
+ * comment, or two statements.
+ */
+function additiveForm(statement: string): string | null {
+  const canonical = canonicalSql(statement);
+  if (canonical === null) return null;
+  const table = CREATE_TABLE.exec(canonical);
+  if (table) return table[1].split(" , ").every((part) => COLUMN.test(part) || UNIQUE_CONSTRAINT.test(part)) ? "create table" : null;
+  return ADDITIVE_FORMS.find(([, form]) => form.test(canonical))?.[0] ?? null;
 }
 
 /**
- * What the scan emits at `index` inside `quote`: a quoted character, nothing
- * inside a dollar quote, the closing quote (after a dollar quote's body with
- * its comments removed), or null when that body cannot be read.
+ * The first statement of a migration file, split on `--> statement-breakpoint`
+ * as drizzle runs it, that is not an additive form, or null. Only whole `--`
+ * lines at the start of the file (its header) are set aside first.
  */
-function quotedText(sql: string, index: number, quote: string, bodyStart: number): string | null {
-  if (!sql.startsWith(quote, index)) return quote.length > 1 ? "" : sql[index];
-  if (quote.length === 1) return quote;
-  const body = stripSqlComments(sql.slice(bodyStart, index));
-  return body === null ? null : body + quote;
+function refusedStatement(file: string): string | null {
+  const statements = file.split("--> statement-breakpoint");
+  const refused = statements.find(
+    (statement, index) => additiveForm(index === 0 ? statement.replace(/^(?:--[^\n\r]*\n)*/, "") : statement) === null
+  );
+  return refused === undefined ? null : refused.trim();
 }
 
-const DOLLAR_TAG = /\$(?:[A-Za-z_]\w*)?\$/y;
-
-/**
- * The quote that opens at `index` (`'`, `"`, `$$` or an ASCII `$tag$`), ""
- * for none, or null for a `$` the scan cannot read.
- */
-function openingQuote(sql: string, index: number): string | null {
-  if (sql[index] === "'" || sql[index] === '"') return sql[index];
-  if (sql[index] !== "$" || /[\w$]/.test(sql[index - 1] ?? "") || /\d/.test(sql[index + 1] ?? "")) return "";
-  DOLLAR_TAG.lastIndex = index;
-  return DOLLAR_TAG.exec(sql)?.[0] ?? null;
-}
-
-const UNREADABLE = "SQL the check cannot read (non-ASCII, a backslash, a $ that opens no closed ASCII $tag$ quote, or dynamic EXECUTE)";
-const DESTRUCTIVE = /\b(DROP|TRUNCATE|DELETE\s+FROM|RENAME|ALTER\s+COLUMN)\b|(?<!\bON\s)\bUPDATE\b/i;
-
-/**
- * The first destructive keyword in `sql` once comments are removed (so a
- * comment can neither split one nor hold a false one), a note that it cannot
- * be read (including a dynamic `EXECUTE`, whose SQL is built at run time),
- * or null.
- */
-function destructiveStatement(sql: string): string | null {
-  const statements = stripSqlComments(sql);
-  if (statements === null || /\bEXECUTE\b/i.test(statements)) return UNREADABLE;
-  return DESTRUCTIVE.exec(statements)?.[0] ?? null;
-}
-
-for (const [statement, found] of [
-  ["DELETE/**/FROM nucleus_account_users", "DELETE FROM"],
-  ["DELETE -- keep\nFROM nucleus_account_users", "DELETE \nFROM"],
-  ["DROP/* a /* nested */ comment */TABLE nucleus_account_users", "DROP"],
-  ["/* DROP TABLE */ CREATE TABLE t (id text); -- DELETE FROM t", null],
-  ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
-  ['CREATE TABLE "audit/*" (id int); DROP TABLE accounts', "DROP"],
-  ['CREATE TABLE "audit--" (id int); DELETE FROM accounts', "DELETE FROM"],
-  ["CREATE TABLE t (id text); -- note\rDROP TABLE t", "DROP"],
-  ["SELECT $probe$ /* $probe$; DROP TABLE example", "DROP"],
-  ["SELECT $$ -- $$; TRUNCATE example", "TRUNCATE"],
-  ["CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1 $body$ LANGUAGE sql", null],
-  ["SELECT col$x$ FROM t; DROP TABLE t", "DROP"],
-  ["SELECT E'\\'/*'; DROP TABLE t", UNREADABLE],
-  ["SELECT $\u00e9$ /* $\u00e9$; DROP TABLE t", UNREADABLE],
-  ["SELECT 1 AS \u00e9$$, '$$/*'; DELETE/**/FROM t; -- */", UNREADABLE],
-  ["SELECT 1 AS x$$, '$$/*'; DROP TABLE t; -- */", "DROP"],
-  ["DO $$ BEGIN DELETE -- prune\nFROM t; END $$", "DELETE \nFROM"],
-  ["DO $$ BEGIN ALTER TABLE t ALTER/**/COLUMN c TYPE bigint; END $$", "ALTER COLUMN"],
-  ["DO $a$ BEGIN EXECUTE $b$ DELETE/**/FROM t $b$; END $a$", UNREADABLE],
-  ["DO $$ BEGIN EXECUTE 'DELETE/**/FROM nucleus_account_users'; END $$;", UNREADABLE],
-  ["DO $$ BEGIN RAISE NOTICE $m$it's$m$; DELETE/**/FROM t; END $$", "DELETE FROM"],
-  ["DO $$ BEGIN DELETE/**/FROM t", UNREADABLE],
-  ["DO $$ BEGIN ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id); EXCEPTION WHEN duplicate_object THEN null; END $$;", null],
-  [`SELECT $${"t".repeat(70)}$ /* $${"t".repeat(70)}$; DROP TABLE t`, "DROP"],
-  ["SELECT $1 FROM t; DROP TABLE t", "DROP"],
-  ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
+const guardedIndex = (guard: string, body: string) =>
+  `DO $$ BEGIN\n IF to_regclass('public."${guard}"') IS NULL THEN\n  ${body};\n END IF;\nEND $$;`;
+const guardedForeignKey = (tail: string) =>
+  `DO $$ BEGIN\n IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."t"'::regclass AND conname = 't_u_fk') THEN\n` +
+  `  ALTER TABLE "t" ADD CONSTRAINT "t_u_fk" FOREIGN KEY ("u") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;${tail}\n` +
+  " END IF;\nEND $$;";
+for (const [statement, form] of [
+  ['CREATE TABLE IF NOT EXISTS "t" (\n\t"id" text PRIMARY KEY NOT NULL,\n\t"c" json,\n\tCONSTRAINT "t_c_unique" UNIQUE("c")\n);\n', "create table"],
+  ['CREATE UNIQUE INDEX IF NOT EXISTS "i" ON "t" USING btree ("a","b");', "index"],
+  ['\nALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" timestamp with time zone;', "add column"],
+  [guardedIndex("i", 'CREATE INDEX IF NOT EXISTS "i" ON "t" USING btree ("a")'), "guarded index"],
+  [guardedForeignKey(""), "guarded foreign key"],
+  ["DO 'BEGIN ALTER TABLE t ALTER -- x\nCOLUMN c TYPE text; END'", null],
+  ["ALTER TABLE t ALTER c TYPE text USING c::text", null],
+  ["ALTER TABLE t ALTER c SET DATA TYPE int", null],
+  ['ALTER TABLE "t" ALTER COLUMN "c" TYPE text', null],
+  ['DROP TABLE "t"', null],
+  ['DROP INDEX IF EXISTS "i"', null],
+  ['TRUNCATE "t"', null],
+  ['DELETE FROM "t"', null],
+  ['UPDATE "t" SET "c" = 1', null],
+  ['ALTER TABLE "t" RENAME COLUMN "a" TO "b"', null],
+  ['ALTER TABLE "t" RENAME TO "u"', null],
+  ["DO $$ BEGIN EXECUTE 'DROP TABLE t'; END $$;", null],
+  ["DO $$ BEGIN PERFORM 1; END $$;", null],
+  [guardedIndex("i", 'CREATE INDEX IF NOT EXISTS "j" ON "t" USING btree ("a")'), null],
+  [guardedIndex("i", 'CREATE INDEX IF NOT EXISTS "i" ON "t" USING btree ("a"); DROP TABLE "t"'), null],
+  [guardedForeignKey(' DELETE FROM "t";'), null],
+  ['ALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" text; DROP TABLE "t";', null],
+  ['ALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" integer DEFAULT 0;', null],
+  ['CREATE INDEX IF NOT EXISTS "i" ON "t" USING btree ("a"); -- note', null],
+  ['CREATE/**/INDEX IF NOT EXISTS "i" ON "t" USING btree ("a")', null],
+  ['ALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" text;\r', null],
+  ['CREATE TABLE "t" ("id" text)', null],
+  ['CREATE TABLE IF NOT EXISTS "t" ("id" text, "c" text REFERENCES "u"("id") ON DELETE cascade)', null],
+  ["", null]
 ] as const)
-  assert.equal(destructiveStatement(statement), found, `the no-DROP check misreads: ${statement}`);
+  assert.equal(additiveForm(statement), form, `the additive-only check misreads: ${statement}`);
+for (const [file, refused] of [
+  ['-- header\n-- more\nALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" text;--> statement-breakpoint\nDROP TABLE "t";', 'DROP TABLE "t";'],
+  ['-- header\rDROP TABLE "t";', '-- header\rDROP TABLE "t";'],
+  ['ALTER TABLE "t" ADD COLUMN IF NOT EXISTS "c" text;--> statement-breakpoint\n-- note\nDROP TABLE "t";', '-- note\nDROP TABLE "t";'],
+  ['-- header\nCREATE INDEX IF NOT EXISTS "i" ON "t" USING btree ("a");', null]
+] as const)
+  assert.equal(refusedStatement(file), refused, `the additive-only check misreads the file: ${file}`);
 
-/** The history only adds. */
+/** The history only adds: every statement of every migration file is an additive form. */
 assert.equal(
   readdirSync(migrationsFolder).filter((file) => file.endsWith(".sql")).length,
   migrations.length,
   "drizzle/authfn holds a SQL file the journal does not list"
 );
 for (const file of readdirSync(migrationsFolder).filter((name) => name.endsWith(".sql"))) {
-  const destructive = destructiveStatement(readFileSync(path.join(migrationsFolder, file), "utf8"));
-  assert.equal(destructive, null, `${file} contains a destructive statement: ${destructive}`);
+  const refused = refusedStatement(readFileSync(path.join(migrationsFolder, file), "utf8"));
+  assert.equal(refused, null, `${file} has a statement that is not an allowed additive form: ${refused}`);
 }
 
 interface Database {
@@ -801,6 +803,59 @@ async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
 }
 
 /**
+ * A v2 store with rows in schema `account_runtime`, while the migration role's
+ * `search_path` in this database is `shadow, pg_catalog, account_runtime,
+ * public` and `shadow`
+ * holds a `pg_class` view that lists nothing and a `pg_stat_ssl` view that
+ * reports every session encrypted. The session target check still sees the
+ * loopback session is unencrypted, the namespace check still finds the store,
+ * and `authfn:migrate` exits nonzero naming `account_runtime` with no table,
+ * journal or change to the store (read back with `account_runtime` on the
+ * role's `search_path` in place of the shadow views).
+ */
+async function roleSearchPathShadowCase(pg: DisposablePostgres): Promise<void> {
+  const db = database(pg, "role_search_path_shadow");
+  const rows = pushV2WithRows(pg, db);
+  db.sql(`CREATE SCHEMA account_runtime; CREATE SCHEMA shadow;
+    CREATE VIEW shadow.pg_class AS SELECT * FROM pg_catalog.pg_class WHERE false;
+    CREATE VIEW shadow.pg_stat_ssl AS SELECT pg_catalog.pg_backend_pid() AS pid, true AS ssl;
+    DO $$ DECLARE t text; BEGIN
+      FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
+        EXECUTE format('ALTER TABLE public.%I SET SCHEMA account_runtime', t);
+      END LOOP; END $$;
+    ALTER ROLE postgres IN DATABASE role_search_path_shadow SET search_path = shadow, pg_catalog, account_runtime, public`);
+  const target = parseAuthfnDatabaseUrl({ DATABASE_URL: pg.url(db.name) });
+  let result: { status: number | null; output: string };
+  try {
+    assert.equal(db.sql("SELECT (SELECT count(*) FROM pg_class) || '|' || (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())"),
+      "0|true", "role_search_path_shadow: the role's search_path does not resolve to the shadow views");
+    const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
+    try {
+      await assert.rejects(assertAuthfnSessionTarget(sql, { ...target, tls: "verify-full" }), /an unencrypted session/,
+        "role_search_path_shadow: the session target check read the shadow pg_stat_ssl");
+      await assert.rejects(assertAuthfnTablesOnlyInPublic(sql), /AUTHFN_MIGRATION_SCHEMA_CONFLICT: AuthFn tables exist in schema "account_runtime"/,
+        "role_search_path_shadow: the namespace check read the shadow pg_class");
+    } finally {
+      await sql.end({ timeout: 5 });
+    }
+    result = await db.migrate();
+  } finally {
+    db.sql("ALTER ROLE postgres IN DATABASE role_search_path_shadow SET search_path = account_runtime, public");
+  }
+  assert.notEqual(result.status, null, `role_search_path_shadow: authfn:migrate ran until it was killed:\n${result.output}`);
+  assert.notEqual(result.status, 0, "role_search_path_shadow: authfn:migrate migrated public although AuthFn tables are in account_runtime");
+  assert(result.output.includes('AUTHFN_MIGRATION_SCHEMA_CONFLICT: AuthFn tables exist in schema "account_runtime" outside public'),
+    `role_search_path_shadow: authfn:migrate did not name the schema account_runtime:\n${result.output}`);
+  assert.deepEqual(publicTables(db), [], "role_search_path_shadow: the refused run created tables in public");
+  assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
+    "role_search_path_shadow: the refused run created the journal schema");
+  assert.deepEqual(v2Catalog(db, "'account_runtime'"), expectedV2Catalog, "role_search_path_shadow: the refused run changed the v2 store");
+  assert.deepEqual(sampleRows(db), rows, "role_search_path_shadow: the sample rows changed");
+  console.log("role_search_path_shadow: shadow pg_class and pg_stat_ssl views ahead of pg_catalog fool neither preflight check, " +
+    "and the run stops before the lock and any DDL");
+}
+
+/**
  * The migration session proves its own target before it locks or changes
  * anything. The client is built from the parse of the database URL, so a
  * session that reaches another target is simulated by checking it against a
@@ -848,6 +903,7 @@ const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   concurrent: concurrentCase,
   role_schema: roleSchemaCase,
   role_schema_pushed: roleSchemaPushedCase,
+  role_search_path_shadow: roleSearchPathShadowCase,
   session_target: sessionTargetCase
 };
 const selected = process.argv.slice(2);
