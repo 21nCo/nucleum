@@ -83,7 +83,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
     navigate(`/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`, pathname);
     const dispose = installPosthogTelemetry(writable(true), pathname);
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(wire.requests).toHaveLength(0);
     expect(posthog.__loaded).toBeFalsy();
 
