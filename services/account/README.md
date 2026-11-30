@@ -94,12 +94,16 @@ and foreign key without locking its table, and the v3 step locks only
 commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
 missing or whose migration fails. `authfn:migrate` connects with postgres.js,
 so the URL must be `postgres://user@host[:port][,host[:port]...]/database`
-with a user, a database and a hostname and numeric port for every host (the
-client is given them explicitly, so no `PG*` variable fills a gap), a remote
-URL must use `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`
-(exact lowercase values; any other `sslrootcert` and any repeated TLS
-parameter are refused) and name its hosts by DNS name, not IP address, and a
-dev URL with a pinned CA must name exactly one host. Certificate checks are
+with a user, a plain database name (letters, digits, `_`, `.`, `-`, no
+percent-encoding) and a hostname for every host, and a numeric port on every
+host or on none (the client is given them explicitly, so no `PG*` variable
+fills a gap). The only query parameters accepted are `sslmode`, `ssl`,
+`sslrootcert` and `application_name`, each at most once, because postgres.js
+sends any other key (such as `user`, `database` or `options`) to the server
+at startup. A remote URL must use `sslmode=verify-full`, `ssl=verify-full` or
+`sslrootcert=system` (exact lowercase values; any other `sslrootcert` is
+refused) and name its hosts by DNS name, not IP address, and a dev URL with a
+pinned CA must name exactly one host. Certificate checks are
 set on the client itself, so `NODE_TLS_REJECT_UNAUTHORIZED` cannot turn them
 off.
 Configure these environment-scoped GitHub secrets, with the optional dev CA
