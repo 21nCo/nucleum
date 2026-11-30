@@ -48,18 +48,25 @@ test.describe("memory - capture file upload @creation", () => {
 
     const fileName = `e2e-upload-${Date.now()}.png`;
     await openCapture(page, "command");
-    await page.locator('[data-value="UPLOAD"]').first().click({ timeout: 5_000 });
+    await page
+      .locator('[data-value="UPLOAD"]')
+      .first()
+      .click({ timeout: 5_000 });
     await page
       .locator('input[type="file"][accept*=".png"]')
       .first()
-      .setInputFiles({ name: fileName, mimeType: "image/png", buffer: IMAGE_PNG });
+      .setInputFiles({
+        name: fileName,
+        mimeType: "image/png",
+        buffer: IMAGE_PNG
+      });
 
     await expect(page.getByTestId("resource-record-surface")).toBeVisible({
       timeout: 30_000
     });
-    await expect(
-      page.getByRole("button", { name: fileName, exact: true })
-    ).toBeVisible({ timeout: 20_000 });
+    const title = page.getByTestId("node-context-title");
+    await expect(title).toBeVisible();
+    await expect(title).toHaveText(fileName, { timeout: 20_000 });
     await closeNodeRecord(page);
     await openNodesLibrary(page);
     await expectImageThumbnail(page, fileName);

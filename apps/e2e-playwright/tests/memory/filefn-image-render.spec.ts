@@ -34,8 +34,7 @@ function recordRenderUrls(page: Page) {
     // descriptor is read too.
     type Descriptor = { source?: { url?: string } };
     const body = (await response.json().catch(() => null)) as
-      | (Descriptor & { data?: Descriptor })
-      | null;
+      (Descriptor & { data?: Descriptor }) | null;
     const sourceUrl = body?.data?.source?.url ?? body?.source?.url;
     if (sourceUrl) urls[intent].push(sourceUrl);
   });
@@ -118,9 +117,9 @@ test.describe("memory - FileFn image rendering @creation", () => {
     await expect(page.getByTestId("resource-record-surface")).toBeVisible({
       timeout: 30_000
     });
-    await expect(
-      page.getByRole("button", { name: fileName, exact: true })
-    ).toBeVisible({ timeout: 30_000 });
+    const title = page.getByTestId("node-context-title");
+    await expect(title).toBeVisible();
+    await expect(title).toHaveText(fileName, { timeout: 30_000 });
     await closeNodeRecord(page);
 
     await expectThumbnailAndFullImage(page, fileName, urls);

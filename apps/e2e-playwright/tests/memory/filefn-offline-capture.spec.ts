@@ -35,9 +35,9 @@ async function captureImage(page: Page, fileName: string) {
   await expect(page.getByTestId("resource-record-surface")).toBeVisible({
     timeout: 30_000
   });
-  await expect(
-    page.getByRole("button", { name: fileName, exact: true })
-  ).toBeVisible({ timeout: 30_000 });
+  const title = page.getByTestId("node-context-title");
+  await expect(title).toBeVisible();
+  await expect(title).toHaveText(fileName, { timeout: 30_000 });
 }
 
 /** Waits until the image has decoded a source the predicate accepts. */
