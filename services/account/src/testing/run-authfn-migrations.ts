@@ -198,8 +198,10 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
 
 /**
  * `sql` with every comment replaced by a space: `--` to the end of the line
- * and (nested) block comments, outside single-quoted strings and
- * double-quoted identifiers. One linear scan, no regular expression.
+ * (LF or CR) and (nested) block comments, outside single-quoted strings,
+ * double-quoted identifiers and dollar-quoted strings (`$$` or `$tag$`). One
+ * linear scan; only a bounded dollar-quote tag is read with a regular
+ * expression.
  */
 function stripSqlComments(sql: string): string {
   let result = "";
@@ -209,8 +211,8 @@ function stripSqlComments(sql: string): string {
   for (let index = 0; index < sql.length; index += 1) {
     const pair = sql.slice(index, index + 2);
     if (lineComment) {
-      lineComment = sql[index] !== "\n";
-      result += lineComment ? "" : "\n";
+      lineComment = sql[index] !== "\n" && sql[index] !== "\r";
+      result += lineComment ? "" : sql[index];
     } else if (depth > 0) {
       if (pair === "/*" || pair === "*/") {
         depth += pair === "/*" ? 1 : -1;
@@ -218,8 +220,10 @@ function stripSqlComments(sql: string): string {
         result += depth === 0 ? " " : "";
       }
     } else if (quote) {
-      quote = sql[index] === quote ? "" : quote;
-      result += sql[index];
+      const closes = sql.startsWith(quote, index);
+      result += closes ? quote : sql[index];
+      index += closes ? quote.length - 1 : 0;
+      quote = closes ? "" : quote;
     } else if (pair === "--") {
       lineComment = true;
       index += 1;
@@ -227,11 +231,19 @@ function stripSqlComments(sql: string): string {
       depth = 1;
       index += 1;
     } else {
-      quote = sql[index] === "'" || sql[index] === '"' ? sql[index] : "";
-      result += sql[index];
+      quote = openingQuote(sql, index);
+      result += quote || sql[index];
+      index += Math.max(quote.length - 1, 0);
     }
   }
   return result;
+}
+
+/** The quote that opens at `index` (`'`, `"`, `$$` or `$tag$`, the latter not inside an identifier), or "". */
+function openingQuote(sql: string, index: number): string {
+  if (sql[index] === "'" || sql[index] === '"') return sql[index];
+  if (sql[index] !== "$" || /[\w$]/.test(sql[index - 1] ?? "")) return "";
+  return /^\$(?:[A-Za-z_]\w{0,62})?\$/.exec(sql.slice(index, index + 65))?.[0] ?? "";
 }
 
 /** The first destructive keyword in `sql` once comments are removed, or null. */
@@ -246,6 +258,11 @@ for (const [statement, found] of [
   ["COMMENT ON TABLE t IS '-- DROP'; DROP INDEX i", "DROP"],
   ['CREATE TABLE "audit/*" (id int); DROP TABLE accounts', "DROP"],
   ['CREATE TABLE "audit--" (id int); DELETE FROM accounts', "DELETE FROM"],
+  ["CREATE TABLE t (id text); -- note\rDROP TABLE t", "DROP"],
+  ["SELECT $probe$ /* $probe$; DROP TABLE example", "DROP"],
+  ["SELECT $$ -- $$; TRUNCATE example", "TRUNCATE"],
+  ["CREATE FUNCTION f() RETURNS int AS $body$ SELECT 1 $body$ LANGUAGE sql", null],
+  ["SELECT col$x$ FROM t; DROP TABLE t", "DROP"],
   ["ALTER TABLE t ADD CONSTRAINT c FOREIGN KEY (a) REFERENCES u(id) ON UPDATE no action", null]
 ] as const)
   assert.equal(destructiveStatement(statement), found, `the no-DROP check misreads: ${statement}`);
