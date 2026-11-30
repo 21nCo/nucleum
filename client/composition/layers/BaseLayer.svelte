@@ -15,6 +15,7 @@
   import { installApplicationHosts } from "@nucleum/composition/configure-hosts";
   import type { Snippet } from "svelte";
   import { onMount, onDestroy, setContext } from "svelte";
+  import { derived } from "svelte/store";
   import { PRODUCT_NAV_CONTEXT } from "@nucleum/shell/navigation/product-nav-context";
   import { page } from "$app/stores";
 
@@ -44,6 +45,7 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { cn } from "@21n/ui/environment/presentation";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import MetadataLayer from "@nucleum/shell/layers/MetadataLayer.svelte";
   import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
   import dynamicProductData from "$lib/product.json";
@@ -79,9 +81,15 @@
   const productConfig = resolveProductConfig();
   setContext(PRODUCT_NAV_CONTEXT, productConfig);
 
+  const isAnalyticsEnabled = derived(
+    [appStore, userPreferences],
+    ([$app, $preferences]) =>
+      $app?.appData?.isAnalyticsEnabled === true &&
+      $preferences?.isAnonymousAnalyticsEnabled !== false
+  );
   onMount(() => {
     if (import.meta.env.VITE_NATIVE_EMBED !== "true")
-      return installPosthogTelemetry();
+      return installPosthogTelemetry(isAnalyticsEnabled);
   });
 
   onMount(async () => {

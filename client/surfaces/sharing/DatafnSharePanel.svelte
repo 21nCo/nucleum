@@ -219,7 +219,10 @@
   </div>
 
   {#if publicLinkUrl}
-    <CopyableText parentBackgroundIndex={1} text={publicLinkUrl} />
+    <!-- The link carries its bearer token: keep it out of replay and autocapture. -->
+    <div class="contents sensitive ph-no-capture">
+      <CopyableText parentBackgroundIndex={1} text={publicLinkUrl} />
+    </div>
   {/if}
 
   {#if errorMessage}
