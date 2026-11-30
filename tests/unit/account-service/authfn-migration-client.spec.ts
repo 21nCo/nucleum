@@ -27,8 +27,11 @@ describe("authfn:migrate connection", () => {
   it.each([
     ["sslmode=verify-full", "postgres://authfn@db.example/account?sslmode=verify-full"],
     ["sslrootcert=system", "postgres://authfn@db.example/account?sslrootcert=system"],
-    ["sslrootcert=system with sslmode=require", "postgresql://authfn@db.example/account?sslmode=require&sslrootcert=system"]
+    ["sslrootcert=system with sslmode=require", "postgresql://authfn@db.example/account?sslmode=require&sslrootcert=system"],
+    ["ssl=verify-full", "postgres://authfn@db.example/account?ssl=verify-full"]
   ])("connects with ssl verify-full and no sslrootcert startup parameter for %s", (_name, url) => {
+    const connection = authfnMigrationConnection({ DATABASE_URL: url });
+    expect(connection.kind === "url" && new URL(connection.url).searchParams.toString()).toBe("sslmode=verify-full");
     const options = open({ DATABASE_URL: url });
     expect(options.host).toEqual(["db.example"]);
     expect(options.ssl).toBe("verify-full");
@@ -62,8 +65,9 @@ describe("authfn:migrate connection", () => {
     [
       "a userinfo that hides a remote host behind a loopback one",
       { DATABASE_URL: "postgres://a@db.example,b@localhost/account" },
-      /remote DATABASE_URL must use/
+      /hostname and a numeric port/
     ],
+    ["a remote host listed next to a loopback one", { DATABASE_URL: "postgres://authfn@db.example,localhost/account" }, /remote DATABASE_URL must use/],
     ["a repeated TLS parameter", { DATABASE_URL: "postgres://authfn@db.example/account?sslmode=verify-full&sslmode=disable" }, /must not repeat TLS parameters/],
     [
       "an https URL on a dev deploy with a pinned CA",
@@ -72,12 +76,28 @@ describe("authfn:migrate connection", () => {
     ],
     [
       "several hosts on a dev deploy with a pinned CA",
-      { DATABASE_URL: "postgres://a@db.example,b@localhost/account", AUTHFN_DEPLOY_ENVIRONMENT: "dev", AUTHFN_DEV_ROOT_CA_PEM: "test-root-ca-pem" },
+      { DATABASE_URL: "postgres://authfn@db.example,localhost/account", AUTHFN_DEPLOY_ENVIRONMENT: "dev", AUTHFN_DEV_ROOT_CA_PEM: "test-root-ca-pem" },
       /must name exactly one host/
     ],
-    ["a missing URL", { DATABASE_URL: " " }, /DATABASE_URL is required/]
+    ["a missing URL", { DATABASE_URL: " " }, /DATABASE_URL is required/],
+    ["a URL without an authority", { DATABASE_URL: "postgres:broken?sslmode=verify-full" }, /hostname and a numeric port/],
+    ["an empty host", { DATABASE_URL: "postgres:///account?sslmode=verify-full" }, /hostname and a numeric port/],
+    ["an empty host after a comma", { DATABASE_URL: "postgres://authfn@db.example,/account?sslmode=verify-full" }, /hostname and a numeric port/],
+    [
+      "a non-numeric port on a later host",
+      { DATABASE_URL: "postgres://authfn@db1.example:5432,db2.example:oops/account?sslmode=verify-full" },
+      /hostname and a numeric port/
+    ],
+    ["an IPv6 literal postgres.js cannot parse", { DATABASE_URL: "postgres://authfn@[::1]:5432/account" }, /hostname and a numeric port/]
   ])("refuses %s before any client exists", (_name, env, message) => {
     expect(() => authfnMigrationConnection(env)).toThrow(message);
+  });
+
+  it("gives drizzle-kit the verify-full URL and keeps a loopback URL unchanged", () => {
+    expect(authfnMigrationConnection({ DATABASE_URL: "postgres://authfn@db.example:6543/account?application_name=authfn&sslrootcert=system" }))
+      .toEqual({ kind: "url", url: "postgres://authfn@db.example:6543/account?application_name=authfn&sslmode=verify-full" });
+    expect(authfnMigrationConnection({ DATABASE_URL: "postgres://authfn@127.0.0.1:55432/account" }))
+      .toEqual({ kind: "url", url: "postgres://authfn@127.0.0.1:55432/account" });
   });
 
   it("refuses a client whose parsed options would skip certificate verification", () => {

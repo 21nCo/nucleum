@@ -9,19 +9,22 @@ const INVALID = "AUTHFN_MIGRATION_DATABASE_URL_INVALID";
 const TLS_PARAMETERS = ["sslmode", "sslrootcert", "ssl"];
 
 /**
- * How `authfn:migrate` reaches the account database: a postgres.js URL (with
- * `ssl: "verify-full"` set explicitly when the URL asked for it through
- * `sslrootcert=system`, which is removed from the URL because postgres.js
- * would send it to the server as a startup parameter), or, on dev deploys
- * only, credentials that pin the database's root CA.
+ * How `authfn:migrate` reaches the account database: a URL, or, on dev
+ * deploys only, credentials that pin the database's root CA. A URL that asks
+ * for certificate verification is rewritten to carry only
+ * `sslmode=verify-full`, which postgres.js and drizzle-kit's drivers both
+ * read as verifying TLS; `sslrootcert=system` is removed because postgres.js
+ * would send it to the server as a startup parameter.
  */
 export type AuthfnMigrationConnection =
-  | { kind: "url"; url: string; ssl?: "verify-full" }
+  | { kind: "url"; url: string }
   | { kind: "pinned"; credentials: ReturnType<typeof pinnedCaCredentials> };
 
 /**
  * Validates `DATABASE_URL` for the AuthFn migration under the rule postgres.js
- * itself applies (`postgresUrlTarget`): a postgres protocol, no repeated TLS
+ * itself applies (`postgresUrlTarget`): a postgres protocol with an authority
+ * whose every host is a plain hostname with at most a numeric port (so
+ * postgres.js cannot fall back to localhost or `PGHOST`), no repeated TLS
  * parameter, `sslrootcert` only as the exact value `system`, and then either
  * certificate-verifying TLS or only loopback hosts. On a dev deploy with a
  * pinned CA (`AUTHFN_DEPLOY_ENVIRONMENT=dev`, `AUTHFN_DEV_ROOT_CA_PEM`) the
@@ -44,6 +47,7 @@ export function authfnMigrationConnection(
   if (!["postgres:", "postgresql:"].includes(target.protocol)) {
     throw new Error(`${INVALID}: DATABASE_URL must use the postgres protocol`);
   }
+  requireHostAuthority(value);
   for (const name of TLS_PARAMETERS) {
     if (target.searchParams.getAll(name).length > 1) {
       throw new Error(`${INVALID}: DATABASE_URL must not repeat TLS parameters`);
@@ -72,11 +76,7 @@ export function authfnMigrationConnection(
       `${INVALID}: a remote DATABASE_URL must use sslmode=verify-full, ssl=verify-full or sslrootcert=system (exact lowercase values), unless every host is loopback`
     );
   }
-  return {
-    kind: "url",
-    url: withoutSslRootCert(value),
-    ...(target.ssl === "verify-full" ? { ssl: "verify-full" as const } : {})
-  };
+  return { kind: "url", url: target.ssl === "verify-full" ? verifyFullUrl(value) : value };
 }
 
 /**
@@ -92,10 +92,7 @@ export function openAuthfnMigrationClient(
 ): Sql {
   const sql =
     connection.kind === "url"
-      ? postgres(connection.url, {
-          ...options,
-          ...(connection.ssl ? { ssl: connection.ssl } : {})
-        })
+      ? postgres(connection.url, options)
       : postgres({ ...connection.credentials, ...options });
   const parsed = sql.options as unknown as {
     host: string[];
@@ -120,13 +117,48 @@ export function openAuthfnMigrationClient(
   return sql;
 }
 
-/** Removes `sslrootcert` from the query string only, leaving the authority untouched. */
-function withoutSslRootCert(value: string): string {
+/**
+ * Refuses a URL whose authority postgres.js would not read as explicit hosts:
+ * postgres.js takes the text between `://` and the first `/` or `?`, after
+ * its first `@`, splits it on commas and cuts each entry at `:`. An empty
+ * host, a non-numeric port or an entry with more than one `:` (such as an
+ * IPv6 literal, which postgres.js cannot parse) is refused.
+ */
+function requireHostAuthority(value: string): void {
+  const authority = /^postgres(?:ql)?:\/\/([^/?]*)/i.exec(value)?.[1];
+  let hosts: string;
+  try {
+    hosts = decodeURIComponent((authority ?? "").slice((authority ?? "").indexOf("@") + 1));
+  } catch {
+    hosts = "";
+  }
+  const valid =
+    authority !== undefined &&
+    hosts.split(",").every((entry) => {
+      const [host, port, ...rest] = entry.split(":");
+      const portNumber = Number(port);
+      return (
+        /^[A-Za-z0-9._-]+$/.test(host) &&
+        rest.length === 0 &&
+        (port === undefined || (/^\d{1,5}$/.test(port) && portNumber > 0 && portNumber < 65536))
+      );
+    });
+  if (!valid) {
+    throw new Error(
+      `${INVALID}: DATABASE_URL must be postgres://[user@]host[:port][,host[:port]...]/database with a hostname and a numeric port for every host`
+    );
+  }
+}
+
+/**
+ * Rewrites the query string only, leaving the authority untouched: removes
+ * `sslrootcert` and `ssl` and sets `sslmode=verify-full`.
+ */
+function verifyFullUrl(value: string): string {
   const queryStart = value.indexOf("?");
-  if (queryStart === -1) return value;
-  const params = new URLSearchParams(value.slice(queryStart + 1));
-  if (!params.has("sslrootcert")) return value;
+  const params = new URLSearchParams(queryStart === -1 ? "" : value.slice(queryStart + 1));
   params.delete("sslrootcert");
-  const query = params.toString();
-  return query ? `${value.slice(0, queryStart)}?${query}` : value.slice(0, queryStart);
+  params.delete("ssl");
+  params.set("sslmode", "verify-full");
+  return `${queryStart === -1 ? value : value.slice(0, queryStart)}?${params.toString()}`;
 }

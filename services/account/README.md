@@ -81,13 +81,22 @@ Deployments apply the committed history in `drizzle/authfn` (journal
 `drizzle.__drizzle_migrations_authfn`) to each selected regional account
 database before deploying any Worker, with `npm run authfn:migrate`. It takes
 a Postgres advisory lock, reads the journal and applies the history on one
-session, so concurrent runs apply it once, and its 10 s `lock_timeout` makes a
-run that waits on that lock or on a busy AuthFn table fail instead of queueing
-auth traffic. Deploys refuse a region whose variable is missing or whose
-migration fails. `authfn:migrate` connects with postgres.js, so a remote URL
-must use `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`
-(exact lowercase values; any other `sslrootcert` and any repeated TLS parameter
-are refused), and a dev URL with a pinned CA must name exactly one host.
+session, so concurrent runs apply it once. The whole history runs in one
+transaction, and every table lock it takes is held until that transaction
+commits. What is bounded is each wait and each statement: a 10 s
+`lock_timeout` fails a run that waits on the advisory lock or on a busy AuthFn
+table, and a 30 s `statement_timeout` fails a statement that runs longer, such
+as a slow index build; a failed run rolls back, exits nonzero and can be rerun.
+On a database `db:push` built at v2, the baseline skips every existing index
+and foreign key without locking its table, and the v3 step locks only
+`otp_challenges` (writes wait while its new index builds) and, briefly before
+commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
+missing or whose migration fails. `authfn:migrate` connects with postgres.js,
+so the URL must be `postgres://[user@]host[:port][,host[:port]...]/database`
+with a hostname and numeric port for every host, a remote URL must use
+`sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system` (exact
+lowercase values; any other `sslrootcert` and any repeated TLS parameter are
+refused), and a dev URL with a pinned CA must name exactly one host.
 Configure these environment-scoped GitHub secrets, with the optional dev CA
 variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
 `AUTHFN_EUWEST_ROOT_CA_PEM`:

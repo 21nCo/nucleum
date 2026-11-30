@@ -2,6 +2,9 @@
 -- src/db/generated/authfn-schema.ts before the AuthFn history existed. Every
 -- statement is a no-op when its table, index or constraint already exists, so
 -- the history applies to a fresh database and to one `db:push` built at v2.
+-- Indexes and foreign keys are created only when the catalog lacks them:
+-- CREATE INDEX IF NOT EXISTS and ADD CONSTRAINT lock the table before they find
+-- the object exists, and those locks would block auth writes until commit.
 CREATE TABLE IF NOT EXISTS "nucleus_account_api_keys" (
 	"created_at" timestamp with time zone NOT NULL,
 	"expires_at" timestamp with time zone,
@@ -196,38 +199,152 @@ CREATE TABLE IF NOT EXISTS "nucleus_account_widget_tokens" (
 );
 --> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "nucleus_account_oauth_accounts" ADD CONSTRAINT "nucleus_account_oauth_accounts_user_id_nucleus_account_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."nucleus_account_users"("id") ON DELETE no action ON UPDATE no action;
-EXCEPTION WHEN duplicate_object THEN NULL;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."nucleus_account_oauth_accounts"'::regclass AND conname = 'nucleus_account_oauth_accounts_user_id_nucleus_account_users_id_fk') THEN
+  ALTER TABLE "nucleus_account_oauth_accounts" ADD CONSTRAINT "nucleus_account_oauth_accounts_user_id_nucleus_account_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."nucleus_account_users"("id") ON DELETE no action ON UPDATE no action;
+ END IF;
 END $$;--> statement-breakpoint
 DO $$ BEGIN
- ALTER TABLE "nucleus_account_sessions" ADD CONSTRAINT "nucleus_account_sessions_user_id_nucleus_account_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."nucleus_account_users"("id") ON DELETE no action ON UPDATE no action;
-EXCEPTION WHEN duplicate_object THEN NULL;
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public."nucleus_account_sessions"'::regclass AND conname = 'nucleus_account_sessions_user_id_nucleus_account_users_id_fk') THEN
+  ALTER TABLE "nucleus_account_sessions" ADD CONSTRAINT "nucleus_account_sessions_user_id_nucleus_account_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."nucleus_account_users"("id") ON DELETE no action ON UPDATE no action;
+ END IF;
 END $$;--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_api_keys_secret_hash" ON "nucleus_account_api_keys" USING btree ("secret_hash");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_api_keys_user_id_created_at" ON "nucleus_account_api_keys" USING btree ("user_id","created_at");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_native_handoff_code_hash" ON "nucleus_account_native_handoff_codes" USING btree ("code_hash");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_native_handoff_expires_at" ON "nucleus_account_native_handoff_codes" USING btree ("expires_at");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_native_handoff_source_session_id" ON "nucleus_account_native_handoff_codes" USING btree ("source_session_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_connection_id" ON "nucleus_account_oauth_accounts" USING btree ("connection_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_provider_account" ON "nucleus_account_oauth_accounts" USING btree ("provider","provider_account_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_user_id" ON "nucleus_account_oauth_accounts" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_oauth_consents_provider_subject" ON "nucleus_account_oauth_consents" USING btree ("provider_id","subject_key");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_oauth_revocation_failures_provider_subject" ON "nucleus_account_oauth_revocation_failures" USING btree ("provider_id","subject_key");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_oauth_states_expires_at" ON "nucleus_account_oauth_states" USING btree ("expires_at");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_oauth_tokens_connection" ON "nucleus_account_oauth_tokens" USING btree ("connection_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_otp_challenges_email_purpose_created_at" ON "nucleus_account_otp_challenges" USING btree ("email","purpose","created_at");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_otp_challenges_expires_at" ON "nucleus_account_otp_challenges" USING btree ("expires_at");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_password_credentials_user_id" ON "nucleus_account_password_credentials" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_region_profiles_region_id" ON "nucleus_account_region_profiles" USING btree ("region_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_region_profiles_user_id" ON "nucleus_account_region_profiles" USING btree ("user_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_sessions_expires_at" ON "nucleus_account_sessions" USING btree ("expires_at");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_sessions_token_hash" ON "nucleus_account_sessions" USING btree ("token_hash");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_sessions_user_id_created_at" ON "nucleus_account_sessions" USING btree ("user_id","created_at");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_challenges_expires_at" ON "nucleus_account_two_factor_challenges" USING btree ("expires_at");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_challenges_user_id" ON "nucleus_account_two_factor_challenges" USING btree ("user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_two_factor_enrollments_user_id" ON "nucleus_account_two_factor_enrollments" USING btree ("user_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_two_factor_recovery_codes_code_hash" ON "nucleus_account_two_factor_recovery_codes" USING btree ("code_hash");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_recovery_codes_enrollment_id" ON "nucleus_account_two_factor_recovery_codes" USING btree ("enrollment_id");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_users_primary_email" ON "nucleus_account_users" USING btree ("primary_email");--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_nucleus_widget_tokens_hash" ON "nucleus_account_widget_tokens" USING btree ("token_hash");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_nucleus_widget_tokens_user" ON "nucleus_account_widget_tokens" USING btree ("user_id");
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_api_keys_secret_hash"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_api_keys_secret_hash" ON "nucleus_account_api_keys" USING btree ("secret_hash");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_api_keys_user_id_created_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_api_keys_user_id_created_at" ON "nucleus_account_api_keys" USING btree ("user_id","created_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_native_handoff_code_hash"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_native_handoff_code_hash" ON "nucleus_account_native_handoff_codes" USING btree ("code_hash");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_native_handoff_expires_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_native_handoff_expires_at" ON "nucleus_account_native_handoff_codes" USING btree ("expires_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_native_handoff_source_session_id"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_native_handoff_source_session_id" ON "nucleus_account_native_handoff_codes" USING btree ("source_session_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_oauth_accounts_connection_id"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_connection_id" ON "nucleus_account_oauth_accounts" USING btree ("connection_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_oauth_accounts_provider_account"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_provider_account" ON "nucleus_account_oauth_accounts" USING btree ("provider","provider_account_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_oauth_accounts_user_id"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_oauth_accounts_user_id" ON "nucleus_account_oauth_accounts" USING btree ("user_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_oauth_consents_provider_subject"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_oauth_consents_provider_subject" ON "nucleus_account_oauth_consents" USING btree ("provider_id","subject_key");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_oauth_revocation_failures_provider_subject"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_oauth_revocation_failures_provider_subject" ON "nucleus_account_oauth_revocation_failures" USING btree ("provider_id","subject_key");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_oauth_states_expires_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_oauth_states_expires_at" ON "nucleus_account_oauth_states" USING btree ("expires_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_oauth_tokens_connection"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_oauth_tokens_connection" ON "nucleus_account_oauth_tokens" USING btree ("connection_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_otp_challenges_email_purpose_created_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_otp_challenges_email_purpose_created_at" ON "nucleus_account_otp_challenges" USING btree ("email","purpose","created_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_otp_challenges_expires_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_otp_challenges_expires_at" ON "nucleus_account_otp_challenges" USING btree ("expires_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_password_credentials_user_id"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_password_credentials_user_id" ON "nucleus_account_password_credentials" USING btree ("user_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_region_profiles_region_id"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_region_profiles_region_id" ON "nucleus_account_region_profiles" USING btree ("region_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_region_profiles_user_id"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_region_profiles_user_id" ON "nucleus_account_region_profiles" USING btree ("user_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_sessions_expires_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_sessions_expires_at" ON "nucleus_account_sessions" USING btree ("expires_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_sessions_token_hash"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_sessions_token_hash" ON "nucleus_account_sessions" USING btree ("token_hash");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_sessions_user_id_created_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_sessions_user_id_created_at" ON "nucleus_account_sessions" USING btree ("user_id","created_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_two_factor_challenges_expires_at"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_challenges_expires_at" ON "nucleus_account_two_factor_challenges" USING btree ("expires_at");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_two_factor_challenges_user_id"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_challenges_user_id" ON "nucleus_account_two_factor_challenges" USING btree ("user_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_two_factor_enrollments_user_id"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_two_factor_enrollments_user_id" ON "nucleus_account_two_factor_enrollments" USING btree ("user_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_two_factor_recovery_codes_code_hash"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_two_factor_recovery_codes_code_hash" ON "nucleus_account_two_factor_recovery_codes" USING btree ("code_hash");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_two_factor_recovery_codes_enrollment_id"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_authfn_two_factor_recovery_codes_enrollment_id" ON "nucleus_account_two_factor_recovery_codes" USING btree ("enrollment_id");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_authfn_users_primary_email"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_authfn_users_primary_email" ON "nucleus_account_users" USING btree ("primary_email");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_nucleus_widget_tokens_hash"') IS NULL THEN
+  CREATE UNIQUE INDEX IF NOT EXISTS "idx_nucleus_widget_tokens_hash" ON "nucleus_account_widget_tokens" USING btree ("token_hash");
+ END IF;
+END $$;--> statement-breakpoint
+DO $$ BEGIN
+ IF to_regclass('public."idx_nucleus_widget_tokens_user"') IS NULL THEN
+  CREATE INDEX IF NOT EXISTS "idx_nucleus_widget_tokens_user" ON "nucleus_account_widget_tokens" USING btree ("user_id");
+ END IF;
+END $$;

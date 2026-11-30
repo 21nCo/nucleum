@@ -29,14 +29,21 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   `lock_timeout` exits nonzero without changing anything and the next run
  *   completes, a run whose session (the one holding the advisory lock) is
  *   terminated mid-history rolls back and the next run completes, and two
- *   concurrent runs both succeed and journal each migration once.
+ *   concurrent runs both succeed and journal each migration once;
+ * - on a `db:push` v2 database, a run held after its last statement locks
+ *   only the two tables v3 changes, so sign-in session writes go on, and a
+ *   statement that outlasts `statement_timeout` fails the run, which changes
+ *   nothing, and the next run completes.
+ *
+ * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
+ * `lock_held`, `stopped`, `concurrent`) to run only those cases.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/authfn-schema.ts";
 const v2SchemaFile = "src/testing/fixtures/authfn-schema-v2.ts";
 const journal = "drizzle.__drizzle_migrations_authfn";
 const lockKey = "nucleus_account authfn migrations";
-/** How long one `authfn:migrate` run may take before the runner kills it as hung; well above its 10 s lock_timeout. */
+/** How long one `authfn:migrate` run may take before the runner kills it as hung; above its 10 s lock_timeout and 30 s statement_timeout. */
 const migrateDeadlineMs = 60_000;
 const { accountAuthfnV3Plugins, authfnSchemaSource } = (await import(
   pathToFileURL(path.join(serviceDir, "superfunctions.config.mjs")).href
@@ -332,8 +339,8 @@ interface LockHolder {
   release(): Promise<void>;
 }
 
-/** Opens a psql session on `db`, runs `statement` (which takes a lock) and keeps the session open until released. */
-async function holdLock(pg: DisposablePostgres, db: Database, statement: string): Promise<LockHolder> {
+/** Opens a psql session on `db`, runs `statement` (which takes a lock) and keeps the session open until released with `end`. */
+async function holdLock(pg: DisposablePostgres, db: Database, statement: string, end = "COMMIT"): Promise<LockHolder> {
   const holder = spawn(pg.docker, ["exec", "-i", pg.container, "psql", "-U", "postgres", "-d", db.name, "-v", "ON_ERROR_STOP=1", "-At"]);
   let held = "";
   holder.stdout.on("data", (chunk) => (held += chunk));
@@ -342,7 +349,7 @@ async function holdLock(pg: DisposablePostgres, db: Database, statement: string)
   return {
     pid: Number(/lock-held\|(\d+)/.exec(held)?.[1]),
     release: async () => {
-      holder.stdin.end("COMMIT;\n");
+      holder.stdin.end(`${end};\n`);
       await new Promise((resolve) => holder.on("close", resolve));
     }
   };
@@ -352,6 +359,29 @@ const publicTables = (db: Database) => db.rows("SELECT table_name FROM informati
 const advisoryHolders = (db: Database) =>
   db.rows(`SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND granted
     AND objid = (hashtext('${lockKey}')::bigint & 4294967295)::oid AND database = (SELECT oid FROM pg_database WHERE datname = '${db.name}')`);
+
+/**
+ * Starts `authfn:migrate` on `db` and stops it at a journal insert; returns
+ * that run's backend pid. drizzle journals each migration right after its
+ * statements, in the one migration transaction. `at: "first"` holds the
+ * whole journal, so the run stops after 0000; `at: "last"` holds an
+ * uncommitted journal row with the id the last insert takes (released by
+ * rolling it back), so the run stops after every statement of the history.
+ */
+async function runHeldAtJournal(pg: DisposablePostgres, db: Database, at: "first" | "last") {
+  db.sql(`CREATE SCHEMA drizzle;
+    CREATE TABLE ${journal} (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);`);
+  const holder =
+    at === "first"
+      ? await holdLock(pg, db, `BEGIN; LOCK TABLE ${journal} IN EXCLUSIVE MODE`)
+      : await holdLock(pg, db, `BEGIN; INSERT INTO ${journal} (id, hash) VALUES (${migrations.length}, 'held-journal-row')`, "ROLLBACK");
+  const run = db.migrate();
+  const blocked = () =>
+    db.sql(`SELECT pid FROM pg_stat_activity WHERE datname = '${db.name}' AND wait_event_type = 'Lock'
+      AND query ILIKE 'insert into%__drizzle_migrations_authfn%'`);
+  assert(await waitUntil(() => blocked() !== "", 239), `${db.name}: authfn:migrate did not reach the journal insert`);
+  return { holder, run, pid: blocked() };
+}
 
 /** A fresh database. */
 async function freshCase(pg: DisposablePostgres): Promise<void> {
@@ -372,6 +402,68 @@ async function pushedV2Case(pg: DisposablePostgres): Promise<void> {
   assertRowsKept(pushed, rows);
   await assertSecondRunAppliesNothing(pushed);
   console.log(`pushed_v2: the history upgrades a db:push v2 database to v3 and keeps its ${rows.length} sample rows`);
+}
+
+/**
+ * On a database `db:push` built at v2, the run is held at its journal insert,
+ * after 0001 ran. Its backend then holds locks only on otp_challenges (the
+ * new index) and two_factor_enrollments (the new columns): 0000 locks no
+ * table whose indexes and foreign keys exist. Another session inserts a
+ * sign-in session with a 1 s lock_timeout meanwhile, and the run completes.
+ */
+async function pushedLocksCase(pg: DisposablePostgres): Promise<void> {
+  const pushed = database(pg, "pushed_locks");
+  const rows = pushV2WithRows(pg, pushed);
+  pushed.sql("INSERT INTO nucleus_account_users (id, created_at, updated_at) VALUES ('user-1', now(), now())");
+  const { holder, run: held, pid } = await runHeldAtJournal(pg, pushed, "last");
+  const locked = pushed.rows(String.raw`SELECT DISTINCT c.relname || '|' || l.mode FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+    WHERE l.pid = ${pid} AND l.granted AND c.relkind = 'r' AND c.relname LIKE 'nucleus\_account\_%'`);
+  assert.deepEqual(
+    locked,
+    sorted(["nucleus_account_otp_challenges|ShareLock", "nucleus_account_two_factor_enrollments|AccessExclusiveLock"]),
+    "pushed_locks: the held run locks AuthFn tables other than the ones v3 changes"
+  );
+  const started = Date.now();
+  pushed.sql(`SET lock_timeout = '1s';
+    INSERT INTO nucleus_account_sessions (id, user_id, token_hash, methods, expires_at, created_at, updated_at)
+    VALUES ('session-1', 'user-1', 'test-session-token-hash', '["password"]', now() + interval '1 hour', now(), now());`);
+  const inserted = Date.now() - started;
+  await holder.release();
+  const result = await held;
+  assert.equal(result.status, 0, `pushed_locks: the held authfn:migrate run failed:\n${result.output}`);
+  assertSchema(pushed);
+  assertRowsKept(pushed, rows);
+  console.log(`pushed_locks: mid-run the history locks only ${locked.join(", ")}; a session insert took ${inserted} ms`);
+}
+
+/**
+ * A statement that outlasts `statement_timeout` (an event trigger stalls the
+ * 0001 index build on a `db:push` v2 database): the run exits nonzero, the
+ * database keeps its v2 schema and rows, and the next run completes.
+ */
+async function statementTimeoutCase(pg: DisposablePostgres): Promise<void> {
+  const slow = database(pg, "statement_timeout");
+  const rows = pushV2WithRows(pg, slow);
+  const catalog = () =>
+    slow.rows(`SELECT table_name || '|' || column_name FROM information_schema.columns WHERE table_schema = 'public'
+      UNION ALL SELECT indexname FROM pg_indexes WHERE schemaname = 'public'`);
+  const before = catalog();
+  slow.sql(`CREATE FUNCTION stall_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(600); END $$;
+    CREATE EVENT TRIGGER stall_index_build ON ddl_command_start WHEN TAG IN ('CREATE INDEX') EXECUTE FUNCTION stall_ddl();`);
+  const started = Date.now();
+  const result = await slow.migrate();
+  const ran = Date.now() - started;
+  assert.notEqual(result.status, null, `statement_timeout: authfn:migrate ran until it was killed:\n${result.output}`);
+  assert.notEqual(result.status, 0, "statement_timeout: authfn:migrate succeeded although a statement outlasted statement_timeout");
+  assert.match(result.output, /statement timeout/i, `statement_timeout: authfn:migrate did not fail on statement_timeout:\n${result.output}`);
+  assert.deepEqual(catalog(), before, "statement_timeout: the timed-out run changed the schema");
+  if (slow.sql(`SELECT to_regclass('${journal}') IS NOT NULL`) === "t")
+    assert.equal(journalCount(slow), 0, "statement_timeout: the timed-out run left journal rows");
+  slow.sql("DROP EVENT TRIGGER stall_index_build; DROP FUNCTION stall_ddl();");
+  await migrate(slow);
+  assertSchema(slow);
+  assertRowsKept(slow, rows);
+  console.log(`statement_timeout: a stalled index build fails the run after ${ran} ms and changes nothing; the next run completes`);
 }
 
 /**
@@ -405,15 +497,7 @@ async function lockHeldCase(pg: DisposablePostgres): Promise<void> {
  */
 async function stoppedCase(pg: DisposablePostgres): Promise<void> {
   const stopped = database(pg, "stopped");
-  stopped.sql(`CREATE SCHEMA drizzle;
-    CREATE TABLE ${journal} (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);`);
-  const holder = await holdLock(pg, stopped, `BEGIN; LOCK TABLE ${journal} IN EXCLUSIVE MODE`);
-  const interrupted = stopped.migrate();
-  const blocked = () =>
-    stopped.sql(`SELECT pid FROM pg_stat_activity WHERE datname = '${stopped.name}' AND wait_event_type = 'Lock'
-      AND query ILIKE 'insert into%__drizzle_migrations_authfn%'`);
-  assert(await waitUntil(() => blocked() !== "", 239), "stopped: authfn:migrate did not reach the journal insert");
-  const pid = blocked();
+  const { holder, run: interrupted, pid } = await runHeldAtJournal(pg, stopped, "first");
   assert.deepEqual(advisoryHolders(stopped), [pid], "stopped: the session applying the history does not hold the advisory lock");
   assert(
     Number(stopped.sql(`SELECT count(*) FROM pg_locks
@@ -443,13 +527,20 @@ async function concurrentCase(pg: DisposablePostgres): Promise<void> {
   console.log("concurrent: two simultaneous runs both succeed and journal each migration once");
 }
 
+const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
+  fresh: freshCase,
+  pushed_v2: pushedV2Case,
+  pushed_locks: pushedLocksCase,
+  statement_timeout: statementTimeoutCase,
+  lock_held: lockHeldCase,
+  stopped: stoppedCase,
+  concurrent: concurrentCase
+};
+const selected = process.argv.slice(2);
+for (const name of selected) assert(name in cases, `Unknown case ${name}; expected one of ${Object.keys(cases).join(", ")}`);
 const pg = await startDisposablePostgres();
 try {
-  await freshCase(pg);
-  await pushedV2Case(pg);
-  await lockHeldCase(pg);
-  await stoppedCase(pg);
-  await concurrentCase(pg);
+  for (const [name, check] of Object.entries(cases)) if (selected.length === 0 || selected.includes(name)) await check(pg);
 } finally {
   pg.stop();
 }
