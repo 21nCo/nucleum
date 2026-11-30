@@ -4,9 +4,16 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => {
   const requests: Array<{ url: string; body: unknown }> = [];
+  /** Remote config and flags that turn on session replay and console Logs. */
+  const remoteConfig = JSON.stringify({
+    sessionRecording: { endpoint: "/s/" },
+    logs: { captureConsoleLogs: true },
+    featureFlags: {},
+    flags: {}
+  });
   const fetchMock = async (input: unknown, init?: { body?: unknown }) => {
     requests.push({ url: String(input), body: init?.body });
-    return new Response("{}", {
+    return new Response(remoteConfig, {
       status: 200,
       headers: { "Content-Type": "application/json" }
     });
@@ -23,7 +30,21 @@ const wire = vi.hoisted(() => {
 });
 
 import posthog from "posthog-js";
+import "posthog-js/dist/logs.js";
+import "posthog-js/dist/posthog-recorder.js";
 import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
+
+// The logs and replay bundles are imported above; the SDK's script loader
+// would otherwise fetch them from the PostHog CDN.
+(window as any).__PosthogExtensions__.loadExternalDependency = (
+  _instance: unknown,
+  _kind: string,
+  callback: (error?: unknown) => void
+) => callback();
+const initializeLogs = vi.spyOn(
+  (window as any).__PosthogExtensions__.logs,
+  "initializeLogs"
+);
 
 const PROJECT_KEY = "test-posthog-project-key";
 const ORIGIN = window.location.origin;
@@ -35,7 +56,7 @@ const SECRETS = [LINK_TOKEN, OAUTH_CODE, OAUTH_STATE, SESSION_TOKEN];
 
 async function decodeBody(body: unknown): Promise<string> {
   if (body === undefined || body === null) return "";
-  if (typeof body === "string") return body;
+  if (typeof body === "string") return decodeBase64Form(body);
   const bytes =
     body instanceof Blob
       ? new Uint8Array(await body.arrayBuffer())
@@ -44,14 +65,44 @@ async function decodeBody(body: unknown): Promise<string> {
         : new TextEncoder().encode(String(body));
   if (bytes[0] === 0x1f && bytes[1] === 0x8b)
     return gunzipSync(bytes).toString("utf8");
-  return new TextDecoder().decode(bytes);
+  return decodeBase64Form(new TextDecoder().decode(bytes));
+}
+
+/** Decodes the `data=<base64>` form the SDK uses with base64 compression. */
+function decodeBase64Form(text: string) {
+  if (!text.startsWith("data=")) return text;
+  const encoded = decodeURIComponent(text.slice("data=".length));
+  return Buffer.from(encoded, "base64").toString("utf8");
+}
+
+/** Adds the gzip-compressed rrweb data inside replay batches to the body text. */
+function expandReplayData(body: string) {
+  const expanded: string[] = [];
+  const visit = (value: unknown) => {
+    if (Array.isArray(value)) value.forEach(visit);
+    else if (value && typeof value === "object") {
+      for (const entry of Object.values(value)) {
+        if (typeof entry === "string" && entry.startsWith("\u001f\u008b"))
+          expanded.push(
+            gunzipSync(Buffer.from(entry, "latin1")).toString("utf8")
+          );
+        else visit(entry);
+      }
+    }
+  };
+  try {
+    visit(JSON.parse(body));
+  } catch {
+    return body;
+  }
+  return [body, ...expanded].join("\n");
 }
 
 async function sentPayloads() {
   return Promise.all(
     wire.requests.map(async ({ url, body }) => ({
       url,
-      body: await decodeBody(body)
+      body: expandReplayData(await decodeBody(body))
     }))
   );
 }
@@ -94,9 +145,23 @@ describe("PostHog on the wire (real posthog-js)", () => {
         expect(wire.requests.some(({ url }) => url.includes("/flags"))).toBe(
           true
         );
+        expect(posthog.sessionRecordingStarted()).toBe(true);
+        // The remote config turned console Logs on and the SDK loaded them.
+        expect(posthog.get_property("$logs_capture_enabled_server_side")).toBe(
+          true
+        );
+        expect(initializeLogs).toHaveBeenCalled();
       },
       { timeout: 5000 }
     );
+
+    // A credential in the query of an ordinary route: Logs would add it as
+    // url.full after logs.beforeSend.
+    navigate(`/notes?id=1&token=${SESSION_TOKEN}`, pathname);
+    console.info("log probe on an ordinary route");
+    const note = document.createElement("p");
+    note.textContent = "replayed note text";
+    document.body.append(note);
 
     window.dispatchEvent(
       new CustomEvent("errorLog", {
@@ -110,6 +175,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
     );
 
     navigate(`/share?id=1#token=${LINK_TOKEN}`, pathname);
+    expect(posthog.sessionRecordingStarted()).toBe(false);
     console.info(`opened ${ORIGIN}/share?id=1#token=${LINK_TOKEN}`);
     const button = document.createElement("button");
     button.textContent = "Copy link";
@@ -122,16 +188,27 @@ describe("PostHog on the wire (real posthog-js)", () => {
     );
 
     navigate("/notes?id=1", pathname);
+    expect(posthog.sessionRecordingStarted()).toBe(true);
+    note.textContent = "replayed after the share page";
+    // Replay holds its buffer until the user interacts with the page.
+    note.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     posthog.capture("wire-probe", {}, { send_instantly: true });
 
     await vi.waitFor(
       async () => {
-        const bodies = (await sentPayloads()).map(({ body }) => body).join();
+        const payloads = await sentPayloads();
+        const bodies = payloads.map(({ body }) => body).join();
         expect(bodies).toContain("wire-probe");
         expect(bodies).toContain("$exception");
+        expect(bodies).toContain("replayed after the share page");
+        expect(payloads.some(({ url }) => url.includes("/s/"))).toBe(true);
       },
-      { timeout: 8000, interval: 100 }
+      { timeout: 10_000, interval: 100 }
     );
+    // Send any log record now instead of after the SDK's flush interval.
+    (posthog as any).logs.flushLogs();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     dispose();
 
     const payloads = await sentPayloads();
@@ -143,5 +220,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
     const flags = payloads.find(({ url }) => url.includes("/flags"));
     expect(flags?.body).toContain("$initial_current_url");
     expect(flags?.body).toContain(PROJECT_KEY);
-  }, 15_000);
+    expect(payloads.some(({ url }) => url.includes("/i/v1/logs"))).toBe(false);
+  }, 20_000);
 });

@@ -88,18 +88,6 @@ userPreferencesLocal.subscribe((value) =>
 );
 let userPreferencesNamespace = datafn.currentNamespace();
 let userPreferencesIsInitialized = false;
-const userPreferencesSourceLocal = writable<UserPreferencesSource | null>(null);
-
-/** Where the current preferences came from: the DataFn namespace and whether a stored record exists. */
-export type UserPreferencesSource = {
-  namespace: string | null;
-  isStored: boolean;
-};
-
-/** The namespace and storage state of the last preferences delivered by DataFn. */
-export const userPreferencesSource = {
-  subscribe: userPreferencesSourceLocal.subscribe
-};
 
 function resolveStoredTimeZone(data: Partial<IUserGlobalPreferences>) {
   if (typeof data.timeZone === "string" && data.timeZone.trim()) {
@@ -159,10 +147,6 @@ userPreferencesSignal.subscribe((value) => {
   userPreferencesLocal.set(
     applyOptimisticKvEntries(normalized, pendingUserPreferenceValues)
   );
-  userPreferencesSourceLocal.set({
-    namespace: namespace ?? null,
-    isStored: Boolean(value) && value !== seedUserPreferences
-  });
 });
 
 export const userPreferences = {

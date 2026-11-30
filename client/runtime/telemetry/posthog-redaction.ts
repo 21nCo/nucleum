@@ -13,8 +13,7 @@ export const SENSITIVE_URL_PARAMETERS = [
 
 const REDACTED = "[redacted]";
 const MAX_DEPTH = 64;
-const MAX_SENSITIVE_SPANS = 32;
-const SENSITIVE_ROUTE = /^\/(?:share|oauth)(?:\/|$)/i;
+const SENSITIVE_ROUTE = /^\/+(?:share|oauth)(?:\/|$)/i;
 const SENSITIVE_EXACT_NAMES = new Set([
   "code",
   "state",
@@ -55,9 +54,15 @@ const RRWEB_DOM_EVENT_TYPES = new Set([2, 3]);
 /** Top-level properties the SDK owns: the project key travels as `token`. */
 const SDK_OWNED_PROPERTIES = new Set(["token"]);
 
-/** True for public-link and OAuth callback routes, whose URLs carry credentials. */
+/**
+ * True for public-link and OAuth callback routes, whose URLs carry
+ * credentials. Matches the route SvelteKit resolves, so `/%73hare` counts as
+ * `/share`; a path that cannot be decoded counts as sensitive.
+ */
 export function isSensitiveCapturePath(pathname: unknown) {
-  return typeof pathname === "string" && SENSITIVE_ROUTE.test(pathname);
+  if (typeof pathname !== "string") return false;
+  const route = resolveRoutePath(pathname);
+  return route === null || SENSITIVE_ROUTE.test(route);
 }
 
 /** True for a field or parameter name that holds a credential, in any case or naming style. */
@@ -120,12 +125,12 @@ export function resolveRedactedErrorPayload(detail: any): Error | string {
   return "Error";
 }
 
-type LogRecord = { body?: unknown; attributes?: unknown };
-
 /**
  * Creates the PostHog filters. `noteRoute` records when the app enters and
  * leaves a sensitive route, so data recorded there is dropped even when the
- * SDK sends it after navigation.
+ * SDK sends it after navigation. The spans live as long as the page, and so
+ * outlive every in-memory SDK buffer and retry queue that could still hold a
+ * record from them; they are a pair of numbers per visit.
  */
 export function createPosthogCaptureFilter(now: () => number = Date.now) {
   const spans: Array<{ start: number; end: number }> = [];
@@ -136,7 +141,6 @@ export function createPosthogCaptureFilter(now: () => number = Date.now) {
     if (isSensitive && activeSince === null) activeSince = now();
     if (!isSensitive && activeSince !== null) {
       spans.push({ start: activeSince, end: now() });
-      if (spans.length > MAX_SENSITIVE_SPANS) spans.shift();
       activeSince = null;
     }
   }
@@ -239,17 +243,7 @@ export function createPosthogCaptureFilter(now: () => number = Date.now) {
     }
   }
 
-  /** PostHog `logs.beforeSend`: drops records on sensitive routes and redacts the rest. */
-  function beforeSendLog<T extends LogRecord>(record: T): T | null {
-    if (isOnSensitiveRoute()) return null;
-    try {
-      return redactSensitiveValue(record) as T;
-    } catch {
-      return null;
-    }
-  }
-
-  return { beforeSend, beforeSendLog, noteRoute, isOnSensitiveRoute };
+  return { beforeSend, noteRoute, isOnSensitiveRoute };
 }
 
 export type PosthogCaptureFilter = ReturnType<
@@ -265,6 +259,15 @@ function redactParameters(text: string, depth = 0): string {
         ? `${separator}${name}${equals}${REDACTED}`
         : `${separator}${name}${equals}${redactParameters(value, depth + 1)}`
   );
+}
+
+/** Decodes a pathname as SvelteKit routes it, or returns null when it is malformed. */
+function resolveRoutePath(pathname: string) {
+  try {
+    return pathname.split("%25").map(decodeURI).join("%25");
+  } catch {
+    return null;
+  }
 }
 
 function decodeName(name: string) {

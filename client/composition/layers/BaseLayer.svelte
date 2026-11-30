@@ -15,7 +15,7 @@
   import { installApplicationHosts } from "@nucleum/composition/configure-hosts";
   import type { Snippet } from "svelte";
   import { onMount, onDestroy, setContext } from "svelte";
-  import { derived } from "svelte/store";
+  import { derived, get } from "svelte/store";
   import { PRODUCT_NAV_CONTEXT } from "@nucleum/shell/navigation/product-nav-context";
   import { page } from "$app/stores";
 
@@ -45,11 +45,12 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { cn } from "@21n/ui/environment/presentation";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
-    userPreferences,
-    userPreferencesSource
-  } from "@nucleum/shared-state/preferences/user-preferences.store";
-  import { createAnalyticsConsent } from "@nucleum/composition/layers/telemetry/analytics-consent";
+    createAnalyticsConsent,
+    createDatafnAnalyticsPreferenceReader
+  } from "@nucleum/composition/layers/telemetry/analytics-consent";
+  import { Resource } from "@nucleum/datafn/resource.enum";
   import MetadataLayer from "@nucleum/shell/layers/MetadataLayer.svelte";
   import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
   import dynamicProductData from "$lib/product.json";
@@ -60,6 +61,8 @@
   } from "@nucleum/composition/global-commands";
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
   import {
+    datafn,
+    datafnRuntime,
     nucleumDatafnStatus,
     updateNucleumDatafnConnectivity
   } from "@nucleum/datafn/datafn.store";
@@ -91,8 +94,12 @@
   const isAnalyticsEnabled = createAnalyticsConsent({
     app: appStore,
     preferences: userPreferences,
-    source: userPreferencesSource,
-    status: nucleumDatafnStatus
+    status: nucleumDatafnStatus,
+    readPreference: createDatafnAnalyticsPreferenceReader({
+      getRuntime: () => get(datafnRuntime),
+      currentNamespace: () => datafn.currentNamespace(),
+      readStoredPreferences: () => datafn.kv.get(Resource.globalPreferences)
+    })
   });
   const pathname = derived(page, ($page) => $page.url.pathname);
   onMount(() => {

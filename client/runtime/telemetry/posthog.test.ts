@@ -16,17 +16,20 @@ const posthogMock = vi.hoisted(() => {
       state.optedOut = true;
     }),
     has_opted_out_capturing: vi.fn(() => state.optedOut),
+    startSessionRecording: vi.fn(),
+    stopSessionRecording: vi.fn(),
     persistence: undefined as
-      | { props: Record<string, unknown>; register: ReturnType<typeof vi.fn> }
+      | {
+          props: Record<string, unknown>;
+          register: ReturnType<typeof vi.fn>;
+          unregister: ReturnType<typeof vi.fn>;
+        }
       | undefined
   };
 });
 vi.mock("posthog-js", () => ({ default: posthogMock }));
 
-import {
-  installPosthogTelemetry,
-  sanitizePersistedProperties
-} from "@nucleum/client/runtime/telemetry/posthog";
+import { sanitizePersistedProperties } from "@nucleum/client/runtime/telemetry/posthog";
 import {
   createPosthogCaptureFilter,
   resolveRedactedErrorPayload
@@ -329,18 +332,72 @@ describe("PostHog before_send credential filter", () => {
     expectNoSecret(data[2]);
   });
 
-  it("drops log records on sensitive routes and redacts them elsewhere", () => {
+  it.each([
+    "/%73hare?id=1",
+    "/o%61uth/google",
+    "/SHARE",
+    "/%E0%A4%A"
+  ])("treats %s as a sensitive route", (path) => {
     const { filter, at } = createFilter();
-    at(1_000, "/oauth/google");
-    expect(filter.beforeSendLog({ body: "callback" })).toBeNull();
+    at(1_000, path);
+    expect(filter.isOnSensitiveRoute()).toBe(true);
+    expect(
+      filter.beforeSend(event("$autocapture", { $pathname: path }))
+    ).toBeNull();
+  });
 
-    at(2_000, "/notes");
-    const record = filter.beforeSendLog({
-      body: `retry ${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
-      attributes: { authToken: SESSION_TOKEN, attempt: 2 }
-    });
-    expectNoSecret(record);
-    expect(record?.attributes).toMatchObject({ attempt: 2 });
+  it.each(["/shared-notes", "/oauthx", "/notes/share", "/%73hared"])(
+    "keeps the look-alike route %s",
+    (path) => {
+      const { filter, at } = createFilter();
+      at(1_000, path);
+      expect(filter.isOnSensitiveRoute()).toBe(false);
+      expect(
+        filter.beforeSend(event("$autocapture", { $pathname: path }))
+      ).not.toBeNull();
+    }
+  );
+
+  it("drops heatmap pages and replay metadata of percent-encoded sensitive routes", () => {
+    const { filter } = createFilter();
+    goTo("/notes");
+    expect(
+      filter.beforeSend(
+        event("$$heatmap", {
+          $heatmap_data: {
+            [`${ORIGIN}/%73hare?id=1#token=${LINK_TOKEN}`]: [{ x: 1 }]
+          }
+        })
+      )
+    ).toBeNull();
+    expect(
+      filter.beforeSend(
+        event("$snapshot", {
+          $snapshot_data: [
+            { type: 4, data: { href: `${ORIGIN}/o%61uth/google?x=1` } }
+          ]
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("remembers every sensitive span, however many route changes come before a flush", () => {
+    const { filter, at } = createFilter();
+    for (let visit = 0; visit < 100; visit += 1) {
+      at(visit * 1_000, "/share?id=1");
+      at(visit * 1_000 + 500, "/notes");
+    }
+    const result = filter.beforeSend(
+      event("$snapshot", {
+        $snapshot_data: [
+          { type: 3, timestamp: 250, data: "first share visit" },
+          { type: 3, timestamp: 750, data: "between visits" }
+        ]
+      })
+    );
+    expect(
+      result?.properties.$snapshot_data.map((item: any) => item.data)
+    ).toEqual(["between visits"]);
   });
 });
 
@@ -382,50 +439,90 @@ describe("resolveRedactedErrorPayload", () => {
 });
 
 describe("sanitizePersistedProperties", () => {
-  it("redacts credential URLs stored in SDK persistence before /flags", () => {
-    const register = vi.fn();
-    sanitizePersistedProperties({
-      persistence: {
-        props: {
-          distinct_id: "test-distinct-id",
-          $initial_person_info: {
-            r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
-            u: `${ORIGIN}/share?id=1#token=${LINK_TOKEN}`
-          },
-          $stored_person_properties: { authToken: SESSION_TOKEN }
-        },
-        register
-      }
-    } as any);
+  function persistence(props: Record<string, unknown>) {
+    return {
+      props,
+      register: vi.fn((update: Record<string, unknown>) =>
+        Object.assign(props, update)
+      ),
+      unregister: vi.fn((key: string) => delete props[key])
+    };
+  }
 
-    expect(register).toHaveBeenCalledTimes(1);
-    const updates = register.mock.calls[0][0];
-    expectNoSecret(updates);
-    expect(updates.$initial_person_info.u).toBe(`${ORIGIN}/share?id=1`);
-    expect(updates).not.toHaveProperty("distinct_id");
+  function nested(depth: number): unknown {
+    return depth === 0 ? "leaf" : { child: nested(depth - 1) };
+  }
+
+  it("redacts credential URLs stored in SDK persistence before /flags", () => {
+    const store = persistence({
+      distinct_id: "test-distinct-id",
+      $initial_person_info: {
+        r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
+        u: `${ORIGIN}/share?id=1#token=${LINK_TOKEN}`
+      },
+      $stored_person_properties: { authToken: SESSION_TOKEN }
+    });
+    sanitizePersistedProperties({ persistence: store });
+
+    expect(store.register).toHaveBeenCalledTimes(2);
+    expectNoSecret(store.props);
+    expect((store.props.$initial_person_info as any).u).toBe(
+      `${ORIGIN}/share?id=1`
+    );
+    expect(store.props.distinct_id).toBe("test-distinct-id");
   });
 
   it("writes nothing when the stored values are already clean", () => {
-    const register = vi.fn();
-    sanitizePersistedProperties({
-      persistence: {
-        props: { $initial_person_info: { r: "$direct", u: `${ORIGIN}/notes` } },
-        register
-      }
-    } as any);
-    expect(register).not.toHaveBeenCalled();
+    const store = persistence({
+      $initial_person_info: { r: "$direct", u: `${ORIGIN}/notes` }
+    });
+    sanitizePersistedProperties({ persistence: store });
+    expect(store.register).not.toHaveBeenCalled();
+    expect(store.unregister).not.toHaveBeenCalled();
+  });
+
+  it("removes a property it cannot sanitise and still redacts the others", () => {
+    const store = persistence({
+      $initial_person_info: { r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}` },
+      $stored_person_properties: nested(80)
+    });
+    sanitizePersistedProperties({ persistence: store });
+
+    expect(store.unregister).toHaveBeenCalledWith("$stored_person_properties");
+    expect(store.props).not.toHaveProperty("$stored_person_properties");
+    expectNoSecret(store.props);
+    expect(store.props.$initial_person_info).toEqual({
+      r: `${ORIGIN}/oauth/google?code=[redacted]`
+    });
+  });
+
+  it("removes a credential URL whose redacted value cannot be saved", () => {
+    const store = persistence({
+      $initial_referrer_info: { referrer: `${ORIGIN}/share#token=${LINK_TOKEN}` }
+    });
+    store.register.mockImplementation(() => {
+      throw new Error("storage full");
+    });
+    sanitizePersistedProperties({ persistence: store });
+
+    expect(store.props).not.toHaveProperty("$initial_referrer_info");
   });
 });
 
 describe("installPosthogTelemetry", () => {
   let dispose: (() => void) | undefined;
+  let installPosthogTelemetry: typeof import("@nucleum/client/runtime/telemetry/posthog").installPosthogTelemetry;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     posthogMock.state.optedOut = false;
     posthogMock.persistence = undefined;
     vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     goTo("/");
+    vi.resetModules();
+    ({ installPosthogTelemetry } = await import(
+      "@nucleum/client/runtime/telemetry/posthog"
+    ));
   });
 
   afterEach(() => {
@@ -448,6 +545,10 @@ describe("installPosthogTelemetry", () => {
     };
   }
 
+  function sdkConfig() {
+    return posthogMock.init.mock.calls[0][1];
+  }
+
   function emitErrorLog(detail: unknown) {
     window.dispatchEvent(new CustomEvent("errorLog", { detail }));
   }
@@ -468,7 +569,7 @@ describe("installPosthogTelemetry", () => {
     consent.set(true);
 
     expect(posthogMock.init).toHaveBeenCalledTimes(1);
-    const config = posthogMock.init.mock.calls[0][1];
+    const config = sdkConfig();
     expect(config).toMatchObject({
       disable_capture_url_hashes: true,
       mask_personal_data_properties: true,
@@ -478,35 +579,44 @@ describe("installPosthogTelemetry", () => {
     expect(config.custom_personal_data_properties).toEqual(
       expect.arrayContaining(["token", "code", "state", "access_token"])
     );
-    expect(typeof config.logs.beforeSend).toBe("function");
+  });
+
+  it("sends no log record, since Logs add the page URL after beforeSend", () => {
+    install(true);
+    expect(sdkConfig().logs.beforeSend({ body: "ready" })).toBeNull();
   });
 
   it("cleans persisted SDK properties when loaded and before each capture", () => {
     install(true);
-    const config = posthogMock.init.mock.calls[0][1];
-    const register = vi.fn();
+    const config = sdkConfig();
+    const props: Record<string, unknown> = {
+      $initial_person_info: {
+        r: "$direct",
+        u: `${ORIGIN}/oauth/x?code=${OAUTH_CODE}`
+      }
+    };
     posthogMock.persistence = {
-      props: {
-        $initial_person_info: {
-          r: "$direct",
-          u: `${ORIGIN}/oauth/x?code=${OAUTH_CODE}`
-        }
-      },
-      register
+      props,
+      register: vi.fn((update) => Object.assign(props, update)),
+      unregister: vi.fn()
     };
     config.loaded();
+    expectNoSecret(props);
+    props.$initial_person_info = { u: `${ORIGIN}/share#token=${LINK_TOKEN}` };
     const sent = config.before_send(
       event("$pageview", { $current_url: `${ORIGIN}/notes?code=${OAUTH_CODE}` })
     );
 
-    expect(register).toHaveBeenCalledTimes(2);
-    expectNoSecret(register.mock.calls);
+    expect(posthogMock.persistence.register).toHaveBeenCalledTimes(2);
+    expectNoSecret(props);
     expectNoSecret(sent);
   });
 
   it.each([
     `/share?id=1#token=${LINK_TOKEN}`,
-    `/oauth/google?code=${OAUTH_CODE}`
+    `/oauth/google?code=${OAUTH_CODE}`,
+    `/%73hare?id=1#token=${LINK_TOKEN}`,
+    `/o%61uth/google?code=${OAUTH_CODE}`
   ])(
     "does not initialise PostHog on %s, and starts once the app leaves it",
     (path) => {
@@ -520,19 +630,25 @@ describe("installPosthogTelemetry", () => {
     }
   );
 
-  it("stops capture on /share and /oauth after start and resumes on leaving", () => {
+  it("sends nothing and stops replay on /share and /oauth after start, and resumes on leaving", () => {
     const { navigate } = install(true);
+    const config = sdkConfig();
     navigate(`/share?id=1#token=${LINK_TOKEN}`);
-    expect(posthogMock.opt_out_capturing).toHaveBeenCalledTimes(1);
+
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1);
     emitErrorLog({ message: "boom" });
     expect(posthogMock.captureException).not.toHaveBeenCalled();
 
     navigate("/notes");
-    expect(posthogMock.opt_in_capturing).toHaveBeenCalledWith({
-      captureEventName: false
-    });
+    expect(config.before_send(event("$pageview", {}))).not.toBeNull();
+    expect(posthogMock.startSessionRecording).toHaveBeenCalledTimes(1);
+    expect(posthogMock.startSessionRecording).toHaveBeenCalledWith();
+
     navigate(`/oauth/google?code=${OAUTH_CODE}`);
-    expect(posthogMock.opt_out_capturing).toHaveBeenCalledTimes(2);
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(2);
+    expect(posthogMock.opt_out_capturing).not.toHaveBeenCalled();
   });
 
   it("opts out when analytics turns off and stops capturing errors", () => {
@@ -541,6 +657,7 @@ describe("installPosthogTelemetry", () => {
     emitErrorLog({ message: "boom" });
 
     expect(posthogMock.opt_out_capturing).toHaveBeenCalledTimes(1);
+    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1);
     expect(posthogMock.captureException).not.toHaveBeenCalled();
   });
 
@@ -555,13 +672,70 @@ describe("installPosthogTelemetry", () => {
     });
   });
 
-  it("leaves capture stopped after dispose without resetting the SDK", () => {
-    install(true);
+  it("drops events when another tab opts the shared SDK state back in", () => {
+    const { consent, navigate } = install(true);
+    const config = sdkConfig();
+    consent.set(false);
+    posthogMock.state.optedOut = false;
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+    expect(posthogMock.captureException).not.toHaveBeenCalled();
+
+    consent.set(true);
+    navigate(`/share?id=1#token=${LINK_TOKEN}`);
+    posthogMock.state.optedOut = false;
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+
+    navigate("/notes");
     dispose?.();
     dispose = undefined;
+    posthogMock.state.optedOut = false;
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+  });
 
-    expect(posthogMock.has_opted_out_capturing()).toBe(true);
+  it("stops sending after dispose without opting out other tabs or resetting the SDK", () => {
+    install(true);
+    const config = sdkConfig();
+    dispose?.();
+    dispose = undefined;
+    emitErrorLog({ message: "boom" });
+
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+    expect(posthogMock.stopSessionRecording).toHaveBeenCalledTimes(1);
+    expect(posthogMock.opt_out_capturing).not.toHaveBeenCalled();
     expect(posthogMock.reset).not.toHaveBeenCalled();
+    expect(posthogMock.captureException).not.toHaveBeenCalled();
+  });
+
+  it("keeps one route filter across remounts, as the SDK keeps its first callbacks", () => {
+    install(true);
+    const config = sdkConfig();
+    dispose?.();
+    const second = install(true, `/share?id=1#token=${LINK_TOKEN}`);
+    expect(config.before_send(event("$pageview", {}))).toBeNull();
+    const onShare = Date.now();
+
+    second.navigate("/notes");
+    expect(posthogMock.init).toHaveBeenCalledTimes(1);
+    expect(config.before_send(event("$pageview", {}))).not.toBeNull();
+    expect(
+      config.before_send(
+        event("$snapshot", {
+          $snapshot_data: [{ type: 3, timestamp: onShare, data: "dom" }]
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("ignores a disposed installation's consent after a remount", () => {
+    const first = install(true);
+    const firstDispose = dispose!;
+    const second = install(false);
+    firstDispose();
+    first.consent.set(true);
+
+    expect(sdkConfig().before_send(event("$pageview", {}))).toBeNull();
+    second.consent.set(true);
+    expect(sdkConfig().before_send(event("$pageview", {}))).not.toBeNull();
   });
 
   it("captures errors as redacted payloads", () => {

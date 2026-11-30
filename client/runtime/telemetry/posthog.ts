@@ -4,8 +4,7 @@ import {
   SENSITIVE_URL_PARAMETERS,
   createPosthogCaptureFilter,
   redactSensitiveValue,
-  resolveRedactedErrorPayload,
-  type PosthogCaptureFilter
+  resolveRedactedErrorPayload
 } from "@nucleum/client/runtime/telemetry/posthog-redaction";
 
 /** Persisted SDK properties the SDK sends outside `before_send`, such as on `/flags`. */
@@ -17,10 +16,37 @@ const PERSISTED_URL_PROPERTIES = [
 ];
 
 /**
+ * One filter and one capture state for the page. posthog-js is a singleton
+ * that keeps the callbacks of its first `init`, so a remounted installation
+ * must update the same state those callbacks read.
+ */
+const filter = createPosthogCaptureFilter();
+const capture = {
+  activeInstall: 0,
+  lastInstall: 0,
+  isEnabled: false,
+  isInitialized: false,
+  isRecordingAllowed: true
+};
+
+/**
+ * True only while an installation is mounted, its analytics consent is on and
+ * the app is off public-link and OAuth routes. The SDK's own opt-in state is
+ * shared with other tabs through storage, so it cannot decide this alone.
+ */
+function isCaptureAllowed() {
+  return (
+    capture.activeInstall !== 0 &&
+    capture.isEnabled &&
+    !filter.isOnSensitiveRoute()
+  );
+}
+
+/**
  * Runs PostHog only while `isAnalyticsEnabled` is true and the current route
  * is not a public-link or OAuth route, and returns its lifecycle cleanup.
  * PostHog is never initialised on those routes; when the app moves to one
- * later, capture stops until it leaves.
+ * later, nothing is sent and session replay stops until it leaves.
  */
 export function installPosthogTelemetry(
   isAnalyticsEnabled: Readable<boolean>,
@@ -29,28 +55,28 @@ export function installPosthogTelemetry(
   const projectKey: string | undefined = import.meta.env
     .VITE_POSTHOG_PROJECT_KEY;
   if (!projectKey) return () => {};
-  const filter = createPosthogCaptureFilter();
-  let isInitialized = false;
-  let isEnabled = false;
-  let isSensitive = false;
+  const installId = ++capture.lastInstall;
+  capture.activeInstall = installId;
+  capture.isEnabled = false;
+  const isActive = () => capture.activeInstall === installId;
 
   function sync() {
-    const shouldCapture = isEnabled && !isSensitive;
-    if (!isInitialized) {
-      if (!shouldCapture) return;
-      initializePosthog(projectKey!, filter);
-      isInitialized = true;
+    if (!isActive()) return;
+    if (!capture.isInitialized) {
+      if (!isCaptureAllowed()) return;
+      initializePosthog(projectKey!);
+      capture.isInitialized = true;
     }
-    if (!shouldCapture) {
+    if (!capture.isEnabled) {
       if (!posthog.has_opted_out_capturing()) posthog.opt_out_capturing();
-      return;
-    }
-    if (posthog.has_opted_out_capturing())
+    } else if (posthog.has_opted_out_capturing()) {
       posthog.opt_in_capturing({ captureEventName: false });
+    }
+    syncSessionRecording();
   }
 
   const handleError = (event: Event) => {
-    if (!isInitialized || !isEnabled || filter.isOnSensitiveRoute()) return;
+    if (!capture.isInitialized || !isActive() || !isCaptureAllowed()) return;
     try {
       posthog.captureException(
         resolveRedactedErrorPayload((event as CustomEvent).detail)
@@ -61,11 +87,10 @@ export function installPosthogTelemetry(
   };
   const unsubscribeRoute = pathname.subscribe((path) => {
     filter.noteRoute(path);
-    isSensitive = filter.isOnSensitiveRoute();
     sync();
   });
   const unsubscribeConsent = isAnalyticsEnabled.subscribe((enabled) => {
-    isEnabled = enabled;
+    if (isActive()) capture.isEnabled = enabled;
     sync();
   });
   window.addEventListener("errorLog", handleError);
@@ -73,20 +98,35 @@ export function installPosthogTelemetry(
     unsubscribeConsent();
     unsubscribeRoute();
     window.removeEventListener("errorLog", handleError);
-    if (isInitialized && !posthog.has_opted_out_capturing())
-      posthog.opt_out_capturing();
+    if (!isActive()) return;
+    capture.activeInstall = 0;
+    capture.isEnabled = false;
+    syncSessionRecording();
   };
 }
 
-function initializePosthog(projectKey: string, filter: PosthogCaptureFilter) {
+/** Stops session replay while capture is not allowed and resumes it after. */
+function syncSessionRecording() {
+  if (!capture.isInitialized) return;
+  const isAllowed = isCaptureAllowed();
+  if (isAllowed === capture.isRecordingAllowed) return;
+  capture.isRecordingAllowed = isAllowed;
+  if (isAllowed) posthog.startSessionRecording();
+  else posthog.stopSessionRecording();
+}
+
+function initializePosthog(projectKey: string) {
   posthog.init(projectKey, {
     api_host: "https://us.i.posthog.com",
     disable_capture_url_hashes: true,
     mask_personal_data_properties: true,
     custom_personal_data_properties: SENSITIVE_URL_PARAMETERS,
     enable_recording_console_log: false,
-    logs: { captureConsoleLogs: false, beforeSend: filter.beforeSendLog },
+    // Logs add `url.full` from the page after `beforeSend` runs, so no log
+    // record is sent, even when the project enables console logs remotely.
+    logs: { captureConsoleLogs: false, beforeSend: () => null },
     before_send: (event) => {
+      if (!isCaptureAllowed()) return null;
       sanitizePersistedProperties(posthog);
       return filter.beforeSend(event);
     },
@@ -100,22 +140,38 @@ function initializePosthog(projectKey: string, filter: PosthogCaptureFilter) {
 /**
  * Redacts credential URLs that an earlier page, app version or the first
  * capture stored in SDK persistence, before the SDK sends them on `/flags`.
+ * Each property is handled on its own and removed when it cannot be
+ * sanitised, so one malformed value cannot leave another one unredacted.
  */
 export function sanitizePersistedProperties(instance: {
   persistence?: {
     props?: Record<string, unknown>;
     register(props: Record<string, unknown>): unknown;
+    unregister(prop: string): unknown;
   };
 }) {
   const persistence = instance.persistence;
   if (!persistence?.props) return;
-  const updates: Record<string, unknown> = {};
   for (const key of PERSISTED_URL_PROPERTIES) {
     const value = persistence.props[key];
     if (value === undefined || value === null) continue;
-    const redacted = redactSensitiveValue(value);
-    if (JSON.stringify(redacted) !== JSON.stringify(value))
-      updates[key] = redacted;
+    try {
+      const redacted = redactSensitiveValue(value);
+      if (JSON.stringify(redacted) !== JSON.stringify(value))
+        persistence.register({ [key]: redacted });
+    } catch {
+      dropPersistedProperty(persistence, key);
+    }
   }
-  if (Object.keys(updates).length) persistence.register(updates);
+}
+
+function dropPersistedProperty(
+  persistence: { props?: Record<string, unknown>; unregister(prop: string): unknown },
+  key: string
+) {
+  try {
+    persistence.unregister(key);
+  } catch {
+    if (persistence.props) delete persistence.props[key];
+  }
 }
