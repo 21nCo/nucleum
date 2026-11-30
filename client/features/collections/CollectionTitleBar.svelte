@@ -40,7 +40,14 @@
   import type { ICollection } from "@nucleum/features/collections/collection.type";
   import { tick } from "svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
-  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
+  import {
+    isInPlaceResource,
+    resolveInPlaceResourceClose
+  } from "@nucleum/shared-state/resources/in-place-resource";
   import ContextActions from "@nucleum/shell/topNav/contextZone/ContextActions.svelte";
   import {
     contextZone,
@@ -48,9 +55,7 @@
     isResourceInContextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
-  import EditModeDone from "@21n/ui/elements/button/EditModeDoneButton.svelte";
   import view from "@21n/ui/environment/view.store";
-  import { resolveInPlaceResourceClose } from "@nucleum/shared-state/resources/in-place-resource";
 
   let {
     searchQuery = $bindable(""),
@@ -63,7 +68,8 @@
     onSearch = undefined,
     onAdd = undefined,
     onCloseEditMode = undefined,
-    additionalContent = undefined
+    additionalContent = undefined,
+    isBodyHidden = $bindable(false)
   }: {
     searchQuery?: string;
     collection: IActiveCollectionStore;
@@ -78,13 +84,51 @@
     /** Saves and leaves edit mode; offered in the context zone. */
     onCloseEditMode?: () => void;
     additionalContent?: Snippet | undefined;
+    /**
+     * Set while the top bar holds the title bar's controls, so the page can
+     * drop the space around the (then empty) body title bar.
+     */
+    isBodyHidden?: boolean;
   } = $props();
   const isContextZoneHosted = contextZone.isHosted;
   const closeInPlace = resolveInPlaceResourceClose();
+  const isInPlace = isInPlaceResource();
   const isActionsInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlace
+    )
   );
-  let dev_isEnableMetaViewsToggle: boolean = false;
+
+
+  /**
+   * The top bar holds the title, search, properties and actions; the body
+   * title bar stays only for embeds and while editing the collection.
+   */
+  const isBodyBarHidden = $derived(
+    isActionsInContextZone &&
+      accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED &&
+      !$collection.isInEditMode
+  );
+  $effect(() => {
+    isBodyHidden = isBodyBarHidden;
+  });
+
+  /** The top bar search, expanded from its icon; hides the other actions. */
+  let isTopSearchOpen = $state(false);
+  let topSearchRef = $state<TextInput | undefined>(undefined);
+  async function openTopSearch() {
+    isTopSearchOpen = true;
+    await tick();
+    topSearchRef?.focus();
+  }
+  function closeTopSearch() {
+    searchQuery = "";
+    onSearch?.();
+    isTopSearchOpen = false;
+  }
 
   let isSearchFocused = $state(false);
   let searchBoxRef = $state<TextInput | undefined>(undefined);
@@ -149,7 +193,6 @@
     return $collection as unknown as ICollection;
   }
 
-  const isInPlace = isInPlaceResource();
   const isKeyedMenu = $derived(isContextZoneAccessMode(accessMode) || isInPlace);
 
   /**
@@ -167,20 +210,120 @@
   }
 </script>
 
+{#snippet topBarTitle()}
+  <EditableTopBarTitle
+    id={collection.id}
+    label={$collection.label}
+    avatar={$collection.avatar}
+    fallbackIcon="collection"
+    placeholder="Untitled collection"
+    inputLabel="Collection name"
+    testId="collection-top-bar-title"
+    onRename={(label) => collection.modify({ label })}
+    onAvatarChange={(avatar) => collection.modify({ avatar: avatar ?? null } as never)}
+  />
+{/snippet}
+
+{#snippet propertiesIndicator()}
+  <button
+    class="flex shrink-0 text-b3 text-fgs3 rounded-md border border-brs3 hover:bg-bgs2"
+    onclick={openPropertiesEditor}
+    data-testid="collection-properties-indicator"
+    use:tooltip={{
+      text: "Edit properties"
+    }}
+  >
+    <span class="flex gap-2 items-center px-2 py-0.5">
+      <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
+      {$collection.properties?.length ?? 0}
+    </span>
+    {#if $collection.typeToExtend}
+      <span class="flex rounded-r-md bg-bgs2 px-2 py-0.5">
+        + {$collection.typeToExtend.properties?.length ?? 0}
+      </span>
+    {/if}
+  </button>
+{/snippet}
+
+{#snippet topBarControls()}
+  {#if isTopSearchOpen}
+    <span
+      class="flex self-stretch items-center"
+      data-testid="collection-top-bar-search"
+      role="search"
+    >
+      <TextInput
+        style={InputStyle.BORDERED}
+        fieldSize={Size.sm}
+        isBoxed={true}
+        cellEdges="start"
+        bind:value={searchQuery}
+        bind:this={topSearchRef}
+        icon="search"
+        width="w-[min(32rem,45vw)]"
+        placeholder={resolveSearchPlaceholder($collection.totalItemCount ?? 0)}
+        isShowClearControl={true}
+        isPreventKeyboardToolbar={true}
+        onKeydown={(event) => {
+          if (event.detail.key !== "Escape") return;
+          event.detail.preventDefault();
+          closeTopSearch();
+        }}
+        onBlur={() => {
+          if (!searchQuery) isTopSearchOpen = false;
+        }}
+        onCancel={closeTopSearch}
+        onInput={onSearchQueryChange}
+      />
+    </span>
+  {:else}
+    {#if $collection.description}
+      <Button
+        icon="info"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip={$collection.description}
+        ariaLabel="Collection description"
+        testId="collection-top-bar-description"
+      />
+    {/if}
+    <StarredMark
+      isStarred={Boolean($collection.isStarred)}
+      tooltip="Unstar collection"
+      onUnstar={() => collection.modify({ isStarred: false })}
+    />
+    {#if $collection.type === CollectionType.TYPED}
+      <span class="flex items-center px-2 app-framed:px-1">
+        {@render propertiesIndicator()}
+      </span>
+    {/if}
+    {#if $collection.totalItemCount}
+      <Button
+        icon="search"
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        tooltip={resolveSearchPlaceholder($collection.totalItemCount)}
+        ariaLabel={resolveSearchPlaceholder($collection.totalItemCount)}
+        testId="collection-top-bar-search-open"
+        onclick={openTopSearch}
+      />
+    {/if}
+    {@render collectionActions(false)}
+  {/if}
+{/snippet}
+
 {#snippet collectionActions(isCloseShown: boolean)}
   {@render additionalContent?.()}
-  {#if !$collection.isInEditMode && dev_isEnableMetaViewsToggle}
-    <Toggle
-      icon="ph:monitor-play-light"
-      tooltip="Play actions"
-      on={Boolean(isShowMetaViews)}
-      onChange={(event) => (isShowMetaViews = event.detail)}
-    />
-  {/if}
   {#if !$collection.isInEditMode}
     <Toggle
       icon="edit"
       tooltip="Enter edit mode"
+      isBoxed={isActionsInContextZone}
+      size={isActionsInContextZone ? Size.sm : Size.md}
+      bgSize={isActionsInContextZone ? Size.sm : Size.md}
+      parentBgIndex={isActionsInContextZone ? 2 : 1}
       on={Boolean($collection.isInEditMode)}
       onChange={(event) => ($collection.isInEditMode = event.detail)}
     />
@@ -190,10 +333,15 @@
     menuResolver={resolveKeyedCollectionMenu}
     position={Placement.BottomCenter}
     id="collectionContextMenu"
+    icon={isActionsInContextZone ? "more-outline-vertical" : undefined}
+    isBoxed={isActionsInContextZone}
+    actionSize={isActionsInContextZone ? Size.sm : Size.md}
     size={Size.lg}
   />
   {#if isSingleViewMode}
-    <AddResourceAction {onAdd} variant="default" />
+    <span class={cn("flex items-center", isActionsInContextZone && "px-2 app-framed:px-1")}>
+      <AddResourceAction {onAdd} variant="default" />
+    </span>
   {/if}
   {#if isCloseShown}
     <ResourceInlineCloseButton
@@ -205,15 +353,21 @@
 {/snippet}
 
 {#if isActionsInContextZone && accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED}
-  <ContextZoneContent isInlineFallback={false}>
+  <ContextZoneContent
+    isInlineFallback={false}
+    isNested={isInPlace}
+    title={topBarTitle}
+    onCloseEditMode={$collection.isInEditMode ? onCloseEditMode : undefined}
+  >
     <div
-      class="flex items-center h-full gap-3 px-2"
+      class="flex items-center h-full app-framed:gap-1"
       data-testid="collection-context-actions"
     >
-      {#if $collection.isInEditMode && onCloseEditMode}
-        <EditModeDone onDone={onCloseEditMode} />
+      {#if $collection.isInEditMode}
+        {@render collectionActions(false)}
+      {:else}
+        {@render topBarControls()}
       {/if}
-      {@render collectionActions(false)}
     </div>
   </ContextZoneContent>
 {/if}
@@ -226,6 +380,7 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
+{#if !isBodyBarHidden}
 <div
   class={cn(
     "min-w-0 flex-1 gap-2 items-center sticky- top--0 py--6",
@@ -446,3 +601,4 @@
     </span>
   {/if}
 </div>
+{/if}

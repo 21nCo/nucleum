@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { cn } from "@21n/ui/environment/presentation";
   import { type IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
@@ -20,8 +21,15 @@
     accessMode?: AccessMode;
   } = $props();
   const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
   const isTitleInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
   );
 </script>
 
@@ -48,17 +56,17 @@
         <ResourceStatusBanner resource={node} />
       </div>
     {/if}
-    <div
-      class={cn(
-        "flex flex-col gap-2 w-full justify-center items-center bg-bgs1 mo:p-2 p-3 cw:border-b cw:border-b-brs2 cw:border-t-transparent cw:rounded-none cw:bg-bgs2 cw:otop:pt-12 border-t border-t-brs2",
-        {
-          "rounded-b-md": $node.accessMode === AccessMode.PAGE,
-          "w-full": $node.accessMode !== AccessMode.SLIDESHOW,
-          "rounded-md shadow-md": $node.accessMode === AccessMode.SLIDESHOW
-        }
-      )}
-    >
-      {#if !isTitleInContextZone}
+    {#if !isTitleInContextZone}
+      <div
+        class={cn(
+          "flex flex-col gap-2 w-full justify-center items-center bg-bgs1 mo:p-2 p-3 cw:border-b cw:border-b-brs2 cw:border-t-transparent cw:rounded-none cw:bg-bgs2 cw:otop:pt-12 border-t border-t-brs2",
+          {
+            "rounded-b-md": $node.accessMode === AccessMode.PAGE,
+            "w-full": $node.accessMode !== AccessMode.SLIDESHOW,
+            "rounded-md shadow-md": $node.accessMode === AccessMode.SLIDESHOW
+          }
+        )}
+      >
         <div class="flex gap-3 justify-between items-center w-full">
           <span class="flex items-center gap-4 flex-1 min-w-0">
             <NodeTitle
@@ -73,10 +81,10 @@
             />
           </span>
         </div>
-      {/if}
-      <div class="flex w-full justify-between">
-        <CollectionsLane {node} />
+        <div class="flex w-full justify-between">
+          <CollectionsLane {node} />
+        </div>
       </div>
-    </div>
+    {/if}
   </div>
 </div>
