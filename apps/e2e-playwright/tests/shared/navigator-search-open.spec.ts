@@ -46,7 +46,10 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
     ? await seed.focus.task({ label: `${term} task` })
     : await seed.collections.collection({ label: `${term} collection` });
   const besideRecord = hasNodes
-    ? await seed.memory.node({ label: `${term} note`, content: noteBody })
+    ? await seed.memory.node({
+        label: `${term} note`,
+        content: `${"<p>Navigator note content</p>".repeat(60)}<p>${noteBody}</p>`
+      })
     : await seed.focus.objective({ label: `${term} objective` });
   if (!hasNodes) {
     await new DatafnSeedTransport(page, testInfo).mutate("objective", {
@@ -73,7 +76,13 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   const pagePane = page.locator("[data-context-zone-pane='page']");
   const primaryIdentity = hasTasks
     ? pagePane.getByTestId("task-name-input")
-    : pagePane.getByText(primaryRecord.label, { exact: true });
+    : page.getByTestId("collection-top-bar-title").or(
+        page.getByRole("button", {
+          name: `Focus pane: ${primaryRecord.label}`,
+          exact: true
+        })
+      );
+  await expect(pagePane).toBeVisible();
   await expect(primaryIdentity).toBeVisible();
   if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(primaryIdentity).toHaveText(primaryRecord.label);
@@ -91,6 +100,7 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   const besidePane = page.locator("[data-context-zone-pane='besidePage']");
   await expect(besidePane.locator("#mdContent")).toBeVisible();
   await expect(besidePane.locator("#mdContent")).toContainText(noteBody);
+  await expect(pagePane).toBeVisible();
   await expect(primaryIdentity).toBeVisible();
   if (hasTasks) await expect(primaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(primaryIdentity).toHaveText(primaryRecord.label);
