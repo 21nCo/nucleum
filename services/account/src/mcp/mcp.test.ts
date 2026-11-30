@@ -464,3 +464,21 @@ describe('/mcp shared resources and tokens across apps', () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe('/mcp body limit', () => {
+  it('answers a body over 65,536 bytes with the problem the v1 API gives', async () => {
+    const headers = { accept: 'application/json, text/event-stream', ...await createKey(['memotron:*']) };
+    const body = `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}${' '.repeat(65_536)}`;
+    const send = (path: string) => harness.app.fetch(new Request(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': String(body.length), ...headers },
+      body
+    }));
+    const v1 = await send(`${interfaceContract.memotron.restPath}/nodes`);
+    const mcp = await send('/mcp/memotron');
+    expect(v1.status).toBe(413);
+    expect(mcp.status).toBe(413);
+    expect(mcp.headers.get('content-type')).toBe(v1.headers.get('content-type'));
+    expect(await mcp.json()).toEqual(await v1.json());
+  });
+});

@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import type { Router } from '@superfunctions/http';
 import { McpFnError, type McpFnRequestExtra } from '@mcpfn/core';
 import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
@@ -22,6 +23,13 @@ export interface RegisterInterfaceMcpRoutesInput {
   allowedOrigins?: readonly string[];
 }
 
+/**
+ * The most bytes a request body may hold, the v1 API's limit: an MCP tool
+ * call carries one v1 call's arguments, and the transport would otherwise
+ * buffer up to its own 4 MiB default.
+ */
+const MAX_BODY_BYTES = 65_536;
+
 type McpHandler = (request: Request, options?: { authInfo?: McpAuthInfo }) => Promise<Response>;
 
 /** What the route hands the MCP transport for an authenticated request. */
@@ -40,8 +48,11 @@ interface McpAuthInfo {
  * scopes allow. Only POST is served: a stateless server never sends on a
  * standalone SSE stream and keeps no session to delete, so GET, DELETE and
  * every other method answer 405 before any token check or server is built.
- * A browser request must come from one of `allowedOrigins`.
- * Tools call the app's v1 API as the token. A failure outside
+ * A browser request must come from one of `allowedOrigins`. A body over
+ * the v1 API's 65,536 bytes answers its 413 `body_too_large` problem before
+ * the transport parses it, whether or not it declares a `Content-Length`.
+ * Tools call the app's v1 API as the token, through a router built for the
+ * app on its first API call and reused after. A failure outside
  * a tool answers with the problem the v1 API would give, and only its class
  * is logged, never its message, which can quote stored content.
  */
@@ -69,15 +80,25 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
     }
     return handler;
   };
-  const routers = new Map(interfaceApps.map((app) => [app, createInterfaceApiRouter(app, input.services)]));
+  const routers = new Map<InterfaceApp, Router>();
+  const routerFor = (app: InterfaceApp): Router => {
+    let router = routers.get(app);
+    if (!router) {
+      router = createInterfaceApiRouter(app, input.services);
+      routers.set(app, router);
+    }
+    return router;
+  };
   input.app.all('/mcp/:app', async (c) => {
     const app = c.req.param('app') as InterfaceApp;
-    const router = routers.get(app);
-    if (!router) return new ApiProblem(404, 'not_found', 'No MCP server is served at this path.').toResponse();
+    if (!interfaceApps.includes(app)) {
+      return new ApiProblem(404, 'not_found', 'No MCP server is served at this path.').toResponse();
+    }
     if (c.req.method !== 'POST') return methodNotAllowed();
     try {
-      const authInfo = await authenticate(app, c.req.raw, input.services, (request) => router.handle(request));
-      return await (await handlerFor(app))(c.req.raw, { authInfo });
+      const authInfo = await authenticate(app, c.req.raw, input.services, (request) => routerFor(app).handle(request));
+      const request = await withBoundedBody(c.req.raw);
+      return await (await handlerFor(app))(request, { authInfo });
     } catch (error) {
       return toProblem(error, input.services, `MCP ${app} request failed`).toResponse();
     }
@@ -87,6 +108,55 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
 /** The 405 answer to any method but POST, naming POST in `Allow`. */
 function methodNotAllowed(): Response {
   return new ApiProblem(405, 'method_not_allowed', 'Use POST for this path.', {}, { allow: 'POST' }).toResponse();
+}
+
+/**
+ * The request with its body read into memory, refusing one over
+ * `MAX_BODY_BYTES` with the v1 API's 413 problem: at once when its
+ * `Content-Length` says so, otherwise as soon as the bytes read pass the
+ * limit, which cancels the rest of the stream.
+ */
+async function withBoundedBody(request: Request): Promise<Request> {
+  const declared = request.headers.get('content-length')?.trim();
+  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_BODY_BYTES) throw bodyTooLarge();
+  const headers = new Headers(request.headers);
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+    ...(request.body ? { body: await readBounded(request.body) } : {})
+  });
+}
+
+/** Reads a body stream whole, cancelling it once it passes `MAX_BODY_BYTES`. */
+async function readBounded(stream: ReadableStream<Uint8Array>): Promise<ArrayBuffer> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let next = await reader.read();
+  while (!next.done) {
+    size += next.value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw bodyTooLarge();
+    }
+    chunks.push(next.value);
+    next = await reader.read();
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
+/** The v1 API's answer to a body over its limit. */
+function bodyTooLarge(): ApiProblem {
+  return new ApiProblem(413, 'body_too_large', `The body may hold at most ${MAX_BODY_BYTES} bytes.`);
 }
 
 /**
