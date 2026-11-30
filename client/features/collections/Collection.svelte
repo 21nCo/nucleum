@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import {
@@ -8,7 +9,10 @@
   import Cover from "@nucleum/features/collections/Cover.svelte";
   import CollectionTitleBar from "@nucleum/features/collections/CollectionTitleBar.svelte";
   import View from "@nucleum/features/collections/View.svelte";
-  import { acquireDnDPage, appStore } from "@nucleum/shared-state/app-context/app.store";
+  import {
+    acquireDnDPage,
+    appStore
+  } from "@nucleum/shared-state/app-context/app.store";
   import ViewSettingsBar from "@nucleum/features/collections/ViewSettingsBar.svelte";
   import PageLoadingPulse from "@21n/ui/elements/feedback/animations/PageLoadingPulse.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
@@ -69,7 +73,7 @@
   import { resizeListener } from "@21n/ui/actions/resize.action";
   import { Action } from "@nucleum/client/config/action.enum";
   import InlineSearchBar from "@21n/ui/elements/InlineSearchBar.svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { Product } from "@nucleum/client/config/product.type";
@@ -128,7 +132,6 @@
   let activeView = $state<ICollectionViewWithData | null>(null);
   let selectedViewId = $state<string>("");
   let selectedTab = $state<ISelectValue | undefined>(undefined);
-  let dev_isRoundedCover = false;
   let isStickied = $state(false);
   let triggerItemEdit = $state("");
   let viewRightButtonOptions: {
@@ -639,12 +642,12 @@
       collection.modify({ typeToExtend: null });
     }
   }
+  /** Set while the top bar holds the collection's title bar controls. */
+  let isTitleBarInTopBar = $state(false);
 </script>
 
 {#if !$collection || $collection.isPageLoading || !isReady || isInitializing}
-  <div class="w-full h-full p-4 otop:pt-12">
-    <PageLoadingPulse />
-  </div>
+  <ResourcePageSkeleton shape="list" />
 {:else if $collection}
   <div
     class={cn("relative flex w-full h-full", {
@@ -662,7 +665,6 @@
         placement={coverPlacement}
         position={$collection.coverLayout?.position}
         size={$collection.coverLayout?.size}
-        {dev_isRoundedCover}
         {isConstrainedWidth}
         bind:isCoverPickerOpen
         onChange={onCoverChange}
@@ -699,15 +701,6 @@
         })}
         onscroll={onScroll}
       >
-        {#if $collection.isInEditMode && !isCoverPickerOpen}
-          <button
-            class="w-full min-h-12 bg-ass1 text-abg flex gap-2 items-center justify-center"
-            onclick={closeEditMode}
-          >
-            <Icon icon="cross" size={Size.sm} class="text-abg" />
-            <span> Close edit mode </span>
-          </button>
-        {/if}
         <div
           class={cn("px-4 stickyheader transition-all duration-300", {
             "sticky top-0": isSingleViewMode,
@@ -719,10 +712,12 @@
             "p-2": isConstrainedWidth,
             "otop:pt-12": !$collection.cover || positionFromTop === 0,
             "max-w-full overflow-x-auto":
-              accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+              accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+            hidden: isTitleBarInTopBar
           })}
         >
           <CollectionTitleBar
+            bind:isBodyHidden={isTitleBarInTopBar}
             onCloseEditMode={closeEditMode}
             {collection}
             {accessMode}
@@ -735,9 +730,11 @@
             onAdd={onAddResource}
           >
             {#snippet additionalContent()}
-              <span class="flex items-center gap-2">
+              <span class="flex items-center self-stretch gap-1">
                 {#if isSingleViewMode && !$collection.isInEditMode}
                   <ArrangementSelector
+                    isBoxed={isTitleBarInTopBar}
+                    size={isTitleBarInTopBar ? Size.sm : Size.md}
                     {isBoardContext}
                     resource={$collection.resource}
                     arrangement={activeView?.arrangement ?? Arrangement.LIST}
@@ -896,7 +893,14 @@
         {/if}
         <main
           class={cn("w-full grow flex flex-col gap-2 items-center px-4", {
-            "overflow-auto": isSingleViewMode
+            "overflow-auto": isSingleViewMode,
+            "pt-4":
+              isTitleBarInTopBar &&
+              !(
+                (activeView && isValidString(activeView.tabBy)) ||
+                $collection.isInEditMode ||
+                !isSingleViewMode
+              )
           })}
         >
           <ResourceStatusBanner resource={collection} />
@@ -922,7 +926,6 @@
         placement={coverPlacement}
         position={$collection.coverLayout?.position}
         size={$collection.coverLayout?.size}
-        {dev_isRoundedCover}
         {isConstrainedWidth}
         bind:isCoverPickerOpen
         onChange={onCoverChange}
@@ -934,5 +937,8 @@
       />
     {/if}
   </div>
+  {#if $collection.isInEditMode && !isCoverPickerOpen}
+    <EditModeCloseButton placement="bottom" onClose={closeEditMode} />
+  {/if}
 {/if}
 <ComponentEmbedLayer isBackNavigable={true} />

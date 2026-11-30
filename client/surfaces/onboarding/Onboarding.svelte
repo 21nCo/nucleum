@@ -48,7 +48,7 @@
       <div class="flex flex-col cw:items-center justify-around h-full">
         <div class="flex flex-col cw:items-center gap-2">
           <div class="-ml-4">
-            <SubAtomLogo />
+            <SubAtomLogo subatom={$appStore.product} />
           </div>
           <div class="text-fgs1 cw:text-h3 text-3xl font-medium">
             {config.headline}

@@ -6,7 +6,9 @@
     max = 6,
     step = 1,
     onInput = undefined,
-    onChange = undefined
+    onChange = undefined,
+    ariaLabel = undefined,
+    ariaValueText = undefined
   }: {
     value?: number;
     min?: number;
@@ -14,6 +16,10 @@
     step?: number;
     onInput?: ((event: Event) => void) | undefined;
     onChange?: ((event: Event) => void) | undefined;
+    /** Accessible name of the slider when no label element names it. */
+    ariaLabel?: string | undefined;
+    /** Spoken value, such as "Larger +1", in place of the raw number. */
+    ariaValueText?: string | undefined;
   } = $props();
 </script>
 
@@ -23,6 +29,8 @@
     {min}
     {max}
     {step}
+    aria-label={ariaLabel}
+    aria-valuetext={ariaValueText}
     bind:value
     onclick={(event) => {
       event.stopPropagation();

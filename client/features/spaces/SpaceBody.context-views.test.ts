@@ -44,8 +44,29 @@ vi.mock("@nucleum/shell/navigation/app-menu.store", () => ({
       run({});
       return () => undefined;
     },
-    isSpacePinned: () => false
+    isSpacePinned: () => false,
+    pinnedSpaces: () => []
   }
+}));
+vi.mock("@nucleum/shell/navigation/pinned-spaces", async () => {
+  const { readable } = await import("svelte/store");
+  return {
+    toPinnedSpacesKey: () => "",
+    createPinnedSpacesStore: () => readable({ data: [] }),
+    orderPinnedSpaces: () => []
+  };
+});
+vi.mock("@nucleum/shell/navigation/navigation", () => ({
+  navigation: { gotoPath: vi.fn() }
+}));
+vi.mock("@nucleum/features/spaces/space-page-menu", () => ({
+  resolveSpacePageMenu: () => []
+}));
+vi.mock("@nucleum/features/spaces/SpaceTopBarTitle.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/shell/topNav/contextZone/ContextActions.svelte", () => ({
+  default: () => {}
 }));
 vi.mock("@nucleum/features/spaces/SpaceHeader.svelte", () => ({
   default: () => {}
@@ -59,10 +80,14 @@ vi.mock("@nucleum/features/spaces/SpaceWall.svelte", () => ({
 // ShortcutRunner: Option+Left / Option+Right resolve to the context view
 // commands; any other key has no shortcut.
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
-  requireCommandHost: () => ({ runAction: vi.fn() })
+  requireCommandHost: () => ({
+    runAction: vi.fn(),
+    resolveAction: () => ({})
+  })
 }));
 vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
   keyboardShortcuts: {
+    isChordPrefix: () => false,
     resolveShortcut: (event: KeyboardEvent) => ({
       shortcut:
         event.altKey && event.key === "ArrowLeft"
