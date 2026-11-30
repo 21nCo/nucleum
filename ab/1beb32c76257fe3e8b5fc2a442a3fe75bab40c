@@ -1,0 +1,21 @@
+services/account/src/api/router.adapter.test.ts
+  s_d5a293352a5ea5::t_96ceb41d7b0743 680,698-700,703-706,953-1034
+services/account/src/api/router.ts
+  s_d5a293352a5ea5::t_c719c04fbb36bd 1310-1316,1325,1327,1332-1342,1407-1414,1416,1521,1533,1552-1553,1560-1561,2050-2052,2147,2154-2157,2162,2166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab1beb32c76257fe3e8b5fc2a442a3fe75bab40c",
+  "prompts": {},
+  "sessions": {
+    "s_d5a293352a5ea5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "632fed9c-4457-4537-b50c-3e90573b259e",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

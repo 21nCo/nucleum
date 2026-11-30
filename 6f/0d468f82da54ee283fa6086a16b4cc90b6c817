@@ -1,0 +1,27 @@
+services/account/README.md
+  s_7b844f442084db::t_61032470362474 82-87
+services/account/scripts/authfn-migrate.ts
+  s_7b844f442084db::t_85a1b19c46b89d 3-4,9-18,20-21,24-43,45-47,50,52-55,57-62,64-65
+services/account/src/testing/run-authfn-migrations.ts
+  s_7b844f442084db::t_78ebf37befd4c1 28-32,38-40,65,104-105,119,141-143,165,181,200,204-208,211-218,239,329-357,364,366-367,375-398,400-406,410,416-417,420,423,425-428,432-433,435-436,443-451
+services/account/src/testing/run-filefn-migrations.ts
+  s_7b844f442084db::t_c53320e5e11138 11,74,80-81,83,134
+services/account/superfunctions.config.ts
+  s_7b844f442084db::t_7a5dce3d19475f 2-5,7-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6f0d468f82da54ee283fa6086a16b4cc90b6c817",
+  "prompts": {},
+  "sessions": {
+    "s_7b844f442084db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_7b844f442084db",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

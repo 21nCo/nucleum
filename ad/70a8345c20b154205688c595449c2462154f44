@@ -1,0 +1,23 @@
+services/account/README.md
+  s_bf0544926f22ca::t_423ad1a3cb5d32 97-106
+services/account/src/db/authfn-migration-client.ts
+  s_bf0544926f22ca::t_21f60c1544b44d 11-25,57-59,83-91,135-138,187-190,195-199,229-236,253,260-262,269,273-278
+tests/unit/account-service/authfn-migration-client.spec.ts
+  s_bf0544926f22ca::t_e831e85d3f27ef 2,33-56,60,82-83,119-130,181-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ad70a8345c20b154205688c595449c2462154f44",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

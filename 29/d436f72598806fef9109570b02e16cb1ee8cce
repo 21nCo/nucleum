@@ -1,0 +1,25 @@
+services/account/src/api/record-set.test.ts
+  s_d5a293352a5ea5::t_f434a3966b69f7 8,252-265,1101-1102,1107,1117-1149
+services/account/src/api/router.adapter.test.ts
+  s_d5a293352a5ea5::t_0063722c8aaf43 12,533,690-776
+services/account/src/api/router.ts
+  s_d5a293352a5ea5::t_c3b5375d9c3ecc 915-917,920-923,925-927,1099-1104,1106,1297-1301,1312
+services/account/src/testing/atomic-kv.ts
+  s_d5a293352a5ea5::t_5c030a45381fb4 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "29d436f72598806fef9109570b02e16cb1ee8cce",
+  "prompts": {},
+  "sessions": {
+    "s_d5a293352a5ea5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "632fed9c-4457-4537-b50c-3e90573b259e",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

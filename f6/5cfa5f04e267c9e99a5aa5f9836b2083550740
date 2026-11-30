@@ -1,0 +1,21 @@
+services/interfaces-edge/src/edge.ts
+  s_be866ad1b2b7dd::t_e15c7f8ae5ff7e 418-419,442-443
+tests/unit/interfaces-edge/edge.spec.ts
+  s_be866ad1b2b7dd::t_4fd91c4a31babd 992-996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f65cfa5f04e267c9e99a5aa5f9836b2083550740",
+  "prompts": {},
+  "sessions": {
+    "s_be866ad1b2b7dd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_be866ad1b2b7dd",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

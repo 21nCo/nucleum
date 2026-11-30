@@ -1,0 +1,25 @@
+services/interfaces-edge/README.md
+  s_5d2fe3a5e6927a::t_c398103668c450 26-46
+services/interfaces-edge/src/edge.ts
+  s_5d2fe3a5e6927a::t_0cc42bec5e2691 38-40,42,45-47,49,64-67,87,91,101-105,110-111,120-122,151-156,158-165,170,177-181,183-191,195-198,201-221,223-227,232,234,236,250,288-307
+tests/unit/interfaces-edge/edge.spec.ts
+  s_5d2fe3a5e6927a::t_a2375dbf6315d9 5,52-65,67,74-82,90,144,148-149,154-155,158-165,172-177,180-185,191,194,197,202,207,211-212,216-217,222-225,227-230,233-234,238,242,247-249,251-255,258-259,268,271-278,281-284,624,629-635,643,645-646,651,654,658-663,666-667,669,672,675-679,682,684,697-698,700,704,706,708-723,726,728-740,743-746,748-763,766-777,780,782-792,794-799,803,805-811,813-816
+tests/unit/interfaces-edge/worker.spec.ts
+  s_5d2fe3a5e6927a::t_f81ae913d1c599 61-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62eb1d884252c7f6aabade6f5aba5cc63fd55c21",
+  "prompts": {},
+  "sessions": {
+    "s_5d2fe3a5e6927a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_5d2fe3a5e6927a",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

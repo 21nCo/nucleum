@@ -1,0 +1,65 @@
+.github/workflows/account-service-deploy.yml
+  s_bf0544926f22ca::t_c0161b49d8c452 164-169
+.github/workflows/tests.yml
+  s_bf0544926f22ca::t_31408a4b7552bd 83-99
+package-lock.json
+  s_bf0544926f22ca::t_632173c2dead5b 14889-15107,18511-19603,19606-19610,19613,19616-19619,19622-19623,19626-19629,19633-19652,36977,36980-36987
+services/account/README.md
+  s_bf0544926f22ca::t_14452eaa743304 78-97,479
+services/account/drizzle.authfn.config.ts
+  s_bf0544926f22ca::t_cffccf12e727bd 1-37
+services/account/drizzle.datafn.config.ts
+  s_bf0544926f22ca::t_633bbe017aa036 4
+services/account/drizzle/authfn/0000_initial_authfn.sql
+  s_bf0544926f22ca::t_17d85af73c6b47 1-233
+services/account/drizzle/authfn/0001_authfn_schema_v3.sql
+  s_bf0544926f22ca::t_498c66950026a7 1-7
+services/account/drizzle/authfn/meta/0000_snapshot.json
+  s_bf0544926f22ca::t_6351427e5d8bb6 1-1612
+services/account/drizzle/authfn/meta/0001_snapshot.json
+  s_bf0544926f22ca::t_e14fffc95eb956 1-1651
+services/account/drizzle/authfn/meta/_journal.json
+  s_bf0544926f22ca::t_6fee699abda644 1-20
+services/account/package.json
+  s_bf0544926f22ca::t_7b78f8b482cbba 13-16,55-56,106,109-116
+services/account/scripts/authfn-migrate.ts
+  s_bf0544926f22ca::t_75b4e90d3f6e79 1-37
+services/account/scripts/deploy.mjs
+  s_bf0544926f22ca::t_88475812011956 60,102-125
+services/account/src/db/generated/authfn-schema.ts
+  s_bf0544926f22ca::t_a76bf3aaec5e08 7,81,197,200
+services/account/src/db/generated/filefn/filefn-schema.ts
+  s_bf0544926f22ca::t_067e78ed502be7 7
+services/account/src/db/postgres-security.ts
+  s_bf0544926f22ca::t_1892cda1a15754 54-78
+services/account/src/testing/disposable-postgres.ts
+  s_bf0544926f22ca::t_efd44275bb14fb 1-93
+services/account/src/testing/fixtures/authfn-schema-v2.ts
+  s_bf0544926f22ca::t_c61c445ebbc6c6 1-326
+services/account/src/testing/run-authfn-migrations.ts
+  s_bf0544926f22ca::t_86578564d8e985 1-369
+services/account/src/testing/run-filefn-migrations.ts
+  s_bf0544926f22ca::t_1103fba5f8ec7f 2,4,13
+services/account/superfunctions.config.mjs
+  s_bf0544926f22ca::t_e978ec0b1cbbc1 3-50,75
+services/account/superfunctions.config.ts
+  s_bf0544926f22ca::t_43fa83cc1f15f8 3-50,75
+tests/unit/account-service/deploy-authfn-migrations.spec.ts
+  s_bf0544926f22ca::t_e00ab0fbe74fdd 1-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f55ffb336d4b69a3a9444d7c78e98c4e444f86c2",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
