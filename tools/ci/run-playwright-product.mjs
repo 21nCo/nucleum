@@ -44,6 +44,7 @@ function validateArgs(args) {
   const shard = args.shard?.trim();
   const reporter = args.reporter?.trim();
   const globalTimeout = args["global-timeout"]?.trim();
+  const retries = args.retries?.trim();
 
   if (!product || !new Set(["nucleum", "memotron", "pointron"]).has(product)) {
     throw new Error(
@@ -67,6 +68,9 @@ function validateArgs(args) {
     throw new Error("Expected --shard to look like 1/4");
   }
 
+  if (retries && !/^\d+$/.test(retries)) {
+    throw new Error("Expected --retries to be a non-negative integer");
+  }
   if (globalTimeout && !/^\d+$/.test(globalTimeout)) {
     throw new Error("Expected --global-timeout to be milliseconds");
   }
@@ -87,7 +91,8 @@ function validateArgs(args) {
     baseUrl,
     shard,
     reporter,
-    globalTimeout
+    globalTimeout,
+    retries
   };
 }
 
@@ -300,6 +305,7 @@ async function main() {
     ...suiteArgs,
     ...(args.shard ? [`--shard=${args.shard}`] : []),
     ...(args.reporter ? [`--reporter=${args.reporter}`] : []),
+    ...(args.retries ? [`--retries=${args.retries}`] : []),
     ...(args.globalTimeout ? [`--global-timeout=${args.globalTimeout}`] : [])
   ];
   const server = spawnLogged(

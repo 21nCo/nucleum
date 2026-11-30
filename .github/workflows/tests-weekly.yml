@@ -53,6 +53,8 @@ jobs:
   # runners: nucleum and pointron x 3 shards, memotron x 2 (8 jobs). Playwright's own global timeout (65 minutes) ends a slow shard so its junit file is
   # still written; the job timeout (80 minutes) is the hard stop. It is red until the failing specs are fixed (TIDY-776).
   # The nightly CircleCI run (and its manual `run-nightly` parameter) only does the app smoke; this workflow is the full run.
+  # No retries here: the counts are honest failure counts (the CircleCI nightly smoke keeps its retries). The suite is
+  # already fullyParallel, so Playwright shards by test in order; failing tests cost one 60 s timeout each.
   # Shard counts: keep `include[].shards`, the `exclude` list and the summarizer's `--shards=` argument below in step.
   playwright-full:
     name: playwright-full (${{ matrix.product }} ${{ matrix.shard }}/${{ matrix.shards }})
@@ -144,7 +146,7 @@ jobs:
             exit 1
           fi
           sudo caddy trust
-          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/${{ matrix.shards }} --reporter=list,junit,json --global-timeout=3900000
+          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=full --shard=${{ matrix.shard }}/${{ matrix.shards }} --reporter=list,junit,json --retries=0 --global-timeout=3900000
       - name: Upload junit results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
