@@ -18,8 +18,8 @@ reviews:
     # A comment can still request a review.
     pr_titles:
       # Titles match as globs (? is any one character)
-      - 'chore?release?*'
-      - 'release?*'
+      - 'chore?release): *'
+      - 'release?*): *'
       - '*versions for * release*'
       - '*Repo sync port*'
     head_branches:
