@@ -30,7 +30,8 @@ reviews:
     head_branches:
       - 'release/**'
       - 'sync/**'
-    # Promotion PRs of reviewed code (nucleum dev into pre, pre into live) take the release label.
+    # Set when the PR is opened (a label added later doesn't undo the opening review). Promotion
+    # PRs of reviewed code (nucleum dev into pre, pre into live) get the release label.
     pr_labels:
       - 'release'
       - 'sync'
