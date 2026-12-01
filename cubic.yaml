@@ -67,7 +67,7 @@ reviews:
       - '.github/**/Cargo.lock'
       - '.github/**/composer.lock'
       # Test fixtures and test data, helper code and READMEs inside them included
-      # (*.test.* and *.spec.* files stay reviewed)
+      # (*.test.* and *.spec.* files, and hidden files such as .npmrc, stay reviewed)
       - '**/fixtures/**'
       - '**/__fixtures__/**'
       - '**/testdata/**'
