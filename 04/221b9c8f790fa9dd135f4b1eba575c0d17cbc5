@@ -1,0 +1,23 @@
+services/account/src/api/router.ts
+  s_bf0544926f22ca::t_22dc7180d77428 139-140,2005,2007,2011-2020
+services/account/src/mcp/mcp.test.ts
+  s_bf0544926f22ca::t_f72d2e8554dabe 484-504
+services/account/src/mcp/routes.ts
+  s_bf0544926f22ca::t_45f33b8a7f5fc9 7,10-11,112-114,125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04221b9c8f790fa9dd135f4b1eba575c0d17cbc5",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
