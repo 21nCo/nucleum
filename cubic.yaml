@@ -97,6 +97,7 @@ reviews:
       - '**/testdata/**'
       - '**/test-data/**'
       - '**/golden/**'
+      - '**/*.golden'
       - '**/*.golden.*'
       # Changelogs, unreleased notes included
       - '**/CHANGELOG.md'
