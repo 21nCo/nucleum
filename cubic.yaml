@@ -12,7 +12,8 @@
 version: 1
 
 reviews:
-  # No review of each push: the end review covers the fix rounds.
+  # No review of each push (cubic still reviews its own auto-fix pushes): the end
+  # review covers the fix rounds.
   incremental_commits: false
   ignore:
     # Larger PRs (reviewable added plus removed lines) get no automatic review; a
