@@ -71,8 +71,8 @@ function validateArgs(args, config) {
 
   readEnvironment(config, environment);
 
-  if (!new Set(["app-smoke", "smoke", "regression", "all"]).has(suite)) {
-    throw new Error("Expected --suite to be one of: app-smoke, smoke, regression, all");
+  if (!new Set(["app-smoke", "smoke", "all"]).has(suite)) {
+    throw new Error("Expected --suite to be one of: app-smoke, smoke, all");
   }
 
   if (!Number.isInteger(port) || port <= 0) {
@@ -219,7 +219,6 @@ function playwrightEnv(product, baseUrl) {
 function suiteArgs(suite) {
   if (suite === "app-smoke") return ["tests/smoke"];
   if (suite === "smoke") return ["--grep", "@smoke"];
-  if (suite === "regression") return ["--grep", "@regression"];
   return [];
 }
 
