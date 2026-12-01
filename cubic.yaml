@@ -2,9 +2,10 @@
 # Hosted cubic review settings. cubic bills every changed line of each completed
 # review, so it reviews a PR once when it opens and once more, incrementally,
 # when the PR's owner (or its Linear loop) asks for an end review after the fix
-# rounds (`@cubic-dev-ai incremental review`), not on every push. A hand-made PR
-# cubic skipped as a draft or over the line cap gets `@cubic-dev-ai review this PR`
-# once instead (21n/pr-finish). It skips test
+# rounds (`@cubic-dev-ai incremental review`), not on every push. An incremental
+# review needs an earlier completed review: a PR without one gets
+# `@cubic-dev-ai review this PR` instead (21n/pr-finish requests it once for a
+# hand-made PR cubic skipped as a draft or over the line cap). It skips test
 # snapshots, fixture data and test data, generated output, lockfiles and changelogs,
 # and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
 # READMEs stay reviewed.
@@ -69,17 +70,19 @@ reviews:
       - '.github/**/bun.lockb'
       - '.github/**/Cargo.lock'
       - '.github/**/composer.lock'
-      # Test fixture data (*.fixture.json, *.symbols.json and similar, recorded streams, mail,
-      # text). Code, manifests (package.json, tsconfig.json), YAML, READMEs and hidden files
-      # inside fixture folders stay reviewed, as do *.test.* and *.spec.* files.
-      - '**/fixtures/**/*.*.json'
+      # Test fixture data (*.fixture.json, *.symbols.json, recorded streams, mail, text). Code,
+      # other JSON (package.json, *.config.json), YAML, READMEs and hidden files inside
+      # fixture folders stay reviewed, as do *.test.* and *.spec.* files.
+      - '**/fixtures/**/*.fixture.json'
+      - '**/fixtures/**/*.symbols.json'
       - '**/fixtures/**/*.jsonl'
       - '**/fixtures/**/*.sse'
       - '**/fixtures/**/*.html'
       - '**/fixtures/**/*.eml'
       - '**/fixtures/**/*.txt'
       - '**/fixtures/**/*.csv'
-      - '**/__fixtures__/**/*.*.json'
+      - '**/__fixtures__/**/*.fixture.json'
+      - '**/__fixtures__/**/*.symbols.json'
       - '**/__fixtures__/**/*.jsonl'
       - '**/__fixtures__/**/*.sse'
       - '**/__fixtures__/**/*.html'
