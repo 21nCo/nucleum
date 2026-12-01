@@ -108,7 +108,19 @@ jobs:
           path: apps/pointron/build
           destination: pointron
 
-  playwright-tests:
+  # Nightly Playwright app smoke (tests/smoke) for one product: builds the product, serves the static build and runs
+  # that product's Playwright project with the bundled Chromium. Nucleum runs this way in the GitHub `Tests` workflow
+  # (`playwright-static-nucleum-smoke`); memotron and pointron are the same runner on their own builds.
+  # The full suite is not run here: it is about 735 test runs across the three projects, needs more than an hour on
+  # this container and fails widely, so it never finished. The GitHub `Weekly Full Tests` workflow owns it.
+  # CircleCI has no job-level timeout, so `timeout` bounds the step at 35 minutes and `no_output_timeout` stops a
+  # silent hang after 20, both well under the 1 hour limit that used to kill the job without any report. Playwright's
+  # own global timeout (15 minutes of tests, after the build) ends the run first so the junit report is still written.
+  playwright-smoke:
+    parameters:
+      product:
+        type: enum
+        enum: [nucleum, memotron, pointron]
     executor: playwright-executor
     steps:
       - attach_workspace:
@@ -117,17 +129,45 @@ jobs:
           name: Install Playwright dependencies
           command: cd apps/e2e-playwright && npm install --legacy-peer-deps
       - run:
-          name: Run full Playwright suite
-          command: cd apps/e2e-playwright && npm run test:ci
+          name: Playwright smoke (<< parameters.product >>)
+          no_output_timeout: 20m
+          environment:
+            NODE_OPTIONS: "--max-old-space-size=6144"
+          command: |
+            mkdir -p apps/e2e-playwright/artifacts
+            export PLAYWRIGHT_JUNIT_OUTPUT_FILE="$PWD/apps/e2e-playwright/artifacts/junit-<< parameters.product >>.xml"
+            env -u NODE_ENV timeout --kill-after=30s 35m \
+              node tools/ci/run-playwright-static-product.mjs \
+                --product=<< parameters.product >> --environment=dev --suite=app-smoke \
+                --reporter=list,junit -- --global-timeout=900000
       - store_test_results:
-          path: apps/e2e-playwright/artifacts/junit.xml
+          path: apps/e2e-playwright/artifacts
       - store_artifacts:
           path: apps/e2e-playwright/artifacts
           destination: playwright-artifacts
+      # store_artifacts has no `when`: copy the failure videos and traces only when the smoke run failed, so a green
+      # run uploads nothing from test-results (every project records video).
+      - run:
+          name: Collect failure artifacts
+          when: on_fail
+          command: |
+            mkdir -p /tmp/playwright-failure
+            cp -r apps/e2e-playwright/test-results/. /tmp/playwright-failure/ || true
+      - store_artifacts:
+          path: /tmp/playwright-failure
+          destination: playwright-test-results
 
 # ── Workflows ─────────────────────────────────────────────────────────────────
+# Set `run-nightly` (pipeline parameter, API trigger) to run the nightly jobs on demand on any branch.
+parameters:
+  run-nightly:
+    type: boolean
+    default: false
+
 workflows:
   ci:
+    when:
+      not: << pipeline.parameters.run-nightly >>
     jobs:
       - install
 
@@ -160,9 +200,23 @@ workflows:
                 - dev
     jobs:
       - install
-      - playwright-tests:
+      - playwright-smoke:
           requires:
             - install
+          matrix:
+            parameters:
+              product: [nucleum, memotron, pointron]
+
+  nightly-on-demand:
+    when: << pipeline.parameters.run-nightly >>
+    jobs:
+      - install
+      - playwright-smoke:
+          requires:
+            - install
+          matrix:
+            parameters:
+              product: [nucleum, memotron, pointron]
 
 # ── Deploy stub (fill in manually) ───────────────────────────────────────────
 # deploy:
