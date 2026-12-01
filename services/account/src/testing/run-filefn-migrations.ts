@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync, type SpawnSyncOptions } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { accessSync, constants, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { getSchema } from "@filefn/server";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { schema as datafnSchema } from "../db/generated/datafn/datafn-schema.drizzle";
 import * as filefnTables from "../db/generated/filefn/filefn-schema";
+import { run, startDisposablePostgres } from "./disposable-postgres";
 
 /**
  * Verifies the FileFn schema and migration history against `@filefn/server`
@@ -30,50 +28,8 @@ const filefnSchema = getSchema({ namespace: "filefn" });
 const filefnMigrations = readMigrationFiles({ migrationsFolder: path.join(serviceDir, "drizzle/filefn") });
 const datafnMigrations = readMigrationFiles({ migrationsFolder: path.join(serviceDir, "drizzle/datafn") });
 
-function run(command: string, args: string[], options: SpawnSyncOptions = {}): string {
-  const result = spawnSync(command, args, { encoding: "utf8", ...options });
-  if (result.status !== 0)
-    throw new Error(`${command} ${args.join(" ")} failed:\n${result.stderr || result.stdout || result.error?.message}`);
-  return String(result.stdout).trim();
-}
-
 function physicalName(modelName: string) {
   return `filefn_${modelName.replace(/[A-Z]/g, "_$&").toLowerCase()}`;
-}
-
-/** Whether `candidate` is an executable regular file. */
-function isExecutable(candidate: string): boolean {
-  try {
-    accessSync(candidate, constants.X_OK);
-    return statSync(candidate).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Resolves the Docker CLI to an absolute path: each `PATH` entry in order,
- * with relative and empty entries resolved against the working directory as
- * the shell does, then the standard install locations.
- */
-function findDocker(): string | undefined {
-  const executable = process.platform === "win32" ? "docker.exe" : "docker";
-  return [
-    ...(process.env.PATH ?? "").split(path.delimiter).map((directory) => path.resolve(directory, executable)),
-    "/usr/bin/docker",
-    "/usr/local/bin/docker",
-    "/opt/homebrew/bin/docker",
-    "/Applications/Docker.app/Contents/Resources/bin/docker",
-    "C:/Program Files/Docker/Docker/resources/bin/docker.exe"
-  ].find(isExecutable);
-}
-
-/** Polls `isReady` up to `attempts` more times, 250 ms apart, one probe at a time. */
-async function waitUntil(isReady: () => boolean, attempts: number): Promise<boolean> {
-  if (isReady()) return true;
-  if (attempts <= 0) return false;
-  await delay(250);
-  return waitUntil(isReady, attempts - 1);
 }
 
 const pgType = { string: "text", number: "integer", boolean: "boolean", json: "json" } as const;
@@ -115,29 +71,16 @@ assert.deepEqual(
   "Generated FileFn tables do not match getSchema()"
 );
 
-const docker = findDocker();
-assert(docker, "Docker was not found on PATH or in a standard install location");
-
-const password = randomBytes(18).toString("hex");
-const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"]);
-
+const pg = await startDisposablePostgres();
 try {
-  const port = run(docker, ["port", container, "5432/tcp"]).split("\n")[0].split(":").pop();
-  const ready = await waitUntil(
-    () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore" }).status === 0,
-    119
-  );
-  assert(ready, "Disposable PostgreSQL did not become ready");
-
   for (const [database, order] of [
     ["filefn_first", ["filefn:migrate", "datafn:migrate"]],
     ["datafn_first", ["datafn:migrate", "filefn:migrate"]]
   ] as const) {
-    run(docker, ["exec", container, "createdb", "-U", "postgres", database]);
-    const sql = (input: string): string =>
-      run(docker, ["exec", "-i", container, "psql", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1", "-At"], { input });
+    run(pg.docker, ["exec", pg.container, "createdb", "-U", "postgres", database]);
+    const sql = (input: string): string => pg.sql(database, input);
     const rows = (input: string): Set<string> => new Set(sql(input).split("\n").filter(Boolean));
-    const env: NodeJS.ProcessEnv = { ...process.env, DATAFN_DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:${port}/${database}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, DATAFN_DATABASE_URL: pg.url(database) };
     delete env.DATAFN_DEPLOY_ENVIRONMENT;
     const migrate = (script: string) => run("npm", ["run", "--silent", script], { cwd: serviceDir, env });
 
@@ -188,5 +131,5 @@ try {
     );
   }
 } finally {
-  run(docker, ["rm", "-f", container]);
+  pg.stop();
 }
