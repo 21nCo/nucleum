@@ -41,6 +41,11 @@ function validateArgs(args) {
   const port = Number(args.port);
   const suite = args.suite?.trim();
   const baseUrl = args["base-url"]?.trim();
+  const shard = args.shard?.trim();
+  const reporter = args.reporter?.trim();
+  const globalTimeout = args["global-timeout"]?.trim();
+  const retries = args.retries?.trim();
+  const trace = args.trace?.trim();
 
   if (!product || !new Set(["nucleum", "memotron", "pointron"]).has(product)) {
     throw new Error(
@@ -56,8 +61,22 @@ function validateArgs(args) {
     throw new Error("Expected --port to be a positive integer");
   }
 
-  if (!suite || !new Set(["smoke", "regression"]).has(suite)) {
-    throw new Error("Expected --suite to be one of: smoke, regression");
+  if (!suite || !new Set(["smoke", "full"]).has(suite)) {
+    throw new Error("Expected --suite to be one of: smoke, full");
+  }
+
+  if (shard && !/^[1-9]\d*\/[1-9]\d*$/.test(shard)) {
+    throw new Error("Expected --shard to look like 1/4");
+  }
+
+  if (trace && !/^[a-z]+(?:-[a-z]+)*$/.test(trace)) {
+    throw new Error("Expected --trace to be a Playwright trace mode name (Playwright validates which)");
+  }
+  if (retries && !/^\d+$/.test(retries)) {
+    throw new Error("Expected --retries to be a non-negative integer");
+  }
+  if (globalTimeout && !/^\d+$/.test(globalTimeout)) {
+    throw new Error("Expected --global-timeout to be milliseconds");
   }
 
   if (baseUrl) {
@@ -68,7 +87,18 @@ function validateArgs(args) {
     }
   }
 
-  return { product, workspace, port, suite, baseUrl };
+  return {
+    product,
+    workspace,
+    port,
+    suite,
+    baseUrl,
+    shard,
+    reporter,
+    globalTimeout,
+    retries,
+    trace
+  };
 }
 
 function spawnLogged(command, args, options) {
@@ -272,7 +302,18 @@ async function main() {
   const baseUrl = args.baseUrl ?? `http://127.0.0.1:${args.port}`;
   const upstreamUrl = `http://127.0.0.1:${args.port}`;
   const env = buildTestEnv(args.product, baseUrl);
-  const suiteArgs = args.suite === "smoke" ? ["--grep", "@smoke"] : [];
+  const suiteArgs = args.suite === "smoke" ? ["--grep=@smoke"] : [];
+  const playwrightArgs = [
+    "playwright",
+    "test",
+    `--project=${args.product}`,
+    ...suiteArgs,
+    ...(args.shard ? [`--shard=${args.shard}`] : []),
+    ...(args.reporter ? [`--reporter=${args.reporter}`] : []),
+    ...(args.trace ? [`--trace=${args.trace}`] : []),
+    ...(args.retries ? [`--retries=${args.retries}`] : []),
+    ...(args.globalTimeout ? [`--global-timeout=${args.globalTimeout}`] : [])
+  ];
   const server = spawnLogged(
     "npm",
     [
@@ -295,14 +336,10 @@ async function main() {
   try {
     await waitForServer(upstreamUrl, server);
     await maybeSaveAuthState(env);
-    await run(
-      "npx",
-      ["playwright", "test", `--project=${args.product}`, ...suiteArgs],
-      {
-        cwd: e2eRoot,
-        env
-      }
-    );
+    await run("npx", playwrightArgs, {
+      cwd: e2eRoot,
+      env
+    });
   } finally {
     await stopServer(server);
   }
