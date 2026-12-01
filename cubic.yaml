@@ -4,8 +4,8 @@
 # when the PR's owner (or its Linear loop) asks for an end review after the fix
 # rounds (`@cubic-dev-ai incremental review`), not on every push. It skips test
 # snapshots, fixtures and test data, generated output, lockfiles and changelogs,
-# and release, sync and template PRs. Hand-written code, tests (*.test.*,
-# *.spec.*), docs and READMEs stay reviewed.
+# and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
+# READMEs stay reviewed.
 version: 1
 
 reviews:
@@ -14,19 +14,17 @@ reviews:
   ignore:
     # Larger PRs get no automatic review; `@cubic-dev-ai review this PR` still reviews one.
     max_changed_lines: 10000
-    # Release bumps, ports of already-reviewed code from super-functions.next, and
-    # bare-package README template releases. A comment can still request a review.
+    # Release bumps and ports of already-reviewed code from super-functions.next.
+    # A comment can still request a review.
     pr_titles:
-      - 'chore(release)*'
-      - 'release(*'
+      # Titles match as globs (? is any one character)
+      - 'chore?release?*'
+      - 'release?*'
       - '*versions for * release*'
       - '*Repo sync port*'
-      - 'Full npm READMEs*'
-      - 'Release the front-door READMEs*'
     head_branches:
       - 'release/**'
       - 'sync/**'
-      - 'front-doors-*'
     pr_labels:
       - 'release'
       - 'sync'
@@ -68,12 +66,13 @@ reviews:
       - '.github/**/bun.lockb'
       - '.github/**/Cargo.lock'
       - '.github/**/composer.lock'
-      # Test fixtures and test data (test source files stay reviewed)
+      # Test fixtures and test data, helper code and READMEs inside them included
+      # (*.test.* and *.spec.* files stay reviewed)
       - '**/fixtures/**'
       - '**/__fixtures__/**'
       - '**/testdata/**'
       - '**/test-data/**'
       - '**/golden/**'
       - '**/*.golden.*'
-      # Changelogs (release notes, written at release time)
+      # Changelogs, unreleased notes included
       - '**/CHANGELOG.md'
