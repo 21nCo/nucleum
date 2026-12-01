@@ -3,9 +3,9 @@
 # review, so it reviews a PR once when it opens and once more, incrementally,
 # when the PR's owner (or its Linear loop) asks for an end review after the fix
 # rounds (`@cubic-dev-ai incremental review`), not on every push. An incremental
-# review needs an earlier completed review: a PR without one gets
-# `@cubic-dev-ai review this PR` instead (21n/pr-finish requests it once for a
-# hand-made PR cubic skipped as a draft or over the line cap). It skips test
+# review needs an earlier completed review; a PR without one needs
+# `@cubic-dev-ai review this PR` instead. 21n/pr-finish requests that once for a
+# hand-made PR cubic skipped as a draft or over the line cap; the loop never does. It skips test
 # snapshots, fixture data and test data, generated output, lockfiles and changelogs,
 # and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
 # READMEs stay reviewed.
@@ -19,17 +19,20 @@ reviews:
     # Larger PRs (reviewable added plus removed lines) get no automatic review; a
     # `@cubic-dev-ai review this PR` comment still reviews one, up to cubic's 50,000-line ceiling.
     max_changed_lines: 10000
-    # Release bumps and ports of already-reviewed code from super-functions.next.
+    # Release bumps, promotions and ports of already-reviewed code from super-functions.next.
     # A comment can still request a review.
     pr_titles:
       # Titles match as globs (? is any one character)
       - 'chore?release): *'
       - 'release?*): *'
-      - '*versions for * release*'
-      - '*Repo sync port*'
+      - 'chore?*): versions for the * release*'
+      - '*: Repo sync port: *'
     head_branches:
       - 'release/**'
       - 'sync/**'
+      # Promotions of reviewed code (dev into pre or main, pre into live)
+      - 'dev'
+      - 'pre'
     pr_labels:
       - 'release'
       - 'sync'
