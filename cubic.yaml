@@ -30,9 +30,11 @@ reviews:
     head_branches:
       - 'release/**'
       - 'sync/**'
-      # Promotions of reviewed code (dev into pre or main, pre into live)
-      - 'dev'
+    # Promotions of reviewed code into nucleum's pre and live branches (dev into pre, pre
+    # into live). Matched by target branch, so a fork's branch named dev is still reviewed.
+    base_branches:
       - 'pre'
+      - 'live'
     pr_labels:
       - 'release'
       - 'sync'
