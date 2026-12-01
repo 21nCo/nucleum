@@ -66,10 +66,27 @@ reviews:
       - '.github/**/bun.lockb'
       - '.github/**/Cargo.lock'
       - '.github/**/composer.lock'
-      # Test fixtures and test data, helper code and READMEs inside them included
-      # (*.test.* and *.spec.* files, and hidden files such as .npmrc, stay reviewed)
-      - '**/fixtures/**'
-      - '**/__fixtures__/**'
+      # Test fixture data. Code inside fixture folders (helpers, generators), their READMEs
+      # and hidden files stay reviewed, as do *.test.* and *.spec.* files.
+      - '**/fixtures/**/*.json'
+      - '**/fixtures/**/*.jsonl'
+      - '**/fixtures/**/*.yml'
+      - '**/fixtures/**/*.yaml'
+      - '**/fixtures/**/*.sse'
+      - '**/fixtures/**/*.html'
+      - '**/fixtures/**/*.eml'
+      - '**/fixtures/**/*.txt'
+      - '**/fixtures/**/*.csv'
+      - '**/__fixtures__/**/*.json'
+      - '**/__fixtures__/**/*.jsonl'
+      - '**/__fixtures__/**/*.yml'
+      - '**/__fixtures__/**/*.yaml'
+      - '**/__fixtures__/**/*.sse'
+      - '**/__fixtures__/**/*.html'
+      - '**/__fixtures__/**/*.eml'
+      - '**/__fixtures__/**/*.txt'
+      - '**/__fixtures__/**/*.csv'
+      # Test data folders and golden files
       - '**/testdata/**'
       - '**/test-data/**'
       - '**/golden/**'
