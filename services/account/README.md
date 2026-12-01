@@ -75,6 +75,55 @@ the dev URLs may carry no query parameters other than `sslmode`. Pre and live
 deployments require `verify-full` or `sslrootcert=system`; remote Worker and
 Node runtime connections require the same.
 
+AuthFn tables live in the regional account database (`DATABASE_URL`), and
+their schema comes from AuthFn `getSchema()` through `npm run authfn:generate`.
+Deployments apply the committed history in `drizzle/authfn` (journal
+`drizzle.__drizzle_migrations_authfn`) to each selected regional account
+database before deploying any Worker, with `npm run authfn:migrate`. It takes
+a Postgres advisory lock, reads the journal and applies the history on one
+session whose `search_path` is `public`, so concurrent runs apply it once and
+a schema named after the migrating role never receives the tables. The whole history runs in one
+transaction, and every table lock it takes is held until that transaction
+commits. What is bounded is each wait and each statement: a 10 s
+`lock_timeout` fails a run that waits on the advisory lock or on a busy AuthFn
+table, and a 30 s `statement_timeout` fails a statement that runs longer, such
+as a slow index build; a failed run rolls back, exits nonzero and can be rerun.
+On a database `db:push` built at v2, the baseline skips every existing index
+and foreign key without locking its table, and the v3 step locks only
+`otp_challenges` (writes wait while its new index builds) and, briefly before
+commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
+missing or whose migration fails. `authfn:migrate` reads the URL once and
+builds its postgres.js client from that parse alone, never from the URL
+string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
+(the user may be followed by a colon and a password) with exactly one host, a
+user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
+no percent-encoding), no control character in the user or password, and no
+fragment. The only query parameters accepted are `sslmode`,
+`ssl` and `sslrootcert`, each at most once (any other key, `application_name`
+included, is refused). A remote URL must use `sslmode=verify-full`,
+`ssl=verify-full` or `sslrootcert=system` (exact lowercase values; any other
+`sslrootcert` is refused) and name its host by DNS name, not IP address; a
+loopback URL (`localhost`, `127.0.0.1`) takes no TLS parameter. On a dev
+deploy with a pinned CA the chain is checked against that CA and only the
+hostname check is skipped. Host, port,
+user, password, database and certificate checks are set on the client
+itself, so no `PG*` variable and no `NODE_TLS_REJECT_UNAUTHORIZED` can change
+them. Before the advisory lock and any DDL, the session checks on the server
+that `current_database()` and `session_user` are the parsed database and
+user, and that a remote session is encrypted; a mismatch fails the run.
+Configure these environment-scoped GitHub secrets, with the optional dev CA
+variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
+`AUTHFN_EUWEST_ROOT_CA_PEM`:
+
+- `AUTHFN_INSOUTH_DATABASE_URL`
+- `AUTHFN_USEAST_DATABASE_URL`
+- `AUTHFN_EUWEST_DATABASE_URL`
+
+`db:push` and `db:push:local` stay for local development only; shared
+environments use `authfn:migrate`. After changing the AuthFn schema, run
+`authfn:generate`, then `authfn:migration:generate`, keep every statement
+additive and re-runnable, and verify with `test:authfn:migrations` (Docker).
+
 Optional sync settings:
 
 ```bash
@@ -456,7 +505,7 @@ npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
 
-Deployments apply regional DataFn database migrations, then update Worker code,
+Deployments apply regional DataFn and AuthFn database migrations, then update Worker code,
 vars, bindings, placement, and Durable Object migrations. They intentionally do
 not create or mutate custom-domain routes.
 
