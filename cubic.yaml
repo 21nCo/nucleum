@@ -2,9 +2,10 @@
 # Hosted cubic review settings. cubic bills every changed line of each completed
 # review, so it reviews a PR once when it opens and once more, incrementally,
 # when the PR's owner (or its Linear loop) asks for an end review after the fix
-# rounds (`@cubic-dev-ai incremental review`; a PR cubic never reviewed gets
-# `@cubic-dev-ai review this PR` once instead), not on every push. It skips test
-# snapshots, fixtures and test data, generated output, lockfiles and changelogs,
+# rounds (`@cubic-dev-ai incremental review`), not on every push. A hand-made PR
+# cubic skipped as a draft or over the line cap gets `@cubic-dev-ai review this PR`
+# once instead (21n/pr-finish). It skips test
+# snapshots, fixture data and test data, generated output, lockfiles and changelogs,
 # and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
 # READMEs stay reviewed.
 version: 1
