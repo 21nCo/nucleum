@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import type { Router } from '@superfunctions/http';
+import { createRouteContext, PayloadTooLargeError, type Router } from '@superfunctions/http';
 import { McpFnError, type McpFnRequestExtra } from '@mcpfn/core';
 import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
@@ -50,7 +50,8 @@ interface McpAuthInfo {
  * every other method answer 405 before any token check or server is built.
  * A browser request must come from one of `allowedOrigins`. A body over
  * the v1 API's 65,536 bytes answers its 413 `body_too_large` problem before
- * the transport parses it, whether or not it declares a `Content-Length`.
+ * the transport parses it, whether or not it declares a `Content-Length`,
+ * and a body that fails while it is read answers the v1 400 `invalid_json`.
  * Tools call the app's v1 API as the token, through a router built for the
  * app on its first API call and reused after. A failure outside
  * a tool answers with the problem the v1 API would give, and only its class
@@ -111,14 +112,21 @@ function methodNotAllowed(): Response {
 }
 
 /**
- * The request with its body read into memory, refusing one over
- * `MAX_BODY_BYTES` with the v1 API's 413 problem: at once when its
- * `Content-Length` says so, otherwise as soon as the bytes read pass the
- * limit, which cancels the rest of the stream.
+ * The request with its body read into memory through the shared bounded
+ * reader, refusing one over `MAX_BODY_BYTES` with the v1 API's 413 problem:
+ * at once when its `Content-Length` says so, otherwise as soon as the bytes
+ * read pass the limit, which cancels the rest of the stream. A body that
+ * cannot be read whole answers the v1 API's 400 `invalid_json` problem.
  */
 async function withBoundedBody(request: Request): Promise<Request> {
-  const declared = request.headers.get('content-length')?.trim();
-  if (declared && /^\d+$/.test(declared) && Number(declared) > MAX_BODY_BYTES) throw bodyTooLarge();
+  const hasBody = request.body !== null;
+  let body: string;
+  try {
+    body = await createRouteContext(request, {}, { maxBodyBytes: MAX_BODY_BYTES }).text();
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) throw bodyTooLarge();
+    throw new ApiProblem(400, 'invalid_json', 'The body must be JSON.');
+  }
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   headers.delete('transfer-encoding');
@@ -126,32 +134,8 @@ async function withBoundedBody(request: Request): Promise<Request> {
     method: request.method,
     headers,
     signal: request.signal,
-    ...(request.body ? { body: await readBounded(request.body) } : {})
+    ...(hasBody ? { body } : {})
   });
-}
-
-/** Reads a body stream whole, cancelling it once it passes `MAX_BODY_BYTES`. */
-async function readBounded(stream: ReadableStream<Uint8Array>): Promise<ArrayBuffer> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let next = await reader.read();
-  while (!next.done) {
-    size += next.value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw bodyTooLarge();
-    }
-    chunks.push(next.value);
-    next = await reader.read();
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body.buffer;
 }
 
 /** The v1 API's answer to a body over its limit. */

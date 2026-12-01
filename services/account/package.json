@@ -86,7 +86,7 @@
     "@searchfn/datafn-provider": "0.4.0",
     "@secfn/server": "0.0.1",
     "@superfunctions/db": "0.2.0",
-    "@superfunctions/http": "0.2.0",
+    "@superfunctions/http": "0.3.1",
     "@superfunctions/middleware": "0.2.0",
     "@superfunctions/observability": "0.0.3",
     "@superfunctions/storage": "0.2.1",

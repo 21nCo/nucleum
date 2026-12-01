@@ -35,10 +35,10 @@ function servicesWithKey(): InterfaceApiServices {
   } as unknown as InterfaceApiServices;
 }
 
-function mcpApp(): Hono {
+function mcpApp(services = servicesWithKey()): Hono {
   const app = new Hono();
   app.get('/health', (c) => c.text('ok'));
-  registerInterfaceMcpRoutes({ app, services: servicesWithKey() });
+  registerInterfaceMcpRoutes({ app, services });
   return app;
 }
 
@@ -140,6 +140,28 @@ describe('/mcp body limit', () => {
     await expectToolList(await post(app, toolsList(LIMIT), { 'content-length': String(LIMIT) }));
     await expectToolList(await post(app, chunked(toolsList(LIMIT)).stream));
     expect(mcpServersBuilt()).toEqual(['memotron']);
+  });
+
+  it('answers the v1 400 invalid_json, unlogged, to a body that fails while it is read', async () => {
+    const services = servicesWithKey();
+    const app = mcpApp(services);
+    let sent = false;
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) {
+          controller.error(new Error('test body stream failed'));
+          return;
+        }
+        sent = true;
+        controller.enqueue(toolsList(CHUNK));
+      }
+    }, { highWaterMark: 0 });
+    const response = await post(app, failing);
+    expect(response.status).toBe(400);
+    expect(response.headers.get('content-type')).toContain('application/problem+json');
+    expect(await response.json()).toMatchObject({ status: 400, code: 'invalid_json', detail: 'The body must be JSON.' });
+    expect(services.logError).not.toHaveBeenCalled();
+    expect(mcpServersBuilt()).toEqual([]);
   });
 
   it('checks the token before the body, as the v1 API does', async () => {
