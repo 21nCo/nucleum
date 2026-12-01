@@ -2,7 +2,8 @@
 # Hosted cubic review settings. cubic bills every changed line of each completed
 # review, so it reviews a PR once when it opens and once more, incrementally,
 # when the PR's owner (or its Linear loop) asks for an end review after the fix
-# rounds (`@cubic-dev-ai incremental review`), not on every push. It skips test
+# rounds (`@cubic-dev-ai incremental review`; a PR cubic never reviewed gets
+# `@cubic-dev-ai review this PR` once instead), not on every push. It skips test
 # snapshots, fixtures and test data, generated output, lockfiles and changelogs,
 # and release and sync PRs. Other code, tests (*.test.*, *.spec.*), docs and
 # READMEs stay reviewed.
@@ -12,7 +13,8 @@ reviews:
   # No review of each push: the end review covers the fix rounds.
   incremental_commits: false
   ignore:
-    # Larger PRs get no automatic review; `@cubic-dev-ai review this PR` still reviews one.
+    # Larger PRs (reviewable added plus removed lines) get no automatic review; a
+    # `@cubic-dev-ai review this PR` comment still reviews one, up to cubic's 50,000-line ceiling.
     max_changed_lines: 10000
     # Release bumps and ports of already-reviewed code from super-functions.next.
     # A comment can still request a review.
@@ -66,21 +68,18 @@ reviews:
       - '.github/**/bun.lockb'
       - '.github/**/Cargo.lock'
       - '.github/**/composer.lock'
-      # Test fixture data. Code inside fixture folders (helpers, generators), their READMEs
-      # and hidden files stay reviewed, as do *.test.* and *.spec.* files.
-      - '**/fixtures/**/*.json'
+      # Test fixture data (*.fixture.json, *.symbols.json and similar, recorded streams, mail,
+      # text). Code, manifests (package.json, tsconfig.json), YAML, READMEs and hidden files
+      # inside fixture folders stay reviewed, as do *.test.* and *.spec.* files.
+      - '**/fixtures/**/*.*.json'
       - '**/fixtures/**/*.jsonl'
-      - '**/fixtures/**/*.yml'
-      - '**/fixtures/**/*.yaml'
       - '**/fixtures/**/*.sse'
       - '**/fixtures/**/*.html'
       - '**/fixtures/**/*.eml'
       - '**/fixtures/**/*.txt'
       - '**/fixtures/**/*.csv'
-      - '**/__fixtures__/**/*.json'
+      - '**/__fixtures__/**/*.*.json'
       - '**/__fixtures__/**/*.jsonl'
-      - '**/__fixtures__/**/*.yml'
-      - '**/__fixtures__/**/*.yaml'
       - '**/__fixtures__/**/*.sse'
       - '**/__fixtures__/**/*.html'
       - '**/__fixtures__/**/*.eml'
