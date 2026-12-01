@@ -4,8 +4,11 @@ import { McpFnError, type McpFnRequestExtra } from '@mcpfn/core';
 import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
   authenticateAppToken,
+  bodyTooLargeProblem,
   createInterfaceApiRouter,
   createRecordSet,
+  invalidJsonProblem,
+  MAX_BODY_BYTES,
   toProblem,
   type InterfaceApiServices
 } from '../api/router.js';
@@ -22,13 +25,6 @@ export interface RegisterInterfaceMcpRoutesInput {
    */
   allowedOrigins?: readonly string[];
 }
-
-/**
- * The most bytes a request body may hold, the v1 API's limit: an MCP tool
- * call carries one v1 call's arguments, and the transport would otherwise
- * buffer up to its own 4 MiB default.
- */
-const MAX_BODY_BYTES = 65_536;
 
 type McpHandler = (request: Request, options?: { authInfo?: McpAuthInfo }) => Promise<Response>;
 
@@ -113,7 +109,9 @@ function methodNotAllowed(): Response {
 
 /**
  * The request with its body read into memory through the shared bounded
- * reader, refusing one over `MAX_BODY_BYTES` with the v1 API's 413 problem:
+ * reader, refusing one over the v1 API's `MAX_BODY_BYTES` with its 413
+ * problem (an MCP tool call carries one v1 call's arguments, and the
+ * transport would otherwise buffer up to its own 4 MiB default):
  * at once when its `Content-Length` says so, otherwise as soon as the bytes
  * read pass the limit, which cancels the rest of the stream. A body that
  * cannot be read whole answers the v1 API's 400 `invalid_json` problem.
@@ -124,8 +122,8 @@ async function withBoundedBody(request: Request): Promise<Request> {
   try {
     body = await createRouteContext(request, {}, { maxBodyBytes: MAX_BODY_BYTES }).text();
   } catch (error) {
-    if (error instanceof PayloadTooLargeError) throw bodyTooLarge();
-    throw new ApiProblem(400, 'invalid_json', 'The body must be JSON.');
+    if (error instanceof PayloadTooLargeError) throw bodyTooLargeProblem();
+    throw invalidJsonProblem();
   }
   const headers = new Headers(request.headers);
   headers.delete('content-length');
@@ -136,11 +134,6 @@ async function withBoundedBody(request: Request): Promise<Request> {
     signal: request.signal,
     ...(hasBody ? { body } : {})
   });
-}
-
-/** The v1 API's answer to a body over its limit. */
-function bodyTooLarge(): ApiProblem {
-  return new ApiProblem(413, 'body_too_large', `The body may hold at most ${MAX_BODY_BYTES} bytes.`);
 }
 
 /**

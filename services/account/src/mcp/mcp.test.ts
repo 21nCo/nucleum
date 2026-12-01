@@ -481,4 +481,25 @@ describe('/mcp body limit', () => {
     expect(mcp.headers.get('content-type')).toBe(v1.headers.get('content-type'));
     expect(await mcp.json()).toEqual(await v1.json());
   });
+
+  it('answers a body that fails while it is read with the problem the v1 API gives', async () => {
+    const headers = { accept: 'application/json, text/event-stream', ...await createKey(['memotron:*']) };
+    const send = (path: string) => harness.app.fetch(new Request(`${base}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"jsonrpc":'));
+          controller.error(new Error('test body stream failed'));
+        }
+      }),
+      duplex: 'half'
+    } as RequestInit));
+    const v1 = await send(`${interfaceContract.memotron.restPath}/nodes`);
+    const mcp = await send('/mcp/memotron');
+    expect(v1.status).toBe(400);
+    expect(mcp.status).toBe(400);
+    expect(mcp.headers.get('content-type')).toBe(v1.headers.get('content-type'));
+    expect(await mcp.json()).toEqual(await v1.json());
+  });
 });
