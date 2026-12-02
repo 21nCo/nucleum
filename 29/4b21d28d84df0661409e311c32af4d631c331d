@@ -1,0 +1,19 @@
+AGENTS.md
+  s_2bae930c36a545::t_07ec24dd5b3e50 164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "294b21d28d84df0661409e311c32af4d631c331d",
+  "prompts": {},
+  "sessions": {
+    "s_2bae930c36a545": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dcfce0d7-5119-492b-90c5-94a93d678e28",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
