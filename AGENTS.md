@@ -158,6 +158,12 @@ For more developer specific information, overrides -> check `local-context.md`
 - Never commit environment secrets; rely on documented environment variables such as `VITE_PRODUCT`, `VITE_STATIC_URL`, account-service `ACCOUNT_*` / `AUTHFN_*` / `DATAFN_*` settings, and debug-sink `DEBUG_SINK_*` settings.
 - Treat user data and analytics integrations cautiously; consult existing stores or services before changing persistence behavior.
 
+### Copied Test Code
+
+- Before writing a test, reuse or extend the shared helpers instead of copying setup or assertions: unit-test fixtures in `tests/fixtures/` (`index.ts`, `database.ts`, `file-upload.ts`, `mutations.ts`, `opfs.ts`, `resources.ts`, `agents.ts`) and `tests/utils/`; the account service's `services/account/src/testing/` (`harness.ts`, `routes.ts`, `oauth.ts`, `outbox.ts`, `disposable-postgres.ts`); the Playwright fixtures in `apps/e2e-playwright/tests/fixtures/` (`e2e-test.ts`, `datafn-seed.ts`) and the capability helpers (`focus-test-helpers.ts`, `memory-test-helpers.ts`, `tasks/task-test-helpers.ts`, `active-session/session-test-support.ts`). Add a case to an existing `it.each`/`test.each` table instead of pasting another test, and move repeated setup into `beforeEach` or a file-local factory.
+- New copies fail review: the Linear loops' `jscpd-new-clones` local gate and the hand-made review loop's copies check reject any copy of at least 10 lines and 100 tokens that `dev` does not have, inside one file or across files. Existing duplication never fails them, even when a change edits it. Check locally with `npx -y jscpd@5.4.3 --baseline-from-ref origin/dev --fail-on-new-clones 0 --format typescript,tsx,javascript,jsx,svelte --min-tokens 100 --min-lines 10 --reporters silent .` (exit 1 means new copies; add `--reporters json --output <temp dir>` to list them, marked `isNew`).
+- Generated files and data tables, such as `client/ui/elements/avatarPicker/avatars.ts`, are listed in `.jscpd.json` and in `sonar.cpd.exclusions` in `.sonarcloud.properties`; add a new one to both instead of reshaping it (the checks read `.jscpd.json` from the base branch, so a new entry applies once it is merged).
+
 ### Additional References
 
 - `deployment/README.md` for infrastructure deployment steps.
@@ -173,6 +179,7 @@ For more developer specific information, overrides -> check `local-context.md`
 ### Non-Negotiable Change Rules
 
 - Any agent fixing issues or bugs, or working on new features, MUST NOT modify existing Playwright or unit tests unless the master explicitly permits each modification.
+- Exception (master decision 2026-12-02): an agent MAY change existing Playwright or unit tests only to remove duplication, by moving repeated setup into `beforeEach`, a file-local factory or a shared helper, or by folding copies into an `it.each`/`test.each` table, when every existing case and assertion still runs with the same inputs and expectations. Dropping, skipping or weakening a test, or changing what it checks, still needs the master's permission.
 - Agents MUST NOT modify user-facing UI or functionality unless the master explicitly confirms the change.
 - Agents MAY add new Playwright or unit tests when working on new features.
 
@@ -189,6 +196,10 @@ For more developer specific information, overrides -> check `local-context.md`
 The Nucleum constitution supersedes conflicting process documents for automated agents. Amendments require maintainer approval, an updated Sync Impact Report, and simultaneous updates to dependent templates. Versioning follows semantic rules: MAJOR for principle removals or redefinitions, MINOR for added principles or material scope expansions, PATCH for clarifications. Compliance is reviewed during major feature plans and code reviews; violations must be remediated before merge.
 
 ### Sync Impact Report
+
+- Version change: 1.12.1 to 1.13.0.
+- Added the Copied Test Code section (master decision 2026-12-02): the shared test helpers to reuse, the new-copies gate the loops and the hand-made review loop run, and where generated files and data tables are excluded.
+- Added an exception to the rule against modifying existing tests: removing duplication is allowed when every existing case and assertion still runs with the same inputs and expectations. No user-facing behavior authorization rules changed.
 
 - Version change: 1.12.0 to 1.12.1.
 - Expanded the Entire hooks section to agent hooks: Claude Code, Codex and Cursor hooks all live in each machine's global agent config, Cursor's through a wrapper that runs Entire in the repo of the first workspace root with Entire set up and enabled, and Entire CLI 0.12.2 is the minimum version. No test or user-facing behavior authorization rules changed.
@@ -241,7 +252,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.12.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-11-19
+**Version**: 1.13.0 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-02
 
 ## Agent hooks (Entire)
 
