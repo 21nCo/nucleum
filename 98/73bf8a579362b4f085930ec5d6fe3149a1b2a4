@@ -1,0 +1,19 @@
+AGENTS.md
+  s_b50c9750a5ffb1::t_ae810e6a6ba45b 163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9873bf8a579362b4f085930ec5d6fe3149a1b2a4",
+  "prompts": {},
+  "sessions": {
+    "s_b50c9750a5ffb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a236c2-5bba-7f30-b0bd-28ab10ef0ea9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
