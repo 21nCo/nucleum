@@ -1,0 +1,23 @@
+.jscpd.json
+  s_7d8f1dbe139271::t_449d1689104c5c 1-14
+.sonarcloud.properties
+  s_7d8f1dbe139271::t_c302cf323e5102 1-6
+AGENTS.md
+  s_7d8f1dbe139271::t_473d500c33236d 161-166,182,200-203,255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89d4252ce2829917a35564f4456e00cfce1214c2",
+  "prompts": {},
+  "sessions": {
+    "s_7d8f1dbe139271": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234b8-8d1a-7091-a591-965e73c66d0d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
