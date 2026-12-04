@@ -1,0 +1,21 @@
+client/shell/navigation/global-commands.ts
+  s_6616a03b5b0d59::t_bfd3aee2638363 53-56,58
+client/shell/navigation/go-back-command.test.ts
+  s_6616a03b5b0d59::t_f151200788b40b 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87f77024771a4d2a068e0847bd4947b73cb01f9f",
+  "prompts": {},
+  "sessions": {
+    "s_6616a03b5b0d59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4de99eb2-0cc4-4c5f-9306-3cc9c4995862",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
