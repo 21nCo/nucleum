@@ -2,7 +2,10 @@
 
 <script lang="ts">
   import { get } from "svelte/store";
-  import type { ContextActionsEntry } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import {
+    contextActions,
+    type ContextActionsEntry
+  } from "@nucleum/shell/topNav/contextZone/context-actions";
   import {
     findContextActionByKey,
     flattenContextActions,
@@ -15,7 +18,13 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
-  import { isPlainPageKey } from "@nucleum/shell/shortcuts/page-keys";
+  import {
+    hasLayerInFront,
+    isKeyTargetPane,
+    isPlainPageKey
+  } from "@nucleum/shell/shortcuts/page-keys";
+  import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
+  import { Action } from "@nucleum/client/config/action.enum";
   import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
   import context from "@nucleum/client/runtime/context.store";
@@ -88,6 +97,45 @@
     }
     void run();
   }
+
+  /**
+   * The edit mode shortcut (Cmd+E) toggles the open resource's own edit mode
+   * when its menu has Edit, also from inside its editor, so it can close edit
+   * mode; an open editor saves its pending changes first, as Done does, and
+   * the toggle runs only if that resource is still the active one then. It
+   * works with single-key shortcuts off. Without such a resource the
+   * shortcut runner toggles the app menu's edit mode as before.
+   */
+  function onEditShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.repeat) return;
+    if (!event.metaKey && !event.ctrlKey) return;
+    if (!keyboardShortcuts.checkShortcut(event, Action.EDIT_MODE)) return;
+    if ($context.embed === Embed.HANDSET || hasLayerInFront()) return;
+    const entry = get(contextActions.active);
+    if (!entry || !isKeyTargetPane(entry.pane)) return;
+    let menu;
+    try {
+      menu = entry.resolve();
+    } catch (error) {
+      logger.error({ at: "ContextActionKeys - edit", error });
+      return;
+    }
+    const action = flattenContextActions(menu, {
+      hasActionHandler: Boolean(entry.onAction)
+    }).find((item) => item.item.value === ResourceActionType.EDIT);
+    if (!action) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const report = (error: unknown) =>
+      logger.error({ at: "ContextActionKeys - edit", error });
+    finishEditMode(entry.id, () => {
+      if (get(contextActions.active)?.key !== entry.key) return;
+      runContextAction(action, {
+        runCommand: (command) => requireCommandHost().runAction(command),
+        onAction: entry.onAction
+      }).catch(report);
+    }).catch(report);
+  }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onkeydowncapture={onEditShortcut} />
