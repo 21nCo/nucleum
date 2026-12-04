@@ -188,6 +188,38 @@ describe("Cmd+E on an open resource", () => {
     expect(edits).toEqual(["node:1"]);
   });
 
+  it("keeps taking a held key's repeats after the resource is gone, until Cmd is released", async () => {
+    const edits: string[] = [];
+    const unregister = contextActions.register(BASE_CONTEXT_ZONE_PANE, {
+      id: "node:1",
+      resource: "node",
+      resolve: menu([
+        { value: "edit", callback: async () => void edits.push("node:1") }
+      ])
+    });
+    contextZone.activatePane(BASE_CONTEXT_ZONE_PANE.id);
+
+    expect(await pressEditShortcut()).toBe(true);
+    unregister();
+    expect(await pressEditShortcut(window, { repeat: true })).toBe(true);
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: "Meta" }));
+    expect(await pressEditShortcut(window, { repeat: true })).toBe(false);
+    expect(edits).toEqual(["node:1"]);
+  });
+
+  it("leaves a held plain letter to the editor after Cmd+E", async () => {
+    openEditableNode();
+    expect(await pressEditShortcut()).toBe(true);
+    const letter = new KeyboardEvent("keydown", {
+      key: "e",
+      code: "KeyE",
+      repeat: true,
+      cancelable: true
+    });
+    window.dispatchEvent(letter);
+    expect(letter.defaultPrevented).toBe(false);
+  });
+
   it("leaves the press to another command bound to the same keys first", async () => {
     configureShortcutHost({
       defaults: {

@@ -98,6 +98,18 @@
     void run();
   }
 
+  /** The key of a held edit mode shortcut a resource took, until released. */
+  let heldEditKey: string | undefined;
+
+  /**
+   * Forgets the held edit mode shortcut once its key or its Cmd/Ctrl is
+   * released; macOS may send no keyup for a letter while Cmd is down.
+   */
+  function releaseEditKey(event: KeyboardEvent) {
+    if (event.code === heldEditKey || (!event.metaKey && !event.ctrlKey))
+      heldEditKey = undefined;
+  }
+
   /**
    * The edit mode shortcut (Cmd+E) toggles the open resource's own edit mode
    * when its menu has Edit, also from inside its editor, so it can close edit
@@ -107,11 +119,18 @@
    * shortcut runner toggles the app menu's edit mode as before. The press is
    * resolved as the shortcut runner resolves it, so another command bound to
    * the same keys keeps it, and a held key's repeats are taken without
-   * toggling again.
+   * toggling again, until the key is released, even if another pane is
+   * active by then.
    */
   function onEditShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
-    if (!event.metaKey && !event.ctrlKey) return;
+    const isModified = event.metaKey || event.ctrlKey;
+    if (isModified && event.repeat && event.code === heldEditKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!isModified) return;
     const { shortcut } = keyboardShortcuts.resolveShortcut(event, {
       isRegistered: (action) => !!requireCommandHost().resolveAction(action)
     });
@@ -132,6 +151,7 @@
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
+    heldEditKey = event.code;
     if (event.repeat) return;
     const report = (error: unknown) =>
       logger.error({ at: "ContextActionKeys - edit", error });
@@ -145,4 +165,9 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} onkeydowncapture={onEditShortcut} />
+<svelte:window
+  onkeydown={onKeydown}
+  onkeydowncapture={onEditShortcut}
+  onkeyup={releaseEditKey}
+  onblur={() => (heldEditKey = undefined)}
+/>
