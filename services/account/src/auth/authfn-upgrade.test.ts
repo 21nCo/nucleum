@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { authFnPasswordPlugin } from '@authfn/password';
-import { authfn } from 'authfn';
+import { authfn, type AuthFnTwoFactorEnrollmentRecord } from 'authfn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
@@ -13,10 +13,10 @@ const password = 'test-initial-password';
 let harness: AccountTestHarness;
 let handle: (request: Request) => Response | Promise<Response>;
 
-beforeEach(() => {
-  harness = createAccountTestHarness({ enableRateLimit: false });
+function useHarness(options: Parameters<typeof createAccountTestHarness>[0]) {
+  harness = createAccountTestHarness(options);
   handle = (request) => harness.app.fetch(request);
-});
+}
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -73,6 +73,8 @@ function setDisabled(id: string, disabled: boolean) {
 }
 
 describe('AuthFn upgrade at the account boundary', () => {
+  beforeEach(() => useHarness({ enableRateLimit: false }));
+
   it('applies one normalized email OTP send budget across sign-in and password reset', async () => {
     for (let i = 0; i < 10; i += 1) {
       await data(await call('/otp/send', { email, purpose: 'sign-in' }));
@@ -114,13 +116,17 @@ describe('AuthFn upgrade at the account boundary', () => {
     expect(await data(await call('/sign-in/password', { email, password: newPassword }))).toMatchObject({ session: { actorId: userId } });
   });
 
-  it('denies disabled accounts and leaves an unspent native code available after re-enabling', async () => {
+  it('denies disabled-account session lookup, OTP sign-in and native handoff', async () => {
     const { headers, userId } = await signUp();
     const { code } = await data<{ code: string }>(await call('/handoff/native/start', {}, headers));
     await setDisabled(userId, true);
     expect(await data(await call('/session', undefined, headers))).toMatchObject({ session: null });
     await refusal(await call('/otp/verify', await sendOtp('sign-in')), 401, 'AUTHFN_SESSION_REVOKED');
     await refusal(await call('/handoff/native/exchange', { code }), 401, 'AUTHFN_SESSION_REVOKED');
+
+    const passwordSignIn = await call('/sign-in/password', { email, password });
+    expect(await data(passwordSignIn)).toMatchObject({ session: { actorId: userId } });
+    expect(await data(await call('/session', undefined, sessionHeaders(passwordSignIn)))).toMatchObject({ session: null });
 
     await setDisabled(userId, false);
     expect(await data(await call('/handoff/native/exchange', { code }))).toMatchObject({ session: { actorId: userId } });
@@ -144,8 +150,29 @@ describe('AuthFn upgrade at the account boundary', () => {
     expect(await data(await call('/sign-in/password', { email, password }))).toMatchObject({ session: { actorId: userId } });
   });
 
+  it('revokes the unverified password and its sessions on the first OTP sign-in', async () => {
+    const { headers, userId } = await signUp();
+    const { token } = await data<{ token: string }>(
+      await call('/sign-in/password', { email, password, sessionMode: 'bearer' })
+    );
+    const bearer = { authorization: `Bearer ${token}` };
+    for (const credential of [headers, bearer]) {
+      expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: { actorId: userId } });
+    }
+
+    const otp = await sendOtp('sign-in');
+    const response = await call('/otp/verify', otp);
+    expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['email-otp'] } });
+    expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
+    for (const credential of [headers, bearer]) {
+      expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: null });
+    }
+    await refusal(await call('/sign-in/password', { email, password }), 401, 'AUTHFN_INVALID_CREDENTIALS');
+    await refusal(await call('/otp/verify', otp), 409, 'AUTHFN_OTP_REPLAYED');
+  });
+
   it('checks the password before disclosing that the email is unverified when verification is required', async () => {
-    useConfiguredAuth({ requireVerifiedEmail: true });
+    requireVerifiedEmailForPasswordSignIn();
     await signUp();
     await refusal(await call('/sign-in/password', { email, password: 'test-incorrect-password' }), 401, 'AUTHFN_INVALID_CREDENTIALS');
     await refusal(await call('/sign-in/password', { email, password }), 403, 'AUTHFN_EMAIL_NOT_VERIFIED');
@@ -209,23 +236,51 @@ describe('AuthFn upgrade at the account boundary', () => {
     if (id === 'test-request-id') expect(requestId).toBe(id);
     else expect(requestId).toMatch(/^req_[0-9a-f]+$/);
   });
+
+  it('refuses TOTP enrollment without an encryption key and leaves password sign-in available', async () => {
+    const { headers, userId } = await signUp();
+    await refusal(await call('/2fa/enroll', {}, headers), 400, 'AUTHFN_CONFIG_INVALID');
+    expect(await readEnrollment(userId)).toBeNull();
+    expect(await data(await call('/sign-in/password', { email, password }))).toMatchObject({ session: { actorId: userId } });
+  });
 });
 
 describe('configured account TOTP', () => {
+  beforeEach(() => {
+    const key = randomBytes(32);
+    useHarness({ twoFactorKeyResolver: () => key });
+  });
+
   it('locks TOTP across password challenges and accepts a valid code after lockout expires', async () => {
     const { challenge, secret, userId } = await enroll();
-    const validCodes = [-1, 0, 1].map((offset) => totp(secret, offset));
-    const wrongCode = ['000000', '000001', '000002', '000003'].find((code) => !validCodes.includes(code))!;
-    for (let i = 0; i < 2; i += 1) {
+    const initialAttemptCount = (await readEnrollment(userId))?.failedAttemptCount ?? 0;
+    for (let i = 0; i < 9; i += 1) {
+      if (i === 5) vi.setSystemTime(Date.now() + 61_000);
+      const wrongCode = incorrectTotp(secret);
       await refusal(await challenge(await pendingChallenge(), wrongCode), 400, 'AUTHFN_2FA_INVALID_CODE');
     }
-    const lockedChallenge = await pendingChallenge();
-    await refusal(await challenge(lockedChallenge, totp(secret)), 429, 'AUTHFN_RATE_LIMITED');
+    expect(await readEnrollment(userId)).toMatchObject({
+      failedAttemptCount: initialAttemptCount + 9,
+      lockedUntil: null
+    });
+    await refusal(await challenge(await pendingChallenge(), incorrectTotp(secret)), 400, 'AUTHFN_2FA_INVALID_CODE');
+    const lockedEnrollment = await readEnrollment(userId);
+    const expiresAt = new Date(Date.now() + 900_000);
+    expect(lockedEnrollment).toMatchObject({ lockedUntil: expiresAt });
+    expect(lockedEnrollment?.failedAttemptCount).toBeGreaterThan(initialAttemptCount + 9);
 
-    vi.setSystemTime(Date.now() + 61_000);
+    const lockedChallenge = await pendingChallenge();
+    const error = await refusal(await challenge(lockedChallenge, totp(secret)), 429, 'AUTHFN_RATE_LIMITED');
+    expect(error.details).toMatchObject({ scope: 'two-factor', reason: 'enrollment-locked', resetAt: expiresAt.toISOString() });
+    expect(await readEnrollment(userId)).toEqual(lockedEnrollment);
+
+    vi.setSystemTime(expiresAt);
     const response = await challenge(await pendingChallenge(), totp(secret));
     expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
     expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
+    const unlockedEnrollment = await readEnrollment(userId);
+    expect(unlockedEnrollment).toMatchObject({ lockedUntil: null });
+    expect(unlockedEnrollment?.failedAttemptCount).toBeGreaterThan(lockedEnrollment?.failedAttemptCount ?? 0);
   });
 
   it('allows only one of two concurrent challenges to spend the same recovery code', async () => {
@@ -239,34 +294,44 @@ describe('configured account TOTP', () => {
   });
 });
 
-/** Supplies test-only TOTP key material and opt-in password policy to the account's AuthFn routes. */
-function useConfiguredAuth({ requireVerifiedEmail = false } = {}) {
+/** Exercises the AuthFn route with the opt-in verified-email policy enabled. */
+function requireVerifiedEmailForPasswordSignIn() {
   const { config } = accountAuthfn(harness.regions);
-  const key = randomBytes(32);
   const server = authfn({
     ...config,
-    plugins: requireVerifiedEmail ? config.plugins?.map((plugin) => plugin.name === 'password'
+    plugins: config.plugins.map((plugin) => plugin.name === 'password'
       ? authFnPasswordPlugin({ requireEmailVerifiedForSignIn: true })
-      : plugin) : config.plugins
+      : plugin)
   }).createServer({
     database: harness.database,
     pluginRuntime: {
       emailOtp: { delivery: harness.delivery },
-      socialOAuth: { ...harness.oauth.oauthPlugin, providers: harness.oauth.oauthProviders },
-      twoFactor: { encryptionKeyResolver: () => key, maxFailedAttempts: 2, lockoutSeconds: 60 }
+      socialOAuth: { ...harness.oauth.oauthPlugin, providers: harness.oauth.oauthProviders }
     }
   });
   handle = (request) => server.router.handle(request);
 }
 
 async function enroll() {
-  useConfiguredAuth();
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-02T03:04:05Z') });
   const { headers, userId } = await signUp();
   const { secret, recoveryCodes } = await data<{ secret: string; recoveryCodes: string[] }>(await call('/2fa/enroll', {}, headers));
   await data(await call('/2fa/confirm', { code: totp(secret) }, headers));
   vi.setSystemTime(Date.now() + 30_000);
   return { secret, recoveryCodes, userId, challenge: (challengeId: string, code: string) => call('/2fa/challenge', { challengeId, code }) };
+}
+
+function readEnrollment(userId: string) {
+  return harness.database.findOne<Pick<AuthFnTwoFactorEnrollmentRecord, 'failedAttemptCount' | 'lockedUntil'>>({
+    model: 'two_factor_enrollments',
+    namespace: ACCOUNT_AUTH_NAMESPACE,
+    where: [{ field: 'userId', operator: 'eq', value: userId }]
+  });
+}
+
+function incorrectTotp(secret: string) {
+  const validCodes = [-1, 0, 1].map((offset) => totp(secret, offset));
+  return ['000000', '000001', '000002', '000003'].find((code) => !validCodes.includes(code))!;
 }
 
 async function pendingChallenge() {

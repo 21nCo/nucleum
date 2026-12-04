@@ -17,6 +17,7 @@ import {
   type OAuthTokenExchangeDiagnostic,
   type SocialOAuthPluginRuntimeConfig
 } from "@authfn/social-oauth";
+import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { ACCOUNT_AUTH_NAMESPACE } from "./auth/constants.js";
@@ -75,6 +76,8 @@ export interface CreateAccountAuthInput {
   regionLookupStore?: ConditionalKVStoreAdapter;
   oauthProviders?: AccountOAuthProviders;
   oauthPlugin?: Omit<SocialOAuthPluginRuntimeConfig, "providers">;
+  /** Resolves the key used to encrypt and decrypt TOTP enrollment secrets. */
+  twoFactorKeyResolver?: TwoFactorPluginRuntimeConfig["encryptionKeyResolver"];
   rateLimit?: AuthFnRateLimitConfig;
   observability?: SuperfunctionObservability<AuthFnEvent>;
 }
@@ -161,7 +164,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         providers: oauthProviders
       },
       twoFactor: {
-        issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus"
+        issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
+        encryptionKeyResolver: input.twoFactorKeyResolver
       }
     }
   });
