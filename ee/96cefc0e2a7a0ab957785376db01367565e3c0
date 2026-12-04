@@ -1,0 +1,23 @@
+client/shell/navigation/global-commands.ts
+  s_b279a0f1e2db62::t_a2741472f72717 55-56
+client/surfaces/commandBar/ContextActionKeys.edit-shortcut.test.ts
+  s_b279a0f1e2db62::t_7c550b4277fc95 155-167,240-243,248,251
+client/surfaces/commandBar/ContextActionKeys.svelte
+  s_b279a0f1e2db62::t_8731619dad0d6e 161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee96cefc0e2a7a0ab957785376db01367565e3c0",
+  "prompts": {},
+  "sessions": {
+    "s_b279a0f1e2db62": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4152545c-504e-4181-a06c-f5e96b804d39",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
