@@ -1,0 +1,21 @@
+client/surfaces/commandBar/ContextActionKeys.edit-shortcut.test.ts
+  s_8844a259d588e3::t_08c78dd7d9108d 140-154
+client/surfaces/commandBar/ContextActionKeys.svelte
+  s_8844a259d588e3::t_49a3eef6e793ff 117-118,161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "837b25c82892096037eb284837e00998ac4b27c4",
+  "prompts": {},
+  "sessions": {
+    "s_8844a259d588e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24019-be70-74b3-b367-a614edea8d0e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
