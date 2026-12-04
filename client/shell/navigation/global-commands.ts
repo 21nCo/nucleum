@@ -50,7 +50,12 @@ export const shellCommands = {
     label: "Go back",
     isMeta: true,
     type: ActionType.FUNCTION,
+    /**
+     * Goes back along the access trail from an open resource page, as the
+     * page's own back control does, otherwise back in the browser history.
+     */
     fn: async () => {
+      if (navigation.backInTrail()) return;
       navigation.goBack();
     }
   },
