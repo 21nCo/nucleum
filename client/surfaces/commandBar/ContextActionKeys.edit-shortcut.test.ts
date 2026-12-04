@@ -137,6 +137,21 @@ describe("Cmd+E on an open resource", () => {
     expect(steps).toEqual(["save", "toggle"]);
   });
 
+  it("leaves edit mode alone when another pane takes the keys during the save", async () => {
+    const split = { id: "split", layer: 0 };
+    release.push(contextZone.registerPane(split));
+    const edits = openEditableNode();
+    release.push(
+      registerEditModeFinisher("node:1", async () => {
+        contextZone.activatePane(split.id);
+        return true;
+      })
+    );
+
+    expect(await pressEditShortcut()).toBe(true);
+    expect(edits).toEqual([]);
+  });
+
   it("keeps edit mode open when the save fails", async () => {
     const edits: string[] = [];
     release.push(

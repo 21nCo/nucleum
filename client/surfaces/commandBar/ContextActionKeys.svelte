@@ -114,7 +114,8 @@
    * The edit mode shortcut (Cmd+E) toggles the open resource's own edit mode
    * when its menu has Edit, also from inside its editor, so it can close edit
    * mode; an open editor saves its pending changes first, as Done does, and
-   * the toggle runs only if that resource is still the active one then. It
+   * the toggle runs only if that resource is still the active one, in the
+   * pane keys go to, then. It
    * works with single-key shortcuts off. Without such a resource the
    * shortcut runner toggles the app menu's edit mode as before. The press is
    * resolved as the shortcut runner resolves it, so another command bound to
@@ -157,6 +158,7 @@
       logger.error({ at: "ContextActionKeys - edit", error });
     finishEditMode(entry.id, () => {
       if (get(contextActions.active)?.key !== entry.key) return;
+      if (!isKeyTargetPane(entry.pane)) return;
       runContextAction(action, {
         runCommand: (command) => requireCommandHost().runAction(command),
         onAction: entry.onAction
