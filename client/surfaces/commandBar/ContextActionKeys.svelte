@@ -104,12 +104,18 @@
    * mode; an open editor saves its pending changes first, as Done does, and
    * the toggle runs only if that resource is still the active one then. It
    * works with single-key shortcuts off. Without such a resource the
-   * shortcut runner toggles the app menu's edit mode as before.
+   * shortcut runner toggles the app menu's edit mode as before. The press is
+   * resolved as the shortcut runner resolves it, so another command bound to
+   * the same keys keeps it, and a held key's repeats are taken without
+   * toggling again.
    */
   function onEditShortcut(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat) return;
+    if (event.defaultPrevented) return;
     if (!event.metaKey && !event.ctrlKey) return;
-    if (!keyboardShortcuts.checkShortcut(event, Action.EDIT_MODE)) return;
+    const { shortcut } = keyboardShortcuts.resolveShortcut(event, {
+      isRegistered: (action) => !!requireCommandHost().resolveAction(action)
+    });
+    if (shortcut?.action !== Action.EDIT_MODE) return;
     if ($context.embed === Embed.HANDSET || hasLayerInFront()) return;
     const entry = get(contextActions.active);
     if (!entry || !isKeyTargetPane(entry.pane)) return;
@@ -126,6 +132,7 @@
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat) return;
     const report = (error: unknown) =>
       logger.error({ at: "ContextActionKeys - edit", error });
     finishEditMode(entry.id, () => {

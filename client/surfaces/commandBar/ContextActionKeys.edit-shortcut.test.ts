@@ -16,6 +16,7 @@ import { contextActions } from "@nucleum/shell/topNav/contextZone/context-action
 import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
 import { syncSingleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-host";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { ModifierKey } from "@21n/ui/elements/keyboard/keyboard.type";
 import { Action } from "@nucleum/client/config/action.enum";
 import ContextActionKeys from "./ContextActionKeys.svelte";
@@ -25,11 +26,15 @@ async function settle() {
 }
 
 /** Presses Cmd+E on the window; returns whether the press was taken. */
-async function pressEditShortcut(target: EventTarget = window) {
+async function pressEditShortcut(
+  target: EventTarget = window,
+  { repeat = false } = {}
+) {
   const event = new KeyboardEvent("keydown", {
     key: "e",
     code: "KeyE",
     metaKey: true,
+    repeat,
     bubbles: true,
     cancelable: true
   });
@@ -59,6 +64,11 @@ describe("Cmd+E on an open resource", () => {
       },
       configurableActions: () => []
     });
+    configureCommandHost({
+      resolveAction: (slug) => ({ slug }) as never,
+      runAction: vi.fn(),
+      runResourceAction: vi.fn()
+    });
     release.push(contextZone.host());
     release.push(contextZone.registerPane(BASE_CONTEXT_ZONE_PANE));
     const keys = render(ContextActionKeys);
@@ -72,7 +82,8 @@ describe("Cmd+E on an open resource", () => {
     syncSingleKeyShortcutsEnabled(true);
   });
 
-  it("toggles the resource's edit mode instead of the app's", async () => {
+  /** Opens node:1 with an Edit item; returns the edits it records. */
+  function openEditableNode() {
     const edits: string[] = [];
     release.push(
       contextActions.register(BASE_CONTEXT_ZONE_PANE, {
@@ -84,6 +95,11 @@ describe("Cmd+E on an open resource", () => {
       })
     );
     contextZone.activatePane(BASE_CONTEXT_ZONE_PANE.id);
+    return edits;
+  }
+
+  it("toggles the resource's edit mode instead of the app's", async () => {
+    const edits = openEditableNode();
 
     expect(await pressEditShortcut()).toBe(true);
     expect(edits).toEqual(["node:1"]);
@@ -91,17 +107,7 @@ describe("Cmd+E on an open resource", () => {
 
   it("works with single-key shortcuts off", async () => {
     syncSingleKeyShortcutsEnabled(false);
-    const edits: string[] = [];
-    release.push(
-      contextActions.register(BASE_CONTEXT_ZONE_PANE, {
-        id: "node:1",
-        resource: "node",
-        resolve: menu([
-          { value: "edit", callback: async () => void edits.push("node:1") }
-        ])
-      })
-    );
-    contextZone.activatePane(BASE_CONTEXT_ZONE_PANE.id);
+    const edits = openEditableNode();
 
     expect(await pressEditShortcut()).toBe(true);
     expect(edits).toEqual(["node:1"]);
@@ -167,18 +173,30 @@ describe("Cmd+E on an open resource", () => {
   });
 
   it("leaves the press alone while a dialog is open", async () => {
-    const edits: string[] = [];
-    release.push(
-      contextActions.register(BASE_CONTEXT_ZONE_PANE, {
-        id: "node:1",
-        resource: "node",
-        resolve: menu([
-          { value: "edit", callback: async () => void edits.push("node:1") }
-        ])
-      })
-    );
-    contextZone.activatePane(BASE_CONTEXT_ZONE_PANE.id);
+    const edits = openEditableNode();
     document.body.innerHTML = "<dialog open></dialog>";
+
+    expect(await pressEditShortcut()).toBe(false);
+    expect(edits).toEqual([]);
+  });
+
+  it("takes a held key's repeats without toggling again", async () => {
+    const edits = openEditableNode();
+
+    expect(await pressEditShortcut()).toBe(true);
+    expect(await pressEditShortcut(window, { repeat: true })).toBe(true);
+    expect(edits).toEqual(["node:1"]);
+  });
+
+  it("leaves the press to another command bound to the same keys first", async () => {
+    configureShortcutHost({
+      defaults: {
+        [Action.CMD]: { key: "e", modifiers: [ModifierKey.META] },
+        [Action.EDIT_MODE]: { key: "e", modifiers: [ModifierKey.META] }
+      },
+      configurableActions: () => []
+    });
+    const edits = openEditableNode();
 
     expect(await pressEditShortcut()).toBe(false);
     expect(edits).toEqual([]);
