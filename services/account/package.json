@@ -10,7 +10,10 @@
     "build": "tsc",
     "start": "node dist/node.js",
     "typecheck": "tsc --noEmit",
-    "db:generate": "superfunctions generate-schema --config ./superfunctions.config.mjs --library authfn --adapter drizzle --output ./src/db/generated --force",
+    "db:generate": "npm run authfn:generate",
+    "authfn:generate": "superfunctions generate-schema --config ./superfunctions.config.mjs --library authfn --adapter drizzle --output ./src/db/generated --force",
+    "authfn:migration:generate": "drizzle-kit generate --dialect postgresql --schema ./src/db/generated/authfn-schema.ts --out ./drizzle/authfn",
+    "authfn:migrate": "tsx scripts/authfn-migrate.ts",
     "datafn:generate": "NODE_OPTIONS='--import tsx' datafn generate --adapter drizzle --database postgres --schema ./src/datafn/sync.datafn.ts --output ./src/db/generated/datafn",
     "db:push": "drizzle-kit push --dialect postgresql --schema ./src/db/generated/authfn-schema.ts",
     "db:push:local": "drizzle-kit push --dialect postgresql --schema ./src/db/generated/authfn-schema.ts --url \"$(node --env-file=.env.local -p 'process.env.DATABASE_URL')\"",
@@ -49,7 +52,8 @@
     "test:e2e:apifn:postgres": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/postgres.json",
     "test:e2e:apifn:dynamodb": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/dynamodb.json",
     "test:datafn:migrations": "tsx src/testing/run-datafn-migrations.ts",
-    "test:filefn:migrations": "tsx src/testing/run-filefn-migrations.ts"
+    "test:filefn:migrations": "tsx src/testing/run-filefn-migrations.ts",
+    "test:authfn:migrations": "tsx src/testing/run-authfn-migrations.ts"
   },
   "dependencies": {
     "@21n/file-processing": "*",
@@ -75,6 +79,7 @@
     "@logfn/core": "0.1.0",
     "@mcpfn/core": "0.3.0",
     "@mcpfn/datafn": "0.2.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nucleum/schema": "*",
     "@searchfn/adapter-memory": "0.1.0",
     "@searchfn/adapter-opensearch": "0.1.0",
@@ -95,10 +100,11 @@
   "devDependencies": {
     "@apidevtools/swagger-parser": "^12.1.0",
     "@apifn/cli": "0.1.4",
+    "@authfn/schema-plugin": "0.1.5",
     "@cloudflare/workers-types": "^4.20260423.0",
     "@datafn/cli": "0.1.4",
     "@mcpfn/testing": "0.1.0",
-    "@superfunctions/cli": "0.2.0",
+    "@superfunctions/cli": "0.2.4",
     "@testfn/core": "^0.0.2",
     "@types/node": "^22.0.0",
     "cac": "^6.7.14",

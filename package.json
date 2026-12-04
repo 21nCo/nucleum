@@ -101,7 +101,7 @@
     "setup:ios:whisper": "node tools/ios/setup-whisper.mjs",
     "build:memotron-share": "turbo run build --filter=memotron-share",
     "clean": "turbo run clean",
-    "check:architecture": "node --test tools/check/*.test.mjs && node tools/check/architecture.mjs && node tools/check/dependency-docs.mjs",
+    "check:architecture": "node --test tools/check/*.test.mjs tools/ci/*.test.mjs && node tools/check/architecture.mjs && node tools/check/dependency-docs.mjs",
     "check:type-ownership": "node tools/check/type-ownership.mjs"
   },
   "packageManager": "npm@10.0.0",
