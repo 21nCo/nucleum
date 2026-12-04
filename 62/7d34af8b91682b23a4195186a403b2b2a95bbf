@@ -1,0 +1,18 @@
+package-lock.json
+  h_a39f9495f9ec1d 4482-4487,4768-4773,5937-5942,7463-7474,13631-13636,15141-15146,15177-15182,15291-15296,18631-18636,18674-18679
+package.json
+  h_a39f9495f9ec1d 116
+services/account/src/auth/authfn-upgrade.test.ts
+  h_a39f9495f9ec1d 1-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "627d34af8b91682b23a4195186a403b2b2a95bbf",
+  "prompts": {},
+  "humans": {
+    "h_a39f9495f9ec1d": {
+      "author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
