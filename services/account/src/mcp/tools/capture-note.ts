@@ -1,7 +1,7 @@
 import { structuredResult, type McpFnObjectSchema, type McpFnToolDefinition } from '@mcpfn/core';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { validationProblem, type ApiFieldError } from '../../api/problem.js';
-import { MAX_RECORD_SET, type RecordSetWrite } from '../../api/router.js';
+import { MAX_BODY_BYTES, MAX_RECORD_SET, type RecordSetWrite } from '../../api/router.js';
 import { buildNoteTree, noteTreeSize } from './note-tree.js';
 import {
   IDEMPOTENCY_ARGUMENT,
@@ -11,8 +11,8 @@ import {
   type McpCaller
 } from './shared.js';
 
-/** The longest note text: the v1 API's body limit. */
-const MAX_TEXT_LENGTH = 65_536;
+/** Leaves room in the request for JSON escapes, a full title and key, and the JSON-RPC envelope. */
+const MAX_TEXT_LENGTH = 9_700;
 /** The most lines a note holds: one record per line beside its root fits one v1 record-set write. */
 const MAX_LINES = MAX_RECORD_SET - 1;
 const MAX_TITLE_LENGTH = 1_024;
@@ -55,7 +55,7 @@ function inputErrors({ text, title }: CaptureNoteInput): ApiFieldError[] {
   const errors: ApiFieldError[] = [];
   if (typeof text !== 'string' || text.trim() === '') {
     errors.push({ pointer: '/text', detail: 'text must hold some text.' });
-  } else if (text.length > MAX_TEXT_LENGTH) {
+  } else if ([...text].length > MAX_TEXT_LENGTH) {
     errors.push({ pointer: '/text', detail: `text may hold at most ${MAX_TEXT_LENGTH} characters.` });
   } else if (noteTreeSize(text) - 1 > MAX_LINES) {
     errors.push({ pointer: '/text', detail: `text may hold at most ${MAX_LINES} lines.` });
@@ -84,7 +84,8 @@ export function captureNoteTool(app: InterfaceApp): McpFnToolDefinition<McpCalle
       'below them; `>`, `"` or `“` and a space quotes; `!` and a space callouts; three backticks code; `-` or `*` and ' +
       'a space list items; `+`, `[ ]`, `[]` or `[x]` and a space, or `- [ ]` or `- [x]` and two spaces, checklist ' +
       'items; `1.` and a space numbered items; a line of only `---` or `===` a divider; any other line text. ' +
-      `\`text\` may hold ${MAX_LINES} lines. \`title\` defaults to the first line, cut to 100 characters. ` +
+      `\`text\` may hold ${MAX_LINES} lines. The whole JSON-RPC request, including the envelope and all arguments, must fit in ${MAX_BODY_BYTES} UTF-8 bytes. ` +
+      '\`title\` defaults to the first line, cut to 100 characters. ' +
       'Returns `{ note, blocks }`: the note node and its block nodes in line order. ' +
       `Requires ${scopes.write}${app === 'nucleum' ? '' : ' (or nucleum)'}. ` +
       `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`,

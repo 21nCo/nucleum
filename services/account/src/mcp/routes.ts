@@ -1,10 +1,15 @@
 import type { Hono } from 'hono';
+import { createRouteContext, PayloadTooLargeError, type Router } from '@superfunctions/http';
 import { McpFnError, type McpFnRequestExtra } from '@mcpfn/core';
+import { isJsonContentType } from '@modelcontextprotocol/sdk/shared/mediaType.js';
 import { interfaceApps, type InterfaceApp } from '@nucleum/schema/interfaces';
 import {
   authenticateAppToken,
+  bodyTooLargeProblem,
   createInterfaceApiRouter,
   createRecordSet,
+  invalidJsonProblem,
+  MAX_BODY_BYTES,
   toProblem,
   type InterfaceApiServices
 } from '../api/router.js';
@@ -40,8 +45,12 @@ interface McpAuthInfo {
  * scopes allow. Only POST is served: a stateless server never sends on a
  * standalone SSE stream and keeps no session to delete, so GET, DELETE and
  * every other method answer 405 before any token check or server is built.
- * A browser request must come from one of `allowedOrigins`.
- * Tools call the app's v1 API as the token. A failure outside
+ * A browser request must come from one of `allowedOrigins`. A body over
+ * the v1 API's 65,536 bytes answers its 413 `body_too_large` problem before
+ * the transport parses it, whether or not it declares a `Content-Length`,
+ * and a body that fails while it is read answers the v1 400 `invalid_json`.
+ * Tools call the app's v1 API as the token, through a router built for the
+ * app on its first API call and reused after. A failure outside
  * a tool answers with the problem the v1 API would give, and only its class
  * is logged, never its message, which can quote stored content.
  */
@@ -69,24 +78,104 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
     }
     return handler;
   };
-  const routers = new Map(interfaceApps.map((app) => [app, createInterfaceApiRouter(app, input.services)]));
+  const routers = new Map<InterfaceApp, Router>();
+  const routerFor = (app: InterfaceApp): Router => {
+    let router = routers.get(app);
+    if (!router) {
+      router = createInterfaceApiRouter(app, input.services);
+      routers.set(app, router);
+    }
+    return router;
+  };
   input.app.all('/mcp/:app', async (c) => {
     const app = c.req.param('app') as InterfaceApp;
-    const router = routers.get(app);
-    if (!router) return new ApiProblem(404, 'not_found', 'No MCP server is served at this path.').toResponse();
+    if (!interfaceApps.includes(app)) {
+      return new ApiProblem(404, 'not_found', 'No MCP server is served at this path.').toResponse();
+    }
     if (c.req.method !== 'POST') return methodNotAllowed();
     try {
-      const authInfo = await authenticate(app, c.req.raw, input.services, (request) => router.handle(request));
-      return await (await handlerFor(app))(c.req.raw, { authInfo });
+      const authInfo = await authenticate(app, c.req.raw, input.services, (request) => routerFor(app).handle(request));
+      const refusal = refuseHeaders(c.req.raw, allowedOrigins);
+      if (refusal) return refusal;
+      const request = await withBoundedBody(c.req.raw);
+      return await (await handlerFor(app))(request, { authInfo });
     } catch (error) {
       return toProblem(error, input.services, `MCP ${app} request failed`).toResponse();
     }
   });
 }
 
+/** Applies the stateless MCP transport's header checks before any body is read. */
+function refuseHeaders(request: Request, allowedOrigins: readonly string[]): Response | undefined {
+  const origin = request.headers.get('origin');
+  if (origin !== null && !allowedOrigins.includes(origin) && !isSameLoopbackOrigin(request, origin)) {
+    return headerError(403, 'Origin not allowed');
+  }
+  const accept = request.headers.get('accept');
+  if (!accept?.includes('application/json') || !accept.includes('text/event-stream')) {
+    return headerError(406, 'Not Acceptable: Client must accept both application/json and text/event-stream');
+  }
+  if (!isJsonContentType(request.headers.get('content-type'))) {
+    return headerError(415, 'Unsupported Media Type: Content-Type must be application/json');
+  }
+  return undefined;
+}
+
+/** Matches MCP's loopback exception, including the Host header and request scheme. */
+function isSameLoopbackOrigin(request: Request, origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin || !/^(?:localhost|\[::1\]|127(?:\.\d{1,3}){3})$/i.test(parsed.hostname)) {
+      return false;
+    }
+    const url = new URL(request.url);
+    const host = request.headers.get('host') ?? url.host;
+    if (!/^(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d+)?$/i.test(host)) return false;
+    return new URL(`${url.protocol}//${host}`).origin === origin;
+  } catch {
+    return false;
+  }
+}
+
+function headerError(status: number, message: string): Response {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32_000, message }, id: null }), {
+    status,
+    headers: { 'content-type': 'application/json' }
+  });
+}
+
 /** The 405 answer to any method but POST, naming POST in `Allow`. */
 function methodNotAllowed(): Response {
   return new ApiProblem(405, 'method_not_allowed', 'Use POST for this path.', {}, { allow: 'POST' }).toResponse();
+}
+
+/**
+ * The request with its body read into memory through the shared bounded
+ * reader, refusing one over the v1 API's `MAX_BODY_BYTES` with its 413
+ * problem (an MCP tool call carries one v1 call's arguments, and the
+ * transport would otherwise buffer up to its own 4 MiB default):
+ * at once when its `Content-Length` says so, otherwise as soon as the bytes
+ * read pass the limit, which cancels the rest of the stream. A body that
+ * cannot be read whole answers the v1 API's 400 `invalid_json` problem.
+ */
+async function withBoundedBody(request: Request): Promise<Request> {
+  const hasBody = request.body !== null;
+  let body: string;
+  try {
+    body = await createRouteContext(request, {}, { maxBodyBytes: MAX_BODY_BYTES }).text();
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) throw bodyTooLargeProblem();
+    throw invalidJsonProblem();
+  }
+  const headers = new Headers(request.headers);
+  headers.delete('content-length');
+  headers.delete('transfer-encoding');
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    signal: request.signal,
+    ...(hasBody ? { body } : {})
+  });
 }
 
 /**
