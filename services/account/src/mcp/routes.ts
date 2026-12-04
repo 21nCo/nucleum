@@ -27,7 +27,7 @@ export interface RegisterInterfaceMcpRoutesInput {
   allowedOrigins?: readonly string[];
 }
 
-type McpHandler = (request: Request, options?: { authInfo?: McpAuthInfo }) => Promise<Response>;
+type McpHandler = (request: Request, options: { authInfo: McpAuthInfo; parsedBody: unknown }) => Promise<Response>;
 
 /** What the route hands the MCP transport for an authenticated request. */
 interface McpAuthInfo {
@@ -97,8 +97,14 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
       const authInfo = await authenticate(app, c.req.raw, input.services, (request) => routerFor(app).handle(request));
       const refusal = refuseHeaders(c.req.raw, allowedOrigins);
       if (refusal) return refusal;
-      const request = await withBoundedBody(c.req.raw);
-      return await (await handlerFor(app))(request, { authInfo });
+      const body = await readMcpBody(c.req.raw);
+      let parsedBody: unknown;
+      try {
+        parsedBody = JSON.parse(body);
+      } catch {
+        return mcpError(400, 'Parse error: Invalid JSON', -32_700);
+      }
+      return await (await handlerFor(app))(c.req.raw, { authInfo, parsedBody });
     } catch (error) {
       return toProblem(error, input.services, `MCP ${app} request failed`).toResponse();
     }
@@ -109,14 +115,14 @@ export function registerInterfaceMcpRoutes(input: RegisterInterfaceMcpRoutesInpu
 function refuseHeaders(request: Request, allowedOrigins: readonly string[]): Response | undefined {
   const origin = request.headers.get('origin');
   if (origin !== null && !allowedOrigins.includes(origin) && !isSameLoopbackOrigin(request, origin)) {
-    return headerError(403, 'Origin not allowed');
+    return mcpError(403, 'Origin not allowed');
   }
   const accept = request.headers.get('accept');
   if (!accept?.includes('application/json') || !accept.includes('text/event-stream')) {
-    return headerError(406, 'Not Acceptable: Client must accept both application/json and text/event-stream');
+    return mcpError(406, 'Not Acceptable: Client must accept both application/json and text/event-stream');
   }
   if (!isJsonContentType(request.headers.get('content-type'))) {
-    return headerError(415, 'Unsupported Media Type: Content-Type must be application/json');
+    return mcpError(415, 'Unsupported Media Type: Content-Type must be application/json');
   }
   return undefined;
 }
@@ -137,8 +143,8 @@ function isSameLoopbackOrigin(request: Request, origin: string): boolean {
   }
 }
 
-function headerError(status: number, message: string): Response {
-  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code: -32_000, message }, id: null }), {
+function mcpError(status: number, message: string, code = -32_000): Response {
+  return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }), {
     status,
     headers: { 'content-type': 'application/json' }
   });
@@ -150,32 +156,21 @@ function methodNotAllowed(): Response {
 }
 
 /**
- * The request with its body read into memory through the shared bounded
- * reader, refusing one over the v1 API's `MAX_BODY_BYTES` with its 413
+ * Reads the body through the shared bounded reader, refusing one over the
+ * v1 API's `MAX_BODY_BYTES` with its 413
  * problem (an MCP tool call carries one v1 call's arguments, and the
  * transport would otherwise buffer up to its own 4 MiB default):
  * at once when its `Content-Length` says so, otherwise as soon as the bytes
  * read pass the limit, which cancels the rest of the stream. A body that
  * cannot be read whole answers the v1 API's 400 `invalid_json` problem.
  */
-async function withBoundedBody(request: Request): Promise<Request> {
-  const hasBody = request.body !== null;
-  let body: string;
+async function readMcpBody(request: Request): Promise<string> {
   try {
-    body = await createRouteContext(request, {}, { maxBodyBytes: MAX_BODY_BYTES }).text();
+    return await createRouteContext(request, {}, { maxBodyBytes: MAX_BODY_BYTES }).text();
   } catch (error) {
     if (error instanceof PayloadTooLargeError) throw bodyTooLargeProblem();
     throw invalidJsonProblem();
   }
-  const headers = new Headers(request.headers);
-  headers.delete('content-length');
-  headers.delete('transfer-encoding');
-  return new Request(request.url, {
-    method: request.method,
-    headers,
-    signal: request.signal,
-    ...(hasBody ? { body } : {})
-  });
 }
 
 /**

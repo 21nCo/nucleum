@@ -70,7 +70,7 @@
           "text": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 9700,
+            "maxLength": 4224,
             "description": "The note as markdown text."
           },
           "title": {
@@ -1197,5 +1197,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "2e2438cc25fe410c64841df32f4555bf375b42c65ddb619b12a43e8144457298"
+  "hash": "c952857457eac74afd5e1d11d5122013df40aaab4ca2370bc9f5053d22d0e567"
 }

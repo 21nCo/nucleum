@@ -205,6 +205,17 @@ describe('/mcp body limit', () => {
     expect(mcpServersBuilt()).toEqual(['memotron']);
   });
 
+  it('decodes a single UTF-8 byte-order mark before parsing JSON', async () => {
+    const app = mcpApp();
+    const message = new TextDecoder().decode(toolsList(100));
+    await expectToolList(await post(app, '\uFEFF' + message));
+    const response = await post(app, '\uFEFF\uFEFF' + message);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      jsonrpc: '2.0', error: { code: -32_700, message: 'Parse error: Invalid JSON' }, id: null
+    });
+  });
+
   it('answers the v1 400 invalid_json, unlogged, to a body that fails while it is read', async () => {
     const services = servicesWithKey();
     const app = mcpApp(services);
@@ -258,25 +269,25 @@ describe('/mcp body limit', () => {
 });
 
 describe('/mcp capture_note request budget', () => {
-  const maxTextLength = 9_700;
+  const maxTextLength = 4_224;
 
   it('accepts a schema-maximum multibyte note close to the whole-request cap', async () => {
     const create = vi.mocked(apiRouter.createRecordSet);
     create.mockResolvedValueOnce(Response.json({ data: [{ id: 'test-note' }] }, { status: 201 }));
     const args = {
-      text: '\u{1F4DD}' + '\u0000'.repeat(maxTextLength - 1),
-      title: '\u0000'.repeat(1_024),
+      text: '\u{1F4DD}'.repeat(maxTextLength),
+      title: '\u0001'.repeat(1_024),
       idempotencyKey: '"'.repeat(255)
     };
     const body = JSON.stringify({
       jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'capture_note', arguments: args }
-    });
+    }).replace(args.text, '\\ud83d\\udcdd'.repeat(maxTextLength - 1) + '\u{1F4DD}');
     expect(captureNoteTool('memotron').inputSchema).toMatchObject({
       properties: { text: { maxLength: maxTextLength } }
     });
-    expect(Buffer.byteLength(body)).toBeGreaterThan(LIMIT - 1_024);
-    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(LIMIT);
-    const response = await post(mcpApp(), body);
+    const padding = LIMIT - Buffer.byteLength(body);
+    expect(padding).toBeGreaterThan(0);
+    const response = await post(mcpApp(), body + ' '.repeat(padding));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ result: { structuredContent: { note: { id: 'test-note' } } } });
     expect(create).toHaveBeenCalledTimes(1);

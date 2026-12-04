@@ -11,11 +11,13 @@ import {
   type McpCaller
 } from './shared.js';
 
-/** Leaves room in the request for JSON escapes, a full title and key, and the JSON-RPC envelope. */
-const MAX_TEXT_LENGTH = 9_700;
+const MAX_TITLE_LENGTH = 1_024;
+const MAX_JSON_BYTES_PER_CHARACTER = 12;
+/** Reserves space for a fully escaped title, idempotency key and JSON-RPC envelope. */
+const REQUEST_OVERHEAD_BYTES = MAX_TITLE_LENGTH * MAX_JSON_BYTES_PER_CHARACTER + 255 * 6 + 1_024;
+const MAX_TEXT_LENGTH = Math.floor((MAX_BODY_BYTES - REQUEST_OVERHEAD_BYTES) / MAX_JSON_BYTES_PER_CHARACTER);
 /** The most lines a note holds: one record per line beside its root fits one v1 record-set write. */
 const MAX_LINES = MAX_RECORD_SET - 1;
-const MAX_TITLE_LENGTH = 1_024;
 
 /** What `captureNote` stores. */
 export interface CaptureNoteInput {
