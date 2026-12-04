@@ -152,6 +152,19 @@ describe("Cmd+E on an open resource", () => {
     expect(edits).toEqual([]);
   });
 
+  it("leaves edit mode alone when a dialog opens during the save", async () => {
+    const edits = openEditableNode();
+    release.push(
+      registerEditModeFinisher("node:1", async () => {
+        document.body.innerHTML = "<dialog open></dialog>";
+        return true;
+      })
+    );
+
+    expect(await pressEditShortcut()).toBe(true);
+    expect(edits).toEqual([]);
+  });
+
   it("keeps edit mode open when the save fails", async () => {
     const edits: string[] = [];
     release.push(
@@ -224,14 +237,18 @@ describe("Cmd+E on an open resource", () => {
 
   it("leaves a held plain letter to the editor after Cmd+E", async () => {
     openEditableNode();
-    expect(await pressEditShortcut()).toBe(true);
+    const editor = document.createElement("textarea");
+    document.body.append(editor);
+    editor.focus();
+    expect(await pressEditShortcut(editor)).toBe(true);
     const letter = new KeyboardEvent("keydown", {
       key: "e",
       code: "KeyE",
       repeat: true,
+      bubbles: true,
       cancelable: true
     });
-    window.dispatchEvent(letter);
+    editor.dispatchEvent(letter);
     expect(letter.defaultPrevented).toBe(false);
   });
 

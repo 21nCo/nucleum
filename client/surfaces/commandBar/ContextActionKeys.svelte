@@ -158,7 +158,7 @@
       logger.error({ at: "ContextActionKeys - edit", error });
     finishEditMode(entry.id, () => {
       if (get(contextActions.active)?.key !== entry.key) return;
-      if (!isKeyTargetPane(entry.pane)) return;
+      if (hasLayerInFront() || !isKeyTargetPane(entry.pane)) return;
       runContextAction(action, {
         runCommand: (command) => requireCommandHost().runAction(command),
         onAction: entry.onAction

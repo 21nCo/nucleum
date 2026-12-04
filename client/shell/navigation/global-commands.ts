@@ -52,7 +52,8 @@ export const shellCommands = {
     type: ActionType.FUNCTION,
     /**
      * Goes back along the access trail from an open resource page, as the
-     * page's own back control does, otherwise back in the browser history.
+     * page's back control does once no overlay is open above the page,
+     * otherwise back in the browser history.
      */
     fn: async () => {
       if (navigation.backInTrail()) return;
