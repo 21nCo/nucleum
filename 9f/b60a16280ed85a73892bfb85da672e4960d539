@@ -1,0 +1,19 @@
+client/features/spaces/SpaceBody.split-letters.test.ts
+  s_0dff47d00b1459::t_6af299cf9304d3 88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9fb60a16280ed85a73892bfb85da672e4960d539",
+  "prompts": {},
+  "sessions": {
+    "s_0dff47d00b1459": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa59d1e7-1fdb-4953-99ef-dd83f86946a8",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
