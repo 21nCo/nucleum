@@ -1,0 +1,23 @@
+services/account/src/app.ts
+  s_ec796adc698abf::t_403265b96e0fd9 29,109-110,288
+services/account/src/auth.ts
+  s_ec796adc698abf::t_5a9891e5bbe179 20,79-80,167-168
+services/account/src/testing/harness.ts
+  s_ec796adc698abf::t_a9cc9de6e98fa6 17,65,149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8e6b1338daab4461ca574b77b47d6eb78088b4ec",
+  "prompts": {},
+  "sessions": {
+    "s_ec796adc698abf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2414a-c097-7cf2-857a-2ee2ff5e7ef3",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
