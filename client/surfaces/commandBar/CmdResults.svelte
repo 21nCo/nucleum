@@ -70,6 +70,7 @@
   } = $props();
 
   const activeContextActions = contextActions.active;
+  const activeMenu = contextActions.activeMenu;
   const selectedPane = contextZone.pane;
   const keyedActions = keyedContextActions;
   let selectedKey = $state<string | null>(null);
@@ -105,12 +106,12 @@
       scope !== "all" ||
       !isContextShown ||
       isCommandsOnly ||
-      !$activeContextActions
+      !$activeMenu
     )
       return [];
     try {
-      return flattenContextActions($activeContextActions.resolve(), {
-        hasActionHandler: Boolean($activeContextActions.onAction)
+      return flattenContextActions($activeMenu.resolve(), {
+        hasActionHandler: Boolean($activeMenu.onAction)
       });
     } catch (error) {
       logger.error({ at: "CmdResults.contextItems", error });
@@ -123,10 +124,10 @@
    * Calendar beside a split resource.
    */
   const isContextKeyed = $derived(
-    !!$activeContextActions && $keyedActions?.key === $activeContextActions.key
+    !!$activeMenu && $keyedActions?.key === $activeMenu.key
   );
   const contextLabel = $derived(
-    $activeContextActions ? properCase($activeContextActions.resource) : ""
+    $activeMenu ? properCase($activeMenu.resource) : ""
   );
   const entries = $derived(
     buildSuperBarEntries({
@@ -227,7 +228,7 @@
       return;
     }
     if (entry.kind === "context") {
-      const onAction = $activeContextActions?.onAction;
+      const onAction = $activeMenu?.onAction;
       onClose?.();
       await tick();
       await runContextAction(entry.action, {

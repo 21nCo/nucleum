@@ -1,6 +1,11 @@
 <script lang="ts">
   import { AccessMode } from "@nucleum/datafn/resource.type";
-  import { isRecordId, isSameResource } from "@nucleum/datafn/resource.utils";
+  import {
+    availableResources,
+    determineResourceType,
+    isRecordId,
+    isSameResource
+  } from "@nucleum/datafn/resource.utils";
   import { requireActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
   import { onMount } from "svelte";
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
@@ -27,9 +32,11 @@
 
   $effect(() => {
     if (!isRecordId(resolvedId) || !isContextZoneAccessMode(accessMode)) return;
+    const resource = determineResourceType(resolvedId);
+    if (!availableResources.has(resource)) return;
     return contextActions.register(pane, {
       id: resolvedId,
-      resource: resolvedId.split(":")[0],
+      resource,
       resolve: () => [],
       isFallback: true
     });

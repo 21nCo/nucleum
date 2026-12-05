@@ -39,6 +39,17 @@ let nextKey = 0;
  * ignoring layers the user cannot see.
  */
 export const contextActions = {
+  /** Menu actions retain the original fallback across panes. */
+  activeMenu: derived(
+    [entries, contextZone.activePaneId, contextZone.visibleLayers],
+    ([list, pane, visible]) =>
+      resolveContextZoneEntry(
+        list.filter((entry) => !entry.isFallback),
+        pane,
+        visible
+      )
+  ),
+  /** Record context may come from a pane without a menu. */
   active: derived(
     [entries, contextZone.activePaneId, contextZone.visibleLayers],
     ([list, pane, visible]) =>

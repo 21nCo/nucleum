@@ -1,7 +1,7 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import "@tests/fixtures/command-bar-mocks";
+import "./CmdResults.test.mocks";
 
 const runAction = vi.hoisted(() => vi.fn());
 
