@@ -24,11 +24,15 @@
   import { requireProductConfig } from "@nucleum/shared-state/product/product-config-host";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
+  import { cn } from "@21n/ui/environment/presentation";
   let {
-    isModal = false
+    isModal = false,
+    backClearance = undefined
   }: {
     /** Whether Settings is hosted in a modal rather than rendered as a page. */
     isModal?: boolean;
+    /** Bottom padding inside each pane's scrollable content. */
+    backClearance?: string;
   } = $props();
   const ComponentResolver = requireActionRenderer();
   let selected: string = $state("");
@@ -176,7 +180,11 @@
       </BackButton>
     </div>
     <div
-      class="flex flex-col overflow-auto gap-8 w-full"
+      class={cn(
+        "flex flex-col gap-8 w-full",
+        backClearance ? "shrink-0" : "overflow-auto",
+        backClearance
+      )}
       bind:this={listElement}
     >
       <ProfileCpSection
@@ -227,7 +235,12 @@
       {/if}
     </div>
   </div>
-  <div class="flex flex-col items-start flex-grow h-full p-4 otop:pt-12">
+  <div
+    class={cn(
+      "flex flex-col items-start flex-grow h-full p-4 otop:pt-12",
+      backClearance && "min-w-0 overflow-y-auto"
+    )}
+  >
     {#if pageAction}
       <div class="flex justify-start h-10">
         <Text
@@ -236,7 +249,13 @@
           isPreventProperCasing={true}
         />
       </div>
-      <div class="flex w-full justify-start items-start flex-grow">
+      <div
+        class={cn(
+          "flex w-full justify-start items-start",
+          backClearance ? "shrink-0" : "flex-grow",
+          backClearance
+        )}
+      >
         <ComponentResolver action={pageAction} />
       </div>
     {:else}

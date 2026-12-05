@@ -11,7 +11,6 @@
 
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { isPortraitMiniPlayerDocked } from "@nucleum/shell/overlays/portrait-dock";
-  import { cn } from "@21n/ui/environment/presentation";
   let {
     isModal = false
   }: {
@@ -22,6 +21,11 @@
   const route = $derived($page.url.searchParams.get(AppSearchParam.SETTING));
   const backPath = $derived(
     $page.url.searchParams.get(AppSearchParam.RETURN_TO)
+  );
+  const backClearance = $derived(
+    !isModal && $view.isPortrait
+      ? ($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24")
+      : undefined
   );
 
   function handleBack() {
@@ -43,15 +47,6 @@
     {/if}
   </SettingsAsPageLayout>
 {:else}
-  <div
-    class={cn(
-      "h-full w-full",
-      !isModal &&
-        $view.isPortrait &&
-        ($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24")
-    )}
-  >
-    <SettingsAsModal {isModal} />
-  </div>
+  <SettingsAsModal {isModal} {backClearance} />
 {/if}
 <ComponentEmbedLayer isBackNavigable={true} />

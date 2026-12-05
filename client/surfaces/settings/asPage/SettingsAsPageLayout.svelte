@@ -42,6 +42,7 @@
   );
   let color = retrieveCurrentColors($appearance)?.aps1;
   const cpConfiguration = requireSurfaceProductConfig().settings;
+  const backClearance = $derived($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24");
   void color;
 </script>
 
@@ -49,7 +50,7 @@
   <div
     class={cn(
       "flex flex-col h-full min-h-0 w-full gap-2 px-4 pt-2 otop:pt-12",
-      $isPortraitMiniPlayerDocked ? "pb-44" : "pb-24"
+      backClearance
     )}
   >
     <NavigationHeader
@@ -63,12 +64,7 @@
     </div>
   </div>
 {:else if isCpHome || !$view.isPortrait}
-  <div
-    class={cn(
-      "flex w-full h-full bg-bgs2",
-      $view.isPortrait && ($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24")
-    )}
-  >
+  <div class="flex w-full h-full bg-bgs2">
     <Panel
       title="Settings"
       {isShowBackButton}
@@ -78,7 +74,9 @@
       }}
     >
       {#snippet nonPadded()}
-        <div class="flex flex-col gap-8 grow overflow-auto pb-20">
+        <div
+          class={cn("flex flex-col gap-8 grow overflow-auto", !$view.isPortrait && "pb-20")}
+        >
           <div class="pt-4">
             <ProfileCpSection
               onclick={() =>
@@ -100,6 +98,9 @@
             {/each}
           {/if}
           <SettingsFooter />
+          {#if $view.isPortrait}
+            <div class={cn("shrink-0", backClearance)}></div>
+          {/if}
         </div>
       {/snippet}
       {#snippet topRightActions()}
