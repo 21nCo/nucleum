@@ -1,4 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
+import {
+  requireE2EProduct,
+  resolveSurfaceContract
+} from "../../config/e2e.config";
 import { expect, test, type E2ESeed } from "../fixtures/e2e-test";
 import { ensureInAppOnHome, navigateToSurface } from "../utils/helpers";
 import { openResourceRecord } from "../utils/resource-matrix";
@@ -15,6 +19,28 @@ function selectedTab(page: Page) {
     .locator('[role="tab"][aria-selected="true"]');
 }
 
+function skipWithoutNodes(projectName: string) {
+  test.skip(
+    !resolveSurfaceContract(requireE2EProduct(projectName), "library.nodes"),
+    "Node tab overflow needs the Nodes library"
+  );
+}
+
+async function openOverflowNote(page: Page) {
+  const node = await e2eSeed.memory.node({
+    label: "A long note title that takes up room in the record context zone",
+    content: "A paragraph in the note body. ".repeat(350)
+  });
+  await openNodeRecordFromLibraryById(page, node.id);
+}
+
+/** Makes the note title share the top bar with the tabs. */
+async function scrollBodyTitleAway(page: Page) {
+  await page.getByPlaceholder("Node title", { exact: true }).hover();
+  await page.mouse.wheel(0, 900);
+  await expect(page.getByTestId("node-context-title")).toBeVisible();
+}
+
 test.describe("context zone overflow", () => {
   test.beforeEach(async ({ page, seed }) => {
     e2eSeed = seed;
@@ -23,14 +49,12 @@ test.describe("context zone overflow", () => {
 
   test("a node's view tabs that do not fit move into a More menu", async ({
     page
-  }) => {
+  }, testInfo) => {
+    skipWithoutNodes(testInfo.project.name);
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await ensureInAppOnHome(page);
-    const node = await e2eSeed.memory.node({
-      label: `E2E overflow ${Date.now()}`
-    });
-    await openNodeRecordFromLibraryById(page, node.id);
+    await openOverflowNote(page);
     const tabs = page
       .getByTestId("resource-context-tabs")
       .locator('[role="tab"]');
@@ -43,6 +67,7 @@ test.describe("context zone overflow", () => {
     await expect(page.getByTestId("switcher-more")).toHaveCount(0);
 
     await page.setViewportSize({ width: 990, height: 900 });
+    await scrollBodyTitleAway(page);
     const more = page.getByTestId("switcher-more");
     await expect(more).toBeVisible({ timeout: 10_000 });
     await expect(tabs).not.toHaveCount(total);
@@ -62,14 +87,13 @@ test.describe("context zone overflow", () => {
 
   test("the More menu of a node's view tabs opens and picks a hidden tab from the keyboard", async ({
     page
-  }) => {
+  }, testInfo) => {
+    skipWithoutNodes(testInfo.project.name);
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 990, height: 900 });
     await ensureInAppOnHome(page);
-    const node = await e2eSeed.memory.node({
-      label: `E2E overflow keys ${Date.now()}`
-    });
-    await openNodeRecordFromLibraryById(page, node.id);
+    await openOverflowNote(page);
+    await scrollBodyTitleAway(page);
     const more = page.getByTestId("switcher-more");
     await expect(more).toBeVisible({ timeout: 15_000 });
     const visibleLabel = (await more.innerText()).trim();
@@ -342,9 +366,7 @@ test.describe("context zone overflow", () => {
     await expect(page.getByTestId("switcher-more")).toHaveCount(0);
     const widest = (await identityLayout(page)).width;
     let isTitleShrunkWithAllTabs = false;
-    for (const width of [
-      1440, 1380, 1320, 1260, 1200, 1140, 1080, 1020, 990
-    ]) {
+    for (const width of [1440, 1380, 1320, 1260, 1200, 1140, 1080, 1020, 990]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
         .poll(() => titleAndMore(page), {
