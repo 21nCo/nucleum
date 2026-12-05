@@ -1,0 +1,15 @@
+{
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/.svelte-kit/**",
+    "**/coverage/**",
+    "**/__generated__/**",
+    "**/*.generated.*",
+    "**/*.gen.*",
+    "**/generated/**",
+    "**/*.min.js",
+    "client/ui/elements/avatarPicker/avatars.ts"
+  ]
+}

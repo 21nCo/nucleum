@@ -25,6 +25,7 @@ import {
   replayFileQueue,
   resolveAccountFileQueueDir,
   resolveFileQueueDirsOf,
+  toRecordsView,
   type QueuedFileClaim,
   type QueuedFileReferences
 } from "@nucleum/shared-state/files/file-queue";
@@ -68,6 +69,24 @@ let latestSync: Promise<void> = Promise.resolve();
 let isAuthorityPending = false;
 let ownerEpoch = 0;
 let ownerUserId: string | undefined;
+/**
+ * Who may send replay on this page, until the session ends (see
+ * isReplayAuthorized and endAccountUploadReplay): `liveOwner` is the cloud
+ * account, at the region it names, that the latest live session confirmed
+ * (null before one did or once a resolution stopped the replay);
+ * `contradictedUserIds` are the users a live session showed are not the
+ * signed-in account, or that a session which ended knew; `fileGrantUserIds`
+ * are the users a file operation requested the client for while not
+ * contradicted.
+ */
+const replayAuthorization = {
+  liveOwner: null as FileFnAccountScope | null,
+  contradictedUserIds: new Set<string>(),
+  fileGrantUserIds: new Set<string>()
+};
+/** What each client runs when the replay authorization expands. */
+const replayWaiters = new Set<() => void>();
+let stopLiveBindWait: () => void = () => undefined;
 const pendingDeleteDrains = new Map<string, Promise<void>>();
 
 /**
@@ -146,8 +165,225 @@ export async function getFileFnClient(): Promise<FileFnClient | null> {
   return currentEntry === entry ? client : getFileFnClient();
 }
 
-/** Binds the client to the account state once, then syncs it with the account. */
+/**
+ * Starts the signed-in cloud account's upload replay once its stored session
+ * is resolved, so files queued before a reload upload also when the page never
+ * renders or captures a file. It binds the FileFn client to the account state
+ * (see getFileFnClient); signing out tears the client down. Tabs started
+ * together share the queue as described in replayFileQueue.
+ *
+ * A client bound this way sends nothing (no offline replay, queue replay or
+ * pending delete) until its replay is authorized (see isReplayAuthorized):
+ * `liveSession` is the account and region a live session establishes. Without
+ * it (a cached cloud session restored offline) an earlier live confirmation no
+ * longer counts (see stopAccountUploadReplay), and the client is bound and
+ * waits for the next one. With it, the client is bound only once the account
+ * state carries the same cloud user at the same region, waiting while it
+ * carries no cloud user yet; every other user the page knows, or the account
+ * state publishes, is contradicted until a live session confirms it, a bound
+ * client of another user or region is torn down, a pending bind of another
+ * user creates none (see cancelPendingBind), and an account state seeded with
+ * another user binds nothing. The account state, the queue and the pending
+ * deletes stay as they are.
+ */
+export function startAccountUploadReplay(
+  liveSession?: FileFnAccountScope
+): void {
+  if (!liveSession) {
+    if (replayAuthorization.liveOwner) stopAccountUploadReplay();
+    bindToAccount();
+    return;
+  }
+  const { contradictedUserIds, fileGrantUserIds } = replayAuthorization;
+  replayAuthorization.liveOwner = liveSession;
+  contradictedUserIds.delete(liveSession.userId);
+  const known = [
+    ...fileGrantUserIds,
+    currentEntry?.userId,
+    resolveFileFnAccountScope(account.get())?.userId
+  ];
+  for (const userId of known) {
+    if (userId && userId !== liveSession.userId) {
+      contradictedUserIds.add(userId);
+      fileGrantUserIds.delete(userId);
+    }
+  }
+  stopLiveBindWait();
+  cancelPendingBind(liveSession.userId);
+  const entry = currentEntry;
+  if (entry && !isLiveReplayOwner(entry.userId, entry.baseUrl)) {
+    fileGrantUserIds.delete(entry.userId);
+    tearDownFileFnClient();
+  }
+  notifyReplayWaiters();
+  let isSettled = false;
+  let unsubscribe: (() => void) | undefined;
+  const settle = () => {
+    isSettled = true;
+    unsubscribe?.();
+  };
+  stopLiveBindWait = settle;
+  unsubscribe = account.subscribe((value) => {
+    const scope = resolveFileFnAccountScope(value);
+    if (isSettled || !scope) return;
+    settle();
+    if (isLiveSessionScope(scope, liveSession)) {
+      bindToAccount();
+    } else {
+      if (scope.userId !== liveSession.userId) {
+        contradictedUserIds.add(scope.userId);
+        cancelPendingBind(liveSession.userId);
+      }
+      logger.warn({ at: "filefn.uploadReplay.start.accountMismatch" });
+    }
+  });
+  if (isSettled) unsubscribe();
+}
+
+/**
+ * Stops the upload replay the session restore started, once the stored session
+ * resolves as expired, signed out, local-only, unavailable or only as the
+ * cached session: the client it bound is torn down, and the account state,
+ * the queue, the pending deletes and the users a live session contradicted
+ * stay as they are. A client a file operation requested, or its pending
+ * stored-region bind (see cancelPendingBind), is left to it.
+ */
+export function stopAccountUploadReplay(): void {
+  const { fileGrantUserIds } = replayAuthorization;
+  replayAuthorization.liveOwner = null;
+  stopLiveBindWait();
+  if (!fileGrantUserIds.has(ownerUserId ?? "")) cancelPendingBind();
+  if (!fileGrantUserIds.has(currentEntry?.userId ?? "")) {
+    tearDownFileFnClient();
+  }
+}
+
+/**
+ * Ends the page's session for the upload replay on sign-out: every grant is
+ * cleared and every user the session knew (its live owner, file grants, bound
+ * client and the account state's cloud user) is contradicted, so no file
+ * operation during or after the sign-out authorizes their replay again; only
+ * a later live session that confirms a user does. The bound client is torn
+ * down, and the queue and the pending deletes stay as they are.
+ */
+export function endAccountUploadReplay(): void {
+  const { liveOwner, contradictedUserIds, fileGrantUserIds } =
+    replayAuthorization;
+  const known = [
+    liveOwner?.userId,
+    ...fileGrantUserIds,
+    currentEntry?.userId,
+    resolveFileFnAccountScope(account.get())?.userId
+  ];
+  for (const userId of known) {
+    if (userId) contradictedUserIds.add(userId);
+  }
+  replayAuthorization.liveOwner = null;
+  fileGrantUserIds.clear();
+  stopLiveBindWait();
+  cancelPendingBind();
+  tearDownFileFnClient();
+}
+
+function isLiveSessionScope(
+  scope: FileFnAccountScope,
+  liveSession: FileFnAccountScope
+): boolean {
+  return (
+    scope.userId === liveSession.userId &&
+    (!scope.region ||
+      !liveSession.region ||
+      resolveFileFnBaseUrl(scope.region) ===
+        resolveFileFnBaseUrl(liveSession.region))
+  );
+}
+
+/**
+ * Whether the account may send replay (offline uploads, queued files or
+ * pending deletes) at the authority now: never once a live session of this
+ * page's session contradicted it; otherwise when a file operation requested
+ * its client (at every authority, as a file page does) or the latest live
+ * session confirmed it at that authority.
+ */
+function isReplayAuthorized(userId: string, baseUrl: string): boolean {
+  if (isContradicted(userId)) return false;
+  return (
+    replayAuthorization.fileGrantUserIds.has(userId) ||
+    isLiveReplayOwner(userId, baseUrl)
+  );
+}
+
+function isContradicted(userId: string): boolean {
+  const { liveOwner, contradictedUserIds } = replayAuthorization;
+  return (
+    contradictedUserIds.has(userId) ||
+    (liveOwner !== null && liveOwner.userId !== userId)
+  );
+}
+
+function isLiveReplayOwner(userId: string, baseUrl: string): boolean {
+  const owner = replayAuthorization.liveOwner;
+  return (
+    owner?.userId === userId &&
+    (!owner.region || resolveFileFnBaseUrl(owner.region) === baseUrl)
+  );
+}
+
+/** Starts the replay once it is authorized, unless the client is torn down first. */
+function whenReplayAuthorized(
+  userId: string,
+  baseUrl: string,
+  teardown: AbortSignal,
+  start: () => void
+) {
+  if (teardown.aborted) return;
+  const tryStart = () => {
+    if (teardown.aborted || !isReplayAuthorized(userId, baseUrl)) return;
+    replayWaiters.delete(tryStart);
+    start();
+  };
+  onReplayAuthorizationExpanded(tryStart, teardown);
+  tryStart();
+}
+
+/** Runs `listener` on every expansion of the replay authorization until teardown. */
+function onReplayAuthorizationExpanded(
+  listener: () => void,
+  teardown: AbortSignal
+) {
+  if (teardown.aborted) return;
+  replayWaiters.add(listener);
+  teardown.addEventListener("abort", () => replayWaiters.delete(listener), {
+    once: true
+  });
+}
+
+function notifyReplayWaiters() {
+  for (const tryStart of [...replayWaiters]) tryStart();
+}
+
+/**
+ * Binds the client to the account state for a file operation. Its replay
+ * starts as soon as it is created, unless a live session contradicted the
+ * account (it stays contradicted when that session's confirmation lapses),
+ * whose replay then waits for one that confirms it.
+ */
 function syncWithAccount() {
+  const userId = resolveFileFnAccountScope(account.get())?.userId;
+  const { liveOwner, contradictedUserIds, fileGrantUserIds } =
+    replayAuthorization;
+  if (userId && liveOwner && liveOwner.userId !== userId) {
+    contradictedUserIds.add(userId);
+  }
+  if (userId && !isContradicted(userId) && !fileGrantUserIds.has(userId)) {
+    fileGrantUserIds.add(userId);
+    notifyReplayWaiters();
+  }
+  bindToAccount();
+}
+
+/** Binds the client to the account state once, then syncs it with the account. */
+function bindToAccount() {
   if (!isBoundToAccount) {
     isBoundToAccount = true;
     account.subscribe(syncFileFnClient);
@@ -194,6 +430,17 @@ function syncFileFnClient(value: UserAccount | null | undefined) {
   latestSync = Promise.resolve();
 }
 
+/**
+ * Drops the pending stored-region bind (see syncFileFnClient) unless it binds
+ * `userId`, once a session contradicted or ended its user, so the read creates
+ * no client for that user. A later sync binds the account state again.
+ */
+function cancelPendingBind(userId?: string) {
+  if (!isAuthorityPending || ownerUserId === userId) return;
+  syncGeneration += 1;
+  isAuthorityPending = false;
+}
+
 function bindToStoredRegion(userId: string, generation: number) {
   const sync = clientStorage.get(ClientStorageKey.REGION).then((stored) => {
     if (generation === syncGeneration) {
@@ -207,7 +454,16 @@ function bindToStoredRegion(userId: string, generation: number) {
   return sync;
 }
 
+/**
+ * Creates the account's client at the region's authority, unless it is
+ * already bound there. A user a live session contradicted gets none, and its
+ * client is torn down, until a live session confirms it.
+ */
 function bindFileFnClient(userId: string, region: string) {
+  if (isContradicted(userId)) {
+    tearDownFileFnClient();
+    return;
+  }
   const baseUrl = resolveFileFnBaseUrl(region);
   const key = `${userId}:${baseUrl}`;
   if (currentEntry?.key === key) return;
@@ -239,7 +495,11 @@ function tearDownFileFnClient() {
  * Creates an account's FileFn client. The SDK's HEIC preprocessing is off, so
  * the original keeps its bytes and the processing mode owns conversion. The
  * client sends the account's pending deletes, at every authority, now and on
- * every reconnect until it is torn down.
+ * every reconnect, every later runtime DataFn opens in the account's
+ * namespace (a checked delete waits for the account's records, see
+ * replayPendingDeletes) and every expansion of the replay authorization
+ * until it is torn down, once its replay is authorized (see
+ * startAccountUploadReplay).
  */
 async function createAccountFileFnClient(
   userId: string,
@@ -251,11 +511,11 @@ async function createAccountFileFnClient(
     baseUrl,
     teardown,
     { enabled: true, opfsDir: resolveFileFnOfflineDir(userId) },
-    sent
+    { sent }
   );
   const guarded = guardFileFnClient(client, teardown);
   countSentRequests(guarded, sent);
-  if (!teardown.aborted) {
+  whenReplayAuthorized(userId, baseUrl, teardown, () => {
     startOfflineReplayWhenOwner(userId, client, teardown);
     startFileQueueReplay(userId, baseUrl, guarded, teardown);
     const drain = () =>
@@ -265,8 +525,15 @@ async function createAccountFileFnClient(
         }
       );
     drain();
+    let isBound = false;
+    const stopDrains = datafnRuntime.subscribe((runtime) => {
+      if (isBound && runtime?.namespace === `user:${userId}`) drain();
+      isBound = true;
+    });
+    teardown.addEventListener("abort", stopDrains, { once: true });
     globalThis.addEventListener?.("online", drain, { signal: teardown });
-  }
+    onReplayAuthorizationExpanded(drain, teardown);
+  });
   return guarded;
 }
 
@@ -294,8 +561,11 @@ function startFileQueueReplay(
   client: FileFnClient,
   teardown: AbortSignal
 ) {
-  const replay = () =>
-    replayAccountFileQueue({ userId, baseUrl, client, signal: teardown });
+  const replay = () => {
+    if (isReplayAuthorized(userId, baseUrl)) {
+      replayAccountFileQueue({ userId, baseUrl, client, signal: teardown });
+    }
+  };
   const stop = datafnRuntime.subscribe((runtime) => {
     if (runtime?.namespace === `user:${userId}`) replay();
   });
@@ -309,47 +579,54 @@ function startFileQueueReplay(
   globalThis.addEventListener?.("online", replay, { signal: teardown });
 }
 
+/**
+ * Replays the account's queue (see replayFileQueue) with its records as the
+ * DataFn runtime current now holds them: once another runtime replaces it,
+ * also one of the same account at the same authority, the references are no
+ * longer current, so no decision read from the replaced runtime is acted on,
+ * also by the retries and deadline passes that reuse them; the replay that
+ * runtime starts decides again (see startFileQueueReplay). They watch the
+ * runtime until it is replaced or the client is torn down.
+ */
 function replayAccountFileQueue(uploader: FileQueueUploader) {
   const { userId, baseUrl, client, signal } = uploader;
   if (signal.aborted || isAppOffline()) return;
   const namespace = `user:${userId}`;
-  const isAccountRecords = () => {
-    const runtime = get(datafnRuntime);
-    return (
-      !signal.aborted &&
-      datafn.currentNamespace() === namespace &&
-      runtime?.namespace === namespace &&
-      runtime.remoteUrl?.replace(/\/datafn\/?$/, "") ===
-        baseUrl.replace(/\/files\/?$/, "")
-    );
+  const bound = { runtime: undefined as unknown, isReplaced: false };
+  let stopWatching = () => undefined as void;
+  const unwatch = () => {
+    stopWatching();
+    signal.removeEventListener("abort", unwatch);
   };
+  stopWatching = datafnRuntime.subscribe((runtime) => {
+    if (bound.runtime === undefined) bound.runtime = runtime;
+    else if (runtime !== bound.runtime && !bound.isReplaced) {
+      bound.isReplaced = true;
+      queueMicrotask(unwatch);
+    }
+  });
+  signal.addEventListener("abort", unwatch, { once: true });
+  const isAccountRecords = () =>
+    !signal.aborted && !bound.isReplaced && isAccountRuntime(userId, baseUrl);
   const references: QueuedFileReferences = {
     owner: { userId, baseUrl },
     isCurrent: isAccountRecords,
+    view: () => toRecordsView(get(datafnRuntime)),
     async sync() {
       if (!isAccountRecords()) return false;
       if (!get(datafnRuntime)?.storage) return true;
       return pullAccountFileRecords(datafn, isAccountRecords, signal);
     },
-    async isReferenced(fileId) {
-      if (!isAccountRecords()) return undefined;
-      const result = await datafn.file.query({
-        filters: { fileId },
-        limit: 1,
-        metadata: {
-          includeTrashed: true,
-          includeArchived: true,
-          includeAncestorInactive: true
-        }
-      });
-      if (!isAccountRecords() || !Array.isArray(result.data)) return undefined;
-      return result.data.length > 0;
-    },
+    isReferenced: (fileId) => isReferencedBy(isAccountRecords, fileId),
     async discard(fileId) {
+      if (!isAccountRecords()) return false;
       await client.deleteFile(fileId).catch(async (error: unknown) => {
         logger.warn({ at: "filefn.client.queue.discard", fileId, error });
-        await recordPendingDelete(userId, baseUrl, fileId);
+        if (isAccountRecords()) {
+          await recordPendingDelete(userId, baseUrl, fileId);
+        }
       });
+      return isAccountRecords();
     }
   };
   replayFileQueue(
@@ -361,6 +638,41 @@ function replayAccountFileQueue(uploader: FileQueueUploader) {
   ).catch((error: unknown) => {
     logger.error({ at: "filefn.client.queue", error });
   });
+}
+
+/**
+ * Whether DataFn is in the account's namespace now, synced with the DataFn
+ * authority of the FileFn authority `baseUrl`.
+ */
+function isAccountRuntime(userId: string, baseUrl: string) {
+  const namespace = `user:${userId}`;
+  const runtime = get(datafnRuntime);
+  return (
+    datafn.currentNamespace() === namespace &&
+    runtime?.namespace === namespace &&
+    runtime.remoteUrl?.replace(/\/datafn\/?$/, "") ===
+      baseUrl.replace(/\/files\/?$/, "")
+  );
+}
+
+/**
+ * Whether a record DataFn holds references the file (a row without a
+ * `fileId` references none), trashed, archived or under an inactive one too,
+ * or undefined once `isCurrent` fails or the records cannot be read.
+ */
+async function isReferencedBy(isCurrent: () => boolean, fileId: string) {
+  if (!fileId || !isCurrent()) return undefined;
+  const result = await datafn.file.query({
+    filters: { fileId },
+    limit: 1,
+    metadata: {
+      includeTrashed: true,
+      includeArchived: true,
+      includeAncestorInactive: true
+    }
+  });
+  if (!isCurrent() || !Array.isArray(result.data)) return undefined;
+  return result.data.some((row) => row?.fileId === fileId);
 }
 
 /** How long a queue replay waits for DataFn to pull the account's records. */
@@ -472,20 +784,21 @@ export async function uploadQueuedFiles(): Promise<void> {
 
 /**
  * Creates an SDK client at an authority, authenticated as the signed-in
- * account, whose requests end when the teardown signal aborts and whose
+ * account, whose requests end when the teardown signal aborts, are each
+ * dispatched only while `isDispatchAllowed` (when given) holds, and whose
  * upload requests add to `sent` once dispatched (see createTeardownFetch).
  */
 async function createSdkClient(
   baseUrl: string,
   teardown: AbortSignal,
   offline: { enabled: boolean; opfsDir?: string },
-  sent?: Map<string, number>
+  dispatch: DispatchGate = {}
 ): Promise<FileFnClient> {
   const transport = await createNucleumAuthFnTransportAuth();
   return createFileFnClient({
     baseUrl,
     credentials: (await transport.getCredentials?.()) ?? "include",
-    fetch: createTeardownFetch(teardown, sent),
+    fetch: createTeardownFetch(teardown, dispatch),
     getAuthHeaders: async () => {
       teardown.throwIfAborted();
       return Object.fromEntries(
@@ -547,6 +860,13 @@ function startOfflineReplay(client: FileFnClient) {
 
 function createTeardownError() {
   return new DOMException("The FileFn client was torn down", "AbortError");
+}
+
+function createDispatchRefusedError() {
+  return new DOMException(
+    "The FileFn replay is not authorized at this authority",
+    "AbortError"
+  );
 }
 
 /**
@@ -700,36 +1020,62 @@ export async function discardFileFnFile(
  * Records the delete of a file the account will hold no record of, at the
  * file's authority, for the account's next client to send (see
  * discardFileFnFile): a local file the account claimed whose local-only
- * record was deleted before its record was published.
+ * record was deleted before its record was published. With `isChecked`
+ * (for a file a record may reference by the time it is sent), it is sent
+ * only once the account's records, brought up to date, hold none that
+ * references the file, and dropped once one does (see replayPendingDeletes).
  */
 export async function recordFileFnPendingDelete(
   account: { userId: string; baseUrl: string },
-  fileId: string
+  fileId: string,
+  isChecked = false
 ): Promise<void> {
-  await recordPendingDelete(account.userId, account.baseUrl, fileId);
+  await recordPendingDelete(account.userId, account.baseUrl, fileId, isChecked);
 }
 
 /**
- * Pending deletes recorded without device file storage, each its own entry:
- * in local storage, which a reload keeps and where tabs add and remove
- * entries without overwriting each other, else in memory for this session.
+ * Marks a checked pending delete (see recordFileFnPendingDelete): the start
+ * of its file's name in device file storage, which an encoded file ID never
+ * starts with, so the file is checked from its creation on.
  */
-const memoryPendingDeletes = new Set<string>();
+const CHECKED_DELETE = "checked=";
+
+/**
+ * Pending deletes recorded without device file storage, each its own entry
+ * (a checked one under CHECKED_DELETE_KEY, which a build that sends every
+ * delete unchecked never reads, and an unchecked one, never recorded
+ * beside a checked one, under the key that build reads): in local storage, which a reload
+ * keeps and where tabs add and remove entries without overwriting each
+ * other, else in memory for this session.
+ */
+const memoryPendingDeletes = new Map<string, string>();
+
+const CHECKED_DELETE_KEY = "filefn-checked-deletes";
 
 function getFallbackPendingDeleteKey(
   userId: string,
   baseUrl: string,
-  fileId: string
+  fileId: string,
+  isChecked = false
 ) {
   return [baseUrl, fileId].reduce(
     (key, part) => `${key}:${encodeURIComponent(part)}`,
-    getPendingDeleteKey(userId)
+    getFallbackPendingDeletePrefix(userId, isChecked)
   );
 }
 
-/** Returns the account's pending deletes without device file storage. */
-function getFallbackPendingDeletes(userId: string): Map<string, Set<string>> {
-  const keys = new Set(memoryPendingDeletes);
+function getFallbackPendingDeletePrefix(userId: string, isChecked: boolean) {
+  return isChecked
+    ? `${CHECKED_DELETE_KEY}-${encodeURIComponent(userId)}`
+    : getPendingDeleteKey(userId);
+}
+
+/**
+ * Returns the account's pending deletes without device file storage, by
+ * authority, each with whether it is checked.
+ */
+function getFallbackPendingDeletes(userId: string) {
+  const keys = new Set(memoryPendingDeletes.keys());
   try {
     const storage = globalThis.localStorage;
     for (let index = 0; index < (storage?.length ?? 0); index++) {
@@ -739,19 +1085,22 @@ function getFallbackPendingDeletes(userId: string): Map<string, Set<string>> {
   } catch (error) {
     logger.warn({ at: "filefn.client.pendingDelete", error });
   }
-  const prefix = `${getPendingDeleteKey(userId)}:`;
-  const byAuthority = new Map<string, Set<string>>();
+  const byAuthority = new Map<string, Map<string, boolean>>();
   for (const key of keys) {
-    if (!key.startsWith(prefix)) continue;
-    const [authority, fileId] = key
-      .slice(prefix.length)
-      .split(":")
-      .map(decodeURIComponent);
-    if (!authority || !fileId) continue;
-    byAuthority.set(
-      authority,
-      (byAuthority.get(authority) ?? new Set()).add(fileId)
-    );
+    for (const isChecked of [false, true]) {
+      const prefix = `${getFallbackPendingDeletePrefix(userId, isChecked)}:`;
+      if (!key.startsWith(prefix)) continue;
+      const [authority, fileId] = key
+        .slice(prefix.length)
+        .split(":")
+        .map(decodeURIComponent);
+      if (!authority || !fileId) continue;
+      const fileIds = byAuthority.get(authority) ?? new Map<string, boolean>();
+      byAuthority.set(
+        authority,
+        fileIds.set(fileId, fileIds.get(fileId) || isChecked)
+      );
+    }
   }
   return byAuthority;
 }
@@ -759,16 +1108,23 @@ function getFallbackPendingDeletes(userId: string): Map<string, Set<string>> {
 function addFallbackPendingDelete(
   userId: string,
   baseUrl: string,
-  fileId: string
+  fileId: string,
+  isChecked: boolean
 ) {
-  const key = getFallbackPendingDeleteKey(userId, baseUrl, fileId);
+  const key = getFallbackPendingDeleteKey(userId, baseUrl, fileId, isChecked);
+  const unchecked = getFallbackPendingDeleteKey(userId, baseUrl, fileId);
+  const checked = getFallbackPendingDeleteKey(userId, baseUrl, fileId, true);
   try {
     const storage = globalThis.localStorage;
     if (!storage) throw new Error("No local storage");
+    if (!isChecked && storage.getItem(checked) !== null) return;
     storage.setItem(key, "1");
+    if (isChecked) storage.removeItem(unchecked);
   } catch (error) {
     logger.warn({ at: "filefn.client.pendingDelete", fileId, error });
-    memoryPendingDeletes.add(key);
+    if (!isChecked && memoryPendingDeletes.has(checked)) return;
+    memoryPendingDeletes.set(key, "1");
+    if (isChecked) memoryPendingDeletes.delete(unchecked);
   }
 }
 
@@ -777,12 +1133,14 @@ function removeFallbackPendingDelete(
   baseUrl: string,
   fileId: string
 ) {
-  const key = getFallbackPendingDeleteKey(userId, baseUrl, fileId);
-  memoryPendingDeletes.delete(key);
-  try {
-    globalThis.localStorage?.removeItem(key);
-  } catch (error) {
-    logger.warn({ at: "filefn.client.pendingDelete", fileId, error });
+  for (const isChecked of [false, true]) {
+    const key = getFallbackPendingDeleteKey(userId, baseUrl, fileId, isChecked);
+    memoryPendingDeletes.delete(key);
+    try {
+      globalThis.localStorage?.removeItem(key);
+    } catch (error) {
+      logger.warn({ at: "filefn.client.pendingDelete", fileId, error });
+    }
   }
 }
 
@@ -790,27 +1148,37 @@ function getPendingDeleteKey(userId: string) {
   return `${PENDING_DELETE_DIR_PREFIX}-${encodeURIComponent(userId)}`;
 }
 
+/**
+ * Records a pending delete (see discardFileFnFile); a file's delete recorded
+ * checked (see recordFileFnPendingDelete) stays checked, also when it is
+ * recorded again unchecked.
+ */
 async function recordPendingDelete(
   userId: string,
   baseUrl: string,
-  fileId: string
+  fileId: string,
+  isChecked = false
 ) {
   try {
     const dir = await getPendingDeleteDir(userId, baseUrl, true);
     if (dir) {
-      await dir.getFileHandle(encodeURIComponent(fileId), { create: true });
+      const name =
+        (isChecked ? CHECKED_DELETE : "") + encodeURIComponent(fileId);
+      await dir.getFileHandle(name, { create: true });
       return;
     }
   } catch (error) {
     logger.warn({ at: "filefn.client.pendingDelete", fileId, error });
   }
-  addFallbackPendingDelete(userId, baseUrl, fileId);
+  addFallbackPendingDelete(userId, baseUrl, fileId, isChecked);
 }
 
 /**
- * Sends the account's pending deletes at every authority that has one: at
- * the client's own authority through it, at another through a client of that
- * authority made for the account and ended with the client's teardown.
+ * Sends the account's pending deletes at every authority that has one and
+ * where its replay is authorized (see isReplayAuthorized): at the client's
+ * own authority through it, at another through a client of that authority
+ * made for the account and ended with the client's teardown, which sends each
+ * request, an SDK retry included, only while the replay is authorized there.
  */
 async function drainAccountPendingDeletes(
   userId: string,
@@ -827,11 +1195,17 @@ async function drainAccountPendingDeletes(
   }
   for (const authority of authorities) {
     if (teardown.aborted) return;
-    await drainPendingDeletes(userId, authority, async () =>
+    if (!isReplayAuthorized(userId, authority)) continue;
+    await drainPendingDeletes(userId, authority, teardown, async () =>
       authority === baseUrl
         ? client
         : guardFileFnClient(
-            await createSdkClient(authority, teardown, { enabled: false }),
+            await createSdkClient(
+              authority,
+              teardown,
+              { enabled: false },
+              { isDispatchAllowed: () => isReplayAuthorized(userId, authority) }
+            ),
             teardown
           )
     );
@@ -845,11 +1219,12 @@ async function drainAccountPendingDeletes(
 function drainPendingDeletes(
   userId: string,
   baseUrl: string,
+  teardown: AbortSignal,
   getClient: () => Promise<FileFnClient>
 ): Promise<void> {
   const key = `${userId}:${baseUrl}`;
   const drain = (pendingDeleteDrains.get(key) ?? Promise.resolve())
-    .then(() => replayPendingDeletes(userId, baseUrl, getClient))
+    .then(() => replayPendingDeletes(userId, baseUrl, teardown, getClient))
     .catch((error: unknown) => {
       logger.error({ at: "filefn.client.pendingDelete", error });
     });
@@ -900,33 +1275,93 @@ async function getPendingDeleteDir(
 /**
  * Sends the account's pending deletes at an authority, dropping each one
  * that succeeds or finds the file already gone and keeping each other
- * failure for the next drain. The client is made only when one is pending.
+ * failure for the next drain. A checked one (see recordFileFnPendingDelete)
+ * is sent only while DataFn holds the account's records at the authority,
+ * in the runtime it pulled up to date for that delete, and none references
+ * the file (checked wins over unchecked across both stores); it is
+ * dropped unsent once one does, and kept for a later drain while they
+ * cannot be read. It is sent through a client of its own whose every
+ * request, an SDK retry included, is dispatched only while that runtime is
+ * still bound and DataFn applied no change since the check (else it is
+ * kept for a later drain). The client is made only when one is pending.
+ * The client is made, and each delete sent, only while the client is not
+ * torn down and the replay is authorized at the authority (see
+ * isReplayAuthorized); once it is not, the drain stops and keeps the rest
+ * for a later one.
  */
 async function replayPendingDeletes(
   userId: string,
   baseUrl: string,
+  teardown: AbortSignal,
   getClient: () => Promise<FileFnClient>
 ) {
   const dir = await getPendingDeleteDir(userId, baseUrl, false);
-  const fileIds = new Set(getFallbackPendingDeletes(userId).get(baseUrl));
+  const fileIds = new Map(getFallbackPendingDeletes(userId).get(baseUrl));
   if (dir) {
     for await (const name of listEntryNames(dir)) {
-      fileIds.add(decodeURIComponent(name));
+      const isChecked = name.startsWith(CHECKED_DELETE);
+      const at = isChecked ? CHECKED_DELETE.length : 0;
+      const fileId = decodeURIComponent(name.slice(at));
+      fileIds.set(fileId, fileIds.get(fileId) || isChecked);
     }
   }
-  if (fileIds.size === 0) return;
+  const isSendable = () =>
+    !teardown.aborted && isReplayAuthorized(userId, baseUrl);
+  if (fileIds.size === 0 || !isSendable()) return;
   const client = await getClient();
-  for (const fileId of fileIds) {
+  const isCurrent = () => isSendable() && isAccountRuntime(userId, baseUrl);
+  const drop = async (fileId: string) => {
+    removeFallbackPendingDelete(userId, baseUrl, fileId);
+    for (const mark of ["", CHECKED_DELETE])
+      await dir?.removeEntry(mark + encodeURIComponent(fileId)).catch(String);
+  };
+  let isFresh = () => false;
+  let checkedClient: Promise<FileFnClient> | undefined;
+  for (const [fileId, isChecked] of fileIds) {
+    if (!isSendable()) return;
+    let stop = () => {};
     try {
-      await client.deleteFile(fileId).catch((error: unknown) => {
+      let sender = client;
+      if (isChecked) {
+        const runtime = get(datafnRuntime);
+        const isBound = () => isCurrent() && get(datafnRuntime) === runtime;
+        const isPulled =
+          isBound() &&
+          (!runtime?.storage ||
+            (await pullAccountFileRecords(datafn, isBound, teardown)));
+        let isChanged = false;
+        stop = datafn.subscribe(({ type }) => {
+          if (type === "mutation_applied" || type === "sync_applied")
+            isChanged = true;
+        });
+        const isReferenced = isPulled
+          ? await isReferencedBy(isBound, fileId)
+          : undefined;
+        if (isReferenced === undefined || !isSendable()) continue;
+        if (isReferenced) {
+          await drop(fileId);
+          continue;
+        }
+        isFresh = () => !isChanged && isBound();
+        checkedClient ??= createSdkClient(
+          baseUrl,
+          teardown,
+          { enabled: false },
+          { isDispatchAllowed: () => isSendable() && isFresh() }
+        ).then((created) => guardFileFnClient(created, teardown));
+        sender = await checkedClient;
+      }
+      await sender.deleteFile(fileId).catch((error: unknown) => {
         if (!(error instanceof FileFnHttpError && error.status === 404)) {
           throw error;
         }
       });
-      removeFallbackPendingDelete(userId, baseUrl, fileId);
-      await dir?.removeEntry(encodeURIComponent(fileId)).catch(() => undefined);
+      await drop(fileId);
     } catch (error) {
       logger.warn({ at: "filefn.client.pendingDelete", fileId, error });
+    } finally {
+      stop();
+      isFresh = () => false;
     }
   }
 }
@@ -1035,17 +1470,32 @@ function guardFileFnClient(
 }
 
 /**
+ * How an SDK client dispatches: `isDispatchAllowed`, when given, is checked
+ * right before each request, including every retry the SDK makes, and `sent`
+ * counts each upload's first request (see createTeardownFetch).
+ */
+interface DispatchGate {
+  isDispatchAllowed?: () => boolean;
+  sent?: Map<string, number>;
+}
+
+/**
  * Sends requests through the global fetch until the client is torn down, then
  * aborts in-flight requests and rejects new ones with an AbortError, which the
- * offline queue keeps staged without spending a retry. Counts in `sent` only
+ * offline queue keeps staged without spending a retry. Rejects a request with
+ * an AbortError, which the SDK does not retry, when `isDispatchAllowed` is
+ * given and does not hold right before it is sent. Counts in `sent` only
  * each upload's first request, as dispatched, by its key (see readUploadKey).
  */
 function createTeardownFetch(
   teardown: AbortSignal,
-  sent?: Map<string, number>
+  { isDispatchAllowed, sent }: DispatchGate = {}
 ): typeof fetch {
   return async (input, init) => {
     teardown.throwIfAborted();
+    if (isDispatchAllowed && !isDispatchAllowed()) {
+      throw createDispatchRefusedError();
+    }
     const linked = new AbortController();
     const sources = [teardown, init?.signal].filter(
       (signal): signal is AbortSignal => Boolean(signal)

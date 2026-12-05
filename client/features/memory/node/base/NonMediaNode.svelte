@@ -1,23 +1,34 @@
 <script lang="ts">
-  import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
+  import {
+    ReadingWidth,
+    resolveReadingWidth
+  } from "@nucleum/features/memory/node/reading-width";
+  import { untrack } from "svelte";
+  import {
+    isNodeContentShownNarrow,
+    isNodeSidePanelOpen
+  } from "@nucleum/features/memory/node/node-layout";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
-  import { updateActiveResource } from "@nucleum/shared-state/resources/active-resource.store";
   import NodeRightPane from "@nucleum/features/memory/node/rightPanel/NodeRightPane.svelte";
-  import BottomFloat from "@nucleum/shell/overlays/BottomFloat.svelte";
   import NodeTitleBreadcrumbs from "@nucleum/features/memory/node/title/NodeTitleBreadcrumbs.svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import NodeContent from "@nucleum/features/memory/node/content/NodeContent.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import ResourceStatusBanner from "@nucleum/features/records/RecordStatusBanner.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { cn } from "@21n/ui/environment/presentation";
-  import NodeAvatar from "@nucleum/features/memory/node/avatar/NodeAvatar.svelte";
-  import CollectionsLane from "@nucleum/features/memory/node/floatingBar/CollectionsLane.svelte";
+  import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import {
+    bodyTitleKey,
+    observeBodyTitle
+  } from "@nucleum/features/records/identity/body-title-visibility";
+  import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import {
     headingNodeTypes,
     NodeView
@@ -25,6 +36,7 @@
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
+  import NodeDefaultRightPane from "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte";
   import NodeBirdView from "@nucleum/features/memory/node/birdView/NodeBirdView.svelte";
   import {
     AccessMode,
@@ -34,8 +46,6 @@
   import { getMdStore } from "@nucleum/features/memory/markdown/markdown.store";
   import TableOfContents from "@nucleum/features/memory/markdown/TableOfContents.svelte";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
-  import context from "@nucleum/client/runtime/context.store";
-  import { Embed } from "@nucleum/client/runtime/context.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 
@@ -50,23 +60,34 @@
     node,
     selectedView = NodeView.CONTENT,
     isConstrainedWidth = false,
+    isOverviewPanelShown = false,
+    isTocInline = false,
     isShowFloatingBar = $bindable(true)
   }: {
     node: IActiveNodeStore;
     selectedView?: NodeView;
     isConstrainedWidth?: boolean;
+    /**
+     * Shows the overview side panel beside the content, holding pinned
+     * properties, the side note and details; the table of contents then
+     * moves to the left gutter.
+     */
+    isOverviewPanelShown?: boolean;
+    /** With the overview panel, lists the contents in full on the left. */
+    isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
+
+  /** Pane this view of the note is open in; its top bar reads the body title. */
+  const bodyTitlePane = getContextZonePane();
   let lastScrollTop = 0;
   let mdId = generateSimpleRandomId();
-  let isStickied = false;
   let refreshId: number = new Date().getTime();
-  let scrollTimeout: NodeJS.Timeout;
   let isCoverPickerHovered = false;
-  let dev_isShowFallbackFloatingBar = false;
   let mdStore = $derived(getMdStore(mdId));
   let cover = $derived($node.cover);
-  let isWidened = $derived($node.config?.isWidened ?? false);
+  const readingWidth = $derived(resolveReadingWidth($node.config));
+  const isWidened = $derived(readingWidth === ReadingWidth.Full);
 
   let isReadOnlyMode = $derived(
     $node.isInReadOnlyMode ||
@@ -85,19 +106,6 @@
       isShowFloatingBar = true;
     }
     lastScrollTop = st;
-    clearTimeout(scrollTimeout);
-    scrollTimeout = setTimeout(() => {
-      const elementTarget = document.querySelector(".node-title.sticky");
-      const rect = elementTarget?.getBoundingClientRect();
-      if (!rect) return;
-      const currentlyStickied = isStickied;
-      const shouldBeStickied = currentlyStickied
-        ? rect.top <= 85
-        : rect.top <= 50;
-      if (currentlyStickied !== shouldBeStickied) {
-        isStickied = shouldBeStickied;
-      }
-    }, 10);
 
     const headingElements = document.querySelectorAll("[data-type*='HEADING']");
     const visibleHeadings = Array.from(headingElements).filter((element) => {
@@ -113,8 +121,29 @@
     });
     $mdStore.headingsInView = visibleHeadings.map((x) => x.id);
   }
+  /**
+   * The inline title editor reads its value once, so it is remounted when a
+   * rename from the top bar title finishes (the node leaves edit mode).
+   */
+  let titleRevision = $state(0);
+  let wasRenaming = false;
+  $effect(() => {
+    const isRenaming = !!$node.isInEditMode;
+    if (wasRenaming && !isRenaming) untrack(() => titleRevision++);
+    wasRenaming = isRenaming;
+  });
+
+  async function unstar() {
+    await new ResourceActions($node, {
+      accessPoint: ResourceAccessPoint.SELF
+    })
+      .star()
+      .callback?.();
+  }
+
+  /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
   async function onLabelChange(e: any) {
-    if ($node.label) await node.modify({ label: $node.label });
+    await node.modify({ label: ($node.label ?? "").trim() });
   }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
@@ -167,18 +196,50 @@
             "px-4 otop:pt-12": !isRenderCover,
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
-              !isWidened && !isConstrainedWidth,
+              !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[88rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              !isTocInline,
+            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[100rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              isTocInline,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
         >
-          {#if !isConstrainedWidth || (isConstrainedWidth && ($node.panel === ResourcePanelType.DEFAULT || $node.panel === ResourcePanelType.CONTENT || $node.panel === ResourcePanelType.NONE))}
-            <div class="min-w-0" />
+          {#if !isConstrainedWidth || isNodeContentShownNarrow($node.panel)}
+            {#if isOverviewPanelShown}
+              <div class="flex min-w-0">
+                <TableOfContents
+                  {mdId}
+                  isHideEmptyPlaceholder={true}
+                  isExpandOnHover={!isTocInline}
+                  side="left"
+                />
+              </div>
+            {:else}
+              <div class="min-w-0" />
+            {/if}
             <div
               class={cn("flex flex-col justify-center items-center h-full", {
                 "flex-grow": isWidened,
-                "flex-grow max-w-[50rem] overflow-auto": !isWidened,
-                "dp:min-w-[50rem]": !isWidened && !isConstrainedWidth
+                "flex-grow overflow-auto": !isWidened,
+                "max-w-[40rem]": readingWidth === ReadingWidth.Narrow,
+                "max-w-[50rem]": readingWidth === ReadingWidth.Wide,
+                "dp:min-w-[40rem]":
+                  readingWidth === ReadingWidth.Narrow &&
+                  !isConstrainedWidth &&
+                  !isOverviewPanelShown,
+                "dp:min-w-[50rem]":
+                  readingWidth === ReadingWidth.Wide &&
+                  !isConstrainedWidth &&
+                  !isOverviewPanelShown,
+                "min-w-[36rem] w-full justify-self-center":
+                  isOverviewPanelShown && !isWidened
               })}
             >
               {#if isRenderCover}
@@ -252,68 +313,61 @@
                 >
                   {#if !$node.focusedBlock}
                     <div class="min-h-20" />
-                    {#if $node.types && $node.types.length > 0}
-                      <span
-                        class={cn("flex mo:mx-0 mx-12 -mb-6", {
-                          "opacity-0": isStickied,
-                          "opacity-100": !isStickied
-                        })}
-                      >
-                        <NodeAvatar
-                          node={$node}
-                          accessPoint={ResourceAccessPoint.SELF}
-                          isExpandedContext={true}
-                        />
-                      </span>
-                    {/if}
-                    <span
-                      class={cn(
-                        "node-title flex gap-3 font-medium text-start sticky top-0 mo:ml-0 cw:ml-0 ml-12 py-3 userdata",
-                        {
-                          "text-h4 bg-bgs1 z-10": isStickied,
-                          "text-h2 bg-bgs1 z-0": !isStickied
-                        }
+                    <div
+                      use:observeBodyTitle={bodyTitleKey(
+                        bodyTitlePane.id,
+                        $node.id.toString()
                       )}
                     >
-                      {#if isStickied && $node.types && $node.types.length > 0}
-                        <NodeAvatar
-                          node={$node}
-                          accessPoint={ResourceAccessPoint.SELF}
+                      <span class="flex mo:ml-0 cw:ml-0 ml-11 mb-1">
+                        <NodeIdentity
+                          {node}
+                          isReadOnly={isReadOnlyMode}
+                          size="lg"
                         />
-                      {/if}
-                      {#if !isReadOnlyMode}
-                        <TextInput
-                          id={`title-${$node.id}`}
-                          size={Size.xl}
-                          bind:value={$node.label}
-                          inlineEditor={InlineMarkdownTextInput}
-                          style={InputStyle.PLAIN}
-                          placeholder="Node title"
-                          width="w-full"
-                          onDebouncedChange={onLabelChange}
-                          onKeydown={(e) => {
-                            const event = e.detail;
-                            if (event.key === "ArrowDown") {
-                              event.preventDefault();
-                              if ($mdStore.blocks[0].id)
-                                mdStore.focus.set({
-                                  id: $mdStore.blocks[0].id
-                                });
-                            }
-                          }}
-                        />
-                      {:else}
-                        {$node.label ?? $node.body ?? ""}
-                      {/if}
-                    </span>
-                    <div class="w-full flex mo:px-0 cw:px-0 px-12 -mt-4">
-                      <CollectionsLane {node} {isReadOnlyMode} />
+                      </span>
+                      <span
+                        class="node-title flex gap-3 font-medium text-start mo:ml-0 cw:ml-0 ml-12 py-3 userdata text-h2"
+                      >
+                        {#if !isReadOnlyMode}
+                          {#key titleRevision}
+                            <TextInput
+                              id={`title-${$node.id}`}
+                              size={Size.xl}
+                              bind:value={$node.label}
+                              inlineEditor={InlineMarkdownTextInput}
+                              style={InputStyle.PLAIN}
+                              placeholder="Node title"
+                              width="w-full"
+                              onDebouncedChange={onLabelChange}
+                              onKeydown={(e) => {
+                                const event = e.detail;
+                                if (event.key === "ArrowDown") {
+                                  event.preventDefault();
+                                  if ($mdStore.blocks[0].id)
+                                    mdStore.focus.set({
+                                      id: $mdStore.blocks[0].id
+                                    });
+                                }
+                              }}
+                            />
+                          {/key}
+                        {:else}
+                          {$node.label || $node.body || ""}
+                        {/if}
+                        <span class="flex items-center self-center">
+                          <StarredMark
+                            isStarred={!!$node.isStarred}
+                            onUnstar={unstar}
+                          />
+                        </span>
+                      </span>
                     </div>
                   {/if}
                   <div class="cw:px-0 px-12">
                     <ResourceStatusBanner resource={node} />
                   </div>
-                  {#if $node.types && $node.types.length > 0 && !$node.focusedBlock}
+                  {#if $node.types && $node.types.length > 0 && !$node.focusedBlock && !isOverviewPanelShown}
                     <!-- TODO - later - show properties of focused node if the focused blocks is associated with a type collection -->
                     <PropertiesPane
                       item={node}
@@ -335,6 +389,12 @@
           {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
             {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
               <NodeRightPane {node} {mdId} />
+            {:else if isOverviewPanelShown}
+              <aside
+                class="flex shrink-0 w-[28rem] h-full overflow-y-auto border-l border-l-brs2"
+              >
+                <NodeDefaultRightPane {node} isBesideContent={true} />
+              </aside>
             {:else}
               <div class="flex max-w-sm px-1">
                 <TableOfContents
@@ -349,19 +409,6 @@
       {/key}
     {:else}
       <NodeBirdView {node} />
-    {/if}
-    {#if dev_isShowFallbackFloatingBar && $node.isInFocusMode && isConstrainedWidth}
-      <BottomFloat margin={$context.embed === Embed.HANDSET ? "mb-8" : "mb-4"}>
-        <button
-          class="flex justify-center items-center gap-2 bg-bgs2 border border-brs3 rounded-md px-4 py-2 shadow-sm hover:bg-bgs3"
-          onclick={() => {
-            updateActiveResource($node.id, { isInFocusMode: false });
-          }}
-        >
-          <Icon icon="cross" />
-          <span class="text-b2"> Close focus mode </span>
-        </button>
-      </BottomFloat>
     {/if}
   {:else}
     <div class="w-full h-full pt-4 px-20 otop:pt-12">
