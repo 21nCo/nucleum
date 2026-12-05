@@ -29,7 +29,15 @@
     searchResources,
     type ResourceSearchHit
   } from "@nucleum/shared-state/resources/resource-search";
-  import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import {
+    contextActions,
+    type ContextActionsEntry
+  } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import {
+    liveResource,
+    resolvePlainResourceLabel
+  } from "@nucleum/shell/topNav/tabs/live-resource";
   import { keyedContextActions } from "@nucleum/features/records/resource-action-keys";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -45,6 +53,7 @@
     search = "",
     scope = "all",
     isContextShown = true,
+    hasContextRecord = true,
     isCommandsOnly = false,
     onClose = void 0,
     onSearchAction = void 0,
@@ -54,6 +63,8 @@
     scope?: SuperBarScope;
     /** Whether the open resource's actions are offered. */
     isContextShown?: boolean;
+    /** Whether the selected record has resolved and still exists. */
+    hasContextRecord?: boolean;
     /** Lists commands only, without context actions or search results. */
     isCommandsOnly?: boolean;
     /** Kind of the selected row, so the bar can hint what Enter does. */
@@ -63,6 +74,8 @@
   } = $props();
 
   const activeContextActions = contextActions.active;
+  const activeMenu = contextActions.activeMenu;
+  const selectedPane = contextZone.pane;
   const keyedActions = keyedContextActions;
   let selectedKey = $state<string | null>(null);
   let results = $state<ResourceSearchHit[]>([]);
@@ -74,7 +87,16 @@
   let searchController: AbortController | undefined;
 
   const query = $derived(search.trim());
-  const allActions = $derived.by(() => loadAllActions($appStore.actions));
+  const commandContext = $derived(
+    isContextShown &&
+      hasContextRecord &&
+      (!$selectedPane || $activeContextActions?.pane.id === $selectedPane.id)
+      ? $activeContextActions
+      : undefined
+  );
+  const allActions = $derived(
+    loadAllActions($appStore.actions, commandContext)
+  );
   const filteredActions = $derived.by(() => {
     if (query) {
       return allActions.filter((x) =>
@@ -88,12 +110,12 @@
       scope !== "all" ||
       !isContextShown ||
       isCommandsOnly ||
-      !$activeContextActions
+      !$activeMenu
     )
       return [];
     try {
-      return flattenContextActions($activeContextActions.resolve(), {
-        hasActionHandler: Boolean($activeContextActions.onAction)
+      return flattenContextActions($activeMenu.resolve(), {
+        hasActionHandler: Boolean($activeMenu.onAction)
       });
     } catch (error) {
       logger.error({ at: "CmdResults.contextItems", error });
@@ -106,11 +128,26 @@
    * Calendar beside a split resource.
    */
   const isContextKeyed = $derived(
-    !!$activeContextActions && $keyedActions?.key === $activeContextActions.key
+    !!$activeMenu && $keyedActions?.key === $activeMenu.key
   );
   const contextLabel = $derived(
-    $activeContextActions ? properCase($activeContextActions.resource) : ""
+    $activeMenu ? properCase($activeMenu.resource) : ""
   );
+  const isMenuForOtherRecord = $derived(
+    !!$activeMenu && $activeMenu.id !== $activeContextActions?.id
+  );
+  const otherMenuRecord = $derived(
+    isMenuForOtherRecord && isContextShown && $activeMenu
+      ? liveResource($activeMenu.id)
+      : undefined
+  );
+  const contextMenuHeading = $derived.by(() => {
+    if (!isMenuForOtherRecord) return `This ${contextLabel.toLowerCase()}`;
+    const record = $otherMenuRecord?.resource;
+    return record
+      ? `Actions for ${resolvePlainResourceLabel(record)}`
+      : "Actions in another pane";
+  });
   const entries = $derived(
     buildSuperBarEntries({
       query,
@@ -210,7 +247,7 @@
       return;
     }
     if (entry.kind === "context") {
-      const onAction = $activeContextActions?.onAction;
+      const onAction = $activeMenu?.onAction;
       onClose?.();
       await tick();
       await runContextAction(entry.action, {
@@ -230,6 +267,9 @@
       await tick();
       requireCommandHost().runAction(resolvedAction.action, {
         componentParams: {
+          ...(resolvedAction.resourceContext
+            ? resolvedAction.componentParams
+            : {}),
           isCmdBarLaunch: true
         }
       });
@@ -257,7 +297,10 @@
     userPreferences.setRecentCommands(recentCommands);
   }
 
-  function loadAllActions(rawActions: IAction[]) {
+  function loadAllActions(
+    rawActions: IAction[],
+    resourceContext?: ContextActionsEntry
+  ) {
     const actions: ICommandAction[] = [];
     const isPortraitLibraryAvailable = rawActions.some(
       (action) => action.action === Action.LIBRARY_PORTRAIT
@@ -267,6 +310,9 @@
         action.label &&
         !action.isInactive &&
         !action.isMeta &&
+        (!action.resourceContext ||
+          (resourceContext?.id &&
+            action.resourceContext === resourceContext.resource)) &&
         !(!$view.isPortrait && action.action === Action.LIBRARY_PORTRAIT) &&
         !(
           $view.isPortrait &&
@@ -276,6 +322,15 @@
         (action.preCondition ? action.preCondition() : true)
     );
     primitive.forEach((action) => {
+      if (action.resourceContext) {
+        action = {
+          ...action,
+          componentParams: {
+            ...action.componentParams,
+            id: resourceContext?.id
+          }
+        };
+      }
       const rawCmdLabel = action.cmdLabel ?? action.label;
       if (typeof rawCmdLabel === "string") {
         actions.push({
@@ -344,7 +399,7 @@
   }
 
   function resolveGroupHeading(entry: SuperBarEntry) {
-    if (entry.kind === "context") return `This ${contextLabel.toLowerCase()}`;
+    if (entry.kind === "context") return contextMenuHeading;
     if (entry.kind === "command") return query ? "Commands" : "";
     return "Results";
   }

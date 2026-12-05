@@ -2,6 +2,7 @@ import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "./CmdResults.test.mocks";
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({
@@ -9,19 +10,6 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
     runAction: vi.fn()
   })
 }));
-vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
-  keyboardShortcuts: {
-    resolveShortcut: () => ({ shortcut: undefined, modifiers: [] }),
-    subscribe: (run: (value: unknown) => void) => {
-      run({});
-      return () => undefined;
-    }
-  }
-}));
-vi.mock("@nucleum/shared-state/resources/resource-search", () => ({
-  searchResources: vi.fn(async () => [])
-}));
-
 import CommandBar from "@nucleum/surfaces/commandBar/CommandBar.svelte";
 import { syncElementShortcutHints } from "@21n/ui/hosts/shortcut-host";
 import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";

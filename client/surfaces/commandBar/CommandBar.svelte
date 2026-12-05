@@ -34,7 +34,10 @@
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import { properCase } from "@21n/shared-utils/text.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
+  import {
+    isTrashedResource,
+    resolveResourceIcon
+  } from "@nucleum/datafn/resource.utils";
   import type { Resource } from "@nucleum/datafn/resource.enum";
   import {
     liveResource,
@@ -352,6 +355,9 @@
         search={value}
         {scope}
         {isContextShown}
+        hasContextRecord={Boolean(
+          $contextRecord?.resource && !isTrashedResource($contextRecord.resource)
+        )}
         isCommandsOnly={isCommandsMode}
         bind:this={resultsRef}
         bind:selectedKind
