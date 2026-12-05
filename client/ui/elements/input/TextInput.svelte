@@ -1,4 +1,8 @@
 <script lang="ts">
+  import {
+    elementControlShape as shape,
+    isBoxedCell
+  } from "@21n/ui/environment/control-shape";
   import { tick, type Snippet, type Component } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -20,6 +24,7 @@
     value = $bindable(),
     placeholder = undefined,
     label = undefined,
+    ariaLabel = undefined,
     style = InputStyle.BORDERED,
     size = Size.md,
     parentBackgroundIndex = 1,
@@ -31,6 +36,9 @@
     icon = undefined,
     hasControls = false,
     isShowSaveControl = false,
+    fieldSize = undefined,
+    isBoxed = false,
+    cellEdges = "both",
     isShowClearControl = false,
     saveControlLabel = "Save",
     cancelControlLabel = undefined,
@@ -61,6 +69,8 @@
     value?: any;
     placeholder?: string | undefined;
     label?: InputLabel | undefined;
+    /** Accessible name of the input when no visible label names it. */
+    ariaLabel?: string | undefined;
     style?: InputStyle;
     size?: Size;
     parentBackgroundIndex?: number;
@@ -72,6 +82,15 @@
     icon?: string | undefined;
     hasControls?: boolean;
     isShowSaveControl?: boolean;
+    /**
+     * Height of the field as a standard control: extra small 24px, small
+     * 32px, medium 40px, matching buttons of the same size.
+     */
+    fieldSize?: Size.xs | Size.sm | Size.md;
+    /** In the boxed app style, a cell as tall as its row with side borders only. */
+    isBoxed?: boolean;
+    /** As a boxed cell that ends its row, only the start border: the row's edge is its end. */
+    cellEdges?: "both" | "start";
     isShowClearControl?: boolean;
     saveControlLabel?: string;
     cancelControlLabel?: string | undefined;
@@ -124,6 +143,13 @@
     if (inputRef) inputRef.focus();
   }
 
+  /** Focuses the field and selects its text, such as to rename. */
+  export async function select() {
+    await tick();
+    inputRef?.focus();
+    inputRef?.select();
+  }
+
   export function blur() {
     if (inputRef) inputRef.blur();
   }
@@ -132,8 +158,20 @@
     value = "";
   }
 
+  const isCell = $derived(isBoxedCell(isBoxed, $shape));
   const resolvedHeight = $derived(
-    height ?? (style === InputStyle.PLAIN ? "" : "h-11")
+    height ??
+      (isCell
+        ? "h-full"
+        : fieldSize === Size.xs
+          ? "h-6"
+          : fieldSize === Size.sm
+            ? "h-8"
+            : fieldSize === Size.md
+              ? "h-10"
+              : style === InputStyle.PLAIN
+                ? ""
+                : "h-11")
   );
   const inputClasses = $derived.by(() => {
     let classes =
@@ -350,6 +388,10 @@
     parentBgIndex={parentBackgroundIndex}
     {isFocused}
     {label}
+    {isCell}
+    {cellEdges}
+    {width}
+    size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}
   >
     {#if type === "password"}
@@ -382,6 +424,7 @@
           emitFocus();
         }}
         {placeholder}
+        aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
         autocomplete="off"
@@ -419,6 +462,7 @@
         max={numberInputParams?.max}
         step={numberInputParams?.step}
         {placeholder}
+        aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
       />
@@ -492,6 +536,7 @@
             emitInputChange();
           }}
           {placeholder}
+        aria-label={ariaLabel}
           disabled={isDisabled}
           readonly={isReadOnly}
           bind:this={inputRef}
@@ -507,31 +552,33 @@
         />
       {/if}
       {#if isShowSaveControl || isShowClearControl}
-        <div class="flex items-center gap-1">
+        <div class="flex shrink-0 items-center gap-0.5">
           {#if isShowSaveControl}
-            <button
-              type="button"
+            <Button
               id="input-save-control"
-              aria-label={saveControlLabel}
+              icon="check"
+              size={Size.xs}
+              style={ButtonStyle.GHOST}
+              isSquare={true}
+              ariaLabel={saveControlLabel}
+              onmousedown={(event) => event.preventDefault()}
               onclick={(event) => emitSave(event)}
-            >
-              <Icon icon="check" />
-            </button>
+            />
           {/if}
-          {#if isShowSaveControl || isShowClearControl}
-            <button
-              type="button"
-              id="input-cancel-control"
-              aria-label={resolvedCancelControlLabel}
-              onclick={(event) => {
-                event.stopPropagation();
-                if (isShowClearControl) emitClear();
-                emitCancel(event);
-              }}
-            >
-              <Icon icon="cross" />
-            </button>
-          {/if}
+          <Button
+            id="input-cancel-control"
+            icon="cross"
+            size={Size.xs}
+            style={ButtonStyle.GHOST}
+            isSquare={true}
+            ariaLabel={resolvedCancelControlLabel}
+            onmousedown={(event) => event.preventDefault()}
+            onclick={(event) => {
+              event.stopPropagation();
+              if (isShowClearControl) emitClear();
+              emitCancel(event);
+            }}
+          />
         </div>
       {/if}
     {/if}
