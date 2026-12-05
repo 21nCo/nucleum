@@ -242,6 +242,21 @@
   };
 </script>
 
+{#snippet contextDismissButton()}
+  <button
+    type="button"
+    class="flex items-center justify-center w-5 h-5 shrink-0 rounded hover:bg-bgs3"
+    aria-label="Remove context"
+    title="Remove context"
+    onclick={() => {
+      isContextDismissed = true;
+      inputRef?.focus();
+    }}
+  >
+    <Icon icon="cross" size={Size.xs} />
+  </button>
+{/snippet}
+
 <div
   class={cn(
     "flex flex-col cw:w-full cw:min-w-full w-[50rem] max-w-full overflow-auto",
@@ -295,17 +310,7 @@
         <span class="truncate max-w-48" data-testid="super-bar-context-name"
           >{contextName}</span
         >
-        <button
-          type="button"
-          class="flex items-center justify-center w-5 h-5 rounded hover:bg-bgs3"
-          aria-label="Remove context"
-          onclick={() => {
-            isContextDismissed = true;
-            inputRef?.focus();
-          }}
-        >
-          <Icon icon="cross" size={Size.xs} />
-        </button>
+        {@render contextDismissButton()}
       </span>
     {/if}
     <input
@@ -356,6 +361,7 @@
         search={value}
         {scope}
         {isContextShown}
+        menuDismissButton={$activeContext ? undefined : contextDismissButton}
         hasContextRecord={Boolean(
           $contextRecord?.resource && !isTrashedResource($contextRecord.resource)
         )}

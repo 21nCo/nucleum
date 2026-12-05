@@ -2,7 +2,7 @@
   import ShortcutText from "@21n/ui/elements/text/ShortcutText.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, tick, type Snippet } from "svelte";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import view from "@21n/ui/environment/view.store";
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
@@ -53,6 +53,7 @@
     scope = "all",
     isContextShown = true,
     hasContextRecord = true,
+    menuDismissButton = undefined,
     isCommandsOnly = false,
     onClose = void 0,
     onSearchAction = void 0,
@@ -64,6 +65,7 @@
     isContextShown?: boolean;
     /** Whether the selected record has resolved and still exists. */
     hasContextRecord?: boolean;
+    menuDismissButton?: Snippet;
     /** Lists commands only, without context actions or search results. */
     isCommandsOnly?: boolean;
     /** Kind of the selected row, so the bar can hint what Enter does. */
@@ -399,12 +401,14 @@
   }
 </script>
 
-{#snippet heading(label: string, testId: string)}
+{#snippet heading(label: string, testId: string, dismiss?: Snippet)}
   <div
-    class="w-full px-4 pt-3 pb-1 text-b3 text-fgs3 text-left"
+    class="items-center gap-1 w-full px-4 pt-3 pb-1 text-b3 text-fgs3 text-left"
+    class:flex={Boolean(dismiss)}
     data-testid={testId}
   >
     {label}
+    {@render dismiss?.()}
   </div>
 {/snippet}
 
@@ -412,7 +416,8 @@
   {#if isFirstOfKind(index) && resolveGroupHeading(entry)}
     {@render heading(
       resolveGroupHeading(entry),
-      `super-bar-group-${entry.kind}`
+      `super-bar-group-${entry.kind}`,
+      entry.kind === "context" ? menuDismissButton : undefined
     )}
   {/if}
   {#if entry.kind === "context"}
