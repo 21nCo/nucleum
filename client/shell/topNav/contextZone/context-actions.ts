@@ -1,4 +1,5 @@
 import { derived, writable } from "svelte/store";
+import { rightPanelSheetShown } from "@nucleum/shell/rightPanel/right-panel-visibility";
 import type {
   IContextMenu,
   IContextMenuItem
@@ -30,11 +31,15 @@ export type ContextActionsEntry = ContextActionsRegistration & {
 };
 
 const entries = writable<ContextActionsEntry[]>([]);
+const visibleEntries = derived(
+  [entries, rightPanelSheetShown],
+  ([list, isCovered]) => (isCovered ? [] : list)
+);
 let nextKey = 0;
 
 const activeRecord = derived(
   [
-    entries,
+    visibleEntries,
     contextZone.pane,
     contextZone.activePaneId,
     contextZone.visibleLayers
@@ -63,7 +68,7 @@ const activeRecord = derived(
 export const contextActions = {
   /** Menu actions retain the original fallback across panes. */
   activeMenu: derived(
-    [entries, contextZone.activePaneId, contextZone.visibleLayers],
+    [visibleEntries, contextZone.activePaneId, contextZone.visibleLayers],
     ([list, pane, visible]) =>
       resolveContextZoneEntry(
         list.filter((entry) => !entry.isFallback),
