@@ -47,8 +47,8 @@
 </script>
 
 {#if $view.isPortrait && !isCpHome}
-  <div class="flex flex-col h-full min-h-0 w-full pt-2 otop:pt-12">
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4">
+  <div class="flex flex-col h-full min-h-0 w-full otop:pt-12">
+    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 otop:pt-0">
       <div class={cn("flex min-h-full shrink-0 flex-col gap-2", backClearance)}>
         <NavigationHeader
           label={selectedSettingLabel}
