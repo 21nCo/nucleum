@@ -23,12 +23,15 @@
   let {
     isShowBackButton = false,
     backClearance,
+    isShortDocked = false,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
     /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
+    /** Whether the docked player leaves too little height for a fixed header. */
+    isShortDocked?: boolean;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
@@ -47,19 +50,40 @@
   void color;
 </script>
 
+{#snippet subpageHeader()}
+  <NavigationHeader
+    label={selectedSettingLabel}
+    backCallback={() => {
+      navigation.toggleSearchParam([AppSearchParam.SETTING]);
+    }}
+  />
+{/snippet}
+
 {#if $view.isPortrait && !isCpHome}
-  <div class="flex flex-col h-full min-h-0 w-full otop:pt-12">
-    <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 otop:pt-0">
+  <div
+    class={cn(
+      "flex flex-col h-full min-h-0 w-full otop:pt-12",
+      !isShortDocked && "pt-2"
+    )}
+  >
+    {#if !isShortDocked}
+      <div class="shrink-0 px-4 pb-2">
+        {@render subpageHeader()}
+      </div>
+    {/if}
+    <div
+      class={cn(
+        "flex min-h-0 flex-1 flex-col overflow-y-auto px-4",
+        isShortDocked && "pt-2 otop:pt-0"
+      )}
+    >
       <div
         class="flex min-h-full shrink-0 flex-col gap-2"
         style:padding-bottom={backClearance}
       >
-        <NavigationHeader
-          label={selectedSettingLabel}
-          backCallback={() => {
-            navigation.toggleSearchParam([AppSearchParam.SETTING]);
-          }}
-        />
+        {#if isShortDocked}
+          {@render subpageHeader()}
+        {/if}
         <div class="flex flex-col grow">
           {@render children?.()}
         </div>

@@ -27,6 +27,9 @@
       ? ($isPortraitMiniPlayerDocked ? "11rem" : "6rem")
       : undefined
   );
+  const isShortDocked = $derived(
+    $isPortraitMiniPlayerDocked && $view.height <= 320
+  );
 
   function handleBack() {
     if (backPath) navigation.gotoPath(backPath);
@@ -37,6 +40,7 @@
   <SettingsAsPageLayout
     isShowBackButton={backPath !== null}
     {backClearance}
+    {isShortDocked}
     onBack={handleBack}
   >
     {#if route}
