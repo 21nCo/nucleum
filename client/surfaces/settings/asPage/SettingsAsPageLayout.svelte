@@ -48,19 +48,18 @@
 
 {#if $view.isPortrait && !isCpHome}
   <div
-    class={cn(
-      "flex flex-col h-full min-h-0 w-full gap-2 px-4 pt-2 otop:pt-12",
-      backClearance
-    )}
+    class="flex flex-col h-full min-h-0 w-full overflow-y-auto px-4 pt-2 otop:pt-12"
   >
-    <NavigationHeader
-      label={selectedSettingLabel}
-      backCallback={() => {
-        navigation.toggleSearchParam([AppSearchParam.SETTING]);
-      }}
-    />
-    <div class="flex min-h-0 flex-col flex-grow">
-      {@render children?.()}
+    <div class={cn("flex min-h-full shrink-0 flex-col gap-2", backClearance)}>
+      <NavigationHeader
+        label={selectedSettingLabel}
+        backCallback={() => {
+          navigation.toggleSearchParam([AppSearchParam.SETTING]);
+        }}
+      />
+      <div class="flex flex-col grow">
+        {@render children?.()}
+      </div>
     </div>
   </div>
 {:else if isCpHome || !$view.isPortrait}
