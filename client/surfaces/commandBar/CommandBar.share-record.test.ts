@@ -1,3 +1,4 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { writable } from "svelte/store";
@@ -41,18 +42,7 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 
 let release: (() => void) | undefined;
 
-beforeAll(() => {
-  Element.prototype.scrollIntoView = vi.fn();
-  Element.prototype.animate = vi.fn(() => ({
-    cancel: () => undefined,
-    finished: Promise.resolve()
-  })) as never;
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined
-  }));
-});
+beforeAll(stubCommandBarBrowser);
 
 beforeEach(() => {
   record.set({ isResolved: false });

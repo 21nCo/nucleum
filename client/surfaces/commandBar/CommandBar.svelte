@@ -65,7 +65,8 @@
   let selectedKind = $state<SuperBarEntry["kind"] | undefined>(undefined);
   let isContextDismissed = $state(false);
   let isCommandsMode = $state(false);
-  const activeContext = contextActions.active;
+  const activeContext = contextActions.selectedRecord;
+  const activeMenu = contextActions.activeMenu;
   const contextRecord = $derived(
     $activeContext?.id ? liveResource($activeContext.id) : undefined
   );
@@ -91,7 +92,7 @@
       : ""
   );
   const isContextShown = $derived(
-    !!$activeContext &&
+    (!!$activeContext || !!$activeMenu) &&
       !isContextDismissed &&
       scope === "all" &&
       !isPerformingSearchAction &&
@@ -282,7 +283,7 @@
         <Icon icon="command" size={Size.xs} />
         Commands
       </span>
-    {:else if isContextShown}
+    {:else if isContextShown && $activeContext}
       <span
         class="flex items-center gap-1 shrink-0 ml-4 -mr-2 pl-2 pr-1 py-1 rounded-md bg-bgs2 text-b3 text-fgs2"
         data-testid="super-bar-context-pill"

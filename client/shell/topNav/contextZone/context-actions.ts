@@ -32,6 +32,28 @@ export type ContextActionsEntry = ContextActionsRegistration & {
 const entries = writable<ContextActionsEntry[]>([]);
 let nextKey = 0;
 
+const activeRecord = derived(
+  [
+    entries,
+    contextZone.pane,
+    contextZone.activePaneId,
+    contextZone.visibleLayers
+  ],
+  ([list, selectedPane, pane, visible]) =>
+    resolveContextZoneEntry(
+      list.filter(
+        (entry) =>
+          !entry.isFallback ||
+          ((!selectedPane || selectedPane.id === entry.pane.id) &&
+            !list.some(
+              (other) => other.pane.id === entry.pane.id && !other.isFallback
+            ))
+      ),
+      selectedPane?.id ?? pane,
+      visible
+    )
+);
+
 /**
  * Shell-owned registry of the context menu actions of open resource pages.
  * The super bar shows the actions of the pane the user worked in last,
@@ -50,26 +72,12 @@ export const contextActions = {
       )
   ),
   /** Record context may come from a pane without a menu. */
-  active: derived(
-    [
-      entries,
-      contextZone.pane,
-      contextZone.activePaneId,
-      contextZone.visibleLayers
-    ],
-    ([list, selectedPane, pane, visible]) =>
-      resolveContextZoneEntry(
-        list.filter(
-          (entry) =>
-            !entry.isFallback ||
-            ((!selectedPane || selectedPane.id === entry.pane.id) &&
-              !list.some(
-                (other) => other.pane.id === entry.pane.id && !other.isFallback
-              ))
-        ),
-        pane,
-        visible
-      )
+  active: activeRecord,
+  /** The record represented by the selected pane, if any. */
+  selectedRecord: derived(
+    [activeRecord, contextZone.pane],
+    ([record, pane]) =>
+      !pane || record?.pane.id === pane.id ? record : undefined
   ),
   /** Registers a resource's actions for a pane; returns its unregister function. */
   register(pane: ContextZonePane, registration: ContextActionsRegistration) {

@@ -1,3 +1,4 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get } from "svelte/store";
@@ -50,18 +51,7 @@ function releaseAll(releases: (() => void)[]) {
 describe("super bar letter hints of the open resource", () => {
   let release: (() => void)[] = [];
 
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = vi.fn();
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    }));
-  });
+  beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
     releaseAll([

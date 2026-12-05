@@ -33,7 +33,6 @@
     contextActions,
     type ContextActionsEntry
   } from "@nucleum/shell/topNav/contextZone/context-actions";
-  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
   import {
     liveResource,
     resolvePlainResourceLabel
@@ -73,9 +72,8 @@
     onSearchAction?: (action: ICommandAction) => void;
   } = $props();
 
-  const activeContextActions = contextActions.active;
+  const selectedRecord = contextActions.selectedRecord;
   const activeMenu = contextActions.activeMenu;
-  const selectedPane = contextZone.pane;
   const keyedActions = keyedContextActions;
   let selectedKey = $state<string | null>(null);
   let results = $state<ResourceSearchHit[]>([]);
@@ -88,11 +86,7 @@
 
   const query = $derived(search.trim());
   const commandContext = $derived(
-    isContextShown &&
-      hasContextRecord &&
-      (!$selectedPane || $activeContextActions?.pane.id === $selectedPane.id)
-      ? $activeContextActions
-      : undefined
+    isContextShown && hasContextRecord ? $selectedRecord : undefined
   );
   const allActions = $derived(
     loadAllActions($appStore.actions, commandContext)
@@ -134,7 +128,7 @@
     $activeMenu ? properCase($activeMenu.resource) : ""
   );
   const isMenuForOtherRecord = $derived(
-    !!$activeMenu && $activeMenu.id !== $activeContextActions?.id
+    !!$activeMenu && $activeMenu.id !== $selectedRecord?.id
   );
   const otherMenuRecord = $derived(
     isMenuForOtherRecord && isContextShown && $activeMenu
