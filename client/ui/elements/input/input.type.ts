@@ -14,6 +14,7 @@ export type InputLabel = {
   tooltip?: InputLabelInfoToolTip;
   isMarkRequired?: boolean;
   isShrink?: boolean;
+  /** Wraps the label text while keeping a horizontal control on the same row. */
   isWrapText?: boolean;
   badge?: string;
 };

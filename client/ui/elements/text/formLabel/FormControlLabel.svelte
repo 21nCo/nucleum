@@ -28,7 +28,7 @@
   <div
     class={cn("text-fgs2 text-b2 text-left", {
       "min-w-fit whitespace-nowrap": !shouldWrapText,
-      "min-w-0 whitespace-normal": shouldWrapText
+      "min-w-0 whitespace-normal break-words": shouldWrapText
     })}
   >
     {props.label}
