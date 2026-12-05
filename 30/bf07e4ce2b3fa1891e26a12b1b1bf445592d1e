@@ -1,0 +1,23 @@
+client/shell/rightPanel/right-panel-visibility.ts
+  s_212e7110f4cb62::t_8684070e2a36f4 9-13
+client/shell/topNav/contextZone/context-actions.test.ts
+  s_212e7110f4cb62::t_76e80e44baa5d0 4-8,30-50
+client/shell/topNav/contextZone/context-actions.ts
+  s_212e7110f4cb62::t_986aff10a2fd2b 2,34-37,42,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30bf07e4ce2b3fa1891e26a12b1b1bf445592d1e",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
