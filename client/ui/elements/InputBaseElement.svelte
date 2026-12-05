@@ -21,7 +21,10 @@
     isActive = $bindable(false),
     children = undefined,
     popover = undefined,
-    onShow = undefined
+    onShow = undefined,
+    isCell = false,
+    cellEdges = "both",
+    width = undefined
   }: {
     class?: string;
     style?: InputStyle;
@@ -34,6 +37,12 @@
     children?: Snippet | undefined;
     popover?: Snippet | undefined;
     onShow?: ((event: CustomEvent<void>) => void) | undefined;
+    /** A boxed-style cell: as tall as its row, square corners, side borders only. */
+    isCell?: boolean;
+    /** Side borders of a cell: both, or only the start when it ends its row. */
+    cellEdges?: "both" | "start";
+    /** Width class of the whole field, such as w-72. */
+    width?: string;
   } = $props();
   let popoverRef: any;
   let isOptionsVisible = $state(false);
@@ -55,7 +64,10 @@
   }
 </script>
 
-<FormControlLabelWrapper props={label} {size}>
+<FormControlLabelWrapper props={label} {size} isFill={isCell}
+  {width}
+  isCellEnd={isCell && cellEdges === "start"}
+>
   <Popover
     bind:this={popoverRef}
     onShow={onPopoverShow}
@@ -75,7 +87,9 @@
         isActive &&
         (style === InputStyle.BORDERED || style === InputStyle.FILLED),
       [bg(parentBgIndex)]: style === InputStyle.FILLED,
-      "border border-bgs2 ": style === InputStyle.FILLED && !isActive
+      "border border-bgs2 ": style === InputStyle.FILLED && !isActive,
+      "h-full !rounded-none !border-y-0": isCell,
+      "!border-r-0": isCell && cellEdges === "start"
     })}
   >
     {@render children?.()}

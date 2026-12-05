@@ -23,6 +23,7 @@
     isExpandOnClickAnywhere = false,
     isShowAddTextInput = false,
     isActive = false,
+    activeId = undefined,
     expandedItem = undefined,
     onAddSubAction = undefined,
     onClick = undefined,
@@ -38,6 +39,8 @@
     isExpandOnClickAnywhere?: boolean;
     isShowAddTextInput?: boolean;
     isActive?: boolean;
+    /** Passed down so a nested item can show as active too. */
+    activeId?: string;
     expandedItem?: string | undefined;
     onAddSubAction?:
       | ((payload: {
@@ -178,6 +181,8 @@
             {isExpandOnClickAnywhere}
             {isShowAddTextInput}
             {expandedItem}
+            {activeId}
+            isActive={activeId === child}
             nestingLevel={nestingLevel + 1}
             {onClick}
             {onAddSubAction}

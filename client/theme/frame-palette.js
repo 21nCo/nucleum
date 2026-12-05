@@ -62,12 +62,138 @@ export function splitFramePalette(colors) {
 }
 
 /**
- * Value of ThemeLayer's `data-frame-palette` attribute: present only for a
- * scheme flagged `hasFramePalette`, so the frame remap applies to it alone.
+ * Frame tone setting. `match` draws the frame in the scheme's own colours
+ * (or its authored frame palette); `dark` draws a light scheme's frame with
+ * the colours of its dark sibling.
+ */
+export const FrameTone = Object.freeze({
+  Match: "match",
+  Dark: "dark"
+});
+
+/**
+ * Narrows a stored value to a known frame tone, falling back to `match`.
  *
- * @param {{ hasFramePalette?: boolean } | null | undefined} colorScheme
+ * @param {unknown} value
+ * @returns {"match" | "dark"}
+ */
+export function resolveFrameTone(value) {
+  return value === FrameTone.Dark ? FrameTone.Dark : FrameTone.Match;
+}
+
+/**
+ * @typedef {{
+ *   id: string,
+ *   isDark?: boolean,
+ *   hasFramePalette?: boolean,
+ *   darkFrameSourceId?: string,
+ *   colors: Readonly<Record<string, string | undefined>>
+ * }} FrameScheme
+ */
+
+/**
+ * The dark scheme whose colours a light scheme borrows for a dark frame: its
+ * `darkFrameSourceId`, else the scheme with the same id ending in `_dark`.
+ * None for a dark scheme or one with its own frame palette.
+ *
+ * @template {FrameScheme} T
+ * @param {T | null | undefined} scheme
+ * @param {readonly T[]} schemes
+ * @returns {T | undefined}
+ */
+export function resolveDarkFrameSource(scheme, schemes) {
+  if (!scheme || scheme.isDark || scheme.hasFramePalette) return undefined;
+  const sourceId =
+    scheme.darkFrameSourceId ?? scheme.id.replace(/_light$/, "_dark");
+  if (sourceId === scheme.id) return undefined;
+  return schemes.find((candidate) => candidate.id === sourceId && candidate.isDark);
+}
+
+/**
+ * Relative luminance of an `hsl(h s% l%)` colour, or undefined when the value
+ * is not in that form.
+ *
+ * @param {string | undefined} value
+ * @returns {number | undefined}
+ */
+export function hslLuminance(value) {
+  const match = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(value ?? "");
+  if (!match) return undefined;
+  const [h, s, l] = [Number(match[1]), Number(match[2]) / 100, Number(match[3]) / 100];
+  const a = s * Math.min(l, 1 - l);
+  const channel = (/** @type {number} */ n) => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+}
+
+/**
+ * WCAG contrast ratio between two `hsl()` colours (1 when either is unreadable).
+ *
+ * @param {string | undefined} a
+ * @param {string | undefined} b
+ */
+export function contrastRatio(a, b) {
+  const la = hslLuminance(a);
+  const lb = hslLuminance(b);
+  if (la === undefined || lb === undefined) return 1;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/**
+ * Frame palette tokens for a light scheme drawn with a dark frame: the frame
+ * copies come from the dark scheme, the content copies from the light one.
+ * As in the Studio schemes, the frame's selected accent is filled with the
+ * dark scheme's strong accent, and text on it takes whichever of the dark
+ * background or foreground reads better.
+ *
+ * @param {Readonly<Record<string, string | undefined>>} lightColors
+ * @param {Readonly<Record<string, string | undefined>>} darkColors
+ * @returns {Record<string, string>}
+ */
+export function deriveFramePalette(lightColors, darkColors) {
+  /** @type {Record<string, string>} */
+  const tokens = {};
+  for (const role of FRAME_PALETTE_ROLES) {
+    const frame = darkColors[role];
+    const content = lightColors[role];
+    if (frame !== undefined) tokens[`f${role}`] = frame;
+    if (content !== undefined) tokens[`c${role}`] = content;
+  }
+  const accent = darkColors.aps1;
+  if (accent !== undefined) {
+    tokens.faps3 = accent;
+    const candidates = [darkColors.bgs1, darkColors.fgs1].filter(
+      (value) => value !== undefined
+    );
+    const onAccent = candidates.reduce(
+      (best, value) =>
+        contrastRatio(value, accent) > contrastRatio(best, accent) ? value : best,
+      candidates[0]
+    );
+    if (onAccent !== undefined) tokens.fonaps3 = onAccent;
+  }
+  return tokens;
+}
+
+/**
+ * Value of ThemeLayer's `data-frame-palette` attribute: present for a scheme
+ * flagged `hasFramePalette`, and for a light scheme with a dark sibling when
+ * the frame tone is dark, so the frame remap applies to them alone.
+ *
+ * @param {FrameScheme | null | undefined} colorScheme
+ * @param {{ frameTone?: unknown, schemes?: readonly FrameScheme[] }} [options]
  * @returns {"" | undefined}
  */
-export function resolveFramePaletteAttribute(colorScheme) {
-  return colorScheme?.hasFramePalette ? "" : undefined;
+export function resolveFramePaletteAttribute(colorScheme, options = {}) {
+  if (colorScheme?.hasFramePalette) return "";
+  if (
+    resolveFrameTone(options.frameTone) === FrameTone.Dark &&
+    resolveDarkFrameSource(colorScheme, options.schemes ?? [])
+  ) {
+    return "";
+  }
+  return undefined;
 }

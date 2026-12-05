@@ -222,7 +222,7 @@ test.describe("maximize", () => {
         const maximize = await openFullScreenMenuItem(
           page,
           page
-            .getByTestId("space-content")
+            .getByTestId("resource-context-tabs")
             .getByTestId("resource-record-context-menu")
         );
         await expect(maximize).toContainText("Maximize");

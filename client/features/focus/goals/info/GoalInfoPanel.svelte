@@ -36,16 +36,34 @@
   } from "@nucleum/shared-state/notifications/notification.type";
 
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
+  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 
   let {
     objective,
     isConstrainedWidth = false,
+    isCollectionsInTopBar = false,
+    isPropertiesPinnedOnly = true,
     status = $bindable()
   }: {
     objective: IActiveObjectiveStore;
     isConstrainedWidth?: boolean;
+    /**
+     * Whether the top bar holds this objective's title, where its collections
+     * show beside it, so the panel leaves its own row out.
+     */
+    isCollectionsInTopBar?: boolean;
+    /**
+     * Shows only pinned properties with a "See all" that switches the
+     * objective to its Properties view. A host that doesn't render that view,
+     * such as a sub-objective peek, sets false to list every property here.
+     */
+    isPropertiesPinnedOnly?: boolean;
     status?: IInlineStatus | undefined;
   } = $props();
+  const isCollectionsRowShown = $derived(
+    isConstrainedWidth && !isCollectionsInTopBar
+  );
+
   function handleStatusChange(e: CustomEvent<ObjectiveStatusValue>) {
     $objective.status = e.detail;
     objective.modify({
@@ -102,10 +120,10 @@
       </div>
     </div>
   {/if}
-  {#if $objective.isInEditMode || isConstrainedWidth}
+  {#if $objective.isInEditMode || isCollectionsRowShown}
     <div class="flex flex-col gap-2">
       <div class="flex flex-col gap-1">
-        {#if isConstrainedWidth}
+        {#if isCollectionsRowShown}
           <span class="text-b2 text-fgs3">Collections</span>
         {/if}
         {#if $objective.isInEditMode}
@@ -113,7 +131,7 @@
             <ObjectiveInfoEditControl {objective} control="color" bind:status />
             <ObjectiveInfoEditControl {objective} control="type" bind:status />
           </div>
-        {:else if isConstrainedWidth}
+        {:else if isCollectionsRowShown}
           <ObjectiveCollectionsRow {objective} />
         {/if}
       </div>
@@ -154,7 +172,10 @@
       item={objective}
       resource={Resource.objective}
       parentBgIndex={isConstrainedWidth ? 1 : 2}
-      isVisibleProps={true}
+      isPinnedOnly={isPropertiesPinnedOnly}
+      onShowAll={isPropertiesPinnedOnly
+        ? () => objective.switchPanel(ResourcePanelType.PROPERTIES)
+        : undefined}
     />
   {/if}
   <InlineFeedbackText bind:feedback={status} />
