@@ -33,6 +33,7 @@
     contextActions,
     type ContextActionsEntry
   } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { keyedContextActions } from "@nucleum/features/records/resource-action-keys";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -69,6 +70,7 @@
   } = $props();
 
   const activeContextActions = contextActions.active;
+  const selectedPane = contextZone.pane;
   const keyedActions = keyedContextActions;
   let selectedKey = $state<string | null>(null);
   let results = $state<ResourceSearchHit[]>([]);
@@ -80,11 +82,15 @@
   let searchController: AbortController | undefined;
 
   const query = $derived(search.trim());
-  const allActions = $derived.by(() =>
-    loadAllActions(
-      $appStore.actions,
-      isContextShown && hasContextRecord ? $activeContextActions : undefined
-    )
+  const commandContext = $derived(
+    isContextShown &&
+      hasContextRecord &&
+      (!$selectedPane || $activeContextActions?.pane.id === $selectedPane.id)
+      ? $activeContextActions
+      : undefined
+  );
+  const allActions = $derived(
+    loadAllActions($appStore.actions, commandContext)
   );
   const filteredActions = $derived.by(() => {
     if (query) {

@@ -1,25 +1,13 @@
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "@tests/fixtures/command-bar-mocks";
 
 const runAction = vi.hoisted(() => vi.fn());
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({ resolveAction: () => null, runAction })
 }));
-vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
-  keyboardShortcuts: {
-    resolveShortcut: () => ({ shortcut: undefined, modifiers: [] }),
-    subscribe: (run: (value: unknown) => void) => {
-      run({});
-      return () => undefined;
-    }
-  }
-}));
-vi.mock("@nucleum/shared-state/resources/resource-search", () => ({
-  searchResources: vi.fn(async () => [])
-}));
-
 import CmdResults from "./CmdResults.svelte";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { ActionType } from "@nucleum/client/config/action.type";
