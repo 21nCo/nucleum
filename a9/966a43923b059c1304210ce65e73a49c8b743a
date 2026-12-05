@@ -1,0 +1,26 @@
+client/surfaces/settings/asPage/SettingsAsPage.svelte
+  s_212e7110f4cb62::t_8cecf803f40cf5 25-29,50
+client/surfaces/settings/asPage/SettingsAsPageLayout.svelte
+  s_212e7110f4cb62::t_6e6362315dbabc 45,67,101-103
+  s_212e7110f4cb62::t_2d669b52e92015 53,77-79
+client/surfaces/settings/SettingsAsModal.svelte
+  s_212e7110f4cb62::t_6e6362315dbabc 27,183-187
+  s_212e7110f4cb62::t_2d669b52e92015 238-243,252-258
+  s_212e7110f4cb62::t_8cecf803f40cf5 29-30,34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9966a43923b059c1304210ce65e73a49c8b743a",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
