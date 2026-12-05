@@ -23,6 +23,7 @@ import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { ACCOUNT_AUTH_NAMESPACE } from "./auth/constants.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
+import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -165,6 +166,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       },
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
+        encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
         encryptionKeyResolver: input.twoFactorKeyResolver
       }
     }

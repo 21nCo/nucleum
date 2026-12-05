@@ -459,6 +459,15 @@ omit `DATAFN_OPENSEARCH_URL` and `DATAFN_OPENSEARCH_API_KEY` until those
 secrets exist in the 21n-dev store; OpenSearch search stays disabled while
 `DATAFN_OPENSEARCH_URL` is unset. Remove the entry once the secrets are added.
 
+All three dev regional Workers bind `AUTHFN_TOTP_ENCRYPTION_KEY` to
+`NUCLEUS_ACCOUNT_DEV_AUTHFN_TOTP_ENCRYPTION_KEY` in the shared 21n-dev Secrets
+Store. Local Wrangler, pre and live omit this Secrets Store binding. For
+local Node or Worker development, provide `AUTHFN_TOTP_ENCRYPTION_KEY` through
+the runtime's private environment. Use a base64-encoded 32-byte key. Keep the
+key stable wherever the same encrypted enrollments are used. Authenticator
+operations require a usable key. Password sign-in for accounts without TOTP
+continues to work when the key is unavailable.
+
 Sync missing secrets from local env files:
 
 ```bash

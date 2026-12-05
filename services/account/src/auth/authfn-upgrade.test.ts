@@ -1,9 +1,11 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { authFnPasswordPlugin } from '@authfn/password';
-import { authfn, type AuthFnTwoFactorEnrollmentRecord } from 'authfn';
+import { authfn, type AuthFnSessionRecord, type AuthFnTwoFactorEnrollmentRecord } from 'authfn';
+import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import type { AccountWorkerEnv } from '../worker-env.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
 
 const origin = 'http://127.0.0.1:8787';
@@ -13,6 +15,18 @@ const password = 'test-initial-password';
 let harness: AccountTestHarness;
 let handle: (request: Request) => Response | Promise<Response>;
 
+const nodeServer = vi.hoisted(() => ({ serve: vi.fn<(options: { fetch: Hono['fetch'] }) => void>() }));
+
+vi.mock('@hono/node-server', () => nodeServer);
+vi.mock('@hono/node-server/conninfo', () => ({ getConnInfo: () => ({ remote: {} }) }));
+vi.mock('../db/node.js', () => ({ createNodeDatabase: runtimeDatabase }));
+vi.mock('../db/cloudflare.js', () => ({ createCloudflareDatabase: runtimeDatabase }));
+vi.mock('../files/processing-container.js', () => ({ FileProcessingContainer: class {} }));
+
+function runtimeDatabase() {
+  return { adapter: harness.database, close: async () => {} };
+}
+
 function useHarness(options: Parameters<typeof createAccountTestHarness>[0]) {
   harness = createAccountTestHarness(options);
   handle = (request) => harness.app.fetch(request);
@@ -20,6 +34,8 @@ function useHarness(options: Parameters<typeof createAccountTestHarness>[0]) {
 
 afterEach(async () => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   await harness.reset();
 });
 
@@ -39,7 +55,8 @@ async function data<T>(response: Response): Promise<T> {
 async function refusal(response: Response, status: number, code: string) {
   expect(response.status).toBe(status);
   expect(response.headers.getSetCookie().some((cookie) => cookie.startsWith('nucleus.session='))).toBe(false);
-  const body = await response.json() as { error: { code: string; details: Record<string, string> } };
+  const body = await response.json() as { data?: unknown; error: { code: string; details: Record<string, string> } };
+  expect(body.data).toBeUndefined();
   expect(body.error.code).toBe(code);
   return body.error;
 }
@@ -124,13 +141,26 @@ describe('AuthFn upgrade at the account boundary', () => {
     await refusal(await call('/otp/verify', await sendOtp('sign-in')), 401, 'AUTHFN_SESSION_REVOKED');
     await refusal(await call('/handoff/native/exchange', { code }), 401, 'AUTHFN_SESSION_REVOKED');
 
-    const passwordSignIn = await call('/sign-in/password', { email, password });
-    expect(await data(passwordSignIn)).toMatchObject({ session: { actorId: userId } });
-    expect(await data(await call('/session', undefined, sessionHeaders(passwordSignIn)))).toMatchObject({ session: null });
-
     await setDisabled(userId, false);
     expect(await data(await call('/handoff/native/exchange', { code }))).toMatchObject({ session: { actorId: userId } });
     await refusal(await call('/handoff/native/exchange', { code }), 409, 'AUTHFN_CONFLICT');
+  });
+
+  it('refuses cookie and bearer password sign-in before creating a session for a disabled actor', async () => {
+    const { userId } = await signUp();
+    const initialSessions = await sessionIds(userId);
+    await setDisabled(userId, true);
+    for (const sessionMode of ['cookie', 'bearer']) {
+      await refusal(await call('/sign-in/password', { email, password, sessionMode }), 401, 'AUTHFN_SESSION_REVOKED');
+    }
+    expect(await sessionIds(userId)).toEqual(initialSessions);
+
+    await setDisabled(userId, false);
+    const enabled = await call('/sign-in/password', { email, password, sessionMode: 'bearer' });
+    const { token } = await data<{ token: string }>(enabled);
+    expect(await data(await call('/session', undefined, { authorization: `Bearer ${token}` })))
+      .toMatchObject({ session: { actorId: userId } });
+    expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
   });
 
   it('requires CSRF when setting a password with a cookie session', async () => {
@@ -251,6 +281,22 @@ describe('configured account TOTP', () => {
     useHarness({ twoFactorKeyResolver: () => key });
   });
 
+  it('refuses session issuance when an actor is disabled between password and valid TOTP', async () => {
+    const { challenge, secret, userId } = await enroll();
+    const challengeId = await pendingChallenge();
+    const initialSessions = await sessionIds(userId);
+    await setDisabled(userId, true);
+    await refusal(await challenge(challengeId, totp(secret)), 401, 'AUTHFN_SESSION_REVOKED');
+    expect(await sessionIds(userId)).toEqual(initialSessions);
+
+    await setDisabled(userId, false);
+    vi.setSystemTime(Date.now() + 30_000);
+    const enabled = await challenge(await pendingChallenge(), totp(secret));
+    expect(await data(enabled)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
+    expect(await data(await call('/session', undefined, sessionHeaders(enabled)))).toMatchObject({ session: { actorId: userId } });
+    expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
+  });
+
   it('locks TOTP across password challenges and accepts a valid code after lockout expires', async () => {
     const { challenge, secret, userId } = await enroll();
     const initialAttemptCount = (await readEnrollment(userId))?.failedAttemptCount ?? 0;
@@ -293,6 +339,86 @@ describe('configured account TOTP', () => {
     await refusal(responses.find(({ status }) => status === 400)!, 400, 'AUTHFN_2FA_INVALID_CODE');
   });
 });
+
+describe('runtime TOTP key inputs', () => {
+  beforeEach(() => useHarness({}));
+
+  it.each(['Node environment', 'Worker binding'] as const)('enrolls and verifies a TOTP code using the %s', async (runtime) => {
+    const key = randomBytes(32).toString('base64');
+    if (runtime === 'Node environment') {
+      await useNodeRuntime(key);
+    } else {
+      const workerEnv = { AUTHFN_TOTP_ENCRYPTION_KEY: { get: async () => key } };
+      await useWorkerRuntime(() => workerEnv);
+    }
+
+    const { challenge, secret, userId } = await enroll();
+    expect(await data(await challenge(await pendingChallenge(), totp(secret)))).toMatchObject({
+      session: { actorId: userId, methods: ['password', 'two-factor'] }
+    });
+  });
+
+  it('fails closed across absent, malformed and unavailable Worker bindings and permits a later enrollment', async () => {
+    const key = randomBytes(32).toString('base64');
+    const ambientKey = randomBytes(32).toString('base64');
+    vi.stubEnv('AUTHFN_TOTP_ENCRYPTION_KEY', ambientKey);
+    const env: AccountWorkerEnv = {};
+    await useWorkerRuntime(() => env);
+    const { headers, userId } = await signUp();
+
+    for (const binding of [
+      undefined,
+      { get: async () => key.replace(/=$/, '!') },
+      { get: async () => randomBytes(31).toString('base64') },
+      { get: async () => { throw new Error('Test key provider unavailable'); } }
+    ]) {
+      env.AUTHFN_TOTP_ENCRYPTION_KEY = binding;
+      await refusal(await call('/2fa/enroll', {}, headers), 500, 'AUTHFN_INTERNAL_ERROR');
+      expect(await readEnrollment(userId)).toBeNull();
+    }
+
+    env.AUTHFN_TOTP_ENCRYPTION_KEY = key;
+    const { secret } = await data<{ secret: string }>(await call('/2fa/enroll', {}, headers));
+    expect(process.env.AUTHFN_TOTP_ENCRYPTION_KEY === ambientKey).toBe(true);
+    env.AUTHFN_TOTP_ENCRYPTION_KEY = undefined;
+    await refusal(await call('/2fa/confirm', { code: totp(secret) }, headers), 500, 'AUTHFN_INTERNAL_ERROR');
+    env.AUTHFN_TOTP_ENCRYPTION_KEY = { get: async () => key };
+    expect(await data(await call('/2fa/confirm', { code: totp(secret) }, headers))).toMatchObject({ enabled: true });
+  });
+});
+
+/** Captures the production Node handler without listening on a port. */
+async function useNodeRuntime(key: string) {
+  vi.stubEnv('AUTHFN_TOTP_ENCRYPTION_KEY', key);
+  const signals = ['SIGINT', 'SIGTERM'] as const;
+  const handlers = signals.map((signal) => process.listeners(signal));
+  try {
+    await import('../node.js');
+  } finally {
+    signals.forEach((signal, index) => {
+      for (const listener of process.listeners(signal)) {
+        if (!handlers[index].includes(listener)) process.removeListener(signal, listener);
+      }
+    });
+  }
+  const [{ fetch }] = nodeServer.serve.mock.calls[0];
+  handle = (request) => fetch(request);
+}
+
+async function useWorkerRuntime(readEnv: () => AccountWorkerEnv) {
+  const { default: worker } = await import('../worker.js');
+  vi.stubGlobal('ctx', undefined);
+  handle = (request) => worker.fetch(request, readEnv());
+}
+
+async function sessionIds(userId: string) {
+  const sessions = await harness.database.findMany<AuthFnSessionRecord>({
+    model: 'sessions',
+    namespace: ACCOUNT_AUTH_NAMESPACE,
+    where: [{ field: 'userId', operator: 'eq', value: userId }]
+  });
+  return sessions.map(({ id }) => id).sort();
+}
 
 /** Exercises the AuthFn route with the opt-in verified-email policy enabled. */
 function requireVerifiedEmailForPasswordSignIn() {
