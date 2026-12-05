@@ -161,4 +161,10 @@ jobs:
           DATAFN_INSOUTH_ROOT_CA_PEM: ${{ vars.DATAFN_INSOUTH_ROOT_CA_PEM }}
           DATAFN_USEAST_ROOT_CA_PEM: ${{ vars.DATAFN_USEAST_ROOT_CA_PEM }}
           DATAFN_EUWEST_ROOT_CA_PEM: ${{ vars.DATAFN_EUWEST_ROOT_CA_PEM }}
+          AUTHFN_INSOUTH_DATABASE_URL: ${{ secrets.AUTHFN_INSOUTH_DATABASE_URL }}
+          AUTHFN_USEAST_DATABASE_URL: ${{ secrets.AUTHFN_USEAST_DATABASE_URL }}
+          AUTHFN_EUWEST_DATABASE_URL: ${{ secrets.AUTHFN_EUWEST_DATABASE_URL }}
+          AUTHFN_INSOUTH_ROOT_CA_PEM: ${{ vars.AUTHFN_INSOUTH_ROOT_CA_PEM }}
+          AUTHFN_USEAST_ROOT_CA_PEM: ${{ vars.AUTHFN_USEAST_ROOT_CA_PEM }}
+          AUTHFN_EUWEST_ROOT_CA_PEM: ${{ vars.AUTHFN_EUWEST_ROOT_CA_PEM }}
         run: npm --workspace @21n/account-service run deploy:${{ needs.detect.outputs.environment }} -- --regions=${{ needs.detect.outputs.regions }}

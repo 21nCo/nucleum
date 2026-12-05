@@ -158,6 +158,12 @@ For more developer specific information, overrides -> check `local-context.md`
 - Never commit environment secrets; rely on documented environment variables such as `VITE_PRODUCT`, `VITE_STATIC_URL`, account-service `ACCOUNT_*` / `AUTHFN_*` / `DATAFN_*` settings, and debug-sink `DEBUG_SINK_*` settings.
 - Treat user data and analytics integrations cautiously; consult existing stores or services before changing persistence behavior.
 
+### Copied Test Code
+
+- Before writing a test, reuse or extend the shared helpers instead of copying setup or assertions: unit-test fixtures in `tests/fixtures/` (`index.ts`, `database.ts`, `file-upload.ts`, `mutations.ts`, `opfs.ts`, `resources.ts`, `agents.ts`) and `tests/utils/`; the account service's `services/account/src/testing/` (`harness.ts`, `routes.ts`, `oauth.ts`, `outbox.ts`, `disposable-postgres.ts`); the Playwright fixtures in `apps/e2e-playwright/tests/fixtures/` (`e2e-test.ts`, `datafn-seed.ts`) and the capability helpers (`focus-test-helpers.ts`, `memory-test-helpers.ts`, `tasks/task-test-helpers.ts`, `active-session/session-test-support.ts`). When adding a new test, build it on those helpers or as a new table of cases (an `it.each`/`test.each` table in Vitest; a `for` loop over cases around `test()` in Playwright, which has no `test.each`) rather than pasting another test's setup. Folding existing copies into a table, `beforeEach` or a file-local factory changes existing tests, so it is allowed only as the exception under Non-Negotiable Change Rules describes; adding a row to an existing table counts as adding a new test, so it is allowed exactly where the MAY add rule there allows new tests, when the existing rows and the shared test body stay unchanged; changing either changes existing tests.
+- New copies are flagged in review: the Linear loops' `jscpd-new-clones` local gate and the hand-made review loop's copies check report copied blocks this branch adds that `dev` doesn't have (jscpd 5.4.3 with a 100-token and roughly 10-line minimum, inside one file or across files) as a warning to fix or explain (they don't block yet). Duplication that already exists on `dev` isn't reported, including edits that stay inside existing copies. The checks are a heuristic built on jscpd's baseline, so they can miss some copies (for example a block moved next to its existing copies, or another copy of a block `dev` already repeats); don't rely on silence as proof there's no copy. Check locally with `(B=$(git merge-base origin/dev HEAD) && C=$(mktemp) && trap 'rm -f "$C"' EXIT && (git show "$B:.jscpd.json" 2>/dev/null || echo '{"ignore":["**/node_modules/**","**/dist/**","**/build/**","**/.svelte-kit/**","**/coverage/**","**/__generated__/**","**/*.generated.*","**/*.gen.*","**/*.min.js"]}') > "$C" && npx -y jscpd@5.4.3 -c "$C" --baseline-from-ref "$B" --fail-on-new-clones 0 --format typescript,tsx,javascript,jsx,svelte --min-tokens 100 --min-lines 10 --max-size 1gb --reporters silent .)` (exit 1 with jscpd's `found N new clones` message means new copies; any other error on stderr is a setup or scan failure, not a finding; add `--reporters json --output <temp dir>` to list the copies, marked `isNew`). Like the checks, it compares with the merge base and uses its ignore list (or the checks' defaults when it has none); it is an approximation of them, and can also report an edit inside existing copies that the checks don't count.
+- Generated files (such as `services/account/src/db/generated/`) and data tables (such as `client/ui/elements/avatarPicker/avatars.ts`) are listed in `.jscpd.json` and in `sonar.cpd.exclusions` in `.sonarcloud.properties`; add a new one to both instead of reshaping it (the checks read `.jscpd.json` from the base branch, so a new entry applies once it is merged).
+
 ### Additional References
 
 - `deployment/README.md` for infrastructure deployment steps.
@@ -173,8 +179,9 @@ For more developer specific information, overrides -> check `local-context.md`
 ### Non-Negotiable Change Rules
 
 - Any agent fixing issues or bugs, or working on new features, MUST NOT modify existing Playwright or unit tests unless the master explicitly permits each modification.
+- Exception (master decision 2026-12-02): an agent MAY change existing Playwright or unit tests only to remove duplication, by moving repeated setup into `beforeEach`, a file-local factory or a shared helper, or by folding copies into a table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright), when every existing case and assertion still runs with the same inputs and expectations. Dropping, skipping or weakening a test, or changing what it checks, still needs the master's permission.
 - Agents MUST NOT modify user-facing UI or functionality unless the master explicitly confirms the change.
-- Agents MAY add new Playwright or unit tests when working on new features.
+- Agents MAY add new Playwright or unit tests when working on new features, including a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright) that leaves the existing rows and the shared test body unchanged.
 
 ## Workflow Expectations
 
@@ -189,6 +196,10 @@ For more developer specific information, overrides -> check `local-context.md`
 The Nucleum constitution supersedes conflicting process documents for automated agents. Amendments require maintainer approval, an updated Sync Impact Report, and simultaneous updates to dependent templates. Versioning follows semantic rules: MAJOR for principle removals or redefinitions, MINOR for added principles or material scope expansions, PATCH for clarifications. Compliance is reviewed during major feature plans and code reviews; violations must be remediated before merge.
 
 ### Sync Impact Report
+
+- Version change: 1.12.1 to 1.13.0.
+- Added the Copied Test Code section (master decision 2026-12-02): the shared test helpers to reuse, the new-copies check the loops and the hand-made review loop run (a warning for now), and where generated files and data tables are excluded.
+- Added an exception to the rule against modifying existing tests: removing duplication is allowed when every existing case and assertion still runs with the same inputs and expectations. Clarified that a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright), with the existing rows and shared body unchanged, is a new test. No user-facing behavior authorization rules changed.
 
 - Version change: 1.12.0 to 1.12.1.
 - Expanded the Entire hooks section to agent hooks: Claude Code, Codex and Cursor hooks all live in each machine's global agent config, Cursor's through a wrapper that runs Entire in the repo of the first workspace root with Entire set up and enabled, and Entire CLI 0.12.2 is the minimum version. No test or user-facing behavior authorization rules changed.
@@ -241,7 +252,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.12.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-11-19
+**Version**: 1.13.0 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-02
 
 ## Agent hooks (Entire)
 

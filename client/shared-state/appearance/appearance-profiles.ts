@@ -2,6 +2,11 @@ import { derived, get } from "svelte/store";
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import type { AppearanceStore } from "@nucleum/shared-state/appearance/appearance.type";
 import { resolveAppStyle } from "@21n/theme/app-style";
+import { resolveFrameTone } from "@21n/theme/frame-tone";
+import {
+  resolveDarkAppStyle,
+  resolveDarkTypeface
+} from "@nucleum/shared-state/appearance/appearance-mode";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import {
   seedUserPreferences,
@@ -51,7 +56,10 @@ export function snapshotAppearance(
     ),
     userThemeSetting: appearance.userThemeSetting ?? seed.userThemeSetting,
     typeface: appearance.typeface ?? seed.typeface,
-    appStyle: resolveAppStyle(appearance.appStyle)
+    appStyle: resolveAppStyle(appearance.appStyle),
+    frameTone: resolveFrameTone(appearance.frameTone),
+    darkAppStyle: resolveDarkAppStyle(appearance.darkAppStyle),
+    darkTypeface: resolveDarkTypeface(appearance.darkTypeface)
   };
 }
 
@@ -115,6 +123,8 @@ export function resolveCurrentAppearance(
     | "darkColorSchemeId"
     | "userThemeSetting"
     | "appStyle"
+    | "frameTone"
+    | "darkAppStyle"
   >,
   preferences: Pick<IUserGlobalPreferences, "appearance">
 ): AppearanceProfileSettings {
@@ -124,7 +134,9 @@ export function resolveCurrentAppearance(
     lightColorSchemeId: live.lightColorSchemeId,
     darkColorSchemeId: live.darkColorSchemeId,
     userThemeSetting: live.userThemeSetting,
-    appStyle: live.appStyle
+    appStyle: live.appStyle,
+    frameTone: live.frameTone,
+    darkAppStyle: live.darkAppStyle
   });
 }
 
@@ -146,13 +158,21 @@ export function resolveAppearanceProfilesState(
   return { profiles, applied, isModified };
 }
 
-/** Preference patch that applies a profile's settings and records it as applied in one write. */
+/**
+ * Preference patch that applies a profile's settings and records it as
+ * applied in one write. A profile saved before a field existed, such as dark
+ * mode's own font, applies that field's default rather than keeping the
+ * current value.
+ */
 export function resolveApplyProfilePatch(
   preferences: Pick<IUserGlobalPreferences, "appearance">,
   profile: AppearanceProfile
 ): Partial<IUserGlobalPreferences> {
   return {
-    appearance: { ...preferences.appearance, ...profile.settings },
+    appearance: {
+      ...preferences.appearance,
+      ...normalizeSettings(profile.settings)
+    },
     appliedAppearanceProfileId: profile.id
   };
 }

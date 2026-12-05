@@ -28,11 +28,17 @@
   let {
     selected,
     isHideTypeShortcuts = false,
+    isPasteOffered = true,
     onSelect = undefined,
     onCapture = undefined
   }: {
     selected: string;
     isHideTypeShortcuts?: boolean;
+    /**
+     * Whether Paste is offered. A Capture embedded in a page leaves it out,
+     * because the paste dialog saves outside that page.
+     */
+    isPasteOffered?: boolean;
     onSelect?: ((value: string) => void) | undefined;
     onCapture?: ((event: Event) => void) | undefined;
   } = $props();
@@ -62,7 +68,7 @@
   const types = $derived(resolveTypes(shortcutRecords));
   const isLoading = $derived(Boolean(shortcutStore && $shortcutStore!.loading));
 
-  const contentTypes: (ISelectItem & { value: string })[] = [
+  const contentTypes = $derived<(ISelectItem & { value: string })[]>([
     {
       value: CaptureMethod.MARKDOWN,
       label: "Page",
@@ -104,7 +110,7 @@
       icon: "upload",
       value: CaptureMethod.UPLOAD
     },
-    ...(!$context.isEmbed
+    ...(!$context.isEmbed && isPasteOffered
       ? [
           {
             icon: "clipboard",
@@ -112,7 +118,7 @@
           }
         ]
       : [])
-  ];
+  ]);
 
   function resolveTypes(shortcuts: ICollectionThumb[]) {
     const recents =
