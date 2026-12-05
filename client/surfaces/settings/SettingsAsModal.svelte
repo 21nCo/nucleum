@@ -24,10 +24,9 @@
   import { requireProductConfig } from "@nucleum/shared-state/product/product-config-host";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
-  import { cn } from "@21n/ui/environment/presentation";
   let {
     isModal = false,
-    backClearance = undefined
+    backClearance
   }: {
     /** Whether Settings is hosted in a modal rather than rendered as a page. */
     isModal?: boolean;
@@ -159,10 +158,10 @@
   }
 </script>
 
-<div class="flex w-full h-full otop:pt-12">
+<div class="flex w-full h-full">
   <div
     data-testid="settings-sidebar"
-    class="flex flex-col overflow-auto gap-8 w-72 min-w-72 dp:w-[21rem] dp:min-w-[21rem] shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-0"
+    class="flex flex-col overflow-auto gap-8 w-72 min-w-72 dp:w-[21rem] dp:min-w-[21rem] shrink-0 bg-bgs2 rounded-l-md py-4 items-start otop:pt-12"
   >
     <div class="pl-4">
       <BackButton
@@ -180,11 +179,7 @@
       </BackButton>
     </div>
     <div
-      class={cn(
-        "flex flex-col gap-8 w-full",
-        backClearance ? "shrink-0" : "overflow-auto"
-      )}
-      style:padding-bottom={backClearance}
+      class="flex flex-col overflow-auto gap-8 w-full"
       bind:this={listElement}
     >
       <ProfileCpSection
@@ -197,7 +192,10 @@
         }}
       />
       {#if config}
-        <div class=" flex flex-col w-full gap-8">
+        <div
+          class="flex flex-col w-full gap-8"
+          style:padding-bottom={backClearance}
+        >
           {#each config as section}
             <div class="flex flex-col w-full gap-2 items-start">
               {#if !section.isHideTitle}
@@ -235,12 +233,7 @@
       {/if}
     </div>
   </div>
-  <div
-    class={cn(
-      "flex flex-col items-start flex-grow h-full p-4 otop:pt-0",
-      backClearance && "min-w-0 overflow-y-auto"
-    )}
-  >
+  <div class="flex flex-col items-start flex-grow h-full p-4 otop:pt-12">
     {#if pageAction}
       <div class="flex justify-start h-10">
         <Text
@@ -249,13 +242,7 @@
           isPreventProperCasing={true}
         />
       </div>
-      <div
-        class={cn(
-          "flex w-full justify-start items-start",
-          backClearance ? "shrink-0" : "flex-grow"
-        )}
-        style:padding-bottom={backClearance}
-      >
+      <div class="flex w-full justify-start items-start flex-grow">
         <ComponentResolver action={pageAction} />
       </div>
     {:else}

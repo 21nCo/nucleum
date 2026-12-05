@@ -19,19 +19,15 @@
   import SettingsFooter from "@nucleum/surfaces/settings/SettingsFooter.svelte";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import OfflineStatusIndicator from "@nucleum/surfaces/settings/sync/OfflineStatusIndicator.svelte";
-  import { cn } from "@21n/ui/environment/presentation";
   let {
     isShowBackButton = false,
     backClearance,
-    isShortDocked = false,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
     /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
-    /** Whether the docked player leaves too little height for a fixed header. */
-    isShortDocked?: boolean;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
@@ -50,44 +46,16 @@
   void color;
 </script>
 
-{#snippet subpageHeader()}
-  <NavigationHeader
-    label={selectedSettingLabel}
-    backCallback={() => {
-      navigation.toggleSearchParam([AppSearchParam.SETTING]);
-    }}
-  />
-{/snippet}
-
 {#if $view.isPortrait && !isCpHome}
-  <div
-    class={cn(
-      "flex flex-col h-full min-h-0 w-full otop:pt-12",
-      !isShortDocked && "pt-2"
-    )}
-  >
-    {#if !isShortDocked}
-      <div class="shrink-0 px-4 pb-2">
-        {@render subpageHeader()}
-      </div>
-    {/if}
-    <div
-      class={cn(
-        "flex min-h-0 flex-1 flex-col overflow-y-auto px-4",
-        isShortDocked && "pt-2 otop:pt-0"
-      )}
-    >
-      <div
-        class="flex min-h-full shrink-0 flex-col gap-2"
-        style:padding-bottom={backClearance}
-      >
-        {#if isShortDocked}
-          {@render subpageHeader()}
-        {/if}
-        <div class="flex flex-col grow">
-          {@render children?.()}
-        </div>
-      </div>
+  <div class="flex flex-col h-full w-full gap-2 px-4 py-2 otop:pt-12">
+    <NavigationHeader
+      label={selectedSettingLabel}
+      backCallback={() => {
+        navigation.toggleSearchParam([AppSearchParam.SETTING]);
+      }}
+    />
+    <div class="flex flex-col flex-grow">
+      {@render children?.()}
     </div>
   </div>
 {:else if isCpHome || !$view.isPortrait}
@@ -102,7 +70,8 @@
     >
       {#snippet nonPadded()}
         <div
-          class={cn("flex flex-col gap-8 grow overflow-auto", !$view.isPortrait && "pb-20")}
+          class="flex flex-col gap-8 grow overflow-auto pb-20"
+          style:padding-bottom={backClearance}
         >
           <div class="pt-4">
             <ProfileCpSection
@@ -125,9 +94,6 @@
             {/each}
           {/if}
           <SettingsFooter />
-          {#if backClearance}
-            <div class="shrink-0" style:padding-bottom={backClearance}></div>
-          {/if}
         </div>
       {/snippet}
       {#snippet topRightActions()}
