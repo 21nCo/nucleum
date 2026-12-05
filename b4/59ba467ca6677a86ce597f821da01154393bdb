@@ -1,0 +1,51 @@
+services/account/README.md
+  s_cbbc6d68a2a2cc::t_49e72ad9f00c28 462-470
+services/account/config/environments.json
+  s_cbbc6d68a2a2cc::t_f4e0b795830e2e 31,80,159,191
+services/account/src/auth.ts
+  s_cbbc6d68a2a2cc::t_b3b359f2d5471c 26,169
+services/account/src/auth/authfn-upgrade.test.ts
+  s_834018c27b5677::t_589a88f1e6263b 3-4,8,18-29,37-38,58-59,149-165,284-299,343-422
+services/account/src/auth/totp-key.ts
+  s_cbbc6d68a2a2cc::t_985ccd6ac16cdb 1-29
+services/account/src/node.ts
+  s_a385a9e9645a1e::t_465adaa12069e1 7,71-73
+services/account/src/plugins/nucleus-lifecycle.ts
+  s_a385a9e9645a1e::t_c13753cf7abfed 2,10,75-77
+services/account/src/worker-env.ts
+  s_cbbc6d68a2a2cc::t_867a76f3733a8a 12
+services/account/src/worker.ts
+  s_a385a9e9645a1e::t_9a4a6952c74e31 4,141,170-174,214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b459ba467ca6677a86ce597f821da01154393bdb",
+  "prompts": {},
+  "sessions": {
+    "s_834018c27b5677": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24626-e431-7371-b778-a3bc8e7d6eb0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_a385a9e9645a1e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a245dd-a7c4-74e0-a879-69baf262bc31",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_cbbc6d68a2a2cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2463f-fd69-7d23-9765-8f362cf5c20d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
