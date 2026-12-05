@@ -46,6 +46,7 @@
   import EdgeButton from "@21n/ui/elements/button/EdgeButton.svelte";
   import {
     closeCapturePageAfterReset,
+    dismissCapture,
     closeCaptureLayer,
     isCaptureSaveShortcut,
     resetCaptureAfterSave
@@ -64,12 +65,21 @@
   let {
     captureId = generateResourceId(Resource.capture),
     isWindowDnD = false,
-    accessMode = undefined
+    accessMode = undefined,
+    onSaved = undefined,
+    onClose = undefined
   }: {
     captureId?: IRecordId;
     isWindowDnD?: boolean;
     /** Layer the capture is rendered in, given when it is opened as a resource such as the page. */
     accessMode?: AccessMode;
+    /**
+     * Set when a host page embeds the Capture: receives the saved nodes in
+     * place of opening them.
+     */
+    onSaved?: (nodes: { id: IRecordId }[]) => void;
+    /** Set when a host page embeds the Capture: closes it there. */
+    onClose?: () => void;
   } = $props();
   const isRightPanelHosted = isInRightPanel();
   const captureLayer = $derived(
@@ -78,7 +88,8 @@
   const instanceKey = generateSimpleRandomId();
   const captureSource = $derived<CaptureSaveSource>({
     instance: instanceKey,
-    layer: captureLayer
+    layer: captureLayer,
+    onSaved
   });
   let rootElement = $state<HTMLElement | undefined>(undefined);
   const captureContext = {
@@ -292,6 +303,7 @@
                 <TypeSelector
                   selected={$captureStore.method}
                   isHideTypeShortcuts={$captureStore.isCaptureFromCollectionPage}
+                  isPasteOffered={!onSaved}
                   onSelect={onTypeSelect}
                   onCapture={(event) =>
                     captureStore.handleCapture(event, {
@@ -319,7 +331,7 @@
             >
               <button
                 class="flex w-12 h-12 text-fgs3 hover:bg-bgs3 bg-bgs2 rounded-full items-center justify-center"
-                onclick={reset}
+                onclick={() => dismissCapture(reset, onClose)}
               >
                 <Icon icon="cross" />
               </button>
@@ -331,7 +343,8 @@
                 icon="cross"
                 tooltip="Close capture"
                 label="Close"
-                onclick={() => closeCaptureLayer(captureLayer)}
+                onclick={() =>
+                  onClose ? onClose() : closeCaptureLayer(captureLayer)}
               />
             </div>
           {/if}

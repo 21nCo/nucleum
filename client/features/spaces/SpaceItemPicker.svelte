@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -169,22 +170,15 @@
 </script>
 
 <div class="flex flex-col gap-2 w-full" data-testid="space-item-picker">
-  <label
-    class="flex items-center gap-2 px-2 h-9 rounded-md border border-brs2 bg-bgs1 focus-within:border-aps1"
-  >
-    <Icon icon="magnifying-glass" size={Size.sm} class="stroke-fgs3" />
-    <input
-      type="search"
-      class="flex-1 min-w-0 bg-transparent text-b2 outline-none"
-      placeholder={targetLabel
-        ? `Add to ${targetLabel}`
-        : "Add an item or space"}
-      aria-label="Search records to add"
-      aria-controls={listId}
-      bind:value={query}
-      oninput={onInput}
-    />
-  </label>
+  <TextInput
+    bind:value={query}
+    icon="search"
+    fieldSize={Size.md}
+    placeholder={targetLabel ? `Add to ${targetLabel}` : "Add an item or space"}
+    isPreventKeyboardToolbar={true}
+    testId="space-item-picker-input"
+    onInput={onInput}
+  />
   {#if query.trim()}
     <ul
       id={listId}

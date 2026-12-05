@@ -9,15 +9,28 @@
   let {
     props = undefined,
     size = Size.md,
+    isFill = false,
+    width = undefined,
+    isCellEnd = false,
     children = undefined
   }: {
     props?: InputLabel | undefined;
     size?: Size.md | Size.sm;
+    /** Stretches to its row's height, such as for a boxed-style cell field. */
+    isFill?: boolean;
+    /** Width class in place of the full width, such as w-72. */
+    width?: string;
+    /**
+     * A boxed cell that ends its row: marked so the row can draw the field's
+     * end border, such as the context tab taking the accent while it has focus.
+     */
+    isCellEnd?: boolean;
     children?: Snippet | undefined;
   } = $props();
 </script>
 
 <div
+  data-cell-end={isCellEnd ? "" : undefined}
   class={cn("relative flex", {
     "flex-col":
       props?.orientation === Orientation.Vertical ||
@@ -38,11 +51,13 @@
       (props?.orientation === Orientation.Horizontal ||
         (!props?.orientation && !$view.isPortrait)),
     "text-b2": size === Size.sm,
-    "w-full": !props?.isShrink,
+    "w-full": !props?.isShrink && !width,
+    [width ?? ""]: Boolean(width),
     "justify-between":
       !props?.isShrink &&
       (props?.orientation === Orientation.Horizontal ||
-        (!props?.orientation && !$view.isPortrait))
+        (!props?.orientation && !$view.isPortrait)),
+    "self-stretch !items-stretch": isFill
   })}
 >
   {#if props?.label}
