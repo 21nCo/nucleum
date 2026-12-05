@@ -79,7 +79,7 @@
     "flex relative items-center justify-center",
     {
       [$shape.radiusClass]: !isCell,
-      "h-full w-full": isCell,
+      "h-full aspect-square shrink-0": isCell,
       [`${bg(parentBgIndex)}-striped`]: isHovering && !on,
       [bg(parentBgIndex)]: on
     },

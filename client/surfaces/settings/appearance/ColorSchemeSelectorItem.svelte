@@ -27,8 +27,8 @@
 
   function resolveColors(scheme: ColorScheme) {
     if ($userPreferences?.appearance?.skin == AppSkin.Glassy) {
-      return Object.values(scheme.colors).filter(
-        (color): color is string => Boolean(color)
+      return Object.values(scheme.colors).filter((color): color is string =>
+        Boolean(color)
       );
     }
     const colors = getColors(scheme);

@@ -1,7 +1,9 @@
 import type {
   IContextMenu,
+  IContextMenuGroup,
   IContextMenuItem
 } from "@21n/ui/elements/contextMenu/context-menu.type";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
 import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
@@ -16,6 +18,10 @@ export type SpacePageMenuParams = {
   onRename: () => void;
   onTogglePin: () => void;
   onChanged: SpaceRefresh;
+  /** The space's view setting, shown after its edit actions. */
+  viewGroup?: IContextMenuGroup;
+  /** Offers full screen, where the space opens as a page. */
+  isMaximizeShown?: boolean;
 };
 
 function thenRefresh(
@@ -43,49 +49,49 @@ export function isSpaceLoaded(
 }
 
 /**
- * Menu of an open space page: rename, pin to the app menu, star, archive and
- * move to trash. The open space's store caches its record, so `onChanged`
- * reloads it after star, archive or trash so the menu offers the reverse.
- * Star, archive and trash are left out until the record loads.
+ * Menu of an open space page, in the shared resource menu order: star and
+ * pin, rename, view, copy link, full screen, archive and move to trash. The
+ * open space's store caches its record, so `onChanged` reloads it after
+ * star, archive or trash so the menu offers the reverse. Star, copy link,
+ * archive and trash are left out until the record loads.
  */
 export function resolveSpacePageMenu(
   space: ISpace | IActiveSpace,
   params: SpacePageMenuParams
 ): IContextMenu {
-  const spaceItems: IContextMenuItem[] = [
-    {
-      value: "rename",
-      label: "Rename",
-      icon: "edit",
-      callback: async () => params.onRename()
-    },
-    {
-      value: "pin",
-      label: params.isPinned ? "Unpin from app menu" : "Pin to app menu",
-      icon: params.isPinned ? "unpin" : "pin",
-      callback: async () => params.onTogglePin()
-    }
-  ];
-  if (!isSpaceLoaded(space)) return [{ group: "space", items: spaceItems }];
+  const pinItem: IContextMenuItem = {
+    value: "pin",
+    label: params.isPinned ? "Unpin from app menu" : "Pin to app menu",
+    icon: params.isPinned ? "unpin" : "pin",
+    callback: async () => params.onTogglePin()
+  };
+  const renameItem: IContextMenuItem = {
+    value: "rename",
+    label: "Rename",
+    icon: "edit",
+    callback: async () => params.onRename()
+  };
+  if (!isSpaceLoaded(space)) {
+    return buildResourceMenu({
+      state: [pinItem],
+      edit: [renameItem],
+      page: params.viewGroup
+    });
+  }
   const resourceActions = new ResourceActions(space, {
     accessPoint: ResourceAccessPoint.SELF
   });
-  return [
-    {
-      group: "space",
-      items: [
-        ...spaceItems,
-        thenRefresh(resourceActions.star(), params.onChanged)
-      ]
-    },
-    {
-      group: "more",
-      items: [
-        thenRefresh(resourceActions.archive(), params.onChanged),
-        thenRefresh(resourceActions.trash(), params.onChanged)
-      ]
-    }
-  ];
+  return buildResourceMenu({
+    state: [thenRefresh(resourceActions.star(), params.onChanged), pinItem],
+    edit: [renameItem],
+    page: params.viewGroup,
+    share: [resourceActions.copyLink()],
+    open: params.isMaximizeShown ? [resourceActions.maximize()] : [],
+    danger: [
+      thenRefresh(resourceActions.archive(), params.onChanged),
+      thenRefresh(resourceActions.trash(), params.onChanged)
+    ]
+  });
 }
 
 /**

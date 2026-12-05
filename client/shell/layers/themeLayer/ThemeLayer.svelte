@@ -1,13 +1,23 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { resolveInterfaceRootSize } from "@nucleum/shared-state/preferences/interface-size";
   import type { Snippet } from "svelte";
   import { onMount } from "svelte";
+  import { get } from "svelte/store";
   import "@21n/fonts";
   import "@21n/fonts/styles.css";
   import view from "@21n/ui/environment/view.store";
   import { AppSkin } from "@21n/theme/appearance.type";
   import { resolveFramePaletteAttribute } from "@21n/theme/frame-palette.js";
+  import { resolveFrameTone } from "@21n/theme/frame-tone";
+  import {
+    DEFAULT_TYPEFACE,
+    resolveDarkAppStyle,
+    resolveModeAppStyle,
+    resolveModeTypeface
+  } from "@nucleum/shared-state/appearance/appearance-mode";
+  import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
     resolveAppStyleTokens
@@ -44,14 +54,30 @@
   let defaultRootFontSize = $state(16);
   let rootFontSize = $state(defaultRootFontSize + 0.6 * $view?.scale);
   let ref: HTMLDivElement;
-  const defaultTypeface = "Twenty One Native";
+  const defaultTypeface = DEFAULT_TYPEFACE;
   let typeface = $state(
-    $userPreferences?.appearance?.typeface ?? defaultTypeface
+    resolveModeTypeface(
+      $userPreferences?.appearance ?? {},
+      $appearance?.theme
+    ) ?? defaultTypeface
   );
+  /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
+  function syncTypeface() {
+    const preferenceAppearance =
+      userPreferences.get()?.appearance ?? userPreferences.seed.appearance;
+    const next =
+      resolveModeTypeface(preferenceAppearance, get(appearance).theme) ??
+      defaultTypeface;
+    if (next === typeface) return false;
+    typeface = next;
+    return true;
+  }
   let accessibilitySizingFactor = $state(
     $userPreferences?.accessibilitySizingFactor ?? 1
   );
-  const appStyle = $derived(resolveAppStyle($appearance?.appStyle));
+  const appStyle = $derived(
+    resolveModeAppStyle($appearance ?? {}, $appearance?.theme)
+  );
   const appStyleTokens = $derived(
     resolveAppStyleTokens(appStyle, $view.isPortrait)
   );
@@ -63,10 +89,7 @@
       if (!userPreferences.isInitialized) return;
       const preferenceAppearance =
         x.appearance ?? userPreferences.seed.appearance;
-      if ((preferenceAppearance.typeface ?? defaultTypeface) !== typeface) {
-        typeface = preferenceAppearance.typeface ?? defaultTypeface;
-        refreshTailwind();
-      }
+      if (syncTypeface()) refreshTailwind();
       if (x.accessibilitySizingFactor !== accessibilitySizingFactor) {
         accessibilitySizingFactor = x.accessibilitySizingFactor ?? 1;
         refreshSizing();
@@ -81,12 +104,17 @@
         $appearance.isSyncWithSystem !==
           preferenceAppearance.isSyncWithSystem ||
         resolveAppStyle($appearance.appStyle) !==
-          resolveAppStyle(preferenceAppearance.appStyle)
+          resolveAppStyle(preferenceAppearance.appStyle) ||
+        resolveFrameTone($appearance.frameTone) !==
+          resolveFrameTone(preferenceAppearance.frameTone) ||
+        resolveDarkAppStyle($appearance.darkAppStyle) !==
+          resolveDarkAppStyle(preferenceAppearance.darkAppStyle)
       ) {
         appearance.syncAppearanceFromCloud(preferenceAppearance);
       }
     });
     const appearanceSub = appearance.subscribe(() => {
+      if (userPreferences.isInitialized) syncTypeface();
       refreshTailwind();
     });
     const darkModeMediaQuery = window.matchMedia(
@@ -120,17 +148,10 @@
     if (isSheetContext) {
       rootFontSize = defaultRootFontSize;
     } else {
-      if (accessibilitySizingFactor == 0) {
-        if ($view.scale > 0.55) defaultRootFontSize = 14;
-        else defaultRootFontSize = 12;
-      } else if (accessibilitySizingFactor == 1) {
-        if ($view.scale > 0.55) defaultRootFontSize = 16;
-        else if ($view.scale > 0.45) defaultRootFontSize = 14;
-        else defaultRootFontSize = 13;
-      } else if (accessibilitySizingFactor == 2) {
-        if ($view.scale > 0.55) defaultRootFontSize = 18;
-        else defaultRootFontSize = 16;
-      }
+      defaultRootFontSize = resolveInterfaceRootSize(
+        accessibilitySizingFactor,
+        $view.scale
+      );
       rootFontSize = defaultRootFontSize + 0.6 * $view.scale;
     }
 
@@ -279,7 +300,10 @@
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
-  data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme)}
+  data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
+    frameTone: $appearance?.frameTone,
+    schemes: colorSchemes
+  })}
   style:--app-control-radius={appStyleTokens["--app-control-radius"]}
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
@@ -295,6 +319,10 @@
 </div>
 
 <style>
+  :global([data-frame-palette]) {
+    --colors-frame-ground: var(--colors-fbgs2);
+  }
+
   :global([data-frame-palette] .app-chrome) {
     --colors-bgs1: var(--colors-fbgs1);
     --colors-bgs2: var(--colors-fbgs2);
@@ -313,6 +341,9 @@
     --colors-aps2: var(--colors-faps2);
     --colors-aps3: var(--colors-faps3);
     --colors-onaps3: var(--colors-fonaps3);
+    --colors-chrome-line: var(--colors-cbrs3);
+    --colors-frame-line: var(--colors-fbrs4);
+    --colors-chrome-cell-line: var(--colors-fbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }
 
@@ -346,6 +377,7 @@
     --colors-aps2: var(--colors-caps2);
     --colors-aps3: var(--colors-caps3);
     --colors-onaps3: initial;
+    --colors-chrome-cell-line: var(--colors-cbrs3);
     color: rgba(var(--colors-fgs1), 1);
   }
 

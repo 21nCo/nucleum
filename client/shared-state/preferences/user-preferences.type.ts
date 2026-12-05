@@ -1,5 +1,6 @@
 import type { AppSkin, Theme } from "@21n/theme/appearance.type";
 import type { AppStyle } from "@21n/theme/app-style";
+import type { FrameTone } from "@21n/theme/frame-tone";
 import type { TimeScale } from "@21n/shared-utils/datetime/period.type";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -76,6 +77,9 @@ export type AppearanceProfileSettings = Pick<
   | "userThemeSetting"
   | "typeface"
   | "appStyle"
+  | "frameTone"
+  | "darkAppStyle"
+  | "darkTypeface"
 >;
 
 /** A user appearance profile as stored in the synced preferences record. */
@@ -95,6 +99,12 @@ export type UserAppearanceSettings = {
   isFixedLeftNav?: boolean;
   typeface?: string;
   appStyle?: AppStyle;
+  /** Frame (side and top bar) tone in light mode; matches the scheme when absent. */
+  frameTone?: FrameTone;
+  /** App style in dark mode; null or absent follows `appStyle`. */
+  darkAppStyle?: AppStyle | null;
+  /** Typeface in dark mode; null or absent follows `typeface`. */
+  darkTypeface?: string | null;
 };
 
 export type TimeZoneRecord = {
