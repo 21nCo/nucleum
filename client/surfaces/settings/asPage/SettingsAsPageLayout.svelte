@@ -19,14 +19,16 @@
   import SettingsFooter from "@nucleum/surfaces/settings/SettingsFooter.svelte";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import OfflineStatusIndicator from "@nucleum/surfaces/settings/sync/OfflineStatusIndicator.svelte";
-  import { isPortraitMiniPlayerDocked } from "@nucleum/shell/overlays/portrait-dock";
   import { cn } from "@21n/ui/environment/presentation";
   let {
     isShowBackButton = false,
+    backClearance,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
+    /** CSS length reserving room for the floating Back control. */
+    backClearance?: string;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
@@ -42,14 +44,16 @@
   );
   let color = retrieveCurrentColors($appearance)?.aps1;
   const cpConfiguration = requireSurfaceProductConfig().settings;
-  const backClearance = $derived($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24");
   void color;
 </script>
 
 {#if $view.isPortrait && !isCpHome}
   <div class="flex flex-col h-full min-h-0 w-full otop:pt-12">
     <div class="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 otop:pt-0">
-      <div class={cn("flex min-h-full shrink-0 flex-col gap-2", backClearance)}>
+      <div
+        class="flex min-h-full shrink-0 flex-col gap-2"
+        style:padding-bottom={backClearance}
+      >
         <NavigationHeader
           label={selectedSettingLabel}
           backCallback={() => {
@@ -97,8 +101,8 @@
             {/each}
           {/if}
           <SettingsFooter />
-          {#if $view.isPortrait}
-            <div class={cn("shrink-0", backClearance)}></div>
+          {#if backClearance}
+            <div class="shrink-0" style:padding-bottom={backClearance}></div>
           {/if}
         </div>
       {/snippet}

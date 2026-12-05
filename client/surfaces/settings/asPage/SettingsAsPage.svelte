@@ -23,8 +23,8 @@
     $page.url.searchParams.get(AppSearchParam.RETURN_TO)
   );
   const backClearance = $derived(
-    !isModal && $view.isPortrait
-      ? ($isPortraitMiniPlayerDocked ? "pb-44" : "pb-24")
+    $view.isPortrait && ($view.isConstrainedWidth || !isModal)
+      ? ($isPortraitMiniPlayerDocked ? "11rem" : "6rem")
       : undefined
   );
 
@@ -36,6 +36,7 @@
 {#if $view.isConstrainedWidth}
   <SettingsAsPageLayout
     isShowBackButton={backPath !== null}
+    {backClearance}
     onBack={handleBack}
   >
     {#if route}

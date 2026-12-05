@@ -31,7 +31,7 @@
   }: {
     /** Whether Settings is hosted in a modal rather than rendered as a page. */
     isModal?: boolean;
-    /** Bottom padding inside each pane's scrollable content. */
+    /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
   } = $props();
   const ComponentResolver = requireActionRenderer();
@@ -182,9 +182,9 @@
     <div
       class={cn(
         "flex flex-col gap-8 w-full",
-        backClearance ? "shrink-0" : "overflow-auto",
-        backClearance
+        backClearance ? "shrink-0" : "overflow-auto"
       )}
+      style:padding-bottom={backClearance}
       bind:this={listElement}
     >
       <ProfileCpSection
@@ -252,9 +252,9 @@
       <div
         class={cn(
           "flex w-full justify-start items-start",
-          backClearance ? "shrink-0" : "flex-grow",
-          backClearance
+          backClearance ? "shrink-0" : "flex-grow"
         )}
+        style:padding-bottom={backClearance}
       >
         <ComponentResolver action={pageAction} />
       </div>
