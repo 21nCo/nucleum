@@ -299,30 +299,43 @@ test.describe("context zone overflow", () => {
 
   test("a short page title keeps its natural width and a long one truncates down to 8rem", async ({
     page
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "nucleum",
+      "Objective records in the top bar are a Nucleum surface"
+    );
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await ensureInAppOnHome(page);
     const identity = page.getByTestId("top-bar-page-identity");
 
-    const short = await e2eSeed.memory.node({ label: "Tiny" });
-    await openNodeRecordFromLibraryById(page, short.id);
-    await expect(identity).toContainText("Tiny", { timeout: 15_000 });
+    /**
+     * An objective keeps its title in the top bar; a note shows its title in
+     * the page body while that is in view. The identity's 8rem minimum also
+     * holds the record's identity button and star, so a short title is a
+     * couple of letters.
+     */
+    const openObjective = (label: string) =>
+      openResourceRecord(page, testInfo.project.name, "objective", { label });
+    const shortLabel = "Hi";
+    await e2eSeed.focus.objective({ label: shortLabel });
+    await openObjective(shortLabel);
+    await expect(identity).toContainText(shortLabel, { timeout: 15_000 });
+    let shortWidth = 0;
     for (const width of [1440, 990]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
         .poll(() => identityLayout(page), {
           message: `a short title has no blank space at ${width}px`
         })
-        .toMatchObject({ isTruncated: false, trailingSpace: 4 });
-      expect((await identityLayout(page)).width).toBeLessThan(128);
+        .toMatchObject({ isTruncated: false, hasNoBlankSpace: true });
+      shortWidth = (await identityLayout(page)).width;
     }
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    const long = await e2eSeed.memory.node({
-      label: `E2E long page title that cannot fit beside the view tabs ${Date.now()}`
-    });
-    await openNodeRecordFromLibraryById(page, long.id);
+    const longLabel = `E2E long page title that cannot fit beside the view tabs ${Date.now()}`;
+    await e2eSeed.focus.objective({ label: longLabel });
+    await openObjective(longLabel);
     await expect(identity).toContainText("E2E long page title", {
       timeout: 15_000
     });
@@ -352,19 +365,35 @@ test.describe("context zone overflow", () => {
         message: "at 990px the extra view tabs are in More"
       })
       .toMatchObject({ isMoreShown: true, isTruncated: true });
-    expect((await identityLayout(page)).width).toBeGreaterThanOrEqual(127.5);
+    const truncatedWidth = (await identityLayout(page)).width;
+    expect(truncatedWidth).toBeGreaterThanOrEqual(127.5);
+    expect(
+      shortWidth,
+      "the short title stays narrower than a long one truncated to its floor"
+    ).toBeLessThan(truncatedWidth);
   });
 
-  test("a note's record Actions move into the More menu where even the smallest view tabs do not fit, and come back with room", async ({
+  test("an objective's record Actions move into the More menu where even the smallest view tabs do not fit, and come back with room", async ({
     page
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "nucleum",
+      "Objective records in the top bar are a Nucleum surface"
+    );
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await ensureInAppOnHome(page);
-    const node = await e2eSeed.memory.node({
-      label: `E2E record actions in More ${Date.now()}`
-    });
-    await openNodeRecordFromLibraryById(page, node.id);
+    const objectiveLabel = `E2E record actions in More, an objective with a name too long for the top bar ${Date.now()}`;
+    await e2eSeed.focus.objective({ label: objectiveLabel });
+    /**
+     * An objective keeps its title in the top bar, so at 990px even its
+     * smallest view tab leaves no room beside the record Actions button.
+     */
+    const openObjective = () =>
+      openResourceRecord(page, testInfo.project.name, "objective", {
+        label: objectiveLabel
+      });
+    await openObjective();
     const actionsButton = page.getByTestId("resource-record-context-menu");
     await expect(actionsButton).toBeVisible({ timeout: 15_000 });
 
@@ -406,19 +435,19 @@ test.describe("context zone overflow", () => {
     await expect(
       star.first().getByTestId("context-menu-item-hotkey")
     ).toHaveText("S");
-    await expect(star.first()).not.toContainText("Starred");
+    await expect(star.first()).not.toContainText("Unstar");
     await star.first().click();
     await expect(menuItems).toHaveCount(0, { timeout: 10_000 });
 
     await openStarFromMore();
-    await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
+    await expect(star.first()).toContainText("Unstar", { timeout: 10_000 });
     await closeMenus();
 
     const reopenNote = async () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
       await ensureInAppOnHome(page);
-      await openNodeRecordFromLibraryById(page, node.id);
+      await openObjective();
       await expect(actionsButton).toBeVisible({ timeout: 15_000 });
       await page.setViewportSize({ width: 990, height: 900 });
       await expect(more).toBeVisible({ timeout: 10_000 });
@@ -427,19 +456,19 @@ test.describe("context zone overflow", () => {
 
     await reopenNote();
     await openStarFromMore();
-    await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
+    await expect(star.first()).toContainText("Unstar", { timeout: 10_000 });
     await closeMenus();
 
     await page.keyboard.press("s");
     await openStarFromMore();
-    await expect(star.first()).not.toContainText("Starred", {
+    await expect(star.first()).not.toContainText("Unstar", {
       timeout: 10_000
     });
     await closeMenus();
 
     await reopenNote();
     await openStarFromMore();
-    await expect(star.first()).not.toContainText("Starred", {
+    await expect(star.first()).not.toContainText("Unstar", {
       timeout: 10_000
     });
     await closeMenus();
@@ -455,19 +484,30 @@ test.describe("context zone overflow", () => {
     }
     await actionsButton.click();
     await expect(star.first()).toBeVisible({ timeout: 10_000 });
-    await expect(star.first()).not.toContainText("Starred");
+    await expect(star.first()).not.toContainText("Unstar");
   });
 
-  test("a note's record Actions in the More menu take the keyboard: arrows pick an action, Enter runs it and Escape steps back", async ({
+  test("an objective's record Actions in the More menu take the keyboard: arrows pick an action, Enter runs it and Escape steps back", async ({
     page
-  }) => {
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "nucleum",
+      "Objective records in the top bar are a Nucleum surface"
+    );
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     await ensureInAppOnHome(page);
-    const node = await e2eSeed.memory.node({
-      label: `E2E record actions keyboard ${Date.now()}`
-    });
-    await openNodeRecordFromLibraryById(page, node.id);
+    const objectiveLabel = `E2E record actions keyboard, an objective with a name too long for the top bar ${Date.now()}`;
+    await e2eSeed.focus.objective({ label: objectiveLabel });
+    /**
+     * An objective keeps its title in the top bar, so at 990px even its
+     * smallest view tab leaves no room beside the record Actions button.
+     */
+    const openObjective = () =>
+      openResourceRecord(page, testInfo.project.name, "objective", {
+        label: objectiveLabel
+      });
+    await openObjective();
     await expect(page.getByTestId("resource-record-context-menu")).toBeVisible({
       timeout: 15_000
     });
@@ -504,7 +544,7 @@ test.describe("context zone overflow", () => {
       await openMoreByKeyboard();
       await arrowDownTo(actionsEntry, "the Actions entry");
       await page.keyboard.press("Enter");
-      await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
+      await expect(star.first()).toContainText("Unstar", { timeout: 10_000 });
       await page.keyboard.press("Escape");
       await expect(star).toHaveCount(0, { timeout: 10_000 });
       await page.keyboard.press("Escape");
@@ -514,7 +554,7 @@ test.describe("context zone overflow", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.reload();
       await ensureInAppOnHome(page);
-      await openNodeRecordFromLibraryById(page, node.id);
+      await openObjective();
       await expect(
         page.getByTestId("resource-record-context-menu")
       ).toBeVisible({ timeout: 15_000 });
@@ -527,7 +567,7 @@ test.describe("context zone overflow", () => {
     await page.keyboard.press("Enter");
     await expect(star.first()).toBeVisible({ timeout: 10_000 });
     await expect(submenuFocus).toHaveCount(1);
-    await expect(star.first()).not.toContainText("Starred");
+    await expect(star.first()).not.toContainText("Unstar");
     await page.keyboard.press("ArrowDown");
     await expect(submenuFocus).toHaveCount(1);
 
@@ -763,11 +803,13 @@ function identityLayout(page: Page) {
       ...element.querySelectorAll<HTMLElement>(".truncate")
     ].some((node) => node.scrollWidth > node.clientWidth);
     const box = element.getBoundingClientRect();
+    const trailingSpace = title
+      ? Math.round(box.right - title.getBoundingClientRect().right)
+      : Number.POSITIVE_INFINITY;
     return {
       width: box.width,
-      trailingSpace: title
-        ? Math.round(box.right - title.getBoundingClientRect().right)
-        : Number.POSITIVE_INFINITY,
+      trailingSpace,
+      hasNoBlankSpace: trailingSpace <= 4,
       isTruncated: truncating
     };
   });
