@@ -57,9 +57,9 @@ async function flush() {
   }
 }
 
-function mixedSwitch() {
+function perModeSwitch() {
   return screen
-    .getByTestId("toggle-mixed-color-schemes")
+    .getByTestId("toggle-per-mode-appearance")
     .querySelector('input[type="checkbox"]') as HTMLInputElement;
 }
 
@@ -92,13 +92,13 @@ describe("AppearanceSettings with a light-only colour scheme family", () => {
     }));
     const view = render(AppearanceSettings);
     await flush();
-    expect(mixedSwitch().checked).toBe(true);
+    expect(perModeSwitch().checked).toBe(true);
 
-    await fireEvent.click(mixedSwitch());
+    await fireEvent.click(perModeSwitch());
     await flush();
     expect(get(appearance).lightColorSchemeId).toBe(blueLight);
     expect(get(appearance).darkColorSchemeId).toBe(blueDark);
-    expect(mixedSwitch().checked).toBe(false);
+    expect(perModeSwitch().checked).toBe(false);
     expect(screen.queryByTestId("color-scheme-light-picker")).toBeNull();
     expect(screen.queryByTestId("color-scheme-dark-picker")).toBeNull();
     expect(
@@ -109,7 +109,7 @@ describe("AppearanceSettings with a light-only colour scheme family", () => {
     document.body.innerHTML = '<div id="popovers"></div>';
     render(AppearanceSettings);
     await flush();
-    expect(mixedSwitch().checked).toBe(false);
+    expect(perModeSwitch().checked).toBe(false);
     expect(screen.queryByTestId("color-scheme-light-picker")).toBeNull();
     expect(
       screen.getByTestId("color-scheme-family-picker").textContent
@@ -136,10 +136,12 @@ describe("AppearanceSettings with a light-only colour scheme family", () => {
       const option = options.find((o) => o.dataset.familyId === id)!;
       await fireEvent.click(option);
       await flush();
+      await fireEvent.keyDown(option, { key: "Escape" });
+      await flush();
       const family = families.find((f) => f.id === id)!;
       expect(get(appearance).lightColorSchemeId).toBe(family.lightId);
       expect(get(appearance).darkColorSchemeId).toBe(family.darkId);
-      expect(mixedSwitch().checked).toBe(false);
+      expect(perModeSwitch().checked).toBe(false);
       expect(screen.queryByTestId("color-scheme-light-picker")).toBeNull();
     }
   });

@@ -33,10 +33,12 @@ vi.mock(
 );
 
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
+import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import AppearanceSettings from "./AppearanceSettings.svelte";
 
 const redDark = "colorscheme:clean_tidyred_dark";
 const redLight = "colorscheme:clean_tidyred_light";
+const blueDark = "colorscheme:clean_tidyblue_dark";
 
 async function flush() {
   for (let i = 0; i < 3; i++) {
@@ -45,13 +47,13 @@ async function flush() {
   }
 }
 
-function mixedSwitch() {
+function perModeSwitch() {
   return screen
-    .getByTestId("toggle-mixed-color-schemes")
+    .getByTestId("toggle-per-mode-appearance")
     .querySelector('input[type="checkbox"]') as HTMLInputElement;
 }
 
-describe("AppearanceSettings mixed colour scheme switch", () => {
+describe("AppearanceSettings switch for separate dark mode settings", () => {
   beforeEach(() => {
     document.body.innerHTML = '<div id="popovers"></div>';
   });
@@ -64,14 +66,14 @@ describe("AppearanceSettings mixed colour scheme switch", () => {
     }));
     const view = render(AppearanceSettings);
     await flush();
-    expect(mixedSwitch().checked).toBe(true);
+    expect(perModeSwitch().checked).toBe(true);
     expect(screen.queryByTestId("color-scheme-family-picker")).toBeNull();
 
-    await fireEvent.click(mixedSwitch());
+    await fireEvent.click(perModeSwitch());
     await flush();
     expect(get(appearance).lightColorSchemeId).toBe(redLight);
     expect(get(appearance).darkColorSchemeId).toBe(redDark);
-    expect(mixedSwitch().checked).toBe(false);
+    expect(perModeSwitch().checked).toBe(false);
     const picker = screen.getByTestId("color-scheme-family-picker");
     expect(picker.textContent).toContain("Red");
     expect(
@@ -82,7 +84,7 @@ describe("AppearanceSettings mixed colour scheme switch", () => {
     view.unmount();
     render(AppearanceSettings);
     await flush();
-    expect(mixedSwitch().checked).toBe(false);
+    expect(perModeSwitch().checked).toBe(false);
     expect(
       screen.getByTestId("color-scheme-family-picker").textContent
     ).toContain("Red");
@@ -96,13 +98,68 @@ describe("AppearanceSettings mixed colour scheme switch", () => {
     }));
     render(AppearanceSettings);
     await flush();
-    expect(mixedSwitch().checked).toBe(true);
+    expect(perModeSwitch().checked).toBe(true);
 
-    await fireEvent.click(mixedSwitch());
+    await fireEvent.click(perModeSwitch());
     await flush();
-    expect(mixedSwitch().checked).toBe(false);
+    expect(perModeSwitch().checked).toBe(false);
     expect(
       screen.getByTestId("color-scheme-family-picker").textContent
     ).toContain("Default");
+  });
+});
+
+describe("AppearanceSettings follows saved dark mode settings", () => {
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="popovers"></div>';
+    appearance.setDarkAppStyle(null);
+    userPreferences.setAppearance({ darkTypeface: null });
+    appearance.update((a) => ({
+      ...a,
+      lightColorSchemeId: redLight,
+      darkColorSchemeId: redDark
+    }));
+  });
+
+  it("shows separate light and dark settings when a mixed pair is applied while open", async () => {
+    render(AppearanceSettings);
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
+
+    appearance.update((a) => ({ ...a, darkColorSchemeId: blueDark }));
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+    expect(screen.queryByTestId("color-scheme-family-picker")).toBeNull();
+  });
+
+  it("keeps the switch on after turning it on while both modes match", async () => {
+    render(AppearanceSettings);
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+    expect(screen.queryByTestId("color-scheme-family-picker")).toBeNull();
+
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
+  });
+
+  it("turns off when an applied profile clears dark mode's own settings", async () => {
+    render(AppearanceSettings);
+    await flush();
+    await fireEvent.click(perModeSwitch());
+    await flush();
+    expect(perModeSwitch().checked).toBe(true);
+
+    appearance.setDarkAppStyle(null);
+    userPreferences.setAppearance({ darkTypeface: null });
+    await flush();
+    expect(perModeSwitch().checked).toBe(false);
+    expect(screen.getByTestId("color-scheme-family-picker")).not.toBeNull();
   });
 });

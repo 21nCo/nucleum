@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { onDestroy, untrack } from "svelte";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import { cn } from "@21n/ui/environment/presentation";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
-  import Button from "@21n/ui/elements/button/Button.svelte";
-
-  import { Size } from "@21n/ui/elements/size.enum";
 
   import { type IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import {
@@ -21,6 +21,7 @@
   import NodeTitle from "../title/NodeTitle.svelte";
   import CollectionsLane from "../floatingBar/CollectionsLane.svelte";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
+  import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import WebNodeUrlSegment from "../content/web/WebNodeUrlSegment.svelte";
   import SocialPostActions from "../content/web/SocialPostActions.svelte";
@@ -31,30 +32,86 @@
   import view from "@21n/ui/environment/view.store";
   let {
     node,
-    accessMode = undefined
+    accessMode = undefined,
+    isBesideContent = false
   }: {
     node: IActiveNodeStore;
+    /**
+     * Sits beside a note's content, which already shows the title, so the
+     * panel leaves the title out and keeps the page's background.
+     */
+    isBesideContent?: boolean;
     /** Mode this view of the node is open in; views share one store. */
     accessMode?: AccessMode;
   } = $props();
   let _notes = $state($node.notes ?? "");
   const notesInputId = generateSimpleRandomId();
 
+  /** Keeps the preview in step with edits made in the full Side note panel. */
+  const savedNotes = $derived($node.notes ?? "");
+  $effect(() => {
+    const nextNotes = savedNotes;
+    if (nextNotes !== untrack(() => _notes)) _notes = nextNotes;
+  });
+
+  /** A locked, archived or trashed note's side note can be read, not edited. */
+  const isNotesReadOnly = $derived(
+    !!(
+      $node.isInReadOnlyMode ||
+      $node.isLocked ||
+      $node.isArchived ||
+      $node.trashedAt != null
+    )
+  );
+  /** Set once the panel closes, so its editor's delayed save is dropped. */
+  let isClosed = false;
+
   function onNotesChange(e: CustomEvent<string | undefined>) {
+    if (isClosed || isNotesReadOnly) return;
     _notes = e.detail ?? "";
     node.modify({ notes: _notes });
   }
 
+  /** Saves a side note typed here that its delayed save has not sent yet. */
+  function flushNotes() {
+    if (isClosed || isNotesReadOnly) return;
+    if (_notes !== ($node.notes ?? "")) node.modify({ notes: _notes });
+  }
+
+  /** Opens the full Side note panel with the text typed so far. */
+  function expandSideNote() {
+    flushNotes();
+    node.switchPanel(ResourcePanelType.SIDENOTES);
+  }
+
+  onDestroy(() => {
+    flushNotes();
+    isClosed = true;
+  });
+
+  /** Background level the panel's cards sit on. */
+  const bgIndex = $derived(isBesideContent ? 1 : 2);
   let _label = $derived(resolveNodeLabel($node));
   const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
   const isTitleInContextZone = $derived(
-    isResourceInContextZone($isContextZoneHosted, $view, accessMode)
+    isResourceInContextZone(
+      $isContextZoneHosted,
+      $view,
+      accessMode,
+      isInPlaceView
+    )
   );
 </script>
 
-<div class="flex flex-col w-full h-full bg-bgs2">
-  <section class="flex flex-col cw:px-2 px-3 pb-6">
-    {#if !isTitleInContextZone}
+<div
+  class={cn("flex flex-col w-full h-full", {
+    "bg-bgs2": !isBesideContent
+  })}
+>
+  {#if !isTitleInContextZone && !isBesideContent}
+    <section class="flex flex-col cw:px-2 px-3 pb-6">
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
@@ -66,61 +123,17 @@
           }}
         />
       </div>
-    {/if}
-    <div class="flex w-full justify-between">
-      <CollectionsLane {node} />
-    </div>
-  </section>
-  <section class="overflow-y-auto w-full flex flex-col">
-    <div class="w-full grid grid-cols-3 gap-3 cw:px-2 px-3 pb-6">
-      {#if _label && typeof _label === "object" && "parent" in _label}
-        <InfoCard
-          label="Parent"
-          value={_label.parent.label}
-          parentBgIndex={0}
-          span="col-span-2"
-          onclick={(e) => {
-            if (!_label?.parent.id) return;
-            navigation.resourceClickHandler(e, _label?.parent.id, {
-              origin: $node.id
-            });
-          }}
-        />
-      {/if}
-      <InfoCard
-        label="Saved at"
-        value={new Date($node.createdAt).toISOString()}
-        parentBgIndex={0}
-        onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-      />
-      <InfoCard
-        label="Links"
-        value={$node.links?.length || 0}
-        parentBgIndex={0}
-        onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
-      />
-      <InfoCard
-        label="Properties"
-        value={$node.propertyValues?.length || 0}
-        parentBgIndex={0}
-        onclick={() => node.switchPanel(ResourcePanelType.PROPERTIES)}
-      />
-      {#if canHaveTraces.includes($node.contentType)}
-        <InfoCard
-          label="Bookmarks"
-          value={$node.clips?.length || 0}
-          parentBgIndex={0}
-          onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
-        />
-      {/if}
-    </div>
-    <div class="w-full cw:px-2 px-3 pb-6">
-      <PropertiesPane
-        item={node}
-        resource={Resource.node}
-        isVisibleProps={true}
-      />
-    </div>
+      <div class="flex w-full justify-between">
+        <CollectionsLane {node} />
+      </div>
+    </section>
+  {/if}
+  <section
+    class={cn("overflow-y-auto w-full flex flex-col gap-6 cw:px-2 px-3 pb-6", {
+      "pt-4 cw:pt-3": isTitleInContextZone || isBesideContent
+    })}
+    data-testid="node-overview-panel"
+  >
     {#if "url" in $node && $node.url}
       <div class="w-full">
         {#if socialPostNodeTypeList.has($node.contentType)}
@@ -130,28 +143,90 @@
         {/if}
       </div>
     {/if}
-    <div
-      class="relative flex flex-col gap-1 items-start w-full flex-1 min-h-0 max-h-1/2 border-t border-brs2 pt-1"
+    <PropertiesPane
+      item={node}
+      resource={Resource.node}
+      isPinnedOnly={true}
+      parentBgIndex={bgIndex}
+      onShowAll={() => node.switchPanel(ResourcePanelType.PROPERTIES)}
+    />
+    <OverviewSection
+      title="Side note"
+      actionIcon="expand"
+      actionLabel="Expand side note"
+      actionTestId="overview-side-note-expand"
+      onAction={expandSideNote}
+      testId="overview-side-note"
     >
-      <span
-        class="absolute top-0 right-0 z-10 mt-1 mr-1 bg-bgs2 bg-opacity-50 hover:bg-opacity-100"
+      <button
+        type="button"
+        class={cn(
+          "flex w-full min-h-24 max-h-64 overflow-y-auto rounded-md px-3 py-2 text-left",
+          isBesideContent ? "bg-bgs2" : "bg-bgs1"
+        )}
+        use:focusById={notesInputId}
       >
-        <Button
-          icon="expand"
-          tooltip="Expand side notes"
-          size={Size.sm}
-          parentBgIndex={2}
-          onclick={() => node.switchPanel(ResourcePanelType.SIDENOTES)}
-        />
-      </span>
-      <button class="flex w-full flex-1 px-4 py-2" use:focusById={notesInputId}>
         <InlineMarkdownTextInput
           id={notesInputId}
-          placeholder="Start writing side notes here..."
+          placeholder="Write a side note…"
           bind:content={_notes}
+          isReadOnly={isNotesReadOnly}
           onDebouncedChange={onNotesChange}
         />
       </button>
-    </div>
+    </OverviewSection>
+    <OverviewSection
+      title="Details"
+      actionIcon="ph:file-light"
+      actionLabel="Open metadata"
+      actionTestId="overview-details-metadata"
+      onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
+      testId="overview-details"
+    >
+      <div class="w-full grid grid-cols-2 gap-2">
+        {#if _label && typeof _label === "object" && "parent" in _label}
+          <InfoCard
+            label="Parent"
+            value={_label.parent.label}
+            parentBgIndex={bgIndex}
+            span="col-span-2"
+            onclick={(e) => {
+              if (!_label?.parent.id) return;
+              navigation.resourceClickHandler(e, _label?.parent.id, {
+                origin: $node.id
+              });
+            }}
+          />
+        {/if}
+        <InfoCard
+          label="Saved"
+          value={new Date($node.createdAt).toISOString()}
+          parentBgIndex={bgIndex}
+          onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
+        />
+        {#if $node.updatedAt}
+          <InfoCard
+            label="Updated"
+            value={new Date($node.updatedAt).toISOString()}
+            parentBgIndex={bgIndex}
+            onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
+          />
+        {/if}
+        <InfoCard
+          label="Links"
+          value={$node.links?.length || 0}
+          parentBgIndex={bgIndex}
+          onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
+        />
+        {#if canHaveTraces.includes($node.contentType)}
+          <InfoCard
+            label="Bookmarks"
+            value={$node.clips?.length || 0}
+            parentBgIndex={bgIndex}
+            onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
+          />
+        {/if}
+      </div>
+    </OverviewSection>
   </section>
 </div>
