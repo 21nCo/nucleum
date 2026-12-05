@@ -1,0 +1,33 @@
+client/package.json
+  s_28d0afe98c48e3::t_74e163e3a90cb6 13
+client/surfaces/package.json
+  s_28d0afe98c48e3::t_938ff3a448f1d6 11
+package-lock.json
+  s_28d0afe98c48e3::t_1da40b7796426c 3303,3449-3458,3721
+services/account/src/auth/regional-password-setup.test.ts
+  s_7b87b758463ba5::t_98d8d590c012a2 1-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b857d34fadfa189b72215120b5cff241d948b6af",
+  "prompts": {},
+  "sessions": {
+    "s_28d0afe98c48e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2454d-ad37-7173-aa3c-3f5af31545ce",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_7b87b758463ba5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24577-e888-7cd3-9342-d3d26bbdd210",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
