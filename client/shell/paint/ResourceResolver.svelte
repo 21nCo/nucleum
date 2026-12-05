@@ -19,11 +19,14 @@
   let {
     id,
     isFromSplitView = false,
+    isSelectedRecord = false,
     componentParams = {},
     accessMode
   }: {
     id: string;
     isFromSplitView?: boolean;
+    /** This in-place record is the browser's selected detail. */
+    isSelectedRecord?: boolean;
     componentParams?: any;
     accessMode?: AccessMode;
   } = $props();
@@ -31,7 +34,12 @@
   let resolvedId = $derived(typeof id === "string" ? id : "");
 
   $effect(() => {
-    if (!isRecordId(resolvedId) || !isContextZoneAccessMode(accessMode)) return;
+    if (
+      !isRecordId(resolvedId) ||
+      (!isSelectedRecord && !isContextZoneAccessMode(accessMode))
+    ) {
+      return;
+    }
     const resource = determineResourceType(resolvedId);
     if (!availableResources.has(resource)) return;
     return contextActions.register(pane, {

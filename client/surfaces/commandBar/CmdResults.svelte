@@ -34,6 +34,10 @@
     type ContextActionsEntry
   } from "@nucleum/shell/topNav/contextZone/context-actions";
   import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import {
+    liveResource,
+    resolvePlainResourceLabel
+  } from "@nucleum/shell/topNav/tabs/live-resource";
   import { keyedContextActions } from "@nucleum/features/records/resource-action-keys";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -129,6 +133,21 @@
   const contextLabel = $derived(
     $activeMenu ? properCase($activeMenu.resource) : ""
   );
+  const isMenuForOtherRecord = $derived(
+    !!$activeMenu && $activeMenu.id !== $activeContextActions?.id
+  );
+  const otherMenuRecord = $derived(
+    isMenuForOtherRecord && isContextShown && $activeMenu
+      ? liveResource($activeMenu.id)
+      : undefined
+  );
+  const contextMenuHeading = $derived.by(() => {
+    if (!isMenuForOtherRecord) return `This ${contextLabel.toLowerCase()}`;
+    const record = $otherMenuRecord?.resource;
+    return record
+      ? `Actions for ${resolvePlainResourceLabel(record)}`
+      : "Actions in another pane";
+  });
   const entries = $derived(
     buildSuperBarEntries({
       query,
@@ -380,7 +399,7 @@
   }
 
   function resolveGroupHeading(entry: SuperBarEntry) {
-    if (entry.kind === "context") return `This ${contextLabel.toLowerCase()}`;
+    if (entry.kind === "context") return contextMenuHeading;
     if (entry.kind === "command") return query ? "Commands" : "";
     return "Results";
   }

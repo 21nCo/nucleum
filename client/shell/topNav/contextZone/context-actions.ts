@@ -51,15 +51,21 @@ export const contextActions = {
   ),
   /** Record context may come from a pane without a menu. */
   active: derived(
-    [entries, contextZone.activePaneId, contextZone.visibleLayers],
-    ([list, pane, visible]) =>
+    [
+      entries,
+      contextZone.pane,
+      contextZone.activePaneId,
+      contextZone.visibleLayers
+    ],
+    ([list, selectedPane, pane, visible]) =>
       resolveContextZoneEntry(
         list.filter(
           (entry) =>
             !entry.isFallback ||
-            !list.some(
-              (other) => other.pane.id === entry.pane.id && !other.isFallback
-            )
+            ((!selectedPane || selectedPane.id === entry.pane.id) &&
+              !list.some(
+                (other) => other.pane.id === entry.pane.id && !other.isFallback
+              ))
         ),
         pane,
         visible
