@@ -3,17 +3,11 @@ import { ensureInAppOnHome, isCloudAuthModeActive } from "../utils/helpers";
 import { getResourceThumbnailByLabel } from "../utils/resource-matrix";
 import {
   blockExternalAuthRequests,
+  captureImage,
   closeNodeRecord,
-  openCapture,
   openNodeRecordFromLibrary,
   openNodesLibrary
 } from "./memory-test-helpers";
-
-/** A 32 x 32 opaque PNG, so the thumbnail and the original have pixels. */
-const IMAGE_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mM4oaFBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULABo2YD0ttAhSAAAAAElFTkSuQmCC",
-  "base64"
-);
 
 type RenderIntent = "thumbnail" | "full";
 
@@ -34,8 +28,7 @@ function recordRenderUrls(page: Page) {
     // descriptor is read too.
     type Descriptor = { source?: { url?: string } };
     const body = (await response.json().catch(() => null)) as
-      | (Descriptor & { data?: Descriptor })
-      | null;
+      (Descriptor & { data?: Descriptor }) | null;
     const sourceUrl = body?.data?.source?.url ?? body?.source?.url;
     if (sourceUrl) urls[intent].push(sourceUrl);
   });
@@ -102,25 +95,7 @@ test.describe("memory - FileFn image rendering @creation", () => {
     await ensureInAppOnHome(page);
 
     const fileName = `e2e-filefn-${Date.now()}.png`;
-    await openCapture(page, "command");
-    await page
-      .locator('[data-value="UPLOAD"]')
-      .first()
-      .click({ timeout: 5_000 });
-    await page
-      .locator('input[type="file"][accept*=".png"]')
-      .first()
-      .setInputFiles({
-        name: fileName,
-        mimeType: "image/png",
-        buffer: IMAGE_PNG
-      });
-    await expect(page.getByTestId("resource-record-surface")).toBeVisible({
-      timeout: 30_000
-    });
-    await expect(
-      page.getByRole("button", { name: fileName, exact: true })
-    ).toBeVisible({ timeout: 30_000 });
+    await captureImage(page, fileName);
     await closeNodeRecord(page);
 
     await expectThumbnailAndFullImage(page, fileName, urls);
