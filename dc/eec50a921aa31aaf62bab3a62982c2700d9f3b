@@ -1,0 +1,16 @@
+client/ui/elements/input/input.type.ts
+  h_bdc5b81c173ee9 17
+client/ui/elements/text/formLabel/FormControlLabel.svelte
+  h_bdc5b81c173ee9 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dceec50a921aa31aaf62bab3a62982c2700d9f3b",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
