@@ -51,11 +51,17 @@ export function getSurfaceContract(
   return contract;
 }
 
-/**
- * Whether a normalized path is the route itself or one of its sub-paths, such as
- * `/library/collection/all` for `/library`.
- */
-function isPathWithinRoute(path: string, route: string): boolean {
+/** Trim trailing slashes without changing the root pathname. */
+function trimTrailingSlashes(pathname: string): string {
+  let end = pathname.length;
+  while (end > 1 && pathname[end - 1] === "/") end--;
+  return pathname.slice(0, end) || "/";
+}
+
+/** Whether a pathname is the route itself or one of its descendants. */
+function isPathWithinRoute(pathname: string, routePathname: string): boolean {
+  const path = trimTrailingSlashes(pathname);
+  const route = trimTrailingSlashes(routePathname);
   return path === route || path.startsWith(`${route}/`);
 }
 
@@ -67,14 +73,9 @@ export async function expectSurfaceVisible(
   const contract = getSurfaceContract(projectName, surface);
   try {
     if (contract.route) {
-      const expectedPath =
-        new URL(contract.route, page.url()).pathname.replace(/\/+$/, "") || "/";
+      const expectedPath = new URL(contract.route, page.url()).pathname;
       await page.waitForURL(
-        (url) =>
-          isPathWithinRoute(
-            url.pathname.replace(/\/+$/, "") || "/",
-            expectedPath
-          ),
+        (url) => isPathWithinRoute(url.pathname, expectedPath),
         { timeout: 15_000 }
       );
     }
@@ -98,7 +99,10 @@ export async function navigateToSurface(
   const contract = getSurfaceContract(projectName, surface);
   if (await getSurfaceVisibility(page, contract)) return;
 
-  if (contract.route) {
+  if (
+    contract.route &&
+    !(contract.reuseCurrentRoute && isPageWithinRoute(page, contract.route))
+  ) {
     await page.goto(contract.route, { waitUntil: "domcontentloaded" });
     const routeVisible = await getSurfaceVisibility(page, contract);
     if (routeVisible) {
@@ -151,12 +155,7 @@ async function getSurfaceVisibility(
   page: Page,
   contract: SurfaceContract
 ): Promise<boolean> {
-  if (contract.route) {
-    const currentPath = new URL(page.url()).pathname.replace(/\/+$/, "") || "/";
-    const expectedPath =
-      new URL(contract.route, page.url()).pathname.replace(/\/+$/, "") || "/";
-    if (!isPathWithinRoute(currentPath, expectedPath)) return false;
-  }
+  if (contract.route && !isPageWithinRoute(page, contract.route)) return false;
   const anchors = getAnchorLocators(page, contract);
   for (const anchor of anchors) {
     if (await anchor.isVisible().catch(() => false)) {
@@ -164,4 +163,13 @@ async function getSurfaceVisibility(
     }
   }
   return false;
+}
+
+/** Checks whether the page is on the route or a descendant, ignoring query and hash. */
+function isPageWithinRoute(page: Page, route: string): boolean {
+  const currentUrl = new URL(page.url());
+  return isPathWithinRoute(
+    currentUrl.pathname,
+    new URL(route, currentUrl).pathname
+  );
 }

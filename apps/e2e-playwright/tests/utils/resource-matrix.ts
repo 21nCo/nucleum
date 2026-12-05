@@ -210,15 +210,6 @@ export async function openResourceBrowser(
 ) {
   const product = requireE2EProduct(projectName);
   const contract = requireResourceBrowseContract(product, resource);
-  const currentPath = new URL(page.url()).pathname.replace(/\/+$/, "") || "/";
-  if (
-    /^\/library(\/|$)/.test(currentPath) &&
-    !(await getResourceRecordsContainer(page, contract)
-      .isVisible()
-      .catch(() => false))
-  ) {
-    await page.goto("/", { waitUntil: "domcontentloaded" });
-  }
   await navigateToSurface(page, product, "library");
   await navigateToSurface(page, product, contract.browseSurface);
   await expect(getResourceRecordsContainer(page, contract)).toBeVisible({

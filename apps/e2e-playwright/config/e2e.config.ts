@@ -32,6 +32,8 @@ type SurfaceTriggerRole = "button" | "tab" | "link";
 
 export interface SurfaceContract {
   route?: string;
+  /** Wait on the current page when its path is already under route. */
+  reuseCurrentRoute?: boolean;
   triggerTestId?: string;
   /** Role of the trigger; a list matches an element with any of the roles. */
   triggerRole?: SurfaceTriggerRole | readonly SurfaceTriggerRole[];
@@ -118,8 +120,7 @@ const QUICK_FOCUS_SURFACE_WITH_TAB: SurfaceContract = {
 
 const LIBRARY_SURFACE: SurfaceContract = {
   route: "/library",
-  triggerRole: "button",
-  triggerName: /^Library$/i,
+  reuseCurrentRoute: true,
   anchorTestIds: ["resource-records-container", "task-library"],
   anchorRoles: [
     { role: "button", name: /^Collections(?:\s+\d+)?$/i },
@@ -134,6 +135,7 @@ function makeLibrarySurface(
 ): SurfaceContract {
   return {
     route: "/library",
+    reuseCurrentRoute: true,
     triggerRole: ["button", "tab"],
     triggerName: new RegExp(String.raw`^(${resourceLabel})(\s+\d+)?$`, "i"),
     anchorTestIds,
