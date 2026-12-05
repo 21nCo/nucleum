@@ -452,7 +452,8 @@ function productDomains(config) {
   return Array.from(new Set(Object.values(config.productDomains ?? { default: config.accountDomain }).filter(Boolean)));
 }
 
-function accountAuthority(config, environment, regionId, domain = config.accountDomain) {
+/** The origin of a region's account host for a product domain; the interfaces edge forwards to it. */
+export function accountAuthority(config, environment, regionId, domain = config.accountDomain) {
   return `https://${accountHost(config, environment, regionId, domain)}`;
 }
 
@@ -480,7 +481,8 @@ function cookieDomain(envConfig, domain) {
   return `.${value.replace(/^\./, '')}`;
 }
 
-function workerName(config, environment, regionId) {
+/** The script name of a region's account Worker; the interfaces edge binds to it. */
+export function workerName(config, environment, regionId) {
   return `${config.workerNamePrefix}-${environment}-${regionId}`;
 }
 
