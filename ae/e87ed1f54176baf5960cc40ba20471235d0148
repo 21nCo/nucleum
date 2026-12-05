@@ -1,0 +1,22 @@
+client/surfaces/commandBar/CmdResults.svelte
+  s_212e7110f4cb62::t_62459399cbc06e 5,56,68,404,411,419-420
+  s_212e7110f4cb62::t_042b72c0628e87 406-407
+client/surfaces/commandBar/CommandBar.svelte
+  s_212e7110f4cb62::t_62459399cbc06e 245-259,313,364
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aee87ed1f54176baf5960cc40ba20471235d0148",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

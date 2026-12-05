@@ -1,0 +1,19 @@
+client/surfaces/settings/asPage/SettingsAsPageLayout.svelte
+  s_212e7110f4cb62::t_665759e87d6fc9 50-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f5b19382736fc46f93d5dcf33a03dea91624bdf",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

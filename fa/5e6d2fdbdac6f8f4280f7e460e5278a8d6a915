@@ -1,0 +1,19 @@
+client/surfaces/settings/SettingsAsModal.svelte
+  s_212e7110f4cb62::t_4225cfd444a9cf 162,165,240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa5e6d2fdbdac6f8f4280f7e460e5278a8d6a915",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
