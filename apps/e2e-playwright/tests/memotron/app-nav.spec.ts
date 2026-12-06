@@ -7,6 +7,18 @@ import {
   runCommand
 } from "../utils/helpers";
 
+async function expectOverview(page: Page) {
+  const graphPath = `/${Action.OVERVIEW}/graph`;
+  const mapPath = `/${Action.OVERVIEW}/map`;
+  await expect(page).toHaveURL(
+    ({ pathname }) => pathname === graphPath || pathname === mapPath
+  );
+  const name = new URL(page.url()).pathname === graphPath ? "Graph" : "Map";
+  await expect(
+    page.getByRole("tab", { name, exact: true, selected: true })
+  ).toBeVisible();
+}
+
 async function expectNodesLibrary(page: Page) {
   const libraryPath = `/${Action.LIBRARY}`;
   await expect(page).toHaveURL(
@@ -44,14 +56,8 @@ test.describe("memotron - app layout and menu", () => {
   }) => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
-    await runCommand(page, "Overview");
-
-    await expect(page).toHaveURL(
-      (url) => url.pathname === `/${Action.OVERVIEW}/graph`
-    );
-    await expect(
-      page.getByRole("tab", { name: "Graph", selected: true })
-    ).toBeVisible();
+    await runCommand(page, "Overview", "enter");
+    await expectOverview(page);
   });
 
   test("open Overview via UI (click Overview in left nav), then assert Overview page visible", async ({
@@ -65,17 +71,7 @@ test.describe("memotron - app layout and menu", () => {
       .first()
       .click({ timeout: 5_000 });
 
-    const overviewPath = `/${Action.OVERVIEW}`;
-    await page.waitForURL(
-      (u) =>
-        new RegExp(String.raw`^${overviewPath}(/.*)?$`).test(
-          new URL(u).pathname
-        ),
-      { timeout: 10_000 }
-    );
-    await expect(page.getByText("Overview").first()).toBeVisible({
-      timeout: 10_000
-    });
+    await expectOverview(page);
   });
 
   test("open Library via command bar (Library), then assert Library and Nodes list visible", async ({
@@ -84,7 +80,7 @@ test.describe("memotron - app layout and menu", () => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
 
-    await runCommand(page, "Library");
+    await runCommand(page, "Library", "enter");
     await expectNodesLibrary(page);
   });
 

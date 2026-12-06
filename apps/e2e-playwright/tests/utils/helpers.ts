@@ -266,19 +266,28 @@ export async function ensureInAppOnHome(page: Page) {
   });
 }
 
-/** Opens the command bar in Commands mode and selects the exact command. */
-export async function runCommand(page: Page, commandLabel: string) {
+/** Opens Commands mode and activates the exact result by click or Enter. */
+export async function runCommand(
+  page: Page,
+  commandLabel: string,
+  activation: "click" | "enter" = "click"
+) {
   const cmdButton = page.getByRole("button", { name: /command bar/i });
   await cmdButton.click({ timeout: 5_000 });
   const commandBar = page.getByTestId("modal-CMD");
-  await commandBar.getByTestId("command-bar-input").fill(`>${commandLabel}`);
+  const input = commandBar.getByTestId("command-bar-input");
+  await input.fill(`>${commandLabel}`);
   await expect(commandBar.getByTestId("super-bar-mode-chip")).toBeVisible();
   const label = commandLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  await commandBar
-    .getByRole("button", {
-      name: new RegExp(`^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`)
-    })
-    .click();
+  const result = commandBar.getByRole("button", {
+    name: new RegExp(`^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`)
+  });
+  if (activation === "enter") {
+    await expect(result).toHaveClass(/\bborder-fgs1\b/);
+    await input.press("Enter");
+    return;
+  }
+  await result.click();
 }
 
 function normalizeNotificationContent(text: string) {
