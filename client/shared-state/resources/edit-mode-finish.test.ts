@@ -28,4 +28,38 @@ describe("finishEditMode", () => {
     await finishEditMode("node:b", close);
     expect(close).toHaveBeenCalledTimes(2);
   });
+
+  it("finishes every editor of a resource before closing", async () => {
+    const steps: string[] = [];
+    const releaseTop = registerEditModeFinisher("node:c", async () => {
+      steps.push("top bar title");
+      return true;
+    });
+    const releaseBody = registerEditModeFinisher("node:c", async () => {
+      steps.push("body title");
+      return true;
+    });
+    await finishEditMode("node:c", () => steps.push("close"));
+    expect(steps).toEqual(["top bar title", "body title", "close"]);
+    releaseTop();
+    releaseBody();
+  });
+
+  it("keeps edit mode open when any editor fails to finish", async () => {
+    const close = vi.fn();
+    const later = vi.fn(async () => true);
+    const releaseFailing = registerEditModeFinisher(
+      "node:d",
+      async () => false
+    );
+    const releaseLater = registerEditModeFinisher("node:d", later);
+    await finishEditMode("node:d", close);
+    expect(close).not.toHaveBeenCalled();
+    expect(later).not.toHaveBeenCalled();
+    releaseFailing();
+    await finishEditMode("node:d", close);
+    expect(later).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    releaseLater();
+  });
 });
