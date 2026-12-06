@@ -1,5 +1,7 @@
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+import StorageSettings from "@nucleum/products/pointron/settings/data/StorageSettings.svelte";
+import TrackingSettings from "@nucleum/products/pointron/settings/targets/TrackingSettings.svelte";
 import Focus from "@nucleum/features/focus/Focus.svelte";
 import Zen from "@nucleum/features/focus/zen/Zen.svelte";
 import FocusPlayer from "@nucleum/features/focus/player/FocusPlayer.svelte";
@@ -505,8 +507,7 @@ export const pointronActions: IAction[] = [
     path: "cp/importexport",
     icon: "data",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/products/pointron/settings/data/StorageSettings.svelte"),
+    component: StorageSettings,
     modalParams: {
       title: "Import / Export data",
       layout: {
@@ -567,8 +568,7 @@ export const pointronActions: IAction[] = [
     isInactive: true,
     icon: "fire",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/products/pointron/settings/targets/TrackingSettings.svelte"),
+    component: TrackingSettings,
     modalParams: {
       title: "Target Settings"
     }

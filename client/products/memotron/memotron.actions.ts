@@ -16,6 +16,7 @@ import PasteConfirmationModal from "@nucleum/features/memory/capture/PasteConfir
 import CaptureDnD from "@nucleum/features/memory/capture/CaptureDnD.svelte";
 import MemotronOnboarding from "@nucleum/products/memotron/base/MemotronOnboarding.svelte";
 import NodeTitleLabelPart from "@nucleum/features/memory/node/title/NodeTitleLabelPart.svelte";
+import MemotronGreenUse from "@nucleum/products/memotron/base/MemotronGreenUse.svelte";
 import CalloutSettings from "@nucleum/features/memory/markdown/callout/CalloutSettings.svelte";
 import ResourceBrowser from "@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte";
 import MemotronOverview from "@nucleum/products/memotron/overview/MemotronOverview.svelte";
@@ -259,8 +260,7 @@ export const memotronActions: IAction[] = [
     isMeta: true,
     label: "Green usage",
     icon: "ph:leaf-light",
-    loadComponent: () =>
-      import("@nucleum/products/memotron/base/MemotronGreenUse.svelte")
+    component: MemotronGreenUse
   },
   {
     action: MemotronAction.CALLOUT_SETTINGS,
