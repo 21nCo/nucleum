@@ -3,6 +3,7 @@ import { ensureInAppOnHome } from "../../utils/helpers";
 import {
   addAdvancedFocusItems,
   hideFocusFullscreen,
+  readPersistedSessionSnapshot,
   readSessionRuntime,
   reloadActiveSession,
   resetFocusSession,
@@ -69,6 +70,11 @@ test("restores a running break without duplicating intervals", async ({
   await expect(page.getByText("CURRENT BREAK").first()).toBeVisible();
   const before = await readSessionRuntime(page);
 
+  await expect
+    .poll(async () => (await readPersistedSessionSnapshot(page))?.intervalIds, {
+      message: "The running break is saved with the current interval order"
+    })
+    .toEqual(before.intervals.map((interval) => interval.id));
   await reloadActiveSession(page);
 
   await expect

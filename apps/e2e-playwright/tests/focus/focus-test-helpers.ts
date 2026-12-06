@@ -245,6 +245,9 @@ export async function readPersistedSessionSnapshot(page: Page) {
       return {
         currentFocusItemId: snapshot.currentFocusItem?.id?.toString(),
         currentSessionId: snapshot.currentSessionId?.toString(),
+        intervalIds: Array.isArray(snapshot.intervals)
+          ? snapshot.intervals.map((interval: { id: string }) => interval.id)
+          : [],
         isQuickStartOn: Boolean(snapshot.isQuickStartOn),
         isSessionRunning: Boolean(snapshot.isSessionRunning),
         state: Number(snapshot.state)
@@ -260,7 +263,8 @@ export async function reloadActiveSession(page: Page) {
   expect(before.currentSessionId).toBeTruthy();
   await expect
     .poll(() => readPersistedSessionSnapshot(page), {
-      message: "The running session, its active item, and its phase are persisted before reload"
+      message:
+        "The running session, its active item, and its phase are persisted before reload"
     })
     .toMatchObject({
       currentFocusItemId: before.currentFocusItem?.id,

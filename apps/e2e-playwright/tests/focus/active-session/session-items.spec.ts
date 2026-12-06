@@ -959,6 +959,11 @@ test("reorders nested tasks and preserves their objective grouping", async ({
       }
     )
     .toEqual(expectedTaskOrder);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page, fixture.objective.id), {
+      message: "The reordered nested tasks are persisted before reload"
+    })
+    .toEqual(expectedTaskOrder);
 
   await reloadActiveSession(page);
   await setSessionEditMode(page, true);

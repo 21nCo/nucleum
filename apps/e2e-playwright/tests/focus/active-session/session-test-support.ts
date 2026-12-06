@@ -69,15 +69,25 @@ export async function configureSessionComposition(
   );
 }
 
-/** Reads the order saved by the active session items store. */
-export async function readPersistedFocusItemOrder(page: Page) {
+/** Reads the saved focus item order, or the task order within an objective. */
+export async function readPersistedFocusItemOrder(
+  page: Page,
+  objectiveId?: string
+) {
   return page.evaluate(
-    async ({ modulePath, key }) => {
+    async ({ modulePath, key, objectiveId }) => {
       const { datafn } = await import(modulePath);
       const snapshot = await datafn.kv.get(key);
-      return snapshot?.items?.map((item: { id: string }) => String(item.id));
+      const items = snapshot?.items as
+        | { id: string; tasks?: string[] }[]
+        | undefined;
+      if (objectiveId) {
+        const objective = items?.find((item) => String(item.id) === objectiveId);
+        return objective?.tasks?.map(String);
+      }
+      return items?.map((item) => String(item.id));
     },
-    { modulePath: datafnStorePath, key: Resource.sessionFocusItems }
+    { modulePath: datafnStorePath, key: Resource.sessionFocusItems, objectiveId }
   );
 }
 
