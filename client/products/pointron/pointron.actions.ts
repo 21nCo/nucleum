@@ -1,7 +1,6 @@
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import StorageSettings from "@nucleum/products/pointron/settings/data/StorageSettings.svelte";
-import WidgetSettings from "@nucleum/products/pointron/settings/WidgetSettings.svelte";
 import TrackingSettings from "@nucleum/products/pointron/settings/targets/TrackingSettings.svelte";
 import Focus from "@nucleum/features/focus/Focus.svelte";
 import Zen from "@nucleum/features/focus/zen/Zen.svelte";
@@ -17,7 +16,6 @@ import ComingSoonView from "@21n/ui/elements/ComingSoonView.svelte";
 import PresetSaveConfirmationModal from "@nucleum/features/focus/advanced/presets/PresetSaveConfirmationModal.svelte";
 import SessionFinishedModal from "@nucleum/features/focus/elements/SessionFinishedModal.svelte";
 import Think from "@nucleum/features/focus/Think.svelte";
-import BackgroundMusic from "@nucleum/features/focus/backgroundMusic/BackgroundMusic.svelte";
 import { Size } from "@21n/ui/elements/size.enum";
 import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
 import { get } from "svelte/store";
@@ -557,7 +555,8 @@ export const pointronActions: IAction[] = [
     icon: "widget",
     type: ActionType.PAGE,
     isInactive: true,
-    component: WidgetSettings
+    loadComponent: () =>
+      import("@nucleum/products/pointron/settings/WidgetSettings.svelte")
   },
   {
     action: PointronAction.SET_TARGETS,
@@ -580,7 +579,8 @@ export const pointronActions: IAction[] = [
     type: ActionType.MODAL,
     isInactive: true,
     preCondition: isSessionRunningPreCondition,
-    component: BackgroundMusic,
+    loadComponent: () =>
+      import("@nucleum/features/focus/backgroundMusic/BackgroundMusic.svelte"),
     modalParams: {
       layout: {
         size: Size.lg,

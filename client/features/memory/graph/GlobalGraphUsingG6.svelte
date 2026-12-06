@@ -3,7 +3,8 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { retrieveCurrentColors } from "@21n/theme/color-presentation";
   import { truncateString } from "@21n/shared-utils/text.utils";
-  import { Graph, GraphEvent, NodeEvent, CanvasEvent } from "@antv/g6";
+  import { mountG6Graph, renderG6Graph } from "./graph-loading.svelte";
+  import type * as G6 from "@antv/g6";
   import { onMount } from "svelte";
 
   let {
@@ -11,31 +12,45 @@
     layout = "force-1",
     onCanvasClick = undefined,
     onRender = undefined,
+    onLoadError = undefined,
     onSelect = undefined
   }: {
     data?: { nodes: any[]; edges: any[] };
     layout?: string;
     onCanvasClick?: ((event: any) => void) | undefined;
     onRender?: (() => void) | undefined;
+    onLoadError?: ((error: unknown) => void) | undefined;
     onSelect?: ((event: any) => void) | undefined;
   } = $props();
   let _data: { nodes: any[]; edges: any[] } = { nodes: [], edges: [] };
-  let graph: Graph;
+  let g6: typeof G6 | undefined;
+  let graph: G6.Graph | undefined;
   const currentColors: any = retrieveCurrentColors($appearance);
 
-  onMount(() => {
-    preProcessData();
-    renderGraph();
-  });
+  onMount(() => mountG6Graph(
+    (module) => {
+      g6 = module;
+      preProcessData();
+      return renderGraph();
+    },
+    onLoadError,
+    disposeGraph
+  ));
+
+  function disposeGraph() {
+    const previous = graph;
+    graph = undefined;
+    previous?.destroy();
+  }
 
   export function rerender() {
     if (!graph) return;
-    graph.destroy();
+    disposeGraph();
     preProcessData();
-    renderGraph();
+    void renderGraph()?.catch((error) => onLoadError?.(error));
   }
 
-  async function preProcessData() {
+  function preProcessData() {
     _data.nodes = data.nodes.map((n) => {
       return {
         id: n.id,
@@ -103,6 +118,8 @@
   }
 
   function renderGraph() {
+    if (!g6) return;
+    const { Graph, GraphEvent, CanvasEvent, NodeEvent } = g6;
     graph = new Graph({
       container: "globalgraphcontainer",
       data: _data,
@@ -141,11 +158,15 @@
       ],
       layout: resolveLayout(layout)
     });
-    graph.render();
     // graph.draw();
-    graph.on(GraphEvent.AFTER_RENDER, handleAfterRender);
+    const current = graph;
+    const isCurrent = () => graph === current;
+    graph.on(GraphEvent.AFTER_RENDER, () => {
+      if (isCurrent()) onRender?.();
+    });
     graph.on(CanvasEvent.CLICK, handleCanvasClick);
     graph.on(NodeEvent.CLICK, handleNodeClick);
+    return renderG6Graph(current, isCurrent, onLoadError);
   }
 
   function handleCanvasClick(event: any) {
@@ -154,9 +175,6 @@
 
   function handleNodeClick(event: any) {
     onSelect?.(event);
-  }
-  function handleAfterRender() {
-    onRender?.();
   }
 </script>
 

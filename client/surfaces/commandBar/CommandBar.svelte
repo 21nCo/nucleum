@@ -34,7 +34,10 @@
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import { properCase } from "@21n/shared-utils/text.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
+  import {
+    isTrashedResource,
+    resolveResourceIcon
+  } from "@nucleum/datafn/resource.utils";
   import type { Resource } from "@nucleum/datafn/resource.enum";
   import {
     liveResource,
@@ -62,7 +65,8 @@
   let selectedKind = $state<SuperBarEntry["kind"] | undefined>(undefined);
   let isContextDismissed = $state(false);
   let isCommandsMode = $state(false);
-  const activeContext = contextActions.active;
+  const activeContext = contextActions.selectedRecord;
+  const activeMenu = contextActions.activeMenu;
   const contextRecord = $derived(
     $activeContext?.id ? liveResource($activeContext.id) : undefined
   );
@@ -88,7 +92,7 @@
       : ""
   );
   const isContextShown = $derived(
-    !!$activeContext &&
+    (!!$activeContext || !!$activeMenu) &&
       !isContextDismissed &&
       scope === "all" &&
       !isPerformingSearchAction &&
@@ -238,6 +242,21 @@
   };
 </script>
 
+{#snippet contextDismissButton()}
+  <button
+    type="button"
+    class="flex items-center justify-center w-5 h-5 shrink-0 rounded hover:bg-bgs3"
+    aria-label="Remove context"
+    title="Remove context"
+    onclick={() => {
+      isContextDismissed = true;
+      inputRef?.focus();
+    }}
+  >
+    <Icon icon="cross" size={Size.xs} />
+  </button>
+{/snippet}
+
 <div
   class={cn(
     "flex flex-col cw:w-full cw:min-w-full w-[50rem] max-w-full overflow-auto",
@@ -279,7 +298,7 @@
         <Icon icon="command" size={Size.xs} />
         Commands
       </span>
-    {:else if isContextShown}
+    {:else if isContextShown && $activeContext}
       <span
         class="flex items-center gap-1 shrink-0 ml-4 -mr-2 pl-2 pr-1 py-1 rounded-md bg-bgs2 text-b3 text-fgs2"
         data-testid="super-bar-context-pill"
@@ -291,17 +310,7 @@
         <span class="truncate max-w-48" data-testid="super-bar-context-name"
           >{contextName}</span
         >
-        <button
-          type="button"
-          class="flex items-center justify-center w-5 h-5 rounded hover:bg-bgs3"
-          aria-label="Remove context"
-          onclick={() => {
-            isContextDismissed = true;
-            inputRef?.focus();
-          }}
-        >
-          <Icon icon="cross" size={Size.xs} />
-        </button>
+        {@render contextDismissButton()}
       </span>
     {/if}
     <input
@@ -352,6 +361,10 @@
         search={value}
         {scope}
         {isContextShown}
+        menuDismissButton={$activeContext ? undefined : contextDismissButton}
+        hasContextRecord={Boolean(
+          $contextRecord?.resource && !isTrashedResource($contextRecord.resource)
+        )}
         isCommandsOnly={isCommandsMode}
         bind:this={resultsRef}
         bind:selectedKind
