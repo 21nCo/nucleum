@@ -1,3 +1,4 @@
+import { isHttpBrowserLocation } from "@nucleum/client/runtime/launch-context";
 import highlightCore from "highlight.js/lib/core";
 import apache from "highlight.js/lib/languages/apache";
 import bash from "highlight.js/lib/languages/bash";
@@ -56,6 +57,7 @@ async function resolveGrammar(language: string, visited: Set<string>) {
   if (hljs.listLanguages().includes(language) || visited.has(language)) return;
   const load = grammarLoaders[`../../../../../node_modules/highlight.js/es/languages/${language}.js`];
   if (!load) return;
+  requireGrammarConnection();
   visited.add(language);
   const { default: grammar } = await load();
   const dependencies = new Set<string>();
@@ -81,14 +83,18 @@ async function resolveGrammar(language: string, visited: Set<string>) {
   hljs.registerLanguage(language, grammar);
 }
 
+function requireGrammarConnection() {
+  if (isHttpBrowserLocation() && navigator.onLine === false) {
+    throw new Error("Code grammar loading requires a connection");
+  }
+}
+
 /** Loads a grammar after the browser reconnects if it is not registered yet. */
 export async function loadHighlighter(language: string) {
   if (language === "http" && fullHighlighter) return fullHighlighter;
   if (hljs.listLanguages().includes(language)) return hljs;
-  if (navigator.onLine === false) {
-    throw new Error("Code grammar loading requires a connection");
-  }
   if (language === "http") {
+    requireGrammarConnection();
     fullHighlighter = (await import("highlight.js")).default;
     return fullHighlighter;
   }

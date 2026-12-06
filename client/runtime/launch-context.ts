@@ -12,7 +12,8 @@ export function resolveLaunchHost() {
   );
 }
 
-function isHttpBrowserLocation() {
+/** Whether this app instance is served over HTTP rather than through a native bundle. */
+export function isHttpBrowserLocation() {
   return (
     typeof window !== "undefined" &&
     (window.location.protocol === "http:" ||
