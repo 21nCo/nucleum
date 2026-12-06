@@ -33,6 +33,13 @@ describe("code block highlighting", () => {
     expect(await loadHighlighter("http", headers)).toBe(ready);
   });
 
+  it("keeps a bodyless response on the eager registry", async () => {
+    const response = "HTTP/1.1 204 No Content\nContent-Length: 0\n\n\n";
+    const ready = getReadyHighlighter("http");
+
+    expect(await loadHighlighter("http", response)).toBe(ready);
+  });
+
   it("keeps HTTP headers available before loading body detection", async () => {
     const headers = "HTTP/1.1 200 OK\nContent-Type: text/plain";
     const ready = getReadyHighlighter("http");
