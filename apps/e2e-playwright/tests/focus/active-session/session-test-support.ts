@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { Resource } from "@nucleum/schema";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { readSessionRuntime } from "../focus-test-helpers";
@@ -65,6 +66,18 @@ export async function configureSessionComposition(
         sessionStorePath
       }
     }
+  );
+}
+
+/** Reads the order saved by the active session items store. */
+export async function readPersistedFocusItemOrder(page: Page) {
+  return page.evaluate(
+    async ({ modulePath, key }) => {
+      const { datafn } = await import(modulePath);
+      const snapshot = await datafn.kv.get(key);
+      return snapshot?.items?.map((item: { id: string }) => String(item.id));
+    },
+    { modulePath: datafnStorePath, key: Resource.sessionFocusItems }
   );
 }
 

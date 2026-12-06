@@ -246,7 +246,8 @@ export async function readPersistedSessionSnapshot(page: Page) {
         currentFocusItemId: snapshot.currentFocusItem?.id?.toString(),
         currentSessionId: snapshot.currentSessionId?.toString(),
         isQuickStartOn: Boolean(snapshot.isQuickStartOn),
-        isSessionRunning: Boolean(snapshot.isSessionRunning)
+        isSessionRunning: Boolean(snapshot.isSessionRunning),
+        state: Number(snapshot.state)
       };
     },
     { modulePath: datafnStorePath, key: Resource.pointSessionSnapshotv2 }
@@ -259,16 +260,18 @@ export async function reloadActiveSession(page: Page) {
   expect(before.currentSessionId).toBeTruthy();
   await expect
     .poll(() => readPersistedSessionSnapshot(page), {
-      message: "The running session is persisted before reload"
+      message: "The running session, its active item, and its phase are persisted before reload"
     })
     .toMatchObject({
+      currentFocusItemId: before.currentFocusItem?.id,
       currentSessionId: before.currentSessionId,
-      isSessionRunning: true
+      isSessionRunning: true,
+      state: before.state
     });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expectAnyLocatorVisible(
     [
-      page.getByRole("button", { name: "Finish", exact: true }),
+      page.getByText(/^Session: \d{2}:\d{2}/),
       page.getByTestId("focus-top-nav-timer"),
       page.getByTestId("top-bar").getByRole("button", {
         name: /^\d{2}:\d{2}(?::\d{2})?$/

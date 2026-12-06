@@ -26,6 +26,7 @@ import {
   getFocusItemRow,
   getFocusSessionItem,
   getFocusSessionItems,
+  readPersistedFocusItemOrder,
   readResourcesByLabel,
   reorderFocusItems,
   reorderFocusTasks,
@@ -897,6 +898,11 @@ test("reorders running focus items and preserves their order across reload", asy
         "reorders running focus items and preserves their order across...: toBe fixture.standaloneTasks[0].id"
     })
     .toBe(fixture.standaloneTasks[0].id);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page), {
+      message: "The reordered focus items are persisted before reload"
+    })
+    .toEqual(expectedOrder);
 
   await reloadActiveSession(page);
   await expect

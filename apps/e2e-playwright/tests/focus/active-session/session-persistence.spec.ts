@@ -69,17 +69,14 @@ test("restores a running break without duplicating intervals", async ({
   await expect(page.getByText("CURRENT BREAK").first()).toBeVisible();
   const before = await readSessionRuntime(page);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
+  await reloadActiveSession(page);
 
   await expect
     .poll(async () => (await readSessionRuntime(page)).state, {
       message: "restores a running break without duplicating intervals: toBe 3"
     })
     .toBe(3);
-  await expect(
-    page.getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ }).last()
-  ).toBeVisible();
+  await expect(page.getByText("CURRENT BREAK", { exact: true })).toBeVisible();
   const restored = await readSessionRuntime(page);
   expect(restored.currentBlockId).toBe(before.currentBlockId);
   expect(restored.intervals).toHaveLength(before.intervals.length);
