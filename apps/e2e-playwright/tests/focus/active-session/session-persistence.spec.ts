@@ -44,6 +44,9 @@ test("restores an active advanced session across reload", async ({ page }) => {
 
   await reloadActiveSession(page);
 
+  await expect(page.getByText("CURRENT FOCUS", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Break$/i })).toBeVisible();
+  await expect(getFocusItemRow(page, fixture.objective.label)).toBeVisible();
   const restored = await readSessionRuntime(page);
   expect(restored.currentSessionId).toBe(before.currentSessionId);
   expect(restored.currentFocusItem?.id).toBe(fixture.objective.id);

@@ -260,24 +260,19 @@ export async function readPersistedSessionSnapshot(page: Page) {
 
 /** Reloads and waits for the same session to return in the player or top bar. */
 export async function reloadActiveSession(page: Page) {
-  await expect
-    .poll(async () => (await readSessionRuntime(page)).state, {
-      message: "The session has entered a running phase before taking a snapshot"
-    })
-    .not.toBe(SessionState.NOT_STARTED);
-  const before = await readSessionRuntime(page);
-  expect(before.currentSessionId).toBeTruthy();
-  await expect
-    .poll(() => readPersistedSessionSnapshot(page), {
-      message:
-        "The running session, its active item, and its phase are persisted before reload"
-    })
-    .toMatchObject({
-      currentFocusItemId: before.currentFocusItem?.id,
-      currentSessionId: before.currentSessionId,
+  let sessionId: string | undefined;
+  await expect(async () => {
+    const live = await readSessionRuntime(page);
+    expect(live.currentSessionId).toBeTruthy();
+    expect(live.state).not.toBe(SessionState.NOT_STARTED);
+    expect(await readPersistedSessionSnapshot(page)).toMatchObject({
+      currentFocusItemId: live.currentFocusItem?.id,
+      currentSessionId: live.currentSessionId,
       isSessionRunning: true,
-      state: before.state
+      state: live.state
     });
+    sessionId = live.currentSessionId;
+  }, "The running session, its active item, and its phase are persisted before reload").toPass({ timeout: 10_000 });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expectAnyLocatorVisible(
     [
@@ -294,7 +289,7 @@ export async function reloadActiveSession(page: Page) {
       message: "The same running session is restored after reload"
     })
     .toMatchObject({
-      currentSessionId: before.currentSessionId,
+      currentSessionId: sessionId,
       isSessionRunning: true
     });
 }
