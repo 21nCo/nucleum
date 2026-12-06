@@ -124,7 +124,7 @@
 
   $effect(() => {
     const grammar = canonicalLanguage(language || "plaintext");
-    const source = displayCode;
+    const source = String(displayCode);
     highlighted = undefined;
     if (isEditing) return;
     let current = true;

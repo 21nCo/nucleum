@@ -44,6 +44,8 @@ const aliases = __HIGHLIGHT_GRAMMAR_ALIASES__;
 const hljs = highlightCore.newInstance();
 let grammarQueue = Promise.resolve();
 let fullHighlighter: typeof hljs | undefined;
+const httpMessageWithBody =
+  /^(?:HTTP\/(?:[23]|1\.[01]) \d{3}\b[^\r\n]*|[A-Z]+ [^\r\n]+ HTTP\/(?:[23]|1\.[01]))(?=\r?$)[\s\S]*?\r?\n\r?\n[\s\S]/m;
 
 /** Resolves stored language labels against the full library alias table. */
 export function canonicalLanguage(language: unknown) {
@@ -90,7 +92,7 @@ export function getReadyHighlighter(language: string) {
 
 /** Loads only missing grammars, using the full registry for HTTP bodies. */
 export async function loadHighlighter(language: string, source: string) {
-  if (language === "http" && /\r?\n\r?\n[\s\S]/.test(source)) {
+  if (language === "http" && httpMessageWithBody.test(source)) {
     fullHighlighter ??= (await import("highlight.js")).default;
     return fullHighlighter;
   }

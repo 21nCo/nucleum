@@ -26,6 +26,13 @@ describe("code block highlighting", () => {
     expect(await loadHighlighter("typescriptreact", "")).toBeUndefined();
   });
 
+  it("keeps isolated header lines on the eager registry", async () => {
+    const headers = "Content-Type: text/plain\n\nUser-Agent: curl";
+
+    const ready = getReadyHighlighter("http");
+    expect(await loadHighlighter("http", headers)).toBe(ready);
+  });
+
   it("keeps HTTP headers available before loading body detection", async () => {
     const headers = "HTTP/1.1 200 OK\nContent-Type: text/plain";
     const ready = getReadyHighlighter("http");
