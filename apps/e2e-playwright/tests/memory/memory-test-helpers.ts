@@ -88,11 +88,13 @@ export async function captureImage(page: Page, fileName: string) {
   await expect(page.getByTestId("resource-record-surface")).toBeVisible({
     timeout: 30_000
   });
-  const title = page
-    .getByTestId("node-context-title")
-    .and(page.getByRole("button"));
-  await expect(title).toBeVisible({ timeout: 30_000 });
-  await expect(title).toHaveText(fileName, { timeout: 30_000 });
+  await expect(
+    page
+      .getByTestId("node-context-title")
+      .and(
+        page.getByRole("button", { name: `Rename: ${fileName}`, exact: true })
+      )
+  ).toBeVisible({ timeout: 30_000 });
 }
 
 /** Fill the active Capture editor with node content and an optional title. */
