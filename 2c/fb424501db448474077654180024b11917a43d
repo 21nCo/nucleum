@@ -1,0 +1,22 @@
+apps/e2e-playwright/tests/utils/surface-contracts.ts
+  s_fb5d1f2e3cb5d7::t_0c1b29d2f5854a 108-109,113-114,118-132,139-147,154-158,166,172-173
+  s_fb5d1f2e3cb5d7::t_89491afee479aa 110-112,115-117
+apps/e2e-playwright/tests/utils/resource-matrix.ts
+  s_fb5d1f2e3cb5d7::t_0c1b29d2f5854a 205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cfb424501db448474077654180024b11917a43d",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
