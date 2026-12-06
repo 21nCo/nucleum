@@ -3,11 +3,13 @@ import { defineConfig } from "vite";
 import fetchJsonPlugin from "../fetch-json-data.js";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 process.env.VITE_PRODUCT ||= "memotron";
 
 export default defineConfig({
+  define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   resolve: {
     alias: aliasConfig
   },
@@ -39,7 +41,7 @@ export default defineConfig({
             return "charts";
           }
           // Group visualization libraries
-          if (id.includes("highlight.js") && !id.includes("/languages/")) {
+          if (id.includes("/highlight.js/") && id.endsWith("/core.js")) {
             return "syntax";
           }
           // Group map related code
@@ -71,7 +73,7 @@ export default defineConfig({
     include: [
       "@antv/g6",
       "@carbon/charts-svelte",
-      "highlight.js",
+      "highlight.js/lib/core",
       "maplibre-gl"
     ],
     esbuildOptions: {

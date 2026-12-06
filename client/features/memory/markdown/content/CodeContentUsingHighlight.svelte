@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import hljs from "highlight.js/lib/core";
+  import highlightCore from "highlight.js/lib/core";
   import apache from "highlight.js/lib/languages/apache";
   import bash from "highlight.js/lib/languages/bash";
   import c from "highlight.js/lib/languages/c";
@@ -10,7 +10,6 @@
   import dockerfile from "highlight.js/lib/languages/dockerfile";
   import go from "highlight.js/lib/languages/go";
   import graphql from "highlight.js/lib/languages/graphql";
-  import http from "highlight.js/lib/languages/http";
   import ini from "highlight.js/lib/languages/ini";
   import java from "highlight.js/lib/languages/java";
   import javascript from "highlight.js/lib/languages/javascript";
@@ -40,32 +39,21 @@
   const grammarLoaders = import.meta.glob<{ default: import("highlight.js").LanguageFn }>(
     "../../../../../node_modules/highlight.js/es/languages/!(*.js).js"
   );
+  declare const __HIGHLIGHT_GRAMMAR_ALIASES__: Readonly<Record<string, string>>;
+  const aliases = __HIGHLIGHT_GRAMMAR_ALIASES__;
+  const hljs = highlightCore.newInstance();
   let grammarQueue = Promise.resolve();
-  let allGrammars: Promise<void> | undefined;
-  const missingGrammars = new Set<string>();
 
-  /**
-   * Recursively loads subLanguage dependencies, guarding cycles with visited.
-   * Alias fallback loads all grammars once and caches IDs that remain missing.
-   */
+  function canonicalLanguage(language: string) {
+    return Object.hasOwn(aliases, language) ? aliases[language] : language;
+  }
+
+  /** Recursively loads embedded grammars, guarding dependency cycles. */
   async function resolveGrammar(language: string, visited: Set<string>) {
-    if (hljs.getLanguage(language) || missingGrammars.has(language) || visited.has(language)) return;
-    visited.add(language);
+    if (hljs.listLanguages().includes(language) || visited.has(language)) return;
     const load = grammarLoaders[`../../../../../node_modules/highlight.js/es/languages/${language}.js`];
-    if (!load) {
-      allGrammars ??= Promise.all(Object.entries(grammarLoaders).map(async ([path, loader]) => {
-        const { default: grammar } = await loader();
-        return { language: path.slice(path.lastIndexOf("/") + 1, -3), grammar };
-      })).then((grammars) => {
-        for (const { language, grammar } of grammars) hljs.registerLanguage(language, grammar);
-      }).catch((error) => {
-        allGrammars = undefined;
-        throw error;
-      });
-      await allGrammars;
-      if (!hljs.getLanguage(language)) missingGrammars.add(language);
-      return;
-    }
+    if (!load) return;
+    visited.add(language);
     const { default: grammar } = await load();
     const dependencies = new Set<string>();
     const modes = new Set<object>();
@@ -79,7 +67,7 @@
         variants?: unknown[];
       };
       for (const name of typeof subLanguage === "string" ? [subLanguage] : subLanguage ?? []) {
-        dependencies.add(name);
+        dependencies.add(canonicalLanguage(name));
       }
       contains?.forEach(collect);
       variants?.forEach(collect);
@@ -90,10 +78,14 @@
     hljs.registerLanguage(language, grammar);
   }
 
-  /** Serializes grammar loads, recovering the queue after a failed load. */
-  function loadGrammar(language: string) {
-    grammarQueue = grammarQueue.catch(() => {}).then(() => resolveGrammar(language, new Set()));
-    return grammarQueue;
+  /** Ready grammars bypass the queue. HTTP needs the full registry for body detection. */
+  async function loadHighlighter(language: string) {
+    if (language === "http") return (await import("highlight.js")).default;
+    if (!hljs.listLanguages().includes(language)) {
+      grammarQueue = grammarQueue.catch(() => {}).then(() => resolveGrammar(language, new Set()));
+      await grammarQueue;
+    }
+    return hljs;
   }
 
   hljs.registerLanguage("apache", apache);
@@ -106,7 +98,6 @@
   hljs.registerLanguage("dockerfile", dockerfile);
   hljs.registerLanguage("go", go);
   hljs.registerLanguage("graphql", graphql);
-  hljs.registerLanguage("http", http);
   hljs.registerLanguage("ini", ini);
   hljs.registerLanguage("java", java);
   hljs.registerLanguage("javascript", javascript);
@@ -172,9 +163,6 @@
     { label: "XML", value: "xml" },
     { label: "YAML", value: "yaml" }
   ];
-  for (const { value } of languages) {
-    if (!hljs.getLanguage(value)) missingGrammars.add(value);
-  }
 </script>
 
 <script lang="ts">
@@ -203,39 +191,19 @@
 
   let language = $state(body?.language ?? "javascript");
   let code = $state(body?.text ?? "");
-  let codeElement: HTMLElement;
+  let highlighted = $state<string>();
+  const readOnly = $derived($mdStore.params?.isReadOnly);
+  const displayCode = $derived(readOnly ? code : code || "Click to edit code...");
   let textareaElement: HTMLTextAreaElement;
   let containerElement: HTMLDivElement;
   let isHovering = $state(false);
   let isEditing = $state(false);
   let containerHeight = $state("auto");
 
+  onMount(updateContainerHeight);
 
-  async function highlightCode() {
-    const requestedLanguage = language || "plaintext";
-    try {
-      await loadGrammar(requestedLanguage.toLowerCase());
-    } catch {
-      return;
-    }
-    if (requestedLanguage !== (language || "plaintext")) return;
-    if (codeElement && !isEditing) {
-      codeElement.removeAttribute("data-highlighted");
-      hljs.highlightElement(codeElement);
-    }
-  }
-
-  onMount(async () => {
-    await tick();
-    highlightCode();
-    await tick();
-    updateContainerHeight();
-  });
-
-  async function handleLanguageChange() {
+  function handleLanguageChange() {
     onUpdate?.(new CustomEvent("update", { detail: { language } }));
-    await tick();
-    highlightCode();
   }
 
   function handleCodeChange() {
@@ -247,10 +215,8 @@
     isEditing = true;
   }
 
-  async function handleBlur() {
+  function handleBlur() {
     isEditing = false;
-    await tick();
-    highlightCode();
   }
 
   function updateContainerHeight() {
@@ -280,10 +246,34 @@
   }
 
   $effect(() => {
-    if (code === undefined || isEditing) return;
-    tick().then(highlightCode);
+    const grammar = canonicalLanguage((language || "plaintext").toLowerCase());
+    const source = displayCode;
+    highlighted = undefined;
+    if (isEditing) return;
+    let current = true;
+    loadHighlighter(grammar)
+      .then((highlighter) => {
+        if (current && highlighter.getLanguage(grammar)) {
+          highlighted = highlighter.highlight(source, {
+            language: grammar,
+            ignoreIllegals: true
+          }).value;
+        }
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
   });
 </script>
+
+{#snippet codeText()}
+  {#if highlighted === undefined}
+    {displayCode}
+  {:else}
+    {@html highlighted}
+  {/if}
+{/snippet}
 
 <div
   class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md bg-[#1e1e1e]"
@@ -293,7 +283,7 @@
     }
   }}
 >
-  {#if $mdStore.params?.isReadOnly}
+  {#if readOnly}
     <span class="text-fgs3 text-b3 px-3">
       {languages.find((l) => l.value === language)?.label ?? "Code"}
     </span>
@@ -336,11 +326,10 @@
     class="relative rounded-md overflow-hidden code-container"
     style="min-height: 300px; height: {containerHeight};"
   >
-    {#if $mdStore.params?.isReadOnly}
+    {#if readOnly}
       <pre class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
-        bind:this={codeElement}
         class="language-{language || 'plaintext'}"
-      >{code}</code></pre>
+      >{@render codeText()}</code></pre>
     {:else if isEditing}
       <textarea
         bind:this={textareaElement}
@@ -371,9 +360,8 @@
           class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
           style="min-height: 300px;"
         ><code
-          bind:this={codeElement}
-          class="language-{language || 'plaintext'}"
-        >{code || "Click to edit code..."}</code></pre>
+            class="language-{language || 'plaintext'}"
+          >{@render codeText()}</code></pre>
       </button>
     {/if}
   </div>
