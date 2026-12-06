@@ -26,6 +26,7 @@ import {
   getFocusItemRow,
   getFocusSessionItem,
   getFocusSessionItems,
+  readPersistedFocusItemOrder,
   readResourcesByLabel,
   reorderFocusItems,
   reorderFocusTasks,
@@ -897,9 +898,13 @@ test("reorders running focus items and preserves their order across reload", asy
         "reorders running focus items and preserves their order across...: toBe fixture.standaloneTasks[0].id"
     })
     .toBe(fixture.standaloneTasks[0].id);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page), {
+      message: "The reordered focus items are persisted before reload"
+    })
+    .toEqual(expectedOrder);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
+  await reloadActiveSession(page);
   await expect
     .poll(
       async () => (await readSessionRuntime(page)).items.map((item) => item.id),
@@ -953,6 +958,11 @@ test("reorders nested tasks and preserves their objective grouping", async ({
           "reorders nested tasks and preserves their objective grouping: toEqual expectedTaskOrder"
       }
     )
+    .toEqual(expectedTaskOrder);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page, fixture.objective.id), {
+      message: "The reordered nested tasks are persisted before reload"
+    })
     .toEqual(expectedTaskOrder);
 
   await reloadActiveSession(page);

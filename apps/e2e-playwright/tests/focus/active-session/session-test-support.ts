@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { Resource } from "@nucleum/schema";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { readSessionRuntime } from "../focus-test-helpers";
@@ -68,25 +69,25 @@ export async function configureSessionComposition(
   );
 }
 
-/**
- * Reads the durable active-session snapshot used to restore Focus after reload.
- */
-export async function readPersistedSessionSnapshot(page: Page) {
+/** Reads the saved focus item order, or the task order within an objective. */
+export async function readPersistedFocusItemOrder(
+  page: Page,
+  objectiveId?: string
+) {
   return page.evaluate(
-    async ({ modulePath }) => {
+    async ({ modulePath, key, objectiveId }) => {
       const { datafn } = await import(modulePath);
-      const snapshot = await datafn.kv.get("pointSessionSnapshotv2");
-      if (!snapshot || typeof snapshot !== "object") return undefined;
-      const active = snapshot as Record<string, any>;
-      return {
-        currentFocusItemId:
-          active.currentFocusItem?.id?.toString() ?? undefined,
-        currentSessionId: active.currentSessionId?.toString() ?? undefined,
-        isQuickStartOn: Boolean(active.isQuickStartOn),
-        isSessionRunning: Boolean(active.isSessionRunning)
-      };
+      const snapshot = await datafn.kv.get(key);
+      const items = snapshot?.items as
+        | { id: string; tasks?: string[] }[]
+        | undefined;
+      if (objectiveId) {
+        const objective = items?.find((item) => String(item.id) === objectiveId);
+        return objective?.tasks?.map(String);
+      }
+      return items?.map((item) => String(item.id));
     },
-    { modulePath: datafnStorePath }
+    { modulePath: datafnStorePath, key: Resource.sessionFocusItems, objectiveId }
   );
 }
 

@@ -261,6 +261,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           this.modify({ isBreakReminderNotified }, { isPersist: false })
       );
       if (isFirstRun) publishSessionNotifications();
+      let sessionForProgress = session;
       let plannedDuration = session.plannedDuration;
       let end = session.end;
       if (
@@ -268,15 +269,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         session.composition?.type == SessionCompositionType.TARGET_FOCUS &&
         currentBlock?.type === BlockType.BREAK
       ) {
-        const currentBlockIndex = session.intervals.findIndex(
-          (x) => x.id == session.currentBlockId
+        const intervals = session.intervals.map((interval) =>
+          interval === currentBlock
+            ? { ...interval, duration: timeElapsed }
+            : interval
         );
-        session.intervals[currentBlockIndex] = {
-          ...session.intervals[currentBlockIndex],
-          duration: timeElapsed
-        };
+        sessionForProgress = { ...session, intervals };
         plannedDuration = getTotalsFromComposition({
-          intervals: session.intervals
+          intervals
         })?.duration;
         end = this.resolveEndTime({
           start: sessionStart,
@@ -285,7 +285,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         });
       }
       const { intervals, isContinueSession } = this._refreshIntervalsProgress(
-        session,
+        sessionForProgress,
         {
           timeElapsed,
           totalElapsed
@@ -532,18 +532,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   } {
     let isContinueSession = false;
     if (session.type == SessionType.COUNTUP) {
-      if (session.intervals && session.intervals.length < 1)
-        return { intervals: session.intervals, isContinueSession };
-      const currentLastBar = session.intervals.pop();
+      const currentLastBar = session.intervals.at(-1);
       if (!currentLastBar)
         return { intervals: session.intervals, isContinueSession };
-      let lastBar = {
+      const lastBar = {
         ...currentLastBar,
         duration: currentLastBar.start
           ? (new Date().getTime() - currentLastBar.start) / 1000
           : (currentLastBar.duration ?? 0) + params.timeElapsed
       };
-      return { intervals: [...session.intervals, lastBar], isContinueSession };
+      return {
+        intervals: [...session.intervals.slice(0, -1), lastBar],
+        isContinueSession
+      };
     }
     let totalElapsedRemaining = +params.totalElapsed.toFixed(0);
     let newBars: Array<ISessionInterval> = [];
