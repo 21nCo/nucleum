@@ -32,6 +32,7 @@
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import type { IContainer } from "@nucleum/shell/layout.type";
   import PageLoadingAnimation from "@21n/ui/elements/feedback/animations/PageLoadingAnimation.svelte";
+  import { reloadCurrentApp } from "@nucleum/shell/navigation/browser-navigation";
   const containerStore = writable<IContainer | undefined>(undefined);
   setContext<Writable<IContainer | undefined>>(
     Context.CONTAINER,
@@ -76,18 +77,6 @@
     });
   }
 
-  /** The bundled web view can only reload documents that exist in the bundle. */
-  async function reloadActionView() {
-    const location = window.location;
-    if (location.protocol === "tauri:") {
-      const entry = new URL(location.href);
-      entry.pathname = "/index.html";
-      location.replace(entry.href);
-      return;
-    }
-    location.reload();
-  }
-
   onMount(() => {
     if ($context.isSheet) postMessageToParent(EmbedMessage.SHEET_MOUNTED);
     if (containerElement) {
@@ -120,7 +109,7 @@
           actions={[
             {
               label: "Reload app",
-              callback: reloadActionView
+              callback: reloadCurrentApp
             }
           ]}
         />

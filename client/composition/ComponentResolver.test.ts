@@ -29,6 +29,9 @@ vi.mock(
   async () => import("@tests/fixtures/components/EmptyStub.svelte")
 );
 vi.mock("@nucleum/shell/navigation/navigation", () => ({ navigation: {} }));
+vi.mock("@nucleum/shell/navigation/browser-navigation", () => ({
+  reloadCurrentApp: vi.fn()
+}));
 vi.mock("@21n/ui/actions/resize.action", () => ({ resizeListener: vi.fn() }));
 vi.mock("$app/stores", async () => {
   const { readable } = await import("svelte/store");

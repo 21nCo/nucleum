@@ -1,21 +1,19 @@
-import ComposeModal from "@nucleum/features/focus/advanced/composition/ComposeModal.svelte";
-import AnalyticsV2 from "@nucleum/features/focus/analytics/AnalyticsV2.svelte";
-import ComposeByEndTimeModal from "@nucleum/features/focus/advanced/composition/ComposeByEndTimeModal.svelte";
-import PointronHomeOnMobile from "@nucleum/products/pointron/home/PointronHomeOnMobile.svelte";
-import Think from "@nucleum/features/focus/Think.svelte";
-import Focus from "@nucleum/features/focus/Focus.svelte";
-import ManualLogPane from "@nucleum/features/focus/logs/manualLog/ManualLogPane.svelte";
-import PredefinedIntervalNotifierOverlay from "@nucleum/features/focus/elements/PredefinedIntervalNotifierOverlay.svelte";
-import BreakReminderModal from "@nucleum/features/focus/elements/BreakReminderModal.svelte";
-import SessionFinishedModal from "@nucleum/features/focus/elements/SessionFinishedModal.svelte";
-import Zen from "@nucleum/features/focus/zen/Zen.svelte";
-import PointronLibrary from "@nucleum/products/pointron/library/PointronLibrary.svelte";
-import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+import Focus from "@nucleum/features/focus/Focus.svelte";
+import Zen from "@nucleum/features/focus/zen/Zen.svelte";
+import FocusPlayer from "@nucleum/features/focus/player/FocusPlayer.svelte";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction, IActionFnParams } from "@nucleum/shared-state/commands/action.type";
+import ImportAppData from "@nucleum/products/pointron/settings/ImportAppData/ImportAppData.svelte";
+import EditPresetView from "@nucleum/features/focus/advanced/presets/EditPresetModal.svelte";
+import PointronOnboarding from "@nucleum/products/pointron/base/PointronOnboarding.svelte";
+import ComposeByEndTimeModal from "@nucleum/features/focus/advanced/composition/ComposeByEndTimeModal.svelte";
+import ComposeModal from "@nucleum/features/focus/advanced/composition/ComposeModal.svelte";
 import ComingSoonView from "@21n/ui/elements/ComingSoonView.svelte";
+import PresetSaveConfirmationModal from "@nucleum/features/focus/advanced/presets/PresetSaveConfirmationModal.svelte";
+import SessionFinishedModal from "@nucleum/features/focus/elements/SessionFinishedModal.svelte";
+import Think from "@nucleum/features/focus/Think.svelte";
 import { Size } from "@21n/ui/elements/size.enum";
 import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
 import { get } from "svelte/store";
@@ -24,19 +22,28 @@ import {
   toasts,
   confirmationNotification
 } from "@nucleum/shared-state/notifications/notification.store";
+import FocusItemsModal from "@nucleum/features/focus/advanced/FocusItemsModal.svelte";
+import BreakReminderModal from "@nucleum/features/focus/elements/BreakReminderModal.svelte";
+import PredefinedIntervalNotifierOverlay from "@nucleum/features/focus/elements/PredefinedIntervalNotifierOverlay.svelte";
 import { manualLogStore } from "@nucleum/features/focus/logs/log.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import ControlPanelLogsPane from "@nucleum/features/focus/logs/ControlPanelLogsPane.svelte";
+import SessionLogPage from "@nucleum/features/focus/logs/logPage/SessionLogPage.svelte";
+import ManualLogPane from "@nucleum/features/focus/logs/manualLog/ManualLogPane.svelte";
+import LogsPane from "@nucleum/features/focus/logs/LogsPane.svelte";
+import AnalyticsV2 from "@nucleum/features/focus/analytics/AnalyticsV2.svelte";
 import { Orientation, Placement } from "@21n/ui/elements/direction.enum";
+import PresetSettings from "@nucleum/features/focus/advanced/presets/PresetSettings.svelte";
 import { activeSession } from "@nucleum/features/focus/session.store";
 import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
+import AnalyticsViewsPageEditMobile from "@nucleum/features/focus/analytics/AnalyticsViewsPageEditMobile.svelte";
 
 import { Embed } from "@nucleum/client/runtime/context.type";
+import ImportOnboarding from "@nucleum/products/pointron/settings/data/ImportOnboarding.svelte";
 import { Action } from "@nucleum/client/config/action.enum";
-import Goal from "@nucleum/features/focus/goals/Goal.svelte";
+import PointronLibrary from "@nucleum/products/pointron/library/PointronLibrary.svelte";
 import ObjectiveSearchResultItem from "@nucleum/features/focus/goals/GoalSearchResultItem.svelte";
-import CreateTask from "@nucleum/features/focus/tasks/CreateTask.svelte";
-import FocusPlayer from "@nucleum/features/focus/player/FocusPlayer.svelte";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
   isSameResource,
@@ -44,6 +51,7 @@ import {
   resourceAction,
   resourceInList
 } from "@nucleum/datafn/resource.utils";
+import ResourceBrowser from "@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
@@ -52,6 +60,9 @@ import { createLibraryViewActions } from "@nucleum/surfaces/library/library-rout
 import { resolveProductConfig } from "@nucleum/products/product.config";
 import { Product } from "@nucleum/client/config/product.type";
 
+import Task from "@nucleum/features/focus/tasks/Task.svelte";
+import CreateTask from "@nucleum/features/focus/tasks/CreateTask.svelte";
+import Objective from "@nucleum/features/focus/goals/Goal.svelte";
 import ObjectiveTitleLabelPart from "@nucleum/features/focus/goals/GoalTitleLabelPart.svelte";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import {
@@ -60,10 +71,9 @@ import {
   type IObjective
 } from "@nucleum/features/focus/goals/goal.type";
 import { updateObjectiveParent } from "@nucleum/features/focus/goals/goal.utils";
+import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
-
-const loadResourceBrowser = () =>
-  import("@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte");
+import PointronHomeOnMobile from "@nucleum/products/pointron/home/PointronHomeOnMobile.svelte";
 
 const isSessionRunningPreCondition = () => get(activeSession).isSessionRunning;
 
@@ -207,8 +217,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.ANALYTICS_VIEWS_PAGE_EDIT_MOBILE,
-    loadComponent: () =>
-      import("@nucleum/features/focus/analytics/AnalyticsViewsPageEditMobile.svelte"),
+    component: AnalyticsViewsPageEditMobile,
     type: ActionType.MODAL,
     modalParams: {
       title: "Edit Pages",
@@ -260,8 +269,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.SAVE_PRESET_MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/presets/PresetSaveConfirmationModal.svelte"),
+    component: PresetSaveConfirmationModal,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -273,8 +281,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: Resource.session,
-    loadComponent: () =>
-      import("@nucleum/features/focus/logs/logPage/SessionLogPage.svelte"),
+    component: SessionLogPage,
     type: ActionType.RESOURCE,
     isMeta: true,
     modalParams: {
@@ -349,8 +356,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.EDIT_PRESET,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/presets/EditPresetModal.svelte"),
+    component: EditPresetView,
     type: ActionType.MODAL,
     label: "Create a new preset",
     modalParams: {
@@ -396,8 +402,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.IMPORT_APP_DATA,
-    loadComponent: () =>
-      import("@nucleum/products/pointron/settings/ImportAppData/ImportAppData.svelte"),
+    component: ImportAppData,
     type: ActionType.MODAL,
     modalParams: {
       layout: {
@@ -408,8 +413,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.LOGS,
-    loadComponent: () =>
-      import("@nucleum/features/focus/logs/LogsPane.svelte"),
+    component: LogsPane,
     isMenuHidden: true,
     get label() {
       return this.modalParams?.title;
@@ -427,8 +431,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: "onboarding",
-    loadComponent: () =>
-      import("@nucleum/products/pointron/base/PointronOnboarding.svelte"),
+    component: PointronOnboarding,
     isMenuHidden: true,
     label: "Onboarding",
     type: ActionType.PAGE,
@@ -436,8 +439,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: "cplogs",
-    loadComponent: () =>
-      import("@nucleum/features/focus/logs/ControlPanelLogsPane.svelte"),
+    component: ControlPanelLogsPane,
     path: "cp/logs",
     label: "Logs",
     type: ActionType.PAGE,
@@ -485,8 +487,7 @@ export const pointronActions: IAction[] = [
     path: "cp/presets",
     icon: "folder",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/presets/PresetSettings.svelte"),
+    component: PresetSettings,
     modalParams: {
       title: "Presets",
       layout: {
@@ -520,8 +521,7 @@ export const pointronActions: IAction[] = [
     label: "Import onboarding",
     type: ActionType.MODAL,
     isMeta: true,
-    loadComponent: () =>
-      import("@nucleum/products/pointron/settings/data/ImportOnboarding.svelte"),
+    component: ImportOnboarding,
     modalParams: {
       layout: {
         size: Size.md,
@@ -753,8 +753,7 @@ export const pointronActions: IAction[] = [
   {
     action: PointronAction.SHOW_FOCUSITEMS_MODAL,
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/FocusItemsModal.svelte"),
+    component: FocusItemsModal,
     modalParams: {
       title: "Focus Items",
       isShowAsSheet: false,
@@ -774,7 +773,7 @@ export const pointronActions: IAction[] = [
   }),
   {
     action: resourceAction(Resource.objective, ResourceActionType.BROWSE),
-    loadComponent: loadResourceBrowser,
+    component: ResourceBrowser,
     label: "Objectives",
     icon: resolveResourceIcon(Resource.objective),
     type: ActionType.PAGE,
@@ -797,7 +796,7 @@ export const pointronActions: IAction[] = [
   {
     action: Resource.objective,
     type: ActionType.MODAL,
-    component: Goal,
+    component: Objective,
     resourceLabelRenderer: ObjectiveTitleLabelPart,
     modalParams: {
       layout: {
@@ -855,8 +854,7 @@ export const pointronActions: IAction[] = [
     action: Resource.task,
     isMeta: true,
     type: ActionType.RESOURCE,
-    loadComponent: () =>
-      import("@nucleum/features/focus/tasks/Task.svelte"),
+    component: Task,
     modalParams: {
       layout: {
         isDynamicSize: true,
@@ -866,7 +864,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: resourceAction(Resource.task, ResourceActionType.BROWSE),
-    loadComponent: loadResourceBrowser,
+    component: ResourceBrowser,
     label: "Tasks",
     icon: resolveResourceIcon(Resource.task),
     type: ActionType.PAGE,

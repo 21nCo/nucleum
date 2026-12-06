@@ -1,32 +1,39 @@
-import MemotronHomeOnMobile from "@nucleum/products/memotron/home/MemotronHomeOnMobile.svelte";
-import MemotronLibrary from "@nucleum/products/memotron/library/MemotronLibrary.svelte";
-import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction } from "@nucleum/shared-state/commands/action.type";
 import { Orientation, Placement } from "@21n/ui/elements/direction.enum";
 import { Size } from "@21n/ui/elements/size.enum";
+import Capture from "@nucleum/features/memory/capture/Capture.svelte";
+import Node from "@nucleum/features/memory/node/Node.svelte";
 import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
 import ComingSoonView from "@21n/ui/elements/ComingSoonView.svelte";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import MemotronLibrary from "@nucleum/products/memotron/library/MemotronLibrary.svelte";
 import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { resourceAction } from "@nucleum/datafn/resource.utils";
-import NodeTitleLabelPart from "@nucleum/features/memory/node/title/NodeTitleLabelPart.svelte";
-import Capture from "@nucleum/features/memory/capture/Capture.svelte";
-import CaptureDnD from "@nucleum/features/memory/capture/CaptureDnD.svelte";
 import PasteConfirmationModal from "@nucleum/features/memory/capture/PasteConfirmationModal.svelte";
-import Node from "@nucleum/features/memory/node/Node.svelte";
-import PreviewImageUploader from "@nucleum/features/memory/node/PreviewImageUploader.svelte";
+import CaptureDnD from "@nucleum/features/memory/capture/CaptureDnD.svelte";
+import MemotronOnboarding from "@nucleum/products/memotron/base/MemotronOnboarding.svelte";
+import NodeTitleLabelPart from "@nucleum/features/memory/node/title/NodeTitleLabelPart.svelte";
+import CalloutSettings from "@nucleum/features/memory/markdown/callout/CalloutSettings.svelte";
+import ResourceBrowser from "@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte";
+import MemotronOverview from "@nucleum/products/memotron/overview/MemotronOverview.svelte";
 import { Action } from "@nucleum/client/config/action.enum";
+import ImportAppData from "@nucleum/products/memotron/import/ImportAppData.svelte";
+import MemotronImportSettings from "@nucleum/products/memotron/import/MemotronImportSettings.svelte";
+import MemotronHomeOnMobile from "@nucleum/products/memotron/home/MemotronHomeOnMobile.svelte";
+import EditCaptureShortcuts from "@nucleum/features/memory/capture/EditCaptureShortcuts.svelte";
+import CaptureSettings from "@nucleum/features/memory/capture/CaptureSettings.svelte";
+import LinkTagsControlPanel from "@nucleum/features/memory/linking/LinkTagsControlPanel.svelte";
+import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
+import PreviewImageUploader from "@nucleum/features/memory/node/PreviewImageUploader.svelte";
+import NodeSettings from "@nucleum/features/memory/node/NodeSettings.svelte";
 import { appMenuActionLabelsByAction } from "@nucleum/client/config/product-nav.config";
 import { createPageViewActions } from "@nucleum/shared-state/commands/page-view-actions";
 import { createLibraryViewActions } from "@nucleum/surfaces/library/library-route";
 import { memotronLibraryResources } from "@nucleum/products/memotron/library/memotron-library";
 import { resolveMemotronOverviewViewSegments } from "@nucleum/products/memotron/overview/memotron-overview-views";
-
-const loadResourceBrowser = () =>
-  import("@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte");
 
 const libraryAction: IAction = {
   action: MemotronAction.LIBRARY,
@@ -60,8 +67,7 @@ const overviewAction: IAction = {
   type: ActionType.PAGE,
   label: appMenuActionLabelsByAction[Action.OVERVIEW],
   icon: "overview",
-  loadComponent: () =>
-    import("@nucleum/products/memotron/overview/MemotronOverview.svelte")
+  component: MemotronOverview
 };
 
 export const memotronActions: IAction[] = [
@@ -180,7 +186,7 @@ export const memotronActions: IAction[] = [
   },
   {
     action: resourceAction(Resource.node, ResourceActionType.BROWSE),
-    loadComponent: loadResourceBrowser,
+    component: ResourceBrowser,
     label: "Nodes",
     icon: "hexagon",
     type: ActionType.PAGE,
@@ -220,7 +226,7 @@ export const memotronActions: IAction[] = [
     type: ActionType.PAGE,
     label: "Relations",
     icon: "relation",
-    loadComponent: loadResourceBrowser,
+    component: ResourceBrowser,
     componentParams: {
       resource: Resource.relation
     }
@@ -231,8 +237,7 @@ export const memotronActions: IAction[] = [
     label: "Relations",
     isMeta: true,
     icon: "relation",
-    loadComponent: () =>
-      import("@nucleum/features/memory/linking/LinkTagsControlPanel.svelte")
+    component: LinkTagsControlPanel
   },
   overviewAction,
   ...createPageViewActions(
@@ -246,8 +251,7 @@ export const memotronActions: IAction[] = [
     isMenuHidden: true,
     label: "Onboarding",
     icon: "ph:rocket",
-    loadComponent: () =>
-      import("@nucleum/products/memotron/base/MemotronOnboarding.svelte")
+    component: MemotronOnboarding
   },
   {
     action: "green",
@@ -262,8 +266,7 @@ export const memotronActions: IAction[] = [
     action: MemotronAction.CALLOUT_SETTINGS,
     type: ActionType.MODAL,
     label: "Callout Settings",
-    loadComponent: () =>
-      import("@nucleum/features/memory/markdown/callout/CalloutSettings.svelte"),
+    component: CalloutSettings,
     modalParams: {
       title: "Callout Settings",
       layout: {
@@ -277,8 +280,7 @@ export const memotronActions: IAction[] = [
     action: MemotronAction.IMPORT_APP_DATA,
     isMeta: true,
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/products/memotron/import/ImportAppData.svelte"),
+    component: ImportAppData,
     modalParams: {
       layout: {
         size: Size.lg,
@@ -291,8 +293,7 @@ export const memotronActions: IAction[] = [
     action: Action.IMPORT_FROM_OTHER_APPS,
     label: "Import from other apps",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/products/memotron/import/MemotronImportSettings.svelte"),
+    component: MemotronImportSettings,
     modalParams: {
       layout: {
         size: Size.xl,
@@ -305,8 +306,7 @@ export const memotronActions: IAction[] = [
     action: MemotronAction.EDIT_CAPTURE_SHORTCUTS,
     label: "Edit Capture Shortcuts",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/memory/capture/EditCaptureShortcuts.svelte"),
+    component: EditCaptureShortcuts,
     modalParams: {
       title: "Capture Shortcuts",
       layout: {
@@ -320,8 +320,7 @@ export const memotronActions: IAction[] = [
     action: MemotronAction.CAPTURE_SETTINGS,
     label: "Capture Settings",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/memory/capture/CaptureSettings.svelte"),
+    component: CaptureSettings,
     modalParams: {
       title: "Capture Settings",
       layout: {
@@ -335,8 +334,7 @@ export const memotronActions: IAction[] = [
     action: MemotronAction.NODE_SETTINGS,
     label: "Node Settings",
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/memory/node/NodeSettings.svelte"),
+    component: NodeSettings,
     modalParams: {
       title: "Node Settings",
       layout: {
