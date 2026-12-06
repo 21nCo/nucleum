@@ -351,12 +351,12 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       pageErrors.push(error.message);
     });
 
-    const contentTab = page
+    const markdownTab = page
       .getByTestId("top-bar-context-zone")
-      .getByRole("tab", { name: "Content", exact: true });
-    await expect(contentTab).toBeVisible();
-    await contentTab.click({ noWaitAfter: true, timeout: 10_000 });
-    await expect(contentTab).toHaveAttribute("aria-selected", "true");
+      .getByRole("tab", { name: "Markdown", exact: true });
+    await expect(markdownTab).toBeVisible();
+    await markdownTab.click({ noWaitAfter: true, timeout: 10_000 });
+    await expect(markdownTab).toHaveAttribute("aria-selected", "true");
 
     const editor = page
       .getByRole("textbox", { name: "Markdown editor", exact: true })
@@ -386,6 +386,7 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       timeout: 10_000
     });
 
+    await page.reload({ waitUntil: "domcontentloaded" });
     await openNodeRecordFromLibrary(page, sourceNodeName);
     await openNodePanel(page, /^Links$/i);
     await expect(getLinkedNodeItem(page, targetNodeName)).toBeVisible({
