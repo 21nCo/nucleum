@@ -1,3 +1,12 @@
+import Think from "@nucleum/features/focus/Think.svelte";
+import Focus from "@nucleum/features/focus/Focus.svelte";
+import ManualLogPane from "@nucleum/features/focus/logs/manualLog/ManualLogPane.svelte";
+import PredefinedIntervalNotifierOverlay from "@nucleum/features/focus/elements/PredefinedIntervalNotifierOverlay.svelte";
+import BreakReminderModal from "@nucleum/features/focus/elements/BreakReminderModal.svelte";
+import SessionFinishedModal from "@nucleum/features/focus/elements/SessionFinishedModal.svelte";
+import Zen from "@nucleum/features/focus/zen/Zen.svelte";
+import PointronLibrary from "@nucleum/products/pointron/library/PointronLibrary.svelte";
+import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { ActionType } from "@nucleum/client/config/action.type";
@@ -48,8 +57,6 @@ import {
 import { updateObjectiveParent } from "@nucleum/features/focus/goals/goal.utils";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 
-const loadPointronLibrary = () =>
-  import("@nucleum/products/pointron/library/PointronLibrary.svelte");
 const loadResourceBrowser = () =>
   import("@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte");
 
@@ -162,9 +169,8 @@ const libraryAction: IAction = {
   action: Action.LIBRARY,
   label: appMenuActionLabelsByAction[Action.LIBRARY],
   icon: "library",
-  panel: loadPointronLibrary,
-  loadComponent: () =>
-    import("@nucleum/surfaces/library/LibraryPanelContentResolver.svelte"),
+  panel: PointronLibrary,
+  component: LibraryPanelContentResolver,
   type: ActionType.PAGE,
   componentParams: {
     defaultResource: Resource.objective,
@@ -182,7 +188,7 @@ const libraryPortraitAction: IAction = {
   action: Action.LIBRARY_PORTRAIT,
   label: appMenuActionLabelsByAction[Action.LIBRARY_PORTRAIT],
   icon: "library",
-  loadComponent: loadPointronLibrary,
+  component: PointronLibrary,
   type: ActionType.PAGE
 };
 
@@ -212,8 +218,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.FULL_SCREEN_FOCUS,
-    loadComponent: () =>
-      import("@nucleum/features/focus/zen/Zen.svelte"),
+    component: Zen,
     icon: "zen",
     type: ActionType.MODAL,
     isMeta: true,
@@ -227,8 +232,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronEvent.SESSION_FINISHED,
-    loadComponent: () =>
-      import("@nucleum/features/focus/elements/SessionFinishedModal.svelte"),
+    component: SessionFinishedModal,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -314,8 +318,7 @@ export const pointronActions: IAction[] = [
 
   {
     action: PointronAction.MANUAL_FOCUS_ENTRY,
-    loadComponent: () =>
-      import("@nucleum/features/focus/logs/manualLog/ManualLogPane.svelte"),
+    component: ManualLogPane,
     get label() {
       return this.modalParams?.title;
     },
@@ -358,8 +361,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronEvent.BREAK_REMINDER,
-    loadComponent: () =>
-      import("@nucleum/features/focus/elements/BreakReminderModal.svelte"),
+    component: BreakReminderModal,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -379,8 +381,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.PREDEFINED_INTERVAL_NOTIFIER_OVERLAY,
-    loadComponent: () =>
-      import("@nucleum/features/focus/elements/PredefinedIntervalNotifierOverlay.svelte"),
+    component: PredefinedIntervalNotifierOverlay,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -449,8 +450,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.FOCUS,
-    loadComponent: () =>
-      import("@nucleum/features/focus/Focus.svelte"),
+    component: Focus,
     icon: "focus",
     type: ActionType.LIVE,
     label: appMenuActionLabelsByAction[PointronAction.FOCUS],
@@ -704,8 +704,7 @@ export const pointronActions: IAction[] = [
     icon: "think",
     type: ActionType.MODAL,
     preCondition: isSessionRunningPreCondition,
-    loadComponent: () =>
-      import("@nucleum/features/focus/Think.svelte"),
+    component: Think,
     modalParams: {
       layout: {
         size: Size.full,

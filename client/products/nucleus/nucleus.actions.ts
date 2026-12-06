@@ -1,3 +1,5 @@
+import NucleusLibrary from "@nucleum/products/nucleus/NucleusLibrary.svelte";
+import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { Action } from "@nucleum/client/config/action.enum";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction } from "@nucleum/shared-state/commands/action.type";
@@ -50,10 +52,8 @@ const libraryAction: IAction = {
   action: Action.LIBRARY,
   label: appMenuActionLabelsByAction[Action.LIBRARY],
   icon: "library",
-  loadComponent: () =>
-    import("@nucleum/surfaces/library/LibraryPanelContentResolver.svelte"),
-  panel: () =>
-    import("@nucleum/products/nucleus/NucleusLibrary.svelte"),
+  component: LibraryPanelContentResolver,
+  panel: NucleusLibrary,
   type: ActionType.PAGE,
   componentParams: {
     defaultResource: Resource.collection,

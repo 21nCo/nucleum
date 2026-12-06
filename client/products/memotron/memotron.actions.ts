@@ -1,3 +1,5 @@
+import MemotronLibrary from "@nucleum/products/memotron/library/MemotronLibrary.svelte";
+import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction } from "@nucleum/shared-state/commands/action.type";
 import { Orientation, Placement } from "@21n/ui/elements/direction.enum";
@@ -22,8 +24,6 @@ import { createLibraryViewActions } from "@nucleum/surfaces/library/library-rout
 import { memotronLibraryResources } from "@nucleum/products/memotron/library/memotron-library";
 import { resolveMemotronOverviewViewSegments } from "@nucleum/products/memotron/overview/memotron-overview-views";
 
-const loadMemotronLibrary = () =>
-  import("@nucleum/products/memotron/library/MemotronLibrary.svelte");
 const loadResourceBrowser = () =>
   import("@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte");
 
@@ -31,9 +31,8 @@ const libraryAction: IAction = {
   action: MemotronAction.LIBRARY,
   label: appMenuActionLabelsByAction[Action.LIBRARY],
   icon: "library",
-  loadComponent: () =>
-    import("@nucleum/surfaces/library/LibraryPanelContentResolver.svelte"),
-  panel: loadMemotronLibrary,
+  component: LibraryPanelContentResolver,
+  panel: MemotronLibrary,
   type: ActionType.PAGE,
   componentParams: {
     defaultResource: Resource.node,
@@ -51,7 +50,7 @@ const libraryPortraitAction: IAction = {
   action: Action.LIBRARY_PORTRAIT,
   label: appMenuActionLabelsByAction[Action.LIBRARY_PORTRAIT],
   icon: "library",
-  loadComponent: loadMemotronLibrary,
+  component: MemotronLibrary,
   type: ActionType.PAGE
 };
 

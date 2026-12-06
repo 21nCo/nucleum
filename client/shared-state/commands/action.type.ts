@@ -53,8 +53,7 @@ export type IAction = {
   /** On-demand alternative to `component`. */
   loadComponent?: ActionComponentLoader;
 
-  /** Optional left navigation panel, loaded only while the action is active. */
-  panel?: ActionComponentLoader;
+  panel?: any;
   /**
    * Label to be shown in command bar or anywhere else in the app.
    */

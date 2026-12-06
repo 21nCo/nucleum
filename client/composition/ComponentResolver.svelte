@@ -76,6 +76,18 @@
     });
   }
 
+  /** The bundled web view can only reload documents that exist in the bundle. */
+  async function reloadActionView() {
+    const location = window.location;
+    if (location.protocol === "tauri:") {
+      const entry = new URL(location.href);
+      entry.pathname = "/index.html";
+      location.replace(entry.href);
+      return;
+    }
+    location.reload();
+  }
+
   onMount(() => {
     if ($context.isSheet) postMessageToParent(EmbedMessage.SHEET_MOUNTED);
     if (containerElement) {
@@ -108,7 +120,7 @@
           actions={[
             {
               label: "Reload app",
-              callback: async () => window.location.reload()
+              callback: reloadActionView
             }
           ]}
         />
