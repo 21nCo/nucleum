@@ -10,13 +10,17 @@ import {
 async function expectOverview(page: Page) {
   const graphPath = `/${Action.OVERVIEW}/graph`;
   const mapPath = `/${Action.OVERVIEW}/map`;
-  await expect(page).toHaveURL(
-    ({ pathname }) => pathname === graphPath || pathname === mapPath
-  );
-  const name = new URL(page.url()).pathname === graphPath ? "Graph" : "Map";
-  await expect(
-    page.getByRole("tab", { name, exact: true, selected: true })
-  ).toBeVisible();
+  await expect(async () => {
+    const isGraph = new URL(page.url()).pathname === graphPath;
+    const path = isGraph ? graphPath : mapPath;
+    const name = isGraph ? "Graph" : "Map";
+    await expect(page).toHaveURL(({ pathname }) => pathname === path, {
+      timeout: 500
+    });
+    await expect(
+      page.getByRole("tab", { name, exact: true, selected: true })
+    ).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 async function expectNodesLibrary(page: Page) {
@@ -56,7 +60,7 @@ test.describe("memotron - app layout and menu", () => {
   }) => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
-    await runCommand(page, "Overview", "enter");
+    await runCommand(page, "Overview");
     await expectOverview(page);
   });
 
@@ -80,7 +84,7 @@ test.describe("memotron - app layout and menu", () => {
     test.setTimeout(45_000);
     await ensureInAppOnHome(page);
 
-    await runCommand(page, "Library", "enter");
+    await runCommand(page, "Library");
     await expectNodesLibrary(page);
   });
 

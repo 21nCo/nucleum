@@ -7,7 +7,7 @@ import {
 
 /** Opens root Settings by selecting its exact command result. */
 export async function openRootSettingsFromCommand(page: Page) {
-  await runCommand(page, "Settings");
+  await runCommand(page, "Settings", "click");
   await expect(page.getByTestId("settings-sidebar")).toBeVisible();
 }
 

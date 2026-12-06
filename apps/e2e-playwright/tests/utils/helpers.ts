@@ -270,7 +270,7 @@ export async function ensureInAppOnHome(page: Page) {
 export async function runCommand(
   page: Page,
   commandLabel: string,
-  activation: "click" | "enter" = "click"
+  activation: "click" | "enter" = "enter"
 ) {
   const cmdButton = page.getByRole("button", { name: /command bar/i });
   await cmdButton.click({ timeout: 5_000 });
