@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { mountG6Graph } from "./graph-loading.svelte";
+  import { mountG6Graph, renderG6Graph } from "./graph-loading.svelte";
   import type * as G6 from "@antv/g6";
   import { onMount } from "svelte";
   import { truncateString } from "@21n/shared-utils/text.utils";
@@ -263,19 +263,20 @@
       layout: resolveLayout(layout ?? "dendrogram-1")
     });
 
-    graph.on(GraphEvent.AFTER_RENDER, handleAfterRender);
+    const current = graph;
+    const isCurrent = () => graph === current;
+    graph.on(GraphEvent.AFTER_RENDER, () => {
+      if (isCurrent()) onRender?.();
+    });
     graph.on(NodeEvent.CLICK, handleNodeClick);
     graph.on(CanvasEvent.CLICK, handleCanvasClick);
-    return graph.render();
+    return renderG6Graph(current, isCurrent, onLoadError);
   }
 
   function handleCanvasClick() {
     onCanvasClick?.();
   }
 
-  function handleAfterRender() {
-    onRender?.();
-  }
 
   function handleNodeClick(event: any) {
     onSelect?.(event);

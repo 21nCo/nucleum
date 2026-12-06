@@ -3,7 +3,7 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { retrieveCurrentColors } from "@21n/theme/color-presentation";
   import { truncateString } from "@21n/shared-utils/text.utils";
-  import { mountG6Graph } from "./graph-loading.svelte";
+  import { mountG6Graph, renderG6Graph } from "./graph-loading.svelte";
   import type * as G6 from "@antv/g6";
   import { onMount } from "svelte";
 
@@ -159,10 +159,14 @@
       layout: resolveLayout(layout)
     });
     // graph.draw();
-    graph.on(GraphEvent.AFTER_RENDER, handleAfterRender);
+    const current = graph;
+    const isCurrent = () => graph === current;
+    graph.on(GraphEvent.AFTER_RENDER, () => {
+      if (isCurrent()) onRender?.();
+    });
     graph.on(CanvasEvent.CLICK, handleCanvasClick);
     graph.on(NodeEvent.CLICK, handleNodeClick);
-    return graph.render();
+    return renderG6Graph(current, isCurrent, onLoadError);
   }
 
   function handleCanvasClick(event: any) {
@@ -171,9 +175,6 @@
 
   function handleNodeClick(event: any) {
     onSelect?.(event);
-  }
-  function handleAfterRender() {
-    onRender?.();
   }
 </script>
 

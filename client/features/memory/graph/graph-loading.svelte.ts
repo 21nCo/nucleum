@@ -20,6 +20,19 @@ export function mountG6Graph(
   };
 }
 
+/** Reports a render failure only while its instance still owns the graph. */
+export async function renderG6Graph(
+  graph: G6.Graph,
+  isCurrent: () => boolean,
+  onError: ((error: unknown) => void) | undefined
+) {
+  try {
+    await graph.render();
+  } catch (error) {
+    if (isCurrent()) onError?.(error);
+  }
+}
+
 /** Keeps both graph surfaces on the same retry and reload policy. */
 export function createGraphLoadState() {
   let isFailed = $state(false);

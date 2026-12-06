@@ -26,7 +26,12 @@
 
   onMount(() => {
     const { latitude, longitude } = location ?? {};
-    if (latitude === undefined || longitude === undefined) return;
+    if (
+      typeof latitude !== "number" ||
+      typeof longitude !== "number" ||
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude)
+    ) return;
 
     let mounted = true;
     let map: Map | undefined;
