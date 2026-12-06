@@ -1,0 +1,21 @@
+apps/e2e-playwright/tests/focus/active-session/session-persistence.spec.ts
+  s_fb5d1f2e3cb5d7::t_b944dd40506211 47-49
+apps/e2e-playwright/tests/focus/focus-test-helpers.ts
+  s_fb5d1f2e3cb5d7::t_b944dd40506211 263-270,272,274-275,292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9c74d9bca3cd2438774c18d648e242b4d1b07037",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
