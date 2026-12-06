@@ -1,0 +1,29 @@
+package-lock.json
+  s_bf0544926f22ca::t_7649dbf774f665 19235-19363,37115
+services/account/drizzle.datafn.config.ts
+  s_bf0544926f22ca::t_89071517a38169 25-49
+services/account/package.json
+  s_bf0544926f22ca::t_baf7b8b04568b5 115
+services/account/src/db/authfn-migration-client.ts
+  s_bf0544926f22ca::t_c00f02107df166 95-103
+services/account/superfunctions.config.mjs
+  s_bf0544926f22ca::t_774a7d60ef1ac3 3,9,20-21,35,43-44,46-49
+tests/unit/account-service/authfn-migration-client.spec.ts
+  s_bf0544926f22ca::t_a143793bcb44b6 181-184,188-205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6a150dfe0727d895d33ccdc1be2d798bd05227a",
+  "prompts": {},
+  "sessions": {
+    "s_bf0544926f22ca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e73ace5f-b8e1-48bf-9c1b-09a479922869",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+services/account/src/datafn/credential-rejection.test.ts
+  s_4cbee9ed0a30f7::t_3bfaf26a211225 1-145
+services/account/src/datafn/server.ts
+  s_c1cf41a2cfdb79::t_b0eadb8d5e73ca 14,44-49,182-184,187,242,321-373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "963fcbe17d6ca761ecc4a7dbfc38f7d8e4e02cc1",
+  "prompts": {},
+  "sessions": {
+    "s_4cbee9ed0a30f7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d14-c120-7c41-8acd-bb4217540d06",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_c1cf41a2cfdb79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "70f75898-6c3e-4564-8380-14fd41f1bde3",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

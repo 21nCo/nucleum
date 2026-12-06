@@ -1,0 +1,24 @@
+services/account/src/email/sendfn.ts
+  s_cb162837f30de8::t_df8dc42405aed0 90-91,93-97,99-101
+.gmail-receipts.py
+  s_cb162837f30de8::t_bf7e58cc212b55 2,47-52,65-74
+  s_cb162837f30de8::t_657c5fec6d4cdb 1,3-46,53-64,75-83
+services/account/.gmail-test.ts
+  s_cb162837f30de8::t_8e5e877de07e53 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b54a247ea6a3f60630ad64ece098b851fbf567b",
+  "prompts": {},
+  "sessions": {
+    "s_cb162837f30de8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f90-3be8-7282-8488-d657a8b14aaa",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

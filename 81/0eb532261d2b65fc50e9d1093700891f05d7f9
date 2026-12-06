@@ -1,0 +1,31 @@
+services/account/src/mcp/routes.test.ts
+  s_112e9dc40044a8::t_795d885acb4137 1-183
+services/account/src/mcp/routes.ts
+  s_112e9dc40044a8::t_4d83e2ef5524a1 2,26-32,51-55,83-91,94-96,99-101,113-161
+services/account/mcp/memotron.json
+  s_112e9dc40044a8::t_62c40229a8b62d 42,85,149,200,270,310,1021,1076,1130,1175,1200
+services/account/mcp/nucleum.json
+  s_112e9dc40044a8::t_03ff54e4e71b93 42,85,137,182,232,303,362,399,445,1660,1706,1761,1832,1886,1931,1985,2010
+services/account/mcp/pointron.json
+  s_112e9dc40044a8::t_2f5e47fe078ec5 57,102,173,245,285,331,1363,1409,1480,1534,1579,1633,1658
+services/account/src/mcp/mcp.test.ts
+  s_112e9dc40044a8::t_9309d54bafd6a3 467-484
+services/account/src/mcp/tools/shared.ts
+  s_112e9dc40044a8::t_a6c589c083a69e 45-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "810eb532261d2b65fc50e9d1093700891f05d7f9",
+  "prompts": {},
+  "sessions": {
+    "s_112e9dc40044a8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bd721a39-04a2-4a99-ae03-c7aa7d16f1fc",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

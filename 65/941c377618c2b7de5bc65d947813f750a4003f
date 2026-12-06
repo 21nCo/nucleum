@@ -1,0 +1,19 @@
+client/shared-state/files/file-upload.queue.test.ts
+  s_d974af84e92ea8::t_961b307bfbaf68 3748-3818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65941c377618c2b7de5bc65d947813f750a4003f",
+  "prompts": {},
+  "sessions": {
+    "s_d974af84e92ea8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234fd-be08-70c2-b923-fc6db903ab7c",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

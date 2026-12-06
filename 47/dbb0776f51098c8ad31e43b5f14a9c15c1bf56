@@ -1,0 +1,31 @@
+.github/workflows/tests.yml
+  s_c1cf41a2cfdb79::t_141840797d610f 96
+services/account/scripts/authfn-migrate.ts
+  s_c1cf41a2cfdb79::t_920807d1790f71 16-19,67-71,73-74
+services/account/src/db/authfn-migration-client.ts
+  s_c1cf41a2cfdb79::t_0628ff0c50ae62 6,8,13-15,22,79-93,101-102,104-105,112-113,115-122,142-143,145-146,151,159,185,202-208,264-293,299-300
+services/account/src/testing/disposable-postgres.ts
+  s_c1cf41a2cfdb79::t_75dc97b977411a 8-26,28-31,76-77,91-92,107,109
+services/account/src/testing/run-authfn-migrations.ts
+  s_c1cf41a2cfdb79::t_5932d416d87055 45-46,52-53,61-71,198-249,257-258,281,284,312-313,330,332,337,342,354-358,364,441-444,658-686,704,714,734,741-744
+tests/unit/account-service/authfn-migration-client.spec.ts
+  s_c1cf41a2cfdb79::t_f6f5c65d1e74a4 37-41,49,103,137,163,195-200,219,268
+tests/unit/account-service/disposable-postgres.spec.ts
+  s_c1cf41a2cfdb79::t_4afa17a841eb0e 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47dbb0776f51098c8ad31e43b5f14a9c15c1bf56",
+  "prompts": {},
+  "sessions": {
+    "s_c1cf41a2cfdb79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "70f75898-6c3e-4564-8380-14fd41f1bde3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

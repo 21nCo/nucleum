@@ -1,0 +1,35 @@
+client/surfaces/commandBar/ContextActionKeys.edit-shortcut.test.ts
+  s_f79d027aba62bd::t_532c6fa509496e 191-222
+client/surfaces/commandBar/ContextActionKeys.svelte
+  s_f79d027aba62bd::t_cd6b783c8a78d5 101-112,122-123,127-133,154,168-173
+client/features/collections/Collection.svelte
+  s_6616a03b5b0d59::t_cde8fcce7b4c22 77,414-419,424-427,431-440
+client/features/collections/collection-edit-finish.test.ts
+  s_6616a03b5b0d59::t_2a30320be87e25 1-51
+client/features/collections/collection-edit-finish.ts
+  s_6616a03b5b0d59::t_30e2de1fc1914f 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d70ec1c7e143cbe72a5e45de08d5aec86748884a",
+  "prompts": {},
+  "sessions": {
+    "s_6616a03b5b0d59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4de99eb2-0cc4-4c5f-9306-3cc9c4995862",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_f79d027aba62bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a99-5902-7813-8693-22e3bcac192d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

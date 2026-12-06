@@ -1,0 +1,27 @@
+client/surfaces/commandBar/CmdResults.page-key-hints.test.ts
+  s_212e7110f4cb62::t_2a941d79943c79 5
+client/surfaces/commandBar/CmdResults.resource-context.test.ts
+  s_212e7110f4cb62::t_2a941d79943c79 4
+tests/fixtures/command-bar-mocks.ts
+  s_212e7110f4cb62::t_2a941d79943c79 1-14
+client/surfaces/commandBar/CmdResults.svelte
+  s_212e7110f4cb62::t_45e61f37ef16fd 36,73,85-93
+client/surfaces/commandBar/CommandBar.svelte
+  s_212e7110f4cb62::t_45e61f37ef16fd 37-40,358-360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d93ca0557731d082f01ed7a97ad18b352a8bce8",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

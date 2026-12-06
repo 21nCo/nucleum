@@ -1,0 +1,21 @@
+client/surfaces/commandBar/ContextActionKeys.edit-shortcut.test.ts
+  s_6616a03b5b0d59::t_9e3e01e33c4c54 1-194
+client/surfaces/commandBar/ContextActionKeys.svelte
+  s_6616a03b5b0d59::t_5a8291c4d7b0b1 5-8,21-27,100-138,141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "587a538e0e5c9cd331aa481827f31ee280dfc93e",
+  "prompts": {},
+  "sessions": {
+    "s_6616a03b5b0d59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4de99eb2-0cc4-4c5f-9306-3cc9c4995862",
+        "model": "unknown"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+client/features/spaces/SpaceHeader.compact-rename.test.ts
+  s_c1ab9a5d1a1a26::t_22fc2d8a33bca4 1,68-91
+  s_c1ab9a5d1a1a26::t_29570a0499ca29 92
+client/features/spaces/SpaceHeader.svelte
+  s_c1ab9a5d1a1a26::t_05848f1e9c1bd0 70-71
+  s_c1ab9a5d1a1a26::t_2f5cac83e2a781 79
+client/shared-state/appearance/appearance-mode.ts
+  s_c1ab9a5d1a1a26::t_2f5cac83e2a781 4-6
+client/surfaces/settings/appearance/AppearanceSettings.svelte
+  s_c1ab9a5d1a1a26::t_2f5cac83e2a781 117-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b77a8b8ec4468383d4656b38c74cef37ca0f7514",
+  "prompts": {},
+  "sessions": {
+    "s_c1ab9a5d1a1a26": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a9ebb85-15e8-46d2-b9f7-f739e5de16e2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

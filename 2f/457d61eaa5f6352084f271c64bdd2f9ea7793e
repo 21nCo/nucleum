@@ -1,0 +1,26 @@
+apps/nucleus/vite.config.ts
+  h_bdc5b81c173ee9 9-10,36-42
+client/composition/layers/LeftoverVariantFlag.svelte
+  h_bdc5b81c173ee9 1-23
+client/composition/layers/LeftoverVariantSlots.svelte
+  h_bdc5b81c173ee9 1-32
+client/composition/layers/UserBaseLayer.svelte
+  h_bdc5b81c173ee9 37,407
+client/shell/navigation/global-commands.ts
+  h_bdc5b81c173ee9 2-3,60-61
+client/shell/shortcuts/leftover-variants.ts
+  h_bdc5b81c173ee9 1-11
+client/surfaces/commandBar/ContextActionKeys.svelte
+  h_bdc5b81c173ee9 28,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f457d61eaa5f6352084f271c64bdd2f9ea7793e",
+  "prompts": {},
+  "humans": {
+    "h_bdc5b81c173ee9": {
+      "author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

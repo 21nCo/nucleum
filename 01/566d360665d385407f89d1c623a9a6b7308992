@@ -1,0 +1,49 @@
+services/account/src/mcp/routes.test.ts
+  s_ddb481de69dd63::t_536fc7f18826b4 3,9-122,125,128-131,134-136,140-143,145-246,249-281,284-288,296,302,312,320-321
+  s_ddb481de69dd63::t_2594dc56ba0007 123-124,126-127,132-133,137-139,144,282-283
+  s_ddb481de69dd63::t_0f8276bb67dca2 6,247-248
+  s_ddb481de69dd63::t_b38ac09af195b7 1-2
+  s_ddb481de69dd63::t_895d8555ea7b2c 4-5
+  s_ddb481de69dd63::t_9f3f55e5d0651a 7-8
+  s_ddb481de69dd63::t_5589b0e8d40c23 289-291,293-295
+  s_ddb481de69dd63::t_60352a094d5d4a 297-301
+  s_ddb481de69dd63::t_1b340d1068c1b6 303-305,309-311
+  s_ddb481de69dd63::t_d7fbbcda33a0e4 313-315,317-319
+  s_ddb481de69dd63::t_2c59fa5d5440d0 292,306-308,316
+services/account/src/mcp/tools/capture-note.ts
+  s_ddb481de69dd63::t_1a0f534c53c412 4,14-15,58,87-88
+services/account/src/mcp/routes.ts
+  s_ddb481de69dd63::t_35697b9953bf30 2,4,8,11-12,48-53,81-89,92-94,97-101,108-120,122-146,152-179
+  s_ddb481de69dd63::t_1a0f534c53c412 121
+  s_ddb481de69dd63::t_50422eb6f80a20 180
+package-lock.json
+  s_ddb481de69dd63::t_f6f3f6f5823aa5 37083,37090,37169-37183,37193-37207,37218-37232,37260-37274,37300-37314,37331-37345,37355-37369,37415-37429,37482-37496,38081-38089
+services/account/mcp/memotron.json
+  s_ddb481de69dd63::t_bec3e6383a32ae 42,66,73,85,149,200,270,310,1021,1076,1130,1175,1200
+services/account/mcp/nucleum.json
+  s_ddb481de69dd63::t_7c23929ab84e3f 42,66,73,85,137,182,232,303,362,399,445,1660,1706,1761,1832,1886,1931,1985,2010
+services/account/mcp/pointron.json
+  s_ddb481de69dd63::t_911a505b3c8d13 57,102,173,245,285,331,1363,1409,1480,1534,1579,1633,1658
+services/account/package.json
+  s_ddb481de69dd63::t_c72873bde4dc28 83,90
+services/account/src/api/router.ts
+  s_ddb481de69dd63::t_ee61573c41d5e6 139-140,2005,2007,2011-2020
+services/account/src/mcp/tools/shared.ts
+  s_ddb481de69dd63::t_52280d22fae20a 45-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01566d360665d385407f89d1c623a9a6b7308992",
+  "prompts": {},
+  "sessions": {
+    "s_ddb481de69dd63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f72-a78d-7220-9b6e-afcf3cd0f701",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

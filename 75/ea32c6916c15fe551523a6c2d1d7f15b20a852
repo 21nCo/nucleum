@@ -1,0 +1,103 @@
+.circleci/config.yml
+  s_79420820279645::t_b321bb4eb97597 111-123,132-142,144,148-158,161-166,169-170,203-214,217-219
+.github/workflows/account-service-deploy.yml
+  s_79420820279645::t_fb3d39dbd1ff95 164-169
+.github/workflows/tests-weekly.yml
+  s_79420820279645::t_a951f2e59be5dd 52-61,63,70-82,85,90,95,110,123,128-129,131,158-159,163-205
+.github/workflows/tests.yml
+  s_79420820279645::t_68b07f018ef50d 83-99
+.jscpd.json
+  s_79420820279645::t_c66625fa97c988 1-15
+.sonarcloud.properties
+  s_79420820279645::t_4cae956a69e8b5 1-13
+AGENTS.md
+  s_79420820279645::t_dbe42ac60051d1 161-166,182,184,200-203,255
+CONTRIBUTING.md
+  s_79420820279645::t_cf4be8c78d7c36 9
+cubic.yaml
+  s_79420820279645::t_5a670c4ca03940 2-11,15-17,19-38,76-102
+package.json
+  s_79420820279645::t_a6db23cc1d11ea 104
+services/account/README.md
+  s_79420820279645::t_8ca12503719f0f 78-126,508
+services/account/drizzle.authfn.config.ts
+  s_79420820279645::t_f3905065bdd57b 1-18
+services/account/drizzle/authfn/0000_initial_authfn.sql
+  s_79420820279645::t_ddf19a41d46fd5 1-350
+services/account/drizzle/authfn/0001_authfn_schema_v3.sql
+  s_79420820279645::t_d95771b04c405d 1-9
+services/account/drizzle/authfn/meta/0000_snapshot.json
+  s_79420820279645::t_17209f764f4056 1-1612
+services/account/drizzle/authfn/meta/0001_snapshot.json
+  s_79420820279645::t_b87ed370e549ef 1-1651
+services/account/drizzle/authfn/meta/_journal.json
+  s_79420820279645::t_b839c581cb7d96 1-20
+services/account/mcp/memotron.json
+  s_79420820279645::t_6a4649258a8dba 42,66,73,85,149,200,270,310,1021,1076,1130,1175,1200
+services/account/mcp/nucleum.json
+  s_79420820279645::t_6c7387e3695b9e 42,66,73,85,137,182,232,303,362,399,445,1660,1706,1761,1832,1886,1931,1985,2010
+services/account/mcp/pointron.json
+  s_79420820279645::t_24dcc0c23e0b00 57,102,173,245,285,331,1363,1409,1480,1534,1579,1633,1658
+services/account/scripts/authfn-migrate.ts
+  s_79420820279645::t_d63b2f47c8c0c2 1-76
+services/account/scripts/deploy.mjs
+  s_79420820279645::t_ee92a3e209da3a 59-60,83-91,97-101,105-108
+services/account/src/api/router.ts
+  s_79420820279645::t_926298376d50ca 139-140,2005,2007,2011-2020
+services/account/src/datafn/credential-rejection.test.ts
+  s_79420820279645::t_5a62b76ae242c0 1-145
+services/account/src/datafn/server.ts
+  s_79420820279645::t_f1faa321bc3c2a 14,44-49,182-184,187,242,321-373
+services/account/src/db/authfn-migration-client.ts
+  s_79420820279645::t_148f6cc1f85809 1-321
+services/account/src/db/generated/filefn/filefn-schema.ts
+  s_79420820279645::t_4fd39807b75a8d 7
+services/account/src/mcp/routes.test.ts
+  s_79420820279645::t_44f78040fe88fa 1-332
+services/account/src/mcp/routes.ts
+  s_79420820279645::t_3bdbd54658604f 2,4,8,11-12,30,48-53,81-89,92-94,97-107,114-152,158-175
+services/account/src/mcp/tools/capture-note.ts
+  s_79420820279645::t_4e74e902557402 4,14-18,60,89-90
+services/account/src/mcp/tools/shared.ts
+  s_79420820279645::t_4b4e70e0e0859f 45-46
+services/account/src/testing/disposable-postgres.ts
+  s_79420820279645::t_3d26c5ad6cfd9e 1-116
+services/account/src/testing/fixtures/authfn-schema-v2.ts
+  s_79420820279645::t_949257bbe405b6 1-328
+services/account/src/testing/run-authfn-migrations.ts
+  s_79420820279645::t_27c990245b4bd7 1-919
+services/account/src/testing/run-filefn-migrations.ts
+  s_79420820279645::t_f802dae2a1811a 2,11,74,80-81,83,134
+services/account/superfunctions.config.ts
+  s_79420820279645::t_06d21549b35724 2-5,7-12
+tests/unit/account-service/authfn-migration-client.spec.ts
+  s_79420820279645::t_80ef596e015c7b 1-292
+tests/unit/account-service/deploy-authfn-migrations.spec.ts
+  s_79420820279645::t_2530a9916243ed 1-103
+tests/unit/account-service/disposable-postgres.spec.ts
+  s_79420820279645::t_7a2c99c368b107 1-40
+tools/ci/run-playwright-product.mjs
+  s_79420820279645::t_4dbebd83545ff0 44-48,64-79,90-101,305-316,339-342
+tools/ci/run-playwright-static-product.mjs
+  s_79420820279645::t_169b5270459cbc 74-75
+tools/ci/summarize-playwright-junit.mjs
+  s_79420820279645::t_810e7cc44038dd 1-212
+tools/ci/summarize-playwright-junit.test.mjs
+  s_79420820279645::t_d132fde7300ade 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75ea32c6916c15fe551523a6c2d1d7f15b20a852",
+  "prompts": {},
+  "sessions": {
+    "s_79420820279645": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a240ce-0e9b-73c1-8c99-ab1b6e224168",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

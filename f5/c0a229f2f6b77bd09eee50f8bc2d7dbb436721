@@ -1,0 +1,36 @@
+client/surfaces/commandBar/CmdResults.page-key-hints.test.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1,54
+client/surfaces/commandBar/CommandBar.share-record.test.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1,45
+client/shell/topNav/contextZone/context-actions.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 35-51,53-56,75-78
+  s_212e7110f4cb62::t_3e6198e05090fe 52,79-80
+client/surfaces/commandBar/CommandBar.test.browser.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1-15
+client/surfaces/commandBar/CommandBar.context-badge.test.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1,58
+client/surfaces/commandBar/CmdResults.svelte
+  s_212e7110f4cb62::t_6344a9d37e27e1 75,89,131
+client/surfaces/commandBar/CommandBar.opening-command.test.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1,60
+client/surfaces/commandBar/CommandBar.context.test.ts
+  s_212e7110f4cb62::t_6344a9d37e27e1 1,73
+client/surfaces/commandBar/CommandBar.svelte
+  s_212e7110f4cb62::t_6344a9d37e27e1 68-69,95,286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5c0a229f2f6b77bd09eee50f8bc2d7dbb436721",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

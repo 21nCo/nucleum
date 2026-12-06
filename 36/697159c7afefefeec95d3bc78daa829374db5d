@@ -1,0 +1,21 @@
+services/account/src/mcp/tools/capture-link.ts
+  s_14912c20fbb48a::t_cf3aa3f57e0469 73-80,83-84,87,96-104
+services/account/src/mcp/tools/tools.test.ts
+  s_14912c20fbb48a::t_d53b22d1e61a44 265-269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36697159c7afefefeec95d3bc78daa829374db5d",
+  "prompts": {},
+  "sessions": {
+    "s_14912c20fbb48a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "14af2d88-73ae-4225-85fb-a946e6e1ac00",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

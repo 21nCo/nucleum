@@ -1,0 +1,25 @@
+.jscpd.json
+  s_de77d65a3be981::t_a47cf44a57b0f3 11
+.sonarcloud.properties
+  s_de77d65a3be981::t_73795dc3a6a451 3-13
+AGENTS.md
+  s_de77d65a3be981::t_69351321a19bee 164-165
+CONTRIBUTING.md
+  s_de77d65a3be981::t_ca831f91c22907 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "daf19ae84d649a769032437b83c31a31fa3814d2",
+  "prompts": {},
+  "sessions": {
+    "s_de77d65a3be981": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2351f-71ca-7791-8aee-8c515ba171c1",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

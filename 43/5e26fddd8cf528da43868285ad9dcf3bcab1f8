@@ -1,0 +1,27 @@
+services/account/src/mcp/routes.test.ts
+  s_ddb481de69dd63::t_95b3e6d7e58f53 208-218,272,278-279,284,288-290
+services/account/src/mcp/routes.ts
+  s_ddb481de69dd63::t_0b50e3745b0537 30,100-107,118,122,125,146-147,159-160,167,169
+services/account/mcp/nucleum.json
+  s_ddb481de69dd63::t_07b6fac0c8cb88 73,2010
+services/account/mcp/memotron.json
+  s_ddb481de69dd63::t_07b6fac0c8cb88 73,1200
+services/account/src/mcp/tools/capture-note.ts
+  s_ddb481de69dd63::t_0b50e3745b0537 14-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "435e26fddd8cf528da43868285ad9dcf3bcab1f8",
+  "prompts": {},
+  "sessions": {
+    "s_ddb481de69dd63": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f72-a78d-7220-9b6e-afcf3cd0f701",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

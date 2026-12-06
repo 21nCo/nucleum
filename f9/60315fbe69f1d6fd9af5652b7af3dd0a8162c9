@@ -1,0 +1,30 @@
+client/features/memory/markdown/content/CodeContentUsingHighlight.svelte
+  s_1f78bd9994cdd8::t_6b2011b18a424c 254-266,271-275,364
+  s_1f78bd9994cdd8::t_fad28500359678 2,42-44,47-51,53,55-56,70,81-88,194-196,203,205,218,249-253,270,276-277,286,329,332,363
+tools/highlight-grammar-aliases.mjs
+  s_1f78bd9994cdd8::t_fad28500359678 1-10
+tests/projects/client.vitest.config.ts
+  s_1f78bd9994cdd8::t_fad28500359678 4,15
+apps/nucleus/vite.config.ts
+  s_1f78bd9994cdd8::t_fad28500359678 8,34,73,105
+apps/pointron/vite.config.ts
+  s_1f78bd9994cdd8::t_fad28500359678 8,20,51,83
+apps/memotron/vite.config.ts
+  s_1f78bd9994cdd8::t_fad28500359678 6,12,44,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f960315fbe69f1d6fd9af5652b7af3dd0a8162c9",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
