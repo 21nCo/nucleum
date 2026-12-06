@@ -366,7 +366,9 @@ test.describe("context zone overflow", () => {
     await expect(page.getByTestId("switcher-more")).toHaveCount(0);
     const widest = (await identityLayout(page)).width;
     let isTitleShrunkWithAllTabs = false;
-    for (const width of [1440, 1380, 1320, 1260, 1200, 1140, 1080, 1020, 990]) {
+    for (const width of [
+      1440, 1380, 1320, 1260, 1200, 1140, 1080, 1020, 990
+    ]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
         .poll(() => titleAndMore(page), {
