@@ -351,28 +351,23 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       pageErrors.push(error.message);
     });
 
-    const contentTab = page
-      .getByRole("tablist")
-      .first()
-      .getByRole("tab")
-      .first();
-    await expect(contentTab).toBeVisible({ timeout: 10_000 });
-    await contentTab.click({ timeout: 5_000 });
-    await expect(contentTab).toHaveAttribute("aria-selected", "true", {
-      timeout: 5_000
-    });
+    const markdownTab = page
+      .getByTestId("top-bar-context-zone")
+      .getByRole("tab", { name: "Markdown", exact: true });
+    await expect(markdownTab).toBeVisible();
+    await markdownTab.click({ noWaitAfter: true, timeout: 10_000 });
+    await expect(markdownTab).toHaveAttribute("aria-selected", "true");
 
     const editor = page
-      .getByRole("textbox", { name: /Markdown editor/i })
-      .or(
-        page
-          .locator('[contenteditable="true"]')
-          .filter({ hasNot: page.locator("#capture-title") })
-      )
+      .getByRole("textbox", { name: "Markdown editor", exact: true })
+      .getByRole("textbox")
       .first();
-    await editor.waitFor({ state: "visible", timeout: 15_000 });
+    await expect(editor).toBeVisible();
     await editor.click({ timeout: 5_000 });
-    await page.keyboard.type(` Focused ${token}`, { delay: 20 });
+    await expect(editor).toBeFocused();
+    await editor.press("End");
+    await editor.pressSequentially(` Focused ${token}`);
+    await expect(editor).toContainText(`Focused ${token}`);
 
     await openNodePanel(page, /^Links$/i);
 
@@ -391,6 +386,7 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       timeout: 10_000
     });
 
+    await page.reload({ waitUntil: "domcontentloaded" });
     await openNodeRecordFromLibrary(page, sourceNodeName);
     await openNodePanel(page, /^Links$/i);
     await expect(getLinkedNodeItem(page, targetNodeName)).toBeVisible({
