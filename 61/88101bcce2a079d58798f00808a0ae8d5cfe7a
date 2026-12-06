@@ -1,0 +1,21 @@
+client/features/memory/markdown/content/code-block-highlighter.ts
+  s_1f78bd9994cdd8::t_ae9cc9bb29a0bf 1,60,86-91,97
+client/runtime/launch-context.ts
+  s_1f78bd9994cdd8::t_b81bd02dd6fa18 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6188101bcce2a079d58798f00808a0ae8d5cfe7a",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
