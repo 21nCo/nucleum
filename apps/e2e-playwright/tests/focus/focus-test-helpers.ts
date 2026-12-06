@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { Action } from "@nucleum/client/config/action.enum";
+import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import { Resource } from "@nucleum/schema";
 import {
   ensureInAppOnHome,
@@ -259,6 +260,11 @@ export async function readPersistedSessionSnapshot(page: Page) {
 
 /** Reloads and waits for the same session to return in the player or top bar. */
 export async function reloadActiveSession(page: Page) {
+  await expect
+    .poll(async () => (await readSessionRuntime(page)).state, {
+      message: "The session has entered a running phase before taking a snapshot"
+    })
+    .not.toBe(SessionState.NOT_STARTED);
   const before = await readSessionRuntime(page);
   expect(before.currentSessionId).toBeTruthy();
   await expect
