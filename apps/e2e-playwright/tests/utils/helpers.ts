@@ -278,7 +278,9 @@ export async function runCommand(
   const input = commandBar.getByTestId("command-bar-input");
   await input.fill(`>${commandLabel}`);
   await expect(commandBar.getByTestId("super-bar-mode-chip")).toBeVisible();
-  const label = commandLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const label = commandLabel
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\s+/g, "\\s+");
   const name = new RegExp(
     `^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`
   );
