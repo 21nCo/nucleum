@@ -10,6 +10,7 @@
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
+  import { isPortraitMiniPlayerDocked } from "@nucleum/shell/overlays/portrait-dock";
   let {
     isModal = false
   }: {
@@ -21,6 +22,11 @@
   const backPath = $derived(
     $page.url.searchParams.get(AppSearchParam.RETURN_TO)
   );
+  const backClearance = $derived(
+    $view.isPortrait && ($view.isConstrainedWidth || !isModal)
+      ? ($isPortraitMiniPlayerDocked ? "11rem" : "6rem")
+      : undefined
+  );
 
   function handleBack() {
     if (backPath) navigation.gotoPath(backPath);
@@ -30,6 +36,7 @@
 {#if $view.isConstrainedWidth}
   <SettingsAsPageLayout
     isShowBackButton={backPath !== null}
+    {backClearance}
     onBack={handleBack}
   >
     {#if route}
@@ -41,6 +48,6 @@
     {/if}
   </SettingsAsPageLayout>
 {:else}
-  <SettingsAsModal {isModal} />
+  <SettingsAsModal {isModal} {backClearance} />
 {/if}
 <ComponentEmbedLayer isBackNavigable={true} />

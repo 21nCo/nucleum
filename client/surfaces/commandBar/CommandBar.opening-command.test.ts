@@ -1,3 +1,4 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -56,18 +57,7 @@ function renderOnNewList() {
 }
 
 describe("CommandBar opened on a search command (G N)", () => {
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = vi.fn();
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    }));
-  });
+  beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
     release?.();
