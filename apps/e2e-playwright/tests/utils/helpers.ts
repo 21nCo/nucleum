@@ -279,15 +279,20 @@ export async function runCommand(
   await input.fill(`>${commandLabel}`);
   await expect(commandBar.getByTestId("super-bar-mode-chip")).toBeVisible();
   const label = commandLabel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const result = commandBar.getByRole("button", {
-    name: new RegExp(`^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`)
-  });
+  const name = new RegExp(
+    `^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`
+  );
   if (activation === "enter") {
-    await expect(result).toHaveClass(/\bborder-fgs1\b/);
+    const firstResult = commandBar
+      .getByTestId("super-bar-group-command")
+      .locator("..")
+      .getByRole("button")
+      .first();
+    await expect(firstResult).toHaveAccessibleName(name);
     await input.press("Enter");
     return;
   }
-  await result.click();
+  await commandBar.getByRole("button", { name }).click();
 }
 
 function normalizeNotificationContent(text: string) {
