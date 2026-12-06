@@ -22,6 +22,11 @@ export type ColorScheme = {
    * app chrome and a content copy (`c*` tokens) restored inside it.
    */
   hasFramePalette?: boolean;
+  /**
+   * Dark scheme a light scheme borrows its frame colours from when the frame
+   * tone is dark; defaults to the scheme with the same id ending in `_dark`.
+   */
+  darkFrameSourceId?: string;
   id: string;
 };
 

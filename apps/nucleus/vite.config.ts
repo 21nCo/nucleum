@@ -5,6 +5,7 @@ import fetchJsonPlugin from "../fetch-json-data.js";
 // import monacoEditorPlugin from "vite-plugin-monaco-editor";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 /**
@@ -30,6 +31,7 @@ process.env.VITE_PRODUCT =
 export default defineConfig(({ mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
   return {
+    define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
     resolve: {
       alias: aliasConfig
     },
@@ -68,7 +70,7 @@ export default defineConfig(({ mode }) => {
               return "charts";
             }
             // Group visualization libraries
-            if (id.includes("highlight.js")) {
+            if (id.includes("/highlight.js/") && id.endsWith("/core.js")) {
               return "syntax";
             }
             // Group map related code
@@ -100,7 +102,7 @@ export default defineConfig(({ mode }) => {
       include: [
         "@antv/g6",
         "@carbon/charts-svelte",
-        "highlight.js",
+        "highlight.js/lib/core",
         "maplibre-gl"
       ],
       esbuildOptions: {

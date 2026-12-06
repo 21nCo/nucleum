@@ -4,7 +4,7 @@
  * 
  * DO NOT EDIT MANUALLY
  * 
- * To regenerate: npx superfunctions generate-schema
+ * To regenerate: npx superfunctions generate-schema --dialect postgres
  */
 
 import { boolean, index, integer, json, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';

@@ -31,11 +31,19 @@
     overflowWidth = undefined,
     overflowTrailing = undefined,
     isTrailingInMenu = $bindable(false),
+    trackSize = Size.md,
+    isSegmented = false,
+    ariaLabel = undefined,
     onSelect = undefined
   }: {
     options: ISelectItem[];
     selected?: ISelectValue | undefined;
     isTablist?: boolean;
+    /**
+     * Names the options as a group for assistive technology, outside a
+     * tablist, such as "Theme" for Light and Dark.
+     */
+    ariaLabel?: string;
     isIconOnlyMode?: boolean;
     isExpandOnActiveForIcon?: boolean;
     parentBgIndex?: number;
@@ -71,15 +79,27 @@
      * layout hides them while it is true.
      */
     isTrailingInMenu?: boolean;
+    /**
+     * Height of the framed track: small is 32px, like a small control such
+     * as a top bar menu, with 28px options; medium is 40px.
+     */
+    trackSize?: Size.sm | Size.md;
+    /**
+     * Renders a compact segmented control in every app style, for forms and
+     * settings rows; otherwise boxed styles draw a full-height bar cell.
+     */
+    isSegmented?: boolean;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
+  /** Whether the options sit in a track: framed styles, or a segmented control. */
+  const isTrack = $derived($shape.isFramed || isSegmented);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
 
   let containerWidth = $state(0);
   const framedTrackWidth = $derived(
-    $shape.isFramed ? 8 + 4 * Math.max(options.length - 1, 0) : 0
+    isTrack ? 8 + 4 * Math.max(options.length - 1, 0) : 0
   );
 
   function emitSelect(nextSelected: ISelectValue) {
@@ -282,6 +302,7 @@
       data-switcher-compact={isCompactMeasure ? "" : undefined}
       role={isTablist && !isMeasure ? "tab" : undefined}
       aria-selected={isTablist ? isSelected : undefined}
+      aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
       aria-label={option.label}
       class={cn(
         "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
@@ -289,7 +310,7 @@
           "px-3": size === Size.sm,
           "px-4": size === Size.md
         },
-        !$shape.isFramed && {
+        !isTrack && {
           "h-full": true,
           "border-t": isActiveIndicatorOnTop,
           "border-b": !isActiveIndicatorOnTop,
@@ -299,9 +320,11 @@
           [`${bg(parentBgIndex)}`]: isSelected,
           [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
         },
-        $shape.isFramed && {
-          [`h-8 ${$shape.radiusClass}`]: true,
-          "text-fgs3 hover:text-fgs1 hover:bg-bgs2-striped": !isSelected,
+        isTrack && {
+          [$shape.radiusClass]: true,
+          "h-7": trackSize === Size.sm,
+          "h-8": trackSize === Size.md,
+          "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
           "bg-bgs1 shadow-sm": isSelected,
           "text-fgs1": isSelected && !isAccentColor,
           "text-aps1": isSelected && isAccentColor
@@ -339,15 +362,16 @@
 
 {#snippet track(items: ISelectItem[], isMeasure: boolean)}
   {@const trackClass = cn("grid grid-flow-col", {
-    "h-full": !$shape.isFramed,
+    "h-full": !isTrack,
     "auto-cols-max w-full":
-      !$shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
-    "auto-cols-max":
-      $shape.isFramed && (!isExpandOnActiveForIcon || isIconOnlyMode),
-    "items-center gap-1 p-1": $shape.isFramed,
-    [bg(parentBgIndex + 1)]: $shape.isFramed && isTrackFilled,
+      !isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
+    "auto-cols-max": isTrack && (!isExpandOnActiveForIcon || isIconOnlyMode),
+    "items-center gap-1": isTrack,
+    "p-0.5": isTrack && trackSize === Size.sm,
+    "p-1": isTrack && trackSize === Size.md,
+    [bg(parentBgIndex + 1)]: isTrack && isTrackFilled,
     "rounded-full": $shape.isRounded,
-    "rounded-lg": $shape.isFramed && !$shape.isRounded
+    "rounded-lg": isTrack && !$shape.isRounded
   })}
   {#if isOverflowToMenu && !isMeasure}
     <!--
@@ -358,8 +382,8 @@
       <div
         role={isTablist ? "tablist" : undefined}
         class={cn("grid grid-flow-col auto-cols-max", {
-          "h-full": !$shape.isFramed,
-          "items-center gap-1": $shape.isFramed
+          "h-full": !isTrack,
+          "items-center gap-1": isTrack
         })}
       >
         {@render optionButtons(items, false)}
@@ -378,9 +402,10 @@
             {
               "px-3": size === Size.sm,
               "px-4": size === Size.md,
-              "h-full": !$shape.isFramed,
-              [`h-8 ${$shape.radiusClass} hover:bg-bgs2-striped`]:
-                $shape.isFramed
+              "h-full": !isTrack,
+              [`${$shape.radiusClass} hover:bg-bgs3-striped`]: isTrack,
+              "h-7": isTrack && trackSize === Size.sm,
+              "h-8": isTrack && trackSize === Size.md
             }
           )}
         >
@@ -392,7 +417,14 @@
     </div>
   {:else}
     <div
-      role={isTablist && !isMeasure ? "tablist" : undefined}
+      role={isMeasure
+        ? undefined
+        : isTablist
+          ? "tablist"
+          : ariaLabel
+            ? "group"
+            : undefined}
+      aria-label={isMeasure ? undefined : ariaLabel}
       data-switcher-track={isMeasure ? "" : undefined}
       class={trackClass}
       style:width={!isOverflowToMenu &&
@@ -417,7 +449,8 @@
           class={cn("flex items-center justify-center", {
             "px-3": size === Size.sm,
             "px-4": size === Size.md,
-            "h-8": $shape.isFramed
+            "h-7": isTrack && trackSize === Size.sm,
+            "h-8": isTrack && trackSize === Size.md
           })}
         >
           {@render moreContent(maxMoreCount)}
@@ -448,8 +481,8 @@
     </div>
     {@render track(visibleOptions, false)}
   </div>
-{:else if $shape.isFramed}
-  <div class="flex items-center h-full shrink-0">
+{:else if isTrack}
+  <div class={cn("flex items-center shrink-0", !isSegmented && "h-full")}>
     {@render track(options, false)}
   </div>
 {:else}
