@@ -1,3 +1,7 @@
+import ComposeModal from "@nucleum/features/focus/advanced/composition/ComposeModal.svelte";
+import AnalyticsV2 from "@nucleum/features/focus/analytics/AnalyticsV2.svelte";
+import ComposeByEndTimeModal from "@nucleum/features/focus/advanced/composition/ComposeByEndTimeModal.svelte";
+import PointronHomeOnMobile from "@nucleum/products/pointron/home/PointronHomeOnMobile.svelte";
 import Think from "@nucleum/features/focus/Think.svelte";
 import Focus from "@nucleum/features/focus/Focus.svelte";
 import ManualLogPane from "@nucleum/features/focus/logs/manualLog/ManualLogPane.svelte";
@@ -195,8 +199,7 @@ const libraryPortraitAction: IAction = {
 export const pointronActions: IAction[] = [
   {
     action: Action.MOBILEHOME,
-    loadComponent: () =>
-      import("@nucleum/products/pointron/home/PointronHomeOnMobile.svelte"),
+    component: PointronHomeOnMobile,
     type: ActionType.PAGE,
     isMeta: true,
     isMenuHidden: true
@@ -284,8 +287,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.COMPOSE_BY_END_TIME_MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/composition/ComposeByEndTimeModal.svelte"),
+    component: ComposeByEndTimeModal,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -299,8 +301,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: PointronAction.COMPOSE_TIME_MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/advanced/composition/ComposeModal.svelte"),
+    component: ComposeModal,
     type: ActionType.MODAL,
     isMeta: true,
     modalParams: {
@@ -461,8 +462,7 @@ export const pointronActions: IAction[] = [
   },
   {
     action: Action.OVERVIEW,
-    loadComponent: () =>
-      import("@nucleum/features/focus/analytics/AnalyticsV2.svelte"),
+    component: AnalyticsV2,
     type: ActionType.PAGE,
 
     icon: "overview",

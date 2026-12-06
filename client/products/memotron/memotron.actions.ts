@@ -1,3 +1,4 @@
+import MemotronHomeOnMobile from "@nucleum/products/memotron/home/MemotronHomeOnMobile.svelte";
 import MemotronLibrary from "@nucleum/products/memotron/library/MemotronLibrary.svelte";
 import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { ActionType } from "@nucleum/client/config/action.type";
@@ -79,8 +80,7 @@ export const memotronActions: IAction[] = [
   },
   {
     action: Action.MOBILEHOME,
-    loadComponent: () =>
-      import("@nucleum/products/memotron/home/MemotronHomeOnMobile.svelte"),
+    component: MemotronHomeOnMobile,
     type: ActionType.PAGE,
     isMeta: true,
     isMenuHidden: true

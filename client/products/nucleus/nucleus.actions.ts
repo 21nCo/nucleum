@@ -1,3 +1,4 @@
+import NucleusHomeOnMobile from "@nucleum/products/nucleus/home/NucleusHomeOnMobile.svelte";
 import NucleusLibrary from "@nucleum/products/nucleus/NucleusLibrary.svelte";
 import LibraryPanelContentResolver from "@nucleum/surfaces/library/LibraryPanelContentResolver.svelte";
 import { Action } from "@nucleum/client/config/action.enum";
@@ -90,8 +91,7 @@ export const nucleusActions: IAction[] = [
   ),
   {
     action: Action.MOBILEHOME,
-    loadComponent: () =>
-      import("@nucleum/products/nucleus/home/NucleusHomeOnMobile.svelte"),
+    component: NucleusHomeOnMobile,
     type: ActionType.PAGE,
     isMeta: true,
     isMenuHidden: true
