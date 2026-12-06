@@ -46,6 +46,19 @@ test("ignores markup-like text inside CDATA output", () => {
   assert.deepEqual(parseJunit(noisy).map((c) => c.status), ["passed", "failed"]);
 });
 
+test("escapes backslashes and pipes in the Markdown summary", () => {
+  const summary = renderSummary([
+    {
+      product: "nucleum",
+      file: String.raw`focus\fixtures|review.spec.ts`,
+      title: "first line\rsecond line\nthird line",
+      status: "failed"
+    }
+  ]);
+  assert.ok(summary.includes(String.raw`| nucleum | focus\\fixtures\|review.spec.ts | 1 |`));
+  assert.ok(summary.includes("first line second line third line"));
+});
+
 test("reports run-level errors such as the global timeout", () => {
   assert.deepEqual(parseRunErrors('{"errors":[{"message":"Timed out waiting 3900s\\nmore"}]}'), ["Timed out waiting 3900s"]);
   const summary = renderSummary([], { runErrors: [{ product: "nucleum", shard: "2", message: "Timed out" }] });
