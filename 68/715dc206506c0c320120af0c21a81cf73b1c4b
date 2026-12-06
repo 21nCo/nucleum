@@ -1,0 +1,21 @@
+docs/adr/0002-verify-fresh-and-upgrade-migrations.md
+  s_1c160a24f7ee75::t_8bb39e30061035 12
+docs/quality.md
+  s_1c160a24f7ee75::t_ce0d58ae59d83d 14-16,18,20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68715dc206506c0c320120af0c21a81cf73b1c4b",
+  "prompts": {},
+  "sessions": {
+    "s_1c160a24f7ee75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248b9-de0a-7882-8b21-1267ce04cbf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
