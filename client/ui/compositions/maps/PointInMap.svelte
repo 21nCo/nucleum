@@ -10,8 +10,8 @@
   }: {
     location?:
     | {
-        latitude?: number;
-        longitude?: number;
+        latitude?: number | string;
+        longitude?: number | string;
       }
     | undefined;
     resolveAddress?:
@@ -24,14 +24,15 @@
   let address = $state<string | undefined>(undefined);
   let mapContainer: HTMLDivElement;
 
+  function parseCoordinate(value: number | string | undefined) {
+    if (typeof value === "number") return value;
+    return typeof value === "string" && value.trim() ? Number(value) : NaN;
+  }
+
   onMount(() => {
-    const { latitude, longitude } = location ?? {};
-    if (
-      typeof latitude !== "number" ||
-      typeof longitude !== "number" ||
-      !Number.isFinite(latitude) ||
-      !Number.isFinite(longitude)
-    ) return;
+    const latitude = parseCoordinate(location?.latitude);
+    const longitude = parseCoordinate(location?.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
 
     let mounted = true;
     let map: Map | undefined;
