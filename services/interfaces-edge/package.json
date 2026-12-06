@@ -1,0 +1,16 @@
+{
+  "name": "@21n/interfaces-edge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "config": "node scripts/edge-config.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@21n/account-service": "*",
+    "@cloudflare/workers-types": "^4.20260423.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^3.114.15"
+  }
+}
