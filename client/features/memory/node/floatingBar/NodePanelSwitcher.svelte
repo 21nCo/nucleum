@@ -1,5 +1,9 @@
 <script lang="ts">
   import {
+    mediaNodeTypeList,
+    webNodeTypeList
+  } from "@nucleum/features/memory/node/node.type";
+  import {
     type AccessMode,
     ResourceAccessPoint
   } from "@nucleum/datafn/resource.type";
@@ -13,11 +17,16 @@
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
   import { resolveNodeLabelString } from "@nucleum/features/memory/node/node.utils";
+  import NodeIdentity from "@nucleum/features/memory/node/identity/NodeIdentity.svelte";
   import {
-    mediaNodeTypeList,
-    webNodeTypeList
-  } from "@nucleum/features/memory/node/node.type";
-  import { derived } from "svelte/store";
+    bodyTitleInView,
+    bodyTitleKey
+  } from "@nucleum/features/records/identity/body-title-visibility";
+  import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { ResourceActions } from "@nucleum/features/records/resource.actions";
+  import { derived, writable } from "svelte/store";
+  import { page } from "$app/stores";
+  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
@@ -62,11 +71,42 @@
     ResourcePanelType.LINKS
   ]);
 
+  /** Maximized (Z), the content takes the page, as at a wide view. */
+  const isMaximized = $derived(
+    isFullScreenPage($node.id, $page.url.searchParams)
+  );
+  /**
+   * Whether this view offers the narrow Overview tab. Views of one note share
+   * its store, so a view without the tab shows that selection as the note's
+   * own tab rather than changing it for the others.
+   */
+  const isNarrowOverviewShown = $derived(isConstrainedWidth && !isMaximized);
+  const narrowOverview = writable(false);
+  $effect(() => {
+    narrowOverview.set(isNarrowOverviewShown);
+  });
+  /**
+   * A maximized web or media note shows only its content, so it offers no
+   * side panels: only its own tab, and no panels in its menu.
+   */
+  const isPanelViewHidden = $derived(
+    isMaximized &&
+      [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
+  );
+  const panelViewHidden = writable(false);
+  $effect(() => {
+    panelViewHidden.set(isPanelViewHidden);
+  });
+
   const adaptedStore = derived(
-    node,
-    ($node): IResourcePageWithPanels => ({
+    [node, narrowOverview, panelViewHidden],
+    ([$node, $narrowOverview, $panelViewHidden]): IResourcePageWithPanels => ({
       id: $node.id,
-      panel: $node.panel,
+      panel: $panelViewHidden
+        ? ($node.defaultPanel ?? ResourcePanelType.OVERVIEW)
+        : !$narrowOverview && $node.panel === ResourcePanelType.INFO
+          ? ResourcePanelType.OVERVIEW
+          : $node.panel,
       defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
       isInFocusMode: $node.isInFocusMode,
       isInEditMode: $node.isInEditMode,
@@ -93,11 +133,33 @@
     }
   }
 
-  let panels = $derived(resolvePanelOptions($node));
-  const isEditableContextTitle = $derived(
-    [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
+  let panels = $derived(
+    resolvePanelOptions($node, {
+      isConstrainedWidth: isNarrowOverviewShown
+    }).slice(0, isPanelViewHidden ? 1 : undefined)
   );
+
+  /** A note's body shows its title; the top bar shows it once that scrolls away. */
+  const isBodyTitleInView = $derived(
+    bodyTitleInView(bodyTitleKey(contextZonePane.id, $node.id.toString()))
+  );
+
+  async function unstar() {
+    await new ResourceActions($node, {
+      accessPoint: ResourceAccessPoint.SELF
+    })
+      .star()
+      .callback?.();
+  }
 </script>
+
+{#snippet identity()}
+  <NodeIdentity {node} isReadOnly={isReadOnlyMode} />
+{/snippet}
+
+{#snippet starred()}
+  <StarredMark isStarred={!!$node.isStarred} onUnstar={unstar} />
+{/snippet}
 
 {#snippet contextTitle()}
   <ContextZoneEditableTitle
@@ -107,12 +169,16 @@
     inputLabel="Title"
     renameLabel="Rename"
     testId="node-context-title"
+    isReadOnly={isReadOnlyMode}
+    leading={identity}
+    trailing={starred}
     class="max-w-[20rem]"
   />
 {/snippet}
 
 <ResourceViewSwitcher
-  title={isEditableContextTitle ? contextTitle : undefined}
+  title={contextTitle}
+  isTitleHidden={$isBodyTitleInView}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}
@@ -121,6 +187,7 @@
   contextMenuResolver={() =>
     resolveNodeContextMenu($node, ResourceAccessPoint.SELF, {
       accessMode,
+      isPanelViewHidden,
       isConstrainedWidth,
       isContentView,
       contentState,

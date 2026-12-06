@@ -61,7 +61,7 @@
 <button
   data-testid="topnav-account-settings"
   class={cn(
-    "group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-brs3 app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
+    "chrome-joins-below group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-chrome-line app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
     !action && {
       "px-[0.72rem]": isHideMenuLabels,
       "px-[1.72rem]": !isHideMenuLabels
@@ -69,6 +69,11 @@
     action && {
       "px-[1.08rem]": isHideMenuLabels,
       "px-[2.08rem]": !isHideMenuLabels
+    },
+    "app-framed:w-10 app-framed:px-0 app-framed:justify-center",
+    {
+      "app-framed:mx-2": isHideMenuLabels,
+      "app-framed:mx-6": !isHideMenuLabels
     }
   )}
   onclick={() => {

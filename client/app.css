@@ -232,6 +232,31 @@ blockquote {
     );
   }
 
+  .border-chrome-line {
+    border-color: rgb(var(--colors-chrome-line, var(--colors-brs3)));
+  }
+
+  .border-chrome-cell-line {
+    border-color: rgb(
+      var(--colors-chrome-cell-line, var(--colors-chrome-line, var(--colors-brs3)))
+    );
+  }
+
+  .bg-frame-ground {
+    background-color: rgb(var(--colors-frame-ground, var(--colors-bgs2)));
+  }
+
+  .border-l-chrome-cell-line {
+    border-left-color: rgb(
+      var(--colors-chrome-cell-line, var(--colors-chrome-line, var(--colors-brs3)))
+    );
+  }
+
+  [data-app-style="boxed"] .chrome-joins-below {
+    box-shadow: 0 1px 0
+      rgb(var(--colors-frame-line, var(--colors-chrome-line, var(--colors-brs3))));
+  }
+
   .bg-bgs1-striped {
     background: repeating-linear-gradient(
       45deg,

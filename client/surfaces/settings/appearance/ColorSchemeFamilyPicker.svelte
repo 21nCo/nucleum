@@ -51,9 +51,9 @@
     trigger?.focus();
   }
 
+  /** Picking keeps the list open, so schemes can be tried in turn. */
   function pick(family: ResolvedColorSchemeFamily) {
     onSelect(family);
-    close();
   }
 </script>
 
