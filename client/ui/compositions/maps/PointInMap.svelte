@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { createMaplibreMap } from "@21n/ui/compositions/maps/maplibre";
-  import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
+  import { onMount } from "svelte";
+  import type { Map } from "maplibre-gl";
+  import { loadMaplibre } from "@21n/ui/compositions/maps/maplibre";
   import { mapTileStyles } from "@21n/ui/compositions/maps/map.styles";
-  import { mount } from "@21n/ui/actions/mount.action";
+
   let {
     location = undefined,
     resolveAddress = undefined
@@ -21,32 +22,48 @@
       | undefined;
   } = $props();
   let address = $state<string | undefined>(undefined);
-  const mapContainerId = generateSimpleRandomId();
+  let mapContainer: HTMLDivElement;
 
-  async function load() {
-    if (!location?.latitude || !location?.longitude) return;
-    const { latitude, longitude } = location;
-    resolveAddress?.({ latitude, longitude }).then((resolvedAddress) => {
-      address = resolvedAddress;
-    });
-    try {
-      await createMaplibreMap({
-        container: mapContainerId,
-        style: mapTileStyles.osm as any,
-        center: [longitude, latitude],
-        zoom: 5
+  onMount(() => {
+    const { latitude, longitude } = location ?? {};
+    if (latitude === undefined || longitude === undefined) return;
+
+    let mounted = true;
+    let map: Map | undefined;
+    void loadMaplibre()
+      .then((maplibre) => {
+        if (!mounted) return;
+        map = new maplibre.Map({
+          container: mapContainer,
+          style: mapTileStyles.osm as any,
+          center: [longitude, latitude],
+          zoom: 5
+        });
+      })
+      .catch((error) => {
+        if (mounted) console.error("Error initializing map:", error);
       });
-    } catch (error) {
-      console.error("Error initializing map:", error);
-    }
-  }
+
+    void Promise.resolve()
+      .then(() => resolveAddress?.({ latitude, longitude }))
+      .then((result) => {
+        if (mounted) address = result;
+      })
+      .catch((error) => {
+        if (mounted) console.error("Error resolving map address:", error);
+      });
+
+    return () => {
+      mounted = false;
+      map?.remove();
+    };
+  });
 </script>
 
 <div class="flex flex-col w-full">
   <div
-    id={mapContainerId}
+    bind:this={mapContainer}
     class="w-full h-40 rounded-t-md"
-    use:mount={load}
   ></div>
   <span class="w-full flex p-2 rounded-b-md text-b2 text-fgs2">
     {address ?? ""}

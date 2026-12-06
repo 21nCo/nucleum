@@ -9,6 +9,7 @@
     type Snippet
   } from "svelte";
   import GlobalGraphUsingG6 from "@nucleum/features/memory/graph/GlobalGraphUsingG6.svelte";
+  import { createGraphLoadState } from "./graph-loading.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import { rootNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import {
@@ -41,8 +42,7 @@
   } = $props();
 
   let isRendered = $state(false);
-  let isLoadFailed = $state(false);
-  let loadAttempt = $state(0);
+  const loadState = createGraphLoadState();
   let isHideOrphans = $state(false);
   let graphRef = $state<GlobalGraphUsingG6>();
   let splitResource = $state<IRecordId | undefined>(undefined);
@@ -209,17 +209,16 @@
 
   function onLoadError(error: unknown) {
     logger.error("globalGraph - onLoadError", error);
-    isLoadFailed = true;
+    isRendered = false;
+    loadState.fail();
   }
 
-  function retryLoad() {
-    if (loadAttempt > 0) {
-      window.location.reload();
-      return;
+  $effect(() => {
+    if (data.nodes.length === 0) {
+      isRendered = false;
+      loadState.reset();
     }
-    isLoadFailed = false;
-    loadAttempt += 1;
-  }
+  });
 
   function onNodeSelect(event: any) {
     const newResource = event.target.id;
@@ -288,23 +287,23 @@
     <div
       class="absolute z-10 inset-0 w-full h-full flex justify-center items-center bg-bgs1"
     >
-      {#if isLoadFailed}
+      {#if loadState.isFailed}
         <EmptyStatusView
           mainText="Couldn't load the graph."
           subText="Check your connection and try again."
-          actionText={loadAttempt > 0 ? "Reload" : "Retry"}
-          onclick={retryLoad}
+          actionText={loadState.attempt > 0 ? "Reload" : "Retry"}
+          onclick={loadState.retry}
         />
       {:else}
         <EmptyStatusView
-          isLoadingState={isLoading}
+          isLoadingState={isLoading || data.nodes.length > 0}
           mainText="Not enough data."
         />
       {/if}
     </div>
   {/if}
   {#if data.nodes.length > 0}
-    {#key loadAttempt}
+    {#key loadState.attempt}
       <GlobalGraphUsingG6
         bind:this={graphRef}
         {data}

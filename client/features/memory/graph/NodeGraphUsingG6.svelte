@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mountG6Graph } from "./graph-loading.svelte";
   import type * as G6 from "@antv/g6";
   import { onMount } from "svelte";
   import { truncateString } from "@21n/shared-utils/text.utils";
@@ -27,36 +28,34 @@
     onSelect?: ((event: any) => void) | undefined;
   } = $props();
   let g6: typeof G6 | undefined;
-  let graph: G6.Graph;
+  let graph: G6.Graph | undefined;
   let _data: G6.GraphData = {
     nodes: [],
     edges: [],
     combos: []
   };
   const currentColors: any = $appearance.colorScheme.colors;
-  onMount(() => {
-    let isDestroyed = false;
-    import("@antv/g6")
-      .then((module) => {
-        if (isDestroyed) return;
-        g6 = module;
-        preProcessData();
-        renderGraph();
-      })
-      .catch((error) => {
-        if (isDestroyed) return;
-        onLoadError?.(error);
-      });
-    return () => {
-      isDestroyed = true;
-    };
-  });
+  onMount(() => mountG6Graph(
+    (module) => {
+      g6 = module;
+      preProcessData();
+      return renderGraph();
+    },
+    onLoadError,
+    disposeGraph
+  ));
+
+  function disposeGraph() {
+    const previous = graph;
+    graph = undefined;
+    previous?.destroy();
+  }
 
   export function rerender() {
     if (!graph) return;
-    graph.destroy();
+    disposeGraph();
     preProcessData();
-    renderGraph();
+    void renderGraph()?.catch((error) => onLoadError?.(error));
   }
 
   function processNode(node: any) {
@@ -264,10 +263,10 @@
       layout: resolveLayout(layout ?? "dendrogram-1")
     });
 
-    graph.render();
     graph.on(GraphEvent.AFTER_RENDER, handleAfterRender);
     graph.on(NodeEvent.CLICK, handleNodeClick);
     graph.on(CanvasEvent.CLICK, handleCanvasClick);
+    return graph.render();
   }
 
   function handleCanvasClick() {

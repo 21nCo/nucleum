@@ -3,6 +3,7 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { retrieveCurrentColors } from "@21n/theme/color-presentation";
   import { truncateString } from "@21n/shared-utils/text.utils";
+  import { mountG6Graph } from "./graph-loading.svelte";
   import type * as G6 from "@antv/g6";
   import { onMount } from "svelte";
 
@@ -23,35 +24,33 @@
   } = $props();
   let _data: { nodes: any[]; edges: any[] } = { nodes: [], edges: [] };
   let g6: typeof G6 | undefined;
-  let graph: G6.Graph;
+  let graph: G6.Graph | undefined;
   const currentColors: any = retrieveCurrentColors($appearance);
 
-  onMount(() => {
-    let isDestroyed = false;
-    import("@antv/g6")
-      .then((module) => {
-        if (isDestroyed) return;
-        g6 = module;
-        preProcessData();
-        renderGraph();
-      })
-      .catch((error) => {
-        if (isDestroyed) return;
-        onLoadError?.(error);
-      });
-    return () => {
-      isDestroyed = true;
-    };
-  });
+  onMount(() => mountG6Graph(
+    (module) => {
+      g6 = module;
+      preProcessData();
+      return renderGraph();
+    },
+    onLoadError,
+    disposeGraph
+  ));
+
+  function disposeGraph() {
+    const previous = graph;
+    graph = undefined;
+    previous?.destroy();
+  }
 
   export function rerender() {
     if (!graph) return;
-    graph.destroy();
+    disposeGraph();
     preProcessData();
-    renderGraph();
+    void renderGraph()?.catch((error) => onLoadError?.(error));
   }
 
-  async function preProcessData() {
+  function preProcessData() {
     _data.nodes = data.nodes.map((n) => {
       return {
         id: n.id,
@@ -159,11 +158,11 @@
       ],
       layout: resolveLayout(layout)
     });
-    graph.render();
     // graph.draw();
     graph.on(GraphEvent.AFTER_RENDER, handleAfterRender);
     graph.on(CanvasEvent.CLICK, handleCanvasClick);
     graph.on(NodeEvent.CLICK, handleNodeClick);
+    return graph.render();
   }
 
   function handleCanvasClick(event: any) {

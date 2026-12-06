@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createGraphLoadState } from "./graph-loading.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import NodeGraphUsingG6 from "@nucleum/features/memory/graph/NodeGraphUsingG6.svelte";
 
@@ -19,9 +20,8 @@
     onCanvasClick?: ((event: CustomEvent<void>) => void) | undefined;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
-  let isRendered = false;
-  let isLoadFailed = $state(false);
-  let loadAttempt = $state(0);
+  let isRendered = $state(false);
+  const loadState = createGraphLoadState();
   let graphRef: NodeGraphUsingG6;
   const hasData = $derived(!!(data?.nodes && data.nodes.length > 0));
 
@@ -39,17 +39,16 @@
 
   function onLoadError(error: unknown) {
     console.error("Error loading graph:", error);
-    isLoadFailed = true;
+    isRendered = false;
+    loadState.fail();
   }
 
-  function retryLoad() {
-    if (loadAttempt > 0) {
-      window.location.reload();
-      return;
+  $effect(() => {
+    if (!hasData) {
+      isRendered = false;
+      loadState.reset();
     }
-    isLoadFailed = false;
-    loadAttempt += 1;
-  }
+  });
 
   function handleSelect(event: any) {
     onSelect?.(new CustomEvent("select", { detail: event }));
@@ -65,12 +64,12 @@
     <div
       class="absolute z-10 inset-0 w-full h-full flex justify-center items-center bg-bgs1"
     >
-      {#if isLoadFailed}
+      {#if loadState.isFailed}
         <EmptyStatusView
           mainText="Couldn't load the graph."
           subText="Check your connection and try again."
-          actionText={loadAttempt > 0 ? "Reload" : "Retry"}
-          onclick={retryLoad}
+          actionText={loadState.attempt > 0 ? "Reload" : "Retry"}
+          onclick={loadState.retry}
         />
       {:else}
         <EmptyStatusView isLoadingState={hasData} subText="No links found." />
@@ -78,7 +77,7 @@
     </div>
   {/if}
   {#if hasData}
-    {#key loadAttempt}
+    {#key loadState.attempt}
       <NodeGraphUsingG6
         bind:this={graphRef}
         {data}
