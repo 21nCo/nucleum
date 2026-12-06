@@ -1,0 +1,29 @@
+client/products/pointron/pointron.actions.ts
+  s_1f78bd9994cdd8::t_1f514dbb704e75 1-9,172-173,191,221,235,321,364,384,453,707
+client/shared-state/commands/action.type.ts
+  s_1f78bd9994cdd8::t_1f514dbb704e75 56
+client/shell/leftPanel/LeftNav.svelte
+  s_1f78bd9994cdd8::t_1f514dbb704e75 25-27
+client/products/nucleus/nucleus.actions.ts
+  s_1f78bd9994cdd8::t_1f514dbb704e75 1-2,55-56
+client/composition/ComponentResolver.svelte
+  s_1f78bd9994cdd8::t_1f514dbb704e75 79-90,123
+client/products/memotron/memotron.actions.ts
+  s_1f78bd9994cdd8::t_1f514dbb704e75 1-2,34-35,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f325a1effddf9f8996641b510ed2216ec692bf6",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
