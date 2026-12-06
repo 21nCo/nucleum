@@ -1,0 +1,20 @@
+apps/e2e-playwright/tests/shared/context-overflow.spec.ts
+  s_fb5d1f2e3cb5d7::t_da9c043f049a31 15,33,40-41
+  s_fb5d1f2e3cb5d7::t_69605d52c76a28 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83c5c237f7733ffa54b058e92fdfbc7a98decb2b",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
