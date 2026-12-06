@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 import fetchJsonPlugin from "../fetch-json-data.js";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,7 @@ const processShimPath = path.resolve(
 process.env.VITE_PRODUCT ||= "pointron";
 
 export default defineConfig({
+  define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   server: {
     allowedHosts: ["local.pointron.app", "pointron.21n.dev"]
   },
@@ -46,7 +48,7 @@ export default defineConfig({
             return "charts";
           }
           // Group visualization libraries
-          if (id.includes("highlight.js")) {
+          if (id.includes("/highlight.js/") && id.endsWith("/core.js")) {
             return "syntax";
           }
           // Group map related code
@@ -78,7 +80,7 @@ export default defineConfig({
     include: [
       "@antv/g6",
       "@carbon/charts-svelte",
-      "highlight.js",
+      "highlight.js/lib/core",
       "maplibre-gl"
     ],
     esbuildOptions: {
