@@ -42,9 +42,11 @@ declare const __HIGHLIGHT_GRAMMAR_ALIASES__: Readonly<Record<string, string>>;
 const aliases = __HIGHLIGHT_GRAMMAR_ALIASES__;
 const hljs = highlightCore.newInstance();
 let grammarQueue = Promise.resolve();
+let fullHighlighter: typeof hljs | undefined;
 
 /** Resolves stored language labels against the full library alias table. */
-export function canonicalLanguage(language: string) {
+export function canonicalLanguage(language: unknown) {
+  if (typeof language !== "string") return "plaintext";
   const normalized = language.trim().toLowerCase() || "plaintext";
   return Object.hasOwn(aliases, normalized) ? aliases[normalized] : normalized;
 }
@@ -79,13 +81,19 @@ async function resolveGrammar(language: string, visited: Set<string>) {
   hljs.registerLanguage(language, grammar);
 }
 
-/** Ready grammars bypass the queue. HTTP needs the full registry for body detection. */
+/** Loads a grammar after the browser reconnects if it is not registered yet. */
 export async function loadHighlighter(language: string) {
-  if (language === "http") return (await import("highlight.js")).default;
-  if (!hljs.listLanguages().includes(language)) {
-    grammarQueue = grammarQueue.catch(() => {}).then(() => resolveGrammar(language, new Set()));
-    await grammarQueue;
+  if (language === "http" && fullHighlighter) return fullHighlighter;
+  if (hljs.listLanguages().includes(language)) return hljs;
+  if (navigator.onLine === false) {
+    throw new Error("Code grammar loading requires a connection");
   }
+  if (language === "http") {
+    fullHighlighter = (await import("highlight.js")).default;
+    return fullHighlighter;
+  }
+  grammarQueue = grammarQueue.catch(() => {}).then(() => resolveGrammar(language, new Set()));
+  await grammarQueue;
   return hljs;
 }
 
