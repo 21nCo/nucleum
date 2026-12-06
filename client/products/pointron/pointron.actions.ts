@@ -33,6 +33,7 @@ import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 
 import { Embed } from "@nucleum/client/runtime/context.type";
 import { Action } from "@nucleum/client/config/action.enum";
+import Goal from "@nucleum/features/focus/goals/Goal.svelte";
 import ObjectiveSearchResultItem from "@nucleum/features/focus/goals/GoalSearchResultItem.svelte";
 import CreateTask from "@nucleum/features/focus/tasks/CreateTask.svelte";
 import FocusPlayer from "@nucleum/features/focus/player/FocusPlayer.svelte";
@@ -796,8 +797,7 @@ export const pointronActions: IAction[] = [
   {
     action: Resource.objective,
     type: ActionType.MODAL,
-    loadComponent: () =>
-      import("@nucleum/features/focus/goals/Goal.svelte"),
+    component: Goal,
     resourceLabelRenderer: ObjectiveTitleLabelPart,
     modalParams: {
       layout: {
