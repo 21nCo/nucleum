@@ -45,16 +45,15 @@
       }
     };
     if (!$store) return [viewGroup];
-    return [
+    return resolveKeyedSpacePageMenu($store, {
+      isKeyed,
+      isPinned,
+      onRename: () => store.setTitleEditing(true),
+      onTogglePin,
+      onChanged: () => store.init(undefined, { isRecordedInRecents: false }),
       viewGroup,
-      ...resolveKeyedSpacePageMenu($store, {
-        isKeyed,
-        isPinned,
-        onRename: () => store.setTitleEditing(true),
-        onTogglePin,
-        onChanged: () => store.init(undefined, { isRecordedInRecents: false })
-      })
-    ];
+      isMaximizeShown: isKeyed
+    });
   }
 </script>
 
@@ -65,10 +64,10 @@
       testId="space-actions-menu"
       menuResolver={resolveMenu}
       size={Size.md}
+      actionSize={Size.sm}
       isBoxed={true}
       parentBgIndex={1}
-      class="h-full w-10 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]"
-      icon="more-outline-horizontal"
+      icon="more-outline-vertical"
       heading="Space"
       tooltip="Space actions"
     />

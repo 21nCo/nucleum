@@ -1,7 +1,13 @@
+import {
+  READING_WIDTH_OPTIONS,
+  ReadingWidth,
+  resolveReadingWidth
+} from "@nucleum/features/memory/node/reading-width";
+import { buildResourceMenu } from "@nucleum/features/records/resource-menu";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { isNodeSidePanelOpen } from "@nucleum/features/memory/node/node-layout";
 import { LinkType } from "@nucleum/datafn/link.type";
-import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList } from "@nucleum/features/memory/node/node.type";
+import { type IActiveNode, type INode, type INodeLinkThumb, canHaveTraces, NodeView, headingNodeTypes, mediaNodeTypeList, socialPostNodeTypeList, webNodeTypeList } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import { requireResourcePanelHost } from "@nucleum/shared-state/resources/resource-panel-host";
@@ -17,7 +23,11 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
-import { generateMarkdownText } from "@nucleum/features/memory/node/node.utils";
+import {
+  generateMarkdownText,
+  resolveNodeContentLabel,
+  resolveNodeIcon
+} from "@nucleum/features/memory/node/node.utils";
 import {
   resourceInList,
   isSameResource,
@@ -1007,8 +1017,8 @@ class NodeActions {
     return {
       value: ResourcePanelType.SIDENOTES,
       icon: this.node.notes ? "note" : "note-blank",
-      label: "Side notes",
-      tooltip: "Side notes"
+      label: "Side note",
+      tooltip: "Side note"
     };
   }
 
@@ -1044,23 +1054,27 @@ class NodeActions {
     };
   }
 
-  toggleFullWidth() {
+  /** The note's reading width, as a setting in its menu. */
+  readingWidthOption() {
     return {
-      value: "toggleFullWidth",
-      label: "Expand to full width",
-      icon: "widen",
-      type: ContextMenuType.SWITCH,
-      initialValue: this.node.config?.isWidened,
-      callback: async (checked: boolean) => {
-        await datafn.node.mutate({
-          operation: "merge",
-          id: this.node.id,
-          record: {
-            config: {
-              isWidened: checked
+      group: "width",
+      items: [],
+      option: {
+        label: "Width",
+        options: READING_WIDTH_OPTIONS,
+        value: resolveReadingWidth(this.node.config),
+        onChange: async (value: unknown) => {
+          await datafn.node.mutate({
+            operation: "merge",
+            id: this.node.id,
+            record: {
+              config: {
+                readingWidth: value,
+                isWidened: value === ReadingWidth.Full
+              }
             }
-          }
-        });
+          });
+        }
       }
     };
   }
@@ -1155,6 +1169,11 @@ export function resolveNodeContextMenu(
      * as a side panel or the cover picker, and says if it navigated.
      */
     revealEditor?: () => NoteEditorReveal;
+    /**
+     * Whether this view cannot show side panels, such as a maximized web or
+     * media note, which then offers none in its menu.
+     */
+    isPanelViewHidden?: boolean;
   }
 ): IContextMenu {
   const resourceActions = new ResourceActions(node, {
@@ -1214,6 +1233,9 @@ export function resolveNodeContextMenu(
       moreGroup
     ];
   }
+  const openItems =
+    commonGroups.find((group) => group.group === "open")?.items ?? [];
+  const dangerItems = moreGroup.items;
   let mediaShareAndExportGroup = {
     group: "shareAndExport",
     items: [
@@ -1289,60 +1311,62 @@ export function resolveNodeContextMenu(
       ...commonGroups
     ];
   } else if (params?.isConstrainedWidth && isMediaNode) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.edit(accessPoint),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          ...(canHaveTraces.includes(node.contentType)
-            ? [nodeActions.tracesPane()]
-            : []),
-          nodeActions.linksPane(),
-          nodeActions.sideNotesPane(),
-          nodeStaticActions.propertiesPane,
-          nodeStaticActions.metadataPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
+      view: params?.isPanelViewHidden
+        ? []
+        : [
+            ...(canHaveTraces.includes(node.contentType)
+              ? [nodeActions.tracesPane()]
+              : []),
+            nodeActions.linksPane(),
+            nodeActions.sideNotesPane(),
+            nodeStaticActions.propertiesPane,
+            nodeStaticActions.metadataPane
+          ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   } else if (isMediaNode) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.edit(accessPoint),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          nodeActions.linksPane(),
-          nodeStaticActions.metadataPane,
-          nodeStaticActions.propertiesPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [
+        resourceActions.edit(accessPoint),
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
+      view: params?.isPanelViewHidden
+        ? []
+        : [
+            nodeActions.linksPane(),
+            nodeActions.sideNotesPane(),
+            nodeStaticActions.propertiesPane,
+            nodeStaticActions.metadataPane
+          ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   } else if (params?.nodeView === NodeView.BIRD) {
-    return [
-      {
-        group: "all",
-        items: [
-          resourceActions.star(),
-          resourceActions.addToCollection(),
-          resourceActions.link(),
-          nodeActions.linksPane(),
-          nodeActions.sideNotesPane(),
-          nodeStaticActions.propertiesPane,
-          nodeStaticActions.metadataPane
-        ]
-      },
-      mediaShareAndExportGroup,
-      ...commonGroups
-    ];
+    return buildResourceMenu({
+      state: [resourceActions.star()],
+      edit: [resourceActions.addToCollection(), resourceActions.link()],
+      view: [
+        nodeActions.linksPane(),
+        nodeActions.sideNotesPane(),
+        nodeStaticActions.propertiesPane,
+        nodeStaticActions.metadataPane
+      ],
+      share: mediaShareAndExportGroup.items,
+      open: openItems,
+      danger: dangerItems
+    });
   }
   const toggleGroupItems =
     node.contentType === NodeType.NODULAR_MARKDOWN
@@ -1366,50 +1390,34 @@ export function resolveNodeContextMenu(
         )
       ]
     : [];
-  const secondGroupItems = viewStore.isConstrainedWidth
-    ? [
-        ...editItems,
-        resourceActions.addToCollection(),
-        resourceActions.link(),
-        resourceActions.toggleReadMode(),
-        resourceActions.toggleFocusMode(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.activityPane,
-        nodeStaticActions.metadataPane,
-        ...(coverPhotoAction ? [coverPhotoAction] : [])
-      ]
-    : [
-        ...editItems,
-        resourceActions.addToCollection(),
-        resourceActions.link(),
-        resourceActions.toggleReadMode(),
-        resourceActions.toggleFocusMode(),
-        nodeActions.toggleFullWidth(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.activityPane,
-        nodeStaticActions.metadataPane,
-        ...(coverPhotoAction ? [coverPhotoAction] : [])
-      ];
-  return [
-    {
-      group: "editModes",
-      isToggleGroup: true,
-      items: toggleGroupItems
-    },
-    {
-      group: "all",
-      items: secondGroupItems
-    },
-    {
-      group: "shareAndExport",
-      items: [
-        resourceActions.copyLink(),
-        ...(node.url ? [resourceActions.copyExternalLink()] : []),
-        resourceActions.copyContents()
-      ]
-    },
-    ...commonGroups
-  ];
+  return buildResourceMenu({
+    state: toggleGroupItems,
+    isStateToggles: true,
+    page: viewStore.isConstrainedWidth
+      ? undefined
+      : nodeActions.readingWidthOption(),
+    edit: [
+      ...editItems,
+      resourceActions.addToCollection(),
+      resourceActions.link(),
+      ...(coverPhotoAction ? [coverPhotoAction] : [])
+    ],
+    view: [
+      resourceActions.toggleReadMode(),
+      resourceActions.toggleFocusMode(),
+      nodeStaticActions.propertiesPane,
+      nodeActions.sideNotesPane(),
+      nodeStaticActions.activityPane,
+      nodeStaticActions.metadataPane
+    ],
+    share: [
+      resourceActions.copyLink(),
+      ...(node.url ? [resourceActions.copyExternalLink()] : []),
+      resourceActions.copyContents()
+    ],
+    open: openItems,
+    danger: dangerItems
+  });
 }
 
 export function resolveVisibleActions(
@@ -1451,16 +1459,25 @@ export function resolveVisibleActions(
   return baseActions;
 }
 
-export function resolvePanelOptions(node: INode) {
+/**
+ * A note's view tabs. At a constrained width a web or media note shows its
+ * content alone, so its overview (source, pinned properties, side note,
+ * details) gets a tab of its own.
+ */
+export function resolvePanelOptions(
+  node: INode,
+  params?: { isConstrainedWidth?: boolean }
+) {
   const nodeActions = new NodeActions(node);
+  const typeLabel = resolveNodeContentLabel(node.contentType);
   const overviewPanel = {
     value: ResourcePanelType.OVERVIEW,
-    label: "Overview",
-    icon: "overview"
+    label: typeLabel,
+    icon: resolveNodeIcon(node.contentType) ?? "hexagon"
   };
   const contentMode = {
     value: ResourcePanelType.CONTENT,
-    label: "Content",
+    label: typeLabel,
     icon:
       node.contentType === NodeType.NODULAR_MARKDOWN ? "markdown" : "hexagon"
   };
@@ -1471,21 +1488,23 @@ export function resolvePanelOptions(node: INode) {
     return [
       contentMode,
       nodeActions.linksPane(),
-      nodeStaticActions.activityPane,
-      // nodeStaticActions.propertiesPane,
-      nodeActions.sideNotesPane()
+      nodeStaticActions.activityPane
     ];
   }
   const baseActions: IToggleItem[] = [
-    contentMode,
     overviewPanel,
+    ...(params?.isConstrainedWidth &&
+    [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType)
+      ? [
+          {
+            value: ResourcePanelType.INFO,
+            label: "Overview",
+            icon: "info"
+          }
+        ]
+      : []),
     nodeActions.linksPane(),
-    nodeStaticActions.activityPane,
-    nodeActions.sideNotesPane()
+    nodeStaticActions.activityPane
   ];
-  // if (canHaveTraces.includes(node.contentType)) {
-  //   baseActions.push(nodeActions.tracesPane());
-  // }
-  // baseActions.push(nodeStaticActions.propertiesPane);
   return baseActions;
 }

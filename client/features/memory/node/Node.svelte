@@ -1,7 +1,7 @@
 <script lang="ts">
+  import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
-  import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import {
     AccessMode,
@@ -32,7 +32,11 @@
   import { getContext } from "svelte";
   import { get, readable, type Writable } from "svelte/store";
   import type { IContainer } from "@nucleum/shell/layout.type";
-  import { resolveNodeMinWidth } from "@nucleum/features/memory/node/node-layout";
+  import {
+    isNodeOverviewPanelShown,
+    isNodeTocInline,
+    resolveNodeMinWidth
+  } from "@nucleum/features/memory/node/node-layout";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import {
@@ -103,6 +107,28 @@
           },
           resolveRootFontSize()
         )
+  );
+
+  /** A note shows its overview side panel beside the content when it fits. */
+  let isOverviewPanelShown = $derived(
+    !!$container &&
+      !!$node &&
+      isNodeOverviewPanelShown(
+        {
+          contentType: $node.contentType,
+          panel: $node.panel,
+          isInFocusMode: $node.isInFocusMode
+        },
+        $container.width,
+        resolveRootFontSize()
+      )
+  );
+
+  /** Beside the overview panel, the contents list inline when there is room. */
+  let isTocInline = $derived(
+    isOverviewPanelShown &&
+      !!$container &&
+      isNodeTocInline($container.width, resolveRootFontSize())
   );
 
   function resolveRootFontSize() {
@@ -230,7 +256,11 @@
 </script>
 
 {#if error}
-  <EmptyStatusView mainText={error} isSearchContext={true} />
+  <EmptyStatusView
+    mainText={error}
+    subText="Reopen it to try again"
+    isSearchContext={false}
+  />
 {:else if $node && !isLoading}
   <div class="w-full h-full relative">
     {#if [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)}
@@ -241,6 +271,8 @@
         bind:isShowFloatingBar
         selectedView={view}
         {isConstrainedWidth}
+        {isOverviewPanelShown}
+        {isTocInline}
       />
     {/if}
     <NodePanelSwitcher
@@ -253,9 +285,7 @@
     />
   </div>
 {:else}
-  <div class="w-full h-full otop:pt-12 pt-4 mo:px-4 px-20">
-    <NodeLoadingPulse />
-  </div>
+  <ResourcePageSkeleton shape="document" />
 {/if}
 {#if $context.isEmbed && accessMode !== AccessMode.PAGE && !isFromSplitView}
   <ComponentEmbedLayer isBackNavigable={true} />
