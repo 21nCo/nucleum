@@ -12,6 +12,7 @@ import {
 } from "../memory/memory-test-helpers";
 
 let e2eSeed: E2ESeed;
+const NOTE_PARAGRAPH = "A paragraph in the note body.";
 
 function selectedTab(page: Page) {
   return page
@@ -29,14 +30,16 @@ function skipWithoutNodes(projectName: string) {
 async function openOverflowNote(page: Page) {
   const node = await e2eSeed.memory.node({
     label: "A long note title that takes up room in the record context zone",
-    content: "A paragraph in the note body. ".repeat(350)
+    content: `${NOTE_PARAGRAPH} `.repeat(350)
   });
   await openNodeRecordFromLibraryById(page, node.id);
 }
 
 /** Makes the note title share the top bar with the tabs. */
 async function scrollBodyTitleAway(page: Page) {
-  await page.getByPlaceholder("Node title", { exact: true }).hover();
+  const record = page.getByTestId("resource-record-surface");
+  await expect(record.getByText(NOTE_PARAGRAPH)).toBeVisible();
+  await record.getByPlaceholder("Node title", { exact: true }).hover();
   await page.mouse.wheel(0, 900);
   await expect(page.getByTestId("node-context-title")).toBeVisible();
 }
