@@ -1,0 +1,25 @@
+apps/e2e-playwright/config/e2e.config.ts
+  s_fb5d1f2e3cb5d7::t_9581a815b1feeb 37-38,134,142,158,163,167-170
+apps/e2e-playwright/tests/utils/resource-matrix.ts
+  s_fb5d1f2e3cb5d7::t_9581a815b1feeb 213-220,223
+apps/e2e-playwright/tests/utils/surface-contracts.ts
+  s_fb5d1f2e3cb5d7::t_2ffbb442f64396 102,104-105
+  s_fb5d1f2e3cb5d7::t_9186a5cd8f6e7b 103,106-107,141
+  s_fb5d1f2e3cb5d7::t_9581a815b1feeb 128,133-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8bd3b3e19477234854d2ce30b54943af2975479b",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
