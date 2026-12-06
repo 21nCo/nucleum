@@ -136,7 +136,8 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
-const MAX_BODY_BYTES = 65_536;
+/** The most bytes a v1 request body may hold, which MCP requests share. */
+export const MAX_BODY_BYTES = 65_536;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 /** How long a key stays bound to its body after a request claims it. */
 const IDEMPOTENCY_RETENTION_MS = 86_400_000;
@@ -2001,10 +2002,20 @@ async function readBody(ctx: RouteContext): Promise<unknown> {
     return await ctx.json();
   } catch (error) {
     if (error instanceof Error && 'statusCode' in error && error.statusCode === 413) {
-      throw new ApiProblem(413, 'body_too_large', `The body may hold at most ${MAX_BODY_BYTES} bytes.`);
+      throw bodyTooLargeProblem();
     }
-    throw new ApiProblem(400, 'invalid_json', 'The body must be JSON.');
+    throw invalidJsonProblem();
   }
+}
+
+/** The v1 API's 413 answer to a body over `MAX_BODY_BYTES`. */
+export function bodyTooLargeProblem(): ApiProblem {
+  return new ApiProblem(413, 'body_too_large', `The body may hold at most ${MAX_BODY_BYTES} bytes.`);
+}
+
+/** The v1 API's 400 answer to a body that cannot be read as JSON. */
+export function invalidJsonProblem(): ApiProblem {
+  return new ApiProblem(400, 'invalid_json', 'The body must be JSON.');
 }
 
 type KeyState = 'new' | 'in_progress' | 'done';
