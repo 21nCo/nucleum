@@ -43,7 +43,7 @@
 
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { canonicalLanguage, loadHighlighter } from "./code-block-highlighter";
+  import { canonicalLanguage, getReadyHighlighter, loadHighlighter } from "./code-block-highlighter";
   import type { ICodeBlockBody } from "@nucleum/features/memory/markdown/md.type";
   import DropDown from "@21n/ui/elements/dropdown/DropDown.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
@@ -128,15 +128,19 @@
     highlighted = undefined;
     if (isEditing) return;
     let current = true;
+    const ready = getReadyHighlighter(grammar);
+    function applyResult(highlighter: ReturnType<typeof getReadyHighlighter>) {
+      if (!current || !highlighter) return;
+      highlighted = highlighter.highlight(source, {
+        language: grammar,
+        ignoreIllegals: true
+      }).value;
+    }
+    applyResult(ready);
     async function applyHighlight() {
       try {
-        const highlighter = await loadHighlighter(grammar);
-        if (current && highlighter.getLanguage(grammar)) {
-          highlighted = highlighter.highlight(source, {
-            language: grammar,
-            ignoreIllegals: true
-          }).value;
-        }
+        const highlighter = await loadHighlighter(grammar, source);
+        if (highlighter !== ready) applyResult(highlighter);
       } catch {
         if (current && !navigator.onLine) {
           window.addEventListener("online", applyHighlight, { once: true });

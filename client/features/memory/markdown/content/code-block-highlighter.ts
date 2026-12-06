@@ -1,4 +1,3 @@
-import { isHttpBrowserLocation } from "@nucleum/client/runtime/launch-context";
 import highlightCore from "highlight.js/lib/core";
 import apache from "highlight.js/lib/languages/apache";
 import bash from "highlight.js/lib/languages/bash";
@@ -10,6 +9,7 @@ import diff from "highlight.js/lib/languages/diff";
 import dockerfile from "highlight.js/lib/languages/dockerfile";
 import go from "highlight.js/lib/languages/go";
 import graphql from "highlight.js/lib/languages/graphql";
+import http from "highlight.js/lib/languages/http";
 import ini from "highlight.js/lib/languages/ini";
 import java from "highlight.js/lib/languages/java";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -57,7 +57,6 @@ async function resolveGrammar(language: string, visited: Set<string>) {
   if (hljs.listLanguages().includes(language) || visited.has(language)) return;
   const load = grammarLoaders[`../../../../../node_modules/highlight.js/es/languages/${language}.js`];
   if (!load) return;
-  requireGrammarConnection();
   visited.add(language);
   const { default: grammar } = await load();
   const dependencies = new Set<string>();
@@ -83,24 +82,23 @@ async function resolveGrammar(language: string, visited: Set<string>) {
   hljs.registerLanguage(language, grammar);
 }
 
-function requireGrammarConnection() {
-  if (isHttpBrowserLocation() && navigator.onLine === false) {
-    throw new Error("Code grammar loading requires a connection");
-  }
+/** Returns an already available grammar so the block can render immediately. */
+export function getReadyHighlighter(language: string) {
+  if (language === "http" && fullHighlighter) return fullHighlighter;
+  return hljs.listLanguages().includes(language) ? hljs : undefined;
 }
 
-/** Loads a grammar after the browser reconnects if it is not registered yet. */
-export async function loadHighlighter(language: string) {
-  if (language === "http" && fullHighlighter) return fullHighlighter;
-  if (hljs.listLanguages().includes(language)) return hljs;
-  if (language === "http") {
-    requireGrammarConnection();
-    fullHighlighter = (await import("highlight.js")).default;
+/** Loads only missing grammars, using the full registry for HTTP bodies. */
+export async function loadHighlighter(language: string, source: string) {
+  if (language === "http" && /\r?\n\r?\n[\s\S]/.test(source)) {
+    fullHighlighter ??= (await import("highlight.js")).default;
     return fullHighlighter;
   }
+  const ready = getReadyHighlighter(language);
+  if (ready) return ready;
   grammarQueue = grammarQueue.catch(() => {}).then(() => resolveGrammar(language, new Set()));
   await grammarQueue;
-  return hljs;
+  return getReadyHighlighter(language);
 }
 
 hljs.registerLanguage("apache", apache);
@@ -113,6 +111,7 @@ hljs.registerLanguage("diff", diff);
 hljs.registerLanguage("dockerfile", dockerfile);
 hljs.registerLanguage("go", go);
 hljs.registerLanguage("graphql", graphql);
+hljs.registerLanguage("http", http);
 hljs.registerLanguage("ini", ini);
 hljs.registerLanguage("java", java);
 hljs.registerLanguage("javascript", javascript);
