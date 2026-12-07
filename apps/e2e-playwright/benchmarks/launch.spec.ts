@@ -86,7 +86,9 @@ test("web launch to a visible editable local record", async () => {
             const inputs = document.querySelectorAll(`[data-testid="task-name-input"]`);
             if (inputs.length > 1) throw new Error("Expected one task title input");
             const input = inputs[0];
+            const bounds = input?.getBoundingClientRect();
             if (input instanceof HTMLInputElement && input.value === label &&
+                bounds && bounds.width > 0 && bounds.height > 0 &&
                 !input.matches(":disabled") && !input.readOnly &&
                 input.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
               return performance.now();
