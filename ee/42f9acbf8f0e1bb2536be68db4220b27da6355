@@ -1,0 +1,26 @@
+apps/e2e-playwright/tests/focus/focus-test-helpers.ts
+  s_fb5d1f2e3cb5d7::t_a38f886d22ac88 249-250,263,266,268-269,274
+apps/e2e-playwright/tests/focus/active-session/session-test-support.ts
+  s_fb5d1f2e3cb5d7::t_a38f886d22ac88 2,72-80
+  s_fb5d1f2e3cb5d7::t_765dd3eb53db05 81-83
+apps/e2e-playwright/tests/focus/active-session/session-persistence.spec.ts
+  s_fb5d1f2e3cb5d7::t_a38f886d22ac88 72,79
+apps/e2e-playwright/tests/focus/active-session/session-items.spec.ts
+  s_fb5d1f2e3cb5d7::t_a38f886d22ac88 29,901-905
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ee42f9acbf8f0e1bb2536be68db4220b27da6355",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

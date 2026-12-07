@@ -1,0 +1,22 @@
+client/shared-state/shortcuts/shortcuts.store.ts
+  s_fb5d1f2e3cb5d7::t_6a12710d27e278 16-17,55-63
+client/shared-state/shortcuts/shortcuts.test.ts
+  s_fb5d1f2e3cb5d7::t_6a12710d27e278 7-8
+  s_fb5d1f2e3cb5d7::t_5cde67d9423fdb 127-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d33de1cb88e029f64585fa4b4566f286bdcfbff7",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

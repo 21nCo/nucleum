@@ -1,0 +1,25 @@
+client/runtime/launch-context.ts
+  s_1f78bd9994cdd8::t_ad038eef2447e7 15
+client/features/memory/markdown/content/CodeContentUsingHighlight.svelte
+  s_1f78bd9994cdd8::t_ad038eef2447e7 46,131-139,142-143
+client/features/memory/markdown/content/code-block-highlighter.ts
+  s_1f78bd9994cdd8::t_ad038eef2447e7 12,85-88,91-94,97-98,101,114
+client/features/memory/markdown/content/code-block-highlighter.test.ts
+  s_1f78bd9994cdd8::t_cacb4954f7bec7 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d18861f8a111886f0b6608fc286ec4bb449741da",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

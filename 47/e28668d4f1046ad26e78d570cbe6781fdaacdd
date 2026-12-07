@@ -1,0 +1,21 @@
+client/products/memotron/memotron.actions.ts
+  s_1f78bd9994cdd8::t_4d8b217a9f3c28 19,263
+client/products/pointron/pointron.actions.ts
+  s_1f78bd9994cdd8::t_ac6d715afbe494 3-4,510,571
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "47e28668d4f1046ad26e78d570cbe6781fdaacdd",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

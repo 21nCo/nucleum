@@ -1,0 +1,31 @@
+client/features/memory/graph/NodeGraph.svelte
+  s_1f78bd9994cdd8::t_47a1764648e9f0 2,23-24,42-43,46-49,51,67,71-72,80
+client/ui/compositions/maps/PointInMap.svelte
+  s_1f78bd9994cdd8::t_47a1764648e9f0 2-4,6,25-29,31-44,46-60,65
+client/features/memory/graph/NodeGraphUsingG6.svelte
+  s_1f78bd9994cdd8::t_47a1764648e9f0 2,31,38-52,56,58,269
+client/features/memory/graph/graph-loading.svelte.ts
+  s_1f78bd9994cdd8::t_47a1764648e9f0 1-50
+client/ui/compositions/maps/maplibre.ts
+  s_1f78bd9994cdd8::t_47a1764648e9f0 1,3-9,12-33
+client/features/memory/graph/GlobalGraphUsingG6.svelte
+  s_1f78bd9994cdd8::t_47a1764648e9f0 6,27,30-44,48,50,53,165
+client/features/memory/graph/GlobalGraph.svelte
+  s_1f78bd9994cdd8::t_47a1764648e9f0 12,45,212-213,216-219,221,290,294-295,299,306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64a55861201475904c07980eb1a42433dcee2077",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

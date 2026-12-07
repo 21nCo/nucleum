@@ -1,0 +1,19 @@
+apps/e2e-playwright/benchmarks/launch.spec.ts
+  s_7bccdc008abed6::t_5be3b36de9a8f3 8,36-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5995284e98d7f0711fc515ce806f87a1abc83841",
+  "prompts": {},
+  "sessions": {
+    "s_7bccdc008abed6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc0-c4bd-7532-9ecc-e05c5f578d9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

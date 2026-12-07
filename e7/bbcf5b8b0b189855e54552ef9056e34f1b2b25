@@ -1,0 +1,35 @@
+client/products/nucleus/nucleus.actions.ts
+  s_1f78bd9994cdd8::t_4962f697eaebcc 6-7,9,11,16,23,75
+  s_1f78bd9994cdd8::t_d48a8a515d2efb 74,127
+client/composition/ComponentResolver.test.ts
+  s_1f78bd9994cdd8::t_c6510e65a12b07 32-34
+client/shell/navigation/browser-navigation.ts
+  s_1f78bd9994cdd8::t_c6510e65a12b07 43-47
+  s_1f78bd9994cdd8::t_32b9665f7c0a96 14-42,48-49
+client/composition/layers/BaseLayer.svelte
+  s_1f78bd9994cdd8::t_32b9665f7c0a96 11-14,135
+client/products/memotron/memotron.actions.ts
+  s_1f78bd9994cdd8::t_4962f697eaebcc 5-6,10,16-21,23-31
+  s_1f78bd9994cdd8::t_d48a8a515d2efb 70,189,229,240,254,269,283,296,309,323,337
+client/products/pointron/pointron.actions.ts
+  s_1f78bd9994cdd8::t_4962f697eaebcc 3-5,8-12,14-16,25-27,30-34,36,40,43,45,54,63-65,74,76,359,524,799
+  s_1f78bd9994cdd8::t_d48a8a515d2efb 220,272,284,405,416,434,442,490,756,776,857,867
+client/composition/ComponentResolver.svelte
+  s_1f78bd9994cdd8::t_32b9665f7c0a96 35,112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7bbcf5b8b0b189855e54552ef9056e34f1b2b25",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

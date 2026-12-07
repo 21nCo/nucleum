@@ -1,0 +1,41 @@
+client/runtime/telemetry/posthog.ts
+  s_df7edc4054eb33::t_b6f35ba75f2059 4-8,11-18,20-23,25-28,32,35-51,53,62-67,69,73-74,76-77,81,85-93,99-121
+client/composition/layers/BaseLayer.svelte
+  s_c1cf41a2cfdb79::t_aded4920cc93ac 48-52,62-65,91-97,100
+client/composition/layers/telemetry/analytics-consent.test.ts
+  s_c1cf41a2cfdb79::t_0b27b94f18f2f4 1-136
+client/composition/layers/telemetry/analytics-consent.ts
+  s_c1cf41a2cfdb79::t_46e5f529439b8f 1-54
+client/runtime/telemetry/posthog-redaction.ts
+  s_c1cf41a2cfdb79::t_67b6392d57b6dc 4-13,16-44,46-47,51,55-56,63-108,115,117,119,123-124,126-128,130-158,160-165,168-221,223-266,270-300,310-316
+client/runtime/telemetry/posthog.test.ts
+  s_c1cf41a2cfdb79::t_e37adc5c5eac6b 5-23,26-33,39-46,48,50-54,58-59,64,72-84,94-99,101,103,115,119,121,123,129-149,151-152,172-200,202,204-205,213-218,223,226,230-234,236-241,244-252,255-277,280-282,286-305,309,312,331-417,425-427,437-450,456,461,463,466-468,471-472,474-476,478-481,484-511,513-515,517-519,523-537,539-540,548-550,558-571,574,579
+client/runtime/telemetry/posthog.wire.test.ts
+  s_c1cf41a2cfdb79::t_894c2d031b4da9 1-148
+client/shared-state/preferences/user-preferences.store.ts
+  s_c1cf41a2cfdb79::t_ea0d1669610d57 91-102,162-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d68cf5d52493c5f9d39b88074017e54ee5924ab",
+  "prompts": {},
+  "sessions": {
+    "s_c1cf41a2cfdb79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "70f75898-6c3e-4564-8380-14fd41f1bde3",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_df7edc4054eb33": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c57-a23b-79a2-aa07-19e314bff2b0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

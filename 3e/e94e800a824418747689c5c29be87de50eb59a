@@ -1,0 +1,23 @@
+client/surfaces/settings/asPage/SettingsAsPage.svelte
+  s_212e7110f4cb62::t_2760dc9c4fc44e 26-27,39
+client/surfaces/settings/asPage/SettingsAsPageLayout.svelte
+  s_212e7110f4cb62::t_2760dc9c4fc44e 25,30-31,53-56,104-105
+client/surfaces/settings/SettingsAsModal.svelte
+  s_212e7110f4cb62::t_2760dc9c4fc44e 34,185,187,255,257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ee94e800a824418747689c5c29be87de50eb59a",
+  "prompts": {},
+  "sessions": {
+    "s_212e7110f4cb62": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24714-0598-7fb1-923b-d2ebd7cf72e1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

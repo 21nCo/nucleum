@@ -1,0 +1,27 @@
+docs/adr/README.md
+  s_1c160a24f7ee75::t_9bccbc8198561d 1-22
+docs/adr/0003-portable-ui-composition.md
+  s_1c160a24f7ee75::t_9bccbc8198561d 1-16
+docs/adr/0001-dependency-closed-datafn-migration.md
+  s_1c160a24f7ee75::t_9bccbc8198561d 1-16
+docs/adr/0002-verify-fresh-and-upgrade-migrations.md
+  s_1c160a24f7ee75::t_9bccbc8198561d 1-16
+docs/quality.md
+  s_1c160a24f7ee75::t_9bccbc8198561d 1-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e568fc91c4d57ba723deb9a0e1f996abd537746",
+  "prompts": {},
+  "sessions": {
+    "s_1c160a24f7ee75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248b9-de0a-7882-8b21-1267ce04cbf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

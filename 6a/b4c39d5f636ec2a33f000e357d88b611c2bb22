@@ -1,0 +1,19 @@
+client/ui/compositions/maps/PointInMap.svelte
+  s_1f78bd9994cdd8::t_af58a95cca27d8 13-14,27-31,33-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6ab4c39d5f636ec2a33f000e357d88b611c2bb22",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
