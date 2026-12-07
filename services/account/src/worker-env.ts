@@ -9,6 +9,7 @@ export interface AccountWorkerEnv {
   ACCOUNT_CACHE?: KVNamespace;
   AUTHFN_REGION_LOOKUP?: DurableObjectNamespace;
   ACCOUNT_RUNTIME_STORES?: DurableObjectNamespace;
+  AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
   DATABASE_URL?: string;
   DATAFN_DATABASE_URL?: string;
   /** `local` (default), `remote` or `both`; see `services/account/config/environments.json`. */
