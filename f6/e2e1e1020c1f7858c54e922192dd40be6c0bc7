@@ -1,0 +1,21 @@
+.github/workflows/architecture-report.yml
+  s_7bccdc008abed6::t_964f83a421808d 27-28,82-83
+tools/ci/report-architecture-bundle.mjs
+  s_7bccdc008abed6::t_1aa1b83de59e0a 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6e2e1e1020c1f7858c54e922192dd40be6c0bc7",
+  "prompts": {},
+  "sessions": {
+    "s_7bccdc008abed6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc0-c4bd-7532-9ecc-e05c5f578d9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
