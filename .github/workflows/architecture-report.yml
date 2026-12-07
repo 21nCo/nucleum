@@ -78,15 +78,18 @@ jobs:
                     'any(.testResults[]?; .name == $path)' "$report" >/dev/null || missing+=("$file")
                 done
               fi
-              if ((${#missing[@]})); then
+              if jq -e ".numFailedTests > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
+                jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
+                if ((${#missing[@]})); then
+                  echo "Missing expected test files: ${missing[*]}" >&2
+                fi
+              elif ((${#missing[@]})); then
                 echo "ARCHITECTURE_REPORT ${check} warn (missing files: ${missing[*]})" >&2
               elif ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
                 echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
               elif [[ "${!status}" == success ]] && jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
                 echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
-              elif jq -e ".numFailedTests > 0" "$report" >/dev/null; then
-                echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
-                jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
               else
                 echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)" >&2
               fi
