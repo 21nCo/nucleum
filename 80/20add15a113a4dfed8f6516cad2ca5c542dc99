@@ -1,0 +1,63 @@
+.github/workflows/publish-tag.yml
+  s_79ecff1a9a0c10::t_c24a43d5acb1c7 1-71
+packages/sdk-common/verify.sh
+  s_79ecff1a9a0c10::t_d42fac03be3bbb 1-25
+packages/sdk-common/generate.mjs
+  s_6ca8efae6b8e55::t_af8502d300b54d 1-80
+packages/sdk-common/packed-sdk.test.mjs
+  s_6ca8efae6b8e55::t_4ef48a3f2b221b 1-126
+packages/sdk-common/packed-types.ts
+  s_6ca8efae6b8e55::t_4ca7d342ccdd6d 1-12
+packages/sdk-common/release-tarball.mjs
+  s_6ca8efae6b8e55::t_79d2c4c179ba23 1-21
+packages/sdk-memotron/README.md
+  s_6ca8efae6b8e55::t_61b74739708ffb 1-18
+packages/sdk-memotron/package-lock.json
+  s_6ca8efae6b8e55::t_703967871df0ad 1-318
+packages/sdk-memotron/package.json
+  s_6ca8efae6b8e55::t_d15ee2d5922f7f 1-37
+packages/sdk-nucleum/README.md
+  s_6ca8efae6b8e55::t_c1336da148a686 1-18
+packages/sdk-nucleum/package-lock.json
+  s_6ca8efae6b8e55::t_d98cee9cc1ff57 1-318
+packages/sdk-nucleum/package.json
+  s_6ca8efae6b8e55::t_2e9963730ab8c7 1-37
+packages/sdk-pointron/README.md
+  s_6ca8efae6b8e55::t_3870b3120d6b2e 1-18
+packages/sdk-pointron/package-lock.json
+  s_6ca8efae6b8e55::t_914eb708efa1ef 1-318
+packages/sdk-pointron/package.json
+  s_6ca8efae6b8e55::t_4fa52c5d87e2a3 1-37
+packages/sdk-pointron/pointron/README.md
+  s_6ca8efae6b8e55::t_3b9a57f0d69828 1-41
+packages/sdk-pointron/pointron/index.d.ts
+  s_6ca8efae6b8e55::t_5ebb885514a8b1 1
+packages/sdk-pointron/pointron/index.js
+  s_6ca8efae6b8e55::t_5b065728fbced7 1
+packages/sdk-pointron/pointron/package.json
+  s_6ca8efae6b8e55::t_fdf06ad215372f 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8020add15a113a4dfed8f6516cad2ca5c542dc99",
+  "prompts": {},
+  "sessions": {
+    "s_6ca8efae6b8e55": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25295-4e7d-7622-a13f-17fc80e81afa",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_79ecff1a9a0c10": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fda-54c6-7fb1-a5bf-cc86798741fe",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
