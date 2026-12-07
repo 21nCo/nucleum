@@ -95,12 +95,14 @@ for (const [app, Client, resource, deniedApp] of [
   test(`${app} packed SDK works with the account service and app-scoped PATs`, async (t) => {
     const baseUrl = await startAccount(t);
     const credentials = await mintPatCredentials(baseUrl, app, deniedApp);
+    const locations = [];
     const replayHeaders = [];
     const client = new Client({
       baseUrl,
       credentials: credentials[app],
       fetch: async (url, init) => {
         const response = await fetch(url, init);
+        if (response.ok && init.method === "POST") locations.push(response.headers.get("location"));
         if (init.method === "PATCH") replayHeaders.push(response.headers.get("idempotent-replayed"));
         return response;
       }
@@ -113,6 +115,7 @@ for (const [app, Client, resource, deniedApp] of [
     assert.equal(alpha.label, "Alpha");
     assert.equal(beta.label, "Beta");
     assert.notEqual(alpha.id, beta.id);
+    assert.deepEqual(locations, [alpha, beta].map(({ id }) => `/v1/${app}/collections/${encodeURIComponent(id)}`));
     assert.deepEqual(await client.getCollection({ id: alpha.id }), alpha);
 
     const pageOptions = { sort: "label", limit: 1 };

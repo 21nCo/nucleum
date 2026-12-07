@@ -61,6 +61,21 @@ const { catalog, diagnostics } = buildOperationCatalog(withBearerSecurity(spec),
 });
 if (!catalog) throw new Error(diagnostics.map(({ code, message }) => `${code}: ${message}`).join("\n"));
 
+const secureTypescriptTarget = {
+  ...typescriptTarget,
+  version: `${typescriptTarget.version}+nucleum.1`,
+  emit(context) {
+    const output = typescriptTarget.emit(context);
+    const runtime = output.files.find((file) => file.path === "src/runtime.ts");
+    const protocolCheck = '  check(url.protocol === "http:" || url.protocol === "https:", "baseUrl must use http or https.");';
+    if (!runtime?.contents.includes(protocolCheck)) throw new Error("Could not locate the generated base URL protocol check");
+    runtime.contents = runtime.contents.replace(protocolCheck, protocolCheck + String.raw`
+  const loopback = /^(?:localhost|\[::1\]|127(?:\.\d{1,3}){3})$/.test(url.hostname);
+  check(url.protocol === "https:" || loopback, "baseUrl must use HTTPS unless the host is loopback.");`);
+    return output;
+  }
+};
+
 const { name, version, description, license } = metadata;
 const result = generateSdk({
   catalog,
@@ -72,7 +87,7 @@ const result = generateSdk({
       baseUrl: `https://api.${app}.app`
     }
   },
-  targets: [typescriptTarget]
+  targets: [secureTypescriptTarget]
 });
 if (!result.ok) throw new Error(result.diagnostics.map(({ code, message }) => `${code}: ${message}`).join("\n"));
 if (!result.manifest.complete) throw new Error(`Generated an incomplete SDK for ${app}`);

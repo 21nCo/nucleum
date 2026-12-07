@@ -74,6 +74,22 @@ for (const [app, Client] of [
     assert.deepEqual(await client.listCollections(), page);
   });
 
+  test(`${app} rejects a public HTTP override before handing off the PAT`, async () => {
+    let fetched = false;
+    await assert.rejects(async () => {
+      const client = new Client({
+        baseUrl: "http://127.example.test",
+        credentials,
+        fetch: async () => {
+          fetched = true;
+          return Response.json(page);
+        }
+      });
+      await client.listCollections();
+    }, { name: "RangeError", message: /baseUrl must use HTTPS unless the host is loopback/ });
+    assert.equal(fetched, false);
+  });
+
   test(`${app} uses the override for a paginated request and reads problem details`, async (t) => {
     const { baseUrl, requests } = await serve(t, (_, count) => count === 1 ? [200, page] : [401, problem]);
     const client = new Client({ baseUrl, credentials });
@@ -92,6 +108,21 @@ for (const [app, Client] of [
     assert.equal(requests.length, 2);
   });
 }
+
+test("the client accepts HTTPS and each documented loopback HTTP host", async () => {
+  for (const baseUrl of ["https://preview.example.test", "http://127.42.0.1:8080", "http://[::1]", "http://localhost"]) {
+    const client = new PointronClient({
+      baseUrl,
+      credentials,
+      fetch: async (url, init) => {
+        assert.equal(url, `${baseUrl}/v1/pointron/collections`);
+        assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + credentials.personalAccessToken);
+        return Response.json(page);
+      }
+    });
+    assert.deepEqual(await client.listCollections(), page);
+  }
+});
 
 test("a write retries only with an idempotency key and resends the same body", async (t) => {
   const updated = { id: "collection:test", label: "Renamed" };

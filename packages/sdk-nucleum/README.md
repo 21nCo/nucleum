@@ -16,3 +16,13 @@ The default base URL is `https://api.nucleum.app`. Set `baseUrl` in the
 client options to use a different server. The client adds `/v1/nucleum` from
 the generated operation paths. The personal access token needs the scope
 required by each operation.
+
+Use HTTPS or loopback HTTP for overrides. SDK methods return the body. Pass a `fetch` option to read response headers.
+
+```ts
+fetch: async (url, init) => {
+  const response = await fetch(url, init);
+  if (response.ok) console.log(response.headers.get("Location"), response.headers.get("Idempotent-Replayed"));
+  return response;
+}
+```
