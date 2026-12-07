@@ -1,0 +1,25 @@
+client/features/memory/graph/GlobalGraphUsingG6.svelte
+  s_1f78bd9994cdd8::t_fbb564170467f6 6,162-166,169
+client/features/memory/graph/NodeGraphUsingG6.svelte
+  s_1f78bd9994cdd8::t_ac9c534db425bc 2,266-270,273
+client/features/memory/graph/graph-loading.svelte.ts
+  s_1f78bd9994cdd8::t_8ea7122528b0cb 23-35
+client/ui/compositions/maps/PointInMap.svelte
+  s_1f78bd9994cdd8::t_cbb964b36d8a09 29-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1707e3c3cf0b01f06c55cd996de7f29176b05781",
+  "prompts": {},
+  "sessions": {
+    "s_1f78bd9994cdd8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248a2-1cb7-7f61-98b9-6f2968dfe474",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

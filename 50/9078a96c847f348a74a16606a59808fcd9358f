@@ -1,0 +1,21 @@
+apps/e2e-playwright/tests/utils/helpers.ts
+  s_fb5d1f2e3cb5d7::t_783cb086f37a0b 269-274,278-279,282-290
+apps/e2e-playwright/tests/memotron/app-nav.spec.ts
+  s_fb5d1f2e3cb5d7::t_783cb086f37a0b 10-21,59-60,74,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "509078a96c847f348a74a16606a59808fcd9358f",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

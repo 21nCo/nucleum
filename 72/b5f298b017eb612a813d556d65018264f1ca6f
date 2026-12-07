@@ -1,0 +1,31 @@
+apps/e2e-playwright/tests/shared/browser-shortcuts.spec.ts
+  s_fb5d1f2e3cb5d7::t_869d0ef439f2cd 4,11,14,35-36,40-48
+  s_fb5d1f2e3cb5d7::t_578c33671ca51f 27-29,37-39
+client/shared-state/shortcuts/shortcuts.test.ts
+  s_fb5d1f2e3cb5d7::t_578c33671ca51f 112-124
+apps/e2e-playwright/tests/shared/settings/settings.spec.ts
+  s_fb5d1f2e3cb5d7::t_869d0ef439f2cd 1329
+client/shared-state/shortcuts/shortcuts.store.ts
+  s_fb5d1f2e3cb5d7::t_869d0ef439f2cd 83-84,96-103
+client/shell/shortcuts/ShortcutRunner.svelte
+  s_fb5d1f2e3cb5d7::t_869d0ef439f2cd 23,39-42,44-45,75-76,78-79,84,96-98,101-103
+  s_fb5d1f2e3cb5d7::t_578c33671ca51f 77,99-100
+apps/e2e-playwright/tests/shared/super-bar-context.spec.ts
+  s_fb5d1f2e3cb5d7::t_869d0ef439f2cd 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72b5f298b017eb612a813d556d65018264f1ca6f",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

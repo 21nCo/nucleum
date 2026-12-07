@@ -1,0 +1,26 @@
+client/shared-state/shortcuts/shortcuts.store.ts
+  s_fb5d1f2e3cb5d7::t_eef631e86f75fb 52
+apps/e2e-playwright/tests/shared/browser-shortcuts.spec.ts
+  s_fb5d1f2e3cb5d7::t_b6e0fd3aeadfba 21-24
+  s_fb5d1f2e3cb5d7::t_eef631e86f75fb 1-20,25-32
+apps/e2e-playwright/playwright.config.ts
+  s_fb5d1f2e3cb5d7::t_eef631e86f75fb 7,16-18
+apps/e2e-playwright/config/e2e.config.ts
+  s_fb5d1f2e3cb5d7::t_eef631e86f75fb 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cce70240d581e272f0c6a4385da1a122ea33d86",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
