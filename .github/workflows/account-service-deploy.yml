@@ -27,8 +27,8 @@ on:
         default: insouth,useast,euwest
 
 concurrency:
-  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/dev' || inputs.environment == 'dev') && 'nucleum-dev-rollout' || format('account-service-run-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ${{ github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.environment == 'dev') && 'nucleum-dev-rollout' || format('account-service-run-{0}', github.run_id) }}
+  queue: max
 
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
@@ -128,9 +128,6 @@ jobs:
       group: account-service-deploy-${{ needs.detect.outputs.environment }}
       cancel-in-progress: false
     environment: ${{ needs.detect.outputs.environment }}
-    permissions:
-      actions: read
-      contents: read
     steps:
       - name: Checkout Nucleus
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -175,27 +172,10 @@ jobs:
       - name: Verify active dev frontend versions
         if: needs.detect.outputs.environment == 'dev'
         env:
-          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEV_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          for workflow in frontend-cloudflare-deploy account-service-deploy; do
-            for status in in_progress queued pending waiting requested; do
-              competing_runs=$(gh api --paginate --method GET \
-                "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs" \
-                -f "status=$status" -f per_page=100 | jq -r --arg sha "$GITHUB_SHA" '
-                  .workflow_runs[] | select(.head_sha != $sha)
-                  | select(.event != "push" or ((.head_branch // "") | test("^(frontend|backend)-(pre|live)-") | not))
-                  | .id
-                ')
-              if [ -n "$competing_runs" ]; then
-                echo "Other deployment runs must finish before dev account activation: $competing_runs" >&2
-                exit 1
-              fi
-            done
-          done
-
           for product in nucleum memotron pointron; do
             read -r deployed_sha version < "$RUNNER_TEMP/dev-frontends/$product.tsv"
             if [ "$deployed_sha" != "$GITHUB_SHA" ]; then

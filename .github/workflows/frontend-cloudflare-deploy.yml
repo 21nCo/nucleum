@@ -36,8 +36,8 @@ on:
           - live
 
 concurrency:
-  group: ${{ !inputs.account_rollout && inputs.environment == 'dev' && 'nucleum-dev-rollout' || format('frontend-cloudflare-run-{0}', github.run_id) }}
-  cancel-in-progress: false
+  group: ${{ !inputs.account_rollout && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.environment == 'dev' && 'nucleum-dev-rollout' || format('frontend-cloudflare-run-{0}', github.run_id) }}
+  queue: max
 
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
