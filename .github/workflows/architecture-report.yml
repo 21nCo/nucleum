@@ -53,20 +53,24 @@ jobs:
             tests/unit/account-service/files-routes.spec.ts
       - name: Summarize report
         if: always()
+        env:
+          OFFLINE: ${{ steps.offline.outcome }}
+          PRIVACY: ${{ steps.privacy.outcome }}
         run: |
           {
             echo "### Architecture report (report-only)"
             for check in offline privacy; do
               report="$RUNNER_TEMP/${check}.json"
+              status=${check^^}
               if ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
                 echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
-              elif jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
+              elif [[ "${!status}" == success ]] && jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
                 echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
               elif jq -e ".numFailedTests > 0" "$report" >/dev/null; then
                 echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
                 jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
               else
-                echo "ARCHITECTURE_REPORT ${check} warn (suite did not complete)"
+                echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)"
               fi
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -2,13 +2,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import path from "node:path";
 
-const assetRoot = path.resolve("apps/nucleus/build/_app/immutable");
+const assetRoot = path.resolve("apps/nucleus/build");
 const budget = 10 * 1024 * 1024;
 let bytes = 0;
 let files = 0;
 
 for (const file of await readdir(assetRoot, { recursive: true, withFileTypes: true })) {
-  if (!file.isFile() || !file.name.endsWith(".js")) continue;
+  if (!file.isFile() || !/\.[cm]?js$/.test(file.name)) continue;
   bytes += gzipSync(await readFile(path.join(file.parentPath, file.name))).byteLength;
   files++;
 }

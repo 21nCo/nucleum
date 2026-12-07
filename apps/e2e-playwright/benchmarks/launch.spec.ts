@@ -33,7 +33,7 @@ test("seed an offline profile with 10,000 synthetic local tasks", async ({ page,
   const fixture = new FocusSeed(new DatafnSeedTransport(page, testInfo));
   const task = await fixture.task({ label: taskLabel });
   await openTaskRecord(page, testInfo.project.name, task.id);
-  await page.evaluate(async ({ modulePath, taskId }) => {
+  await page.evaluate(async ({ modulePath, contextPath, taskId }) => {
     const { datafnRuntime } = await import(modulePath) as typeof import("@nucleum/datafn/datafn.store");
     const runtime = await new Promise<import("@nucleum/datafn/datafn.store").NucleumDatafnRuntime | null>(resolve => {
       const unsubscribe = datafnRuntime.subscribe(resolve);
@@ -48,9 +48,15 @@ test("seed an offline profile with 10,000 synthetic local tasks", async ({ page,
       id: `task:architecture_fixture_${index + 1}`,
       label: `Architecture fixture task ${index + 1}`,
     })));
+    const { default: appContext } = await import(contextPath) as typeof import("@nucleum/client/runtime/context.store");
+    await appContext.toggleOfflineMode(true);
     const records = await storage.listRecords("task");
     if (records.length !== 10_000) throw new Error(`Expected 10,000 local tasks, found ${records.length}`);
-  }, { modulePath: resolveRepoFsImportPath("client/datafn/datafn.store.ts"), taskId: task.id });
+  }, {
+    modulePath: resolveRepoFsImportPath("client/datafn/datafn.store.ts"),
+    contextPath: resolveRepoFsImportPath("client/runtime/context.store.ts"),
+    taskId: task.id,
+  });
   const profile: Profile = { url: page.url(), state: await context.storageState({ indexedDB: true }) };
   await writeFile(fixturePath(), JSON.stringify(profile), { mode: 0o600 });
 });
@@ -58,37 +64,48 @@ test("seed an offline profile with 10,000 synthetic local tasks", async ({ page,
 test("web launch to a visible editable local record", async () => {
   test.setTimeout(16 * 60_000);
   const { url, state }: Profile = JSON.parse(await readFile(fixturePath(), "utf8"));
-  const samples: number[] = [];
-  let timeouts = 0;
+  const origin = new URL(url).origin;
+  const offline = state.origins.find(entry => entry.origin === origin)?.localStorage
+    .some(entry => entry.name === "offlineMode" && entry.value === "true");
+  if (!offline) throw new Error("The restored profile needs the app offline preference");
 
-  for (let i = 0; i < sampleCount; i++) {
+  async function measureLaunch(limit: number) {
     const browser = await chromium.launch();
     try {
       const context = await browser.newContext({ storageState: state, serviceWorkers: "block" });
-      await limitNetwork(context, new URL(url).origin);
+      await limitNetwork(context, origin);
       const page = await context.newPage();
       const start = performance.now();
-      const deadline = start + timeoutMs;
+      const deadline = start + limit;
       const remaining = () => Math.max(1, deadline - performance.now());
       const title = page.getByTestId("task-name-input");
-      try {
-        await page.goto(url, { waitUntil: "commit", timeout: remaining() });
-        await expect(title).toHaveValue(taskLabel, { timeout: remaining() });
-        await expect(title).toBeVisible({ timeout: remaining() });
-        await expect(title).toBeEditable({ timeout: remaining() });
-        samples.push(performance.now() - start);
-      } catch (error) {
-        if (i === 0) throw new Error("Could not verify the restored profile on the static build", { cause: error });
-        timeouts++;
-        samples.push(Infinity);
-      }
+      await page.goto(url, { waitUntil: "commit", timeout: remaining() });
+      await expect(title).toHaveValue(taskLabel, { timeout: remaining() });
+      await expect(title).toBeVisible({ timeout: remaining() });
+      await expect(title).toBeEditable({ timeout: remaining() });
+      return performance.now() - start;
     } finally {
       await browser.close();
     }
   }
 
+  await measureLaunch(60_000).catch(error => {
+    throw new Error("Could not verify the restored profile on the static build", { cause: error });
+  });
+
+  const samples: number[] = [];
+  let failedSamples = 0;
+  for (let i = 0; i < sampleCount; i++) {
+    try {
+      samples.push(await measureLaunch(timeoutMs));
+    } catch {
+      failedSamples++;
+      samples.push(Infinity);
+    }
+  }
+
   const p95 = Math.ceil(samples.sort((a, b) => a - b)[Math.ceil(0.95 * samples.length) - 1]);
   const metric = Number.isFinite(p95) ? `${p95} ms` : `at least ${timeoutMs} ms`;
-  console.log(`Web launch p95: ${metric} (budget ${budgetMs} ms, ${sampleCount} cold navigations, ${timeouts} timeouts, fresh Chromium/profile per sample, 10,000 local tasks)`);
+  console.log(`Web launch p95: ${metric} (budget ${budgetMs} ms, ${sampleCount} cold navigations, ${failedSamples} incomplete samples, fresh Chromium/profile per sample, 10,000 local tasks)`);
   expect(p95).toBeLessThanOrEqual(budgetMs);
 });
