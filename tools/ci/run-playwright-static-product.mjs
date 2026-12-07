@@ -84,6 +84,7 @@ function validateArgs(args, config) {
     environment,
     suite,
     port,
+    buildOnly: args["build-only"] === "true",
     skipBuild: args["skip-build"] === "true",
     reporter: args.reporter?.trim(),
     retries: args.retries?.trim(),
@@ -239,6 +240,8 @@ async function main() {
   if (!fs.existsSync(path.join(buildDir, "index.html"))) {
     throw new Error(`Missing static build output: ${path.join(buildDir, "index.html")}`);
   }
+
+  if (args.buildOnly) return;
 
   const { "Strict-Transport-Security": _hsts, ...headers } =
     productSecurityHeaders(config, buildDir, args.environment);

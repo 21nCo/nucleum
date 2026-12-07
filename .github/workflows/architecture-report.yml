@@ -34,7 +34,7 @@ jobs:
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=json --outputFile="$RUNNER_TEMP/offline.json" \
             client/datafn/datafn.store.test.ts \
             client/features/memory/capture/offline-cloud-capture.test.ts \
             client/shared-state/files/file-upload.account-queue.test.ts \
@@ -44,27 +44,27 @@ jobs:
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=json --outputFile="$RUNNER_TEMP/privacy.json" \
             client/surfaces/account/account-upload-replay.test.ts \
             client/shared-state/files/file-upload.account-queue.test.ts \
             services/account/src/datafn/file-deletions.test.ts \
-            tests/unit/account-service/files-routes.spec.ts \
-            --testNamePattern="another (account|user)|different account|next sign-in|outside the account|after sign-out"
+            tests/unit/account-service/files-routes.spec.ts
       - name: Summarize report
         if: always()
-        env:
-          OFFLINE: ${{ steps.offline.outcome }}
-          PRIVACY: ${{ steps.privacy.outcome }}
         run: |
           {
             echo "### Architecture report (report-only)"
             for check in offline privacy; do
-              status=${check^^}
-              case "${!status}" in
-                success) echo "ARCHITECTURE_REPORT ${check} pass" ;;
-                failure) echo "ARCHITECTURE_REPORT ${check} flag" ;;
-                *) echo "ARCHITECTURE_REPORT ${check} warn (suite did not run)" ;;
-              esac
+              report="$RUNNER_TEMP/${check}.json"
+              if ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
+              elif jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
+              elif jq -e ".numFailedTests > 0" "$report" >/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
+              else
+                echo "ARCHITECTURE_REPORT ${check} warn (suite did not complete)"
+              fi
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -72,7 +72,7 @@ jobs:
     name: Architecture report / Web performance
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     continue-on-error: true
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -81,22 +81,32 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --legacy-peer-deps
-      - run: npm exec --workspace e2e-playwright -- playwright install --with-deps chromium
-      - name: Launch budget
-        id: launch
-        continue-on-error: true
-        env:
-          E2E_AUTH_MODE: offline
-        run: |
-          set -o pipefail
-          node tools/ci/run-playwright-static-product.mjs --product=nucleum --reporter=line --workers=1 \
-            -- --config=architecture.config.ts 2>&1 | tee "$RUNNER_TEMP/architecture-launch.log"
+      - name: Build the static release bundle
+        run: node tools/ci/run-playwright-static-product.mjs --product=nucleum --build-only
       - name: Bundle budget
         id: bundle
         continue-on-error: true
         run: |
           set -o pipefail
-          node tools/ci/report-architecture-bundle.mjs | tee "$RUNNER_TEMP/architecture-bundle.log"
+          node tools/ci/report-architecture-bundle.mjs 2>&1 | tee "$RUNNER_TEMP/architecture-bundle.log"
+      - run: npm exec --workspace e2e-playwright -- playwright install --with-deps chromium
+      - name: Seed the 10,000-task profile through the dev harness
+        env:
+          APP_BASE_URL: http://127.0.0.1:5050
+          E2E_AUTH_MODE: offline
+          ARCHITECTURE_SEED: "1"
+          ARCHITECTURE_PROFILE: ${{ runner.temp }}/architecture-profile.json
+        run: npm exec --workspace e2e-playwright -- playwright test --config=architecture.config.ts --project=nucleum --reporter=line
+      - name: Launch budget
+        id: launch
+        continue-on-error: true
+        env:
+          E2E_AUTH_MODE: offline
+          ARCHITECTURE_PROFILE: ${{ runner.temp }}/architecture-profile.json
+        run: |
+          set -o pipefail
+          node tools/ci/run-playwright-static-product.mjs --product=nucleum --skip-build --reporter=line --workers=1 \
+            -- --config=architecture.config.ts 2>&1 | tee "$RUNNER_TEMP/architecture-launch.log"
       - name: Summarize report
         if: always()
         env:
@@ -107,11 +117,12 @@ jobs:
             echo "### Architecture report (report-only)"
             for check in launch bundle; do
               status=${check^^}
-              case "${!status}" in
-                success) echo "ARCHITECTURE_REPORT ${check} pass" ;;
-                failure) echo "ARCHITECTURE_REPORT ${check} flag" ;;
-                *) echo "ARCHITECTURE_REPORT ${check} warn (measurement did not run)" ;;
-              esac
+              if ! grep -hE "^Web (launch p95|bundle):" "$RUNNER_TEMP/architecture-${check}.log" 2>/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} warn (measurement did not complete)"
+              elif [[ "${!status}" == success ]]; then
+                echo "ARCHITECTURE_REPORT ${check} pass"
+              else
+                echo "ARCHITECTURE_REPORT ${check} flag"
+              fi
             done
-            grep -hE "Web (launch p95|bundle):" "$RUNNER_TEMP"/architecture-{launch,bundle}.log 2>/dev/null || true
           } | tee -a "$GITHUB_STEP_SUMMARY"
