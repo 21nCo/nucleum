@@ -21,10 +21,13 @@
   import OfflineStatusIndicator from "@nucleum/surfaces/settings/sync/OfflineStatusIndicator.svelte";
   let {
     isShowBackButton = false,
+    backClearance,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
+    /** CSS length reserving room for the floating Back control. */
+    backClearance?: string;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
@@ -67,7 +70,8 @@
     >
       {#snippet nonPadded()}
         <div
-          class="flex flex-col gap-8 grow overflow-auto portrait:pb-40 pb-20"
+          class="flex flex-col gap-8 grow overflow-auto pb-20"
+          style:padding-bottom={backClearance}
         >
           <div class="pt-4">
             <ProfileCpSection

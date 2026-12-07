@@ -1,7 +1,9 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "./CmdResults.test.mocks";
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({
@@ -9,19 +11,6 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
     runAction: vi.fn()
   })
 }));
-vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
-  keyboardShortcuts: {
-    resolveShortcut: () => ({ shortcut: undefined, modifiers: [] }),
-    subscribe: (run: (value: unknown) => void) => {
-      run({});
-      return () => undefined;
-    }
-  }
-}));
-vi.mock("@nucleum/shared-state/resources/resource-search", () => ({
-  searchResources: vi.fn(async () => [])
-}));
-
 import CommandBar from "@nucleum/surfaces/commandBar/CommandBar.svelte";
 import { syncElementShortcutHints } from "@21n/ui/hosts/shortcut-host";
 import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
@@ -62,18 +51,7 @@ function releaseAll(releases: (() => void)[]) {
 describe("super bar letter hints of the open resource", () => {
   let release: (() => void)[] = [];
 
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = vi.fn();
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    }));
-  });
+  beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
     releaseAll([

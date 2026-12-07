@@ -1,36 +1,4 @@
-<script lang="ts">
-  import { onMount, tick } from "svelte";
-  import type { ICodeBlockBody } from "@nucleum/features/memory/markdown/md.type";
-  import hljs from "highlight.js";
-  import DropDown from "@21n/ui/elements/dropdown/DropDown.svelte";
-  import { InputStyle } from "@21n/ui/elements/input/input.type";
-  import { Size } from "@21n/ui/elements/size.enum";
-  import Button from "@21n/ui/elements/button/Button.svelte";
-  import { copyToClipboard } from "@21n/shared-utils/clipboard";
-  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
-  import type { MdStoreType } from "@nucleum/features/memory/markdown/markdown.store";
-  import { hoverable } from "@21n/ui/actions/hover.action";
-  let {
-    mdStore,
-    body,
-    onUpdate = undefined,
-    onDelete = undefined
-  }: {
-    mdStore: MdStoreType;
-    body: ICodeBlockBody;
-    onUpdate?: ((event: CustomEvent<any>) => void) | undefined;
-    onDelete?: (() => void) | undefined;
-  } = $props();
-
-  let language = $state(body?.language ?? "javascript");
-  let code = $state(body?.text ?? "");
-  let codeElement: HTMLElement;
-  let textareaElement: HTMLTextAreaElement;
-  let containerElement: HTMLDivElement;
-  let isHovering = $state(false);
-  let isEditing = $state(false);
-  let containerHeight = $state("auto");
-
+<script module lang="ts">
   const languages = [
     { label: "ABAP", value: "abap" },
     { label: "Apache", value: "apache" },
@@ -71,25 +39,48 @@
     { label: "XML", value: "xml" },
     { label: "YAML", value: "yaml" }
   ];
+</script>
 
-  function highlightCode() {
-    if (codeElement && !isEditing) {
-      codeElement.removeAttribute("data-highlighted");
-      hljs.highlightElement(codeElement);
-    }
-  }
+<script lang="ts">
+  import { onMount, tick } from "svelte";
+  import { canonicalLanguage, getReadyHighlighter, loadHighlighter } from "./code-block-highlighter";
+  import type { ICodeBlockBody } from "@nucleum/features/memory/markdown/md.type";
+  import DropDown from "@21n/ui/elements/dropdown/DropDown.svelte";
+  import { InputStyle } from "@21n/ui/elements/input/input.type";
+  import { Size } from "@21n/ui/elements/size.enum";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { copyToClipboard } from "@21n/shared-utils/clipboard";
+  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import type { MdStoreType } from "@nucleum/features/memory/markdown/markdown.store";
+  import { hoverable } from "@21n/ui/actions/hover.action";
 
-  onMount(async () => {
-    await tick();
-    highlightCode();
-    await tick();
-    updateContainerHeight();
-  });
+  let {
+    mdStore,
+    body,
+    onUpdate = undefined,
+    onDelete = undefined
+  }: {
+    mdStore: MdStoreType;
+    body: ICodeBlockBody;
+    onUpdate?: ((event: CustomEvent<any>) => void) | undefined;
+    onDelete?: (() => void) | undefined;
+  } = $props();
 
-  async function handleLanguageChange() {
+  let language = $state(body?.language ?? "javascript");
+  let code = $state(body?.text ?? "");
+  let highlighted = $state<string>();
+  const readOnly = $derived($mdStore.params?.isReadOnly);
+  const displayCode = $derived(readOnly ? code : code || "Click to edit code...");
+  let textareaElement: HTMLTextAreaElement;
+  let containerElement: HTMLDivElement;
+  let isHovering = $state(false);
+  let isEditing = $state(false);
+  let containerHeight = $state("auto");
+
+  onMount(updateContainerHeight);
+
+  function handleLanguageChange() {
     onUpdate?.(new CustomEvent("update", { detail: { language } }));
-    await tick();
-    highlightCode();
   }
 
   function handleCodeChange() {
@@ -101,10 +92,8 @@
     isEditing = true;
   }
 
-  async function handleBlur() {
+  function handleBlur() {
     isEditing = false;
-    await tick();
-    highlightCode();
   }
 
   function updateContainerHeight() {
@@ -134,10 +123,45 @@
   }
 
   $effect(() => {
-    if (code === undefined || isEditing) return;
-    tick().then(highlightCode);
+    const grammar = canonicalLanguage(language || "plaintext");
+    const source = String(displayCode);
+    highlighted = undefined;
+    if (isEditing) return;
+    let current = true;
+    const ready = getReadyHighlighter(grammar);
+    function applyResult(highlighter: ReturnType<typeof getReadyHighlighter>) {
+      if (!current || !highlighter) return;
+      highlighted = highlighter.highlight(source, {
+        language: grammar,
+        ignoreIllegals: true
+      }).value;
+    }
+    applyResult(ready);
+    async function applyHighlight() {
+      try {
+        const highlighter = await loadHighlighter(grammar, source);
+        if (highlighter !== ready) applyResult(highlighter);
+      } catch {
+        if (current && !navigator.onLine) {
+          window.addEventListener("online", applyHighlight, { once: true });
+        }
+      }
+    }
+    void applyHighlight();
+    return () => {
+      current = false;
+      window.removeEventListener("online", applyHighlight);
+    };
   });
 </script>
+
+{#snippet codeText()}
+  {#if highlighted === undefined}
+    {displayCode}
+  {:else}
+    {@html highlighted}
+  {/if}
+{/snippet}
 
 <div
   class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md bg-[#1e1e1e]"
@@ -147,7 +171,7 @@
     }
   }}
 >
-  {#if $mdStore.params?.isReadOnly}
+  {#if readOnly}
     <span class="text-fgs3 text-b3 px-3">
       {languages.find((l) => l.value === language)?.label ?? "Code"}
     </span>
@@ -190,11 +214,10 @@
     class="relative rounded-md overflow-hidden code-container"
     style="min-height: 300px; height: {containerHeight};"
   >
-    {#if $mdStore.params?.isReadOnly}
+    {#if readOnly}
       <pre class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
-        bind:this={codeElement}
         class="language-{language || 'plaintext'}"
-      >{code}</code></pre>
+      >{@render codeText()}</code></pre>
     {:else if isEditing}
       <textarea
         bind:this={textareaElement}
@@ -225,9 +248,8 @@
           class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
           style="min-height: 300px;"
         ><code
-          bind:this={codeElement}
-          class="language-{language || 'plaintext'}"
-        >{code || "Click to edit code..."}</code></pre>
+            class="language-{language || 'plaintext'}"
+          >{@render codeText()}</code></pre>
       </button>
     {/if}
   </div>
