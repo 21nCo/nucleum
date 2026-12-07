@@ -1,0 +1,71 @@
+name: SDK package delivery
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    tags:
+      - sdk-memotron-v*
+      - sdk-pointron-v*
+      - sdk-nucleum-v*
+      - pointron-v*
+
+permissions:
+  contents: read
+
+jobs:
+  dry-run:
+    name: SDK release dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Install SDK build dependencies
+        run: |
+          for sdk in memotron pointron nucleum; do
+            npm --prefix "packages/sdk-$sdk" ci --no-audit --no-fund
+          done
+      - name: Pack, dry-run and test SDKs
+        run: bash packages/sdk-common/verify.sh "$RUNNER_TEMP/sdk-dist"
+      - name: Select release tarball
+        if: github.event_name == 'push'
+        id: release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          tarball="$(node packages/sdk-common/release-tarball.mjs "$RELEASE_TAG")"
+          printf 'file=%s\n' "$RUNNER_TEMP/sdk-dist/$tarball" >> "$GITHUB_OUTPUT"
+      - name: Upload verified release tarball
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-release
+          path: ${{ steps.release.outputs.file }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish tagged package to npm
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: dry-run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-release
+          path: npm-release
+      - name: Publish through npm trusted publishing
+        run: npm publish npm-release/*.tgz --ignore-scripts

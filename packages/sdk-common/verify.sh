@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+output_dir="$1"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+mkdir -p "$output_dir"
+output_dir="$(cd "$output_dir" && pwd)"
+consumer="$(mktemp -d "${TMPDIR:-/tmp}/nucleum-sdk-check.XXXXXX")"
+trap 'rm -rf "$consumer"' EXIT
+
+tarballs=()
+for package_dir in sdk-memotron sdk-pointron sdk-nucleum sdk-pointron/pointron; do
+  cd "$repo/packages/$package_dir"
+  pack_json="$(npm pack --json --foreground-scripts=false --pack-destination "$output_dir")"
+  tarball="$(node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0].filename' <<< "$pack_json")"
+  tarballs+=("$output_dir/$tarball")
+  npm publish "$output_dir/$tarball" --dry-run --ignore-scripts
+done
+
+cp "$repo/packages/sdk-common/"{packed-sdk.test.mjs,packed-types.ts} "$consumer/"
+cd "$consumer"
+printf '{"private":true,"type":"module"}\n' > package.json
+npm install --offline --no-package-lock --ignore-scripts --no-audit --no-fund "${tarballs[@]}"
+node "$repo/packages/sdk-pointron/node_modules/typescript/bin/tsc" --noEmit --strict --skipLibCheck false --module nodenext packed-types.ts
+SDK_REPO="$repo" node --test --test-timeout=15000 packed-sdk.test.mjs
