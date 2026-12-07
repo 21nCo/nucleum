@@ -1,0 +1,117 @@
+name: Architecture report
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  reliability-and-privacy:
+    name: Architecture report / Reliability and privacy
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - name: Offline use and replay
+        id: offline
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            client/datafn/datafn.store.test.ts \
+            client/features/memory/capture/offline-cloud-capture.test.ts \
+            client/shared-state/files/file-upload.account-queue.test.ts \
+            client/surfaces/account/account-upload-replay.test.ts
+      - name: Cross-account access
+        id: privacy
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            client/surfaces/account/account-upload-replay.test.ts \
+            client/shared-state/files/file-upload.account-queue.test.ts \
+            services/account/src/datafn/file-deletions.test.ts \
+            tests/unit/account-service/files-routes.spec.ts \
+            --testNamePattern="another (account|user)|different account|next sign-in|outside the account|after sign-out"
+      - name: Summarize report
+        if: always()
+        env:
+          OFFLINE: ${{ steps.offline.outcome }}
+          PRIVACY: ${{ steps.privacy.outcome }}
+        run: |
+          {
+            echo "### Architecture report (report-only)"
+            for check in offline privacy; do
+              status=${check^^}
+              case "${!status}" in
+                success) echo "ARCHITECTURE_REPORT ${check} pass" ;;
+                failure) echo "ARCHITECTURE_REPORT ${check} flag" ;;
+                *) echo "ARCHITECTURE_REPORT ${check} warn (suite did not run)" ;;
+              esac
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  web-performance:
+    name: Architecture report / Web performance
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npm exec --workspace e2e-playwright -- playwright install --with-deps chromium
+      - name: Launch budget
+        id: launch
+        continue-on-error: true
+        env:
+          E2E_AUTH_MODE: offline
+        run: |
+          set -o pipefail
+          node tools/ci/run-playwright-static-product.mjs --product=nucleum --reporter=line --workers=1 \
+            -- --config=architecture.config.ts 2>&1 | tee "$RUNNER_TEMP/architecture-launch.log"
+      - name: Bundle budget
+        id: bundle
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          node tools/ci/report-architecture-bundle.mjs | tee "$RUNNER_TEMP/architecture-bundle.log"
+      - name: Summarize report
+        if: always()
+        env:
+          LAUNCH: ${{ steps.launch.outcome }}
+          BUNDLE: ${{ steps.bundle.outcome }}
+        run: |
+          {
+            echo "### Architecture report (report-only)"
+            for check in launch bundle; do
+              status=${check^^}
+              case "${!status}" in
+                success) echo "ARCHITECTURE_REPORT ${check} pass" ;;
+                failure) echo "ARCHITECTURE_REPORT ${check} flag" ;;
+                *) echo "ARCHITECTURE_REPORT ${check} warn (measurement did not run)" ;;
+              esac
+            done
+            grep -hE "Web (launch p95|bundle):" "$RUNNER_TEMP"/architecture-{launch,bundle}.log 2>/dev/null || true
+          } | tee -a "$GITHUB_STEP_SUMMARY"
