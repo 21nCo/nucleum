@@ -35,10 +35,11 @@ test("seed an offline profile with 10,000 synthetic local tasks", async ({ page,
   await openTaskRecord(page, testInfo.project.name, task.id);
   await page.evaluate(async ({ modulePath, taskId }) => {
     const { datafnRuntime } = await import(modulePath) as typeof import("@nucleum/datafn/datafn.store");
-    let storage: NonNullable<import("@nucleum/datafn/datafn.store").NucleumDatafnRuntime["storage"]> | undefined;
-    const unsubscribe = datafnRuntime.subscribe(runtime => { storage = runtime?.storage; });
-    unsubscribe();
-
+    const runtime = await new Promise<import("@nucleum/datafn/datafn.store").NucleumDatafnRuntime | null>(resolve => {
+      const unsubscribe = datafnRuntime.subscribe(resolve);
+      unsubscribe();
+    });
+    const storage = runtime?.storage;
     if (!storage?.upsertRecords) throw new Error("The local benchmark requires a bulk-write storage adapter");
     const sample = await storage.getRecord("task", taskId);
     if (!sample) throw new Error("The fixture task was not persisted");
