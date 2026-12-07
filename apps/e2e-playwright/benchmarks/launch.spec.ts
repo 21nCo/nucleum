@@ -5,6 +5,7 @@ import { DatafnSeedTransport } from "../tests/fixtures/datafn-seed";
 import { FocusSeed } from "../tests/focus/focus-seed";
 import { openTaskRecord } from "../tests/focus/tasks/task-test-helpers";
 import { ensureInAppOnHome } from "../tests/utils/helpers";
+import { resolveRepoFsImportPath } from "../tests/utils/repo-fs";
 
 const sampleCount = 100;
 const budgetMs = 2_000;
@@ -32,8 +33,23 @@ test("seed an offline profile with 10,000 synthetic local tasks", async ({ page,
   const fixture = new FocusSeed(new DatafnSeedTransport(page, testInfo));
   const task = await fixture.task({ label: taskLabel });
   await openTaskRecord(page, testInfo.project.name, task.id);
-  for (let i = 0; i < 19; i++) await fixture.tasks(500);
-  await fixture.tasks(499);
+  await page.evaluate(async ({ modulePath, taskId }) => {
+    const { datafnRuntime } = await import(modulePath) as typeof import("@nucleum/datafn/datafn.store");
+    let storage: NonNullable<import("@nucleum/datafn/datafn.store").NucleumDatafnRuntime["storage"]> | undefined;
+    const unsubscribe = datafnRuntime.subscribe(runtime => { storage = runtime?.storage; });
+    unsubscribe();
+
+    if (!storage?.upsertRecords) throw new Error("The local benchmark requires a bulk-write storage adapter");
+    const sample = await storage.getRecord("task", taskId);
+    if (!sample) throw new Error("The fixture task was not persisted");
+    await storage.upsertRecords("task", Array.from({ length: 9_999 }, (_, index) => ({
+      ...sample,
+      id: `task:architecture_fixture_${index + 1}`,
+      label: `Architecture fixture task ${index + 1}`,
+    })));
+    const records = await storage.listRecords("task");
+    if (records.length !== 10_000) throw new Error(`Expected 10,000 local tasks, found ${records.length}`);
+  }, { modulePath: resolveRepoFsImportPath("client/datafn/datafn.store.ts"), taskId: task.id });
   const profile: Profile = { url: page.url(), state: await context.storageState({ indexedDB: true }) };
   await writeFile(fixturePath(), JSON.stringify(profile), { mode: 0o600 });
 });
