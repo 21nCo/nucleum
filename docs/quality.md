@@ -20,3 +20,9 @@ Use release builds and scrubbed fixtures. Record the commit, surface, reference 
 | Scalability | At 10,000 records, meet the performance budgets. At 50,000 records, browse and search p95 stay within 2x the matching 10,000-record p95. | Nightly | Run the reference performance fixture weekly. Scale its record mix to 50,000 records and repeat browse and search on the same device. Compare the two sizes for each workflow. |
 | Observability | Every failed migration or exhausted sync retry produces actionable diagnostics without sensitive payloads. | Gate | Inject migration failures at the migration's owning layer, including service-side schema failures. Inject exhausted retries in the client sync path. Verify the owning-layer diagnostics and any failure surfaced to the app. Correlate with the dev service trace where available. |
 | Cost | $0 required cloud spend for local-only use. | Gate | Run the local core suite without provider credentials and with external networking blocked. Verify required workflows make zero cloud requests. |
+
+## Report-only CI
+
+The optional **Architecture report** workflow runs the selected DataFn, offline replay and account privacy suites on pull requests and pushes to dev. It reports passing and failing test counts. A warning means the run produced no usable test results.
+
+Nightly and manual runs measure the built Nucleum web app. The launch probe times navigation to a visible, editable record in a fresh Chromium process with a restored 10,000-task IndexedDB profile. The 2-second p95 budget covers navigation through readiness. The provisional bundle budget is 10 MiB, summed over individually gzipped JavaScript assets in the static output.
