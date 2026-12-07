@@ -4,6 +4,7 @@ import { authfn, type AuthFnSessionRecord, type AuthFnTwoFactorEnrollmentRecord 
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
+import { cookiePairs } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
@@ -62,10 +63,17 @@ async function refusal(response: Response, status: number, code: string) {
 }
 
 function sessionHeaders(response: Response) {
-  const cookie = response.headers.getSetCookie().map((value) => value.split(';', 1)[0]).join('; ');
+  const cookie = cookiePairs(response).join('; ');
   const csrf = /(?:^|; )nucleus\.csrf=([^;]+)/.exec(cookie)?.[1];
   expect(csrf).toBeTruthy();
   return { cookie, 'x-authfn-csrf': decodeURIComponent(csrf ?? '') };
+}
+
+async function expectPasswordAndSessionsRevoked(...credentials: Record<string, string>[]) {
+  for (const credential of credentials) {
+    expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: null });
+  }
+  await refusal(await call('/sign-in/password', { email, password }), 401, 'AUTHFN_INVALID_CREDENTIALS');
 }
 
 async function signUp() {
@@ -126,10 +134,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     const code = harness.delivery.latest(email)?.code;
     const newPassword = 'test-replacement-password';
     expect(await data(await call('/password/reset/complete', { email, code, newPassword }))).toMatchObject({ passwordUpdated: true });
-    for (const credential of [headers, bearer]) {
-      expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: null });
-    }
-    await refusal(await call('/sign-in/password', { email, password }), 401, 'AUTHFN_INVALID_CREDENTIALS');
+    await expectPasswordAndSessionsRevoked(headers, bearer);
     expect(await data(await call('/sign-in/password', { email, password: newPassword }))).toMatchObject({ session: { actorId: userId } });
   });
 
@@ -194,10 +199,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     const response = await call('/otp/verify', otp);
     expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['email-otp'] } });
     expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
-    for (const credential of [headers, bearer]) {
-      expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: null });
-    }
-    await refusal(await call('/sign-in/password', { email, password }), 401, 'AUTHFN_INVALID_CREDENTIALS');
+    await expectPasswordAndSessionsRevoked(headers, bearer);
     await refusal(await call('/otp/verify', otp), 409, 'AUTHFN_OTP_REPLAYED');
   });
 
@@ -291,9 +293,7 @@ describe('configured account TOTP', () => {
 
     await setDisabled(userId, false);
     vi.setSystemTime(Date.now() + 30_000);
-    const enabled = await challenge(await pendingChallenge(), totp(secret));
-    expect(await data(enabled)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
-    expect(await data(await call('/session', undefined, sessionHeaders(enabled)))).toMatchObject({ session: { actorId: userId } });
+    await completeTotpSignIn(challenge, secret, userId);
     expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
   });
 
@@ -321,9 +321,7 @@ describe('configured account TOTP', () => {
     expect(await readEnrollment(userId)).toEqual(lockedEnrollment);
 
     vi.setSystemTime(expiresAt);
-    const response = await challenge(await pendingChallenge(), totp(secret));
-    expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
-    expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
+    await completeTotpSignIn(challenge, secret, userId);
     const unlockedEnrollment = await readEnrollment(userId);
     expect(unlockedEnrollment).toMatchObject({ lockedUntil: null });
     expect(unlockedEnrollment?.failedAttemptCount).toBeGreaterThan(lockedEnrollment?.failedAttemptCount ?? 0);
@@ -353,9 +351,7 @@ describe('runtime TOTP key inputs', () => {
     }
 
     const { challenge, secret, userId } = await enroll();
-    expect(await data(await challenge(await pendingChallenge(), totp(secret)))).toMatchObject({
-      session: { actorId: userId, methods: ['password', 'two-factor'] }
-    });
+    await completeTotpSignIn(challenge, secret, userId);
   });
 
   it('fails closed across absent, malformed and unavailable Worker bindings and permits a later enrollment', async () => {
@@ -465,6 +461,12 @@ async function pendingChallenge() {
   const { details } = await refusal(response, 401, 'AUTHFN_2FA_REQUIRED');
   expect(details.challengeId).toBeTruthy();
   return details.challengeId;
+}
+
+async function completeTotpSignIn(challenge: Awaited<ReturnType<typeof enroll>>['challenge'], secret: string, userId: string) {
+  const response = await challenge(await pendingChallenge(), totp(secret));
+  expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
+  expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
 }
 
 /** Generates a six-digit RFC 6238 value from the server-issued Base32 enrollment secret. */

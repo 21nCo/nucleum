@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createAuthFnCacheKey } from 'authfn/core/cache';
 import { expect, it } from 'vitest';
+import { cookiePairs } from '../testing/cookies.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
 
@@ -34,7 +35,7 @@ it('sets a password for the existing cookie session after a regional lookup miss
         const response = await harness.app.fetch(request);
         const path = new URL(request.url).pathname;
         if (path === '/auth/otp/verify') {
-          const cookies = response.headers.getSetCookie().map((value) => value.split(';', 1)[0]);
+          const cookies = cookiePairs(response);
           cookie = cookies.join('; ');
           csrfCookie = cookies.find((value) => value.startsWith(`${cookiePrefix}.csrf=`)) ?? '';
         }
