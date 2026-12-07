@@ -1,0 +1,25 @@
+services/account/src/auth/account-auth-policy.test.ts
+  s_79ecff1a9a0c10::t_c5ef57daedf71f 3
+services/account/src/auth/authfn-upgrade.test.ts
+  s_79ecff1a9a0c10::t_80cf51c87fe75e 7,66,72-78,137,202,296,324,354,466-471
+services/account/src/auth/regional-password-setup.test.ts
+  s_79ecff1a9a0c10::t_5fbd0cc7fac3cd 5,38
+services/account/src/testing/cookies.ts
+  s_79ecff1a9a0c10::t_abc93c0a85492a 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6286596754db674b3cbdb6a3baec5ccd1df56e04",
+  "prompts": {},
+  "sessions": {
+    "s_79ecff1a9a0c10": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fda-54c6-7fb1-a5bf-cc86798741fe",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
