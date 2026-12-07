@@ -1,0 +1,26 @@
+tools/ci/run-playwright-static-product.mjs
+  s_7bccdc008abed6::t_be921742dc4597 87,244
+  s_7bccdc008abed6::t_da5fafb46c2962 245
+apps/e2e-playwright/architecture.config.ts
+  s_7bccdc008abed6::t_be921742dc4597 8-10,14-22,28
+apps/e2e-playwright/benchmarks/launch.spec.ts
+  s_7bccdc008abed6::t_be921742dc4597 1-2,9-21,23,25-29,33-34,37-39,41-43,45-48,50-52,54-67,69,73-76
+.github/workflows/architecture-report.yml
+  s_7bccdc008abed6::t_8729e87a0720d7 37,47,51,58-67,75,84-91,93-99,105,108,120-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6afc0b828f2c661241e6fee30cf6cc082dd2394b",
+  "prompts": {},
+  "sessions": {
+    "s_7bccdc008abed6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc0-c4bd-7532-9ecc-e05c5f578d9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
