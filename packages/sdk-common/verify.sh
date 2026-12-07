@@ -14,12 +14,15 @@ for package_dir in sdk-memotron sdk-pointron sdk-nucleum sdk-pointron/pointron; 
   pack_json="$(npm pack --json --foreground-scripts=false --pack-destination "$output_dir")"
   tarball="$(node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0].filename' <<< "$pack_json")"
   tarballs+=("$output_dir/$tarball")
+  tar -xOf "$output_dir/$tarball" package/LICENSE | cmp "$repo/LICENSE" -
   npm publish "$output_dir/$tarball" --dry-run --ignore-scripts
 done
 
-cp "$repo/packages/sdk-common/"{packed-sdk.test.mjs,packed-types.ts} "$consumer/"
+cp "$repo/packages/sdk-common/"{packed-sdk.test.mjs,packed-account-sdk.test.mjs,packed-types.ts} "$consumer/"
 cd "$consumer"
 printf '{"private":true,"type":"module"}\n' > package.json
 npm install --offline --no-package-lock --ignore-scripts --no-audit --no-fund "${tarballs[@]}"
 node "$repo/packages/sdk-pointron/node_modules/typescript/bin/tsc" --noEmit --strict --skipLibCheck false --module nodenext packed-types.ts
 SDK_REPO="$repo" node --test --test-timeout=15000 packed-sdk.test.mjs
+cd "$repo"
+SDK_REPO="$repo" node --import tsx --test --test-timeout=15000 "$consumer/packed-account-sdk.test.mjs"

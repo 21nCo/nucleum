@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: Install account test harness dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
       - name: Install SDK build dependencies
         run: |
           for sdk in memotron pointron nucleum; do

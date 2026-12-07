@@ -26,6 +26,9 @@
   "publishConfig": {
     "access": "public"
   },
+  "scripts": {
+    "prepack": "node ../../sdk-common/copy-license.mjs"
+  },
   "dependencies": {
     "@pointron/sdk": "1.0.0"
   }

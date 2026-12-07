@@ -27,7 +27,7 @@
   },
   "scripts": {
     "build": "node ../sdk-common/generate.mjs && tsc -p dist/generated/tsconfig.json --outDir dist/lib",
-    "prepack": "npm run build"
+    "prepack": "npm run build && node ../sdk-common/copy-license.mjs"
   },
   "devDependencies": {
     "@apifn/contracts": "0.1.4",
