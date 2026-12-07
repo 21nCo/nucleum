@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { chromium, expect, test, type BrowserContext } from "@playwright/test";
+import { chromium, errors, expect, test, type BrowserContext } from "@playwright/test";
 
 import { DatafnSeedTransport } from "../tests/fixtures/datafn-seed";
 import { FocusSeed } from "../tests/focus/focus-seed";
@@ -69,7 +69,7 @@ test("web launch to a visible editable local record", async () => {
     .some(entry => entry.name === "offlineMode" && entry.value === "true");
   if (!offline) throw new Error("The restored profile needs the app offline preference");
 
-  async function measureLaunch(limit: number) {
+  async function measureLaunch(limit: number, recordTimeout = false) {
     const browser = await chromium.launch();
     try {
       const context = await browser.newContext({ storageState: state, serviceWorkers: "block" });
@@ -79,11 +79,17 @@ test("web launch to a visible editable local record", async () => {
       const deadline = start + limit;
       const remaining = () => Math.max(1, deadline - performance.now());
       const title = page.getByTestId("task-name-input");
-      await page.goto(url, { waitUntil: "commit", timeout: remaining() });
-      await expect(title).toHaveValue(taskLabel, { timeout: remaining() });
-      await expect(title).toBeVisible({ timeout: remaining() });
-      await expect(title).toBeEditable({ timeout: remaining() });
-      return performance.now() - start;
+      try {
+        await page.goto(url, { waitUntil: "commit", timeout: remaining() });
+        await expect(title).toHaveValue(taskLabel, { timeout: remaining() });
+        await expect(title).toBeVisible({ timeout: remaining() });
+        await expect(title).toBeEditable({ timeout: remaining() });
+        return performance.now() - start;
+      } catch (error) {
+        if (recordTimeout && (error instanceof errors.TimeoutError ||
+            (error instanceof Error && "matcherResult" in error))) return Infinity;
+        throw error;
+      }
     } finally {
       await browser.close();
     }
@@ -94,18 +100,16 @@ test("web launch to a visible editable local record", async () => {
   });
 
   const samples: number[] = [];
-  let failedSamples = 0;
   for (let i = 0; i < sampleCount; i++) {
-    try {
-      samples.push(await measureLaunch(timeoutMs));
-    } catch {
-      failedSamples++;
-      samples.push(Infinity);
-    }
+    const elapsed = await measureLaunch(timeoutMs, true).catch(error => {
+      throw new Error(`Could not complete launch sample ${i + 1}`, { cause: error });
+    });
+    samples.push(elapsed);
   }
+  const timedOut = samples.filter(sample => sample === Infinity).length;
 
   const p95 = Math.ceil(samples.sort((a, b) => a - b)[Math.ceil(0.95 * samples.length) - 1]);
   const metric = Number.isFinite(p95) ? `${p95} ms` : `at least ${timeoutMs} ms`;
-  console.log(`Web launch p95: ${metric} (budget ${budgetMs} ms, ${sampleCount} cold navigations, ${failedSamples} incomplete samples, fresh Chromium/profile per sample, 10,000 local tasks)`);
+  console.log(`Web launch p95: ${metric} (budget ${budgetMs} ms, ${sampleCount} cold navigations, ${timedOut} timeouts, fresh Chromium/profile per sample, 10,000 local tasks)`);
   expect(p95).toBeLessThanOrEqual(budgetMs);
 });

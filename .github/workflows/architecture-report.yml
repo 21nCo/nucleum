@@ -36,7 +36,7 @@ jobs:
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=json --outputFile="$RUNNER_TEMP/offline.json" \
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" \
             client/datafn/datafn.store.test.ts \
             client/features/memory/capture/offline-cloud-capture.test.ts \
             client/shared-state/files/file-upload.account-queue.test.ts \
@@ -46,7 +46,7 @@ jobs:
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=json --outputFile="$RUNNER_TEMP/privacy.json" \
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" \
             client/surfaces/account/account-upload-replay.test.ts \
             client/shared-state/files/file-upload.account-queue.test.ts \
             services/account/src/datafn/file-deletions.test.ts \
