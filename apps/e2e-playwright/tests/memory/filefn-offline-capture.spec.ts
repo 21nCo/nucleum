@@ -8,37 +8,11 @@ import {
 import { getResourceThumbnailByLabel } from "../utils/resource-matrix";
 import {
   blockExternalAuthRequests,
+  captureImage,
   closeNodeRecord,
-  openCapture,
   openNodeRecordFromLibrary,
   openNodesLibrary
 } from "./memory-test-helpers";
-
-/** A 32 x 32 opaque PNG, so the thumbnail and the original have pixels. */
-const IMAGE_PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR42mM4oaFBU8QwasGoBaMWjFowasGoBaMWjFowasGoBaMWDBULABo2YD0ttAhSAAAAAElFTkSuQmCC",
-  "base64"
-);
-
-/** Uploads an image through capture and waits for its record to open. */
-async function captureImage(page: Page, fileName: string) {
-  await openCapture(page, "command");
-  await page.locator('[data-value="UPLOAD"]').first().click({ timeout: 5_000 });
-  await page
-    .locator('input[type="file"][accept*=".png"]')
-    .first()
-    .setInputFiles({
-      name: fileName,
-      mimeType: "image/png",
-      buffer: IMAGE_PNG
-    });
-  await expect(page.getByTestId("resource-record-surface")).toBeVisible({
-    timeout: 30_000
-  });
-  await expect(
-    page.getByRole("button", { name: fileName, exact: true })
-  ).toBeVisible({ timeout: 30_000 });
-}
 
 /** Waits until the image has decoded a source the predicate accepts. */
 async function expectImageFrom(
