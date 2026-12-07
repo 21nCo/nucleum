@@ -23,6 +23,6 @@ Use release builds and scrubbed fixtures. Record the commit, surface, reference 
 
 ## Report-only CI
 
-The optional **Architecture report** workflow runs the selected DataFn, offline replay and account privacy suites on pull requests and pushes to dev. It reports passing and failing test counts. A warning means the run produced no usable test results.
+The optional **Architecture report** workflow runs the selected DataFn, offline replay and account privacy suites on pull requests and pushes to dev. It reports the passing count for a successful suite and the failing count for a suite with assertion failures. A warning identifies missing test results or a runner error outside assertions.
 
 Nightly and manual runs measure the built Nucleum web app. The launch probe times navigation to a visible, editable record in a fresh Chromium process with a restored 10,000-task IndexedDB profile. The 2-second p95 budget covers navigation through readiness. The provisional bundle budget is 10 MiB, summed over individually gzipped JavaScript assets in the static output.
