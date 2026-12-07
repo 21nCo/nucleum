@@ -4,7 +4,7 @@ import { authfn, type AuthFnSessionRecord, type AuthFnTwoFactorEnrollmentRecord 
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
-import { cookiePairs } from '../testing/cookies.js';
+import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
@@ -63,10 +63,10 @@ async function refusal(response: Response, status: number, code: string) {
 }
 
 function sessionHeaders(response: Response) {
-  const cookie = cookiePairs(response).join('; ');
-  const csrf = /(?:^|; )nucleus\.csrf=([^;]+)/.exec(cookie)?.[1];
+  const cookies = cookiePairs(response);
+  const csrf = csrfFromCookies(cookies, 'nucleus')?.value;
   expect(csrf).toBeTruthy();
-  return { cookie, 'x-authfn-csrf': decodeURIComponent(csrf ?? '') };
+  return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf ?? '' };
 }
 
 async function expectPasswordAndSessionsRevoked(...credentials: Record<string, string>[]) {
@@ -80,6 +80,14 @@ async function signUp() {
   const response = await call('/sign-up/password', { email, password });
   const { session } = await data<{ session: { actorId: string } }>(response);
   return { userId: session.actorId, headers: sessionHeaders(response) };
+}
+
+async function signInWithBearer(userId: string) {
+  const response = await call('/sign-in/password', { email, password, sessionMode: 'bearer' });
+  const { token } = await data<{ token: string }>(response);
+  const headers = { authorization: `Bearer ${token}` };
+  expect(await data(await call('/session', undefined, headers))).toMatchObject({ session: { actorId: userId } });
+  return headers;
 }
 
 async function sendOtp(purpose: string) {
@@ -126,9 +134,7 @@ describe('AuthFn upgrade at the account boundary', () => {
   it('revokes existing cookie and bearer sessions after a password reset', async () => {
     const { headers, userId } = await signUp();
     await data(await call('/otp/verify', await sendOtp('verify-email'), headers));
-    const oldSession = await data<{ token: string }>(await call('/sign-in/password', { email, password, sessionMode: 'bearer' }));
-    const bearer = { authorization: `Bearer ${oldSession.token}` };
-    expect(await data(await call('/session', undefined, bearer))).toMatchObject({ session: { actorId: userId } });
+    const bearer = await signInWithBearer(userId);
 
     await data(await call('/password/reset/start', { email }));
     const code = harness.delivery.latest(email)?.code;
@@ -161,10 +167,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     expect(await sessionIds(userId)).toEqual(initialSessions);
 
     await setDisabled(userId, false);
-    const enabled = await call('/sign-in/password', { email, password, sessionMode: 'bearer' });
-    const { token } = await data<{ token: string }>(enabled);
-    expect(await data(await call('/session', undefined, { authorization: `Bearer ${token}` })))
-      .toMatchObject({ session: { actorId: userId } });
+    await signInWithBearer(userId);
     expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
   });
 
@@ -187,13 +190,8 @@ describe('AuthFn upgrade at the account boundary', () => {
 
   it('revokes the unverified password and its sessions on the first OTP sign-in', async () => {
     const { headers, userId } = await signUp();
-    const { token } = await data<{ token: string }>(
-      await call('/sign-in/password', { email, password, sessionMode: 'bearer' })
-    );
-    const bearer = { authorization: `Bearer ${token}` };
-    for (const credential of [headers, bearer]) {
-      expect(await data(await call('/session', undefined, credential))).toMatchObject({ session: { actorId: userId } });
-    }
+    const bearer = await signInWithBearer(userId);
+    expect(await data(await call('/session', undefined, headers))).toMatchObject({ session: { actorId: userId } });
 
     const otp = await sendOtp('sign-in');
     const response = await call('/otp/verify', otp);

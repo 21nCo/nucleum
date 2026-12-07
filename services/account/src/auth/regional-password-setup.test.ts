@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { createAuthFnCacheKey } from 'authfn/core/cache';
 import { expect, it } from 'vitest';
-import { cookiePairs } from '../testing/cookies.js';
+import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
 
@@ -17,7 +17,7 @@ it('sets a password for the existing cookie session after a regional lookup miss
   );
   const harness = createAccountTestHarness({ authority });
   let cookie = '';
-  let csrfCookie = '';
+  let csrfCookie: ReturnType<typeof csrfFromCookies>;
   const requests: { path: string; status: number; hasMatchingCsrf: boolean }[] = [];
   const client = createAuthFnRegionalClient({
     defaultRegionId: 'local',
@@ -25,7 +25,7 @@ it('sets a password for the existing cookie session after a regional lookup miss
     clientOptions: {
       credentials: 'include',
       cookiePrefix,
-      cookieAccessor: () => csrfCookie,
+      cookieAccessor: () => csrfCookie?.pair ?? '',
       fetch: async (...args: Parameters<typeof fetch>) => {
         const request = new Request(...args);
         request.headers.set('origin', authority);
@@ -37,9 +37,9 @@ it('sets a password for the existing cookie session after a regional lookup miss
         if (path === '/auth/otp/verify') {
           const cookies = cookiePairs(response);
           cookie = cookies.join('; ');
-          csrfCookie = cookies.find((value) => value.startsWith(`${cookiePrefix}.csrf=`)) ?? '';
+          csrfCookie = csrfFromCookies(cookies, cookiePrefix);
         }
-        const csrf = decodeURIComponent(csrfCookie.slice(`${cookiePrefix}.csrf=`.length));
+        const csrf = csrfCookie?.value;
         requests.push({
           path,
           status: response.status,
@@ -81,7 +81,7 @@ it('sets a password for the existing cookie session after a regional lookup miss
     expect(result).toMatchObject({ ok: true, data: { session: { actorId } } });
 
     cookie = '';
-    csrfCookie = '';
+    csrfCookie = undefined;
     expect(await client.signInWithPassword({ email, password })).toMatchObject({
       ok: true,
       data: { session: { actorId } }
