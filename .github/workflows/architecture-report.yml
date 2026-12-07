@@ -62,6 +62,7 @@ jobs:
                 echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
               elif jq -e ".numFailedTests > 0" "$report" >/dev/null; then
                 echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
+                jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
               else
                 echo "ARCHITECTURE_REPORT ${check} warn (suite did not complete)"
               fi
