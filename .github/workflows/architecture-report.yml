@@ -22,6 +22,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
+    env:
+      OFFLINE_FILES: >-
+        client/datafn/datafn.store.test.ts
+        client/features/memory/capture/offline-cloud-capture.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        client/surfaces/account/account-upload-replay.test.ts
+      PRIVACY_FILES: >-
+        client/surfaces/account/account-upload-replay.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        services/account/src/datafn/file-deletions.test.ts
+        tests/unit/account-service/files-routes.spec.ts
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -36,21 +47,17 @@ jobs:
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" \
-            client/datafn/datafn.store.test.ts \
-            client/features/memory/capture/offline-cloud-capture.test.ts \
-            client/shared-state/files/file-upload.account-queue.test.ts \
-            client/surfaces/account/account-upload-replay.test.ts
+          read -ra files <<< "$OFFLINE_FILES"
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" "${files[@]}"
       - name: Cross-account access
         id: privacy
         continue-on-error: true
         working-directory: tests
         run: |
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" \
-            client/surfaces/account/account-upload-replay.test.ts \
-            client/shared-state/files/file-upload.account-queue.test.ts \
-            services/account/src/datafn/file-deletions.test.ts \
-            tests/unit/account-service/files-routes.spec.ts
+          read -ra files <<< "$PRIVACY_FILES"
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" "${files[@]}"
       - name: Summarize report
         if: always()
         env:
@@ -62,7 +69,18 @@ jobs:
             for check in offline privacy; do
               report="$RUNNER_TEMP/${check}.json"
               status=${check^^}
-              if ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
+              expected=${status}_FILES
+              read -ra files <<< "${!expected}"
+              missing=()
+              if [[ -s "$report" ]]; then
+                for file in "${files[@]}"; do
+                  jq -e --arg path "$GITHUB_WORKSPACE/$file" \
+                    'any(.testResults[]?; .name == $path)' "$report" >/dev/null || missing+=("$file")
+                done
+              fi
+              if ((${#missing[@]})); then
+                echo "ARCHITECTURE_REPORT ${check} warn (missing files: ${missing[*]})" >&2
+              elif ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
                 echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
               elif [[ "${!status}" == success ]] && jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
                 echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
