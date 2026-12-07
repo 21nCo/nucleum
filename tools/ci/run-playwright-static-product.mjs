@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -108,7 +109,7 @@ function run(command, args, options = {}) {
         ...process.env,
         ...(options.env ?? {})
       },
-      shell: process.platform === "win32",
+      shell: options.shell ?? (process.platform === "win32"),
       stdio: "inherit"
     });
 
@@ -254,10 +255,11 @@ async function main() {
     const reporterArgs = args.reporter ? [`--reporter=${args.reporter}`] : [];
     const retryArgs = args.retries ? [`--retries=${args.retries}`] : [];
     const workerArgs = args.workers ? [`--workers=${args.workers}`] : [];
+    const playwright = createRequire(path.join(e2eRoot, "package.json")).resolve("@playwright/test/cli");
     await run(
-      "npx",
+      process.execPath,
       [
-        "playwright",
+        playwright,
         "test",
         `--project=${args.product}`,
         ...args.passthrough,
@@ -268,6 +270,7 @@ async function main() {
       ],
       {
         cwd: e2eRoot,
+        shell: false,
         env: playwrightEnv(args.product, baseUrl)
       }
     );

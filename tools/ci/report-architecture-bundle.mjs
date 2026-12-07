@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdirSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import path from "node:path";
 
@@ -7,9 +7,9 @@ const budget = 10 * 1024 * 1024;
 let bytes = 0;
 let files = 0;
 
-for (const file of await readdir(assetRoot, { recursive: true, withFileTypes: true })) {
+for (const file of readdirSync(assetRoot, { recursive: true, withFileTypes: true })) {
   if (!file.isFile() || !/\.[cm]?js$/.test(file.name)) continue;
-  bytes += gzipSync(await readFile(path.join(file.parentPath, file.name))).byteLength;
+  bytes += gzipSync(readFileSync(path.join(file.parentPath, file.name))).byteLength;
   files++;
 }
 

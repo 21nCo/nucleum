@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci --legacy-peer-deps --ignore-scripts
       - name: Offline use and replay
         id: offline
         continue-on-error: true
@@ -70,10 +70,10 @@ jobs:
                 echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
                 jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
               else
-                echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)"
+                echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)" >&2
               fi
             done
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   web-performance:
     name: Architecture report / Web performance
@@ -89,7 +89,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --legacy-peer-deps
+      - run: npm ci --legacy-peer-deps --ignore-scripts
       - name: Build the static release bundle
         run: node tools/ci/run-playwright-static-product.mjs --product=nucleum --build-only
       - name: Bundle budget
@@ -98,14 +98,15 @@ jobs:
         run: |
           set -o pipefail
           node tools/ci/report-architecture-bundle.mjs 2>&1 | tee "$RUNNER_TEMP/architecture-bundle.log"
-      - run: npm exec --workspace e2e-playwright -- playwright install --with-deps chromium
+      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
       - name: Seed the 10,000-task profile through the dev harness
         env:
           APP_BASE_URL: http://127.0.0.1:5050
           E2E_AUTH_MODE: offline
           ARCHITECTURE_SEED: "1"
           ARCHITECTURE_PROFILE: ${{ runner.temp }}/architecture-profile.json
-        run: npm exec --workspace e2e-playwright -- playwright test --config=architecture.config.ts --project=nucleum --reporter=line
+        working-directory: apps/e2e-playwright
+        run: node ../../node_modules/@playwright/test/cli.js test --config=architecture.config.ts --project=nucleum --reporter=line
       - name: Launch budget
         id: launch
         continue-on-error: true
