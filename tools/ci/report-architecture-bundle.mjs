@@ -14,5 +14,5 @@ for (const file of await readdir(assetRoot, { recursive: true, withFileTypes: tr
 }
 
 if (!files) throw new Error("No built JavaScript assets found");
-console.log(`Web bundle: ${bytes} gzip bytes across ${files} JavaScript files (initial budget ${budget} bytes)`);
+console.log(`Web bundle: ${bytes} gzip bytes across ${files} JavaScript files (provisional total budget ${budget} bytes)`);
 if (bytes > budget) process.exitCode = 1;
