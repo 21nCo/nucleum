@@ -81,13 +81,26 @@ test("web launch to a visible editable local record", async () => {
       const title = page.getByTestId("task-name-input");
       try {
         await page.goto(url, { waitUntil: "commit", timeout: remaining() });
+        if (recordTimeout) {
+          const ready = await page.waitForFunction(label => {
+            const inputs = document.querySelectorAll(`[data-testid="task-name-input"]`);
+            if (inputs.length > 1) throw new Error("Expected one task title input");
+            const input = inputs[0];
+            if (input instanceof HTMLInputElement && input.value === label &&
+                !input.matches(":disabled") && !input.readOnly &&
+                input.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+              return performance.now();
+            }
+            return false;
+          }, taskLabel, { polling: "raf", timeout: remaining() });
+          return await ready.jsonValue();
+        }
         await expect(title).toHaveValue(taskLabel, { timeout: remaining() });
         await expect(title).toBeVisible({ timeout: remaining() });
         await expect(title).toBeEditable({ timeout: remaining() });
         return performance.now() - start;
       } catch (error) {
-        if (recordTimeout && (error instanceof errors.TimeoutError ||
-            (error instanceof Error && "matcherResult" in error))) return Infinity;
+        if (recordTimeout && error instanceof errors.TimeoutError) return Infinity;
         throw error;
       }
     } finally {
