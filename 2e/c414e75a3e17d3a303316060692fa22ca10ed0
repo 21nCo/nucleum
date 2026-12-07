@@ -1,0 +1,43 @@
+.github/workflows/publish-tag.yml
+  s_444b2d95dae358::t_8e688c84f29fa0 29-30
+packages/sdk-common/README.md
+  s_444b2d95dae358::t_f1a532f7859918 6,18-20
+packages/sdk-common/copy-license.mjs
+  s_444b2d95dae358::t_d2fe54b3dcd19e 1-3
+packages/sdk-common/packed-account-sdk.test.mjs
+  s_444b2d95dae358::t_d27dd3ac33dee3 1-134
+packages/sdk-common/verify.sh
+  s_444b2d95dae358::t_fb1c736fa88287 17,21,27-28
+packages/sdk-memotron/.gitignore
+  s_444b2d95dae358::t_68ae01f709d4fc 1
+packages/sdk-memotron/package.json
+  s_444b2d95dae358::t_1557b4457ea70b 30
+packages/sdk-nucleum/.gitignore
+  s_444b2d95dae358::t_5ccdf34c64def1 1
+packages/sdk-nucleum/package.json
+  s_444b2d95dae358::t_43003924ade108 30
+packages/sdk-pointron/.gitignore
+  s_444b2d95dae358::t_b3a4706961202f 1
+packages/sdk-pointron/package.json
+  s_444b2d95dae358::t_94a991c2da9da5 30
+packages/sdk-pointron/pointron/.gitignore
+  s_444b2d95dae358::t_5ec2f096045166 1
+packages/sdk-pointron/pointron/package.json
+  s_444b2d95dae358::t_62d29c79254050 29-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2ec414e75a3e17d3a303316060692fa22ca10ed0",
+  "prompts": {},
+  "sessions": {
+    "s_444b2d95dae358": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a252c3-1a58-76e1-b2a6-a1fd96804123",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
