@@ -64,7 +64,11 @@ async function readData<T>(response: Response): Promise<T> {
   return body.data;
 }
 
-it("replays a committed keyed upload with its session and only version after the first response is lost", async () => {
+it.each([
+  { name: "a committed keyed upload after the first response is lost", legacyState: null },
+  { name: "a keyed upload left in progress by FileFn 0.6", legacyState: "in_progress" },
+  { name: "a keyed upload already completed by FileFn 0.6", legacyState: "completed" }
+] as const)("replays $name with its session and only version", async ({ legacyState }) => {
   const database = memoryAdapter({ debug: false });
   const storage = createProxyStorage();
   const { app, services } = createAccountTestHarness({
@@ -104,27 +108,48 @@ it("replays a committed keyed upload with its session and only version after the
     headers: { ...headers, "content-length": String(bytes.length) },
     body: bytes
   }));
+  const db = wrapWithSchema(database, getSchema({ namespace }));
+  const sessionQuery = {
+    model: "uploadSessions",
+    namespace,
+    where: [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }]
+  };
+  const legacyColumns = { completionClaim: null, completionPublication: null };
+  if (legacyState === "in_progress") {
+    expect(await db.update({ ...sessionQuery, data: legacyColumns })).toMatchObject({
+      status: "in_progress",
+      ...legacyColumns
+    });
+  }
+
   const completeRequest = { method: "POST", headers };
   const dropped = await app.request(`${sessionUrl}/complete`, completeRequest);
   expect(dropped.status).toBe(200);
   await dropped.body?.cancel();
 
-  const db = wrapWithSchema(database, getSchema({ namespace }));
   const committed = await db.findOne<{
     fileId: string;
     completionVersionId: string;
     status: string;
-  }>({
-    model: "uploadSessions",
-    namespace,
-    where: [{ field: "uploadSessionId", operator: "eq", value: uploadSessionId }]
-  });
+  }>(sessionQuery);
   expect(committed).toMatchObject({
     status: "completed",
     fileId: expect.any(String),
     completionVersionId: expect.any(String)
   });
   assert(committed);
+  if (legacyState === "completed") {
+    expect(await db.update({ ...sessionQuery, data: legacyColumns })).toMatchObject({
+      ...committed,
+      ...legacyColumns
+    });
+    await db.update({
+      model: "files",
+      namespace,
+      where: [{ field: "fileId", operator: "eq", value: committed.fileId }],
+      data: { originVersionId: null }
+    });
+  }
 
   const restarted = new Hono();
   const fileFn = createAccountFileFn({ auth: services.auth, database, storage });
