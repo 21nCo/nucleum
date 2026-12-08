@@ -15,6 +15,13 @@
       "when": 1794567811262,
       "tag": "0001_upload_parts_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796728502706,
+      "tag": "0002_completion_replay",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ export const files = pgTable(
   metadata: json('metadata'),
   mimeType: text('mimeType').notNull(),
   name: text('name').notNull(),
+  originVersionId: text('originVersionId'),
   ownerId: text('ownerId').notNull(),
   policy: text('policy').notNull(),
   size: integer('size').notNull(),
@@ -55,6 +56,8 @@ export const uploadSessions = pgTable(
   'filefn_upload_sessions',
   {
   chunkSizeBytes: integer('chunkSizeBytes').notNull(),
+  completionClaim: text('completionClaim'),
+  completionPublication: json('completionPublication'),
   completionVersionId: text('completionVersionId'),
   createdAt: text('createdAt').notNull(),
   expiresAt: text('expiresAt').notNull(),
