@@ -17,12 +17,15 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends libheif-plugin-libde265 \
   && rm -rf /var/lib/apt/lists/*
 
-# The FileFn database module's adapter and Postgres driver, installed beside
-# the module: the base image keeps @superfunctions/db nested in its own
-# workspaces. Everything else (FileFn, sharp, the processors and the R2
-# adapter) resolves from the base image's /app/node_modules.
+# Install the published FileFn packages beside Nucleum's database module.
+# The inherited job server resolves the same packages from /app/node_modules.
+# Both use the base image's sharp built against the system libvips.
 RUN npm install --prefix /app/nucleum --omit=dev --no-save --no-package-lock --ignore-scripts \
-    @superfunctions/db@0.2.0 drizzle-orm@0.45.2 postgres@3.4.9
+    @filefn/server@0.7.5 @filefn/processing@0.4.2 \
+    @superfunctions/db@0.2.0 drizzle-orm@0.45.2 postgres@3.4.9 \
+  && ln -sfn /app/nucleum/node_modules/@filefn/server /app/node_modules/@filefn/server \
+  && ln -sfn /app/nucleum/node_modules/@filefn/processing /app/node_modules/@filefn/processing \
+  && rm -rf /app/nucleum/node_modules/sharp
 
 WORKDIR /app/nucleum
 COPY services/file-processing/src/ ./src/

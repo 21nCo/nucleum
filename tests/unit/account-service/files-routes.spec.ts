@@ -416,9 +416,6 @@ describe("account service /files", () => {
       });
 
     expect((await grant(grantee.actorId)).status).toBe(201);
-    expect(
-      (await grant(expiredGrantee.actorId, { expiresAt: new Date(Date.now() - 60_000).toISOString() })).status
-    ).toBe(201);
     const revoked = await grant(revokedGrantee.actorId);
     expect(revoked.status).toBe(201);
     const revoke = await request(
@@ -428,14 +425,24 @@ describe("account service /files", () => {
     );
     expect(revoke.status).toBeLessThan(300);
 
-    for (const user of [stranger, expiredGrantee, revokedGrantee]) {
-      expect((await request(testApp.app, `/files/${fileId}`, { headers: user.headers })).status).toBe(403);
-      expect((await replaceInit(user)).status).toBe(403);
-      const denied = await request(testApp.app, `/files/${fileId}`, {
-        method: "DELETE",
-        headers: user.headers
-      });
-      expect(denied.status).toBe(403);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const expiresAt = new Date(Date.now() + 60_000);
+      expect((await grant(expiredGrantee.actorId, { expiresAt: expiresAt.toISOString() })).status).toBe(201);
+      expect((await request(testApp.app, `/files/${fileId}`, { headers: expiredGrantee.headers })).status).toBe(200);
+      vi.setSystemTime(expiresAt.getTime() + 1);
+
+      for (const user of [stranger, expiredGrantee, revokedGrantee]) {
+        expect((await request(testApp.app, `/files/${fileId}`, { headers: user.headers })).status).toBe(403);
+        expect((await replaceInit(user)).status).toBe(403);
+        const denied = await request(testApp.app, `/files/${fileId}`, {
+          method: "DELETE",
+          headers: user.headers
+        });
+        expect(denied.status).toBe(403);
+      }
+    } finally {
+      vi.useRealTimers();
     }
 
     expect((await request(testApp.app, `/files/${fileId}`, { headers: grantee.headers })).status).toBe(200);
@@ -643,12 +650,14 @@ describe("account service /files", () => {
     for (const [path, headers] of downloads) {
       const response = await testApp.app.request(`${AUTHORITY}${path}`, { headers });
       expect(response.status, path).toBe(200);
-      expect(response.headers.get("content-type"), path).toBe("image/svg+xml");
+      expect(response.headers.get("content-type"), path).toBe("application/octet-stream");
       expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
       expect(response.headers.get("content-security-policy"), path).toBe(
         "sandbox; default-src 'none'"
       );
-      expect(response.headers.get("content-disposition"), path).toBe("attachment");
+      expect(response.headers.get("content-disposition"), path).toBe(
+        `attachment; filename="image.svg"; filename*=UTF-8''image.svg`
+      );
       expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(svg);
     }
 
