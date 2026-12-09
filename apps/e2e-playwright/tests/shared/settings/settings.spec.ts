@@ -1326,6 +1326,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       );
       test.setTimeout(90_000);
       await ensureInAppOnHome(page);
+      await expect(page).toHaveURL(/\/calendar\/[^/]+\/[^/?]+/);
       const calendarUrl = page.url();
       await page
         .getByRole("button", { name: /^Overview$/i })

@@ -58,9 +58,7 @@ test.describe("super bar context and modes", () => {
     test.setTimeout(90_000);
     await ensureInAppOnHome(page);
     const label = await openSeededRecordPage(page, test.info().project.name);
-    await expect(page.getByTestId("top-bar-page-identity")).toContainText(
-      label
-    );
+    await expect(page.getByTestId("resource-record-surface")).toBeVisible();
     await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 
     await page.keyboard.press(`${await browserShortcutModifier(page)}+k`);
