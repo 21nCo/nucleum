@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/e2e-test";
 import {
+  isStaticE2EBuild,
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
@@ -69,6 +70,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
     ),
     "This workflow uses the product's node record controls"
   );
+  test.skip(isStaticE2EBuild, "Pane focus fixtures require the Vite DataFn module");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
