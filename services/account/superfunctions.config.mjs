@@ -1,5 +1,51 @@
 import { defineConfig } from '@superfunctions/cli';
 import { getSchema as getFileFnSchema } from '@filefn/server';
+import { authfn, authFnPlugins } from 'authfn';
+import { authFnApiKeyPlugin } from '@authfn/api-keys';
+import { authFnEmailOtpPlugin } from '@authfn/email-otp';
+import { authFnMultiRegionPlugin } from '@authfn/multi-region';
+import { authFnNativeHandoffPlugin } from '@authfn/native-handoff';
+import { authFnPasswordPlugin } from '@authfn/password';
+import { authFnSchemaPlugin } from '@authfn/schema-plugin';
+import { authFnSocialOAuthPlugin } from '@authfn/social-oauth';
+import { authFnTwoFactorPlugin } from '@authfn/two-factor';
+import { ACCOUNT_AUTH_NAMESPACE } from './src/auth/constants.ts';
+import { nucleusWidgetTokenTables } from './src/plugins/widget-token.schema.ts';
+
+/**
+ * The plugin set of `createAccountAuthPlugins`, in its order and with its
+ * plugin names, built from the AuthFn 0.10.0 releases that declare AuthFn
+ * schema v3. A plugin's tables change only with its `schema` option, which
+ * the account never sets, so the runtime policies are left out. The Nucleus
+ * plugins contribute only their tables here; the widget-token tables are
+ * declared through AuthFn's schema-only plugin. Codegen uses the runtime AuthFn
+ * pins so that generation and the service use the same plugin schemas.
+ */
+export function accountAuthfnV3Plugins() {
+  return authFnPlugins(
+    authFnPasswordPlugin(),
+    authFnEmailOtpPlugin(),
+    authFnSocialOAuthPlugin(),
+    authFnTwoFactorPlugin(),
+    authFnApiKeyPlugin(),
+    authFnMultiRegionPlugin(),
+    authFnNativeHandoffPlugin(),
+    { name: 'nucleusLifecycle' },
+    authFnSchemaPlugin({ name: 'nucleusWidgetTokens', schema: nucleusWidgetTokenTables })
+  );
+}
+
+/**
+ * AuthFn schema source for `superfunctions generate-schema --library authfn`:
+ * AuthFn 0.10.0 `getSchema()` for the account plugin set, with the account
+ * `nucleus_account` table prefix. AuthFn tables live in the regional account
+ * database (`DATABASE_URL`). `authfn()` is side-effect free: it declares the
+ * app for codegen and builds no server.
+ */
+export const authfnSchemaSource = authfn({
+  namespace: ACCOUNT_AUTH_NAMESPACE,
+  plugins: accountAuthfnV3Plugins()
+});
 
 /**
  * FileFn schema source for `superfunctions generate-schema --library filefn`.
@@ -24,6 +70,6 @@ export default defineConfig({
         ?? 'postgres://postgres:postgres@127.0.0.1:5432/nucleus_account'
     }
   },
-  libraries: ['./src/auth.ts', './superfunctions.config.mjs'],
+  libraries: ['./superfunctions.config.mjs'],
   migrationsDir: './drizzle'
 });

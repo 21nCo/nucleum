@@ -1,3 +1,4 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { readable } from "svelte/store";
@@ -69,18 +70,7 @@ function registerNodeContext() {
 }
 
 describe("CommandBar context and modes", () => {
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = vi.fn();
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    }));
-  });
+  beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
     release?.();
