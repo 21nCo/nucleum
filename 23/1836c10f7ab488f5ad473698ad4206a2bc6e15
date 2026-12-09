@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/shared/space-seed.ts
+  s_f159e8abfa172d::t_a9846408d5f99a 5-10,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "231836c10f7ab488f5ad473698ad4206a2bc6e15",
+  "prompts": {},
+  "sessions": {
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
