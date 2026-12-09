@@ -18,7 +18,7 @@
     "@fontsource-variable/sen": "^5.2.6",
     "@fontsource-variable/space-grotesk": "^5.2.7",
     "@fontsource/noto-color-emoji": "^5.1.0",
-    "@sveltejs/kit": "^2.55.0",
+    "@sveltejs/kit": "^2.70.4",
     "svelte": "^5.55.0",
     "@21n/ui": "*",
     "posthog-js": "^1.154.0"
