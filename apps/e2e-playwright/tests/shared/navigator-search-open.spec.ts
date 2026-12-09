@@ -18,7 +18,9 @@ async function selectResultWithArrows(page: Page, label: string) {
   const targetIndex = labels.findIndex((text) => text.includes(label));
   await input.press("ArrowUp");
   await expect(results.first()).toHaveAttribute("data-active", "false");
-  for (let index = 0; index <= targetIndex; index += 1) {
+  await input.press("ArrowDown");
+  await expect(results.first()).toHaveAttribute("data-active", "true");
+  for (let index = 0; index < targetIndex; index += 1) {
     await input.press("ArrowDown");
   }
   await expect(target).toHaveAttribute("data-active", "true");
