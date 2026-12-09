@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
+  isStaticE2EBuild,
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
-import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import {
   blockExternalAuthRequests,
@@ -46,6 +46,15 @@ async function expectRecord(page: Page, label: string, body: string) {
   await expect(page.locator("#mdContent")).toContainText(body);
 }
 
+/** Checks the order, nesting, and active selection of the visible trail. */
+async function expectTrail(nodes: Locator, labels: string[], activeIndex: number) {
+  await expect(nodes.getByRole("button")).toHaveText(labels);
+  for (const [depth] of labels.entries()) {
+    await expect(nodes.nth(depth)).toHaveAttribute("data-trail-depth", String(depth));
+  }
+  await expect(nodes.nth(activeIndex)).toHaveAttribute("data-here", "true");
+}
+
 test("linked record access trail preserves order and selection across reload", async ({
   page,
   seed
@@ -54,6 +63,7 @@ test("linked record access trail preserves order and selection across reload", a
     !resolveSurfaceContract(requireE2EProduct(testInfo.project.name), "library.nodes"),
     "Requires the Nodes library to follow linked records"
   );
+  test.skip(isStaticE2EBuild, "Access trail fixtures require the Vite DataFn module");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -66,14 +76,10 @@ test("linked record access trail preserves order and selection across reload", a
     }))
   );
   const [a, b, c] = records;
-  await new DatafnSeedTransport(page, testInfo).mutate("node", [
-    { operation: "relate", id: a.id, relations: {
-      links: [{ $ref: b.id, fromResource: "node", toResource: "node" }]
-    } },
-    { operation: "relate", id: b.id, relations: {
-      links: [{ $ref: c.id, fromResource: "node", toResource: "node" }]
-    } }
-  ], { trackInserts: false });
+  await seed.memory.linkNodes([
+    { from: a.id, to: b.id },
+    { from: b.id, to: c.id }
+  ]);
 
   await openNodeRecordFromLibraryById(page, a.id);
   await expectRecord(page, a.label, "Access trail record A body");
@@ -88,11 +94,8 @@ test("linked record access trail preserves order and selection across reload", a
   await page.getByTestId("navigator-pill").click();
   const current = page.getByTestId("navigator-current-trail");
   const nodes = current.getByTestId("navigator-trail-item");
-  await expect(nodes.getByRole("button")).toHaveText(records.map((record) => record.label));
-  await expect(nodes.nth(0)).toHaveAttribute("data-trail-depth", "0");
-  await expect(nodes.nth(1)).toHaveAttribute("data-trail-depth", "1");
-  await expect(nodes.nth(2)).toHaveAttribute("data-trail-depth", "2");
-  await expect(nodes.nth(2)).toHaveAttribute("data-here", "true");
+  const labels = records.map((record) => record.label);
+  await expectTrail(nodes, labels, 2);
   await nodes.getByRole("button", { name: b.label, exact: true }).click();
   await expectRecord(page, b.label, "Access trail record B body");
   await expect(nodes.nth(1)).toHaveAttribute("data-here", "true");
@@ -102,6 +105,5 @@ test("linked record access trail preserves order and selection across reload", a
   }).toEqual({ ids: records.map((record) => record.id), active: 1 });
   await page.reload();
   await expectRecord(page, b.label, "Access trail record B body");
-  await expect(nodes.getByRole("button")).toHaveText(records.map((record) => record.label));
-  await expect(nodes.nth(1)).toHaveAttribute("data-here", "true");
+  await expectTrail(nodes, labels, 1);
 });
