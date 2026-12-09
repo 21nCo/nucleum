@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
+import {
+  isStaticE2EBuild,
+  requireE2EProduct,
+  resolveSurfaceContract
+} from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
@@ -39,14 +43,11 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
     !(hasTasks || hasCollections) || !(hasNodes || hasObjectives) || (!hasTasks && !hasNodes),
     "Requires two searchable resource types with product surface contracts"
   );
+  test.skip(isStaticE2EBuild, "Navigator fixtures require the Vite DataFn module");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
-  test.skip(
-    await seed.isStaticBuild(),
-    "Navigator fixtures require the Vite DataFn module"
-  );
   const term = `nav${randomUUID().replaceAll("-", "").slice(0, 10)}`;
   const noteBody = "A note opened from a cross-type navigator search";
   const primaryRecord = hasTasks
