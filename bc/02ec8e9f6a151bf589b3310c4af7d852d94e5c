@@ -1,0 +1,195 @@
+apps/e2e-playwright/tests/focus/active-session/session-items.spec.ts
+  s_5afe25476232ba::t_43671e6cb793fe 29,349,355-359,901-905,907,962-966
+apps/e2e-playwright/tests/focus/active-session/session-persistence.spec.ts
+  s_5afe25476232ba::t_758c47a51745b7 6,45,47-49,51,76-81,88,103-108,111-112
+apps/e2e-playwright/tests/focus/active-session/session-resilience.spec.ts
+  s_5afe25476232ba::t_9dcacdfdbe01d6 6,158-167,170-173,185-187
+apps/e2e-playwright/tests/focus/active-session/session-test-support.ts
+  s_5afe25476232ba::t_80df0789874f5e 2,72-76,78,80-88,90
+apps/e2e-playwright/tests/focus/calendar-activity.spec.ts
+  s_5afe25476232ba::t_57281cd23aea9c 3-7,74,76-78,94-101,123-126,131-134,150,155
+apps/e2e-playwright/tests/focus/focus-test-helpers.ts
+  s_5afe25476232ba::t_4ac26907a1953b 3-4,17-19,239-261,263-275,277-294
+apps/e2e-playwright/tests/focus/quick-focus.spec.ts
+  s_5afe25476232ba::t_91502f192989f2 13
+apps/e2e-playwright/tests/memory/capture-file-upload.spec.ts
+  s_5afe25476232ba::t_ed032f3c18a5d1 6,44
+apps/e2e-playwright/tests/memory/filefn-image-render.spec.ts
+  s_5afe25476232ba::t_76f55dca9a3a22 6,99
+apps/e2e-playwright/tests/memory/filefn-offline-capture.spec.ts
+  s_5afe25476232ba::t_e619c693e4309c 11
+apps/e2e-playwright/tests/memory/memory-test-helpers.ts
+  s_5afe25476232ba::t_c96d01647b79e7 13-18,68,76-99
+apps/e2e-playwright/tests/memory/nodes/context-menu.spec.ts
+  s_5afe25476232ba::t_4abcf67155a60f 1,445-447,449-458
+apps/e2e-playwright/tests/memory/nodes/markdown.spec.ts
+  s_5afe25476232ba::t_76d09c5cce71ad 359-362,364,366-367,866-869,890
+apps/e2e-playwright/tests/memory/nodes/record-page.spec.ts
+  s_5afe25476232ba::t_ffbe4d3c2e6713 354-359,362-363,365,367-370,389
+apps/e2e-playwright/tests/memotron/app-nav.spec.ts
+  s_5afe25476232ba::t_273ca875bb311c 1,9-36,64,78,88,91,100
+apps/e2e-playwright/tests/shared/context-overflow.spec.ts
+  s_5afe25476232ba::t_c35e4b7517cd6b 2-5,15,23-46,55-56,60,73,93-94,98-99
+apps/e2e-playwright/tests/shared/settings/data-settings-layout.spec.ts
+  s_5afe25476232ba::t_b48313c71ba7aa 1-113
+apps/e2e-playwright/tests/utils/helpers.ts
+  s_5afe25476232ba::t_3a23db082ad413 269-274,277-297
+apps/e2e-playwright/tests/utils/settings.ts
+  s_5afe25476232ba::t_f57205afef1564 10
+apps/memotron/package.json
+  s_5afe25476232ba::t_d7c848ce13e93c 77
+apps/memotron/vite.config.ts
+  s_5afe25476232ba::t_3efc2848e116a9 6,12,44,76
+apps/nucleus/package.json
+  s_5afe25476232ba::t_38f95cb7292317 74
+apps/nucleus/vite.config.ts
+  s_5afe25476232ba::t_f2a272b88f4ade 8,34,73,105
+apps/pointron/package.json
+  s_5afe25476232ba::t_8b941b60b45037 66
+apps/pointron/vite.config.ts
+  s_5afe25476232ba::t_f4168ba1ec8832 8,20,51,83
+client/composition/ComponentResolver.svelte
+  s_5afe25476232ba::t_63e4a03590931b 1-20,34-35,68,88-119,121-142
+client/composition/ComponentResolver.test.ts
+  s_5afe25476232ba::t_14862780352c02 1-120
+client/composition/layers/BaseLayer.svelte
+  s_5afe25476232ba::t_95ac449918e04a 11-14,135
+client/features/focus/elements/focusitem/FocusItemList.svelte
+  s_5afe25476232ba::t_8de13cb58b0cd0 299
+client/features/focus/session.store.ts
+  s_5afe25476232ba::t_4b27ab5e47da05 264,272-275,277,279,288,535,538,544-547
+client/features/focus/tasks/TaskRecords.svelte
+  s_5afe25476232ba::t_ffa8913c359fdd 251
+client/features/memory/graph/GlobalGraph.svelte
+  s_5afe25476232ba::t_ff8f2516c0b63a 12,45,210-222,290-302,306-316
+client/features/memory/graph/GlobalGraphUsingG6.svelte
+  s_5afe25476232ba::t_9e9a01f9b25a24 6-7,15,22,26-27,30-44,48,50,53,121-122,162-166,169
+client/features/memory/graph/NodeGraph.svelte
+  s_5afe25476232ba::t_38249252302cad 2,23-24,40-52,67-76,80-91
+client/features/memory/graph/NodeGraphUsingG6.svelte
+  s_5afe25476232ba::t_a438f760d8cb06 2-3,15,27,30-32,38-52,56,58,93,193-194,266-270,273
+client/features/memory/graph/graph-loading.svelte.ts
+  s_5afe25476232ba::t_c2810480b240f4 1-63
+client/features/memory/markdown/content/CodeContentUsingHighlight.svelte
+  s_5afe25476232ba::t_21a0686f25c433 1,42,44-55,57-80,82,95,126-154,158-165,174,217,220,251-252
+client/features/memory/markdown/content/code-block-highlighter.test.ts
+  s_5afe25476232ba::t_39dbbb077fbd29 1-57
+client/features/memory/markdown/content/code-block-highlighter.ts
+  s_5afe25476232ba::t_8efde5ac75ef91 1-152
+client/features/records/resource-action-keys.ts
+  s_5afe25476232ba::t_b914802c46f49b 78
+client/products/memotron/memotron.actions.ts
+  s_5afe25476232ba::t_3b007e6aa9c518 97-98
+client/products/nucleus/overview/NucleusOverview.svelte
+  s_5afe25476232ba::t_6cb9ad76d61afb 160
+client/products/pointron/pointron.actions.ts
+  s_5afe25476232ba::t_2534ed3c681f2e 558-559,582-583
+client/products/pointron/settings/SessionSettings.svelte
+  s_5afe25476232ba::t_4d52d550d8c301 63
+client/shared-state/commands/action.type.ts
+  s_5afe25476232ba::t_c927c923314e2b 19-22,31-32,50,53-54
+client/shared-state/commands/page-view-actions.ts
+  s_5afe25476232ba::t_028dc217ca34f4 35
+client/shell/navigation/browser-navigation.ts
+  s_5afe25476232ba::t_867fcb7af98783 14-49
+client/shell/paint/ResourceResolver.context.test.ts
+  s_5afe25476232ba::t_9ad5924234b27d 1-70
+client/shell/paint/ResourceResolver.svelte
+  s_5afe25476232ba::t_534789790e6160 3-8,11-15,18,22,28-29,36-52
+client/shell/rightPanel/right-panel-visibility.ts
+  s_5afe25476232ba::t_c53e024af1fc4a 9-13
+client/shell/topNav/contextZone/context-actions.test.ts
+  s_5afe25476232ba::t_7a02b5aa89cb9a 4-8,30-50
+client/shell/topNav/contextZone/context-actions.ts
+  s_5afe25476232ba::t_268c9c8ee41f0e 2,21-22,34-37,40-61,69-85,96
+client/surfaces/commandBar/CmdResults.page-key-hints.test.ts
+  s_5afe25476232ba::t_2c50439f259e4a 1,6,54
+client/surfaces/commandBar/CmdResults.resource-context.test.ts
+  s_5afe25476232ba::t_ade609b5e39c4d 1-116
+client/surfaces/commandBar/CmdResults.svelte
+  s_5afe25476232ba::t_82d80b4a0efa6d 5,32-39,55-56,66-68,77-78,90-95,109,113-114,127,130-133,135-146,246,266-268,296-299,309-311,321-329,398,404,406-407,411,419-420
+client/surfaces/commandBar/CmdResults.test.mocks.ts
+  s_5afe25476232ba::t_2d07f248fbc9a8 1-14
+client/surfaces/commandBar/CommandBar.context-badge.test.ts
+  s_5afe25476232ba::t_2895604b4c9ad3 1,58
+client/surfaces/commandBar/CommandBar.context.test.ts
+  s_5afe25476232ba::t_bdfc548f5243dc 1,73
+client/surfaces/commandBar/CommandBar.opening-command.test.ts
+  s_5afe25476232ba::t_28828ed1496011 1,60
+client/surfaces/commandBar/CommandBar.share-record.test.ts
+  s_5afe25476232ba::t_99b5ceea737ea6 1-112
+client/surfaces/commandBar/CommandBar.svelte
+  s_5afe25476232ba::t_845a22b0ce4e45 37-40,68-69,95,245-259,301,313,364-367
+client/surfaces/commandBar/CommandBar.test.browser.ts
+  s_5afe25476232ba::t_2e5fd9dbaa5218 1-15
+client/surfaces/commands/action-runner.ts
+  s_5afe25476232ba::t_b4febb44df2058 149
+client/surfaces/library/global-commands.ts
+  s_5afe25476232ba::t_56bad2d3ef1957 55
+client/surfaces/library/resourceBrowser/ResourceBrowser.svelte
+  s_5afe25476232ba::t_c2a75961871315 182
+client/surfaces/settings/DataSettings.svelte
+  s_5afe25476232ba::t_99a1381f4fd391 8,15,21-23
+client/surfaces/settings/SettingsAsModal.svelte
+  s_5afe25476232ba::t_a1cf31f18c8fd5 28-29,33-34,114,128-129,153,196-199
+client/surfaces/settings/asPage/SettingsAsPage.svelte
+  s_5afe25476232ba::t_e406b52fe3667b 13,25-29,39,51
+client/surfaces/settings/asPage/SettingsAsPageLayout.svelte
+  s_5afe25476232ba::t_cda53991cc733a 24,29-30,73-74
+client/surfaces/settings/data/StorageActions.svelte
+  s_5afe25476232ba::t_c5bbb8bcf0331b 64
+client/ui/compositions/charts/EChart.svelte
+  s_5afe25476232ba::t_aca69d96b0cee1 1-69,353,552,1396,1552
+client/ui/compositions/maps/PointInMap.svelte
+  s_5afe25476232ba::t_76dccf97e2e03c 2-4,6,13-14,25-35,37-50,53-66,71
+client/ui/compositions/maps/PointMap.svelte
+  s_5afe25476232ba::t_eb21f8e6aaa1dd 3-4,20-21,37,50,52-53,56-57,100,102,299,301
+client/ui/compositions/maps/maplibre.ts
+  s_5afe25476232ba::t_464f1f06a239f7 1,3-31,33
+client/ui/elements/input/input.type.ts
+  s_5afe25476232ba::t_60958771a9aef5 17-18
+client/ui/elements/text/formLabel/FormControlLabel.svelte
+  s_5afe25476232ba::t_12ea925041f286 7,11,18,23-24,29-31
+client/ui/elements/text/formLabel/FormControlLabel.wrap.test.ts
+  s_5afe25476232ba::t_b96cf1b7294d20 1-66
+client/ui/elements/text/formLabel/FormControlLabelWrapper.svelte
+  s_5afe25476232ba::t_21c2016113e029 46,49-52
+docs/adr/0001-dependency-closed-datafn-migration.md
+  s_5afe25476232ba::t_21dc1dbda7dd81 1-16
+docs/adr/0002-verify-fresh-and-upgrade-migrations.md
+  s_5afe25476232ba::t_29ce7c6cf56ce8 1-16
+docs/adr/0003-portable-ui-composition.md
+  s_5afe25476232ba::t_92b56d10c6c1a8 1-16
+docs/adr/README.md
+  s_5afe25476232ba::t_9c80e1a539ded0 1-22
+docs/quality.md
+  s_5afe25476232ba::t_bdec5baafd623b 1-22
+package-lock.json
+  s_5afe25476232ba::t_70d927542eefad 63,199,1229,2256,16545-16554,16834-16839,17127-17130,17133-17137,17143-17146,17149,17152,17155-17158,17161-17163,17166,17169-17172,17175,17178-17181,17184-17186,17192-17193,17196-17199,17204-17207,17211,17214,17217-17220,17223-17225,17228,17231-17234,17237,17240,17243-17246,17249-17251,17254,17257-17260,17263,17266-17269,17272-17274,17280-17283,17286,17292-17295,17297-17298,17301-17304,17307,17313-17316,17318-17319,17326,18014-18032,27801-27803,31106-31123,31809,31819,33210-33212,33216-33219,33225,33761-33780,33782-33787,33794,33801-33804,33812-33814,33832-33878,37745,37753-37754,37763-38105
+package.json
+  s_5afe25476232ba::t_a188489e080ad0 58
+tests/package.json
+  s_5afe25476232ba::t_888a366e2e1bc4 15-16,28
+tests/projects/client.vitest.config.ts
+  s_5afe25476232ba::t_bddcba81536f0d 4,15
+tools/check/architecture.mjs
+  s_5afe25476232ba::t_5a77817c656d72 580
+tools/highlight-grammar-aliases.mjs
+  s_5afe25476232ba::t_1922859c7c8149 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bc02ec8e9f6a151bf589b3310c4af7d852d94e5c",
+  "prompts": {},
+  "sessions": {
+    "s_5afe25476232ba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f68-da24-7e31-88e3-616d6669df84",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

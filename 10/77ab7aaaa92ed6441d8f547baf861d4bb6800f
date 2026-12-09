@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/shared/settings/settings.spec.ts
+  s_80e0633727fb61::t_bad0642e6ab19d 5,1329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1077ab7aaaa92ed6441d8f547baf861d4bb6800f",
+  "prompts": {},
+  "sessions": {
+    "s_80e0633727fb61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25993-7345-7571-8930-a43a6d5ad5f4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}

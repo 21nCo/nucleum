@@ -1,0 +1,23 @@
+client/features/memory/capture/Capture.svelte
+  s_fb5d1f2e3cb5d7::t_818845805305c6 3,21,44-47,128-130,135-137
+client/shared-state/shortcuts/shortcuts.store.ts
+  s_fb5d1f2e3cb5d7::t_c750dc977775d9 23-35
+client/shell/shortcuts/ShortcutRunner.svelte
+  s_fb5d1f2e3cb5d7::t_062bbade1af954 17-20,96-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c156fbc1ee648883245af0c546e43cba08a2f8e0",
+  "prompts": {},
+  "sessions": {
+    "s_fb5d1f2e3cb5d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24931-0fa0-73d1-9ef3-2735b9e346cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
