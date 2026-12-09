@@ -1,0 +1,20 @@
+apps/e2e-playwright/tests/shared/space-organize.spec.ts
+  s_f159e8abfa172d::t_7ce8530028de87 2,107-114
+  s_f159e8abfa172d::t_44298633deba2f 115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8936c86158fd9fcffa476a003d69ee6c8a835acc",
+  "prompts": {},
+  "sessions": {
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
