@@ -1,11 +1,32 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { LibraryTab, openLibraryAndTab, runCommand } from "../utils/helpers";
+import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import {
   getResourceRecordsContainer,
   getResourceThumbnail,
   getResourceThumbnailByLabel,
   requireResourceBrowseContract
 } from "../utils/resource-matrix";
+
+const datafnStorePath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
+
+/** Reads a note's stored star, returning undefined if DataFn cannot find the note. */
+export async function readNodeStarred(page: Page, id: string) {
+  return page.evaluate(
+    async ({ datafnStorePath, id }) => {
+      const { datafn } = await import(datafnStorePath);
+      const result = await datafn.node.query({ filters: { id } });
+      const note = result.data?.[0];
+      return note ? Boolean(note.isStarred) : undefined;
+    },
+    { id, datafnStorePath }
+  );
+}
+
+/** Locates the star action of the open node menu. */
+export function getNodeStarMenuItem(page: Page) {
+  return page.locator(".popover [data-context-menu-item-id='star']");
+}
 
 /** Supported entry points for opening the memory Capture surface. */
 export type CaptureEntryPoint = "command" | "ui";
