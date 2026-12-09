@@ -1,6 +1,7 @@
 import { createAsyncLocalRequestContext } from "@superfunctions/observability/node";
 import { Hono } from "hono";
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
+import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
 import {
@@ -137,6 +138,7 @@ async function openWorkerScope(
   const regionLookupStore = env.AUTHFN_REGION_LOOKUP
     ? createAccountCloudflareLookupStore(env.AUTHFN_REGION_LOOKUP)
     : undefined;
+  const totpKey = env.AUTHFN_TOTP_ENCRYPTION_KEY;
   const services = buildAccountServices({
     infra: {
       database: database.adapter,
@@ -165,6 +167,11 @@ async function openWorkerScope(
       observability,
       resolveClientIp: readCloudflareClientIp,
       workerColo
+    },
+    integrations: {
+      twoFactorKeyResolver: createAccountTotpKeyResolver(() =>
+        typeof totpKey === "string" ? totpKey : totpKey?.get()
+      )
     }
   });
 
@@ -204,6 +211,7 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
+    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY") continue;
     if (typeof value === "string") {
       target[key] = value;
       continue;
