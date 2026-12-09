@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
+import { isDatafnSeedAvailable } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
@@ -41,6 +42,10 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
+  test.skip(
+    !(await isDatafnSeedAvailable(page)),
+    "Navigator fixtures require the Vite DataFn module"
+  );
   const term = `nav${randomUUID().replaceAll("-", "").slice(0, 10)}`;
   const noteBody = "A note opened from a cross-type navigator search";
   const primaryRecord = hasTasks
@@ -105,9 +110,19 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   const retainedPrimaryIdentity = await expectAnyLocatorVisible(primaryIdentities);
   if (hasTasks) await expect(retainedPrimaryIdentity).toHaveValue(primaryRecord.label);
   else await expect(retainedPrimaryIdentity).toHaveText(primaryRecord.label);
+  const zone = page.getByTestId("top-bar-context-zone");
+  const focusPrimary = zone.getByRole("button", {
+    name: `Focus pane: ${primaryRecord.label}`,
+    exact: true
+  });
+  await focusPrimary.click();
+  await expect(zone.getByRole("button", {
+    name: `Focus pane: ${besideRecord.label}`,
+    exact: true
+  })).toBeVisible();
   await besidePane.getByText(noteBody, { exact: true }).click();
   await expect(
-    page.getByTestId("top-bar-context-zone").getByTestId("top-bar-page-title")
+    zone.getByTestId("top-bar-page-title")
       .getByText(besideRecord.label, { exact: true })
   ).toBeVisible();
 });
