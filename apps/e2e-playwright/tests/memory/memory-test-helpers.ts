@@ -10,13 +10,14 @@ import {
 
 const datafnStorePath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
 
-/** Reads a note's stored star through the application's DataFn client. */
+/** Reads a note's stored star, returning undefined if DataFn cannot find the note. */
 export async function readNodeStarred(page: Page, id: string) {
   return page.evaluate(
     async ({ datafnStorePath, id }) => {
       const { datafn } = await import(datafnStorePath);
       const result = await datafn.node.query({ filters: { id } });
-      return Boolean(result.data?.[0]?.isStarred);
+      const note = result.data?.[0];
+      return note ? Boolean(note.isStarred) : undefined;
     },
     { id, datafnStorePath }
   );

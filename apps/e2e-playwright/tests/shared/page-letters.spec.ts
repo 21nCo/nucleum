@@ -118,7 +118,7 @@ test.describe("page letters", () => {
     await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
     await closeMenu();
     await expect
-      .poll(() => readNodeStarred(page, node.id), {
+      .poll(async () => Boolean(await readNodeStarred(page, node.id)), {
         message: "S stars the open note in the datafn store",
         timeout: 10_000
       })
@@ -139,7 +139,7 @@ test.describe("page letters", () => {
     });
     await closeMenu();
     await expect
-      .poll(() => readNodeStarred(page, node.id), {
+      .poll(async () => Boolean(await readNodeStarred(page, node.id)), {
         message: "S again unstars the open note in the datafn store",
         timeout: 10_000
       })
@@ -251,7 +251,7 @@ test.describe("page letters", () => {
     await expect(page.locator("[contenteditable]:focus")).toHaveCount(0);
     await page.keyboard.press("s");
     await expect
-      .poll(() => readNodeStarred(page, node.id), {
+      .poll(async () => Boolean(await readNodeStarred(page, node.id)), {
         message: "S after Escape stars the note",
         timeout: 10_000
       })

@@ -133,7 +133,7 @@ test.describe("single-key shortcuts setting", () => {
         page.locator(".popover").getByTestId("context-menu-item-hotkey")
       ).toHaveCount(0);
       await closeMenu();
-      expect(await readNodeStarred(page, node.id)).toBe(false);
+      expect(Boolean(await readNodeStarred(page, node.id))).toBe(false);
       expect(page.url()).toBe(noteUrl);
       await expect(page).not.toHaveURL(/\/calendar(\/|$|\?)/);
       await expect(page).not.toHaveURL(/navigator/);
@@ -163,7 +163,7 @@ test.describe("single-key shortcuts setting", () => {
       await blurActiveElement(page);
       await page.keyboard.press("s");
       await expect
-        .poll(() => readNodeStarred(page, node.id), {
+        .poll(async () => Boolean(await readNodeStarred(page, node.id)), {
           message: "S stars the open note once single-key shortcuts are on",
           timeout: 10_000
         })
