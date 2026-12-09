@@ -1,0 +1,21 @@
+apps/e2e-playwright/tests/fixtures/datafn-seed.ts
+  s_f159e8abfa172d::t_d8a94bac85b147 10-17
+apps/e2e-playwright/tests/shared/navigator-search-open.spec.ts
+  s_f159e8abfa172d::t_d8a94bac85b147 4,45-48,113-122,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd30be42fd46d22d38df5ca96ad735f6764c4923",
+  "prompts": {},
+  "sessions": {
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
