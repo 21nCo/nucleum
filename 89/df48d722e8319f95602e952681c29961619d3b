@@ -1,0 +1,39 @@
+packages/sdk-common/generate.mjs
+  s_b8efc8e659e59b::t_562cd8f98c24d5 64-78,90
+packages/sdk-common/packed-account-sdk.test.mjs
+  s_b8efc8e659e59b::t_e1f44ec9639b01 98,105,118
+packages/sdk-common/packed-sdk.test.mjs
+  s_72f86e2c94a120::t_af91217754a90d 77-92,112-126
+packages/sdk-memotron/README.md
+  s_72f86e2c94a120::t_010422f44dd5a0 19-28
+packages/sdk-nucleum/README.md
+  s_72f86e2c94a120::t_a9be97dc7d3754 19-28
+packages/sdk-pointron/README.md
+  s_72f86e2c94a120::t_f295083830af46 19-28
+packages/sdk-pointron/pointron/README.md
+  s_72f86e2c94a120::t_db95ce8b84db2f 29-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89df48d722e8319f95602e952681c29961619d3b",
+  "prompts": {},
+  "sessions": {
+    "s_72f86e2c94a120": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a252e4-0a80-75f0-af65-fc2f37c80a5f",
+        "model": "unknown"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_b8efc8e659e59b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7c00de52-0827-4351-b750-0bb4d5e3c69d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

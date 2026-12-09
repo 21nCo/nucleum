@@ -1,0 +1,21 @@
+packages/sdk-common/README.md
+  s_d64a464c67eb60::t_adaf779d5691ec 4-5
+packages/sdk-common/release-tarball.mjs
+  s_d64a464c67eb60::t_d11a9d1a8b0abd 2,24-26,32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89d2fa14f5d21f86867e989ce80a4b565b2d5dfc",
+  "prompts": {},
+  "sessions": {
+    "s_d64a464c67eb60": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2335ea11-1127-4b1d-a140-919d62f04beb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
