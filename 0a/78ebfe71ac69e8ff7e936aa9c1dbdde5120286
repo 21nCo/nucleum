@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/utils/surface-contracts.ts
+  s_80e0633727fb61::t_bad0642e6ab19d 141-143,146-147,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a78ebfe71ac69e8ff7e936aa9c1dbdde5120286",
+  "prompts": {},
+  "sessions": {
+    "s_80e0633727fb61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25993-7345-7571-8930-a43a6d5ad5f4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
