@@ -6,7 +6,7 @@ import {
 } from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
-import { ensureInAppOnHome, runCommand } from "../utils/helpers";
+import { ensureInAppOnHome, getE2EAuthMode, runCommand } from "../utils/helpers";
 import { expectSurfaceVisible } from "../utils/surface-contracts";
 
 test("create a space, organize two resource types, rename and pin it, and retain everything after reload", async ({
@@ -14,6 +14,7 @@ test("create a space, organize two resource types, rename and pin it, and retain
   seed
 }, testInfo) => {
   test.skip(isStaticE2EBuild, "Space fixtures require the Vite DataFn module");
+  test.skip(getE2EAuthMode() !== "offline", "Space pinning requires an isolated account");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -75,6 +76,7 @@ test("create a space, organize two resource types, rename and pin it, and retain
   await page.getByRole("button", { name: "Pin to app menu", exact: true }).click();
   const pinned = page.getByTestId("app-menu-pinned-spaces").getByRole("button", { name: renamedName, exact: true });
   await expect(pinned).toBeVisible();
+  await seed.spaces.waitForSavedPin(spaceId);
 
   const calendar = page.getByRole("button", { name: "Calendar", exact: true });
   await calendar.click();

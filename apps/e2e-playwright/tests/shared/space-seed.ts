@@ -69,6 +69,24 @@ export class SpaceSeed {
     return this.createdSpaceId as string;
   }
 
+  /** Waits for the UI pin to reach the persisted app menu. */
+  async waitForSavedPin(id: string) {
+    await expect
+      .poll(
+        () => this.page.evaluate(
+          async ({ appMenuPath, datafnPath, id }) => {
+            const { appMenuStore } = await import(appMenuPath);
+            const { datafn } = await import(datafnPath);
+            const saved = await datafn.kv.get("appMenu");
+            return appMenuStore.isSpacePinned(id, saved ?? {});
+          },
+          { appMenuPath, datafnPath, id }
+        ),
+        { message: `Space ${id} is pinned in the persisted app menu` }
+      )
+      .toBe(true);
+  }
+
   /** Removes tracked pins before the DataFn transport removes the space records. */
   async cleanupPins() {
     const failures: string[] = [];
