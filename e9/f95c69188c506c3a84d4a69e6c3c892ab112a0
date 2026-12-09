@@ -1,0 +1,45 @@
+services/account/README.md
+  h_a39f9495f9ec1d 471-479,550-559
+  s_f00a2eaac209cc::t_4aa5a33c09205a 480-489,560-579
+.github/workflows/account-service-deploy.yml
+  s_f21076a1258905::t_6c28767c4bf00c 29-32,85-88,113-120,123-126,132,167-221
+.github/workflows/frontend-cloudflare-deploy.yml
+  s_79ecff1a9a0c10::t_11d23ddd890df8 11-15,38-41,57,65-68,100-103,150-165,170-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e9f95c69188c506c3a84d4a69e6c3c892ab112a0",
+  "prompts": {},
+  "humans": {
+    "h_a39f9495f9ec1d": {
+      "author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_79ecff1a9a0c10": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fda-54c6-7fb1-a5bf-cc86798741fe",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_f00a2eaac209cc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250cc-f380-72a3-be8a-cc48d95d00d0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_f21076a1258905": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "058f180f-ce47-41d2-82d4-769386ebb6e4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+.github/workflows/account-service-deploy.yml
+  s_b542ef17385305::t_d265061382b6e7 30-31
+.github/workflows/frontend-cloudflare-deploy.yml
+  s_b542ef17385305::t_9f061295ff9726 39-40
+tests/unit/account-service/dev-rollout.spec.ts
+  s_0b69746b0c6e0a::t_8246210be3d188 1-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b8b44d42ee020949932f6302402a24b8b24474c",
+  "prompts": {},
+  "sessions": {
+    "s_0b69746b0c6e0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f53-0b16-7080-b608-581267408953",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    },
+    "s_b542ef17385305": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a250b4-410d-7511-87e6-e19de7a74d09",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

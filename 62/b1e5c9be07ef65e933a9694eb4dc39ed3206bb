@@ -1,0 +1,23 @@
+.github/workflows/architecture-report.yml
+  s_7bccdc008abed6::t_903abb2bb1c680 56-58,64,67,73
+apps/e2e-playwright/benchmarks/launch.spec.ts
+  s_7bccdc008abed6::t_df82e1933fa181 36,51-52,55-59,67-70,72,76,79,82-86,92-106,109
+tools/ci/report-architecture-bundle.mjs
+  s_7bccdc008abed6::t_c650a618f1333f 5,11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "62b1e5c9be07ef65e933a9694eb4dc39ed3206bb",
+  "prompts": {},
+  "sessions": {
+    "s_7bccdc008abed6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc0-c4bd-7532-9ecc-e05c5f578d9d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}

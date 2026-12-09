@@ -1,0 +1,14 @@
+services/account/README.md
+  h_a39f9495f9ec1d 471-479,540-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b3941953827aff86b7c5a6bcb255f8d70eb767a",
+  "prompts": {},
+  "humans": {
+    "h_a39f9495f9ec1d": {
+      "author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
