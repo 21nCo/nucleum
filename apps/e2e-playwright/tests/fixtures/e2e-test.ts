@@ -8,6 +8,8 @@ import { DatafnSeedTransport } from "./datafn-seed";
 export type E2ESeed = {
   collections: CollectionSeed;
   focus: FocusSeed;
+  /** Whether DataFn fixture imports fall back to the static app shell. */
+  isStaticBuild: () => Promise<boolean>;
   memory: MemorySeed;
 };
 
@@ -22,6 +24,7 @@ export const test = base.extend<E2EFixtures>({
     await use({
       collections: new CollectionSeed(transport),
       focus: new FocusSeed(transport),
+      isStaticBuild: () => transport.isStaticBuild(),
       memory: new MemorySeed(transport)
     });
     const cleanupFailures = await transport.cleanup();

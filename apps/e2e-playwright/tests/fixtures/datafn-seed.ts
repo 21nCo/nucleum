@@ -7,14 +7,6 @@ const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
 
-/** Checks that the app serves the Vite source module required by seed fixtures. */
-export function isDatafnSeedAvailable(page: Page) {
-  return page.evaluate(async (modulePath) => {
-    const response = await fetch(modulePath);
-    return response.ok && /javascript/.test(response.headers.get("content-type") ?? "");
-  }, datafnStorePath);
-}
-
 export type DatafnSeedResource =
   | "collection"
   | "node"
@@ -84,6 +76,15 @@ export class DatafnSeedTransport {
   ) {
     this.projectName = testInfo.project.name;
     this.identity = resolveTestIdentity(testInfo);
+  }
+
+  /** Detects the static app shell served in place of a Vite source module. */
+  async isStaticBuild() {
+    return this.page.evaluate(async (modulePath) => {
+      const response = await fetch(modulePath);
+      return response.ok &&
+        (response.headers.get("content-type") ?? "").startsWith("text/html");
+    }, datafnStorePath);
   }
 
   /** Creates a schema-compatible resource ID with test-scoped identity. */

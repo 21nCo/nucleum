@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
-import { isDatafnSeedAvailable } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
@@ -45,7 +44,7 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
   test.skip(
-    !(await isDatafnSeedAvailable(page)),
+    await seed.isStaticBuild(),
     "Navigator fixtures require the Vite DataFn module"
   );
   const term = `nav${randomUUID().replaceAll("-", "").slice(0, 10)}`;
