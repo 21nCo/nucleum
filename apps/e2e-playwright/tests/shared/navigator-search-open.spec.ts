@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
-import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
@@ -17,6 +16,7 @@ async function selectResultWithArrows(page: Page, label: string) {
   const labels = await results.allTextContents();
   const targetIndex = labels.findIndex((text) => text.includes(label));
   await input.press("ArrowUp");
+  await expect(results.first()).toHaveAttribute("data-active", "false");
   for (let index = 0; index <= targetIndex; index += 1) {
     await input.press("ArrowDown");
   }
@@ -51,26 +51,12 @@ test("navigator finds two resource types, opens a keyboard selection, and opens 
         label: `${term} note`,
         content: `${"<p>Navigator note content</p>".repeat(60)}<p>${noteBody}</p>`
       })
-    : await seed.focus.objective({ label: `${term} objective` });
+    : await seed.focus.objective({
+        label: `${term} objective`,
+        description: noteBody
+      });
   if (!hasTasks) {
-    await new DatafnSeedTransport(page, testInfo).mutate("node", {
-      operation: "relate",
-      id: besideRecord.id,
-      relations: {
-        collections: [{ $ref: primaryRecord.id, fromResource: "node", sortOrder: 0 }]
-      }
-    }, { trackInserts: false });
-  }
-  if (!hasNodes) {
-    await new DatafnSeedTransport(page, testInfo).mutate("objective", {
-      operation: "merge",
-      id: besideRecord.id,
-      record: { description: { blocks: [{
-        id: `block:${randomUUID()}`,
-        body: noteBody,
-        contentType: "SIMPLE_TEXT"
-      }] } }
-    }, { trackInserts: false });
+    await seed.collections.addNodes(primaryRecord.id, [besideRecord.id]);
   }
 
   await page.getByTestId("navigator-pill").click();

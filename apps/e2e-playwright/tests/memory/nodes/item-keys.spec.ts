@@ -1,6 +1,5 @@
-import type { Page, TestInfo } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
-import { DatafnSeedTransport } from "../../fixtures/datafn-seed";
 import { expect, test, type E2ESeed } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome, LibraryTab } from "../../utils/helpers";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
@@ -84,7 +83,7 @@ async function openSeededLibrary(page: Page) {
  * Seeds a node collection holding three seeded nodes and opens it. The
  * relations go away with the records the seed fixture deletes.
  */
-async function openSeededNodeCollection(page: Page, testInfo: TestInfo) {
+async function openSeededNodeCollection(page: Page) {
   await ensureInAppOnHome(page);
   const nodes = await e2eSeed.memory.nodes(3, {
     prefix: "E2E collection item keys node"
@@ -93,19 +92,7 @@ async function openSeededNodeCollection(page: Page, testInfo: TestInfo) {
     prefix: "E2E item keys collection",
     resource: "node"
   });
-  await new DatafnSeedTransport(page, testInfo).mutate(
-    "node",
-    nodes.map((node, index) => ({
-      operation: "relate" as const,
-      id: node.id,
-      relations: {
-        collections: [
-          { $ref: collection.id, fromResource: "node", sortOrder: index }
-        ]
-      }
-    })),
-    { trackInserts: false }
-  );
+  await e2eSeed.collections.addNodes(collection.id, nodes.map((node) => node.id));
   await page.goto(
     `/collection_browse?selected=${encodeURIComponent(
       collection.id
@@ -384,9 +371,9 @@ test.describe("nodes - item keys", () => {
 
   test("arrow keys, Space and Enter work in a node collection's list", async ({
     page
-  }, testInfo) => {
+  }) => {
     test.setTimeout(90_000);
-    const nodeIds = await openSeededNodeCollection(page, testInfo);
+    const nodeIds = await openSeededNodeCollection(page);
 
     await page.keyboard.press("ArrowDown");
     const first = await highlightedId(page);
