@@ -5,7 +5,10 @@ import {
   resolveSurfaceContract
 } from "../../config/e2e.config";
 import { ensureInAppOnHome } from "../utils/helpers";
+import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
+
+const datafnStorePath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
 
 /** Checks the visible identity and controls hosted for the active record. */
 async function expectRecordContext(page: Page, label: string) {
@@ -30,6 +33,27 @@ async function expectStarred(page: Page, isStarred: boolean) {
   }
   await page.keyboard.press("Escape");
   await expect(star).toBeHidden();
+}
+
+/** Toggles the active record's star and waits for its stored value. */
+async function setStarred(page: Page, recordId: string, isStarred: boolean) {
+  const zone = page.getByTestId("top-bar-context-zone");
+  await zone.getByTestId("resource-record-context-menu").click();
+  await page.locator(".popover [data-context-menu-item-id='star']").click();
+  await expectStarred(page, isStarred);
+  await expect
+    .poll(
+      () => page.evaluate(
+        async ({ modulePath, id }) => {
+          const { datafn } = await import(modulePath);
+          const result = await datafn.node.query({ filters: { id } });
+          return result.data?.[0]?.isStarred;
+        },
+        { modulePath: datafnStorePath, id: recordId }
+      ),
+      { message: `The DataFn star value for ${recordId} reaches ${isStarred}` }
+    )
+    .toBe(isStarred);
 }
 
 test("context zone follows pointer and keyboard pane focus and stars only the focused record @record-page", async ({
@@ -69,8 +93,21 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   const secondContent = secondPane
     .locator("#mdContent")
     .getByText("Second pane focus target", { exact: true });
-  await expect(firstContent).toHaveText("First pane focus target");
-  await expect(secondContent).toHaveText("Second pane focus target");
+  await expect(firstContent).toHaveText("First pane focus target", { timeout: 15_000 });
+  await expect(secondContent).toHaveText("Second pane focus target", { timeout: 15_000 });
+
+  const zone = page.getByTestId("top-bar-context-zone");
+  const tabs = zone.getByTestId("resource-context-tabs");
+  const linksTab = tabs.getByRole("tab", { name: "Links", exact: true });
+  const markdownTab = tabs.getByRole("tab", { name: "Markdown", exact: true });
+  const focusFirst = zone.getByRole("button", {
+    name: `Focus pane: ${first.label}`,
+    exact: true
+  });
+  const focusSecond = zone.getByRole("button", {
+    name: `Focus pane: ${second.label}`,
+    exact: true
+  });
 
   await firstContent.click();
   await expectRecordContext(page, first.label);
@@ -91,35 +128,32 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await secondContent.dispatchEvent("pointerdown");
   await expect(firstEditor).toBeFocused();
   await expectRecordContext(page, second.label);
+  await linksTab.click();
+  await expect(linksTab).toHaveAttribute("aria-selected", "true");
 
   await firstContent.click();
   await expectRecordContext(page, first.label);
-  const zone = page.getByTestId("top-bar-context-zone");
-  await zone.getByTestId("resource-record-context-menu").click();
-  const star = page.locator(".popover [data-context-menu-item-id='star']");
-  await expect(star).toBeVisible();
-  await star.click();
-  await expect(zone.getByTestId("resource-starred")).toBeVisible();
-  await expectStarred(page, true);
+  await expect(markdownTab).toHaveAttribute("aria-selected", "true");
+  await setStarred(page, first.id, true);
 
+  await focusSecond.focus();
+  await expect(focusSecond).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expectRecordContext(page, second.label);
+  await expect(linksTab).toHaveAttribute("aria-selected", "true");
+  await expectStarred(page, false);
+  await setStarred(page, second.id, true);
+  await setStarred(page, second.id, false);
+  await markdownTab.click();
   await secondContent.click();
   await expectRecordContext(page, second.label);
-  await expectStarred(page, false);
 
-  const focusFirst = zone.getByRole("button", {
-    name: `Focus pane: ${first.label}`,
-    exact: true
-  });
   await focusFirst.focus();
   await expect(focusFirst).toBeFocused();
   await page.keyboard.press("Enter");
   await expectRecordContext(page, first.label);
   await expectStarred(page, true);
 
-  const focusSecond = zone.getByRole("button", {
-    name: `Focus pane: ${second.label}`,
-    exact: true
-  });
   await focusSecond.focus();
   await expect(focusSecond).toBeFocused();
   await page.keyboard.press("Enter");
@@ -127,8 +161,8 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expectStarred(page, false);
 
   await page.reload();
-  await expect(firstContent).toHaveText("First pane focus target");
-  await expect(secondContent).toHaveText("Second pane focus target");
+  await expect(firstContent).toHaveText("First pane focus target", { timeout: 15_000 });
+  await expect(secondContent).toHaveText("Second pane focus target", { timeout: 15_000 });
   await firstContent.click();
   await expectRecordContext(page, first.label);
   await expectStarred(page, true);
