@@ -29,6 +29,7 @@ export type SeededSessionDetailFixture = {
 
 export type SeedObjectiveOptions = {
   color?: number;
+  description?: string;
   isPinnedForQuickFocus?: boolean;
   label?: string;
   parentId?: string | null;
@@ -83,6 +84,19 @@ export class FocusSeed {
           status: options.status ?? "NOT_STARTED",
           isPinnedForQuickFocus: options.isPinnedForQuickFocus ?? false,
           ...(options.color === undefined ? {} : { color: options.color }),
+          ...(options.description === undefined
+            ? {}
+            : {
+                description: {
+                  blocks: [
+                    {
+                      id: this.transport.createEmbeddedId("block"),
+                      body: options.description,
+                      contentType: "SIMPLE_TEXT"
+                    }
+                  ]
+                }
+              }),
           ...(options.parentId === undefined
             ? {}
             : { parentId: options.parentId }),
