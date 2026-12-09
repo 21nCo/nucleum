@@ -6,6 +6,7 @@ import { resolveRepoFsImportPath } from "../utils/repo-fs";
 const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
+const mutationUtilsPath = resolveRepoFsImportPath("client/datafn/mutation.utils.ts");
 
 export type DatafnSeedResource =
   | "collection"
@@ -14,6 +15,7 @@ export type DatafnSeedResource =
   | "property"
   | "session"
   | "sessionLog"
+  | "space"
   | "task"
   | "view";
 
@@ -96,6 +98,11 @@ export class DatafnSeedTransport {
     return `${prefix}:e2e_${this.identity}_${this.sequence}`;
   }
 
+  /** Adds a record created outside a fixture mutation to automatic teardown. */
+  trackInserted(resource: DatafnSeedResource, id: string) {
+    this.insertedRecords.push({ resource, id });
+  }
+
   /** Applies one resource's mutations and tracks inserted records for teardown. */
   async mutate(
     resource: DatafnSeedResource,
@@ -118,7 +125,7 @@ export class DatafnSeedTransport {
     if (options.trackInserts === false) return;
     for (const mutation of mutations) {
       if (mutation.operation !== "insert") continue;
-      this.insertedRecords.push({ id: mutation.id, resource });
+      this.trackInserted(resource, mutation.id);
     }
   }
 
@@ -133,14 +140,16 @@ export class DatafnSeedTransport {
       seen.add(key);
       try {
         await this.page.evaluate(
-          async ({ modulePath, record }) => {
+          async ({ modulePath, mutationUtilsPath, record }) => {
             const { datafn } = await import(modulePath);
-            await datafn.table(record.resource).mutate({
+            const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
+            const result = await datafn.table(record.resource).mutate({
               operation: "delete",
               id: record.id
             });
+            assertDatafnMutationSucceeded(result);
           },
-          { modulePath: datafnStorePath, record }
+          { modulePath: datafnStorePath, mutationUtilsPath, record }
         );
       } catch (error) {
         failures.push(`${key}: ${(error as Error).message}`);
