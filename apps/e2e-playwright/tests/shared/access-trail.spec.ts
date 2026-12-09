@@ -11,7 +11,7 @@ import {
   getLinkedNodeItem,
   openNodeRecordFromLibraryById
 } from "../memory/memory-test-helpers";
-import { ensureInAppOnHome } from "../utils/helpers";
+import { ensureInAppOnHome, getE2EAuthMode } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
@@ -40,10 +40,22 @@ async function openLinks(page: Page) {
 
 /** Verifies the record identity and its unique visible body after navigation. */
 async function expectRecord(page: Page, label: string, body: string) {
-  const title = page.locator("[data-context-zone-pane='page']").getByPlaceholder("Node title", { exact: true });
+  const pane = page.locator("[data-context-zone-pane='page']");
+  const title = pane.getByPlaceholder("Node title", { exact: true });
   await expect(title).toBeVisible();
   await expect(title).toHaveText(label);
-  await expect(page.locator("#mdContent")).toContainText(body);
+  await expect(pane.locator("#mdContent").getByText(body, { exact: true })).toBeVisible();
+}
+
+/** Reopens the navigator if choosing a row or reloading closed it. */
+async function openCurrentTrail(page: Page) {
+  const params = new URL(page.url()).searchParams;
+  if (params.get("panel") !== "navigator" && params.get("overlay") !== "navigator") {
+    await page.getByTestId("navigator-pill").click();
+  }
+  const current = page.getByTestId("navigator-current-trail");
+  await expect(current).toBeVisible();
+  return current.getByTestId("navigator-trail-item");
 }
 
 /** Checks the order, nesting, and active selection of the visible trail. */
@@ -52,6 +64,7 @@ async function expectTrail(nodes: Locator, labels: string[], activeIndex: number
   for (const [depth] of labels.entries()) {
     await expect(nodes.nth(depth)).toHaveAttribute("data-trail-depth", String(depth));
   }
+  await expect(nodes.and(nodes.page().locator('[data-here="true"]'))).toHaveCount(1);
   await expect(nodes.nth(activeIndex)).toHaveAttribute("data-here", "true");
 }
 
@@ -64,6 +77,7 @@ test("linked record access trail preserves order and selection across reload", a
     "Requires the Nodes library to follow linked records"
   );
   test.skip(isStaticE2EBuild, "Access trail fixtures require the Vite DataFn module");
+  test.skip(getE2EAuthMode() !== "offline", "The access trail requires an isolated account");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -91,19 +105,17 @@ test("linked record access trail preserves order and selection across reload", a
     await expectRecord(page, record.label, `Access trail record ${name} body`);
   }
 
-  await page.getByTestId("navigator-pill").click();
-  const current = page.getByTestId("navigator-current-trail");
-  const nodes = current.getByTestId("navigator-trail-item");
+  const nodes = await openCurrentTrail(page);
   const labels = records.map((record) => record.label);
   await expectTrail(nodes, labels, 2);
   await nodes.getByRole("button", { name: b.label, exact: true }).click();
   await expectRecord(page, b.label, "Access trail record B body");
-  await expect(nodes.nth(1)).toHaveAttribute("data-here", "true");
+  await expectTrail(await openCurrentTrail(page), labels, 1);
 
   await expect.poll(() => readStoredTrail(page), {
     message: "The stored access trail contains A, B, C with B active before reload"
   }).toEqual({ ids: records.map((record) => record.id), active: 1 });
   await page.reload();
   await expectRecord(page, b.label, "Access trail record B body");
-  await expectTrail(nodes, labels, 1);
+  await expectTrail(await openCurrentTrail(page), labels, 1);
 });
