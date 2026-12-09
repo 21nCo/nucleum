@@ -322,8 +322,9 @@ async function captureOfflineThenLeave() {
 }
 
 async function leave(page: Page) {
-  page.uploadReplay.stopUploadReplayForSession();
+  const replayStopped = page.uploadReplay.stopUploadReplayForSession();
   page.account.set(signedOut);
+  await replayStopped;
   await page.datafnStore.destroyNucleumDatafn();
 }
 

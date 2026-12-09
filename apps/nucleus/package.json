@@ -67,7 +67,7 @@
     "vite": "^7.3.8",
     "vite-plugin-monaco-editor": "^1.1.0",
     "vite-plugin-top-level-await": "^1.4.1",
-    "vitest": "3.2.7"
+    "vitest": "4.1.12"
   },
   "dependencies": {
     "@21n/fonts": "^1.0.1",

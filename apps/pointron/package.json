@@ -59,7 +59,7 @@
     "vite-plugin-monaco-editor": "^1.1.0",
     "vite-plugin-node-polyfills": "^0.28.0",
     "vite-plugin-top-level-await": "^1.4.4",
-    "vitest": "3.2.7"
+    "vitest": "4.1.12"
   },
   "type": "module",
   "dependencies": {

@@ -1,10 +1,10 @@
 import path from "node:path";
 
-import { defineConfig } from "vitest/config";
+import { defineProject } from "vitest/config";
 
-import { alias, basePlugins, baseSetupFile, coverageConfig, repoRoot } from "../vitest.base";
+import { alias, basePlugins, baseSetupFile, repoRoot } from "../vitest.base";
 
-export default defineConfig({
+export default defineProject({
   root: repoRoot,
   plugins: basePlugins,
   resolve: { alias },
@@ -17,7 +17,6 @@ export default defineConfig({
       baseSetupFile,
       path.join(__dirname, "../integration/setup.ts")
     ],
-    include: ["tests/integration/**/*.spec.ts"],
-    coverage: coverageConfig("integration")
+    include: ["tests/integration/**/*.spec.ts"]
   }
 });
