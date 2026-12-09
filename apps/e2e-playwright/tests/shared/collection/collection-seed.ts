@@ -35,6 +35,21 @@ export class CollectionSeed {
     return collection;
   }
 
+  /** Links seeded nodes to a collection in the supplied order. */
+  async addNodes(collectionId: string, nodeIds: readonly string[]) {
+    await this.transport.mutate(
+      "node",
+      nodeIds.map((id, sortOrder) => ({
+        operation: "relate",
+        id,
+        relations: {
+          collections: [{ $ref: collectionId, fromResource: "node", sortOrder }]
+        }
+      })),
+      { trackInserts: false }
+    );
+  }
+
   /** Seeds multiple collections with valid default views. */
   async collections(count: number, options: SeedCollectionOptions = {}) {
     const collections = Array.from({ length: count }, (_, index) => {
