@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const packages = [
   ["sdk-memotron", "sdk-memotron"],
@@ -19,10 +20,12 @@ for (const [slug, directory] of packages) {
         throw new Error(`pointron@${version} must pin @pointron/sdk to the same version`);
       }
       const sdk = `@pointron/sdk@${version}`;
-      const lookup = spawnSync("npm", ["view", sdk, "version", "--json", "--prefer-online"], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "inherit"]
-      });
+      const npmCli = resolve(dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js");
+      const lookup = spawnSync(
+        process.execPath,
+        [npmCli, "view", sdk, "version", "--json", "--prefer-online"],
+        { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
+      );
       if (lookup.status !== 0 || lookup.stdout.trim() !== JSON.stringify(version)) {
         throw new Error(`Publish ${sdk} before releasing ${tag}; the registry did not confirm that exact version`);
       }

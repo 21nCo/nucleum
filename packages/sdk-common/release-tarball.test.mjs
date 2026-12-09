@@ -40,7 +40,7 @@ test("bare Pointron tag requires its exact SDK version on the registry", { timeo
     cwd: directory,
     timeout: 5000,
     env: {
-      PATH: process.env.PATH,
+      PATH: directory,
       npm_config_registry: `http://127.0.0.1:${registry.address().port}/`,
       npm_config_cache: join(directory, "cache"),
       npm_config_userconfig: join(directory, "user.npmrc"),
