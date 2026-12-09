@@ -2,6 +2,12 @@ import { expect, type Page } from "@playwright/test";
 import type { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
+declare global {
+  interface Window {
+    trackE2ECreatedSpace: (spaceId: string) => Promise<void>;
+  }
+}
+
 const datafnPath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
 const appMenuPath = resolveRepoFsImportPath("client/shell/navigation/app-menu.store.ts");
 const mutationUtilsPath = resolveRepoFsImportPath("client/datafn/mutation.utils.ts");
@@ -53,10 +59,7 @@ export class SpaceSeed {
           event.record.items?.length !== 0
         ) return;
         release();
-        const browser = window as Window & {
-          trackE2ECreatedSpace: (spaceId: string) => Promise<void>;
-        };
-        void browser.trackE2ECreatedSpace(id);
+        void window.trackE2ECreatedSpace(id);
       }, { type: "mutation_applied", resource: "space", action: "insert" });
     }, datafnPath);
   }
