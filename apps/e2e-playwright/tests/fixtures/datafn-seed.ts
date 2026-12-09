@@ -7,14 +7,6 @@ const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
 
-/** Checks that the app serves the Vite source module required by seed fixtures. */
-export function isDatafnSeedAvailable(page: Page) {
-  return page.evaluate(async (modulePath) => {
-    const response = await fetch(modulePath);
-    return response.ok && /javascript/.test(response.headers.get("content-type") ?? "");
-  }, datafnStorePath);
-}
-
 export type DatafnSeedResource =
   | "collection"
   | "node"
@@ -22,6 +14,7 @@ export type DatafnSeedResource =
   | "property"
   | "session"
   | "sessionLog"
+  | "space"
   | "task"
   | "view";
 
@@ -86,6 +79,15 @@ export class DatafnSeedTransport {
     this.identity = resolveTestIdentity(testInfo);
   }
 
+  /** Detects the static app shell served in place of a Vite source module. */
+  async isStaticBuild() {
+    return this.page.evaluate(async (modulePath) => {
+      const response = await fetch(modulePath);
+      return response.ok &&
+        (response.headers.get("content-type") ?? "").startsWith("text/html");
+    }, datafnStorePath);
+  }
+
   /** Creates a schema-compatible resource ID with test-scoped identity. */
   createId(resource: DatafnSeedResource) {
     this.sequence += 1;
@@ -102,6 +104,11 @@ export class DatafnSeedTransport {
   createEmbeddedId(prefix: string) {
     this.sequence += 1;
     return `${prefix}:e2e_${this.identity}_${this.sequence}`;
+  }
+
+  /** Adds a record created outside a fixture mutation to automatic teardown. */
+  trackInserted(resource: DatafnSeedResource, id: string) {
+    this.insertedRecords.push({ resource, id });
   }
 
   /** Applies one resource's mutations and tracks inserted records for teardown. */
@@ -126,7 +133,7 @@ export class DatafnSeedTransport {
     if (options.trackInserts === false) return;
     for (const mutation of mutations) {
       if (mutation.operation !== "insert") continue;
-      this.insertedRecords.push({ id: mutation.id, resource });
+      this.trackInserted(resource, mutation.id);
     }
   }
 
@@ -141,14 +148,22 @@ export class DatafnSeedTransport {
       seen.add(key);
       try {
         await this.page.evaluate(
-          async ({ modulePath, record }) => {
+          async ({ modulePath, mutationUtilsPath, record }) => {
             const { datafn } = await import(modulePath);
-            await datafn.table(record.resource).mutate({
+            const result = await datafn.table(record.resource).mutate({
               operation: "delete",
               id: record.id
             });
+            if (record.resource === "space") {
+              const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
+              assertDatafnMutationSucceeded(result);
+            }
           },
-          { modulePath: datafnStorePath, record }
+          {
+            modulePath: datafnStorePath,
+            mutationUtilsPath: resolveRepoFsImportPath("client/datafn/mutation.utils.ts"),
+            record
+          }
         );
       } catch (error) {
         failures.push(`${key}: ${(error as Error).message}`);
