@@ -1,0 +1,30 @@
+client/shell/navigation/NavigationLayout.svelte
+  s_80e0633727fb61::t_d582b69826443f 61,114,218
+apps/e2e-playwright/tests/shared/collection/collection.spec.ts
+  s_80e0633727fb61::t_d582b69826443f 2-5,109-146
+  s_80e0633727fb61::t_97f6c6520eaac1 147
+apps/e2e-playwright/tests/utils/surface-contracts.ts
+  s_80e0633727fb61::t_d582b69826443f 94-107,109-112,123-148,155-163,170-177,185-208
+  s_80e0633727fb61::t_229c392a41b7ca 114-117
+  s_80e0633727fb61::t_56bf964503f502 108,113,118-122
+apps/e2e-playwright/tests/utils/helpers.ts
+  s_80e0633727fb61::t_d582b69826443f 17,344
+apps/e2e-playwright/config/e2e.config.ts
+  s_80e0633727fb61::t_d582b69826443f 37-38,134,142,158,163,167-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "154f975564a28c9229de5984b1a1a5cb21e353dd",
+  "prompts": {},
+  "sessions": {
+    "s_80e0633727fb61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25993-7345-7571-8930-a43a6d5ad5f4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
