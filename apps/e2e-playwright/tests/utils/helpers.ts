@@ -14,6 +14,7 @@ import {
 } from "../../config/auth-mode";
 import {
   expectSurfaceVisible,
+  getDesktopLibraryMenuButton,
   navigateToSurface as navigateToSurfaceContract
 } from "./surface-contracts";
 import { expectAnyLocatorVisible } from "./locator-assertions";
@@ -24,6 +25,13 @@ import {
   requireResourceBrowseContract,
   type ResourceKey
 } from "./resource-matrix";
+
+/** Returns the app shortcut modifier for the browser's emulated platform. */
+export async function browserShortcutModifier(page: Page) {
+  return page.evaluate(() =>
+    /Macintosh/.test(navigator.userAgent) ? "Meta" : "Control"
+  );
+}
 
 /**
  * Assert every configured app menu nav label is visible as a button.
@@ -340,10 +348,7 @@ export async function openLibraryAndTab(
     return;
   }
 
-  const leftNavLibraryButton = page
-    .getByTestId("leftnav-sidebar-toggle")
-    .getByRole("button", { name: /^Library$/i })
-    .first();
+  const leftNavLibraryButton = getDesktopLibraryMenuButton(page);
   const visibleLeftNavLibraryButton = await leftNavLibraryButton
     .isVisible()
     .catch(() => false);
