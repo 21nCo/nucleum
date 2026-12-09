@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
+import { isDatafnSeedAvailable } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 import { ensureInAppOnHome, runCommand } from "../utils/helpers";
@@ -31,23 +32,16 @@ test("create a space, organize two resource types, rename and pin it, and retain
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
+  test.skip(
+    !(await isDatafnSeedAvailable(page)),
+    "Space fixtures require the Vite DataFn module"
+  );
   const product = requireE2EProduct(testInfo.project.name);
-  const eligibleResources = await page.evaluate(async ({ modulePath, product }) => {
-    const { resolveSpaceItemResources } = await import(modulePath);
-    return resolveSpaceItemResources(product) as string[];
-  }, {
-    modulePath: resolveRepoFsImportPath("client/features/spaces/space.utils.ts"),
-    product
-  });
-  const resourceTypes = ([
-    ["node", "library.nodes"],
-    ["objective", "library.objectives"],
-    ["collection", "library.collections"],
-    ["space", null]
-  ] as const).filter(([resource, surface]) =>
-    eligibleResources.includes(resource) && (!surface || resolveSurfaceContract(product, surface))
-  ).map(([resource]) => resource).slice(0, 2);
-  test.skip(resourceTypes.length < 2, "Requires two space-eligible resource types with product surface contracts");
+  const hasNodes = Boolean(resolveSurfaceContract(product, "library.nodes"));
+  const hasObjectives = Boolean(resolveSurfaceContract(product, "library.objectives"));
+  const resourceTypes = hasNodes
+    ? ["node", hasObjectives ? "objective" : "collection"] as const
+    : ["objective", "space"] as const;
   const term = `space${randomUUID().replaceAll("-", "").slice(0, 10)}`;
   const initialName = `${term} workspace`;
   const renamedName = `${term} organized`;
@@ -63,7 +57,9 @@ test("create a space, organize two resource types, rename and pin it, and retain
       else {
         const id = await page.evaluate(async ({ modulePath, label }) => {
           const { insertSpace } = await import(modulePath);
-          return await insertSpace({ label, items: [] }) as string;
+          const id: string | undefined = await insertSpace({ label, items: [] });
+          if (!id) throw new Error("Could not seed the child space");
+          return id;
         }, { modulePath: resolveRepoFsImportPath("client/features/spaces/space.store.ts"), label });
         seededSpaceIds.push(id);
         records.push({ id, label });
@@ -108,7 +104,8 @@ test("create a space, organize two resource types, rename and pin it, and retain
     const pinned = page.getByTestId("app-menu-pinned-spaces").getByRole("button", { name: renamedName, exact: true });
     await expect(pinned).toBeVisible();
 
-    await page.getByRole("button", { name: "Calendar", exact: true }).click();
+    const calendar = page.getByRole("button", { name: "Calendar", exact: true });
+    await calendar.click();
     await expect(sideNav).toBeHidden();
     await pinned.click();
     await expect(title).toHaveText(renamedName);
@@ -117,8 +114,12 @@ test("create a space, organize two resource types, rename and pin it, and retain
       await expect(items.getByRole("button", { name: record.label, exact: true })).toBeVisible();
     }
 
+    await calendar.click();
+    await expect(sideNav).toBeHidden();
     await page.reload();
     await expect(pinned).toBeVisible();
+    await expect(sideNav).toBeHidden();
+    await expect(pinned).not.toHaveAttribute("aria-current", "page");
     await pinned.click();
     await expect(title).toHaveText(renamedName);
     await expect(pinned).toHaveAttribute("aria-current", "page");

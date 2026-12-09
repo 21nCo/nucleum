@@ -7,6 +7,14 @@ const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
 
+/** Checks that the app serves the Vite source module required by seed fixtures. */
+export function isDatafnSeedAvailable(page: Page) {
+  return page.evaluate(async (modulePath) => {
+    const response = await fetch(modulePath);
+    return response.ok && /javascript/.test(response.headers.get("content-type") ?? "");
+  }, datafnStorePath);
+}
+
 export type DatafnSeedResource =
   | "collection"
   | "node"
