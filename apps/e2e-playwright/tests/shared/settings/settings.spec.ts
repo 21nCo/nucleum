@@ -2,8 +2,7 @@ import { test, expect } from "@playwright/test";
 import { Product } from "@nucleum/client/config/product.type";
 import {
   browserShortcutModifier,
-  ensureInAppOnHome,
-  navigateToSurface
+  ensureInAppOnHome
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
@@ -1327,7 +1326,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       );
       test.setTimeout(90_000);
       await ensureInAppOnHome(page);
-      await navigateToSurface(page, "calendar", testInfo.project.name);
+      await page.getByRole("button", { name: /^Calendar$/i }).first().click();
       await expect(page).toHaveURL(/\/calendar\/[^/]+\/[^/?]+/);
       const calendarUrl = page.url();
       await page
