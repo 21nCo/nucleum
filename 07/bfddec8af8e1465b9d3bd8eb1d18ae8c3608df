@@ -1,0 +1,21 @@
+packages/sdk-common/release-tarball.mjs
+  s_52054ae5b467ce::t_21149ab07627cd 3,23-28
+packages/sdk-common/release-tarball.test.mjs
+  s_52054ae5b467ce::t_2a9f3997683bd0 43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07bfddec8af8e1465b9d3bd8eb1d18ae8c3608df",
+  "prompts": {},
+  "sessions": {
+    "s_52054ae5b467ce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a53-c6e3-7e91-9f22-e901ee30c2db",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "thyaravind <samalaaravind02@gmail.com>"
+    }
+  }
+}
