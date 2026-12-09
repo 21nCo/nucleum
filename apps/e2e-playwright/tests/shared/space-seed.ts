@@ -108,19 +108,15 @@ export class SpaceSeed {
           )
           .toBe(true);
         await this.page.evaluate(
-          async ({ datafnPath, mutationUtilsPath, id, product }) => {
-            const { datafn } = await import(datafnPath);
+          async ({ appMenuPath, mutationUtilsPath, id }) => {
+            const { appMenuStore } = await import(appMenuPath);
             const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
-            const menu = await datafn.kv.get("appMenu") as Record<string, { spaces?: string[] }> | null;
-            const currentProduct = menu?.[product];
-            const pins = currentProduct?.spaces ?? [];
+            const pins = appMenuStore.pinnedSpaces(await appMenuStore.read()) as string[];
             if (!pins.includes(id)) return;
-            const result = await datafn.kv.merge("appMenu", {
-              [product]: { ...currentProduct, spaces: pins.filter((pin) => pin !== id) }
-            });
+            const result = await appMenuStore.setPinnedSpaces(pins.filter((pin) => pin !== id));
             assertDatafnMutationSucceeded(result);
           },
-          { datafnPath, mutationUtilsPath, id, product: this.transport.projectName }
+          { appMenuPath, mutationUtilsPath, id }
         );
       } catch (error) {
         failures.push(`space pin ${id}: ${(error as Error).message}`);

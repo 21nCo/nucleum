@@ -6,6 +6,7 @@ import { resolveRepoFsImportPath } from "../utils/repo-fs";
 const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
+const mutationUtilsPath = resolveRepoFsImportPath("client/datafn/mutation.utils.ts");
 
 export type DatafnSeedResource =
   | "collection"
@@ -141,20 +142,14 @@ export class DatafnSeedTransport {
         await this.page.evaluate(
           async ({ modulePath, mutationUtilsPath, record }) => {
             const { datafn } = await import(modulePath);
+            const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
             const result = await datafn.table(record.resource).mutate({
               operation: "delete",
               id: record.id
             });
-            if (record.resource === "space") {
-              const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
-              assertDatafnMutationSucceeded(result);
-            }
+            assertDatafnMutationSucceeded(result);
           },
-          {
-            modulePath: datafnStorePath,
-            mutationUtilsPath: resolveRepoFsImportPath("client/datafn/mutation.utils.ts"),
-            record
-          }
+          { modulePath: datafnStorePath, mutationUtilsPath, record }
         );
       } catch (error) {
         failures.push(`${key}: ${(error as Error).message}`);
