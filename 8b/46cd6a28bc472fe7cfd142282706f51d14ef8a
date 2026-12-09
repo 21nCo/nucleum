@@ -1,0 +1,23 @@
+deployment/pipelines/client-static-gitlab-pipeline.yaml
+  s_9ddff6e0cfda2c::t_d94b8d77f557c3 18
+deployment/pipelines/client-gitlab-pipeline.yaml
+  s_9ddff6e0cfda2c::t_d94b8d77f557c3 18
+.nvmrc
+  s_9ddff6e0cfda2c::t_d94b8d77f557c3 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8b46cd6a28bc472fe7cfd142282706f51d14ef8a",
+  "prompts": {},
+  "sessions": {
+    "s_9ddff6e0cfda2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b10-53c6-7561-b216-b82af4474e84",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
