@@ -63,8 +63,12 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
 
   const firstPane = page.locator("[data-context-zone-pane='page']");
   const secondPane = page.locator("[data-context-zone-pane='besidePage']");
-  const firstContent = firstPane.locator("#mdContent").getByText("First pane focus target", { exact: true });
-  const secondContent = secondPane.locator("#mdContent").getByText("Second pane focus target", { exact: true });
+  const firstContent = firstPane
+    .locator("#mdContent")
+    .getByText("First pane focus target", { exact: true });
+  const secondContent = secondPane
+    .locator("#mdContent")
+    .getByText("Second pane focus target", { exact: true });
   await expect(firstContent).toHaveText("First pane focus target");
   await expect(secondContent).toHaveText("Second pane focus target");
 
@@ -76,6 +80,18 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expectRecordContext(page, second.label);
   await expectStarred(page, false);
 
+  const firstEditor = firstPane.getByRole("textbox", {
+    name: "Markdown editor",
+    exact: true
+  });
+  await firstEditor.focus();
+  await expect(firstEditor).toBeFocused();
+  await expectRecordContext(page, first.label);
+
+  await secondContent.dispatchEvent("pointerdown");
+  await expect(firstEditor).toBeFocused();
+  await expectRecordContext(page, second.label);
+
   await firstContent.click();
   await expectRecordContext(page, first.label);
   const zone = page.getByTestId("top-bar-context-zone");
@@ -83,6 +99,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   const star = page.locator(".popover [data-context-menu-item-id='star']");
   await expect(star).toBeVisible();
   await star.click();
+  await expect(zone.getByTestId("resource-starred")).toBeVisible();
   await expectStarred(page, true);
 
   await secondContent.click();
