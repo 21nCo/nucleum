@@ -18,7 +18,7 @@
     "@nucleum/shell": "*",
     "@superfunctions/http": "0.2.0",
     "@21n/ui": "*",
-    "@sveltejs/kit": "^2.55.0",
+    "@sveltejs/kit": "^2.70.4",
     "maplibre-gl": "^6.19.0",
     "svelte": "^5.55.0"
   },

@@ -7,7 +7,7 @@
     "test:watch": "vitest --workspace ./vitest.workspace.ts"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^4.0.4",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.4.2",
     "@testing-library/svelte": "^5.3.1",
