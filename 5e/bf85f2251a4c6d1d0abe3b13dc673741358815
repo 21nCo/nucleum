@@ -1,0 +1,28 @@
+apps/e2e-playwright/tests/focus/focus-seed.ts
+  s_f159e8abfa172d::t_8017e63b5b566f 32,87-90,98-99
+  s_f159e8abfa172d::t_08365ec51d80bb 91-97
+apps/e2e-playwright/tests/shared/collection/collection-seed.ts
+  s_f159e8abfa172d::t_8017e63b5b566f 38-52
+apps/e2e-playwright/tests/memory/nodes/item-keys.spec.ts
+  s_f159e8abfa172d::t_08365ec51d80bb 1
+  s_f159e8abfa172d::t_8017e63b5b566f 86,95,374,376
+apps/e2e-playwright/tests/shared/navigator-search-open.spec.ts
+  s_f159e8abfa172d::t_08365ec51d80bb 19
+  s_f159e8abfa172d::t_8017e63b5b566f 54-57,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ebf85f2251a4c6d1d0abe3b13dc673741358815",
+  "prompts": {},
+  "sessions": {
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
