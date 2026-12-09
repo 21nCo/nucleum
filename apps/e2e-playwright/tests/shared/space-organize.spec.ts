@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { encodeSpaceSegment, SPACE_FOCUS_PARAM } from "@nucleum/client/config/space-route";
+import { resolveSpacePath } from "@nucleum/client/config/space-route";
 import {
   isStaticE2EBuild,
   requireE2EProduct,
@@ -107,10 +107,9 @@ test("create a space, organize two resource types, rename and pin it, and retain
   const childSpace = records.find(({ id }) => id.startsWith("space:"));
   if (childSpace) {
     await items.getByRole("button", { name: childSpace.label, exact: true }).click();
-    await expect(page.getByTestId("space-top-bar-focused")).toHaveText(childSpace.label);
-    const focusParam = `${spaceId.slice(-5)}-${SPACE_FOCUS_PARAM}`;
+    await expect(page.getByTestId("top-bar-nested-title")).toHaveText(childSpace.label);
     await expect(page).toHaveURL(
-      (url) => url.searchParams.get(focusParam) === encodeSpaceSegment(childSpace.id)
+      (url) => url.pathname === resolveSpacePath(spaceId, [childSpace.id])
     );
   }
 });
