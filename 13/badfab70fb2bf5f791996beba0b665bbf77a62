@@ -1,0 +1,29 @@
+apps/e2e-playwright/tests/shared/context-zone-pane-focus.spec.ts
+  s_f159e8abfa172d::t_706ff98e384791 44-56,148-149
+  s_f159e8abfa172d::t_ab1a5b1b1120fc 8,11-12,38-43,96-110,131-132,136-137,139-141,143,145-147,164-165
+  s_9083e7dd5824c3::t_95a56d56012f55 57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13badfab70fb2bf5f791996beba0b665bbf77a62",
+  "prompts": {},
+  "sessions": {
+    "s_9083e7dd5824c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-a721-7103-80fc-353d97603df7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    },
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
