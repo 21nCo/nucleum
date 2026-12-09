@@ -1,0 +1,25 @@
+client/shell/shortcuts/ShortcutRunner.svelte
+  s_80e0633727fb61::t_b2de33aadea152 17,23,41-42,77
+apps/e2e-playwright/playwright.config.ts
+  s_80e0633727fb61::t_b2de33aadea152 15
+client/features/memory/capture/Capture.svelte
+  s_80e0633727fb61::t_b2de33aadea152 20,42,368
+client/shared-state/shortcuts/shortcuts.store.ts
+  s_80e0633727fb61::t_b2de33aadea152 52-53,83,95-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3d3e78b196c8d719087c04bd636c0196c4b1771",
+  "prompts": {},
+  "sessions": {
+    "s_80e0633727fb61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25993-7345-7571-8930-a43a6d5ad5f4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
