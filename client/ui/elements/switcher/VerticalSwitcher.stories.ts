@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import VerticalSwitcher from "@21n/ui/elements/switcher/VerticalSwitcher.svelte";
-import VerticalSwitcherBoundStory from "@21n/ui/elements/switcher/VerticalSwitcherBoundStory.svelte";
 import { VerticalSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
 import { Size } from "@21n/ui/elements/size.enum";
 import { Placement } from "@21n/ui/elements/direction.enum";
@@ -127,10 +126,4 @@ export const RightWithoutLabels: Story = {
       isHideLabel: true
     }
   }
-};
-
-export const BoundState: Story = {
-  render: () => ({
-    Component: VerticalSwitcherBoundStory
-  })
 };

@@ -14,6 +14,7 @@ import {
 } from "../../config/auth-mode";
 import {
   expectSurfaceVisible,
+  getDesktopLibraryMenuButton,
   navigateToSurface as navigateToSurfaceContract
 } from "./surface-contracts";
 import { expectAnyLocatorVisible } from "./locator-assertions";
@@ -24,6 +25,13 @@ import {
   requireResourceBrowseContract,
   type ResourceKey
 } from "./resource-matrix";
+
+/** Returns the app shortcut modifier for the browser's emulated platform. */
+export async function browserShortcutModifier(page: Page) {
+  return page.evaluate(() =>
+    /Macintosh/.test(navigator.userAgent) ? "Meta" : "Control"
+  );
+}
 
 /**
  * Assert every configured app menu nav label is visible as a button.
@@ -266,16 +274,35 @@ export async function ensureInAppOnHome(page: Page) {
   });
 }
 
-/**
- * Open command bar, type the command label, press Enter.
- */
-export async function runCommand(page: Page, commandLabel: string) {
+/** Opens Commands mode and activates the exact result by click or Enter. */
+export async function runCommand(
+  page: Page,
+  commandLabel: string,
+  activation: "click" | "enter" = "enter"
+) {
   const cmdButton = page.getByRole("button", { name: /command bar/i });
   await cmdButton.click({ timeout: 5_000 });
-  const cmdInput = page.getByTestId("command-bar-input");
-  await cmdInput.waitFor({ state: "visible", timeout: 15_000 });
-  await cmdInput.fill(commandLabel);
-  await page.keyboard.press("Enter");
+  const commandBar = page.getByTestId("modal-CMD");
+  const input = commandBar.getByTestId("command-bar-input");
+  await input.fill(`>${commandLabel}`);
+  await expect(commandBar.getByTestId("super-bar-mode-chip")).toBeVisible();
+  const label = commandLabel
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\s+/g, "\\s+");
+  const name = new RegExp(
+    `^(?:Go to\\s+)?${label}\\s+(?:page|action|link)$`
+  );
+  if (activation === "enter") {
+    const firstResult = commandBar
+      .getByTestId("super-bar-group-command")
+      .locator("..")
+      .getByRole("button")
+      .first();
+    await expect(firstResult).toHaveAccessibleName(name);
+    await input.press("Enter");
+    return;
+  }
+  await commandBar.getByRole("button", { name }).click();
 }
 
 function normalizeNotificationContent(text: string) {
@@ -321,10 +348,7 @@ export async function openLibraryAndTab(
     return;
   }
 
-  const leftNavLibraryButton = page
-    .getByTestId("leftnav-sidebar-toggle")
-    .getByRole("button", { name: /^Library$/i })
-    .first();
+  const leftNavLibraryButton = getDesktopLibraryMenuButton(page);
   const visibleLeftNavLibraryButton = await leftNavLibraryButton
     .isVisible()
     .catch(() => false);

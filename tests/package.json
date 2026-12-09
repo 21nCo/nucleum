@@ -7,13 +7,13 @@
     "test:watch": "vitest --workspace ./vitest.workspace.ts"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^4.0.4",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.4.2",
     "@testing-library/svelte": "^5.3.1",
     "@testing-library/user-event": "^14.5.2",
-    "@vitest/coverage-istanbul": "^2.1.9",
-    "@vitest/coverage-v8": "^2.1.9",
+    "@vitest/coverage-istanbul": "3.2.7",
+    "@vitest/coverage-v8": "3.2.7",
     "axe-core": "^4.9.1",
     "esbuild": "^0.28.2",
     "fast-check": "^3.14.0",
@@ -25,6 +25,6 @@
   "dependencies": {
     "@nucleum/datafn": "*",
     "@nucleum/schema": "*",
-    "vitest": "^2.0.5"
+    "vitest": "3.2.7"
   }
 }

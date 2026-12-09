@@ -1,5 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { Action } from "@nucleum/client/config/action.enum";
+import { SessionState } from "@nucleum/features/focus/sessionState.enum";
+import { Resource } from "@nucleum/schema";
 import {
   ensureInAppOnHome,
   LibraryTab,
@@ -11,6 +13,9 @@ import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
 const sessionStorePath = resolveRepoFsImportPath(
   "client/features/focus/session.store.ts"
+);
+const datafnStorePath = resolveRepoFsImportPath(
+  "client/datafn/datafn.store.ts"
 );
 const pointronStorePath = resolveRepoFsImportPath(
   "client/features/focus/preferences.store.ts"
@@ -231,13 +236,62 @@ export async function showFocusFullscreen(page: Page) {
   ).toBeVisible({ timeout: 15_000 });
 }
 
-/** Reloads the app and waits for the restored active-session UI. */
+/** Reads the durable snapshot used to restore Focus after reload. */
+export async function readPersistedSessionSnapshot(page: Page) {
+  return page.evaluate(
+    async ({ modulePath, key }) => {
+      const { datafn } = await import(modulePath);
+      const snapshot = await datafn.kv.get(key);
+      if (!snapshot || typeof snapshot !== "object") return undefined;
+      return {
+        currentFocusItemId: snapshot.currentFocusItem?.id?.toString(),
+        currentSessionId: snapshot.currentSessionId?.toString(),
+        intervalIds: Array.isArray(snapshot.intervals)
+          ? snapshot.intervals.map((interval: { id: string }) => interval.id)
+          : [],
+        isQuickStartOn: Boolean(snapshot.isQuickStartOn),
+        isSessionRunning: Boolean(snapshot.isSessionRunning),
+        state: Number(snapshot.state)
+      };
+    },
+    { modulePath: datafnStorePath, key: Resource.pointSessionSnapshotv2 }
+  );
+}
+
+/** Reloads and waits for the same session to return in the player or top bar. */
 export async function reloadActiveSession(page: Page) {
+  let sessionId: string | undefined;
+  await expect(async () => {
+    const live = await readSessionRuntime(page);
+    expect(live.currentSessionId).toBeTruthy();
+    expect(live.state).not.toBe(SessionState.NOT_STARTED);
+    expect(await readPersistedSessionSnapshot(page)).toMatchObject({
+      currentFocusItemId: live.currentFocusItem?.id,
+      currentSessionId: live.currentSessionId,
+      isSessionRunning: true,
+      state: live.state
+    });
+    sessionId = live.currentSessionId;
+  }, "The running session, its active item, and its phase are persisted before reload").toPass({ timeout: 10_000 });
   await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
-  await expect(
-    page.getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ }).last()
-  ).toBeVisible({ timeout: 15_000 });
+  await expectAnyLocatorVisible(
+    [
+      page.getByText(/^Session: \d{2}:\d{2}/),
+      page.getByTestId("focus-top-nav-timer"),
+      page.getByTestId("top-bar").getByRole("button", {
+        name: /^\d{2}:\d{2}(?::\d{2})?$/
+      })
+    ],
+    { timeout: 20_000 }
+  );
+  await expect
+    .poll(() => readSessionRuntime(page), {
+      message: "The same running session is restored after reload"
+    })
+    .toMatchObject({
+      currentSessionId: sessionId,
+      isSessionRunning: true
+    });
 }
 
 /**
