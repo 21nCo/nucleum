@@ -21,6 +21,10 @@ are published, and tests the installed clients against the in-memory account
 service over loopback. On tag pushes, the release workflow selects one
 verified tarball using `sdk-memotron-v<version>`,
 `sdk-pointron-v<version>`, `sdk-nucleum-v<version>`, or `pointron-v<version>`.
+Publish `sdk-pointron-v<version>` first. Before uploading a `pointron-v<version>`
+tarball for publication, the workflow requires npm to report the exact matching
+`@pointron/sdk` version. If the check fails, rerun the bare release workflow
+after the SDK version is available on npm.
 Real publication retains npm's duplicate-version check.
 
 Before the first publish, TIDY-590 must create the `npm-release` GitHub environment,

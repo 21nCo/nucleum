@@ -30,4 +30,5 @@ npm install --offline --no-package-lock --ignore-scripts --no-audit --no-fund "$
 node "$repo/packages/sdk-pointron/node_modules/typescript/bin/tsc" --noEmit --strict --skipLibCheck false --module nodenext packed-types.ts
 SDK_REPO="$repo" node --test --test-timeout=15000 packed-sdk.test.mjs
 cd "$repo"
+node --test --test-timeout=15000 packages/sdk-common/release-tarball.test.mjs
 SDK_REPO="$repo" node --import tsx --test --test-timeout=15000 "$consumer/packed-account-sdk.test.mjs"

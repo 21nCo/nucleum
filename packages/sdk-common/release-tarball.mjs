@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const packages = [
@@ -9,10 +10,23 @@ const packages = [
 
 const tag = process.argv[2];
 for (const [slug, directory] of packages) {
-  const { name, version } = JSON.parse(
+  const { name, version, dependencies } = JSON.parse(
     readFileSync(new URL(`../${directory}/package.json`, import.meta.url), "utf8")
   );
   if (tag === `${slug}-v${version}`) {
+    if (slug === "pointron") {
+      if (dependencies?.["@pointron/sdk"] !== version) {
+        throw new Error(`pointron@${version} must pin @pointron/sdk to the same version`);
+      }
+      const sdk = `@pointron/sdk@${version}`;
+      const lookup = spawnSync("npm", ["view", sdk, "version", "--json", "--prefer-online"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"]
+      });
+      if (lookup.status !== 0 || lookup.stdout.trim() !== JSON.stringify(version)) {
+        throw new Error(`Publish ${sdk} before releasing ${tag}; the registry did not confirm that exact version`);
+      }
+    }
     const packageName = name.replace(/^@/, "").replace("/", "-");
     process.stdout.write(`${packageName}-${version}.tgz\n`);
     process.exit(0);

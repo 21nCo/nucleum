@@ -35,11 +35,12 @@ jobs:
           done
       - name: Pack, dry-run and test SDKs
         run: bash packages/sdk-common/verify.sh "$RUNNER_TEMP/sdk-dist"
-      - name: Select release tarball
+      - name: Select release tarball and check its prerequisites
         if: github.event_name == 'push'
         id: release
         env:
           RELEASE_TAG: ${{ github.ref_name }}
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org
         run: |
           tarball="$(node packages/sdk-common/release-tarball.mjs "$RELEASE_TAG")"
           printf 'file=%s\n' "$RUNNER_TEMP/sdk-dist/$tarball" >> "$GITHUB_OUTPUT"
