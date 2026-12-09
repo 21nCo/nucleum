@@ -138,8 +138,13 @@ async function uncoverLibraryPage(page: Page, route: string): Promise<void> {
   }
 
   const libraryMenu = getDesktopLibraryMenuButton(page);
+  const closeButton = page
+    .getByTestId("top-bar-close")
+    .and(page.getByRole("button", { name: "Close", exact: true }));
   if (await libraryMenu.isVisible()) {
     await libraryMenu.click({ timeout: 10_000 });
+  } else if (await closeButton.isVisible()) {
+    await closeButton.click({ timeout: 10_000 });
   } else {
     await page.goto(route, { waitUntil: "domcontentloaded" });
   }
@@ -182,7 +187,7 @@ export async function navigateToSurface(
   }
   const trigger = await getTriggerLocator(page, contract);
   if (trigger) {
-    if (surface === "library.collections") {
+    if (sectionPath) {
       if (await getSurfaceVisibility(page, contract)) return;
       const createCollection = page.locator("#collection_create");
       if (await createCollection.isVisible()) {
