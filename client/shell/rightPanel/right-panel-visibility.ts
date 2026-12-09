@@ -6,6 +6,11 @@ const RIGHT_PANEL_VISIBILITY = Symbol("right-panel-visibility");
 
 const isSheetShown = writable(false);
 
+/** Whether a full-screen right panel currently covers the other shell panes. */
+export const rightPanelSheetShown: Readable<boolean> = {
+  subscribe: isSheetShown.subscribe
+};
+
 /**
  * Records whether the right panel shows as a full-screen sheet over the
  * pages, splits and overlays, which then count as hidden.
