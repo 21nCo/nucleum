@@ -459,6 +459,34 @@ omit `DATAFN_OPENSEARCH_URL` and `DATAFN_OPENSEARCH_API_KEY` until those
 secrets exist in the 21n-dev store; OpenSearch search stays disabled while
 `DATAFN_OPENSEARCH_URL` is unset. Remove the entry once the secrets are added.
 
+All three dev regional Workers bind `AUTHFN_TOTP_ENCRYPTION_KEY` to
+`NUCLEUS_ACCOUNT_DEV_AUTHFN_TOTP_ENCRYPTION_KEY` in the shared 21n-dev Secrets
+Store. Local Wrangler, pre and live omit this Secrets Store binding. For
+local Node or Worker development, provide `AUTHFN_TOTP_ENCRYPTION_KEY` through
+the runtime's private environment. Use a base64-encoded 32-byte key. Keep the
+key stable wherever the same encrypted enrollments are used. Authenticator
+operations require a usable key. Password sign-in for accounts without TOTP
+continues to work when the key is unavailable.
+
+Before enabling authenticator enrollment in pre or live, obtain separate owner
+approval for environment access, key provisioning and deployment. Keep enrollment
+restricted to the rollout test until all Workers sharing storage are verified.
+
+1. Verify the resolved account database and AuthFn namespace for every regional
+   Worker that can read the enrollments, including pre and live. Follow each
+   `ACCOUNT_DB` Hyperdrive binding to its actual database and schema, including
+   when the override names match.
+2. Make every Worker sharing enrollment storage resolve the same stable
+   `AUTHFN_TOTP_ENCRYPTION_KEY`. Use the corresponding Secrets Store entries
+   `NUCLEUS_ACCOUNT_PRE_AUTHFN_TOTP_ENCRYPTION_KEY` and
+   `NUCLEUS_ACCOUNT_LIVE_AUTHFN_TOTP_ENCRYPTION_KEY`. Remove
+   `AUTHFN_TOTP_ENCRYPTION_KEY` from the participating environments'
+   `omitSecretsStoreBindings` and verify the rendered regional bindings.
+3. Where storage is shared, use a test enrollment created on that storage and
+   verify authenticator sign-in in each participating environment before enabling
+   enrollment for users. Until the key is bound, authenticator operations fail
+   closed, as on AuthFn 0.8.0 without a key resolver.
+
 Sync missing secrets from local env files:
 
 ```bash
@@ -518,6 +546,36 @@ CI deploys:
 The CI Cloudflare token needs Worker deploy permissions, access to the
 configured Hyperdrive/KV/DO bindings, and permission to bind Secrets Store
 secrets. It does not need Workers Route edit permissions.
+
+### AuthFn 0.10.0 release order
+
+1. Deploy `frontend-pre-<version>` or `frontend-live-<version>` first. Wait for
+   the Nucleum, Memotron and Pointron jobs in [Frontend Cloudflare Deploy](../../.github/workflows/frontend-cloudflare-deploy.yml)
+   to succeed. Match each job's reported Worker version to the active deployment
+   for that product and environment in Cloudflare. At the run's checkout SHA,
+   verify that `client/package.json` and `client/surfaces/package.json` pin
+   `@authfn/client` to `0.5.0` and that `package-lock.json` resolves that version.
+2. After all three frontend deployments are verified, cut the matching
+   `backend-pre-<version>` or `backend-live-<version>` tag. After the backend
+   rollout, verify cookie-authenticated **Set password** in a freshly loaded
+   web app. Tabs opened before the frontend rollout need a reload to pick up the
+   SDK that sends the CSRF header required by AuthFn 0.10.0.
+
+On `dev`, [Account Service Deploy](../../.github/workflows/account-service-deploy.yml)
+runs the three frontend deployments at the same commit before activating the
+account Worker. It checks that each reported frontend Worker version is serving
+100% of traffic. Delayed, failed or mismatched frontend deployments hold account
+activation. Manual account deploys from `dev` use the same gate. Standalone
+manual dev frontend deploys share the rollout lock and verify the same client
+version. Use the current `dev` commit for retries and launch a fresh run if an
+older run was superseded or its deployment records expired. For the first
+coordinated rollout, let earlier dev deploys finish and retry from current
+`dev` if the gate reports another run. Use the coordinated workflow for dev
+deployments and retries.
+
+After the rollout, reload tabs opened on the older build and verify **Set
+password** in each product. A stale tab can still receive HTTP 409 until it
+loads the CSRF-capable client.
 
 ## Route Setup
 
