@@ -14,6 +14,7 @@ import {
 } from "../../config/auth-mode";
 import {
   expectSurfaceVisible,
+  getDesktopLibraryMenuButton,
   navigateToSurface as navigateToSurfaceContract
 } from "./surface-contracts";
 import { expectAnyLocatorVisible } from "./locator-assertions";
@@ -347,10 +348,7 @@ export async function openLibraryAndTab(
     return;
   }
 
-  const leftNavLibraryButton = page
-    .getByTestId("leftnav-sidebar-toggle")
-    .getByRole("button", { name: /^Library$/i })
-    .first();
+  const leftNavLibraryButton = getDesktopLibraryMenuButton(page);
   const visibleLeftNavLibraryButton = await leftNavLibraryButton
     .isVisible()
     .catch(() => false);
