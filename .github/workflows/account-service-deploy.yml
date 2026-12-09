@@ -26,6 +26,10 @@ on:
         required: false
         default: insouth,useast,euwest
 
+concurrency:
+  group: ${{ github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' && inputs.environment == 'dev') && 'nucleum-dev-rollout' || format('account-service-run-{0}', github.run_id) }}
+  queue: max
+
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
@@ -78,6 +82,10 @@ jobs:
             dev|pre|live) ;;
             *) echo "Invalid environment: $environment" >&2; exit 1 ;;
           esac
+          if [ "$environment" = "dev" ] && [ "$GITHUB_REF" != "refs/heads/dev" ]; then
+            echo "Dev account deploys must run from the dev branch" >&2
+            exit 1
+          fi
 
           sanitized_regions=""
           IFS=',' read -ra requested_regions <<< "$regions"
@@ -102,15 +110,24 @@ jobs:
           echo "environment=$environment" >> "$GITHUB_OUTPUT"
           echo "regions=$sanitized_regions" >> "$GITHUB_OUTPUT"
 
+  dev-frontends:
+    needs: detect
+    if: needs.detect.outputs.environment == 'dev'
+    uses: ./.github/workflows/frontend-cloudflare-deploy.yml
+    with:
+      account_rollout: true
+    secrets: inherit
+
   deploy:
     runs-on: ubuntu-latest
-    needs: detect
+    needs: [detect, dev-frontends]
+    if: |
+      !cancelled() && needs.detect.result == 'success' &&
+      (needs.detect.outputs.environment != 'dev' || needs.dev-frontends.result == 'success')
     concurrency:
       group: account-service-deploy-${{ needs.detect.outputs.environment }}
       cancel-in-progress: false
     environment: ${{ needs.detect.outputs.environment }}
-    permissions:
-      contents: read
     steps:
       - name: Checkout Nucleus
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -141,6 +158,44 @@ jobs:
           fi
           if [ "$DEPLOY_ENVIRONMENT" = "dev" ] && [ -z "$ACCOUNT_DEV_SECRETS_STORE_ID" ]; then
             echo "Missing ACCOUNT_DEV_SECRETS_STORE_ID (21n-dev Secrets Store ID) for dev" >&2
+            exit 1
+          fi
+
+      - name: Download dev frontend deployment records
+        if: needs.detect.outputs.environment == 'dev'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: dev-frontend-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dev-frontends
+
+      - name: Verify active dev frontend versions
+        if: needs.detect.outputs.environment == 'dev'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEV_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          for product in nucleum memotron pointron; do
+            read -r deployed_sha version < "$RUNNER_TEMP/dev-frontends/$product.tsv"
+            if [ "$deployed_sha" != "$GITHUB_SHA" ]; then
+              echo "No deployment record for $product at $GITHUB_SHA" >&2
+              exit 1
+            fi
+            worker=$(node --input-type=module -e '
+              import {readConfig, workerName} from "./services/frontend/scripts/frontend-config.mjs";
+              console.log(workerName(readConfig("services/frontend"), "dev", process.argv[1]));
+            ' "$product")
+            npm exec --workspace @21n/frontend-deploy -- wrangler deployments status --name "$worker" --json \
+              | jq -e --arg version "$version" '
+                .versions | length == 1 and .[0].version_id == $version and .[0].percentage == 100
+              ' || { echo "Expected frontend version $version is not fully active for $worker" >&2; exit 1; }
+            echo "$worker serves $version from $deployed_sha"
+          done
+
+          current_dev=$(git ls-remote --exit-code origin refs/heads/dev | cut -f1)
+          if [ "$GITHUB_SHA" != "$current_dev" ]; then
+            echo "Dev moved. Deploy from the current dev commit." >&2
             exit 1
           fi
 
