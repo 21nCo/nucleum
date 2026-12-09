@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { cookiePairs } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_API_KEY_POLICY, ACCOUNT_SOCIAL_OAUTH_POLICY } from './plugins.js';
 
@@ -18,10 +19,6 @@ async function call(path: string, headers: Headers, body?: unknown, method?: str
     body: body === undefined ? undefined : JSON.stringify(body),
     redirect: 'manual'
   }));
-}
-
-function cookiePairs(response: Response): string[] {
-  return response.headers.getSetCookie().map((cookie) => cookie.split(';')[0]);
 }
 
 /** Builds a throwaway sign-up credential at runtime that meets the password policy. */

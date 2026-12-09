@@ -26,6 +26,7 @@ import {
   getFocusItemRow,
   getFocusSessionItem,
   getFocusSessionItems,
+  readPersistedFocusItemOrder,
   readResourcesByLabel,
   reorderFocusItems,
   reorderFocusTasks,
@@ -345,16 +346,17 @@ test("adds mixed objectives and tasks in one editor session", async ({
 async function expectDuplicateMainInputRejected(
   page: Page,
   input: Locator,
-  searchRoot: Page | Locator,
+  searchRoot: Locator,
   label: string,
   itemId: string
 ) {
   const before = await readSessionRuntime(page);
   await input.fill(label);
-  await expect(searchRoot.getByText(label, { exact: true }).last()).toBeVisible(
-    { timeout: 10_000 }
-  );
-  await input.press("Enter");
+  const result = searchRoot
+    .locator(".popover button")
+    .filter({ has: page.getByText(label, { exact: true }) });
+  await expect(result).toBeVisible();
+  await result.click();
 
   await readToastNotificationContent(page, {
     expectedContent: "Item already exists in focus list",
@@ -896,9 +898,13 @@ test("reorders running focus items and preserves their order across reload", asy
         "reorders running focus items and preserves their order across...: toBe fixture.standaloneTasks[0].id"
     })
     .toBe(fixture.standaloneTasks[0].id);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page), {
+      message: "The reordered focus items are persisted before reload"
+    })
+    .toEqual(expectedOrder);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
+  await reloadActiveSession(page);
   await expect
     .poll(
       async () => (await readSessionRuntime(page)).items.map((item) => item.id),
@@ -952,6 +958,11 @@ test("reorders nested tasks and preserves their objective grouping", async ({
           "reorders nested tasks and preserves their objective grouping: toEqual expectedTaskOrder"
       }
     )
+    .toEqual(expectedTaskOrder);
+  await expect
+    .poll(() => readPersistedFocusItemOrder(page, fixture.objective.id), {
+      message: "The reordered nested tasks are persisted before reload"
+    })
     .toEqual(expectedTaskOrder);
 
   await reloadActiveSession(page);

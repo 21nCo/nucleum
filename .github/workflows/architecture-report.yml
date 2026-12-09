@@ -1,0 +1,159 @@
+name: Architecture report
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+jobs:
+  reliability-and-privacy:
+    name: Architecture report / Reliability and privacy
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      OFFLINE_FILES: >-
+        client/datafn/datafn.store.test.ts
+        client/features/memory/capture/offline-cloud-capture.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        client/surfaces/account/account-upload-replay.test.ts
+      PRIVACY_FILES: >-
+        client/surfaces/account/account-upload-replay.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        services/account/src/datafn/file-deletions.test.ts
+        tests/unit/account-service/files-routes.spec.ts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps --ignore-scripts
+      - name: Offline use and replay
+        id: offline
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          read -ra files <<< "$OFFLINE_FILES"
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" "${files[@]}"
+      - name: Cross-account access
+        id: privacy
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          read -ra files <<< "$PRIVACY_FILES"
+          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" "${files[@]}"
+      - name: Summarize report
+        if: always()
+        env:
+          OFFLINE: ${{ steps.offline.outcome }}
+          PRIVACY: ${{ steps.privacy.outcome }}
+        run: |
+          {
+            echo "### Architecture report (report-only)"
+            for check in offline privacy; do
+              report="$RUNNER_TEMP/${check}.json"
+              status=${check^^}
+              expected=${status}_FILES
+              read -ra files <<< "${!expected}"
+              missing=()
+              if [[ -s "$report" ]]; then
+                for file in "${files[@]}"; do
+                  jq -e --arg path "$GITHUB_WORKSPACE/$file" \
+                    'any(.testResults[]?; .name == $path)' "$report" >/dev/null || missing+=("$file")
+                done
+              fi
+              if jq -e ".numFailedTests > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
+                jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
+                if ((${#missing[@]})); then
+                  echo "Missing expected test files: ${missing[*]}" >&2
+                fi
+              elif ((${#missing[@]})); then
+                echo "ARCHITECTURE_REPORT ${check} warn (missing files: ${missing[*]})" >&2
+              elif ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
+              elif [[ "${!status}" == success ]] && jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
+              else
+                echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)" >&2
+              fi
+            done
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  web-performance:
+    name: Architecture report / Web performance
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --legacy-peer-deps --ignore-scripts
+      - name: Build the static release bundle
+        run: node tools/ci/run-playwright-static-product.mjs --product=nucleum --build-only
+      - name: Bundle budget
+        id: bundle
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          node tools/ci/report-architecture-bundle.mjs 2>&1 | tee "$RUNNER_TEMP/architecture-bundle.log"
+      - run: node node_modules/@playwright/test/cli.js install --with-deps chromium
+      - name: Seed the 10,000-task profile through the dev harness
+        env:
+          APP_BASE_URL: http://127.0.0.1:5050
+          E2E_AUTH_MODE: offline
+          ARCHITECTURE_SEED: "1"
+          ARCHITECTURE_PROFILE: ${{ runner.temp }}/architecture-profile.json
+        working-directory: apps/e2e-playwright
+        run: node ../../node_modules/@playwright/test/cli.js test --config=architecture.config.ts --project=nucleum --reporter=line
+      - name: Launch budget
+        id: launch
+        continue-on-error: true
+        env:
+          E2E_AUTH_MODE: offline
+          ARCHITECTURE_PROFILE: ${{ runner.temp }}/architecture-profile.json
+        run: |
+          set -o pipefail
+          node tools/ci/run-playwright-static-product.mjs --product=nucleum --skip-build --reporter=line --workers=1 \
+            -- --config=architecture.config.ts 2>&1 | tee "$RUNNER_TEMP/architecture-launch.log"
+      - name: Summarize report
+        if: always()
+        env:
+          LAUNCH: ${{ steps.launch.outcome }}
+          BUNDLE: ${{ steps.bundle.outcome }}
+        run: |
+          {
+            echo "### Architecture report (report-only)"
+            for check in launch bundle; do
+              status=${check^^}
+              if ! grep -hE "^Web (launch p95|bundle):" "$RUNNER_TEMP/architecture-${check}.log" 2>/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} warn (measurement did not complete)"
+              elif [[ "${!status}" == success ]]; then
+                echo "ARCHITECTURE_REPORT ${check} pass"
+              else
+                echo "ARCHITECTURE_REPORT ${check} flag"
+              fi
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"

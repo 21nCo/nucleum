@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/svelte";
 import GridInputElement from "@nucleum/products/memotron/lab/infiniteGrid/GridInputElement.svelte";
-import GridInputElementBoundStory from "./GridInputElementBoundStory.svelte";
 
 const meta = {
   title: "Products/Memotron/Lab/GridInputElement",
@@ -21,9 +20,3 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-
-export const BoundValueAndChildrenPropagateToParent: Story = {
-  render: () => ({
-    Component: GridInputElementBoundStory
-  })
-};
