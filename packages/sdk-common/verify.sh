@@ -9,13 +9,18 @@ consumer="$(mktemp -d "${TMPDIR:-/tmp}/nucleum-sdk-check.XXXXXX")"
 trap 'rm -rf "$consumer"' EXIT
 
 tarballs=()
+dry_run=(npm publish --dry-run --force --ignore-scripts)
 for package_dir in sdk-memotron sdk-pointron sdk-nucleum sdk-pointron/pointron; do
   cd "$repo/packages/$package_dir"
   pack_json="$(npm pack --json --foreground-scripts=false --pack-destination "$output_dir")"
   tarball="$(node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0].filename' <<< "$pack_json")"
   tarballs+=("$output_dir/$tarball")
   tar -xOf "$output_dir/$tarball" package/LICENSE | cmp "$repo/LICENSE" -
-  npm publish "$output_dir/$tarball" --dry-run --ignore-scripts
+  if [[ "$package_dir" == sdk-pointron ]]; then
+    node "$repo/packages/sdk-common/publish-dry-run.test.mjs" "${dry_run[@]}" "$output_dir/$tarball"
+  else
+    "${dry_run[@]}" "$output_dir/$tarball"
+  fi
 done
 
 cp "$repo/packages/sdk-common/"{packed-sdk.test.mjs,packed-account-sdk.test.mjs,packed-types.ts} "$consumer/"

@@ -16,10 +16,15 @@ Each package builds its client from the matching spec in
 bare package version and its exact SDK dependency to the same version.
 
 The verification command checks each tarball's license, runs
-`npm publish --dry-run`, and tests the installed clients against the in-memory
-account service over loopback. On tag pushes, the release workflow
-selects one verified tarball using `sdk-memotron-v<version>`,
+`npm publish --dry-run --force` to verify tarballs even after their versions
+are published, and tests the installed clients against the in-memory account
+service over loopback. On tag pushes, the release workflow selects one
+verified tarball using `sdk-memotron-v<version>`,
 `sdk-pointron-v<version>`, `sdk-nucleum-v<version>`, or `pointron-v<version>`.
-Configure each npm trusted publisher for `21nCo/nucleum` and the workflow
-filename `publish-tag.yml` as part of TIDY-590. That issue owns real publication
-and live endpoint checks. TIDY-587 owns the CLI entry point for bare Pointron.
+Real publication retains npm's duplicate-version check.
+
+Before the first publish, TIDY-590 must create the `npm-release` GitHub environment,
+set protection rules that restrict release tags and gate approval of the tagged
+commit, and bind each npm trusted publisher to `21nCo/nucleum`, `publish-tag.yml`,
+and `npm-release`. TIDY-590 also owns live endpoint checks. TIDY-587 owns the CLI
+entry point for bare Pointron.
