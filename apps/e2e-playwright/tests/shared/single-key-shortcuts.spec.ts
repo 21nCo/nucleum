@@ -9,7 +9,9 @@ import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import { openSettings } from "../utils/settings";
 import {
   blockExternalAuthRequests,
-  openNodeRecordFromLibraryById
+  getNodeStarMenuItem,
+  openNodeRecordFromLibraryById,
+  readNodeStarred
 } from "../memory/memory-test-helpers";
 
 let e2eSeed: E2ESeed;
@@ -29,18 +31,6 @@ async function isRepoSourceServed(page: Page) {
   const response = await page.request.get(datafnStorePath);
   return (
     response.ok() && /javascript/.test(response.headers()["content-type"] ?? "")
-  );
-}
-
-/** Reads a note's starred state from the app's datafn store. */
-async function readIsStarred(page: Page, id: string) {
-  return page.evaluate(
-    async ({ datafnStorePath, id }) => {
-      const { datafn } = await import(datafnStorePath);
-      const result = await datafn.node.query({ filters: { id } });
-      return Boolean(result.data?.[0]?.isStarred);
-    },
-    { id, datafnStorePath }
   );
 }
 
@@ -119,7 +109,7 @@ test.describe("single-key shortcuts setting", () => {
       const menuTrigger = page.getByTestId("resource-record-context-menu");
       await expect(menuTrigger).toBeVisible({ timeout: 15_000 });
       const noteUrl = page.url();
-      const star = page.locator(".popover [data-context-menu-item-id='star']");
+      const star = getNodeStarMenuItem(page);
       const openMenu = async () => {
         await blurActiveElement(page);
         await menuTrigger.click();
@@ -143,7 +133,7 @@ test.describe("single-key shortcuts setting", () => {
         page.locator(".popover").getByTestId("context-menu-item-hotkey")
       ).toHaveCount(0);
       await closeMenu();
-      expect(await readIsStarred(page, node.id)).toBe(false);
+      expect(await readNodeStarred(page, node.id)).toBe(false);
       expect(page.url()).toBe(noteUrl);
       await expect(page).not.toHaveURL(/\/calendar(\/|$|\?)/);
       await expect(page).not.toHaveURL(/navigator/);
@@ -173,7 +163,7 @@ test.describe("single-key shortcuts setting", () => {
       await blurActiveElement(page);
       await page.keyboard.press("s");
       await expect
-        .poll(() => readIsStarred(page, node.id), {
+        .poll(() => readNodeStarred(page, node.id), {
           message: "S stars the open note once single-key shortcuts are on",
           timeout: 10_000
         })
@@ -181,9 +171,7 @@ test.describe("single-key shortcuts setting", () => {
       await openMenu();
       await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
       await expect(
-        page
-          .locator(".popover [data-context-menu-item-id='star']")
-          .first()
+        getNodeStarMenuItem(page).first()
           .getByTestId("context-menu-item-hotkey")
       ).toHaveText("S");
       await closeMenu();

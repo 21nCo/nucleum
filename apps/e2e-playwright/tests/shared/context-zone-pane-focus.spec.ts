@@ -5,10 +5,11 @@ import {
   resolveSurfaceContract
 } from "../../config/e2e.config";
 import { ensureInAppOnHome } from "../utils/helpers";
-import { resolveRepoFsImportPath } from "../utils/repo-fs";
-import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
-
-const datafnStorePath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
+import {
+  blockExternalAuthRequests,
+  getNodeStarMenuItem,
+  readNodeStarred
+} from "../memory/memory-test-helpers";
 
 /** Checks the visible identity and controls hosted for the active record. */
 async function expectRecordContext(page: Page, label: string) {
@@ -18,13 +19,17 @@ async function expectRecordContext(page: Page, label: string) {
   await expect(zone.getByTestId("resource-record-context-menu")).toBeVisible();
 }
 
-/** Opens the active record's menu and checks its visible starred indicator. */
-async function expectStarred(page: Page, isStarred: boolean) {
+async function openStarMenu(page: Page) {
   await page
     .getByTestId("top-bar-context-zone")
     .getByTestId("resource-record-context-menu")
     .click();
-  const star = page.locator(".popover [data-context-menu-item-id='star']");
+  return getNodeStarMenuItem(page);
+}
+
+/** Opens the active record's menu and checks its visible starred indicator. */
+async function expectStarred(page: Page, isStarred: boolean) {
+  const star = await openStarMenu(page);
   await expect(star).toBeVisible();
   if (isStarred) {
     await expect(star).toContainText("Starred");
@@ -41,27 +46,16 @@ async function setStarred(
   activeId: string,
   expectedStars: Record<string, boolean>
 ) {
-  const zone = page.getByTestId("top-bar-context-zone");
-  await zone.getByTestId("resource-record-context-menu").click();
-  await page.locator(".popover [data-context-menu-item-id='star']").click();
+  const star = await openStarMenu(page);
+  await star.click();
   await expectStarred(page, expectedStars[activeId]);
+  const ids = Object.keys(expectedStars);
   await expect
     .poll(
-      () => page.evaluate(
-        async ({ modulePath, ids }) => {
-          const { datafn } = await import(modulePath);
-          const stars = await Promise.all(ids.map(async (id) => {
-            const result = await datafn.node.query({ filters: { id } });
-            const node = result.data?.[0];
-            return [id, node ? Boolean(node.isStarred) : null] as const;
-          }));
-          return Object.fromEntries(stars);
-        },
-        { modulePath: datafnStorePath, ids: Object.keys(expectedStars) }
-      ),
+      () => Promise.all(ids.map((id) => readNodeStarred(page, id))),
       { message: `Only the active record ${activeId} changes its stored star` }
     )
-    .toEqual(expectedStars);
+    .toEqual(ids.map((id) => expectedStars[id]));
 }
 
 test("context zone follows pointer and keyboard pane focus and stars only the focused record @record-page", async ({

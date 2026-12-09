@@ -8,7 +8,9 @@ import { browserShortcutModifier, ensureInAppOnHome } from "../utils/helpers";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import {
   blockExternalAuthRequests,
-  openNodeRecordFromLibraryById
+  getNodeStarMenuItem,
+  openNodeRecordFromLibraryById,
+  readNodeStarred
 } from "../memory/memory-test-helpers";
 
 let e2eSeed: E2ESeed;
@@ -31,18 +33,6 @@ async function isRepoSourceServed(page: Page) {
   const response = await page.request.get(datafnStorePath);
   return (
     response.ok() && /javascript/.test(response.headers()["content-type"] ?? "")
-  );
-}
-
-/** Reads a note's starred state from the app's datafn store. */
-async function readIsStarred(page: Page, id: string) {
-  return page.evaluate(
-    async ({ datafnStorePath, id }) => {
-      const { datafn } = await import(datafnStorePath);
-      const result = await datafn.node.query({ filters: { id } });
-      return Boolean(result.data?.[0]?.isStarred);
-    },
-    { id, datafnStorePath }
   );
 }
 
@@ -77,7 +67,7 @@ test.describe("page letters", () => {
     await expect(menuTrigger).toBeVisible({ timeout: 15_000 });
     await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
 
-    const star = page.locator(".popover [data-context-menu-item-id='star']");
+    const star = getNodeStarMenuItem(page);
     const openMenu = async () => {
       await page.evaluate(() =>
         (document.activeElement as HTMLElement)?.blur()
@@ -128,7 +118,7 @@ test.describe("page letters", () => {
     await expect(star.first()).toContainText("Starred", { timeout: 10_000 });
     await closeMenu();
     await expect
-      .poll(() => readIsStarred(page, node.id), {
+      .poll(() => readNodeStarred(page, node.id), {
         message: "S stars the open note in the datafn store",
         timeout: 10_000
       })
@@ -149,7 +139,7 @@ test.describe("page letters", () => {
     });
     await closeMenu();
     await expect
-      .poll(() => readIsStarred(page, node.id), {
+      .poll(() => readNodeStarred(page, node.id), {
         message: "S again unstars the open note in the datafn store",
         timeout: 10_000
       })
@@ -261,14 +251,14 @@ test.describe("page letters", () => {
     await expect(page.locator("[contenteditable]:focus")).toHaveCount(0);
     await page.keyboard.press("s");
     await expect
-      .poll(() => readIsStarred(page, node.id), {
+      .poll(() => readNodeStarred(page, node.id), {
         message: "S after Escape stars the note",
         timeout: 10_000
       })
       .toBe(true);
     await menuTrigger.click();
     await expect(
-      page.locator(".popover [data-context-menu-item-id='star']").first()
+      getNodeStarMenuItem(page).first()
     ).toContainText("Starred", { timeout: 10_000 });
     await page.keyboard.press("Escape");
     await expect(content).toContainText(typed);
