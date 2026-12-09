@@ -1,13 +1,14 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import type { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
-const appMenuPath = resolveRepoFsImportPath("client/shell/navigation/app-menu.store.ts");
+const datafnPath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
 const mutationUtilsPath = resolveRepoFsImportPath("client/datafn/mutation.utils.ts");
 
 /** Seeds space preconditions and cleans up UI-created spaces and their pins. */
 export class SpaceSeed {
   private readonly createdSpaces = new Set<string>();
+  private createdSpaceId: string | undefined;
 
   constructor(
     private readonly page: Page,
@@ -25,10 +26,38 @@ export class SpaceSeed {
     return { id, label };
   }
 
-  /** Tracks a space created by the UI, which may also be pinned by the test. */
-  trackCreatedSpace(id: string) {
-    this.transport.trackInserted("space", id);
-    this.createdSpaces.add(id);
+  /** Observes a successful UI insert before navigation can change the page URL. */
+  async observeSpaceCreation() {
+    await this.page.exposeFunction("trackE2ECreatedSpace", (id: string) => {
+      this.transport.trackInserted("space", id);
+      this.createdSpaces.add(id);
+      this.createdSpaceId = id;
+    });
+    await this.page.evaluate(async (modulePath) => {
+      const { datafn } = await import(modulePath);
+      const release = datafn.subscribe((event: {
+        ids?: string[];
+        context?: unknown;
+        fromRemoteTab?: boolean;
+        system?: boolean;
+      }) => {
+        const id = event.ids?.[0];
+        if (!id || event.context !== "space" || event.fromRemoteTab || event.system) return;
+        release();
+        const browser = window as Window & {
+          trackE2ECreatedSpace: (spaceId: string) => Promise<void>;
+        };
+        void browser.trackE2ECreatedSpace(id);
+      }, { type: "mutation_applied", resource: "space", action: "insert" });
+    }, datafnPath);
+  }
+
+  /** Returns the tracked space ID once DataFn confirms the insert. */
+  async waitForCreatedSpace() {
+    await expect
+      .poll(() => this.createdSpaceId, { message: "Creating a space saves its record" })
+      .toMatch(/^space:/);
+    return this.createdSpaceId as string;
   }
 
   /** Removes tracked pins before the DataFn transport removes the space records. */
@@ -37,15 +66,19 @@ export class SpaceSeed {
     for (const id of this.createdSpaces) {
       try {
         await this.page.evaluate(
-          async ({ appMenuPath, mutationUtilsPath, id }) => {
-            const { appMenuStore } = await import(appMenuPath);
+          async ({ datafnPath, mutationUtilsPath, id, product }) => {
+            const { datafn } = await import(datafnPath);
             const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
-            const pins = appMenuStore.pinnedSpaces(await appMenuStore.read()) as string[];
+            const menu = await datafn.kv.get("appMenu") as Record<string, { spaces?: string[] }> | null;
+            const currentProduct = menu?.[product];
+            const pins = currentProduct?.spaces ?? [];
             if (!pins.includes(id)) return;
-            const result = await appMenuStore.setPinnedSpaces(pins.filter((pin) => pin !== id));
+            const result = await datafn.kv.merge("appMenu", {
+              [product]: { ...currentProduct, spaces: pins.filter((pin) => pin !== id) }
+            });
             assertDatafnMutationSucceeded(result);
           },
-          { appMenuPath, mutationUtilsPath, id }
+          { datafnPath, mutationUtilsPath, id, product: this.transport.projectName }
         );
       } catch (error) {
         failures.push(`space pin ${id}: ${(error as Error).message}`);

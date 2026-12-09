@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { requireE2EProduct, resolveSurfaceContract } from "../../config/e2e.config";
+import {
+  isStaticE2EBuild,
+  requireE2EProduct,
+  resolveSurfaceContract
+} from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 import { ensureInAppOnHome, runCommand } from "../utils/helpers";
@@ -9,14 +13,11 @@ test("create a space, organize two resource types, rename and pin it, and retain
   page,
   seed
 }, testInfo) => {
+  test.skip(isStaticE2EBuild, "Space fixtures require the Vite DataFn module");
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   await ensureInAppOnHome(page);
-  test.skip(
-    await seed.isStaticBuild(),
-    "Space fixtures require the Vite DataFn module"
-  );
   const product = requireE2EProduct(testInfo.project.name);
   const hasNodes = Boolean(resolveSurfaceContract(product, "library.nodes"));
   const hasObjectives = Boolean(resolveSurfaceContract(product, "library.objectives"));
@@ -34,13 +35,10 @@ test("create a space, organize two resource types, rename and pin it, and retain
     else if (resource === "collection") records.push(await seed.collections.collection({ label }));
     else records.push(await seed.spaces.space(label));
   }
+  await seed.spaces.observeSpaceCreation();
   await runCommand(page, "Create a new space");
-  await expect(page).toHaveURL((url) =>
-    Boolean(url.searchParams.get("page")?.startsWith("space:"))
-  );
-  const spaceId = new URL(page.url()).searchParams.get("page");
-  if (!spaceId) throw new Error("Space creation did not open the new record");
-  seed.spaces.trackCreatedSpace(spaceId);
+  const spaceId = await seed.spaces.waitForCreatedSpace();
+  await expect(page).toHaveURL((url) => url.searchParams.get("page") === spaceId);
   const nameInput = page.getByTestId("space-top-bar-title-input");
   await expect(nameInput).toBeVisible();
   await nameInput.fill(initialName);

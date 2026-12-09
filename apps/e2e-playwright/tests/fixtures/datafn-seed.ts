@@ -79,15 +79,6 @@ export class DatafnSeedTransport {
     this.identity = resolveTestIdentity(testInfo);
   }
 
-  /** Detects the static app shell served in place of a Vite source module. */
-  async isStaticBuild() {
-    return this.page.evaluate(async (modulePath) => {
-      const response = await fetch(modulePath);
-      return response.ok &&
-        (response.headers.get("content-type") ?? "").startsWith("text/html");
-    }, datafnStorePath);
-  }
-
   /** Creates a schema-compatible resource ID with test-scoped identity. */
   createId(resource: DatafnSeedResource) {
     this.sequence += 1;
