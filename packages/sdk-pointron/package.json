@@ -1,0 +1,37 @@
+{
+  "name": "@pointron/sdk",
+  "version": "1.0.0",
+  "description": "Typed client for the Pointron public REST API",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/21nCo/nucleum.git",
+    "directory": "packages/sdk-pointron"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/lib/index.d.ts",
+      "default": "./dist/lib/index.js"
+    }
+  },
+  "files": [
+    "dist/lib"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node ../sdk-common/generate.mjs && tsc -p dist/generated/tsconfig.json --outDir dist/lib",
+    "prepack": "npm run build && node ../sdk-common/copy-license.mjs"
+  },
+  "devDependencies": {
+    "@apifn/contracts": "0.1.4",
+    "@apifn/sdk": "0.1.4",
+    "typescript": "5.9.3"
+  }
+}
