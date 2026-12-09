@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -84,6 +85,7 @@ function validateArgs(args, config) {
     environment,
     suite,
     port,
+    buildOnly: args["build-only"] === "true",
     skipBuild: args["skip-build"] === "true",
     reporter: args.reporter?.trim(),
     retries: args.retries?.trim(),
@@ -107,7 +109,7 @@ function run(command, args, options = {}) {
         ...process.env,
         ...(options.env ?? {})
       },
-      shell: process.platform === "win32",
+      shell: options.shell ?? (process.platform === "win32"),
       stdio: "inherit"
     });
 
@@ -240,6 +242,8 @@ async function main() {
     throw new Error(`Missing static build output: ${path.join(buildDir, "index.html")}`);
   }
 
+  if (args.buildOnly) return;
+
   const { "Strict-Transport-Security": _hsts, ...headers } =
     productSecurityHeaders(config, buildDir, args.environment);
   const server = createStaticServer(buildDir, headers);
@@ -251,10 +255,11 @@ async function main() {
     const reporterArgs = args.reporter ? [`--reporter=${args.reporter}`] : [];
     const retryArgs = args.retries ? [`--retries=${args.retries}`] : [];
     const workerArgs = args.workers ? [`--workers=${args.workers}`] : [];
+    const playwright = createRequire(path.join(e2eRoot, "package.json")).resolve("@playwright/test/cli");
     await run(
-      "npx",
+      process.execPath,
       [
-        "playwright",
+        playwright,
         "test",
         `--project=${args.product}`,
         ...args.passthrough,
@@ -265,6 +270,7 @@ async function main() {
       ],
       {
         cwd: e2eRoot,
+        shell: false,
         env: playwrightEnv(args.product, baseUrl)
       }
     );

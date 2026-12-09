@@ -3,6 +3,7 @@ import { ensureInAppOnHome } from "../../utils/helpers";
 import {
   addAdvancedFocusItems,
   hideFocusFullscreen,
+  readPersistedSessionSnapshot,
   readSessionRuntime,
   reloadActiveSession,
   resetFocusSession,
@@ -41,17 +42,13 @@ test("restores an active advanced session across reload", async ({ page }) => {
   await waitForSessionElapsed(page, 1);
   const before = await readSessionRuntime(page);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
+  await reloadActiveSession(page);
 
-  await expect
-    .poll(async () => (await readSessionRuntime(page)).currentSessionId, {
-      message:
-        "restores an active advanced session across reload: toBe before.currentSessionId"
-    })
-    .toBe(before.currentSessionId);
+  await expect(page.getByText("CURRENT FOCUS", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Break$/i })).toBeVisible();
+  await expect(getFocusItemRow(page, fixture.objective.label)).toBeVisible();
   const restored = await readSessionRuntime(page);
-  expect(restored.isSessionRunning).toBe(true);
+  expect(restored.currentSessionId).toBe(before.currentSessionId);
   expect(restored.currentFocusItem?.id).toBe(fixture.objective.id);
   await expect
     .poll(async () => (await readSessionRuntime(page)).totalElapsed, {
@@ -59,9 +56,6 @@ test("restores an active advanced session across reload", async ({ page }) => {
         "restores an active advanced session across reload: toBeGreaterThan 0"
     })
     .toBeGreaterThan(0);
-  await expect(
-    page.getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ }).last()
-  ).toBeVisible();
 });
 
 test("restores a running break without duplicating intervals", async ({
@@ -79,17 +73,19 @@ test("restores a running break without duplicating intervals", async ({
   await expect(page.getByText("CURRENT BREAK").first()).toBeVisible();
   const before = await readSessionRuntime(page);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await ensureInAppOnHome(page);
+  await expect
+    .poll(async () => (await readPersistedSessionSnapshot(page))?.intervalIds, {
+      message: "The running break is saved with the current interval order"
+    })
+    .toEqual(before.intervals.map((interval) => interval.id));
+  await reloadActiveSession(page);
 
   await expect
     .poll(async () => (await readSessionRuntime(page)).state, {
       message: "restores a running break without duplicating intervals: toBe 3"
     })
     .toBe(3);
-  await expect(
-    page.getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ }).last()
-  ).toBeVisible();
+  await expect(page.getByText("CURRENT BREAK", { exact: true })).toBeVisible();
   const restored = await readSessionRuntime(page);
   expect(restored.currentBlockId).toBe(before.currentBlockId);
   expect(restored.intervals).toHaveLength(before.intervals.length);
@@ -104,14 +100,16 @@ test("keeps the global timer active while navigating away", async ({
   await addAdvancedFocusItems(page, [fixture.objective.label]);
   await startAdvancedFocus(page);
   await hideFocusFullscreen(page);
-  await page
-    .getByRole("button", { name: /^Calendar$/i })
-    .first()
-    .click({ timeout: 5_000 });
+  const calendar = page.getByRole("button", { name: /^Calendar$/i }).first();
+  await expect(calendar).toBeVisible();
+  await calendar.click({ noWaitAfter: true, timeout: 5_000 });
+  await expect(page).toHaveURL((url) =>
+    /^\/calendar(?:\/|$)/.test(url.pathname)
+  );
 
   const topNavTimer = page
-    .getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ })
-    .last();
+    .getByTestId("top-bar")
+    .getByRole("button", { name: /^\d{2}:\d{2}(?::\d{2})?$/ });
   await expect(topNavTimer).toBeVisible({ timeout: 15_000 });
   expect((await readSessionRuntime(page)).isSessionRunning).toBe(true);
 

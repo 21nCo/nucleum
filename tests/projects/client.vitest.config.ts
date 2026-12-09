@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import { defineConfig } from "vitest/config";
+import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 import {
   alias,
@@ -11,6 +12,7 @@ import {
 } from "../vitest.base";
 
 export default defineConfig({
+  define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   root: repoRoot,
   plugins: clientPlugins,
   resolve: {
