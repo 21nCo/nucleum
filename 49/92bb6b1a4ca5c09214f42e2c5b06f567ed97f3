@@ -1,0 +1,23 @@
+apps/e2e-playwright/config/e2e.config.ts
+  s_f159e8abfa172d::t_a8f435d74f026e 11-13
+apps/e2e-playwright/tests/shared/context-zone-pane-focus.spec.ts
+  s_f159e8abfa172d::t_a8f435d74f026e 4,73
+tools/ci/run-playwright-static-product.mjs
+  s_f159e8abfa172d::t_a8f435d74f026e 208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4992bb6b1a4ca5c09214f42e2c5b06f567ed97f3",
+  "prompts": {},
+  "sessions": {
+    "s_f159e8abfa172d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b81-fbf1-7d92-8090-3243ac8a8a7c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
