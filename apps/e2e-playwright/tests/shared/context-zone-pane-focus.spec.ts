@@ -35,25 +35,33 @@ async function expectStarred(page: Page, isStarred: boolean) {
   await expect(star).toBeHidden();
 }
 
-/** Toggles the active record's star and waits for its stored value. */
-async function setStarred(page: Page, recordId: string, isStarred: boolean) {
+/** Toggles the active record's star and verifies the stored state of both records. */
+async function setStarred(
+  page: Page,
+  activeId: string,
+  expectedStars: Record<string, boolean>
+) {
   const zone = page.getByTestId("top-bar-context-zone");
   await zone.getByTestId("resource-record-context-menu").click();
   await page.locator(".popover [data-context-menu-item-id='star']").click();
-  await expectStarred(page, isStarred);
+  await expectStarred(page, expectedStars[activeId]);
   await expect
     .poll(
       () => page.evaluate(
-        async ({ modulePath, id }) => {
+        async ({ modulePath, ids }) => {
           const { datafn } = await import(modulePath);
-          const result = await datafn.node.query({ filters: { id } });
-          return result.data?.[0]?.isStarred;
+          const stars = await Promise.all(ids.map(async (id) => {
+            const result = await datafn.node.query({ filters: { id } });
+            const node = result.data?.[0];
+            return [id, node ? Boolean(node.isStarred) : null] as const;
+          }));
+          return Object.fromEntries(stars);
         },
-        { modulePath: datafnStorePath, id: recordId }
+        { modulePath: datafnStorePath, ids: Object.keys(expectedStars) }
       ),
-      { message: `The DataFn star value for ${recordId} reaches ${isStarred}` }
+      { message: `Only the active record ${activeId} changes its stored star` }
     )
-    .toBe(isStarred);
+    .toEqual(expectedStars);
 }
 
 test("context zone follows pointer and keyboard pane focus and stars only the focused record @record-page", async ({
@@ -134,7 +142,8 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await firstContent.click();
   await expectRecordContext(page, first.label);
   await expect(markdownTab).toHaveAttribute("aria-selected", "true");
-  await setStarred(page, first.id, true);
+  const onlyFirstStarred = { [first.id]: true, [second.id]: false };
+  await setStarred(page, first.id, onlyFirstStarred);
 
   await focusSecond.focus();
   await expect(focusSecond).toBeFocused();
@@ -142,8 +151,8 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expectRecordContext(page, second.label);
   await expect(linksTab).toHaveAttribute("aria-selected", "true");
   await expectStarred(page, false);
-  await setStarred(page, second.id, true);
-  await setStarred(page, second.id, false);
+  await setStarred(page, second.id, { [first.id]: true, [second.id]: true });
+  await setStarred(page, second.id, onlyFirstStarred);
   await markdownTab.click();
   await secondContent.click();
   await expectRecordContext(page, second.label);
