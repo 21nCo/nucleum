@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const packages = [
@@ -21,11 +21,17 @@ for (const [slug, directory] of packages) {
       }
       const sdk = `@pointron/sdk@${version}`;
       const npmCli = resolve(dirname(process.execPath), "../lib/node_modules/npm/bin/npm-cli.js");
+      if (!statSync(npmCli, { throwIfNoEntry: false })?.isFile()) {
+        throw new Error(`The Node installation must include its npm CLI at ${npmCli}`);
+      }
       const lookup = spawnSync(
         process.execPath,
         [npmCli, "view", sdk, "version", "--json", "--prefer-online"],
         { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }
       );
+      if (lookup.error) {
+        throw new Error(`Could not start the npm CLI at ${npmCli}`, { cause: lookup.error });
+      }
       if (lookup.status !== 0 || lookup.stdout.trim() !== JSON.stringify(version)) {
         throw new Error(`Publish ${sdk} before releasing ${tag}; the registry did not confirm that exact version`);
       }
