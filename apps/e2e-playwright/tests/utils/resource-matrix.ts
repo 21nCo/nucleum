@@ -210,7 +210,6 @@ export async function openResourceBrowser(
 ) {
   const product = requireE2EProduct(projectName);
   const contract = requireResourceBrowseContract(product, resource);
-  await navigateToSurface(page, product, "library");
   await navigateToSurface(page, product, contract.browseSurface);
   await expect(getResourceRecordsContainer(page, contract)).toBeVisible({
     timeout: 15_000
@@ -225,11 +224,6 @@ export async function openResourceRecord(
   resource: ResourceKey,
   target: { id?: string; label?: string }
 ) {
-  const recordSurface = getResourceRecordSurface(page);
-  if (await recordSurface.isVisible()) {
-    await page.getByTestId("top-bar-close").click();
-    await expect(recordSurface).toBeHidden();
-  }
   const contract = await openResourceBrowser(page, projectName, resource);
   const thumbnail = target.id
     ? getResourceThumbnail(page, target.id)

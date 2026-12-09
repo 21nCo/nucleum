@@ -91,19 +91,90 @@ export async function expectSurfaceVisible(
   }
 }
 
+/** Returns the desktop app-menu button that opens or expands the Library. */
+export function getDesktopLibraryMenuButton(page: Page): Locator {
+  return page
+    .getByTestId("leftnav-sidebar-toggle")
+    .getByRole("button", { name: /^Library$/i })
+    .first();
+}
+
+/** The collapsed Library panel keeps its outer element with no element children. */
+async function isDesktopLibraryPanelCollapsed(page: Page): Promise<boolean> {
+  const panel = page.locator(".leftnav .app-content > div:not(:has(> *))");
+  return (await panel.count()) > 0;
+}
+
+/** Waits for Library and uses direct navigation when a collection dialog blocks the covered page's controls. */
+async function uncoverLibraryPage(page: Page, route: string): Promise<void> {
+  const base = page.getByTestId("base-page-layer");
+  await expect(base).toHaveAttribute("data-layout-ready", "true");
+
+  const coveredBase = base.and(page.locator("[inert], [inert] *"));
+  if (
+    (await coveredBase.count()) &&
+    (await page.locator("#collection_create").isVisible())
+  ) {
+    await page.goto(route, { waitUntil: "domcontentloaded" });
+    await expect(base).toHaveAttribute("data-layout-ready", "true");
+    return;
+  }
+
+  const closeSheet = page.getByTestId("right-panel-sheet-close");
+  if (await closeSheet.isVisible()) {
+    await closeSheet.click();
+    await expect(closeSheet).toBeHidden();
+  }
+
+  if (!(await coveredBase.count())) return;
+
+  const minimizeButton = page
+    .getByTestId("top-bar-close")
+    .and(page.getByRole("button", { name: "Minimize", exact: true }));
+  if (await minimizeButton.isVisible()) {
+    await minimizeButton.click();
+    await expect(minimizeButton).toBeHidden();
+    if (!(await coveredBase.count())) return;
+  }
+
+  const libraryMenu = getDesktopLibraryMenuButton(page);
+  if (await libraryMenu.isVisible()) {
+    await libraryMenu.click({ timeout: 10_000 });
+  } else {
+    await page.goto(route, { waitUntil: "domcontentloaded" });
+  }
+  await expect(coveredBase).toHaveCount(0);
+}
+
 export async function navigateToSurface(
   page: Page,
   projectName: E2EProduct,
   surface: SurfaceKey
 ): Promise<void> {
   const contract = getSurfaceContract(projectName, surface);
+  const sectionPath = contract.librarySectionPath;
+  const sectionRoute = sectionPath && `${sectionPath}/all`;
+  if (
+    contract.reuseCurrentRoute &&
+    contract.route &&
+    isPageWithinRoute(page, contract.route)
+  ) {
+    await uncoverLibraryPage(page, sectionRoute || contract.route);
+  }
   if (await getSurfaceVisibility(page, contract)) return;
 
   if (
     contract.route &&
     !(contract.reuseCurrentRoute && isPageWithinRoute(page, contract.route))
   ) {
-    await page.goto(contract.route, { waitUntil: "domcontentloaded" });
+    const entryRoute =
+      sectionRoute && !(await getDesktopLibraryMenuButton(page).isVisible())
+        ? sectionRoute
+        : contract.route;
+    await page.goto(entryRoute, { waitUntil: "domcontentloaded" });
+    if (contract.reuseCurrentRoute) {
+      await uncoverLibraryPage(page, sectionRoute || contract.route);
+    }
     const routeVisible = await getSurfaceVisibility(page, contract);
     if (routeVisible) {
       return;
@@ -111,6 +182,30 @@ export async function navigateToSurface(
   }
   const trigger = await getTriggerLocator(page, contract);
   if (trigger) {
+    if (surface === "library.collections") {
+      if (await getSurfaceVisibility(page, contract)) return;
+      const createCollection = page.locator("#collection_create");
+      if (await createCollection.isVisible()) {
+        await createCollection
+          .getByRole("button", { name: /^Discard\b/i })
+          .click();
+        await expect(createCollection).toBeHidden();
+      }
+    }
+    if (sectionPath && sectionRoute && !(await trigger.isVisible())) {
+      const libraryMenu = getDesktopLibraryMenuButton(page);
+      if (!(await trigger.isVisible()) && !(await libraryMenu.isVisible())) {
+        if (!isPageWithinRoute(page, sectionPath)) {
+          await page.goto(sectionRoute, {
+            waitUntil: "domcontentloaded"
+          });
+        }
+        return expectSurfaceVisible(page, projectName, surface);
+      }
+      if (await isDesktopLibraryPanelCollapsed(page)) {
+        await libraryMenu.click({ timeout: 10_000 });
+      }
+    }
     await trigger.click({ timeout: 10_000 });
   } else if (!contract.route) {
     throw new E2EContractError(
