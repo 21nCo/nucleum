@@ -3,6 +3,7 @@ import type { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
 const datafnPath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
+const appMenuPath = resolveRepoFsImportPath("client/shell/navigation/app-menu.store.ts");
 const mutationUtilsPath = resolveRepoFsImportPath("client/datafn/mutation.utils.ts");
 
 /** Seeds space preconditions and cleans up UI-created spaces and their pins. */
@@ -39,10 +40,18 @@ export class SpaceSeed {
         ids?: string[];
         context?: unknown;
         fromRemoteTab?: boolean;
+        record?: { label?: string; items?: unknown[] };
         system?: boolean;
       }) => {
         const id = event.ids?.[0];
-        if (!id || event.context !== "space" || event.fromRemoteTab || event.system) return;
+        if (
+          !id ||
+          event.context !== "space" ||
+          event.fromRemoteTab ||
+          event.system ||
+          event.record?.label !== "" ||
+          event.record.items?.length !== 0
+        ) return;
         release();
         const browser = window as Window & {
           trackE2ECreatedSpace: (spaceId: string) => Promise<void>;
@@ -65,6 +74,21 @@ export class SpaceSeed {
     const failures: string[] = [];
     for (const id of this.createdSpaces) {
       try {
+        await expect
+          .poll(
+            () => this.page.evaluate(
+              async ({ appMenuPath, datafnPath, id }) => {
+                const { appMenuStore } = await import(appMenuPath);
+                const { datafn } = await import(datafnPath);
+                const saved = await datafn.kv.get("appMenu");
+                return appMenuStore.isSpacePinned(id, saved ?? {}) ||
+                  !appMenuStore.isSpacePinned(id, await appMenuStore.read());
+              },
+              { appMenuPath, datafnPath, id }
+            ),
+            { message: `The pin write for space ${id} has settled before cleanup` }
+          )
+          .toBe(true);
         await this.page.evaluate(
           async ({ datafnPath, mutationUtilsPath, id, product }) => {
             const { datafn } = await import(datafnPath);
