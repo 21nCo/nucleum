@@ -1,0 +1,47 @@
+apps/memotron/package.json
+  s_9ddff6e0cfda2c::t_adffaf73b121de 70
+  s_9ddff6e0cfda2c::t_42befdcc879efb 46-47
+apps/nucleus/package.json
+  s_9ddff6e0cfda2c::t_adffaf73b121de 67
+  s_9ddff6e0cfda2c::t_42befdcc879efb 42-43
+client/composition/package.json
+  s_9ddff6e0cfda2c::t_42befdcc879efb 21
+package.json
+  s_9ddff6e0cfda2c::t_cd9d30ebcb25b2 5,7
+  s_9ddff6e0cfda2c::t_b7b4a2b9def4bc 6
+client/surfaces/package.json
+  s_9ddff6e0cfda2c::t_42befdcc879efb 21
+extensions/memotron-share/package.json
+  s_9ddff6e0cfda2c::t_adffaf73b121de 29
+  s_9ddff6e0cfda2c::t_42befdcc879efb 18-19
+apps/pointron/package.json
+  s_9ddff6e0cfda2c::t_42befdcc879efb 35-36,60
+  s_9ddff6e0cfda2c::t_adffaf73b121de 58
+package-lock.json
+  s_9ddff6e0cfda2c::t_13e21ba0bbfc0b 65-67,171-172,195,461-462,486,750-751,773,775,978-979,990,1107,1448,1476,1523-1524,1534,14295-14297,14336-14338,14342,14344-14346,14349,14352-14353,14357-14359,14363,14366,14369-14371,29876-29889,36391-36393,36396-36401,36407,36416-36418,36420-36426,36432-36434,36455-36460,36556-36558,36563,36569,36608-36611,36616-36617,40804
+apps/timear/package.json
+  s_9ddff6e0cfda2c::t_adffaf73b121de 27
+  s_9ddff6e0cfda2c::t_42befdcc879efb 15-16
+client/shell/package.json
+  s_9ddff6e0cfda2c::t_42befdcc879efb 18
+.nvmrc
+  s_9ddff6e0cfda2c::t_cd9d30ebcb25b2 1
+tests/package.json
+  s_9ddff6e0cfda2c::t_42befdcc879efb 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5308aec9a90d779a75eef6c3155cf1abd4f35354",
+  "prompts": {},
+  "sessions": {
+    "s_9ddff6e0cfda2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b10-53c6-7561-b216-b82af4474e84",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
