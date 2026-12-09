@@ -1,0 +1,19 @@
+.nvmrc
+  s_9ddff6e0cfda2c::t_7780292787c72c 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0fa0e91c2799a6f817ab86b54eced89ac2981363",
+  "prompts": {},
+  "sessions": {
+    "s_9ddff6e0cfda2c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b10-53c6-7561-b216-b82af4474e84",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
