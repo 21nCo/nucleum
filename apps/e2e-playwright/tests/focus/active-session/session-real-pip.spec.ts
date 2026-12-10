@@ -22,7 +22,7 @@ import {
 } from "./session-test-support";
 
 /** Opens a real Document PiP window from the fullscreen player's Picture in picture control. */
-async function openRealPip(page: Page) {
+async function openRealPip(page: Page, pageErrors: string[]) {
   const fullscreen = page.locator(
     '[data-testid="overlay-layer"][data-overlay="FULL_SCREEN_FOCUS"]'
   );
@@ -89,6 +89,8 @@ async function openRealPip(page: Page) {
       diagnostics.nativeApiAvailable === true &&
       diagnostics.requestWindowCalls === 0 &&
       diagnostics.nativeWindowOpen === false &&
+      diagnostics.playerCountAfterClick === 0 &&
+      pageErrors.length === 0 &&
       diagnostics.playerCountBeforeClick === 0,
     "TIDY-861: without a mounted mini-player, fullscreen Picture in picture has no listener for its request, so no native PiP window opens"
   );
@@ -161,7 +163,7 @@ test("fullscreen Picture in picture opens the player in a real Document PiP wind
 }) => {
   const pageErrors = collectPageErrors(page);
   const { objective } = await startPipFocusSession(page, seed);
-  const pip = await openRealPip(page);
+  const pip = await openRealPip(page, pageErrors);
   await expect(
     pip.getByTestId("focus-player").getByText(objective.label, { exact: true })
   ).toBeVisible();
@@ -202,7 +204,7 @@ test("mounted mini-player supports a real PiP lifecycle through fullscreen contr
     pageErrors,
     async () => {
       await player.getByText(objective.label, { exact: true }).click();
-      const pip = await openRealPip(page);
+      const pip = await openRealPip(page, pageErrors);
       await hideFocusFullscreen(page);
       return pip;
     }
@@ -217,6 +219,15 @@ function countBreaks(intervals: { type: number; progress: number }[]) {
   ).length;
 }
 
+/** Sums elapsed break time (duration times progress) across break intervals. */
+function breakElapsed(
+  intervals: { type: number; duration: number; progress: number }[]
+) {
+  return intervals
+    .filter((interval) => interval.type === 0 && interval.progress > 0)
+    .reduce((sum, interval) => sum + interval.duration * interval.progress, 0);
+}
+
 /** Drives break, resume, close and finish through a real PiP window and checks persistence. */
 async function exercisePipLifecycle(
   page: Page,
@@ -225,7 +236,8 @@ async function exercisePipLifecycle(
   pageErrors: string[],
   openPip: () => Promise<Page>
 ) {
-  const breaksBefore = countBreaks((await readSessionRuntime(page)).intervals);
+  const beforePip = await readSessionRuntime(page);
+  const breaksBefore = countBreaks(beforePip.intervals);
   const pip = await openPip();
   const pipErrors = collectPageErrors(pip);
   const pipPlayer = pip.getByTestId("focus-player");
@@ -314,6 +326,10 @@ async function exercisePipLifecycle(
     countBreaks(resumed.intervals),
     "the PiP break is recorded as a new break interval"
   ).toBe(breaksBefore + 1);
+  expect(
+    resumed.breakElapsed,
+    "the PiP break adds elapsed break time"
+  ).toBeGreaterThan(beforePip.breakElapsed);
   expect(resumed.currentSessionId).toBe(sessionId);
   expect(resumed.currentFocusItem?.id).toBe(objective.id);
 
@@ -366,6 +382,10 @@ async function exercisePipLifecycle(
     countBreaks(persisted.session?.blocks ?? []),
     "the saved session keeps the break taken in PiP"
   ).toBe(breaksBefore + 1);
+  expect(
+    breakElapsed(persisted.session?.blocks ?? []),
+    "the saved break blocks include the PiP break's elapsed time"
+  ).toBeGreaterThanOrEqual(resumed.breakElapsed);
   expect(persisted.session?.items.map((item) => item.id)).toEqual([
     objective.id
   ]);
