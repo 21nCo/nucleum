@@ -178,7 +178,7 @@ test("known weekly logs produce exact totals and persist top-level objective rol
     for (const [objective, daysAgo, hour, focusSeconds, breakSeconds] of [
       [parent, 1, 12, 1200, 300],
       [child, 2, 12, 1800, 600],
-      [other, 3, 12, 600, 300],
+      [other, 0, 10, 600, 300],
       [parent, 7, 1, 900, 300],
       [parent, 8, 22, 2700, 900]
     ] as const) {
