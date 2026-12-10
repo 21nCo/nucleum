@@ -1,0 +1,19 @@
+tests/vitest.config.ts
+  s_4cc3136aea1563::t_7f83d1e6da803c 27,29-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45c39f3158e4fcda4b3785ace86b324add29ab14",
+  "prompts": {},
+  "sessions": {
+    "s_4cc3136aea1563": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6635b09f-1b40-4ce0-824d-d685f21672ea",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
