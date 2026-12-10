@@ -1,3 +1,4 @@
+import { iterbar } from "@iterbar/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from "vite";
 // import topLevelAwait from "vite-plugin-top-level-await";
@@ -28,7 +29,7 @@ process.env.VITE_PRODUCT =
     ? "nucleum"
     : process.env.VITE_PRODUCT || "nucleum";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
   return {
     define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
@@ -132,7 +133,15 @@ export default defineConfig(({ mode }) => {
       //   languageWorkers: ["json", "editorWorkerService"]
       // })
       fetchJsonPlugin("product.json"),
-      staticPlugin()
+      staticPlugin(),
+      ...(command === "serve" && process.env.ITERBAR === "1"
+        ? [
+            iterbar({
+              projectRoot: "../..",
+              origins: ["https://local.nucleum.app"]
+            })
+          ]
+        : [])
     ]
   };
 });

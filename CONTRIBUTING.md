@@ -8,4 +8,6 @@ Confirm the active product in `client/products` and `client/config`. Reuse `@21n
 
 Use repository scripts for setup, compilation, tests, and builds. Run architecture and type-ownership checks for moves, and include a forward migration when generated database mappings change. Do not modify existing tests without the per-file authorization required by AGENTS.md, except to remove duplication as its exception allows.
 
+For design passes on the Nucleum app, the opt-in Iterbar feedback bar and its agent connection are described in [Iterbar in local development](docs/iterbar.md).
+
 PRs should describe the user-visible result, ownership changes, checks performed, and limitations. Do not include secrets, local environment files, build output, or unrelated workspace changes.

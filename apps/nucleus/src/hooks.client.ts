@@ -1,0 +1,1 @@
+import "@iterbar/vite/client";

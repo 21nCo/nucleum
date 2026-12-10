@@ -68,6 +68,7 @@
     "check:no-legacy-runtime": "node tools/check/no-legacy-runtime.mjs",
     "dev": "turbo run dev --parallel",
     "dev:nucleus": "turbo run dev --filter=@nucleum/app",
+    "dev:nucleus:iterbar": "npm --workspace @nucleum/app run dev:iterbar",
     "dev:memotron": "turbo run dev --filter=@memotron/app",
     "dev:pointron": "turbo run dev --filter=pointron",
     "dev:memotron-share": "turbo run dev --filter=memotron-share",
