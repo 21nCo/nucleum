@@ -182,16 +182,24 @@ test("completing and reopening a task shows and clears its completed date after 
     .getByRole("button");
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
+  const beforeClick = await page.evaluate(() => Date.now());
   await checkbox.click();
   await expect(checkbox).toHaveAccessibleName("Mark task incomplete");
   await expect(completedLabel).toBeVisible();
   // The checkbox writes without awaiting, so wait for the record before reloading.
   await expect
-    .poll(async () => (await readTask(page, task.id))?.completedAtUnix, {
-      message: "completing a task persists its completed date"
-    })
+    .poll(
+      async () => (await readTask(page, task.id))?.completedAtUnix ?? null,
+      {
+        message: "completing a task persists its completed date"
+      }
+    )
     .not.toBeNull();
+  const afterSave = await page.evaluate(() => Date.now());
   const completedAtUnix = (await readTask(page, task.id))!.completedAtUnix!;
+  // The saved time belongs to the click, not to an older or malformed value.
+  expect(completedAtUnix).toBeGreaterThanOrEqual(beforeClick);
+  expect(completedAtUnix).toBeLessThanOrEqual(afterSave);
   // Expect the saved day, so a click just before midnight still matches.
   const completedText = await formatRecordDate(page, completedAtUnix);
   await expect(completedDate).toHaveText(completedText);
