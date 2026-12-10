@@ -1,4 +1,4 @@
-# Opt-in Depot CI run of the full Vitest suite, for agent checks that must run
+# Opt-in Depot CI run of the unit test suite, for agent checks that must run
 # in parallel with other checks (`remote-check --parallel`, which looks for this
 # file by default). Manual dispatch only: it is not a default, automatic or
 # required check. Remote checks run on Instabox unless --parallel is chosen.
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   check:
-    name: Full Vitest suite
+    name: Unified test suite
     if: github.repository == '21nCo/nucleum'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
@@ -29,6 +29,6 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm ci --legacy-peer-deps --no-audit --no-fund
-      - name: Run the full Vitest suite
-        working-directory: tests
-        run: npx vitest run --workspace ./vitest.workspace.ts --maxWorkers=4 --minWorkers=1
+      # The same command as the vitest job in .github/workflows/tests.yml.
+      - name: Run the unified test suite
+        run: npm run test
