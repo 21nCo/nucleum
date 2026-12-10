@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/memory/capture-drafts.spec.ts
+  s_a6703520c60f3e::t_12cfeedeaf360e 1,21,23,28-36,40-53,181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "339674c047dc1b38969856aea479574e80040483",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
