@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/focus/objectives/overflow.spec.ts
+  s_a6703520c60f3e::t_d67c59625a9063 40-45,125,127,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99586e418f92f3347889b078e9aaa3ce18200331",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
