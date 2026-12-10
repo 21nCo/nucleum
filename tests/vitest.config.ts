@@ -24,7 +24,7 @@ export default defineConfig({
         "**/*.config.*",
         "**/node_modules/**"
       ],
-      // Floor from the Vitest 4 unified report (TIDY-808); raise only, toward 70% in TIDY-854.
+      /** Floor from the Vitest 4 unified report (TIDY-808). Raise only, toward 70% in TIDY-854. */
       thresholds: {
         lines: 50,
         statements: 49,
