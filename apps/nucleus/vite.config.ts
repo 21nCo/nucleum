@@ -6,6 +6,7 @@ import fetchJsonPlugin from "../fetch-json-data.js";
 // import monacoEditorPlugin from "vite-plugin-monaco-editor";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
@@ -45,13 +46,12 @@ export default defineConfig(({ command, mode }) => {
         "local.nucleus.to",
         "nucleum.21n.dev"
       ],
-      ...(devFsAllow.length > 0
-        ? {
-            fs: {
-              allow: [searchForWorkspaceRoot(process.cwd()), ...devFsAllow]
-            }
-          }
-        : {})
+      fs: {
+        deny: devServerFsDeny,
+        ...(devFsAllow.length > 0
+          ? { allow: [searchForWorkspaceRoot(process.cwd()), ...devFsAllow] }
+          : {})
+      }
     },
     build: {
       target: "esnext",

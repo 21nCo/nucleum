@@ -11,7 +11,8 @@ The setup is committed for the Nucleum app (`apps/nucleus`). It is opt-in and ru
 - `apps/nucleus/src/hooks.client.ts` imports `@iterbar/vite/client`. Without the plugin that module is empty, so
   production builds contain no Iterbar code.
 - The plugin's project root is the repository root, so source locations (`data-iterbar-src`) are repository-relative
-  and the daemon keeps its store in `.iterbar/` at the root (gitignored).
+  and the daemon keeps its store in `.iterbar/` at the root (gitignored). Every app dev server denies `.iterbar/`
+  through `tools/dev-server-fs.mjs`, so a server started without Iterbar cannot serve the feedback or the token.
 
 ## Start the bar and its daemon
 
@@ -21,7 +22,8 @@ From the repository root:
 npm run dev:nucleus:iterbar
 ```
 
-This runs `ITERBAR=1 vite dev --port 5050` in `apps/nucleus`. Open the app through Caddy
+This runs `ITERBAR=1 vite dev --port 5050 --strictPort` in `apps/nucleus`, so stop any other Nucleum dev server first:
+Caddy proxies `local.nucleum.app` to port 5050 only. Open the app through Caddy
 (`https://local.nucleum.app`, already registered as an Iterbar origin) or on `localhost:5050`. On the first page load the
 plugin starts the Iterbar daemon inside the dev server process and logs `Iterbar daemon: http://127.0.0.1:<port>`. The
 daemon stops with the dev server.
