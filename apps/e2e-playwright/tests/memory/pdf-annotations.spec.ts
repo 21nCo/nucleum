@@ -1,15 +1,10 @@
-import {
-  expect,
-  test,
-  type BrowserContext,
-  type Locator,
-  type Page
-} from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isStaticE2EBuild } from "../../config/e2e.config";
+import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome, isCloudAuthModeActive } from "../utils/helpers";
-import { openDeclaredNodeBookmarksPanel } from "../utils/settings-contracts";
 import {
   getResourceContextMenuTrigger,
   getResourceThumbnail
@@ -31,16 +26,25 @@ const pdfFixturePath = path.resolve(
 );
 const highlightedWord = "versions";
 const comment = "E2E PDF reading note";
+/** Unlabelled PDF toolbar order: highlight, underline, strikethrough, comment, search, zoom in. */
+const ZOOM_IN_BUTTON_INDEX = 5;
 
-/** Opens the PDF through its declared product content surface. */
+/** Opens the PDF viewer through the record's first view tab. */
 async function openPdfContent(page: Page) {
-  const contentTab = page.getByRole("tab", { name: "Content", exact: true });
-  await expect(contentTab).toBeVisible();
-  await contentTab.click();
-  await expect(contentTab).toHaveAttribute("aria-selected", "true");
+  const pdfTab = page.getByRole("tablist").first().getByRole("tab").first();
+  await expect(pdfTab).toBeVisible({ timeout: 10_000 });
+  await pdfTab.click();
+  await expect(pdfTab).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#viewerContainer")).toBeVisible({
     timeout: 60_000
   });
+}
+
+/** Opens the record's bookmarks list from its details card. */
+async function openBookmarks(page: Page) {
+  const card = page.getByRole("button", { name: /^Bookmarks \d+$/ });
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await card.click();
 }
 
 /** Selects a word through PDF.js's text layer and exposes annotation actions. */
@@ -91,8 +95,12 @@ async function uploadPdf(page: Page) {
     timeout: 30_000
   });
   await expect(
-    page.getByRole("button", { name: fileName, exact: true })
-  ).toBeVisible();
+    page
+      .getByTestId("node-context-title")
+      .and(
+        page.getByRole("button", { name: `Rename: ${fileName}`, exact: true })
+      )
+  ).toBeVisible({ timeout: 30_000 });
   await openPdfContent(page);
   return fileName;
 }
@@ -107,7 +115,7 @@ async function highlightPdf(page: Page) {
   await expect(highlight).toBeVisible();
   await expect(highlight).toBeInViewport();
 
-  await openDeclaredNodeBookmarksPanel(page, test.info().project.name);
+  await openBookmarks(page);
   await expect(
     page.getByRole("button").filter({ hasText: highlightedWord }).first()
   ).toBeVisible();
@@ -130,7 +138,7 @@ async function deletePdfFixture(page: Page, nodeId: string) {
       await deleteButton.click();
       await expect(page.locator(`[id="${highlightId}"]`)).toHaveCount(0);
     }
-    await openDeclaredNodeBookmarksPanel(page, test.info().project.name);
+    await openBookmarks(page);
     await expect(
       page.getByRole("button").filter({ hasText: highlightedWord })
     ).toHaveCount(0);
@@ -175,7 +183,7 @@ async function saveComment(page: Page, editor: Locator) {
   await save.click();
   await expect(editor).toBeHidden();
 
-  await openDeclaredNodeBookmarksPanel(page, test.info().project.name);
+  await openBookmarks(page);
   await expect(
     page.getByRole("button").filter({ hasText: comment }).first()
   ).toBeVisible();
@@ -185,7 +193,7 @@ async function saveComment(page: Page, editor: Locator) {
 async function expectRestoredAnnotations(page: Page, fileName: string) {
   await openNodeRecordFromLibrary(page, fileName);
   await openPdfContent(page);
-  await openDeclaredNodeBookmarksPanel(page, test.info().project.name);
+  await openBookmarks(page);
   const bookmark = page
     .getByRole("button")
     .filter({ hasText: highlightedWord })
@@ -208,16 +216,20 @@ async function expectBookmarkNavigation(
   const pdfToolbar = page
     .locator("#viewer-parent")
     .locator("xpath=../../following-sibling::div");
+  const zoomIn = pdfToolbar.getByRole("button").nth(ZOOM_IN_BUTTON_INDEX);
   for (let zoom = 0; zoom < 10; zoom += 1) {
-    await pdfToolbar.getByRole("button").nth(5).click();
+    await zoomIn.click();
   }
   await page.locator("#viewerContainer").evaluate((viewer) => {
     viewer.scrollTop = 0;
   });
   await expect(highlight).not.toBeInViewport();
+  const hasColonClass = await highlight.evaluate((element) =>
+    [...element.classList].some((name) => name.includes(":"))
+  );
   test.fail(
-    true,
-    "scrollToAnnot builds an invalid CSS class selector from annotation ids containing ':' (PdfAnnotator.svelte), so bookmark clicks don't scroll to the passage"
+    hasColonClass,
+    "TIDY-859: scrollToAnnot builds an invalid CSS class selector from annotation ids containing ':' (PdfAnnotator.svelte), so bookmark clicks don't scroll to the passage"
   );
   await bookmark.click();
   await expect(highlight).toBeInViewport({ timeout: 15_000 });
@@ -226,6 +238,7 @@ async function expectBookmarkNavigation(
 }
 
 test.describe("memory - PDF annotation durability @creation", () => {
+  test.skip(isStaticE2EBuild, "PDF fixtures require the Vite dev build");
   test.use({ viewport: { width: 1512, height: 600 } });
 
   test("offline PDF highlights survive reload", async ({ page }) => {
@@ -270,9 +283,13 @@ test.describe("memory - PDF annotation durability @creation", () => {
     test.setTimeout(120_000);
     const fileName = await uploadPdf(page);
     const editor = await enterComment(page);
+    const update = page
+      .locator("[data-pdf-annotation-overlay]")
+      .filter({ has: editor })
+      .getByRole("button", { name: "Update", exact: true });
     test.fail(
-      true,
-      "PDF comment editor flips Save to Update when typing, so new comments cannot be saved"
+      await update.isVisible(),
+      "TIDY-860: PDF comment editor flips Save to Update when typing, so new comments cannot be saved"
     );
     await saveComment(page, editor);
     await closeNodeRecord(page);
@@ -280,7 +297,7 @@ test.describe("memory - PDF annotation durability @creation", () => {
     await ensureInAppOnHome(page);
     await openNodeRecordFromLibrary(page, fileName);
     await openPdfContent(page);
-    await openDeclaredNodeBookmarksPanel(page, test.info().project.name);
+    await openBookmarks(page);
     await expect(
       page.getByRole("button").filter({ hasText: comment }).first()
     ).toBeVisible();
