@@ -33,7 +33,7 @@ function viewTab(page: Page, label: ObjectiveView) {
 /** Asserts that both overflowable views are back inline beside the record. */
 async function expectViewsInline(page: Page) {
   for (const label of Object.keys(viewMarkers) as ObjectiveView[]) {
-    await expect(viewTab(page, label)).toBeInViewport();
+    await expect(viewTab(page, label)).toBeInViewport({ ratio: 1 });
   }
 }
 
@@ -106,7 +106,9 @@ test("Pointron objective views that overflow into More open from mouse and keybo
   const record = getResourceRecordSurface(page);
   const title = page.getByTestId("objective-context-title");
   const more = page.getByTestId("switcher-more");
-  const actions = page.getByTestId("resource-record-context-menu");
+  const actions = page
+    .getByTestId("resource-context-tabs")
+    .getByTestId("resource-record-context-menu");
   await expect(title).toHaveText(objective.label);
   await expect(more).toHaveCount(0);
   await expect(actions).toBeVisible();
@@ -114,7 +116,9 @@ test("Pointron objective views that overflow into More open from mouse and keybo
 
   await page.setViewportSize({ width: 990, height: 900 });
   await expect(more).toBeVisible();
+  await expect(actions).toBeVisible();
   await selectHiddenView(page, record, "Activity", "mouse");
+  await expect(actions).toBeVisible();
   await selectHiddenView(page, record, "Analytics", "keyboard");
   await expect(actions).toBeVisible();
 
