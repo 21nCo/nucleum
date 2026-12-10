@@ -1,8 +1,27 @@
 import type { Page } from "@playwright/test";
+import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { expect, test } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { openResourceRecord } from "../../utils/resource-matrix";
+import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { blockGoogleAccountsNavigation } from "../focus-test-helpers";
+
+const datafnStorePath = resolveRepoFsImportPath(
+  "client/datafn/datafn.store.ts"
+);
+
+/** Reads whether DataFn has saved the objective as starred. */
+function readObjectiveStarred(page: Page, id: string) {
+  return page.evaluate(
+    async ({ modulePath, id }) => {
+      const { datafn } = await import(modulePath);
+      const result = await datafn.objective.query({ filters: { id } });
+      const objective = result.data?.[0];
+      return objective ? Boolean(objective.isStarred) : undefined;
+    },
+    { modulePath: datafnStorePath, id }
+  );
+}
 
 async function selectHiddenView(
   page: Page,
@@ -43,10 +62,14 @@ async function selectHiddenView(
   ).toHaveAttribute("aria-selected", "true");
 }
 
-test("objective overflow supports mouse and keyboard views and durable record actions", async ({
+test("objective views that overflow into More open from mouse and keyboard while record actions stay inline", async ({
   page,
   seed
 }, testInfo) => {
+  test.skip(
+    isStaticE2EBuild,
+    "Objective fixtures require the Vite DataFn module"
+  );
   test.setTimeout(120_000);
   await blockGoogleAccountsNavigation(page);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -66,23 +89,22 @@ test("objective overflow supports mouse and keyboard views and durable record ac
   await expect(more).toBeVisible();
   await selectHiddenView(page, "Activity", "mouse");
   await selectHiddenView(page, "Analytics", "keyboard");
-  await expect(actions).toHaveCount(0);
+  await expect(actions).toBeVisible();
 
   const star = page.locator(".popover [data-context-menu-item-id='star']");
-  const openHiddenActions = async () => {
-    await more.click();
-    await page
-      .locator(".popover [data-context-menu-item-id='record-actions']")
-      .click();
-    await expect(star).toBeVisible();
-  };
-  await openHiddenActions();
+  await actions.click();
   await expect(star).toContainText("Star this resource");
   await star.click();
-  await openHiddenActions();
+  await expect(star).toHaveCount(0);
+  await actions.click();
   await expect(star).toContainText("Unstar");
-  await more.click();
-  await expect(page.locator(".popover button.contextmenuitem")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(star).toHaveCount(0);
+  await expect
+    .poll(() => readObjectiveStarred(page, objective.id), {
+      message: "the star is saved before reloading"
+    })
+    .toBe(true);
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(more).toHaveCount(0);
