@@ -21,7 +21,7 @@ const pdfFixturePath = path.resolve(
 );
 const highlightedWord = "versions";
 const comment = "E2E PDF reading note";
-/** Unlabelled PDF toolbar order: highlight, underline, strikethrough, comment, search, zoom in. */
+/** Unlabelled PDF toolbar order (TIDY-865 adds names): highlight, underline, strikethrough, comment, search, zoom in. */
 const ZOOM_IN_BUTTON_INDEX = 5;
 /** Unlabelled selection toolbar order (resolveAnnotationModes): highlight, underline, strikethrough, comment. */
 const HIGHLIGHT_BUTTON_INDEX = 0;
@@ -97,9 +97,7 @@ async function uploadPdf(page: Page) {
 async function highlightPdf(page: Page) {
   const toolbar = await selectPdfWord(page, highlightedWord, true);
   await toolbar.getByRole("button").nth(HIGHLIGHT_BUTTON_INDEX).click();
-  const highlight = page
-    .locator('.page[data-page-number="1"] [data-annottype="HIGHLIGHT"]')
-    .first();
+  const highlight = getPageOneHighlight(page);
   await expect(highlight).toBeVisible();
   await expect(highlight).toBeInViewport();
 
@@ -153,21 +151,32 @@ async function saveComment(page: Page, editor: Locator) {
   ).toBeVisible();
 }
 
-/** Verifies durable bookmarks and rendered highlights after reopening. */
-async function expectRestoredAnnotations(page: Page, fileName: string) {
+/** Locates the first highlight rendered on page 1 of the PDF. */
+function getPageOneHighlight(page: Page) {
+  return page
+    .locator('.page[data-page-number="1"] [data-annottype="HIGHLIGHT"]')
+    .first();
+}
+
+/** Reopens the PDF from the Library and returns its visible bookmark with the given text. */
+async function openRestoredBookmark(
+  page: Page,
+  fileName: string,
+  text: string
+) {
   await openNodeRecordFromLibrary(page, fileName);
   await openPdfContent(page);
   await openBookmarks(page);
-  const bookmark = page
-    .getByRole("button")
-    .filter({ hasText: highlightedWord })
-    .first();
+  const bookmark = page.getByRole("button").filter({ hasText: text }).first();
   await expect(bookmark).toBeVisible({ timeout: 60_000 });
-  const highlight = page
-    .locator('.page[data-page-number="1"] [data-annottype="HIGHLIGHT"]')
-    .first();
+  return bookmark;
+}
+
+/** Verifies durable bookmarks and rendered highlights after reopening. */
+async function expectRestoredAnnotations(page: Page, fileName: string) {
+  const bookmark = await openRestoredBookmark(page, fileName, highlightedWord);
+  const highlight = getPageOneHighlight(page);
   await expect(highlight).toBeVisible();
-  await expect(highlight).toHaveAttribute("data-annottype", "HIGHLIGHT");
   return { bookmark, highlight };
 }
 
@@ -210,8 +219,6 @@ async function expectBookmarkNavigation(
     );
     throw error;
   }
-  await expect(highlight).toHaveAttribute("data-annottype", "HIGHLIGHT");
-  await expect(page.locator('.page[data-page-number="1"]')).toBeInViewport();
 }
 
 test.describe("memory - PDF annotation durability @creation", () => {
@@ -264,11 +271,6 @@ test.describe("memory - PDF annotation durability @creation", () => {
     await closeNodeRecord(page);
     await page.reload();
     await ensureInAppOnHome(page);
-    await openNodeRecordFromLibrary(page, fileName);
-    await openPdfContent(page);
-    await openBookmarks(page);
-    await expect(
-      page.getByRole("button").filter({ hasText: comment }).first()
-    ).toBeVisible();
+    await openRestoredBookmark(page, fileName, comment);
   });
 });
