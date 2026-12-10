@@ -1,0 +1,21 @@
+apps/e2e-playwright/tests/memory/search.spec.ts
+  s_a6703520c60f3e::t_4690224cb18099 117,126-130,132-136
+apps/e2e-playwright/tests/memory/memory-seed.ts
+  s_a6703520c60f3e::t_4690224cb18099 34-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "206c748fe2684c9b40c6555eed4e2dabb456ddec",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
