@@ -116,18 +116,20 @@ test("Pointron objective views that overflow into More open from mouse and keybo
 
   await page.setViewportSize({ width: 990, height: 900 });
   await expect(more).toBeVisible();
-  await expect(actions).toBeVisible();
+  await expect(actions).toBeInViewport({ ratio: 0.99 });
   await selectHiddenView(page, record, "Activity", "mouse");
-  await expect(actions).toBeVisible();
+  await expect(actions).toBeInViewport({ ratio: 0.99 });
   await selectHiddenView(page, record, "Analytics", "keyboard");
-  await expect(actions).toBeVisible();
+  await expect(actions).toBeInViewport({ ratio: 0.99 });
 
   const star = page.locator(".popover [data-context-menu-item-id='star']");
   await actions.click();
+  await expect(star).toBeVisible();
   await expect(star).toContainText("Star this resource");
   await star.click();
   await expect(star).toHaveCount(0);
   await actions.click();
+  await expect(star).toBeVisible();
   await expect(star).toContainText("Unstar");
   await page.keyboard.press("Escape");
   await expect(star).toHaveCount(0);
@@ -152,5 +154,6 @@ test("Pointron objective views that overflow into More open from mouse and keybo
   await openResourceRecord(page, testInfo.project.name, "objective", objective);
   await expect(title).toHaveText(objective.label);
   await actions.click();
+  await expect(star).toBeVisible();
   await expect(star).toContainText("Unstar");
 });
