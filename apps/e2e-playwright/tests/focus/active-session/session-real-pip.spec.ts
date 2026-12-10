@@ -35,6 +35,16 @@ async function openRealPip(page: Page) {
   ).toBeVisible();
   const playerCountBeforeClick = await page.getByTestId("focus-player").count();
   await page.evaluate(() => {
+    const api = (window as any).documentPictureInPicture;
+    if (api && !api.__e2eRequestWindowWrapped) {
+      const requestWindow = api.requestWindow.bind(api);
+      api.__e2eRequestWindowWrapped = true;
+      api.requestWindow = (...args: unknown[]) => {
+        (window as any).__e2eRealPipRequestWindowCalls += 1;
+        return requestWindow(...args);
+      };
+    }
+    (window as any).__e2eRealPipRequestWindowCalls = 0;
     (window as any).__e2eRealPipRequestReceived = false;
     window.addEventListener(
       "pointron:focus-player:pip-request",
@@ -56,6 +66,7 @@ async function openRealPip(page: Page) {
       playerCountBeforeClick,
       ...(await page.evaluate(() => ({
         requestReceived: (window as any).__e2eRealPipRequestReceived,
+        requestWindowCalls: (window as any).__e2eRealPipRequestWindowCalls,
         nativeApiAvailable:
           typeof (window as any).documentPictureInPicture?.requestWindow ===
           "function",
@@ -76,6 +87,8 @@ async function openRealPip(page: Page) {
     !pip &&
       diagnostics?.requestReceived === true &&
       diagnostics.nativeApiAvailable === true &&
+      diagnostics.requestWindowCalls === 0 &&
+      diagnostics.nativeWindowOpen === false &&
       diagnostics.playerCountBeforeClick === 0,
     "TIDY-861: without a mounted mini-player, fullscreen Picture in picture has no listener for its request, so no native PiP window opens"
   );
@@ -142,15 +155,16 @@ async function startPipFocusSession(page: Page, seed: E2ESeed) {
   };
 }
 
-test("real Document PiP supports break resume close restoration and persisted finish", async ({
+test("fullscreen Picture in picture opens the player in a real Document PiP window", async ({
   page,
   seed
 }) => {
   const pageErrors = collectPageErrors(page);
-  const { objective, sessionId } = await startPipFocusSession(page, seed);
-  await exercisePipLifecycle(page, objective, sessionId, () =>
-    openRealPip(page)
-  );
+  const { objective } = await startPipFocusSession(page, seed);
+  const pip = await openRealPip(page);
+  await expect(
+    pip.getByTestId("focus-player").getByText(objective.label, { exact: true })
+  ).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -181,23 +195,39 @@ test("mounted mini-player supports a real PiP lifecycle through fullscreen contr
     player.getByText(objective.label, { exact: true })
   ).toBeVisible();
 
-  await exercisePipLifecycle(page, objective, sessionId, async () => {
-    await player.getByText(objective.label, { exact: true }).click();
-    const pip = await openRealPip(page);
-    await hideFocusFullscreen(page);
-    return pip;
-  });
+  await exercisePipLifecycle(
+    page,
+    objective,
+    sessionId,
+    pageErrors,
+    async () => {
+      await player.getByText(objective.label, { exact: true }).click();
+      const pip = await openRealPip(page);
+      await hideFocusFullscreen(page);
+      return pip;
+    }
+  );
   expect(pageErrors).toEqual([]);
 });
+
+/** Counts started break intervals (type 0 with progress). */
+function countBreaks(intervals: { type: number; progress: number }[]) {
+  return intervals.filter(
+    (interval) => interval.type === 0 && interval.progress > 0
+  ).length;
+}
 
 /** Drives break, resume, close and finish through a real PiP window and checks persistence. */
 async function exercisePipLifecycle(
   page: Page,
   objective: { id: string; label: string },
   sessionId: string,
+  pageErrors: string[],
   openPip: () => Promise<Page>
 ) {
+  const breaksBefore = countBreaks((await readSessionRuntime(page)).intervals);
   const pip = await openPip();
+  const pipErrors = collectPageErrors(pip);
   const pipPlayer = pip.getByTestId("focus-player");
   await expect(
     pipPlayer.getByText(objective.label, { exact: true })
@@ -239,13 +269,19 @@ async function exercisePipLifecycle(
       body: JSON.stringify({
         nativeClick,
         stateAfterClick: runtime.state,
+        pageErrors,
+        pipErrors,
         sameSession: runtime.currentSessionId === sessionId
       })
     });
     test.fail(
       runtime.state === 1 &&
-        nativeClick?.isTrusted &&
-        nativeClick?.breakControl,
+        runtime.isSessionRunning === true &&
+        runtime.currentSessionId === sessionId &&
+        pageErrors.length === 0 &&
+        pipErrors.length === 0 &&
+        nativeClick?.isTrusted === true &&
+        nativeClick?.breakControl === true,
       "TIDY-862: a trusted Break click in native Document PiP does not reach the moved player's delegated Svelte handler"
     );
     throw new Error(
@@ -274,6 +310,10 @@ async function exercisePipLifecycle(
   ).toBeVisible();
   const resumed = await readSessionRuntime(page);
   expect(resumed.state).toBe(1);
+  expect(
+    countBreaks(resumed.intervals),
+    "the PiP break is recorded as a new break interval"
+  ).toBe(breaksBefore + 1);
   expect(resumed.currentSessionId).toBe(sessionId);
   expect(resumed.currentFocusItem?.id).toBe(objective.id);
 
@@ -291,7 +331,7 @@ async function exercisePipLifecycle(
     )
     .toBe(false);
   await expect(
-    page.getByText(objective.label, { exact: true }).first()
+    restored.getByText(objective.label, { exact: true })
   ).toBeVisible();
   const afterClose = await readSessionRuntime(page);
   expect(afterClose.isSessionRunning).toBe(true);
@@ -322,6 +362,10 @@ async function exercisePipLifecycle(
     )
     .toBe(sessionId);
   const persisted = await readPersistedSession(page, sessionId);
+  expect(
+    countBreaks(persisted.session?.blocks ?? []),
+    "the saved session keeps the break taken in PiP"
+  ).toBe(breaksBefore + 1);
   expect(persisted.session?.items.map((item) => item.id)).toEqual([
     objective.id
   ]);
