@@ -1,37 +1,53 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { Product } from "@nucleum/client/config/product.type";
+import {
+  isE2EOfflineAuthMode,
+  resolveE2EAuthMode
+} from "../../../config/auth-mode";
 import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { expect, test } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../../utils/helpers";
-import { openResourceRecord } from "../../utils/resource-matrix";
-import { resolveRepoFsImportPath } from "../../utils/repo-fs";
-import { blockGoogleAccountsNavigation } from "../focus-test-helpers";
+import {
+  getResourceRecordSurface,
+  openResourceRecord
+} from "../../utils/resource-matrix";
+import {
+  blockGoogleAccountsNavigation,
+  readFocusResourceStarred
+} from "../focus-test-helpers";
 
-const datafnStorePath = resolveRepoFsImportPath(
-  "client/datafn/datafn.store.ts"
-);
+const viewMarkers = {
+  Activity: "Focus sessions",
+  Analytics: "Focus analytics"
+} as const;
 
-/** Reads whether DataFn has saved the objective as starred. */
-function readObjectiveStarred(page: Page, id: string) {
-  return page.evaluate(
-    async ({ modulePath, id }) => {
-      const { datafn } = await import(modulePath);
-      const result = await datafn.objective.query({ filters: { id } });
-      const objective = result.data?.[0];
-      return objective ? Boolean(objective.isStarred) : undefined;
-    },
-    { modulePath: datafnStorePath, id }
-  );
+type ObjectiveView = keyof typeof viewMarkers;
+
+/** Returns the objective record's view tab with the given name. */
+function viewTab(page: Page, label: ObjectiveView) {
+  return page
+    .getByTestId("resource-context-tabs")
+    .getByRole("tab", { name: label, exact: true });
 }
 
+/** Asserts that both overflowable views are back inline beside the record. */
+async function expectViewsInline(page: Page) {
+  for (const label of Object.keys(viewMarkers) as ObjectiveView[]) {
+    await expect(viewTab(page, label)).toBeInViewport();
+  }
+}
+
+/**
+ * Opens More, picks a hidden view with the mouse or the keyboard, and checks
+ * the view becomes the selected tab and its panel shows.
+ */
 async function selectHiddenView(
   page: Page,
-  label: string,
+  record: Locator,
+  label: ObjectiveView,
   input: "mouse" | "keyboard"
 ) {
-  const tabs = page.getByTestId("resource-context-tabs");
-  await expect(tabs.getByRole("tab", { name: label, exact: true })).toHaveCount(
-    0
-  );
+  await expect(viewTab(page, label)).toHaveCount(0);
   const more = page.getByTestId("switcher-more");
   if (input === "mouse") {
     await more.click();
@@ -57,18 +73,27 @@ async function selectHiddenView(
     await page.keyboard.press("Enter");
   }
   await expect(items).toHaveCount(0);
+  await expect(viewTab(page, label)).toHaveAttribute("aria-selected", "true");
   await expect(
-    tabs.getByRole("tab", { name: label, exact: true })
-  ).toHaveAttribute("aria-selected", "true");
+    record.getByText(viewMarkers[label], { exact: true })
+  ).toBeVisible();
 }
 
-test("objective views that overflow into More open from mouse and keyboard while record actions stay inline", async ({
+test("Pointron objective views that overflow into More open from mouse and keyboard while record actions stay inline", async ({
   page,
   seed
 }, testInfo) => {
   test.skip(
+    testInfo.project.name !== Product.POINTRON,
+    "Nucleum moves objective record actions into More; shared/context-overflow.spec.ts covers it"
+  );
+  test.skip(
     isStaticE2EBuild,
     "Objective fixtures require the Vite DataFn module"
+  );
+  test.skip(
+    !isE2EOfflineAuthMode(resolveE2EAuthMode()),
+    "Starring a seeded objective needs an isolated offline account"
   );
   test.setTimeout(120_000);
   await blockGoogleAccountsNavigation(page);
@@ -78,17 +103,19 @@ test("objective views that overflow into More open from mouse and keyboard while
     prefix: "E2E objective overflow"
   });
   await openResourceRecord(page, testInfo.project.name, "objective", objective);
+  const record = getResourceRecordSurface(page);
   const title = page.getByTestId("objective-context-title");
   const more = page.getByTestId("switcher-more");
   const actions = page.getByTestId("resource-record-context-menu");
   await expect(title).toHaveText(objective.label);
   await expect(more).toHaveCount(0);
   await expect(actions).toBeVisible();
+  await expectViewsInline(page);
 
   await page.setViewportSize({ width: 990, height: 900 });
   await expect(more).toBeVisible();
-  await selectHiddenView(page, "Activity", "mouse");
-  await selectHiddenView(page, "Analytics", "keyboard");
+  await selectHiddenView(page, record, "Activity", "mouse");
+  await selectHiddenView(page, record, "Analytics", "keyboard");
   await expect(actions).toBeVisible();
 
   const star = page.locator(".popover [data-context-menu-item-id='star']");
@@ -101,7 +128,7 @@ test("objective views that overflow into More open from mouse and keyboard while
   await page.keyboard.press("Escape");
   await expect(star).toHaveCount(0);
   await expect
-    .poll(() => readObjectiveStarred(page, objective.id), {
+    .poll(() => readFocusResourceStarred(page, "objective", objective.id), {
       message: "the star is saved before reloading"
     })
     .toBe(true);
@@ -109,12 +136,11 @@ test("objective views that overflow into More open from mouse and keyboard while
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(more).toHaveCount(0);
   await expect(actions).toBeVisible();
-  await expect(
-    page.getByTestId("resource-context-tabs").getByRole("tab", {
-      name: "Analytics",
-      exact: true
-    })
-  ).toHaveAttribute("aria-selected", "true");
+  await expectViewsInline(page);
+  await expect(viewTab(page, "Analytics")).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
   await expect(title).toHaveText(objective.label);
 
   await page.reload({ waitUntil: "domcontentloaded" });
