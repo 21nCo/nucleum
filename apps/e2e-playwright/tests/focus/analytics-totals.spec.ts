@@ -1,4 +1,5 @@
 import type { Locator } from "@playwright/test";
+import { isStaticE2EBuild } from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
 import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { ensureInAppOnHome, navigateToSurface } from "../utils/helpers";
@@ -27,6 +28,10 @@ test("known weekly logs produce exact totals and persist top-level objective rol
   page,
   seed
 }, testInfo) => {
+  test.skip(
+    isStaticE2EBuild,
+    "Analytics fixtures require the Vite DataFn module"
+  );
   await ensureInAppOnHome(page);
   await setEditMode(page, false);
   const transport = new DatafnSeedTransport(page, testInfo);
