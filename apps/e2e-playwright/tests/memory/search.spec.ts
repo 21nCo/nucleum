@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { isStaticE2EBuild } from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
 import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { ensureInAppOnHome, isCloudAuthModeActive } from "../utils/helpers";
@@ -53,6 +54,7 @@ async function expectNoSearchMatches(page: Page) {
 
 test.describe("memory - saved note search @browse", () => {
   test.beforeEach(async ({ page }) => {
+    test.skip(isStaticE2EBuild, "Note fixtures require the Vite DataFn module");
     test.skip(isCloudAuthModeActive(), "These cases exercise local search");
     await blockExternalAuthRequests(page);
     await ensureInAppOnHome(page);
