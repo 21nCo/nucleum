@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { getResourceRecordSurface } from "../../utils/resource-matrix";
@@ -98,6 +99,23 @@ test("assigning changing and clearing a task objective persist after reload @rec
   }
 });
 
+async function readTaskCompletion(page: Page, taskId: string) {
+  return page.evaluate(
+    async ({ modulePath, taskId }) => {
+      const { datafn } = await import(modulePath);
+      const result = await datafn.task.query({ filters: { id: taskId } });
+      const record = result.data?.[0];
+      return record
+        ? {
+            id: record.id.toString(),
+            isCompleted: record.completedAtUnix != null
+          }
+        : undefined;
+    },
+    { modulePath: datafnStorePath, taskId }
+  );
+}
+
 test("completing and reopening a task shows and clears its completed date after reload @record-page", async ({
   page,
   seed
@@ -124,6 +142,12 @@ test("completing and reopening a task shows and clears its completed date after 
     })
   );
   await expect(completedDate).toHaveText(completedText);
+  // The checkbox writes without awaiting, so wait for the record before reloading.
+  await expect
+    .poll(() => readTaskCompletion(page, task.id), {
+      message: "completing a task persists its completed date"
+    })
+    .toEqual({ id: task.id, isCompleted: true });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(checkbox).toHaveAccessibleName("Mark task incomplete");
   await expect(completedDate).toHaveText(completedText);
@@ -131,28 +155,12 @@ test("completing and reopening a task shows and clears its completed date after 
   await checkbox.click();
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
+  await expect
+    .poll(() => readTaskCompletion(page, task.id), {
+      message: "reopening a task clears its persisted completed date"
+    })
+    .toEqual({ id: task.id, isCompleted: false });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
-  await expect(completedLabel).toBeHidden();
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          async ({ modulePath, taskId }) => {
-            const { datafn } = await import(modulePath);
-            const result = await datafn.task.query({ filters: { id: taskId } });
-            const record = result.data?.[0];
-            return record
-              ? {
-                  id: record.id.toString(),
-                  completedAtUnix: record.completedAtUnix ?? null
-                }
-              : undefined;
-          },
-          { modulePath: datafnStorePath, taskId: task.id }
-        ),
-      { message: "reopening a task clears its persisted completed date" }
-    )
-    .toEqual({ id: task.id, completedAtUnix: null });
   await expect(completedLabel).toBeHidden();
 });
