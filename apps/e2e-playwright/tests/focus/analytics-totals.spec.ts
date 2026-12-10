@@ -30,19 +30,36 @@ function cardByTitle(page: Page, title: string) {
     .locator("xpath=ancestor::header/..");
 }
 
-/** Returns the card whose editable title input holds the given title. */
-async function editableCardByTitle(page: Page, title: string) {
-  const inputs = page.getByPlaceholder("chart title", { exact: true });
-  const findIndex = () =>
-    inputs.evaluateAll(
-      (elements, value) =>
-        elements.findIndex(
-          (element) => (element as HTMLInputElement).value === value
-        ),
-      title
-    );
-  await expect.poll(findIndex).toBeGreaterThanOrEqual(0);
-  return inputs.nth(await findIndex()).locator("xpath=ancestor::header/..");
+/** Returns the editable Top objectives card after checking its title. */
+async function editableObjectivesCard(page: Page) {
+  const header = page
+    .locator("header")
+    .filter({ has: page.getByPlaceholder("chart title", { exact: true }) })
+    .filter({
+      has: page
+        .getByText("Top objectives", { exact: true })
+        .filter({ visible: true })
+    });
+  await expect(header).toHaveCount(1);
+  await expect(header.getByPlaceholder("chart title")).toHaveValue(
+    objectivesTitle
+  );
+  return header.locator("..");
+}
+
+/** Writes an analytics config through the store and fails if DataFn rejects it. */
+async function loadAnalyticsConfig(page: Page, config: unknown) {
+  const result = await page.evaluate(
+    async ({ modulePath, config }) => {
+      const { analyticsConfigStore } = await import(modulePath);
+      const outcome = await analyticsConfigStore.loader(config);
+      return outcome && typeof outcome === "object" && "ok" in outcome
+        ? { ok: Boolean(outcome.ok) }
+        : { ok: true };
+    },
+    { modulePath: analyticsPath, config }
+  );
+  expect(result, "the analytics config write succeeds").toEqual({ ok: true });
 }
 
 /** Asserts each metric's primary value, not its previous-period comparison. */
@@ -54,6 +71,7 @@ async function expectTotals(card: Locator) {
       .nth(1)
       .locator(":scope > div")
       .first();
+    await expect(primary).toBeVisible();
     await expect(primary).toHaveText(value);
   }
 }
@@ -96,7 +114,7 @@ async function openDaysTab(page: Page, projectName: string) {
   await expect(daysTab).toHaveAttribute("aria-selected", "true");
 }
 
-/** Returns noon on the local calendar day the given number of days ago. */
+/** Returns noon on the local calendar day the given number of days before the page's fixed clock. */
 function noonDaysAgo(page: Page, days: number) {
   return page.evaluate((offset) => {
     const date = new Date();
@@ -118,6 +136,9 @@ test("known weekly logs produce exact totals and persist top-level objective rol
     !isE2EOfflineAuthMode(resolveE2EAuthMode()),
     "Exact totals and analytics config changes need an isolated offline account"
   );
+  const noonToday = new Date();
+  noonToday.setHours(12, 0, 0, 0);
+  await page.clock.setFixedTime(noonToday);
   await ensureInAppOnHome(page);
   await setEditMode(page, false);
   const parent = await seed.focus.objective({ prefix: "E2E analytics parent" });
@@ -133,37 +154,23 @@ test("known weekly logs produce exact totals and persist top-level objective rol
   }, analyticsPath);
 
   try {
-    await page.evaluate(
-      async ({ modulePath, original, totals, objectives }) => {
-        const { analyticsConfigStore } = await import(modulePath);
-        const period = {
-          scale: "DAYS",
-          value: { type: "RELATIVE", param: -7 }
-        };
-        const config = structuredClone(original);
-        const days = config.pages.find(
-          (entry: { label?: string }) => entry.label === "Days"
-        );
-        if (!days) throw new Error("Default Days analytics tab is missing");
-        days.cards = [
-          { id: "e2e-metrics", label: totals, type: "metrics", period },
-          {
-            id: "e2e-objectives",
-            label: objectives,
-            type: "top_n",
-            period,
-            isGroupByTopLevelObjectives: false
-          }
-        ];
-        await analyticsConfigStore.loader(config);
-      },
-      {
-        modulePath: analyticsPath,
-        original: originalConfig,
-        totals: totalsTitle,
-        objectives: objectivesTitle
-      }
+    const config = structuredClone(originalConfig);
+    const days = config.pages.find(
+      (entry: { label?: string }) => entry.label === "Days"
     );
+    if (!days) throw new Error("Default Days analytics tab is missing");
+    const period = { scale: "DAYS", value: { type: "RELATIVE", param: -7 } };
+    days.cards = [
+      { id: "e2e-metrics", label: totalsTitle, type: "metrics", period },
+      {
+        id: "e2e-objectives",
+        label: objectivesTitle,
+        type: "top_n",
+        period,
+        isGroupByTopLevelObjectives: false
+      }
+    ];
+    await loadAnalyticsConfig(page, config);
 
     for (const [objective, daysAgo, focusSeconds, breakSeconds] of [
       [parent, 1, 1200, 300],
@@ -190,10 +197,7 @@ test("known weekly logs produce exact totals and persist top-level objective rol
     await expect(attribution.locator("[data-index]")).toHaveCount(3);
 
     await setEditMode(page, true);
-    const editableAttribution = await editableCardByTitle(
-      page,
-      objectivesTitle
-    );
+    const editableAttribution = await editableObjectivesCard(page);
     await editableAttribution
       .getByRole("button", { name: "Options", exact: true })
       .click();
@@ -229,20 +233,17 @@ test("known weekly logs produce exact totals and persist top-level objective rol
     await expectTotals(totals);
     await setEditMode(page, true);
     await (
-      await editableCardByTitle(page, objectivesTitle)
+      await editableObjectivesCard(page)
     )
       .getByRole("button", { name: "Options", exact: true })
       .click();
     await expect(grouping).toBeChecked();
     await page.keyboard.press("Escape");
   } finally {
-    await page.evaluate(
-      async ({ modulePath, config }) => {
-        const { analyticsConfigStore } = await import(modulePath);
-        await analyticsConfigStore.loader(config);
-      },
-      { modulePath: analyticsPath, config: originalConfig }
-    );
-    await setEditMode(page, false);
+    try {
+      await loadAnalyticsConfig(page, originalConfig);
+    } finally {
+      await setEditMode(page, false);
+    }
   }
 });
