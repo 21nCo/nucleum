@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type E2ESeed } from "../../fixtures/e2e-test";
+import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import {
   addAdvancedFocusItems,
@@ -20,6 +21,7 @@ import {
   setEditMode
 } from "./session-test-support";
 
+/** Opens a real Document PiP window from the fullscreen player's Picture in picture control. */
 async function openRealPip(page: Page) {
   const fullscreen = page.locator(
     '[data-testid="overlay-layer"][data-overlay="FULL_SCREEN_FOCUS"]'
@@ -60,8 +62,9 @@ async function openRealPip(page: Page) {
         nativeWindowOpen: Boolean(
           (window as any).documentPictureInPicture?.window
         ),
-        playerCountAfterClick:
-          document.querySelectorAll('[data-testid="focus-player"]').length
+        playerCountAfterClick: document.querySelectorAll(
+          '[data-testid="focus-player"]'
+        ).length
       })))
     };
     await test.info().attach("real-pip-open-diagnostics", {
@@ -70,8 +73,11 @@ async function openRealPip(page: Page) {
     });
   }
   test.fail(
-    !pip,
-    "Clicking fullscreen Picture in picture does not open a native PiP window."
+    !pip &&
+      diagnostics?.requestReceived === true &&
+      diagnostics.nativeApiAvailable === true &&
+      diagnostics.playerCountBeforeClick === 0,
+    "TIDY-861: without a mounted mini-player, fullscreen Picture in picture has no listener for its request, so no native PiP window opens"
   );
   expect(
     pip,
@@ -98,6 +104,7 @@ async function openRealPip(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  test.skip(isStaticE2EBuild, "PiP sessions require the Vite DataFn module");
   test.setTimeout(120_000);
   await ensureInAppOnHome(page);
   await resetFocusSession(page);
@@ -114,6 +121,7 @@ test.afterEach(async ({ page, context }) => {
   await resetFocusSession(page).catch(() => null);
 });
 
+/** Starts a countup focus session on a seeded objective and returns its ids. */
 async function startPipFocusSession(page: Page, seed: E2ESeed) {
   const objective = await seed.focus.objective({ prefix: "E2E real PiP" });
   await addAdvancedFocusItems(page, [objective.label]);
@@ -140,7 +148,9 @@ test("real Document PiP supports break resume close restoration and persisted fi
 }) => {
   const pageErrors = collectPageErrors(page);
   const { objective, sessionId } = await startPipFocusSession(page, seed);
-  await exercisePipLifecycle(page, objective, sessionId, () => openRealPip(page));
+  await exercisePipLifecycle(page, objective, sessionId, () =>
+    openRealPip(page)
+  );
   expect(pageErrors).toEqual([]);
 });
 
@@ -167,41 +177,20 @@ test("mounted mini-player supports a real PiP lifecycle through fullscreen contr
   await page.setViewportSize({ width: 800, height: 600 });
   await hideFocusFullscreen(page);
   const player = page.locator("#playercontainer").getByTestId("focus-player");
-  await expect(player.getByText(objective.label, { exact: true })).toBeVisible();
+  await expect(
+    player.getByText(objective.label, { exact: true })
+  ).toBeVisible();
 
   await exercisePipLifecycle(page, objective, sessionId, async () => {
     await player.getByText(objective.label, { exact: true }).click();
-    const fullscreen = page.locator(
-      '[data-testid="overlay-layer"][data-overlay="FULL_SCREEN_FOCUS"]'
-    );
-    const control = fullscreen.getByRole("button").filter({
-      has: page.locator('use[href*="picture-in-picture"]')
-    });
-    await control.hover();
-    await expect(
-      page.getByText("Picture in picture", { exact: true })
-    ).toBeVisible();
-    const opened = page.context().waitForEvent("page", { timeout: 10_000 });
-    await control.click();
-    const pip = await opened;
-    await expect(pip.getByTestId("focus-player")).toBeVisible();
-    await expect(page.getByTestId("focus-player")).toHaveCount(0);
-    expect(
-      await page.evaluate(() => {
-        const nativeWindow = (window as any).documentPictureInPicture.window;
-        return Boolean(
-          nativeWindow &&
-            !nativeWindow.closed &&
-            nativeWindow.document !== document
-        );
-      })
-    ).toBe(true);
+    const pip = await openRealPip(page);
     await hideFocusFullscreen(page);
     return pip;
   });
   expect(pageErrors).toEqual([]);
 });
 
+/** Drives break, resume, close and finish through a real PiP window and checks persistence. */
 async function exercisePipLifecycle(
   page: Page,
   objective: { id: string; label: string },
@@ -254,10 +243,14 @@ async function exercisePipLifecycle(
       })
     });
     test.fail(
-      runtime.state === 1 && nativeClick?.isTrusted && nativeClick?.breakControl,
-      "A trusted Break click in native Document PiP does not reach the moved player's delegated Svelte handler."
+      runtime.state === 1 &&
+        nativeClick?.isTrusted &&
+        nativeClick?.breakControl,
+      "TIDY-862: a trusted Break click in native Document PiP does not reach the moved player's delegated Svelte handler"
     );
-    throw new Error(`${String(error)}; native PiP click: ${JSON.stringify(nativeClick)}; session state: ${runtime.state}`);
+    throw new Error(
+      `${String(error)}; native PiP click: ${JSON.stringify(nativeClick)}; session state: ${runtime.state}`
+    );
   }
   await expect
     .poll(async () => (await readSessionRuntime(page)).state, {
@@ -329,7 +322,9 @@ async function exercisePipLifecycle(
     )
     .toBe(sessionId);
   const persisted = await readPersistedSession(page, sessionId);
-  expect(persisted.session?.items.map((item) => item.id)).toEqual([objective.id]);
+  expect(persisted.session?.items.map((item) => item.id)).toEqual([
+    objective.id
+  ]);
   expect(
     persisted.logs.reduce((sum, log) => sum + log.focus, 0)
   ).toBeGreaterThan(0);
