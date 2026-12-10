@@ -48,6 +48,14 @@ export type SeedTaskOptions = {
   prefix?: string;
 };
 
+/** Configures one finished session that logs focus then break time to an objective. */
+export type SeedCompletedSessionOptions = {
+  objectiveId: string;
+  startUnix: number;
+  focusSeconds: number;
+  breakSeconds: number;
+};
+
 type FocusResource = "objective" | "task";
 
 /** Seeds valid focus-domain records without exercising creation UI. */
@@ -352,5 +360,56 @@ export class FocusSeed {
       sessionLogIds,
       standaloneTaskLabel: standaloneTask.label
     };
+  }
+
+  /** Seeds a finished countup session with one focus and one break block, and its objective log. */
+  async completedSession(options: SeedCompletedSessionOptions) {
+    const { objectiveId, startUnix, focusSeconds, breakSeconds } = options;
+    const sessionId = this.transport.createId("session");
+    const sessionLogId = this.transport.createId("sessionLog");
+    const endUnix = startUnix + (focusSeconds + breakSeconds) * 1000;
+    await this.transport.mutate("session", {
+      operation: "insert",
+      id: sessionId,
+      record: {
+        id: sessionId,
+        type: "COUNTUP",
+        startUnix,
+        endUnix,
+        elapsed: focusSeconds + breakSeconds,
+        extended: 0,
+        blocks: [
+          {
+            id: this.transport.createEmbeddedId("block"),
+            type: 1,
+            start: startUnix,
+            duration: focusSeconds,
+            progress: 1
+          },
+          {
+            id: this.transport.createEmbeddedId("block"),
+            type: 0,
+            start: startUnix + focusSeconds * 1000,
+            duration: breakSeconds,
+            progress: 1
+          }
+        ]
+      }
+    });
+    await this.transport.mutate("sessionLog", {
+      operation: "insert",
+      id: sessionLogId,
+      record: {
+        id: sessionLogId,
+        sessionId,
+        objectiveId,
+        taskId: "",
+        startUnix,
+        endUnix,
+        focus: focusSeconds,
+        breakTime: breakSeconds
+      }
+    });
+    return { sessionId, sessionLogId };
   }
 }
