@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/memory/pdf-annotations.spec.ts
+  s_a6703520c60f3e::t_c202e440f3e958 24,100,154-166,170,172-178,274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8165f7b55e4eec840dfc9b5a4ff07e174d6efd20",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
