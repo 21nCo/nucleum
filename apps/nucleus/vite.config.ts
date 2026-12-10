@@ -30,7 +30,7 @@ process.env.VITE_PRODUCT =
     ? "nucleum"
     : process.env.VITE_PRODUCT || "nucleum";
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
   return {
     define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
@@ -134,7 +134,7 @@ export default defineConfig(({ command, mode }) => {
       // })
       fetchJsonPlugin("product.json"),
       staticPlugin(),
-      ...(command === "serve" && process.env.ITERBAR === "1"
+      ...(command === "serve" && !isPreview && process.env.ITERBAR === "1"
         ? [
             iterbar({
               projectRoot: "../..",
