@@ -29,7 +29,10 @@ export async function waitForSearchHit(page: Page, query: string, id: string) {
           },
           { resourceSearchPath, query }
         ),
-      { timeout: 15_000 }
+      {
+        message: `local search for "${query}" returns note ${id}`,
+        timeout: 15_000
+      }
     )
     .toContain(id);
 }
