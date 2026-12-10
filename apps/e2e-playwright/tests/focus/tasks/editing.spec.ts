@@ -37,20 +37,25 @@ test("task name and due date edits persist after reload @record-page", async ({
 
   const dueDate = taskRecordDateField(record, "Due date");
   await expect(dueDate).toHaveText("Set due date");
-  const dueDay = await page.evaluate(() =>
-    new Date().getDate() === 15 ? 16 : 15
-  );
+  const due = await page.evaluate(() => {
+    const now = new Date();
+    const month = now.getMonth() === 6 ? 7 : 6;
+    const day = now.getDate() === 15 ? 16 : 15;
+    return { year: now.getFullYear() + 3, month, day };
+  });
   const dueText = await formatRecordDate(
     page,
-    await page.evaluate((day) => new Date(2030, 0, day).getTime(), dueDay)
+    await page.evaluate((d) => new Date(d.year, d.month, d.day).getTime(), due)
   );
   await dueDate.click();
   const calendar = page.locator("#date-picker-popover");
-  await calendar.getByRole("spinbutton").fill("2030");
+  await calendar.getByRole("spinbutton").fill(String(due.year));
   await calendar.getByRole("spinbutton").press("Tab");
-  await calendar.getByRole("button", { name: "Jan", exact: true }).click();
   await calendar
-    .getByRole("button", { name: String(dueDay), exact: true })
+    .getByRole("button", { name: due.month === 6 ? "Jul" : "Aug", exact: true })
+    .click();
+  await calendar
+    .getByRole("button", { name: String(due.day), exact: true })
     .click();
   await expect(calendar).toBeHidden();
   await expect(dueDate).toHaveText(dueText);
