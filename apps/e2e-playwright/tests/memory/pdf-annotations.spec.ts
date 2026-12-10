@@ -115,6 +115,13 @@ async function enterComment(page: Page) {
   await commentToolbar.getByRole("button").nth(COMMENT_BUTTON_INDEX).click();
   const editor = page.getByPlaceholder("Enter your comment");
   await expect(editor).toBeVisible();
+  await expect(
+    page
+      .locator("[data-pdf-annotation-overlay]")
+      .filter({ has: editor })
+      .getByRole("button", { name: "Save", exact: true }),
+    "a new comment editor opens in Save mode"
+  ).toBeVisible();
   await editor.fill(comment);
   await expect(editor).toHaveValue(comment);
   return editor;
@@ -181,18 +188,24 @@ async function expectBookmarkNavigation(
     viewer.scrollTop = 0;
   });
   await expect(highlight).not.toBeInViewport();
-  const selectorErrors: string[] = [];
+  const highlightClasses = await highlight.evaluate((element) => [
+    ...element.classList
+  ]);
+  const rejectedSelectors: string[] = [];
   page.on("pageerror", (error) => {
-    if (/is not a valid selector/i.test(error.message)) {
-      selectorErrors.push(error.message);
-    }
+    const selector = /'([^']*)' is not a valid selector/.exec(
+      error.message
+    )?.[1];
+    if (selector) rejectedSelectors.push(selector);
   });
   await bookmark.click();
   try {
     await expect(highlight).toBeInViewport({ timeout: 15_000 });
   } catch (error) {
     test.fail(
-      selectorErrors.some((message) => message.includes(":")),
+      highlightClasses.some(
+        (name) => name.includes(":") && rejectedSelectors.includes(`.${name}`)
+      ),
       "TIDY-859: scrollToAnnot builds an invalid class selector from annotation ids containing ':', so bookmark clicks don't scroll to the passage"
     );
     throw error;
