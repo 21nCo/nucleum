@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/focus/analytics-totals.spec.ts
+  s_a6703520c60f3e::t_4568d4c54098c9 117-127,178-183,187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9323ba620142ab084f7eb469effa270865ee0edd",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
