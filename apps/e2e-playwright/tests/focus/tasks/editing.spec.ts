@@ -1,53 +1,13 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { getResourceRecordSurface } from "../../utils/resource-matrix";
-import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { blockGoogleAccountsNavigation } from "../focus-test-helpers";
-import { openTaskRecord } from "./task-test-helpers";
-
-const datafnStorePath = resolveRepoFsImportPath(
-  "client/datafn/datafn.store.ts"
-);
-
-type StoredTask = {
-  id: string;
-  objectiveId: string | null;
-  completedAtUnix: number | null;
-};
-
-async function readTask(page: Page, taskId: string) {
-  return page.evaluate(
-    async ({ modulePath, taskId }) => {
-      const { datafn } = await import(modulePath);
-      const result = await datafn.task.query({ filters: { id: taskId } });
-      const record = result.data?.[0];
-      return record
-        ? {
-            id: record.id.toString(),
-            objectiveId: record.objectiveId
-              ? record.objectiveId.toString()
-              : null,
-            completedAtUnix: record.completedAtUnix ?? null
-          }
-        : undefined;
-    },
-    { modulePath: datafnStorePath, taskId }
-  ) as Promise<StoredTask | undefined>;
-}
-
-/** The record page formats dates with the browser's locale, so format the expectation there too. */
-async function formatRecordDate(page: Page, unixMs: number) {
-  return page.evaluate(
-    (value) =>
-      new Date(value).toLocaleDateString(navigator.language, {
-        month: "short",
-        day: "2-digit",
-        year: "numeric"
-      }),
-    unixMs
-  );
-}
+import {
+  formatRecordDate,
+  openTaskRecord,
+  readTask,
+  taskRecordDateField
+} from "./task-test-helpers";
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(120_000);
@@ -73,18 +33,11 @@ test("task name and due date edits persist after reload @record-page", async ({
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(name).toHaveValue(renamed);
 
-  const dueDate = record
-    .getByText("Due date", { exact: true })
-    .locator("..")
-    .locator("..")
-    .getByRole("button");
+  const dueDate = taskRecordDateField(record, "Due date");
   await expect(dueDate).toHaveText("Set due date");
-  const dueText = await page.evaluate(() =>
-    new Date(2030, 0, 15).toLocaleDateString(navigator.language, {
-      month: "short",
-      day: "2-digit",
-      year: "numeric"
-    })
+  const dueText = await formatRecordDate(
+    page,
+    await page.evaluate(() => new Date(2030, 0, 15).getTime())
   );
   await dueDate.click();
   const calendar = page.locator("#date-picker-popover");
@@ -150,7 +103,6 @@ test("assigning changing and clearing a task objective persist after reload @rec
   await expect(assignedButton(first.label)).toBeVisible();
   await expect(search).toBeHidden();
 
-  // Changing the objective: the picker only shows once the current one is cleared.
   await clear(first.label);
   await assign(second.label);
   await expectStoredObjective(second.id);
@@ -176,17 +128,13 @@ test("completing and reopening a task shows and clears its completed date after 
   const record = getResourceRecordSurface(page);
   const checkbox = record.getByTestId(`task-checkbox:${task.id}`);
   const completedLabel = record.getByText("Completed date", { exact: true });
-  const completedDate = completedLabel
-    .locator("..")
-    .locator("..")
-    .getByRole("button");
+  const completedDate = taskRecordDateField(record, "Completed date");
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
   const beforeClick = await page.evaluate(() => Date.now());
   await checkbox.click();
   await expect(checkbox).toHaveAccessibleName("Mark task incomplete");
   await expect(completedLabel).toBeVisible();
-  // The checkbox writes without awaiting, so wait for the record before reloading.
   await expect
     .poll(
       async () => (await readTask(page, task.id))?.completedAtUnix ?? null,
@@ -197,10 +145,8 @@ test("completing and reopening a task shows and clears its completed date after 
     .not.toBeNull();
   const afterSave = await page.evaluate(() => Date.now());
   const completedAtUnix = (await readTask(page, task.id))!.completedAtUnix!;
-  // The saved time belongs to the click, not to an older or malformed value.
   expect(completedAtUnix).toBeGreaterThanOrEqual(beforeClick);
   expect(completedAtUnix).toBeLessThanOrEqual(afterSave);
-  // Expect the saved day, so a click just before midnight still matches.
   const completedText = await formatRecordDate(page, completedAtUnix);
   await expect(completedDate).toHaveText(completedText);
   await page.reload({ waitUntil: "domcontentloaded" });
@@ -220,15 +166,17 @@ test("completing and reopening a task shows and clears its completed date after 
   await expect(completedLabel).toBeHidden();
 });
 
-test("a task completed on an earlier day shows its saved completed date @record-page", async ({
+test("a task completed on the previous day shows its saved completed date @record-page", async ({
   page,
   seed
 }, testInfo) => {
   const task = await seed.focus.task({ prefix: "E2E earlier completion" });
-  const completedAtUnix = await page.evaluate(() =>
-    new Date(2029, 0, 2, 12).getTime()
-  );
-  // Completed tasks are hidden from the Library, so open the record first.
+  const completedAtUnix = await page.evaluate(() => {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(12, 0, 0, 0);
+    return yesterday.getTime();
+  });
   await openTaskRecord(page, testInfo.project.name, task.id);
   await seed.focus.mergeResource("task", task.id, {
     isChecked: true,
@@ -236,11 +184,7 @@ test("a task completed on an earlier day shows its saved completed date @record-
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   const record = getResourceRecordSurface(page);
-  const completedDate = record
-    .getByText("Completed date", { exact: true })
-    .locator("..")
-    .locator("..")
-    .getByRole("button");
+  const completedDate = taskRecordDateField(record, "Completed date");
   const completedText = await formatRecordDate(page, completedAtUnix);
   await expect(
     record.getByTestId(`task-checkbox:${task.id}`)
