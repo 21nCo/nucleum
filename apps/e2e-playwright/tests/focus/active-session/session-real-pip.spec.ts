@@ -394,8 +394,10 @@ async function exercisePipLifecycle(
   ).toBeGreaterThan(0);
   expect(
     persisted.logs.reduce((sum, log) => sum + log.breakTime, 0),
-    "logged break seconds cover the preflight and PiP breaks, within rounding"
-  ).toBeGreaterThanOrEqual(Math.floor(resumed.breakElapsed) - 1);
+    "logged break seconds cover the preflight and PiP breaks, within the log's tenth-of-a-second rounding"
+  ).toBeGreaterThanOrEqual(
+    resumed.breakElapsed - 0.1 * Math.max(persisted.logs.length, 1)
+  );
   await dismissFinishedSession(page);
   expect((await readSessionRuntime(page)).isSessionRunning).toBe(false);
   await reopenPersistedSession(page, sessionId, [objective.label]);
