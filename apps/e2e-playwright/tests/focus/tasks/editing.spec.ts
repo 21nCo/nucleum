@@ -1,3 +1,4 @@
+import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { expect, test } from "../../fixtures/e2e-test";
 import { ensureInAppOnHome } from "../../utils/helpers";
 import { getResourceRecordSurface } from "../../utils/resource-matrix";
@@ -10,6 +11,7 @@ import {
 } from "./task-test-helpers";
 
 test.beforeEach(async ({ page }) => {
+  test.skip(isStaticE2EBuild, "Task fixtures require the Vite DataFn module");
   test.setTimeout(120_000);
   await blockGoogleAccountsNavigation(page);
   await ensureInAppOnHome(page);
@@ -35,16 +37,21 @@ test("task name and due date edits persist after reload @record-page", async ({
 
   const dueDate = taskRecordDateField(record, "Due date");
   await expect(dueDate).toHaveText("Set due date");
+  const dueDay = await page.evaluate(() =>
+    new Date().getDate() === 15 ? 16 : 15
+  );
   const dueText = await formatRecordDate(
     page,
-    await page.evaluate(() => new Date(2030, 0, 15).getTime())
+    await page.evaluate((day) => new Date(2030, 0, day).getTime(), dueDay)
   );
   await dueDate.click();
   const calendar = page.locator("#date-picker-popover");
   await calendar.getByRole("spinbutton").fill("2030");
   await calendar.getByRole("spinbutton").press("Tab");
   await calendar.getByRole("button", { name: "Jan", exact: true }).click();
-  await calendar.getByRole("button", { name: "15", exact: true }).click();
+  await calendar
+    .getByRole("button", { name: String(dueDay), exact: true })
+    .click();
   await expect(calendar).toBeHidden();
   await expect(dueDate).toHaveText(dueText);
   await expect(
