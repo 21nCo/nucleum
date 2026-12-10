@@ -5,6 +5,7 @@ process.env.TZ = "UTC";
 await import("./utils/fuzz");
 
 afterEach(() => {
+  vi.resetAllMocks();
   vi.restoreAllMocks();
 });
 

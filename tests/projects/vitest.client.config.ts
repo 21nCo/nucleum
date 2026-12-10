@@ -1,17 +1,16 @@
 import path from "node:path";
 
-import { defineConfig } from "vitest/config";
+import { defineProject } from "vitest/config";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 import {
   alias,
   baseSetupFile,
   clientPlugins,
-  coverageConfig,
   repoRoot
 } from "../vitest.base";
 
-export default defineConfig({
+export default defineProject({
   define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   root: repoRoot,
   plugins: clientPlugins,
@@ -37,7 +36,6 @@ export default defineConfig({
       deps: {
         inline: ["@testing-library/svelte", "@testing-library/svelte-core"]
       }
-    },
-    coverage: coverageConfig("client")
+    }
   }
 });

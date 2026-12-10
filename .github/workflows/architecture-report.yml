@@ -48,7 +48,7 @@ jobs:
         working-directory: tests
         run: |
           read -ra files <<< "$OFFLINE_FILES"
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+          ../node_modules/.bin/vitest run --config vitest.config.ts --maxWorkers 2 \
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" "${files[@]}"
       - name: Cross-account access
         id: privacy
@@ -56,7 +56,7 @@ jobs:
         working-directory: tests
         run: |
           read -ra files <<< "$PRIVACY_FILES"
-          ../node_modules/.bin/vitest run --workspace vitest.workspace.ts --maxWorkers 2 \
+          ../node_modules/.bin/vitest run --config vitest.config.ts --maxWorkers 2 \
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" "${files[@]}"
       - name: Summarize report
         if: always()
