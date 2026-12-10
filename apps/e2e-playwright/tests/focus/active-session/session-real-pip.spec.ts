@@ -21,8 +21,15 @@ import {
   setEditMode
 } from "./session-test-support";
 
-/** Opens a real Document PiP window from the fullscreen player's Picture in picture control. */
-async function openRealPip(page: Page, pageErrors: string[]) {
+/**
+ * Opens a real Document PiP window from the fullscreen player's Picture in picture control.
+ * `allowTidy861` marks the known no-listener failure as expected; only the direct fullscreen case sets it.
+ */
+async function openRealPip(
+  page: Page,
+  pageErrors: string[],
+  allowTidy861 = false
+) {
   const fullscreen = page.locator(
     '[data-testid="overlay-layer"][data-overlay="FULL_SCREEN_FOCUS"]'
   );
@@ -84,7 +91,8 @@ async function openRealPip(page: Page, pageErrors: string[]) {
     });
   }
   test.fail(
-    !pip &&
+    allowTidy861 &&
+      !pip &&
       diagnostics?.requestReceived === true &&
       diagnostics.nativeApiAvailable === true &&
       diagnostics.requestWindowCalls === 0 &&
@@ -163,7 +171,7 @@ test("fullscreen Picture in picture opens the player in a real Document PiP wind
 }) => {
   const pageErrors = collectPageErrors(page);
   const { objective } = await startPipFocusSession(page, seed);
-  const pip = await openRealPip(page, pageErrors);
+  const pip = await openRealPip(page, pageErrors, true);
   await expect(
     pip.getByTestId("focus-player").getByText(objective.label, { exact: true })
   ).toBeVisible();
@@ -292,6 +300,7 @@ async function exercisePipLifecycle(
         runtime.currentSessionId === sessionId &&
         pageErrors.length === 0 &&
         pipErrors.length === 0 &&
+        countBreaks(runtime.intervals) === breaksBefore &&
         nativeClick?.isTrusted === true &&
         nativeClick?.breakControl === true,
       "TIDY-862: a trusted Break click in native Document PiP does not reach the moved player's delegated Svelte handler"
@@ -332,6 +341,7 @@ async function exercisePipLifecycle(
   ).toBeGreaterThan(beforePip.breakElapsed);
   expect(resumed.currentSessionId).toBe(sessionId);
   expect(resumed.currentFocusItem?.id).toBe(objective.id);
+  expect(pipErrors, "no errors in the PiP window").toEqual([]);
 
   await pip.close();
   const restored = page.locator("#playercontainer").getByTestId("focus-player");
@@ -356,6 +366,7 @@ async function exercisePipLifecycle(
   expect(afterClose.intervals).toHaveLength(resumed.intervals.length);
 
   const finishingPip = await openPip();
+  const finishingPipErrors = collectPageErrors(finishingPip);
   const closed = finishingPip.waitForEvent("close");
   await finishingPip
     .getByTestId("focus-player")
@@ -369,6 +380,9 @@ async function exercisePipLifecycle(
     page.getByRole("button", { name: /^Done/i }).first()
   ).toBeVisible();
   await closed;
+  expect(finishingPipErrors, "no errors in the finishing PiP window").toEqual(
+    []
+  );
   await expect
     .poll(
       async () => (await readPersistedSession(page, sessionId)).session?.id,
@@ -401,6 +415,12 @@ async function exercisePipLifecycle(
   await dismissFinishedSession(page);
   expect((await readSessionRuntime(page)).isSessionRunning).toBe(false);
   await reopenPersistedSession(page, sessionId, [objective.label]);
-  expect(await readPersistedSession(page, sessionId)).toEqual(persisted);
+  const byId = (logs: { id: string }[]) =>
+    [...logs].sort((a, b) => a.id.localeCompare(b.id));
+  const reopened = await readPersistedSession(page, sessionId);
+  expect({ ...reopened, logs: byId(reopened.logs) }).toEqual({
+    ...persisted,
+    logs: byId(persisted.logs)
+  });
   expect((await readSessionRuntime(page)).isSessionRunning).toBe(false);
 }
