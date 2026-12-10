@@ -1,0 +1,17 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3248b84303f9dc04e63db1d9014f303bd7b9346f",
+  "prompts": {},
+  "sessions": {
+    "s_56af24b9e72383": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23788-309a-7512-a41f-15270f711391",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
