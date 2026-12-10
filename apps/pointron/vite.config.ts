@@ -5,6 +5,7 @@ import { defineConfig } from "vite";
 import fetchJsonPlugin from "../fetch-json-data.js";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
@@ -19,7 +20,10 @@ process.env.VITE_PRODUCT ||= "pointron";
 export default defineConfig({
   define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   server: {
-    allowedHosts: ["local.pointron.app", "pointron.21n.dev"]
+    allowedHosts: ["local.pointron.app", "pointron.21n.dev"],
+    fs: {
+      deny: devServerFsDeny
+    }
   },
   resolve: {
     alias: {

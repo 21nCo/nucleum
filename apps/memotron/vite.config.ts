@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import fetchJsonPlugin from "../fetch-json-data.js";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
@@ -21,7 +22,10 @@ export default defineConfig({
       "local.memotron.app",
       "debug-pre.memotron.app",
       "memotron.21n.dev"
-    ]
+    ],
+    fs: {
+      deny: devServerFsDeny
+    }
   },
   build: {
     target: "esnext",

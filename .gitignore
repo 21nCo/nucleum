@@ -90,3 +90,4 @@ local-context.md
 
 # Cursor hooks are global (~/.cursor/hooks.json); never commit repo-level ones
 .cursor/hooks.json
+.iterbar/

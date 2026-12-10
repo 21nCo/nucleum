@@ -4,12 +4,18 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 const extensionRoot = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(extensionRoot, "../../");
 
 export default defineConfig({
+  server: {
+    fs: {
+      deny: devServerFsDeny
+    }
+  },
   build: {
     target: "esnext"
   },
