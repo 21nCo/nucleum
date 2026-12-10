@@ -1,0 +1,23 @@
+apps/timear/vite.config.ts
+  s_8c4f227ffcd381::t_e918a2e4c9832c 3,7-11
+docs/iterbar.md
+  s_8c4f227ffcd381::t_377b232f1b53fb 14-15
+extensions/memotron-share/vite.config.ts
+  s_8c4f227ffcd381::t_f8ccf4506eecb3 7,14-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f54d4ec742ce823ca5ca63ed27723e83d6ba76f8",
+  "prompts": {},
+  "sessions": {
+    "s_8c4f227ffcd381": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "afbcde1a-898b-4896-a7e1-36b71e86ac86",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
