@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/memory/capture-drafts.spec.ts
+  s_2c0668f33af77a::t_850e841af9f6d6 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef78991fcd666023d84f43b2b6b21d3ebeb2a53f",
+  "prompts": {},
+  "sessions": {
+    "s_2c0668f33af77a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2619a-8bba-73d3-96fe-b140306849c9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
