@@ -37,6 +37,12 @@ async function expectViewsInline(page: Page) {
   }
 }
 
+/** Asserts the record Actions button is shown and fully inside the top bar. */
+async function expectActionsInline(actions: Locator) {
+  await expect(actions).toBeVisible();
+  await expect(actions).toBeInViewport({ ratio: 0.99 });
+}
+
 /**
  * Opens More, picks a hidden view with the mouse or the keyboard, and checks
  * the view becomes the selected tab and its panel shows.
@@ -116,11 +122,11 @@ test("Pointron objective views that overflow into More open from mouse and keybo
 
   await page.setViewportSize({ width: 990, height: 900 });
   await expect(more).toBeVisible();
-  await expect(actions).toBeInViewport({ ratio: 0.99 });
+  await expectActionsInline(actions);
   await selectHiddenView(page, record, "Activity", "mouse");
-  await expect(actions).toBeInViewport({ ratio: 0.99 });
+  await expectActionsInline(actions);
   await selectHiddenView(page, record, "Analytics", "keyboard");
-  await expect(actions).toBeInViewport({ ratio: 0.99 });
+  await expectActionsInline(actions);
 
   const star = page.locator(".popover [data-context-menu-item-id='star']");
   await actions.click();
