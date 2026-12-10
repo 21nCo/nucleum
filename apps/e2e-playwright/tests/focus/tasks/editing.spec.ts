@@ -10,6 +10,45 @@ const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
 
+type StoredTask = {
+  id: string;
+  objectiveId: string | null;
+  completedAtUnix: number | null;
+};
+
+async function readTask(page: Page, taskId: string) {
+  return page.evaluate(
+    async ({ modulePath, taskId }) => {
+      const { datafn } = await import(modulePath);
+      const result = await datafn.task.query({ filters: { id: taskId } });
+      const record = result.data?.[0];
+      return record
+        ? {
+            id: record.id.toString(),
+            objectiveId: record.objectiveId
+              ? record.objectiveId.toString()
+              : null,
+            completedAtUnix: record.completedAtUnix ?? null
+          }
+        : undefined;
+    },
+    { modulePath: datafnStorePath, taskId }
+  ) as Promise<StoredTask | undefined>;
+}
+
+/** The record page formats dates with the browser's locale, so format the expectation there too. */
+async function formatRecordDate(page: Page, unixMs: number) {
+  return page.evaluate(
+    (value) =>
+      new Date(value).toLocaleDateString(navigator.language, {
+        month: "short",
+        day: "2-digit",
+        year: "numeric"
+      }),
+    unixMs
+  );
+}
+
 test.beforeEach(async ({ page }) => {
   test.setTimeout(120_000);
   await blockGoogleAccountsNavigation(page);
@@ -40,6 +79,13 @@ test("task name and due date edits persist after reload @record-page", async ({
     .locator("..")
     .getByRole("button");
   await expect(dueDate).toHaveText("Set due date");
+  const dueText = await page.evaluate(() =>
+    new Date(2030, 0, 15).toLocaleDateString(navigator.language, {
+      month: "short",
+      day: "2-digit",
+      year: "numeric"
+    })
+  );
   await dueDate.click();
   const calendar = page.locator("#date-picker-popover");
   await calendar.getByRole("spinbutton").fill("2030");
@@ -47,13 +93,13 @@ test("task name and due date edits persist after reload @record-page", async ({
   await calendar.getByRole("button", { name: "Jan", exact: true }).click();
   await calendar.getByRole("button", { name: "15", exact: true }).click();
   await expect(calendar).toBeHidden();
-  await expect(dueDate).toHaveText("Jan 15, 2030");
+  await expect(dueDate).toHaveText(dueText);
   await expect(
     record.getByText("Due date updated", { exact: true })
   ).toBeVisible();
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(name).toHaveValue(renamed);
-  await expect(dueDate).toHaveText("Jan 15, 2030");
+  await expect(dueDate).toHaveText(dueText);
 });
 
 test("assigning changing and clearing a task objective persist after reload @record-page", async ({
@@ -61,60 +107,65 @@ test("assigning changing and clearing a task objective persist after reload @rec
   seed
 }, testInfo) => {
   const task = await seed.focus.task({ prefix: "E2E task objective" });
-  const objectives = await seed.focus.objectives(2, {
+  const [first, second] = await seed.focus.objectives(2, {
     prefix: "E2E task assignment"
   });
   await openTaskRecord(page, testInfo.project.name, task.id);
   const record = getResourceRecordSurface(page);
   const search = record.getByPlaceholder("Search to assign an objective");
+  const assignedButton = (label: string) =>
+    record.getByRole("button", { name: label, exact: true });
 
-  for (const objective of objectives) {
-    await search.fill(objective.label);
-    await page
-      .locator(".popover")
-      .getByText(objective.label, { exact: true })
-      .click();
-    const assigned = record.getByRole("button", {
-      name: objective.label,
-      exact: true
-    });
-    await expect(assigned).toBeVisible();
+  const assign = async (label: string) => {
+    await search.fill(label);
+    await page.locator(".popover").getByText(label, { exact: true }).click();
+    await expect(assignedButton(label)).toBeVisible();
     await expect(search).toBeHidden();
     await expect(
       record.getByText("Objective updated", { exact: true })
     ).toBeVisible();
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(assigned).toBeVisible();
-    await expect(search).toBeHidden();
-
-    await assigned.locator("..").getByRole("button").last().click();
+  };
+  const clear = async (label: string) => {
+    await assignedButton(label)
+      .locator("..")
+      .getByRole("button")
+      .last()
+      .click();
     await expect(search).toBeVisible();
-    await expect(assigned).toBeHidden();
+    await expect(assignedButton(label)).toBeHidden();
     await expect(
       record.getByText("Objective cleared", { exact: true })
     ).toBeVisible();
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(search).toBeVisible();
-    await expect(assigned).toBeHidden();
-  }
-});
+  };
+  const expectStoredObjective = (objectiveId: string | null) =>
+    expect
+      .poll(async () => (await readTask(page, task.id))?.objectiveId, {
+        message: `the stored task objective is ${objectiveId ?? "unset"}`
+      })
+      .toBe(objectiveId);
 
-async function readTaskCompletion(page: Page, taskId: string) {
-  return page.evaluate(
-    async ({ modulePath, taskId }) => {
-      const { datafn } = await import(modulePath);
-      const result = await datafn.task.query({ filters: { id: taskId } });
-      const record = result.data?.[0];
-      return record
-        ? {
-            id: record.id.toString(),
-            isCompleted: record.completedAtUnix != null
-          }
-        : undefined;
-    },
-    { modulePath: datafnStorePath, taskId }
-  );
-}
+  await assign(first.label);
+  await expectStoredObjective(first.id);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(assignedButton(first.label)).toBeVisible();
+  await expect(search).toBeHidden();
+
+  // Changing the objective: the picker only shows once the current one is cleared.
+  await clear(first.label);
+  await assign(second.label);
+  await expectStoredObjective(second.id);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(assignedButton(second.label)).toBeVisible();
+  await expect(assignedButton(first.label)).toBeHidden();
+  await expect(search).toBeHidden();
+
+  await clear(second.label);
+  await expectStoredObjective(null);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(search).toBeVisible();
+  await expect(assignedButton(second.label)).toBeHidden();
+  await expectStoredObjective(null);
+});
 
 test("completing and reopening a task shows and clears its completed date after reload @record-page", async ({
   page,
@@ -134,20 +185,16 @@ test("completing and reopening a task shows and clears its completed date after 
   await checkbox.click();
   await expect(checkbox).toHaveAccessibleName("Mark task incomplete");
   await expect(completedLabel).toBeVisible();
-  const completedText = await page.evaluate(() =>
-    new Date().toLocaleDateString(navigator.language, {
-      month: "short",
-      day: "2-digit",
-      year: "numeric"
-    })
-  );
-  await expect(completedDate).toHaveText(completedText);
   // The checkbox writes without awaiting, so wait for the record before reloading.
   await expect
-    .poll(() => readTaskCompletion(page, task.id), {
+    .poll(async () => (await readTask(page, task.id))?.completedAtUnix, {
       message: "completing a task persists its completed date"
     })
-    .toEqual({ id: task.id, isCompleted: true });
+    .not.toBeNull();
+  const completedAtUnix = (await readTask(page, task.id))!.completedAtUnix!;
+  // Expect the saved day, so a click just before midnight still matches.
+  const completedText = await formatRecordDate(page, completedAtUnix);
+  await expect(completedDate).toHaveText(completedText);
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(checkbox).toHaveAccessibleName("Mark task incomplete");
   await expect(completedDate).toHaveText(completedText);
@@ -156,10 +203,10 @@ test("completing and reopening a task shows and clears its completed date after 
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
   await expect
-    .poll(() => readTaskCompletion(page, task.id), {
+    .poll(() => readTask(page, task.id), {
       message: "reopening a task clears its persisted completed date"
     })
-    .toEqual({ id: task.id, isCompleted: false });
+    .toEqual({ id: task.id, objectiveId: null, completedAtUnix: null });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
