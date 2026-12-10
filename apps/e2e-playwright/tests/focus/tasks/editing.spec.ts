@@ -219,3 +219,33 @@ test("completing and reopening a task shows and clears its completed date after 
   await expect(checkbox).toHaveAccessibleName("Mark task complete");
   await expect(completedLabel).toBeHidden();
 });
+
+test("a task completed on an earlier day shows its saved completed date @record-page", async ({
+  page,
+  seed
+}, testInfo) => {
+  const task = await seed.focus.task({ prefix: "E2E earlier completion" });
+  const completedAtUnix = await page.evaluate(() =>
+    new Date(2029, 0, 2, 12).getTime()
+  );
+  // Completed tasks are hidden from the Library, so open the record first.
+  await openTaskRecord(page, testInfo.project.name, task.id);
+  await seed.focus.mergeResource("task", task.id, {
+    isChecked: true,
+    completedAtUnix
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const record = getResourceRecordSurface(page);
+  const completedDate = record
+    .getByText("Completed date", { exact: true })
+    .locator("..")
+    .locator("..")
+    .getByRole("button");
+  const completedText = await formatRecordDate(page, completedAtUnix);
+  await expect(
+    record.getByTestId(`task-checkbox:${task.id}`)
+  ).toHaveAccessibleName("Mark task incomplete");
+  await expect(completedDate).toHaveText(completedText);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(completedDate).toHaveText(completedText);
+});
