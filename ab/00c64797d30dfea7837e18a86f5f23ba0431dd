@@ -1,0 +1,19 @@
+tools/dev-server-fs.mjs
+  s_8c4f227ffcd381::t_5b83b1a4fee057 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ab00c64797d30dfea7837e18a86f5f23ba0431dd",
+  "prompts": {},
+  "sessions": {
+    "s_8c4f227ffcd381": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "afbcde1a-898b-4896-a7e1-36b71e86ac86",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
