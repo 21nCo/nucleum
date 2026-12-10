@@ -114,14 +114,17 @@ async function openDaysTab(page: Page, projectName: string) {
   await expect(daysTab).toHaveAttribute("aria-selected", "true");
 }
 
-/** Returns noon on the local calendar day the given number of days before the page's fixed clock. */
-function noonDaysAgo(page: Page, days: number) {
-  return page.evaluate((offset) => {
-    const date = new Date();
-    date.setDate(date.getDate() - offset);
-    date.setHours(12, 0, 0, 0);
-    return date.getTime();
-  }, days);
+/** Returns the given local hour on the day that many days before the page's fixed clock. */
+function localTimeDaysAgo(page: Page, days: number, hour: number) {
+  return page.evaluate(
+    ({ offset, hour }) => {
+      const date = new Date();
+      date.setDate(date.getDate() - offset);
+      date.setHours(hour, 0, 0, 0);
+      return date.getTime();
+    },
+    { offset: days, hour }
+  );
 }
 
 test("known weekly logs produce exact totals and persist top-level objective rollup", async ({
@@ -172,16 +175,16 @@ test("known weekly logs produce exact totals and persist top-level objective rol
     ];
     await loadAnalyticsConfig(page, config);
 
-    for (const [objective, daysAgo, focusSeconds, breakSeconds] of [
-      [parent, 1, 1200, 300],
-      [child, 2, 1800, 600],
-      [other, 3, 600, 300],
-      [parent, 7, 900, 300],
-      [parent, 8, 2700, 900]
+    for (const [objective, daysAgo, hour, focusSeconds, breakSeconds] of [
+      [parent, 1, 12, 1200, 300],
+      [child, 2, 12, 1800, 600],
+      [other, 3, 12, 600, 300],
+      [parent, 7, 1, 900, 300],
+      [parent, 8, 22, 2700, 900]
     ] as const) {
       await seed.focus.completedSession({
         objectiveId: objective.id,
-        startUnix: await noonDaysAgo(page, daysAgo),
+        startUnix: await localTimeDaysAgo(page, daysAgo, hour),
         focusSeconds,
         breakSeconds
       });
