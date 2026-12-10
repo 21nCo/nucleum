@@ -12,7 +12,8 @@ The setup is committed for the Nucleum app (`apps/nucleus`). It is opt-in and ru
   production builds contain no Iterbar code.
 - The plugin's project root is the repository root, so source locations (`data-iterbar-src`) are repository-relative
   and the daemon keeps its store in `.iterbar/` at the root (gitignored). Every app and extension dev server
-  (Nucleum, Memotron, Pointron, Timear, Memotron Share) denies `.iterbar/` through `tools/dev-server-fs.mjs`, so a server started without Iterbar cannot serve the feedback or the token.
+  (Nucleum, Memotron, Pointron, Timear, Memotron Share), and the app Storybooks, deny `.iterbar/` through
+  `tools/dev-server-fs.mjs`, so a server started without Iterbar cannot serve the feedback or the token.
 
 ## Start the bar and its daemon
 

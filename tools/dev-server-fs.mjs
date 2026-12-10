@@ -10,3 +10,21 @@ export const devServerFsDeny = [
   "**/.git/**",
   "**/.iterbar/**"
 ];
+
+/**
+ * Storybook `viteFinal` hook that restores `devServerFsDeny`: the Storybook
+ * Vite builder replaces the app's `server` settings, dropping `fs.deny`.
+ *
+ * @template {{ server?: { fs?: Record<string, unknown> } }} T
+ * @param {T} config
+ * @returns {T}
+ */
+export function withDevServerFsDeny(config) {
+  return {
+    ...config,
+    server: {
+      ...config.server,
+      fs: { ...config.server?.fs, deny: devServerFsDeny }
+    }
+  };
+}
