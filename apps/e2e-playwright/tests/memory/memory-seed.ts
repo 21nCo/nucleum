@@ -31,6 +31,15 @@ export class MemorySeed {
     );
   }
 
+  /** Archives or trashes an existing node through DataFn without the record UI. */
+  async setNodeLifecycle(id: string, operation: "archive" | "trash") {
+    await this.transport.mutate(
+      "node",
+      { operation, id },
+      { trackInserts: false }
+    );
+  }
+
   /** Seeds one root node with an editable simple-text child block. */
   async node(options: SeedNodeOptions = {}) {
     const [node] = await this.nodes(1, options);

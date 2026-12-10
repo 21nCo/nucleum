@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { isStaticE2EBuild } from "../../config/e2e.config";
 import { expect, test } from "../fixtures/e2e-test";
-import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { ensureInAppOnHome, isCloudAuthModeActive } from "../utils/helpers";
 import {
   blockExternalAuthRequests,
@@ -115,7 +114,7 @@ test.describe("memory - saved note search @browse", () => {
     test(`${operation} excludes a saved note from active search after reload`, async ({
       page,
       seed
-    }, testInfo) => {
+    }) => {
       test.setTimeout(90_000);
       const titleQuery = "Sapphire field journal";
       const bodyQuery = "Alpine glacier";
@@ -124,14 +123,17 @@ test.describe("memory - saved note search @browse", () => {
         label: uniqueText(titleQuery),
         content: body
       });
-      await searchNotes(page, titleQuery);
-      await openSearchMatch(page, node, body);
-      await closeNodeRecord(page);
+      for (const query of [titleQuery, bodyQuery]) {
+        await searchNotes(page, query);
+        await openSearchMatch(page, node, body);
+        await closeNodeRecord(page);
+      }
 
-      const transport = new DatafnSeedTransport(page, testInfo);
-      await transport.mutate("node", { operation, id: node.id });
-      await searchNotes(page, titleQuery);
-      await expectNoSearchMatches(page);
+      await seed.memory.setNodeLifecycle(node.id, operation);
+      for (const query of [titleQuery, bodyQuery]) {
+        await searchNotes(page, query);
+        await expectNoSearchMatches(page);
+      }
       await page.reload();
       await ensureInAppOnHome(page);
       for (const query of [titleQuery, bodyQuery]) {
