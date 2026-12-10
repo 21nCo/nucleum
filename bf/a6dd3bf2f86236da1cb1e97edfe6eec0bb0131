@@ -1,0 +1,19 @@
+apps/e2e-playwright/tests/focus/active-session/session-real-pip.spec.ts
+  s_a6703520c60f3e::t_cea549e065028f 24-32,94-95,174,303,344,369,383-385,418-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfa6dd3bf2f86236da1cb1e97edfe6eec0bb0131",
+  "prompts": {},
+  "sessions": {
+    "s_a6703520c60f3e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e5d6117c-3ad7-42d1-ba8e-161d3260d584",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Aravind Samala <samalaaravind02@gmail.com>"
+    }
+  }
+}
