@@ -9,6 +9,30 @@ import {
 } from "../utils/resource-matrix";
 
 const datafnStorePath = resolveRepoFsImportPath("client/datafn/datafn.store.ts");
+const resourceSearchPath = resolveRepoFsImportPath(
+  "client/shared-state/resources/resource-search.ts"
+);
+
+/** Waits until the local resource search the command bar uses returns the node. */
+export async function waitForSearchHit(page: Page, query: string, id: string) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ resourceSearchPath, query }) => {
+            const { searchResources } = await import(resourceSearchPath);
+            const hits: { id: string }[] = await searchResources({
+              query,
+              limit: 20
+            });
+            return hits.map((hit) => hit.id);
+          },
+          { resourceSearchPath, query }
+        ),
+      { timeout: 15_000 }
+    )
+    .toContain(id);
+}
 
 /** Reads a note's stored star, returning undefined if DataFn cannot find the note. */
 export async function readNodeStarred(page: Page, id: string) {

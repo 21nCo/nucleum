@@ -5,7 +5,8 @@ import { expect, test } from "../fixtures/e2e-test";
 import { ensureInAppOnHome, isCloudAuthModeActive } from "../utils/helpers";
 import {
   blockExternalAuthRequests,
-  closeNodeRecord
+  closeNodeRecord,
+  waitForSearchHit
 } from "./memory-test-helpers";
 
 function uniqueText(text: string) {
@@ -95,6 +96,7 @@ test.describe("memory - saved note search @browse", () => {
     await expect(editor).toBeVisible();
     await editor.fill(newBody);
     await expect(editor).toHaveText(newBody);
+    await waitForSearchHit(page, newQuery, target.id);
     await searchNotes(page, newQuery);
     await openSearchMatch(page, target, newBody);
     await closeNodeRecord(page);
