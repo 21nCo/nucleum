@@ -211,15 +211,20 @@ export async function readResourcesByLabel(
 /**
  * Updates the automatic Picture-in-Picture preference.
  */
-export async function setAutoPipPreference(page: Page, enabled: boolean) {
+export async function setAutoPipPreference(
+  page: Page,
+  enabled: boolean,
+  { persist = true }: { persist?: boolean } = {}
+) {
   await page.evaluate(
-    async ({ modulePath, enabled }) => {
+    async ({ modulePath, enabled, persist }) => {
       const pointronMod = await import(modulePath);
-      await pointronMod.pointronPreferences.modify({
-        isEnableAutoPiP: enabled
-      });
+      await pointronMod.pointronPreferences.modify(
+        { isEnableAutoPiP: enabled },
+        { isPersist: persist }
+      );
     },
-    { enabled, modulePath: pointronStorePath }
+    { enabled, persist, modulePath: pointronStorePath }
   );
 }
 

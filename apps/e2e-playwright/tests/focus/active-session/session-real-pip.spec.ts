@@ -132,7 +132,7 @@ test.beforeEach(async ({ page }) => {
   await ensureInAppOnHome(page);
   await resetFocusSession(page);
   await setEditMode(page, false);
-  await setAutoPipPreference(page, false);
+  await setAutoPipPreference(page, false, { persist: false });
   await setBackgroundSound(page);
 });
 
@@ -140,7 +140,7 @@ test.afterEach(async ({ page, context }) => {
   for (const popup of context.pages()) {
     if (popup !== page) await popup.close();
   }
-  await setAutoPipPreference(page, false).catch(() => null);
+  await setAutoPipPreference(page, false, { persist: false }).catch(() => null);
   await resetFocusSession(page).catch(() => null);
 });
 
@@ -236,6 +236,15 @@ function breakElapsed(
     .reduce((sum, interval) => sum + interval.duration * interval.progress, 0);
 }
 
+/** Collects uncaught errors from every page in the context except the main one, from now on. */
+function collectPopupErrors(page: Page) {
+  const errors: string[] = [];
+  page.context().on("weberror", (webError) => {
+    if (webError.page() !== page) errors.push(webError.error().message);
+  });
+  return errors;
+}
+
 /** Drives break, resume, close and finish through a real PiP window and checks persistence. */
 async function exercisePipLifecycle(
   page: Page,
@@ -246,8 +255,8 @@ async function exercisePipLifecycle(
 ) {
   const beforePip = await readSessionRuntime(page);
   const breaksBefore = countBreaks(beforePip.intervals);
+  const pipErrors = collectPopupErrors(page);
   const pip = await openPip();
-  const pipErrors = collectPageErrors(pip);
   const pipPlayer = pip.getByTestId("focus-player");
   await expect(
     pipPlayer.getByText(objective.label, { exact: true })
@@ -366,7 +375,6 @@ async function exercisePipLifecycle(
   expect(afterClose.intervals).toHaveLength(resumed.intervals.length);
 
   const finishingPip = await openPip();
-  const finishingPipErrors = collectPageErrors(finishingPip);
   const closed = finishingPip.waitForEvent("close");
   await finishingPip
     .getByTestId("focus-player")
@@ -380,9 +388,7 @@ async function exercisePipLifecycle(
     page.getByRole("button", { name: /^Done/i }).first()
   ).toBeVisible();
   await closed;
-  expect(finishingPipErrors, "no errors in the finishing PiP window").toEqual(
-    []
-  );
+  expect(pipErrors, "no errors in either PiP window").toEqual([]);
   await expect
     .poll(
       async () => (await readPersistedSession(page, sessionId)).session?.id,
