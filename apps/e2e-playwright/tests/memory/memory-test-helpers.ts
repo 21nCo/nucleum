@@ -121,17 +121,29 @@ export async function openCapture(
   });
 }
 
-/** Uploads a test PNG through Capture and verifies its editable record title. */
-export async function captureImage(page: Page, fileName: string) {
-  await openCapture(page, "command");
+/** A file to upload through Capture, with the file input's accept fragment. */
+export type CaptureUpload = {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+  accept: string;
+};
+
+/** Uploads a file through Capture and verifies its editable record title. */
+export async function captureFile(
+  page: Page,
+  file: CaptureUpload,
+  entryPoint: CaptureEntryPoint = "command"
+) {
+  await openCapture(page, entryPoint);
   await page.locator('[data-value="UPLOAD"]').first().click({ timeout: 5_000 });
   await page
-    .locator('input[type="file"][accept*=".png"]')
+    .locator(`input[type="file"][accept*="${file.accept}"]`)
     .first()
     .setInputFiles({
-      name: fileName,
-      mimeType: "image/png",
-      buffer: IMAGE_PNG
+      name: file.name,
+      mimeType: file.mimeType,
+      buffer: file.buffer
     });
   await expect(page.getByTestId("resource-record-surface")).toBeVisible({
     timeout: 30_000
@@ -140,9 +152,19 @@ export async function captureImage(page: Page, fileName: string) {
     page
       .getByTestId("node-context-title")
       .and(
-        page.getByRole("button", { name: `Rename: ${fileName}`, exact: true })
+        page.getByRole("button", { name: `Rename: ${file.name}`, exact: true })
       )
   ).toBeVisible({ timeout: 30_000 });
+}
+
+/** Uploads a test PNG through Capture and verifies its editable record title. */
+export async function captureImage(page: Page, fileName: string) {
+  await captureFile(page, {
+    name: fileName,
+    mimeType: "image/png",
+    buffer: IMAGE_PNG,
+    accept: ".png"
+  });
 }
 
 /** Fill the active Capture editor with node content and an optional title. */
