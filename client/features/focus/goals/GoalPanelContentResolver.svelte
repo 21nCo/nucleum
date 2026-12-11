@@ -106,7 +106,7 @@
     </div>
   {/if}
   {#if panelRail}
-    <div class="flex shrink-0 h-full px-1">
+    <div class="flex shrink-0 h-full">
       {@render panelRail()}
     </div>
   {/if}

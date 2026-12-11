@@ -408,7 +408,7 @@
           <div
             class={cn({
               contents: !panelRail,
-              "flex gap-2 h-full shrink-0": !!panelRail
+              "flex h-full shrink-0": !!panelRail
             })}
           >
           {#if panelRail}

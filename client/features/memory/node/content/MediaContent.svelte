@@ -45,6 +45,10 @@
   const panelRailHost = getPanelRailHost();
   /** The view switcher rail at the right edge of the content, before the side panel. */
   const panelRail = $derived(isMaximized ? undefined : panelRailHost?.rail);
+  /** The side panel beside the content: hidden when maximized, and at a constrained width unless another panel is open. */
+  const isRightPaneShown = $derived(
+    !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)
+  );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
 
   function contextEventListener(event: string, data: any) {
@@ -86,6 +90,7 @@
     <main
       class={cn("relative flex justify-center min-w-96 flex-1", {
         "border-r border-brs2":
+          !panelRail &&
           !isMaximized &&
           ($node.panel ||
             (webNodeTypeList.includes($node?.contentType) &&
@@ -108,11 +113,15 @@
     </main>
   {/if}
   {#if panelRail}
-    <div class="flex shrink-0 h-full px-1">
+    <div
+      class={cn("flex shrink-0 h-full", {
+        "border-r border-brs2": isRightPaneShown
+      })}
+    >
       {@render panelRail()}
     </div>
   {/if}
-  {#if !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)}
+  {#if isRightPaneShown}
     <div
       class={cn({
         contents: !panelRail || !isConstrainedWidth,
