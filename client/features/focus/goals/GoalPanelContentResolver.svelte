@@ -36,8 +36,10 @@
   } = $props();
 
   const panelRailHost = getPanelRailHost();
-  /** The view switcher rail that sits between the body and the right panel. */
-  const panelRail = $derived(panelRailHost?.rail);
+  /** At a constrained width the sub-objectives panel is hidden, so the rail sits here at the body's right edge. */
+  const panelRail = $derived(
+    isConstrainedWidth ? panelRailHost?.rail : undefined
+  );
 
   const objectivePanel = $derived($objective?.panel);
   const objectiveId = $derived($objective?.id);

@@ -59,7 +59,7 @@
     status?: IInlineStatus | undefined;
   } = $props();
 
-  providePanelRailHost();
+  const panelRailHost = providePanelRailHost();
 
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
@@ -85,6 +85,8 @@
   const isConstrainedWidth = $derived(
     ($container && $container.width < resolveMinWidth(2)) ?? false
   );
+  /** The view switcher rail; beside the sub-objectives panel when that panel shows. */
+  const panelRail = $derived(isConstrainedWidth ? undefined : panelRailHost.rail);
   const isThreeColumned = $derived(
     ($container && $container.width >= resolveMinWidth(3)) ?? false
   );
@@ -210,7 +212,9 @@
         <div class="flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
             <aside
-              class="flex flex-col gap-4 border-r border-brs2 w-96 2k:w-[35rem]"
+              class={cn("flex flex-col gap-4 w-96 2k:w-[35rem]", {
+                "border-r border-brs2": !panelRail
+              })}
             >
               <ObjectiveLeftPanel
                 {objective}
@@ -219,6 +223,11 @@
                 bind:status
               />
             </aside>
+            {#if panelRail}
+              <div class="flex shrink-0 h-full border-r border-brs2">
+                {@render panelRail()}
+              </div>
+            {/if}
           {/if}
           <ObjectivePanelSwitcher
             panels={tabs}
