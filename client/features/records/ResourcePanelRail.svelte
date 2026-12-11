@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import VerticalSwitcher from "@21n/ui/elements/switcher/VerticalSwitcher.svelte";
   import { VerticalSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
@@ -9,18 +10,22 @@
   let {
     panels,
     views,
+    style = VerticalSwitcherStyle.DOT,
     onPresence = undefined
   }: {
     panels: (IToggleItem & { label?: string })[];
     /** The same views the top bar tabs and the keyboard switch between. */
     views: ContextZoneViews;
+    /** How the switcher marks the active view. */
+    style?: VerticalSwitcherStyle;
     /** Reports whether the rail is shown, so the top bar can leave its tabs out. */
     onPresence?: (isShown: boolean) => void;
   } = $props();
 
   $effect(() => {
-    onPresence?.(true);
-    return () => onPresence?.(false);
+    const report = onPresence;
+    untrack(() => report?.(true));
+    return () => untrack(() => report?.(false));
   });
 
   const items = $derived<ISelectItem[]>(
@@ -39,7 +44,7 @@
 >
   <VerticalSwitcher
     {items}
-    style={VerticalSwitcherStyle.DOT}
+    {style}
     selected={views.active}
     onSwitch={(value) => views.select(String(value))}
     itemProps={{

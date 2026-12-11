@@ -18,6 +18,7 @@
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { page } from "$app/stores";
   import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
+  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   let {
     node,
     accessMode = undefined,
@@ -41,6 +42,9 @@
         ResourcePanelType.CONTENT
       ].includes($node.panel as ResourcePanelType)
   );
+  const panelRailHost = getPanelRailHost();
+  /** The view switcher rail at the right edge of the content, before the side panel. */
+  const panelRail = $derived(isMaximized ? undefined : panelRailHost?.rail);
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
 
   function contextEventListener(event: string, data: any) {
@@ -103,12 +107,24 @@
       />
     </main>
   {/if}
+  {#if panelRail}
+    <div class="flex shrink-0 h-full px-1">
+      {@render panelRail()}
+    </div>
+  {/if}
   {#if !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)}
-    <MediaNodeRightPane
-      {node}
-      {accessMode}
-      {renderingDetails}
-      {isConstrainedWidth}
-    />
+    <div
+      class={cn({
+        contents: !panelRail || !isConstrainedWidth,
+        "flex flex-1 min-w-0 h-full": !!panelRail && isConstrainedWidth
+      })}
+    >
+      <MediaNodeRightPane
+        {node}
+        {accessMode}
+        {renderingDetails}
+        {isConstrainedWidth}
+      />
+    </div>
   {/if}
 </div>

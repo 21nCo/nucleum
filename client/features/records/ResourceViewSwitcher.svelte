@@ -12,6 +12,7 @@
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ResourcePanelRail from "@nucleum/features/records/ResourcePanelRail.svelte";
   import { Variants } from "@iterbar/svelte";
+  import { VerticalSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
   import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
@@ -93,7 +94,9 @@
     }
   });
   const contextZonePane = getContextZonePane();
-  let isPanelRailShown = $state(false);
+  /** Rails on the page; switching the rail's style can mount the new one before the old one leaves. */
+  let panelRailCount = $state(0);
+  const isPanelRailShown = $derived(panelRailCount > 0);
   const isPanelRailOffered = $derived(
     panels.length > 1 && !$resourceStore.isInFocusMode
   );
@@ -133,11 +136,39 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
-{#snippet panelRail()}
+{#snippet railOfStyle(style: VerticalSwitcherStyle)}
   <ResourcePanelRail
     {panels}
     {views}
-    onPresence={(isShown) => (isPanelRailShown = isShown)}
+    {style}
+    onPresence={(isShown) => (panelRailCount += isShown ? 1 : -1)}
+  />
+{/snippet}
+
+{#snippet dotRail()}{@render railOfStyle(VerticalSwitcherStyle.DOT)}{/snippet}
+{#snippet barRail()}{@render railOfStyle(VerticalSwitcherStyle.BAR)}{/snippet}
+{#snippet barV2Rail()}{@render railOfStyle(VerticalSwitcherStyle.BAR_V2)}{/snippet}
+{#snippet gradientRail()}{@render railOfStyle(VerticalSwitcherStyle.GRADIENT)}{/snippet}
+{#snippet bgRail()}{@render railOfStyle(VerticalSwitcherStyle.BG)}{/snippet}
+
+{#snippet panelRail()}
+  <Variants
+    slot="resource-rail-type"
+    variants={{
+      dot: { snippet: dotRail },
+      bar: { snippet: barRail },
+      "bar-v2": { snippet: barV2Rail },
+      gradient: { snippet: gradientRail },
+      bg: { snippet: bgRail }
+    }}
+    descriptions={{
+      dot: "DOT: accent icon with a dot under the active view, as now",
+      bar: "BAR: a bar along the active view's edge",
+      "bar-v2": "BAR_V2: a rounded bar on the active view, a faint track on the rest",
+      gradient: "GRADIENT: an accent gradient behind the active view",
+      bg: "BG: an accent fill behind the active view"
+    }}
+    default="dot"
   />
 {/snippet}
 
