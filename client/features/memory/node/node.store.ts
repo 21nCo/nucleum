@@ -23,10 +23,7 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
-import {
-  generateMarkdownText,
-  resolveNodeIcon
-} from "@nucleum/features/memory/node/node.utils";
+import { generateMarkdownText } from "@nucleum/features/memory/node/node.utils";
 import {
   resourceInList,
   isSameResource,
@@ -1471,13 +1468,12 @@ export function resolvePanelOptions(
   const overviewPanel = {
     value: ResourcePanelType.OVERVIEW,
     label: "Overview",
-    icon: resolveNodeIcon(node.contentType) ?? "hexagon"
+    icon: "overview"
   };
   const contentMode = {
     value: ResourcePanelType.CONTENT,
     label: "Overview",
-    icon:
-      node.contentType === NodeType.NODULAR_MARKDOWN ? "markdown" : "hexagon"
+    icon: "overview"
   };
   if (
     node.contentType === NodeType.NODULAR_MARKDOWN ||

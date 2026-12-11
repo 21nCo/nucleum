@@ -39,7 +39,10 @@ describe("resolvePanelOptions", () => {
       NodeType.WEB_PAGE,
       NodeType.SIMPLE_TEXT
     ]) {
-      expect(resolvePanelOptions(note(type))[0]?.label).toBe("Overview");
+      expect(resolvePanelOptions(note(type))[0]).toMatchObject({
+        label: "Overview",
+        icon: "overview"
+      });
     }
   });
 

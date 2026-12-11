@@ -321,7 +321,7 @@ export function resolvePanelOptions(
   const overview = {
     value: ResourcePanelType.OVERVIEW,
     label: "Overview",
-    icon: resolveResourceIcon(Resource.objective),
+    icon: "overview",
     tooltip: "Show overview"
   };
 

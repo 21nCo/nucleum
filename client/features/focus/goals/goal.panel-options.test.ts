@@ -8,7 +8,8 @@ describe("resolvePanelOptions", () => {
     const objective = { id: "objective:1" } as unknown as IActiveObjective;
     expect(resolvePanelOptions(objective)[0]).toMatchObject({
       value: ResourcePanelType.OVERVIEW,
-      label: "Overview"
+      label: "Overview",
+      icon: "overview"
     });
   });
 });
