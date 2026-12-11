@@ -49,7 +49,8 @@
     onSwitch={(value) => views.select(String(value))}
     itemProps={{
       activeStatusPlacement: Placement.Left,
-      isHideLabel: true
+      isHideLabel: true,
+      isGradientReversed: true
     }}
   />
 </nav>

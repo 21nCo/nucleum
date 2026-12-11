@@ -18,6 +18,7 @@
     size = Size.md,
     isActive = false,
     isHideBar = false,
+    isGradientReversed = false,
     parentBgIndex = 1,
     onSelect
   }: {
@@ -29,9 +30,22 @@
     size?: Size.xs | Size.sm | Size.md | Size.lg;
     isActive?: boolean;
     isHideBar?: boolean;
+    /** Runs the GRADIENT style's fade the other way, from the opposite edge. */
+    isGradientReversed?: boolean;
     parentBgIndex?: number;
     onSelect?: () => void;
   } = $props();
+  /** The GRADIENT style's fade direction: toward the active edge, or away from it when reversed. */
+  const gradientToward = $derived(
+    (activeStatusPlacement === Placement.Left) !== isGradientReversed
+      ? "bg-gradient-to-l"
+      : "bg-gradient-to-r"
+  );
+  const gradientTowardOnHover = $derived(
+    (activeStatusPlacement === Placement.Left) !== isGradientReversed
+      ? "hover:bg-gradient-to-l"
+      : "hover:bg-gradient-to-r"
+  );
   let isHovered = $state(false);
   const commonVerticalLabelOptions = $derived({
     tooltip: isHideLabel
@@ -46,13 +60,13 @@
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Left
     ) {
-      return "border-l--2 border-l-bgs2 bg-gradient-to-l from-transparent to-aps3";
+      return `border-l--2 border-l-bgs2 ${gradientToward} from-transparent to-aps3`;
     }
     if (
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Right
     ) {
-      return "border-r--2 border-r-bgs2 bg-gradient-to-r from-transparent to-aps3";
+      return `border-r--2 border-r-bgs2 ${gradientToward} from-transparent to-aps3`;
     }
     if (
       style === VerticalSwitcherStyle.BAR_V2 &&
@@ -73,13 +87,13 @@
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Left
     ) {
-      return "border-l--2 border-l-bgs2 text-fgs3 hover:bg-gradient-to-l from-transparent to-bgs3";
+      return `border-l--2 border-l-bgs2 text-fgs3 ${gradientTowardOnHover} from-transparent to-bgs3`;
     }
     if (
       style === VerticalSwitcherStyle.GRADIENT &&
       activeStatusPlacement === Placement.Right
     ) {
-      return "border-r--2 border-r-bgs2 text-fgs3 hover:bg-gradient-to-r from-transparent to-bgs3";
+      return `border-r--2 border-r-bgs2 text-fgs3 ${gradientTowardOnHover} from-transparent to-bgs3`;
     }
     if (
       style === VerticalSwitcherStyle.BAR_V2 &&

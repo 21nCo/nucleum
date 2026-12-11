@@ -29,6 +29,7 @@
       size?: Size.sm | Size.md | Size.lg;
       activeStatusPlacement?: Placement;
       isHideLabel?: boolean;
+      isGradientReversed?: boolean;
     };
   } = $props();
 
