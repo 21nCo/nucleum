@@ -28,6 +28,13 @@
     return () => untrack(() => report?.(false));
   });
 
+  /** The bar styles mark the active view on the panel side, like the gradient. */
+  const markerPlacement = $derived(
+    style === VerticalSwitcherStyle.BAR || style === VerticalSwitcherStyle.BAR_V2
+      ? Placement.Right
+      : Placement.Left
+  );
+
   const items = $derived<ISelectItem[]>(
     panels.map((panel) => ({
       value: String(panel.value),
@@ -48,7 +55,7 @@
     selected={views.active}
     onSwitch={(value) => views.select(String(value))}
     itemProps={{
-      activeStatusPlacement: Placement.Left,
+      activeStatusPlacement: markerPlacement,
       isHideLabel: true,
       isGradientReversed: true
     }}
