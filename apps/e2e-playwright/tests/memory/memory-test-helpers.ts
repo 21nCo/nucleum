@@ -79,13 +79,18 @@ function resolveNodeLabel(options: CreateMemoryNodeOptions) {
   return options.label ?? `${options.prefix ?? "E2E node"} ${Date.now()}`;
 }
 
-/** Resolve the editable textbox inside Capture after the editor mounts. */
-async function resolveCaptureEditor(page: Page): Promise<Locator> {
-  const editor = page
+/** Locates the editable body textbox inside Capture. */
+export function getCaptureBody(page: Page) {
+  return page
     .getByTestId("capture-editor")
     .getByRole("textbox")
     .and(page.locator('[contenteditable]:not([contenteditable="false"])'))
     .first();
+}
+
+/** Resolve the editable textbox inside Capture after the editor mounts. */
+async function resolveCaptureEditor(page: Page): Promise<Locator> {
+  const editor = getCaptureBody(page);
   await expect(editor).toBeVisible({ timeout: 15_000 });
   await expect(editor).toBeEditable();
   return editor;
@@ -102,6 +107,14 @@ export async function blockExternalAuthRequests(page: Page) {
   });
 }
 
+/** Clicks the toolbar Capture button, which opens and closes Capture. */
+async function clickCaptureButton(page: Page) {
+  await page
+    .getByRole("button", { name: /^Capture$/i })
+    .first()
+    .click({ noWaitAfter: true, timeout: 10_000 });
+}
+
 /** Open Capture through the requested product entry point. */
 export async function openCapture(
   page: Page,
@@ -110,15 +123,57 @@ export async function openCapture(
   if (entryPoint === "command") {
     await runCommand(page, "Capture");
   } else {
-    await page
-      .getByRole("button", { name: /^Capture$/i })
-      .first()
-      .click({ noWaitAfter: true, timeout: 10_000 });
+    await clickCaptureButton(page);
   }
   await page.getByTestId("capture-editor").waitFor({
     state: "visible",
     timeout: 15_000
   });
+}
+
+/** Closes Capture with the same toolbar button that opens it, without saving. */
+export async function dismissCapture(page: Page) {
+  await clickCaptureButton(page);
+  await expect(page.getByTestId("capture-editor")).toBeHidden();
+}
+
+/** A stored Capture draft, as the drafts selector lists it. */
+export type StoredCaptureDraft = {
+  id: string;
+  label?: string;
+  body?: unknown;
+};
+
+/** Reads every stored Capture draft through DataFn. */
+export async function readCaptureDrafts(
+  page: Page
+): Promise<StoredCaptureDraft[]> {
+  return page.evaluate(
+    async ({ datafnStorePath }) => {
+      const { datafn } = await import(datafnStorePath);
+      const result = await datafn.capture.query({});
+      return (result.data ?? []).map((draft: StoredCaptureDraft) => ({
+        id: draft.id,
+        label: draft.label,
+        body: draft.body
+      }));
+    },
+    { datafnStorePath }
+  );
+}
+
+/** Reads the labels of stored top-level notes through DataFn, skipping markdown blocks. */
+export async function readNodeLabels(page: Page): Promise<string[]> {
+  return page.evaluate(
+    async ({ datafnStorePath }) => {
+      const { datafn } = await import(datafnStorePath);
+      const result = await datafn.node.query({});
+      return (result.data ?? [])
+        .filter((node: { parent?: string | null }) => !node.parent)
+        .map((node: { label?: string }) => node.label ?? "");
+    },
+    { datafnStorePath }
+  );
 }
 
 /** A file to upload through Capture, with the file input's accept fragment. */
