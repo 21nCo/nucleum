@@ -189,5 +189,8 @@
     "@nucleum/persistence": "*",
     "@nucleum/shared-state": "*",
     "@nucleum/shell": "*"
+  },
+  "devDependencies": {
+    "@iterbar/svelte": "^0.3.0"
   }
 }

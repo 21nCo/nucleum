@@ -44,6 +44,11 @@
      * fit move into a More menu.
      */
     entryWidth?: number | undefined;
+    /**
+     * Leaves the view tabs out of the `tabs` variant, keeping its actions,
+     * when another switcher on the page shows the views.
+     */
+    isPanelTabsHidden?: boolean;
     contextMenuResolver?:
       | (() =>
           | {
@@ -63,6 +68,7 @@
     isFloatingHidden = false,
     variant = "floating",
     entryWidth = undefined,
+    isPanelTabsHidden = false,
     contextMenuResolver = undefined
   }: Props = $props();
   const isInPlace = isInPlaceResource();
@@ -210,6 +216,8 @@
           $resourceStore.switchPanel();
         }}
       />
+    {:else if isPanelTabsHidden}
+      {@render actionsMenu(1)}
     {:else}
       {@render panelSwitcher(Size.md, $shape.isFramed && isConstrainedWidth)}
       <div

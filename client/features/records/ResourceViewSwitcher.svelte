@@ -10,6 +10,8 @@
   } from "@nucleum/datafn/resource.type";
   import view from "@21n/ui/environment/view.store";
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
+  import ResourcePanelRail from "@nucleum/features/records/ResourcePanelRail.svelte";
+  import { Variants } from "@iterbar/svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
@@ -90,6 +92,10 @@
     }
   });
   const contextZonePane = getContextZonePane();
+  let isPanelRailShown = $state(false);
+  const isPanelRailOffered = $derived(
+    panels.length > 1 && !$resourceStore.isInFocusMode
+  );
 
   /** Saves any open editor, then leaves edit mode. */
   function closeEditMode() {
@@ -117,7 +123,32 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
+{#snippet panelRail()}
+  <ResourcePanelRail
+    {panels}
+    {views}
+    isCompact={isConstrainedWidth}
+    onPresence={(isShown) => (isPanelRailShown = isShown)}
+  />
+{/snippet}
+
+{#snippet panelTabsInTopBar()}{/snippet}
+
 {#if isInContextZone}
+  {#if isPanelRailOffered}
+    <Variants
+      slot="resource-panel-switcher"
+      variants={{
+        rail: { snippet: panelRail },
+        "top-bar": { snippet: panelTabsInTopBar }
+      }}
+      descriptions={{
+        rail: "Vertical rail at the right edge of the body",
+        "top-bar": "Tabs in the top bar context zone, as now"
+      }}
+      default="rail"
+    />
+  {/if}
   <ContextZoneContent
     isInlineFallback={false}
     {views}
@@ -132,6 +163,7 @@
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
+      isPanelTabsHidden={isPanelRailShown && isPanelRailOffered}
       {resourceStore}
       {panels}
       {isConstrainedWidth}
