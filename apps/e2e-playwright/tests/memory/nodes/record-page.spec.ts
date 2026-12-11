@@ -351,12 +351,12 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       pageErrors.push(error.message);
     });
 
-    const markdownTab = page
+    const overviewTab = page
       .getByTestId("top-bar-context-zone")
-      .getByRole("tab", { name: "Markdown", exact: true });
-    await expect(markdownTab).toBeVisible();
-    await markdownTab.click({ noWaitAfter: true, timeout: 10_000 });
-    await expect(markdownTab).toHaveAttribute("aria-selected", "true");
+      .getByRole("tab", { name: "Overview", exact: true });
+    await expect(overviewTab).toBeVisible();
+    await overviewTab.click({ noWaitAfter: true, timeout: 10_000 });
+    await expect(overviewTab).toHaveAttribute("aria-selected", "true");
 
     const editor = page
       .getByRole("textbox", { name: "Markdown editor", exact: true })

@@ -5,6 +5,7 @@ import {
   resolveNodeContextMenu,
   resolvePanelOptions
 } from "@nucleum/features/memory/node/node.store";
+
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import type { INode } from "@nucleum/features/memory/node/node.type";
 
@@ -29,6 +30,24 @@ describe("resolvePanelOptions", () => {
     expect(values(note(NodeType.PDF), false)).not.toContain(
       ResourcePanelType.INFO
     );
+  });
+
+  it("names the default view Overview for every note type", () => {
+    for (const type of [
+      NodeType.NODULAR_MARKDOWN,
+      NodeType.PDF,
+      NodeType.WEB_PAGE,
+      NodeType.SIMPLE_TEXT
+    ]) {
+      expect(resolvePanelOptions(note(type))[0]?.label).toBe("Overview");
+    }
+  });
+
+  it("names a media note's narrow-width details tab Info", () => {
+    const info = resolvePanelOptions(note(NodeType.PDF), {
+      isConstrainedWidth: true
+    }).find((option) => option.value === ResourcePanelType.INFO);
+    expect(info?.label).toBe("Info");
   });
 
   it("keeps a markdown note's tabs the same at every width", () => {

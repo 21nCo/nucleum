@@ -25,7 +25,6 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
   generateMarkdownText,
-  resolveNodeContentLabel,
   resolveNodeIcon
 } from "@nucleum/features/memory/node/node.utils";
 import {
@@ -1460,24 +1459,23 @@ export function resolveVisibleActions(
 }
 
 /**
- * A note's view tabs. At a constrained width a web or media note shows its
- * content alone, so its overview (source, pinned properties, side note,
- * details) gets a tab of its own.
+ * A note's view tabs; the default view is Overview. At a constrained width a
+ * web or media note shows its content alone, so its source, pinned
+ * properties, side note and details get an Info tab of their own.
  */
 export function resolvePanelOptions(
   node: INode,
   params?: { isConstrainedWidth?: boolean }
 ) {
   const nodeActions = new NodeActions(node);
-  const typeLabel = resolveNodeContentLabel(node.contentType);
   const overviewPanel = {
     value: ResourcePanelType.OVERVIEW,
-    label: typeLabel,
+    label: "Overview",
     icon: resolveNodeIcon(node.contentType) ?? "hexagon"
   };
   const contentMode = {
     value: ResourcePanelType.CONTENT,
-    label: typeLabel,
+    label: "Overview",
     icon:
       node.contentType === NodeType.NODULAR_MARKDOWN ? "markdown" : "hexagon"
   };
@@ -1498,7 +1496,7 @@ export function resolvePanelOptions(
       ? [
           {
             value: ResourcePanelType.INFO,
-            label: "Overview",
+            label: "Info",
             icon: "info"
           }
         ]
