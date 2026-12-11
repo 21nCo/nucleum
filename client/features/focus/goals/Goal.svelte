@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { providePanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import view from "@21n/ui/environment/view.store";
   import {
@@ -57,6 +58,8 @@
     accessMode?: AccessMode;
     status?: IInlineStatus | undefined;
   } = $props();
+
+  providePanelRailHost();
 
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */

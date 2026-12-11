@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import type { IActiveObjectiveStore } from "./goal.store";
   import ObjectiveInfoPanel from "./info/GoalInfoPanel.svelte";
   import SubObjectivesPanel from "./sub/SubGoalsPanel.svelte";
@@ -33,6 +34,10 @@
     isCollectionsInTopBar?: boolean;
     status?: IInlineStatus | undefined;
   } = $props();
+
+  const panelRailHost = getPanelRailHost();
+  /** The view switcher rail that sits between the body and the right panel. */
+  const panelRail = $derived(panelRailHost?.rail);
 
   const objectivePanel = $derived($objective?.panel);
   const objectiveId = $derived($objective?.id);
@@ -98,6 +103,11 @@
           </div>
         </div>
       {/if}
+    </div>
+  {/if}
+  {#if panelRail}
+    <div class="flex shrink-0 h-full px-1">
+      {@render panelRail()}
     </div>
   {/if}
   {#if isThreeColumned && isOverviewLayout}

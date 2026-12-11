@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import {
     ReadingWidth,
     resolveReadingWidth
@@ -77,6 +78,10 @@
     isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
+
+  const panelRailHost = getPanelRailHost();
+  /** The view switcher rail that sits between the body and the right panel. */
+  const panelRail = $derived(panelRailHost?.rail);
 
   /** Pane this view of the note is open in; its top bar reads the body title. */
   const bodyTitlePane = getContextZonePane();
@@ -201,12 +206,26 @@
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
-              !isTocInline,
+              !isTocInline &&
+              !panelRail,
             "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[100rem]":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
-              isTocInline,
+              isTocInline &&
+              !panelRail,
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[91rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              !isTocInline &&
+              !!panelRail,
+            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[103rem]":
+              !isWidened &&
+              !isConstrainedWidth &&
+              isOverviewPanelShown &&
+              isTocInline &&
+              !!panelRail,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
@@ -386,6 +405,15 @@
             <NodeRightPaneContent {node} {mdId} />
           {/if}
 
+          <div
+            class={cn({
+              contents: !panelRail,
+              "flex gap-2 h-full shrink-0": !!panelRail
+            })}
+          >
+          {#if panelRail}
+            {@render panelRail()}
+          {/if}
           {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
             {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
               <NodeRightPane {node} {mdId} />
@@ -405,6 +433,7 @@
               </div>
             {/if}
           {/if}
+          </div>
         </div>
       {/key}
     {:else}

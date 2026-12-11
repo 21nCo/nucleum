@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { providePanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
@@ -60,6 +61,8 @@
     accessMode?: AccessMode;
     isFromSplitView?: boolean;
   } = $props();
+
+  providePanelRailHost();
   let view = $state<NodeView>(NodeView.CONTENT);
   /**
    * Whether this pane's note content shows an editor that takes edits, as
@@ -262,21 +265,19 @@
     isSearchContext={false}
   />
 {:else if $node && !isLoading}
-  <div class="w-full h-full relative flex">
-    <div class="relative flex-1 min-w-0 h-full">
-      {#if [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)}
-        <MediaNode {node} {accessMode} nodeView={view} {isConstrainedWidth} />
-      {:else}
-        <NonMediaNode
-          {node}
-          bind:isShowFloatingBar
-          selectedView={view}
-          {isConstrainedWidth}
-          {isOverviewPanelShown}
-          {isTocInline}
-        />
-      {/if}
-    </div>
+  <div class="w-full h-full relative">
+    {#if [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)}
+      <MediaNode {node} {accessMode} nodeView={view} {isConstrainedWidth} />
+    {:else}
+      <NonMediaNode
+        {node}
+        bind:isShowFloatingBar
+        selectedView={view}
+        {isConstrainedWidth}
+        {isOverviewPanelShown}
+        {isTocInline}
+      />
+    {/if}
     <NodePanelSwitcher
       {node}
       {accessMode}

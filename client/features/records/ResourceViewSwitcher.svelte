@@ -12,6 +12,7 @@
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ResourcePanelRail from "@nucleum/features/records/ResourcePanelRail.svelte";
   import { Variants } from "@iterbar/svelte";
+  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
@@ -96,6 +97,7 @@
   const isPanelRailOffered = $derived(
     panels.length > 1 && !$resourceStore.isInFocusMode
   );
+  const panelRailHost = getPanelRailHost();
 
   /** Saves any open editor, then leaves edit mode. */
   function closeEditMode() {
@@ -103,6 +105,14 @@
       $resourceStore.closeEditMode()
     );
   }
+
+  $effect(() => {
+    if (!panelRailHost || !isInContextZone || !isPanelRailOffered) return;
+    panelRailHost.rail = panelSwitcherSlot;
+    return () => {
+      if (panelRailHost.rail === panelSwitcherSlot) panelRailHost.rail = undefined;
+    };
+  });
 
   $effect(() => {
     if (isInContextZone || panels.length < 2) return;
@@ -127,28 +137,28 @@
   <ResourcePanelRail
     {panels}
     {views}
-    isCompact={isConstrainedWidth}
     onPresence={(isShown) => (isPanelRailShown = isShown)}
   />
 {/snippet}
 
 {#snippet panelTabsInTopBar()}{/snippet}
 
+{#snippet panelSwitcherSlot()}
+  <Variants
+    slot="resource-panel-switcher"
+    variants={{
+      rail: { snippet: panelRail },
+      "top-bar": { snippet: panelTabsInTopBar }
+    }}
+    descriptions={{
+      rail: "Vertical rail between the body and the right panel",
+      "top-bar": "Tabs in the top bar context zone, as now"
+    }}
+    default="rail"
+  />
+{/snippet}
+
 {#if isInContextZone}
-  {#if isPanelRailOffered}
-    <Variants
-      slot="resource-panel-switcher"
-      variants={{
-        rail: { snippet: panelRail },
-        "top-bar": { snippet: panelTabsInTopBar }
-      }}
-      descriptions={{
-        rail: "Vertical rail at the right edge of the body",
-        "top-bar": "Tabs in the top bar context zone, as now"
-      }}
-      default="rail"
-    />
-  {/if}
   <ContextZoneContent
     isInlineFallback={false}
     {views}
