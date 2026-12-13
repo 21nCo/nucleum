@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 import { getSchema } from "@filefn/server";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
-import { schema as datafnSchema } from "../db/generated/datafn/datafn-schema.drizzle";
 import * as filefnTables from "../db/generated/filefn/filefn-schema";
+import { __datafn_revisions, schema as datafnSchema } from "../db/sync-schema";
 import { run, startDisposablePostgres } from "./disposable-postgres";
 
 /**
@@ -86,7 +86,7 @@ try {
 
     for (const script of order) migrate(script);
     const datafnTables = rows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'");
-    for (const table of Object.values(datafnSchema))
+    for (const table of [...Object.values(datafnSchema), __datafn_revisions])
       assert(datafnTables.has(getTableConfig(table).name), `${database}: DataFn table ${getTableConfig(table).name} is missing`);
 
     for (const script of order) migrate(script);

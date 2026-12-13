@@ -30,7 +30,10 @@ function kvMutation(key: string, mutationId: string) {
   return kvMergeMutation(key, { isSessionRunning: false }, 'test-postgres-focus', mutationId);
 }
 
-async function syncHandler(database: ReturnType<typeof createNodeSyncDatabase>) {
+async function withSyncServer(
+  database: ReturnType<typeof createNodeSyncDatabase>,
+  run: (handle: Parameters<typeof postJson>[0]) => Promise<void>
+) {
   const auth = harness.services.auth;
   const server = await createSyncServer({
     database: database.adapter,
@@ -40,7 +43,11 @@ async function syncHandler(database: ReturnType<typeof createNodeSyncDatabase>) 
     },
     rateLimit: false
   });
-  return (request: Request) => server.router.handle(request);
+  try {
+    await run((request) => server.router.handle(request));
+  } finally {
+    await server.close();
+  }
 }
 
 beforeAll(async () => {
@@ -64,26 +71,28 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
   try {
     const owner = await signUpAccount(fetchApp, 'postgres-focus@example.test');
     const writer = await createAppKey(fetchApp, owner, ['pointron:read', 'pointron:write']);
-    const handle = await syncHandler(database);
-    const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-private-seed'));
-    expect(seed.status, await seed.clone().text()).toBe(200);
-    const write = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-focus-write'));
-    expect(write.status, await write.clone().text()).toBe(200);
-    expect(await write.json()).toMatchObject({ ok: true, result: { ok: true } });
-    const query = { resource: 'kv', version: 1 };
-    const read = await postJson(handle, '/datafn/query', writer, query);
-    expect(read.status, await read.clone().text()).toBe(200);
-    const body = await read.json() as { result: { data: unknown[] } };
-    expect(body.result.data).toEqual([
-      expect.objectContaining({ id: snapshotId, value: { isSessionRunning: false } })
-    ]);
-    const denied = await postJson(handle, '/datafn/mutation', writer, kvMutation(privateKey, 'test-private-denied'));
-    expect(denied.status).toBe(403);
+    await withSyncServer(database, async (handle) => {
+      const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-private-seed'));
+      expect(seed.status, await seed.clone().text()).toBe(200);
+      const write = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-focus-write'));
+      expect(write.status, await write.clone().text()).toBe(200);
+      expect(await write.json()).toMatchObject({ ok: true, result: { ok: true } });
+      const query = { resource: 'kv', version: 1 };
+      const read = await postJson(handle, '/datafn/query', writer, query);
+      expect(read.status, await read.clone().text()).toBe(200);
+      const body = await read.json() as { result: { data: unknown[] } };
+      expect(body.result.data).toEqual([
+        expect.objectContaining({ id: snapshotId, value: { isSessionRunning: false } })
+      ]);
+      const denied = await postJson(handle, '/datafn/mutation', writer, kvMutation(privateKey, 'test-private-denied'));
+      expect(denied.status).toBe(403);
+    });
 
     postgres.sql(dbName, 'ALTER TABLE "__datafn_changes" ALTER COLUMN "record_id" TYPE varchar');
-    const unattested = await syncHandler(database);
-    const blocked = await postJson(unattested, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-unattested-write'));
-    expect(blocked.status).toBe(403);
+    await withSyncServer(database, async (handle) => {
+      const blocked = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-unattested-write'));
+      expect(blocked.status).toBe(403);
+    });
   } finally {
     await database.close();
   }
@@ -97,9 +106,10 @@ it('preserves KV data and revision rows when runtime DDL preceded the forward mi
   const database = createNodeSyncDatabase(postgres.url(dbName));
   try {
     const owner = await signUpAccount(fetchApp, 'postgres-upgrade@example.test');
-    const handle = await syncHandler(database);
-    const write = await postJson(handle, '/datafn/mutation', owner, kvMutation(snapshotKey, 'test-focus-before-migration'));
-    expect(write.status, await write.clone().text()).toBe(200);
+    await withSyncServer(database, async (handle) => {
+      const write = await postJson(handle, '/datafn/mutation', owner, kvMutation(snapshotKey, 'test-focus-before-migration'));
+      expect(write.status, await write.clone().text()).toBe(200);
+    });
     const revisionRows = 'SELECT record_id FROM "__datafn_revisions" ORDER BY record_id';
     expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);
 

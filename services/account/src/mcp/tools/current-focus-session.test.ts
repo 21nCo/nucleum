@@ -46,6 +46,12 @@ async function visibleKv(headers: HeadersInit) {
   return ((await response.json()) as { result: { data: { id: string }[] } }).result.data.map(({ id }) => id).sort();
 }
 
+async function expectNoFocusSession(app: 'pointron' | 'nucleum', headers: RequestHeaders) {
+  await withClient(app, headers, async (client) => {
+    expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
+  });
+}
+
 beforeAll(async () => {
   cookie = await signUpAccount(fetchApp, 'focus-session@example.test');
   pointron = await createAppKey(fetchApp, cookie, ['pointron:read']);
@@ -165,20 +171,14 @@ describe(toolName, () => {
   it('returns no session while idle or in a namespace with no snapshot', async () => {
     const anotherAccount = await signUpAccount(fetchApp, 'empty-focus-session@example.test');
     const otherToken = await createAppKey(fetchApp, anotherAccount, ['pointron:read']);
-    await withClient('pointron', otherToken, async (client) => {
-      expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
-    });
+    await expectNoFocusSession('pointron', otherToken);
     await seedKv(sessionKey, { ...running, isSessionRunning: false });
-    await withClient('nucleum', nucleum, async (client) => {
-      expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
-    });
+    await expectNoFocusSession('nucleum', nucleum);
   });
 
   it('returns no session when the running flag is set without an active session ID', async () => {
     await seedKv(sessionKey, { isSessionRunning: true, currentSessionId: null, start: startedAt, type: 'COUNTUP' });
-    await withClient('nucleum', nucleum, async (client) => {
-      expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
-    });
+    await expectNoFocusSession('nucleum', nucleum);
   });
 
   it('preserves the DataFn status and retry delay in a tool error', async () => {
