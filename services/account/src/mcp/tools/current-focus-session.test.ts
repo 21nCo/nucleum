@@ -1,18 +1,19 @@
 import { kvId } from '@datafn/core';
-import { authenticatedHttpTarget, McpFnTestClient } from '@mcpfn/testing';
 import { Resource } from '@nucleum/schema/resource.enum';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appKvAuthorization, resolveAppScopeAccess } from '../../datafn/app-scopes.js';
 import { resolveAccountUserNamespace } from '../../datafn/namespace.js';
-import { cookiePairs, csrfFromCookies } from '../../testing/cookies.js';
 import { createAccountTestHarness } from '../../testing/harness.js';
+import { ACCOUNT_TEST_ORIGIN, createAppKey, mcpClientFor, postJson, signUpAccount } from '../../testing/interface-requests.js';
 
-const base = 'http://127.0.0.1:8787';
 const toolName = 'current_focus_session';
 const sessionKey = Resource.pointSessionSnapshotv2;
 const itemsKey = Resource.sessionFocusItems;
 const privateKey = 'unrelated-setting';
 const harness = createAccountTestHarness({ enableRateLimit: false });
+const fetchApp = (request: Request) => harness.app.fetch(request);
+const post = (path: string, headers: HeadersInit, body: unknown) => postJson(fetchApp, path, headers, body);
+const withClient = mcpClientFor(fetchApp);
 const startedAt = '2026-01-01T10:00:00.000Z';
 const running = { currentSessionId: 'session:test', isSessionRunning: true, start: startedAt };
 type RequestHeaders = Record<string, string>;
@@ -22,28 +23,6 @@ let nucleum: RequestHeaders;
 let memotron: RequestHeaders;
 let writer: RequestHeaders;
 let sequence = 0;
-
-function post(path: string, headers: HeadersInit, body: unknown) {
-  const requestHeaders = new Headers(headers);
-  requestHeaders.set('content-type', 'application/json');
-  return harness.app.request(`${base}${path}`, { method: 'POST', headers: requestHeaders, body: JSON.stringify(body) });
-}
-
-async function registerAccount(email: string): Promise<RequestHeaders> {
-  const response = await post('/auth/sign-up/password', { origin: base }, {
-    email, password: 'test-password-Focus-1!', sessionMode: 'hybrid'
-  });
-  expect(response.status).toBe(200);
-  const cookies = cookiePairs(response);
-  return { origin: base, cookie: cookies.join('; '), 'x-authfn-csrf': csrfFromCookies(cookies, 'nucleus')!.value };
-}
-
-async function appToken(owner: RequestHeaders, scopes: string[]): Promise<RequestHeaders> {
-  const response = await post('/auth/api-keys', owner, { name: scopes.join(' '), scopes });
-  expect(response.status).toBe(201);
-  const { data } = await response.json() as { data: { secret: string } };
-  return { authorization: `Bearer ${data.secret}` };
-}
 
 function writeKv(key: string, value: unknown) {
   return {
@@ -68,24 +47,12 @@ async function visibleKv(headers: HeadersInit) {
   return ((await response.json()) as { result: { data: { id: string }[] } }).result.data.map(({ id }) => id).sort();
 }
 
-async function withMcpClient<T>(app: string, headers: RequestHeaders, run: (client: McpFnTestClient) => Promise<T>) {
-  const client = await McpFnTestClient.connectTarget(authenticatedHttpTarget(`${base}/mcp/${app}`, {
-    credential: { kind: 'api-key', headers },
-    fetch: (input, init) => Promise.resolve(harness.app.fetch(new Request(input, init)))
-  }));
-  try {
-    return await run(client);
-  } finally {
-    await client.close();
-  }
-}
-
 beforeAll(async () => {
-  cookie = await registerAccount('focus-session@example.test');
-  pointron = await appToken(cookie, ['pointron:read']);
-  nucleum = await appToken(cookie, ['nucleum:read']);
-  memotron = await appToken(cookie, ['memotron:read']);
-  writer = await appToken(cookie, ['nucleum:*']);
+  cookie = await signUpAccount(fetchApp, 'focus-session@example.test');
+  pointron = await createAppKey(fetchApp, cookie, ['pointron:read']);
+  nucleum = await createAppKey(fetchApp, cookie, ['nucleum:read']);
+  memotron = await createAppKey(fetchApp, cookie, ['memotron:read']);
+  writer = await createAppKey(fetchApp, cookie, ['nucleum:*']);
   await seedKv(sessionKey, { isSessionRunning: false });
   await seedKv(itemsKey, { items: [{ id: 'task:test' }], removedItems: [{ id: 'task:removed' }] });
   await seedKv(privateKey, { setting: 'private-setting-value' });
@@ -118,23 +85,40 @@ describe('focus KV policy', () => {
     expect(await result.json()).toMatchObject({ ok: true, result: { ok: true } });
   });
 
-  it('omits unrelated KV changes from Nucleum pulls', async () => {
-    const pull = { clientId: 'test-focus-reader', cursors: { kv: '0' } };
-    const scoped = await post('/datafn/pull', nucleum, pull);
-    const unscoped = await post('/datafn/pull', cookie, pull);
-    expect(scoped.status, await scoped.clone().text()).toBe(200);
+  it.each([
+    { action: 'pull', payload: { cursors: { kv: '0' } } },
+    { action: 'clone', payload: { tables: ['kv'] } }
+  ])('omits unrelated KV data from Nucleum $action responses', async ({ action, payload }) => {
+    const path = `/datafn/${action}`;
+    const request = { clientId: 'test-focus-reader', ...payload };
+    for (const headers of [nucleum, writer]) {
+      const scoped = await post(path, headers, request);
+      expect(scoped.status, await scoped.clone().text()).toBe(200);
+      const body = await scoped.text();
+      expect(body).toContain(kvId(sessionKey));
+      expect(body).toContain(kvId(itemsKey));
+      expect(body).not.toContain(kvId(privateKey));
+    }
+    const unscoped = await post(path, cookie, request);
     expect(unscoped.status, await unscoped.clone().text()).toBe(200);
-    const body = await scoped.text();
-    expect(body).toContain(kvId(sessionKey));
-    expect(body).toContain(kvId(itemsKey));
-    expect(body).not.toContain(kvId(privateKey));
     expect(await unscoped.text()).toContain(kvId(privateKey));
-    expect((await post('/datafn/pull', pointron, pull)).status).toBe(403);
+    expect((await post(path, pointron, request)).status).toBe(403);
+  });
+
+  it('counts only focus KV rows in a Nucleum reconcile response', async () => {
+    const request = { clientId: 'test-focus-reader', resources: ['kv'] };
+    const scoped = await post('/datafn/reconcile', writer, request);
+    expect(scoped.status, await scoped.clone().text()).toBe(200);
+    expect(await scoped.json()).toMatchObject({ result: { counts: { kv: 2 } } });
+    const unscoped = await post('/datafn/reconcile', cookie, request);
+    expect(unscoped.status, await unscoped.clone().text()).toBe(200);
+    expect(await unscoped.json()).toMatchObject({ result: { counts: { kv: 3 } } });
+    expect((await post('/datafn/reconcile', nucleum, request)).status).toBe(403);
   });
 
   it('supplies exact keys to the DataFn cursor notification filter', async () => {
     const server = await harness.services.getSyncServer();
-    const session = await harness.services.auth.provider.authenticate(new Request(base, { headers: pointron }));
+    const session = await harness.services.auth.provider.authenticate(new Request(ACCOUNT_TEST_ORIGIN, { headers: pointron }));
     expect(session).toBeTruthy();
     const access = appKvAuthorization(resolveAppScopeAccess(session!), 'status', undefined, server.schema);
     if (typeof access !== 'object') throw new Error('Expected a closed KV policy');
@@ -167,7 +151,7 @@ describe(toolName, () => {
   ])('returns a running $type for both supported apps', async ({ expectedDuration, ...timer }) => {
     await seedKv(sessionKey, { ...running, ...timer });
     for (const [app, headers] of [['pointron', pointron], ['nucleum', nucleum]] as const) {
-      await withMcpClient(app, headers, async (client) => {
+      await withClient(app, headers, async (client) => {
         const result = await client.callTool(toolName, {});
         expect(result.structuredContent).toEqual({
           session: {
@@ -180,25 +164,25 @@ describe(toolName, () => {
   });
 
   it('returns no session while idle or in a namespace with no snapshot', async () => {
-    const anotherAccount = await registerAccount('empty-focus-session@example.test');
-    const otherToken = await appToken(anotherAccount, ['pointron:read']);
-    await withMcpClient('pointron', otherToken, async (client) => {
+    const anotherAccount = await signUpAccount(fetchApp, 'empty-focus-session@example.test');
+    const otherToken = await createAppKey(fetchApp, anotherAccount, ['pointron:read']);
+    await withClient('pointron', otherToken, async (client) => {
       expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
     });
     await seedKv(sessionKey, { ...running, isSessionRunning: false });
-    await withMcpClient('nucleum', nucleum, async (client) => {
+    await withClient('nucleum', nucleum, async (client) => {
       expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
     });
   });
 
   it('reports an invalid running snapshot as a tool error and hides the tool from Memotron', async () => {
     await seedKv(sessionKey, { ...running, start: 'invalid-date', type: 'COUNTUP' });
-    await withMcpClient('pointron', pointron, async (client) => {
+    await withClient('pointron', pointron, async (client) => {
       expect(await client.callTool(toolName, {})).toMatchObject({
         isError: true, structuredContent: { error: { code: 'invalid_focus_session' } }
       });
     });
-    await withMcpClient('memotron', memotron, async (client) => {
+    await withClient('memotron', memotron, async (client) => {
       expect((await client.listTools()).some(({ name }) => name === toolName)).toBe(false);
     });
   });

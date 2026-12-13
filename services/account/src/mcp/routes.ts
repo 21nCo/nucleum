@@ -187,7 +187,7 @@ async function authenticate(
   services: InterfaceApiServices,
   dispatch: (request: Request) => Promise<Response>
 ): Promise<McpAuthInfo> {
-  const { session, scopes, tokenRequest } = await authenticateAppToken(app, 'read', request, services);
+  const { session, scopes } = await authenticateAppToken(app, 'read', request, services);
   const authorization = request.headers.get('authorization')?.trim() ?? '';
   const origin = new URL(request.url).origin;
   const caller: McpCaller = {
@@ -207,7 +207,7 @@ async function authenticate(
       }));
     },
     createRecordSet: (write) => createRecordSet(app, services, request, write),
-    readFocusSession: () => readCurrentFocusSession(tokenRequest, services)
+    readFocusSession: () => readCurrentFocusSession(request, services)
   };
   return {
     token: authorization.replace(/^bearer\s+/i, ''),

@@ -617,6 +617,16 @@ export const __datafn_meta = pgTable("__datafn_meta", {
   next_server_seq: integer("next_server_seq"),
 });
 
+export const __datafn_revisions = pgTable("__datafn_revisions", {
+  id: text("id").primaryKey(),
+  namespace: text("namespace"),
+  resource: text("resource"),
+  record_id: text("record_id"),
+  rev: integer("rev"),
+  deleted: integer("deleted"),
+  updated_at: text("updated_at"),
+});
+
 export const __datafn_seed = pgTable("__datafn_seed", {
   id: text("id").primaryKey(),
   namespace: text("namespace"),
@@ -753,4 +763,4 @@ export const session_items = pgTable("session_items", {
   foreignKey({ columns: [table.__ns, table.sessionId], foreignColumns: [session.__ns, session.id] }).onDelete("cascade"),
 ]);
 
-export const schema = { __datafn_changes, __datafn_idempotency, __datafn_meta, __datafn_permissions_global, __datafn_principal_hierarchy, __datafn_principal_memberships, __datafn_seed, accessLog, capture, collection, collection_items, collection_properties, collection_views, datafnTimezoneChange, event, file, kv, linkTag, node, objective, property, property_values, publicLink, record_links, session, sessionLog, session_items, space, task, vector, view };
+export const schema = { __datafn_changes, __datafn_idempotency, __datafn_meta, __datafn_permissions_global, __datafn_principal_hierarchy, __datafn_principal_memberships, __datafn_revisions, __datafn_seed, accessLog, capture, collection, collection_items, collection_properties, collection_views, datafnTimezoneChange, event, file, kv, linkTag, node, objective, property, property_values, publicLink, record_links, session, sessionLog, session_items, space, task, vector, view };

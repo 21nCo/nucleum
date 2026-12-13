@@ -3,31 +3,23 @@ import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { Resource } from '@nucleum/schema/resource.enum';
 import type { InterfaceApiServices } from '../../api/router.js';
-import { readAnnotations, SCOPES_METADATA, type McpCaller } from './shared.js';
-
-/** The persisted details of the running timer, with duration in seconds. */
-export interface CurrentFocusSession {
-  id: string;
-  type: 'COUNTDOWN' | 'COUNTUP' | 'PREDEFINED_INTERVALS';
-  startedAt: string;
-  plannedDurationSeconds: number | null;
-  focusItemIds: string[];
-}
+import { FOCUS_SESSION_KV_KEYS } from '../../datafn/app-scopes.js';
+import { readAnnotations, SCOPES_METADATA, type CurrentFocusSession, type McpCaller } from './shared.js';
 
 /** Reads only the two focus KV keys through DataFn's authenticated HTTP handler. */
 export async function readCurrentFocusSession(
-  tokenRequest: Request,
+  request: Request,
   services: Pick<InterfaceApiServices, 'getSyncServer'>
 ): Promise<CurrentFocusSession | null> {
   const server = await services.getSyncServer();
-  const response = await server.router.handle(new Request(new URL('/datafn/query', tokenRequest.url), {
+  const response = await server.router.handle(new Request(new URL('/datafn/query', request.url), {
     method: 'POST',
     headers: {
-      authorization: tokenRequest.headers.get('authorization') ?? '',
+      authorization: request.headers.get('authorization') ?? '',
       'content-type': 'application/json'
     },
-    signal: tokenRequest.signal,
-    body: JSON.stringify([Resource.pointSessionSnapshotv2, Resource.sessionFocusItems].map((key) => ({
+    signal: request.signal,
+    body: JSON.stringify(FOCUS_SESSION_KV_KEYS.map((key) => ({
       resource: Resource.kv,
       version: 1,
       filters: { id: { eq: kvId(key) } },
@@ -36,7 +28,7 @@ export async function readCurrentFocusSession(
   }));
   const envelope: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.result) ||
-    envelope.result.length !== 2) {
+    envelope.result.length !== FOCUS_SESSION_KV_KEYS.length) {
     throw { code: 'focus_session_unavailable', message: 'Unable to read the focus session.' };
   }
   const [snapshot, focusItems] = envelope.result.map(kvValue);

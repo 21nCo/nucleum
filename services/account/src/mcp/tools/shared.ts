@@ -1,7 +1,6 @@
 import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
 import type { InterfaceApp } from '@nucleum/schema/interfaces';
 import type { RecordSetWrite } from '../../api/router.js';
-import type { CurrentFocusSession } from './current-focus-session.js';
 
 export type JsonSchema = Record<string, unknown>;
 export type CallToolResult = ReturnType<typeof structuredResult>;
@@ -15,6 +14,15 @@ export interface McpApiCall {
   query?: URLSearchParams;
   body?: Record<string, unknown>;
   idempotencyKey?: string;
+}
+
+/** The persisted details of the running timer, with duration in seconds. */
+export interface CurrentFocusSession {
+  id: string;
+  type: 'COUNTDOWN' | 'COUNTUP' | 'PREDEFINED_INTERVALS';
+  startedAt: string;
+  plannedDurationSeconds: number | null;
+  focusItemIds: string[];
 }
 
 /**

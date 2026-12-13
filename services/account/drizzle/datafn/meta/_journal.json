@@ -43,6 +43,13 @@
       "when": 1794800643737,
       "tag": "0005_datafn_ancestor_inactive_not_null",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797151351330,
+      "tag": "0006_datafn_revisions",
+      "breakpoints": true
     }
   ]
 }

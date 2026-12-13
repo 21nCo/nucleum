@@ -89,7 +89,8 @@ export function hasFullAppAccess(access: AppScopeAccess): boolean {
   return access.read === 'all' && access.write === 'all';
 }
 
-const FOCUS_SESSION_KV_KEYS = [Resource.pointSessionSnapshotv2, Resource.sessionFocusItems] as const;
+/** The ordered snapshot and focus-item keys available to focus app tokens. */
+export const FOCUS_SESSION_KV_KEYS = [Resource.pointSessionSnapshotv2, Resource.sessionFocusItems] as const;
 
 /** Supplies DataFn's closed KV policy for an API-key request that passed app authorization. */
 export function appKvAuthorization(
