@@ -12,6 +12,7 @@ const toolName = 'current_focus_session';
 const sessionKey = Resource.pointSessionSnapshotv2;
 const itemsKey = Resource.sessionFocusItems;
 const privateKey = 'unrelated-setting';
+const privateSetting = 'private-setting-value';
 const harness = createAccountTestHarness({ enableRateLimit: false });
 const fetchApp = (request: Request) => harness.app.fetch(request);
 const post = (path: string, headers: HeadersInit, body: unknown) => postJson(fetchApp, path, headers, body);
@@ -58,6 +59,19 @@ async function visibleKv(headers: HeadersInit) {
   return (await readKv(headers)).map(({ id }) => id);
 }
 
+async function expectKvWriteDenied(headers: HeadersInit, mutation: ReturnType<typeof writeKv>) {
+  const before = await readKv(cookie);
+  const requestedOperations = [
+    ['/datafn/mutation', mutation],
+    ['/datafn/transact', { steps: [{ mutation }] }],
+    ['/datafn/push', pushKv(mutation)]
+  ] as const;
+  for (const [path, body] of requestedOperations) {
+    expect((await post(path, headers, body)).status, path).toBe(403);
+  }
+  expect(await readKv(cookie)).toEqual(before);
+}
+
 async function expectNoFocusSession(
   app: 'pointron' | 'nucleum',
   headers: RequestHeaders,
@@ -89,7 +103,7 @@ beforeAll(async () => {
   writer = await createAppKey(fetchApp, cookie, ['nucleum:*']);
   await seedKv(sessionKey, { isSessionRunning: false });
   await seedKv(itemsKey, { items: [{ id: 'task:test' }], removedItems: [{ id: 'task:removed' }] });
-  await seedKv(privateKey, { setting: 'private-setting-value' });
+  await seedKv(privateKey, { setting: privateSetting });
 });
 
 afterAll(() => harness.services.close());
@@ -104,23 +118,47 @@ describe('focus KV policy', () => {
   });
 
   it.each([
+    { app: 'pointron:read', headers: () => pointron, count: 2 },
+    { app: 'nucleum:*', headers: () => writer, count: 2 },
+    { app: 'memotron:read', headers: () => memotron, count: 0 }
+  ])('scopes filtered KV reads and counts for $app', async ({ headers, count }) => {
+    const query = { resource: 'kv', version: 1 };
+    const checks = [
+      { options: { filters: { id: { eq: kvId(privateKey) } } }, result: { data: [] } },
+      { options: { count: true }, result: { count } }
+    ];
+    for (const { options, result } of checks) {
+      const response = await post('/datafn/query', headers(), { ...query, ...options });
+      await expectPostOk(response);
+      const body = await response.text();
+      expect(JSON.parse(body)).toMatchObject({ ok: true, result });
+      expect(body).not.toContain(kvId(privateKey));
+      expect(body).not.toContain(privateSetting);
+    }
+  });
+
+  it.each([
     { app: 'nucleum', key: privateKey, scopes: ['nucleum:*'] },
     { app: 'pointron', key: privateKey, scopes: ['pointron:read', 'pointron:write'] },
     { app: 'memotron', key: sessionKey, scopes: ['memotron:read', 'memotron:write'] },
     { app: 'memotron', key: itemsKey, scopes: ['memotron:read', 'memotron:write'] },
   ])('denies $app writes to $key through mutation, transact, and push', async ({ key, scopes }) => {
     const headers = await createAppKey(fetchApp, cookie, scopes);
-    const before = await readKv(cookie);
-    const denied = writeKv(key, { value: 'test-denied-write' });
-    const requestedOperations = [
-      ['/datafn/mutation', denied],
-      ['/datafn/transact', { steps: [{ mutation: denied }] }],
-      ['/datafn/push', pushKv(denied)]
-    ] as const;
-    for (const [path, body] of requestedOperations) {
-      expect((await post(path, headers, body)).status, path).toBe(403);
-    }
-    expect(await readKv(cookie)).toEqual(before);
+    await expectKvWriteDenied(headers, writeKv(key, { value: 'test-denied-write' }));
+  });
+
+  it.each([
+    { app: 'pointron', scopes: ['pointron:read', 'pointron:write'] },
+    { app: 'nucleum', scopes: ['nucleum:*'] },
+    { app: 'memotron', scopes: ['memotron:read', 'memotron:write'] }
+  ])('denies $app KV writes with mismatched record IDs', async ({ scopes }) => {
+    const headers = await createAppKey(fetchApp, cookie, scopes);
+    const mutation = writeKv(sessionKey, { setting: 'test-denied-write' });
+    const mismatched = {
+      ...mutation,
+      record: { ...mutation.record, id: kvId(privateKey) }
+    };
+    await expectKvWriteDenied(headers, mismatched);
   });
 
   it('requires write scope for an allowed focus key', async () => {
