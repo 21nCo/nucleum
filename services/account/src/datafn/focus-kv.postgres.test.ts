@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
 import { createAccountTestHarness } from '../testing/harness.js';
-import { createAppKey, kvMergeMutation, postJson, signUpAccount } from '../testing/interface-requests.js';
+import { createAppKey, expectPostOk, kvMergeMutation, postJson, signUpAccount } from '../testing/interface-requests.js';
 import { createSyncServer } from './server.js';
 
 const harness = createAccountTestHarness();
@@ -73,13 +73,13 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
     const writer = await createAppKey(fetchApp, owner, ['pointron:read', 'pointron:write']);
     await withSyncServer(database, async (handle) => {
       const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-private-seed'));
-      expect(seed.status, await seed.clone().text()).toBe(200);
+      await expectPostOk(seed);
       const write = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-focus-write'));
-      expect(write.status, await write.clone().text()).toBe(200);
+      await expectPostOk(write);
       expect(await write.json()).toMatchObject({ ok: true, result: { ok: true } });
       const query = { resource: 'kv', version: 1 };
       const read = await postJson(handle, '/datafn/query', writer, query);
-      expect(read.status, await read.clone().text()).toBe(200);
+      await expectPostOk(read);
       const body = await read.json() as { result: { data: unknown[] } };
       expect(body.result.data).toEqual([
         expect.objectContaining({ id: snapshotId, value: { isSessionRunning: false } })
@@ -98,6 +98,33 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
   }
 }, 60_000);
 
+it('requires explicit non-KV resources for Nucleum API-key search on Postgres', async () => {
+  const dbName = 'focus_search';
+  postgres.sql('postgres', 'CREATE DATABASE focus_search');
+  applyMigrations(dbName);
+  const database = createNodeSyncDatabase(postgres.url(dbName));
+  try {
+    const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');
+    await withSyncServer(database, async (handle) => {
+      const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-search-seed'));
+      await expectPostOk(seed);
+      const path = '/datafn/search';
+      const query = { query: 'test document' };
+      for (const scope of ['nucleum:read', 'nucleum:*']) {
+        const headers = await createAppKey(fetchApp, owner, [scope]);
+        for (const selection of [{}, { resources: [] }, { resources: ['kv'] }]) {
+          const result = await postJson(handle, path, headers, { ...query, ...selection });
+          expect(result.status, JSON.stringify({ scope, selection })).toBe(403);
+        }
+        await expectPostOk(await postJson(handle, path, headers, { ...query, resources: ['node'] }));
+      }
+      await expectPostOk(await postJson(handle, path, owner, query));
+    });
+  } finally {
+    await database.close();
+  }
+}, 60_000);
+
 it('preserves KV data and revision rows when runtime DDL preceded the forward migration', async () => {
   const dbName = 'upgraded_focus';
   postgres.sql('postgres', 'CREATE DATABASE upgraded_focus');
@@ -108,7 +135,7 @@ it('preserves KV data and revision rows when runtime DDL preceded the forward mi
     const owner = await signUpAccount(fetchApp, 'postgres-upgrade@example.test');
     await withSyncServer(database, async (handle) => {
       const write = await postJson(handle, '/datafn/mutation', owner, kvMutation(snapshotKey, 'test-focus-before-migration'));
-      expect(write.status, await write.clone().text()).toBe(200);
+      await expectPostOk(write);
     });
     const revisionRows = 'SELECT record_id FROM "__datafn_revisions" ORDER BY record_id';
     expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);

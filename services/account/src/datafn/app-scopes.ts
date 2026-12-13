@@ -102,9 +102,9 @@ export function appKvAuthorization(
   if (action === 'search' || action === 'query' || action === 'transact') {
     const parsed = parseDatafnRequest(action, payload, { schema });
     if (!parsed.ok) return false;
-    const touchesKv = collectStructuralResourceSelectors(parsed.result).selectors
-      .some((resource) => resource.toLowerCase() === Resource.kv);
-    if (action === 'search') return !touchesKv;
+    const { selectors } = collectStructuralResourceSelectors(parsed.result);
+    const touchesKv = selectors.some((resource) => resource.toLowerCase() === Resource.kv);
+    if (action === 'search') return selectors.length > 0 && !touchesKv;
     if (!touchesKv) return true;
   }
   return {

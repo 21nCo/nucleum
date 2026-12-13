@@ -37,21 +37,15 @@ export async function readCurrentFocusSession(
     throw unavailable;
   }
   const [snapshot, focusItems] = envelope.result.map(kvValue);
-  if (snapshot == null) return null;
-  if (isRecord(snapshot)) {
-    const { isSessionRunning, currentSessionId } = snapshot;
-    if (isSessionRunning === false || (isSessionRunning === true && (currentSessionId == null || currentSessionId === ''))) {
-      return null;
-    }
-  }
   if (isDatafnE2eeEnvelope(snapshot) || isDatafnE2eeEnvelope(focusItems)) {
     throw { code: 'end_to_end_encrypted', message: 'The focus session is end-to-end encrypted.' };
   }
-  if (!isRecord(snapshot) || snapshot.isSessionRunning !== true) throw invalidSnapshot();
+  if (!isRecord(snapshot) || snapshot.isSessionRunning !== true) return null;
   const { currentSessionId: id, start, type, plannedDuration } = snapshot;
+  if (typeof id !== 'string' || id.length === 0) return null;
   const startedAt = new Date(typeof start === 'string' || typeof start === 'number' ? start : Number.NaN);
   const duration = type === 'COUNTUP' ? null : plannedDuration;
-  if (typeof id !== 'string' || id.length === 0 || !Number.isFinite(startedAt.getTime()) ||
+  if (!Number.isFinite(startedAt.getTime()) ||
     (type !== 'COUNTDOWN' && type !== 'COUNTUP' && type !== 'PREDEFINED_INTERVALS') ||
     (duration !== null && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) ||
     (type !== 'COUNTUP' && duration === null)) {

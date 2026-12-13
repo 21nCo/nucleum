@@ -35,6 +35,11 @@ export function postJson(handle: RequestHandler, path: string, headers: HeadersI
   }));
 }
 
+/** Asserts HTTP 200 and reads the response body for diagnostics on failure. */
+export async function expectPostOk(response: Response) {
+  if (response.status !== 200) assert.equal(response.status, 200, await response.text());
+}
+
 /** Registers a test account and returns its session and CSRF request headers. */
 export async function signUpAccount(handle: RequestHandler, email: string) {
   const origin = ACCOUNT_TEST_ORIGIN;
