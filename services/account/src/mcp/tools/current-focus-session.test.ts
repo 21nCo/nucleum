@@ -42,6 +42,16 @@ function pushKv(mutation: ReturnType<typeof writeKv>) {
   return { clientId: mutation.clientId, mutations: [mutation] };
 }
 
+async function postOkBody(handle: typeof fetchApp, path: string, headers: HeadersInit, body: unknown) {
+  const response = await postJson(handle, path, headers, body);
+  await expectPostOk(response);
+  return response.text();
+}
+
+function expectHidden(body: string, ...markers: string[]) {
+  for (const marker of markers) expect(body).not.toContain(marker);
+}
+
 async function seedKv(key: string, value: unknown, owner = cookie, handle = fetchApp) {
   const response = await postJson(handle, '/datafn/mutation', owner, writeKv(key, value));
   await expectPostOk(response);
@@ -121,12 +131,9 @@ describe('focus KV policy', () => {
       { options: { count: true }, result: { count } }
     ];
     for (const { options, result } of checks) {
-      const response = await post('/datafn/query', headers(), { ...query, ...options });
-      await expectPostOk(response);
-      const body = await response.text();
+      const body = await postOkBody(fetchApp, '/datafn/query', headers(), { ...query, ...options });
       expect(JSON.parse(body)).toMatchObject({ ok: true, result });
-      expect(body).not.toContain(kvId(privateKey));
-      expect(body).not.toContain(privateSetting);
+      expectHidden(body, kvId(privateKey), privateSetting);
     }
   });
 
@@ -154,11 +161,8 @@ describe('focus KV policy', () => {
     ])('scopes paginated and grouped KV reads for $scope', async ({ scope, pages }) => {
       const headers = await createAppKey(handle, owner, [scope]);
       const queryKv = async (options: DfqlQueryFragment) => {
-        const response = await postJson(handle, '/datafn/query', headers, { resource: 'kv', version: 1, ...options });
-        await expectPostOk(response);
-        const body = await response.text();
-        expect(body).not.toContain(kvId(betweenKey));
-        expect(body).not.toContain(betweenValue);
+        const body = await postOkBody(handle, '/datafn/query', headers, { resource: 'kv', version: 1, ...options });
+        expectHidden(body, kvId(betweenKey), betweenValue);
         const { result } = JSON.parse(body) as {
           result: {
             data?: { id: string }[];
@@ -173,10 +177,13 @@ describe('focus KV policy', () => {
       for (const [index, keys] of pages.entries()) {
         const page = await queryKv({ sort: ['id'], limit: 1, ...(cursor && { cursor: { after: cursor } }) });
         expect(page.data?.map(({ id }) => id)).toEqual(keys.map(kvId));
-        cursor = page.nextCursor ?? null;
-        if (index < pages.length - 1) expect(cursor).not.toBeNull();
+        if (index === pages.length - 1) {
+          expect(page).toHaveProperty('nextCursor', null);
+        } else {
+          cursor = page.nextCursor ?? null;
+          expect(cursor).not.toBeNull();
+        }
       }
-      expect(cursor).toBeNull();
 
       const grouped = await queryKv({ groupBy: ['id'], sort: ['id'] });
       expect(grouped.groups).toEqual(pages.flat().map((key) => ({ id: kvId(key) })));
@@ -221,16 +228,12 @@ describe('focus KV policy', () => {
     const path = `/datafn/${action}`;
     const request = { clientId: 'test-focus-reader', ...payload };
     for (const headers of [nucleum, writer]) {
-      const scoped = await post(path, headers, request);
-      await expectPostOk(scoped);
-      const body = await scoped.text();
+      const body = await postOkBody(fetchApp, path, headers, request);
       expect(body).toContain(kvId(sessionKey));
       expect(body).toContain(kvId(itemsKey));
-      expect(body).not.toContain(kvId(privateKey));
+      expectHidden(body, kvId(privateKey), privateSetting);
     }
-    const unscoped = await post(path, cookie, request);
-    await expectPostOk(unscoped);
-    expect(await unscoped.text()).toContain(kvId(privateKey));
+    expect(await postOkBody(fetchApp, path, cookie, request)).toContain(kvId(privateKey));
     expect((await post(path, pointron, request)).status).toBe(403);
   });
 
