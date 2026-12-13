@@ -30,6 +30,12 @@ function kvMutation(key: string, mutationId: string) {
   return kvMergeMutation(key, { isSessionRunning: false }, 'test-postgres-focus', mutationId);
 }
 
+async function postKvOk(handle: Parameters<typeof postJson>[0], headers: HeadersInit, key: string, mutationId: string) {
+  const response = await postJson(handle, '/datafn/mutation', headers, kvMutation(key, mutationId));
+  await expectPostOk(response);
+  return response;
+}
+
 async function withMigratedDatabase(
   setup: { name: string; history?: typeof migrations; expectedRevisionTable?: string },
   run: (database: ReturnType<typeof createNodeSyncDatabase>, name: string) => Promise<void>
@@ -85,10 +91,8 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
     const owner = await signUpAccount(fetchApp, 'postgres-focus@example.test');
     const writer = await createAppKey(fetchApp, owner, ['pointron:read', 'pointron:write']);
     await withSyncServer(database, async (handle) => {
-      const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-private-seed'));
-      await expectPostOk(seed);
-      const write = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-focus-write'));
-      await expectPostOk(write);
+      await postKvOk(handle, owner, privateKey, 'test-private-seed');
+      const write = await postKvOk(handle, writer, snapshotKey, 'test-focus-write');
       expect(await write.json()).toMatchObject({ ok: true, result: { ok: true } });
       const query = { resource: 'kv', version: 1 };
       const read = await postJson(handle, '/datafn/query', writer, query);
@@ -113,8 +117,7 @@ it('requires explicit non-KV resources for Nucleum API-key search on Postgres', 
   await withMigratedDatabase({ name: 'focus_search' }, async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');
     await withSyncServer(database, async (handle) => {
-      const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-search-seed'));
-      await expectPostOk(seed);
+      await postKvOk(handle, owner, privateKey, 'test-search-seed');
       const path = '/datafn/search';
       const query = { query: 'test document' };
       for (const scope of ['nucleum:read', 'nucleum:*']) {
@@ -138,8 +141,7 @@ it('preserves KV data and revision rows when runtime DDL preceded the forward mi
   }, async (database, dbName) => {
     const owner = await signUpAccount(fetchApp, 'postgres-upgrade@example.test');
     await withSyncServer(database, async (handle) => {
-      const write = await postJson(handle, '/datafn/mutation', owner, kvMutation(snapshotKey, 'test-focus-before-migration'));
-      await expectPostOk(write);
+      await postKvOk(handle, owner, snapshotKey, 'test-focus-before-migration');
     });
     const revisionRows = 'SELECT record_id FROM "__datafn_revisions" ORDER BY record_id';
     expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);
