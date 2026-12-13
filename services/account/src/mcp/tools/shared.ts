@@ -1,6 +1,7 @@
 import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
 import type { InterfaceApp } from '@nucleum/schema/interfaces';
 import type { RecordSetWrite } from '../../api/router.js';
+import type { CurrentFocusSession } from './current-focus-session.js';
 
 export type JsonSchema = Record<string, unknown>;
 export type CallToolResult = ReturnType<typeof structuredResult>;
@@ -27,6 +28,8 @@ export interface McpCaller {
   callApi(call: McpApiCall): Promise<Response>;
   /** Stores records together through the v1 API's `createRecordSet`, which has no route. */
   createRecordSet(write: RecordSetWrite): Promise<Response>;
+  /** Reads the running focus session through DataFn as the authenticated caller. */
+  readFocusSession(): Promise<CurrentFocusSession | null>;
 }
 
 /** Tool argument that carries the v1 API's `Idempotency-Key`. */

@@ -24,6 +24,7 @@ import { resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
 import type { CapturedFileDeletions, FileDeletionCascade } from './file-deletions.js';
 import {
+  appKvAuthorization,
   authorizeAppScopes,
   filterScopedResponseBody,
   hasFullAppAccess,
@@ -106,7 +107,7 @@ export function sync(): SyncApp {
 
 export const syncApp = sync();
 
-export function createSyncServer(
+export async function createSyncServer(
   input: CreateSyncServerInput
 ): Promise<SyncServer> {
   const app = syncApp;
@@ -167,6 +168,7 @@ export function createSyncServer(
   };
   return app.createServer<SyncContext>({
     database: input.database,
+    databaseSupportsExactKvIds: await attestExactKvIds(input.database),
     stores: input.stores,
     plugins: runtimePlugins,
     searchProvider: input.searchProvider ?? createSyncSearchProvider({
@@ -193,17 +195,22 @@ export function createSyncServer(
       if (ctx.session) {
         if (ctx.session.actorType !== 'user') return false;
         const access = resolveAppScopeAccess(ctx.session);
+        const apiKey = ctx.session.type === 'api-key';
         if (!hasFullAppAccess(access)) {
           const allowed = await authorizeAppScopes({
             access,
             action,
             payload,
             schema: nucleumDatafnSchema,
-            store: scopeStore(ctx.session)
+            store: scopeStore(ctx.session),
+            delegateKv: apiKey
           });
           if (!allowed) return false;
         }
-        if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
+        const authorization = apiKey
+          ? appKvAuthorization(access, action, payload, nucleumDatafnSchema)
+          : true;
+        if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         if (input.fileDeletions && hasFullAppAccess(access)) {
           const captured = await input.fileDeletions.capture(
@@ -211,7 +218,7 @@ export function createSyncServer(
           );
           if (captured) capturedFileDeletions.set(ctx, captured);
         }
-        return true;
+        return authorization;
       }
       if (!ctx.publicLink) return false;
       return true;
@@ -247,6 +254,22 @@ export function createSyncServer(
     },
     observability: input.observability
   });
+}
+
+/** Checks the KV and change identity columns before enabling scoped writes and sync. */
+async function attestExactKvIds(database: Adapter): Promise<true | undefined> {
+  if (database.id === 'memory') return true;
+  const sql = database.rawSql;
+  if (database.id !== 'drizzle' || sql?.dialect !== 'postgres') return undefined;
+  const [row] = await sql.query(`
+    SELECT count(*)::int AS verified
+    FROM pg_attribute AS a
+    JOIN pg_collation AS c ON c.oid = a.attcollation
+    WHERE ((a.attrelid = to_regclass('kv') AND a.attname = 'id')
+        OR (a.attrelid = to_regclass('__datafn_changes') AND a.attname = 'record_id'))
+      AND a.atttypid = 'text'::regtype AND c.collisdeterministic
+  `);
+  return row?.verified === 2 ? true : undefined;
 }
 
 /**

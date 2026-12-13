@@ -11,7 +11,13 @@ import {
   type DatafnRelationEndpoint,
   type DatafnSchema
 } from '@datafn/core';
-import type { DataFnAction } from '@datafn/server';
+import {
+  collectStructuralResourceSelectors,
+  parseDatafnRequest,
+  type DatafnAuthorizationResult,
+  type DataFnAction
+} from '@datafn/server';
+import { Resource } from '@nucleum/schema/resource.enum';
 import { defineAuthFnScopes, hasScopes, type AuthFnSession } from 'authfn';
 import {
   SCOPED_APPS,
@@ -64,6 +70,8 @@ export interface AuthorizeAppScopesInput {
   schema: DatafnSchema;
   store: AppScopeStore;
   ownership?: ResourceOwnership;
+  /** API-key KV requests are authorized at the key level by DataFn. */
+  delegateKv?: boolean;
 }
 
 /** Resolves a session's scopes into the apps it may read and write. */
@@ -79,6 +87,39 @@ export function resolveAppScopeAccess(
 /** True when both grants cover every resource, as for cookie sessions. */
 export function hasFullAppAccess(access: AppScopeAccess): boolean {
   return access.read === 'all' && access.write === 'all';
+}
+
+const FOCUS_SESSION_KV_KEYS = [Resource.pointSessionSnapshotv2, Resource.sessionFocusItems] as const;
+
+/** Supplies DataFn's closed KV policy for an API-key request that passed app authorization. */
+export function appKvAuthorization(
+  access: AppScopeAccess,
+  action: DataFnAction,
+  payload: unknown,
+  schema: DatafnSchema
+): DatafnAuthorizationResult {
+  if (action === 'search' || action === 'query' || action === 'transact') {
+    const parsed = parseDatafnRequest(action, payload, { schema });
+    if (!parsed.ok) return false;
+    const touchesKv = collectStructuralResourceSelectors(parsed.result).selectors
+      .some((resource) => resource.toLowerCase() === Resource.kv);
+    if (action === 'search') return !touchesKv;
+    if (!touchesKv) return true;
+  }
+  return {
+    kvKeys: {
+      read: focusSessionKeys(access.read),
+      write: focusSessionKeys(access.write)
+    }
+  };
+}
+
+function focusSessionKeys(grant: AppGrant): readonly string[] {
+  return grant === 'all' || grant.has('pointron') ? FOCUS_SESSION_KV_KEYS : [];
+}
+
+function isKvRequest(value: unknown): boolean {
+  return isRecord(value) && value.resource === Resource.kv;
 }
 
 function resolveGrant(
@@ -106,25 +147,29 @@ export async function authorizeAppScopes(
   const shared = createSharedVisibility(input.store);
   const read = createScopeView(input.access.read, ownership, input.schema, shared);
   const write = createScopeView(input.access.write, ownership, input.schema, shared);
+  const canQuery = (query: unknown) =>
+    (input.delegateKv && isKvRequest(query)) || read.canQuery(query);
+  const canMutate = async (mutation: unknown) =>
+    (input.delegateKv && isKvRequest(mutation)) || write.canMutate(mutation);
   const { payload } = input;
   switch (input.action) {
     case 'status':
       return true;
     case 'query':
-      return asList(payload).every((query) => read.canQuery(query));
+      return asList(payload).every(canQuery);
     case 'search':
       return read.canSearch(payload);
     case 'mutation':
-      return everyAsync(asList(payload), (m) => write.canMutate(m));
+      return everyAsync(asList(payload), canMutate);
     case 'push':
       return isRecord(payload) && Array.isArray(payload.mutations) &&
-        everyAsync(payload.mutations, (m) => write.canMutate(m));
+        everyAsync(payload.mutations, canMutate);
     case 'transact':
       return isRecord(payload) && Array.isArray(payload.steps) &&
         everyAsync(payload.steps, async (step) => {
           if (!isRecord(step)) return false;
-          if ('query' in step && !('mutation' in step)) return read.canQuery(step.query);
-          if ('mutation' in step && !('query' in step)) return write.canMutate(step.mutation);
+          if ('query' in step && !('mutation' in step)) return canQuery(step.query);
+          if ('mutation' in step && !('query' in step)) return canMutate(step.mutation);
           return false;
         });
     case 'clone':

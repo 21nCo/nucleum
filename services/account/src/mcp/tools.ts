@@ -40,10 +40,9 @@ export interface InterfaceMcpServer {
 /**
  * DataFn executor handed to the `@mcpfn/datafn` adapter, which here only
  * gates tools by scope: nothing is exposed through its generated DataFn
- * tools, so it never runs a query or mutation. Every tool calls the app's
- * v1 REST API instead, which applies the shared-resource filters, derived
- * fields, reference checks, encryption refusal, idempotency and search
- * indexing that a direct DataFn call would skip.
+ * tools, so it never runs a query or mutation. Resource tools use the v1
+ * REST API's shared filters and write checks. The focus tool uses the
+ * authenticated DataFn route for its key-scoped read.
  */
 const contractOnlyExecutor: DatafnExecutor<never> = {
   schema: nucleumDatafnSchema as unknown as DatafnExecutor['schema'],
