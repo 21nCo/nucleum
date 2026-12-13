@@ -27,12 +27,23 @@ export async function readCurrentFocusSession(
     })))
   }));
   const envelope: unknown = await response.json().catch(() => null);
-  if (!response.ok || !isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.result) ||
+  const unavailable = { code: 'focus_session_unavailable', message: 'Unable to read the focus session.' };
+  if (!response.ok) {
+    const retryAfter = response.headers.get('retry-after');
+    throw { ...unavailable, details: { status: response.status, ...(retryAfter ? { retryAfter } : {}) } };
+  }
+  if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.result) ||
     envelope.result.length !== FOCUS_SESSION_KV_KEYS.length) {
-    throw { code: 'focus_session_unavailable', message: 'Unable to read the focus session.' };
+    throw unavailable;
   }
   const [snapshot, focusItems] = envelope.result.map(kvValue);
-  if (snapshot == null || (isRecord(snapshot) && snapshot.isSessionRunning === false)) return null;
+  if (snapshot == null) return null;
+  if (isRecord(snapshot)) {
+    const { isSessionRunning, currentSessionId } = snapshot;
+    if (isSessionRunning === false || (isSessionRunning === true && (currentSessionId == null || currentSessionId === ''))) {
+      return null;
+    }
+  }
   if (isDatafnE2eeEnvelope(snapshot) || isDatafnE2eeEnvelope(focusItems)) {
     throw { code: 'end_to_end_encrypted', message: 'The focus session is end-to-end encrypted.' };
   }

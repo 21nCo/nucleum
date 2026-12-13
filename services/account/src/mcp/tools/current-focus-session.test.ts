@@ -1,10 +1,12 @@
 import { kvId } from '@datafn/core';
 import { Resource } from '@nucleum/schema/resource.enum';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appKvAuthorization, resolveAppScopeAccess } from '../../datafn/app-scopes.js';
 import { resolveAccountUserNamespace } from '../../datafn/namespace.js';
 import { createAccountTestHarness } from '../../testing/harness.js';
-import { ACCOUNT_TEST_ORIGIN, createAppKey, mcpClientFor, postJson, signUpAccount } from '../../testing/interface-requests.js';
+import {
+  ACCOUNT_TEST_ORIGIN, createAppKey, kvMergeMutation, mcpClientFor, postJson, signUpAccount
+} from '../../testing/interface-requests.js';
 
 const toolName = 'current_focus_session';
 const sessionKey = Resource.pointSessionSnapshotv2;
@@ -25,10 +27,7 @@ let writer: RequestHeaders;
 let sequence = 0;
 
 function writeKv(key: string, value: unknown) {
-  return {
-    resource: 'kv', version: 1, id: kvId(key), operation: 'merge', record: { value },
-    clientId: 'test-focus-session', mutationId: `test-focus-${++sequence}`
-  };
+  return kvMergeMutation(key, value, 'test-focus-session', `test-focus-${++sequence}`);
 }
 
 function pushKv(mutation: ReturnType<typeof writeKv>) {
@@ -173,6 +172,33 @@ describe(toolName, () => {
     await withClient('nucleum', nucleum, async (client) => {
       expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
     });
+  });
+
+  it('returns no session when the running flag is set without an active session ID', async () => {
+    await seedKv(sessionKey, { isSessionRunning: true, currentSessionId: null, start: startedAt, type: 'COUNTUP' });
+    await withClient('nucleum', nucleum, async (client) => {
+      expect((await client.callTool(toolName, {})).structuredContent).toEqual({ session: null });
+    });
+  });
+
+  it('preserves the DataFn status and retry delay in a tool error', async () => {
+    const server = await harness.services.getSyncServer();
+    const handle = vi.spyOn(server.router, 'handle').mockResolvedValueOnce(new Response(null, {
+      status: 429,
+      headers: { 'retry-after': '15' }
+    }));
+    try {
+      await withClient('pointron', pointron, async (client) => {
+        expect(await client.callTool(toolName, {})).toMatchObject({
+          isError: true,
+          structuredContent: {
+            error: { code: 'focus_session_unavailable', details: { status: 429, retryAfter: '15' } }
+          }
+        });
+      });
+    } finally {
+      handle.mockRestore();
+    }
   });
 
   it('reports an invalid running snapshot as a tool error and hides the tool from Memotron', async () => {

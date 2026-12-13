@@ -52,6 +52,7 @@
     "test:e2e:apifn:postgres": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/postgres.json",
     "test:e2e:apifn:dynamodb": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/dynamodb.json",
     "test:datafn:migrations": "tsx src/testing/run-datafn-migrations.ts",
+    "test:datafn:postgres": "cd ../../tests && vitest run --config projects/vitest.account-postgres.config.ts --maxWorkers=4",
     "test:filefn:migrations": "tsx src/testing/run-filefn-migrations.ts",
     "test:authfn:migrations": "tsx src/testing/run-authfn-migrations.ts"
   },

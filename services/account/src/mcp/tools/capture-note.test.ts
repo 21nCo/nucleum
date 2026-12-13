@@ -4,11 +4,9 @@ import type { McpFnTestClient } from '@mcpfn/testing';
 import { interfaceApps, interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { createAccountTestHarness, type AccountTestHarness } from '../../testing/harness.js';
 import {
-  callSuccessfulTool as ok, createAppKey, generateTestPassword, mcpClientFor, postJson, type ToolResult
+  callSuccessfulTool as ok, createAppKey, mcpClientFor, postJson, signUpAccount, type ToolResult
 } from '../../testing/interface-requests.js';
 import { buildNoteTree } from './note-tree.js';
-
-const base = 'http://127.0.0.1:8787';
 
 type Headers = Record<string, string>;
 type Body = Record<string, unknown>;
@@ -54,13 +52,7 @@ const noteIds = (result: Body) => [result.note as Body, ...result.blocks as Body
 
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
-  const response = await call('/auth/sign-up/password', { origin: base }, {
-    email: 'mcp-capture-note@example.test', password: generateTestPassword(), sessionMode: 'hybrid'
-  });
-  expect(response.status).toBe(200);
-  const cookies = response.headers.getSetCookie().map((entry) => entry.split(';')[0]);
-  const csrf = cookies.find((entry) => entry.startsWith('nucleus.csrf='))?.split('=')[1] ?? '';
-  cookie = { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
+  cookie = await signUpAccount(fetchApp, 'mcp-capture-note@example.test');
 });
 
 describe('capture_note', () => {

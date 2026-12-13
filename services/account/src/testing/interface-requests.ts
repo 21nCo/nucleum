@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { kvId } from '@datafn/core';
 import { authenticatedHttpTarget, McpFnTestClient } from '@mcpfn/testing';
 import type { InterfaceApp } from '@nucleum/schema/interfaces';
 import { cookiePairs, csrfFromCookies } from './cookies.js';
@@ -39,14 +40,19 @@ export async function signUpAccount(handle: RequestHandler, email: string) {
   const origin = ACCOUNT_TEST_ORIGIN;
   const response = await postJson(handle, '/auth/sign-up/password', { origin }, {
     email,
-    password: generateTestPassword(),
+    password: [randomUUID().toUpperCase(), randomUUID(), '!'].join(''),
     sessionMode: 'hybrid'
   });
   assert.equal(response.status, 200);
   const cookies = cookiePairs(response);
   const csrf = csrfFromCookies(cookies, 'nucleus');
-  if (!csrf) throw new Error('Expected a Nucleus CSRF cookie');
+  assert.ok(csrf?.value, 'Expected a Nucleus CSRF cookie');
   return { origin, cookie: cookies.join('; '), 'x-authfn-csrf': csrf.value };
+}
+
+/** Builds a KV merge with a canonical record ID and caller-supplied mutation identity. */
+export function kvMergeMutation(key: string, value: unknown, clientId: string, mutationId: string) {
+  return { resource: 'kv', version: 1, id: kvId(key), operation: 'merge', record: { value }, clientId, mutationId };
 }
 
 /** Issues an API key for the given scopes and returns its authorization header. */
@@ -55,11 +61,6 @@ export async function createAppKey(handle: RequestHandler, owner: HeadersInit, s
   assert.equal(response.status, 201);
   const { data } = await response.json() as { data: { secret: string } };
   return { authorization: `Bearer ${data.secret}` };
-}
-
-/** Builds a throwaway sign-up credential that meets the password policy. */
-export function generateTestPassword(): string {
-  return [randomUUID().toUpperCase(), randomUUID(), '!'].join('');
 }
 
 /** Prepares an authenticated MCP client fixture that closes after each operation. */

@@ -4,10 +4,8 @@ import type { McpFnTestClient } from '@mcpfn/testing';
 import { interfaceApps, interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { createAccountTestHarness, type AccountTestHarness } from '../../testing/harness.js';
 import {
-  callSuccessfulTool as ok, createAppKey, generateTestPassword, mcpClientFor, postJson, type ToolResult
+  callSuccessfulTool as ok, createAppKey, mcpClientFor, postJson, signUpAccount, type ToolResult
 } from '../../testing/interface-requests.js';
-
-const base = 'http://127.0.0.1:8787';
 
 type Headers = Record<string, string>;
 type Body = Record<string, unknown>;
@@ -20,17 +18,6 @@ const fetchApp = (request: Request) => harness.app.fetch(request);
 const call = (path: string, headers: Headers, body: unknown) => postJson(fetchApp, path, headers, body);
 const createKey = (scopes: string[], owner = cookie) => createAppKey(fetchApp, owner, scopes);
 const withClient = mcpClientFor(fetchApp);
-
-async function signUp(email: string): Promise<Headers> {
-  const response = await call('/auth/sign-up/password', { origin: base }, {
-    email, password: generateTestPassword(), sessionMode: 'hybrid'
-  });
-  expect(response.status).toBe(200);
-  const cookies = response.headers.getSetCookie().map((entry) => entry.split(';')[0]);
-  const csrf = cookies.find((entry) => entry.startsWith('nucleus.csrf='))?.split('=')[1] ?? '';
-  expect(csrf).toBeTruthy();
-  return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
-}
 
 /** Seeds records straight through DataFn as the account `owner`, as the apps' sync does. */
 async function seed(owner: Headers, records: [resource: string, id: string, record: Body][]): Promise<void> {
@@ -61,14 +48,14 @@ const appToken = (app: InterfaceApp, access: 'read' | 'write') => {
 
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
-  cookie = await signUp('mcp-tools@example.test');
+  cookie = await signUpAccount(fetchApp, 'mcp-tools@example.test');
   await seed(cookie, [
     ['node', 'node:quasar', { label: 'Quasar note', contentType: 'SIMPLE_TEXT' }],
     ['objective', 'objective:quasar', { label: 'Quasar goal', type: 'goal', status: 'active' }],
     ['task', 'task:quasar', { label: 'Quasar task', dateUnix: 1_700_000_000_000 }],
     ['collection', 'collection:quasar', { label: 'Quasar notes', type: 'list', resource: 'node' }]
   ]);
-  await seed(await signUp('mcp-tools-other@example.test'), [
+  await seed(await signUpAccount(fetchApp, 'mcp-tools-other@example.test'), [
     ['node', 'node:quasar-other', { label: 'Quasar elsewhere', contentType: 'SIMPLE_TEXT' }]
   ]);
 });
