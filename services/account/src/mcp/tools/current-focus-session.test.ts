@@ -18,6 +18,13 @@ const post = (path: string, headers: HeadersInit, body: unknown) => postJson(fet
 const withClient = mcpClientFor(fetchApp);
 const startedAt = '2026-01-01T10:00:00.000Z';
 const running = { currentSessionId: 'session:test', isSessionRunning: true, start: startedAt };
+const encryptedValue = {
+  [DATAFN_E2EE_ENVELOPE_MARKER]: 1,
+  alg: 'AES-GCM',
+  keyRef: 'test-key-ref',
+  iv: 'test-iv',
+  data: 'test-ciphertext'
+};
 type RequestHeaders = Record<string, string>;
 let cookie: RequestHeaders;
 let pointron: RequestHeaders;
@@ -207,7 +214,7 @@ describe(toolName, () => {
     await expectNoFocusSession('pointron', await createAppKey(fetchApp, owner, ['pointron:read']));
   });
 
-  describe('without a running session', () => {
+  describe('stored snapshot states', () => {
     let isolated: ReturnType<typeof createAccountTestHarness>;
     let owner: RequestHeaders;
     const handle = (request: Request) => isolated.app.fetch(request);
@@ -232,17 +239,30 @@ describe(toolName, () => {
       await expectNoFocusSession(app, token, connect);
     });
 
-    it('reports encryption when a snapshot cannot be classified as running or idle', async () => {
+    it('returns no session for a plaintext draft with encrypted focus items', async () => {
       const token = await createAppKey(handle, owner, ['pointron:read']);
       await seedKv(sessionKey, { timeElapsed: 0 }, owner, handle);
-      await seedKv(itemsKey, {
-        [DATAFN_E2EE_ENVELOPE_MARKER]: 1,
-        alg: 'AES-GCM',
-        keyRef: 'test-key-ref',
-        iv: 'test-iv',
-        data: 'test-ciphertext'
-      }, owner, handle);
+      await seedKv(itemsKey, encryptedValue, owner, handle);
+      await expectNoFocusSession('pointron', token, connect);
+    });
+    it.each([
+      { name: 'the snapshot', snapshot: encryptedValue, items: undefined },
+      { name: 'the running session focus items', snapshot: { ...running, type: 'COUNTUP' }, items: encryptedValue }
+    ])('reports encryption when $name is encrypted', async ({ snapshot, items }) => {
+      await seedKv(sessionKey, snapshot, owner, handle);
+      if (items) await seedKv(itemsKey, items, owner, handle);
+      const token = await createAppKey(handle, owner, ['pointron:read']);
       await expectFocusError(token, { code: 'end_to_end_encrypted' }, connect);
+    });
+
+    it.each([
+      { name: 'non-object snapshot', snapshot: 'test-invalid-snapshot' },
+      { name: 'non-boolean running flag', snapshot: { isSessionRunning: 'true' } },
+      { name: 'non-string running session ID', snapshot: { ...running, currentSessionId: 5 } }
+    ])('reports an invalid session for a $name', async ({ snapshot }) => {
+      await seedKv(sessionKey, snapshot, owner, handle);
+      const token = await createAppKey(handle, owner, ['pointron:read']);
+      await expectFocusError(token, { code: 'invalid_focus_session' }, connect);
     });
   });
 

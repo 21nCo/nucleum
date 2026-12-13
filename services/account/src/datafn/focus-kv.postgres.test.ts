@@ -30,6 +30,24 @@ function kvMutation(key: string, mutationId: string) {
   return kvMergeMutation(key, { isSessionRunning: false }, 'test-postgres-focus', mutationId);
 }
 
+async function withMigratedDatabase(
+  setup: { name: string; history?: typeof migrations; expectedRevisionTable?: string },
+  run: (database: ReturnType<typeof createNodeSyncDatabase>, name: string) => Promise<void>
+) {
+  const { name, history, expectedRevisionTable } = setup;
+  postgres.sql('postgres', `CREATE DATABASE ${name}`);
+  applyMigrations(name, history);
+  if (expectedRevisionTable !== undefined) {
+    expect(postgres.sql(name, "SELECT to_regclass('__datafn_revisions')")).toBe(expectedRevisionTable);
+  }
+  const database = createNodeSyncDatabase(postgres.url(name));
+  try {
+    await run(database, name);
+  } finally {
+    await database.close();
+  }
+}
+
 async function withSyncServer(
   database: ReturnType<typeof createNodeSyncDatabase>,
   run: (handle: Parameters<typeof postJson>[0]) => Promise<void>
@@ -63,12 +81,7 @@ afterAll(async () => {
 });
 
 it('allows scoped focus writes only when the Postgres KV identity is attested', async () => {
-  const dbName = 'fresh_focus';
-  postgres.sql('postgres', 'CREATE DATABASE fresh_focus');
-  applyMigrations(dbName);
-  expect(postgres.sql(dbName, "SELECT to_regclass('__datafn_revisions')")).toBe('__datafn_revisions');
-  const database = createNodeSyncDatabase(postgres.url(dbName));
-  try {
+  await withMigratedDatabase({ name: 'fresh_focus', expectedRevisionTable: '__datafn_revisions' }, async (database, dbName) => {
     const owner = await signUpAccount(fetchApp, 'postgres-focus@example.test');
     const writer = await createAppKey(fetchApp, owner, ['pointron:read', 'pointron:write']);
     await withSyncServer(database, async (handle) => {
@@ -93,17 +106,11 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
       const blocked = await postJson(handle, '/datafn/mutation', writer, kvMutation(snapshotKey, 'test-unattested-write'));
       expect(blocked.status).toBe(403);
     });
-  } finally {
-    await database.close();
-  }
+  });
 }, 60_000);
 
 it('requires explicit non-KV resources for Nucleum API-key search on Postgres', async () => {
-  const dbName = 'focus_search';
-  postgres.sql('postgres', 'CREATE DATABASE focus_search');
-  applyMigrations(dbName);
-  const database = createNodeSyncDatabase(postgres.url(dbName));
-  try {
+  await withMigratedDatabase({ name: 'focus_search' }, async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');
     await withSyncServer(database, async (handle) => {
       const seed = await postJson(handle, '/datafn/mutation', owner, kvMutation(privateKey, 'test-search-seed'));
@@ -120,18 +127,15 @@ it('requires explicit non-KV resources for Nucleum API-key search on Postgres', 
       }
       await expectPostOk(await postJson(handle, path, owner, query));
     });
-  } finally {
-    await database.close();
-  }
+  });
 }, 60_000);
 
 it('preserves KV data and revision rows when runtime DDL preceded the forward migration', async () => {
-  const dbName = 'upgraded_focus';
-  postgres.sql('postgres', 'CREATE DATABASE upgraded_focus');
-  applyMigrations(dbName, migrations.slice(0, revisionMigrationIndex));
-  expect(postgres.sql(dbName, "SELECT to_regclass('__datafn_revisions')")).toBe('');
-  const database = createNodeSyncDatabase(postgres.url(dbName));
-  try {
+  await withMigratedDatabase({
+    name: 'upgraded_focus',
+    history: migrations.slice(0, revisionMigrationIndex),
+    expectedRevisionTable: ''
+  }, async (database, dbName) => {
     const owner = await signUpAccount(fetchApp, 'postgres-upgrade@example.test');
     await withSyncServer(database, async (handle) => {
       const write = await postJson(handle, '/datafn/mutation', owner, kvMutation(snapshotKey, 'test-focus-before-migration'));
@@ -143,7 +147,5 @@ it('preserves KV data and revision rows when runtime DDL preceded the forward mi
     applyMigrations(dbName, [migrations[revisionMigrationIndex]]);
     expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);
     expect(postgres.sql(dbName, 'SELECT id FROM kv')).toBe(snapshotId);
-  } finally {
-    await database.close();
-  }
+  });
 }, 60_000);

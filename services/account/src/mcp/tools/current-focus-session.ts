@@ -36,13 +36,18 @@ export async function readCurrentFocusSession(
     envelope.result.length !== FOCUS_SESSION_KV_KEYS.length) {
     throw unavailable;
   }
-  const [snapshot, focusItems] = envelope.result.map(kvValue);
-  if (isDatafnE2eeEnvelope(snapshot) || isDatafnE2eeEnvelope(focusItems)) {
-    throw { code: 'end_to_end_encrypted', message: 'The focus session is end-to-end encrypted.' };
+  const snapshot = kvValue(envelope.result[0]);
+  if (snapshot == null) return null;
+  if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
+  if (!isRecord(snapshot)) throw invalidSnapshot();
+  const { currentSessionId: id, isSessionRunning, start, type, plannedDuration } = snapshot;
+  if ((isSessionRunning != null && typeof isSessionRunning !== 'boolean') ||
+    (id != null && typeof id !== 'string')) {
+    throw invalidSnapshot();
   }
-  if (!isRecord(snapshot) || snapshot.isSessionRunning !== true) return null;
-  const { currentSessionId: id, start, type, plannedDuration } = snapshot;
-  if (typeof id !== 'string' || id.length === 0) return null;
+  if (isSessionRunning !== true || id == null || id.length === 0) return null;
+  const focusItems = kvValue(envelope.result[1]);
+  if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
   const startedAt = new Date(typeof start === 'string' || typeof start === 'number' ? start : Number.NaN);
   const duration = type === 'COUNTUP' ? null : plannedDuration;
   if (!Number.isFinite(startedAt.getTime()) ||
@@ -83,6 +88,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function invalidSnapshot() {
   return { code: 'invalid_focus_session', message: 'The stored focus session is invalid.' };
+}
+
+function encryptedSnapshot() {
+  return { code: 'end_to_end_encrypted', message: 'The focus session is end-to-end encrypted.' };
 }
 
 /** The read-only focus tool on Pointron and Nucleum. */
