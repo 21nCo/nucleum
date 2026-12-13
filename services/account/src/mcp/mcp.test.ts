@@ -210,7 +210,7 @@ describe.each(interfaceApps)('/mcp/%s', (app) => {
   it('lists only the read tools to a read token and every manifest tool to a write token', async () => {
     const readTools = manifestTools(app, 'read');
     expect(readTools.length).toBeGreaterThan(0);
-    expect(readTools.every((name) => /^(list|get)_|^search$/.test(name))).toBe(true);
+    expect(readTools.every((name) => /^(list|get)_|^(search|current_focus_session)$/.test(name))).toBe(true);
     await withClient(app, await createKey([read]), (client) =>
       assertManifestContract(client, readManifest(app), { expectedToolNames: readTools }));
     const writeKey = await createKey([read, write]);
