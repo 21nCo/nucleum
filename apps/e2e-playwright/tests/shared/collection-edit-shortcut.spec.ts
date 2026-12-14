@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { isStaticE2EBuild } from "../../../config/e2e.config";
-import { expect, test } from "../../fixtures/e2e-test";
-import { blockExternalAuthRequests } from "../../memory/memory-test-helpers";
+import { isStaticE2EBuild } from "../../config/e2e.config";
+import { expect, test } from "../fixtures/e2e-test";
+import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 import {
   browserShortcutModifier,
   ensureInAppOnHome,
   getE2EAuthMode
-} from "../../utils/helpers";
+} from "../utils/helpers";
 import {
   openResourceRecord,
   requireResourceBrowseContract
-} from "../../utils/resource-matrix";
+} from "../utils/resource-matrix";
 
 test("Edit mode shortcut renames a collection and saves from the focused editor", async ({
   page,
