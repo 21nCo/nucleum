@@ -10,8 +10,6 @@ import {
 } from "vitest";
 let activeSession: typeof import("./session.store").activeSession;
 import { SessionState } from "./sessionState.enum";
-import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { configureOverlayHost } from "@nucleum/shell/overlays/modal.store";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
 import {
@@ -19,6 +17,7 @@ import {
   UIStateScope
 } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
 import type { IActiveSessionStore } from "./session.type";
+import { configureSessionTestHosts } from "./session-hosts.test.setup";
 
 const datafnOverrides = vi.hoisted(
   () => ({}) as Record<string | symbol, unknown>
@@ -44,22 +43,7 @@ vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
   postDataToParent: vi.fn()
 }));
 
-let runAction: ReturnType<typeof vi.fn>;
-
-function configureHosts() {
-  runAction = vi.fn();
-  configureCommandHost({
-    resolveAction: () => null,
-    runAction,
-    runResourceAction: vi.fn()
-  });
-  configureOverlayHost({
-    onDismiss: vi.fn(),
-    openFullscreen: vi.fn(),
-    closeFullscreen: vi.fn(),
-    resolvePlayer: () => undefined
-  });
-}
+let runAction: ReturnType<typeof configureSessionTestHosts>;
 
 function finishedSnapshot(
   sessionId: string,
@@ -80,12 +64,12 @@ function readClosedSessionId() {
 }
 
 beforeAll(async () => {
-  configureHosts();
+  runAction = configureSessionTestHosts();
   activeSession = (await import("./session.store")).activeSession;
 }, 30_000);
 
 beforeEach(() => {
-  configureHosts();
+  runAction = configureSessionTestHosts();
   window.localStorage.removeItem("uiState");
   vi.spyOn(activeSession as any, "persist").mockResolvedValue(undefined);
 });

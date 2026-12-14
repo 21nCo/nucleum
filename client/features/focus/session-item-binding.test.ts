@@ -8,24 +8,13 @@ import {
   initializeNucleumDatafn
 } from "@nucleum/datafn/datafn.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
-import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { configureOverlayHost } from "@nucleum/shell/overlays/modal.store";
+import { configureSessionTestHosts } from "./session-hosts.test.setup";
 import type { IActiveSessionStore, IFocusItemsStore } from "./session.type";
 
 let stores: typeof import("./session.store");
 
 beforeEach(async () => {
-  configureCommandHost({
-    resolveAction: () => null,
-    runAction: vi.fn(),
-    runResourceAction: vi.fn()
-  });
-  configureOverlayHost({
-    onDismiss: vi.fn(),
-    openFullscreen: vi.fn(),
-    closeFullscreen: vi.fn(),
-    resolvePlayer: () => undefined
-  });
+  configureSessionTestHosts();
   vi.stubGlobal("Notification", { permission: "granted" });
   stores = await import("./session.store");
   await initializeNucleumDatafn({

@@ -14,9 +14,11 @@ import { BlockType } from "./session.type";
 import { SessionState } from "./sessionState.enum";
 import { SessionCompositionType } from "./sessionComposition.type";
 import { appEvents } from "@nucleum/shared-state/events/app-events.store";
-import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { configureOverlayHost } from "@nucleum/shell/overlays/modal.store";
 import * as sessionNotifications from "./notifications/session-notifications";
+import {
+  configureSessionOverlayTestHost,
+  configureSessionTestHosts
+} from "./session-hosts.test.setup";
 
 vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
   ...(await original<
@@ -27,29 +29,14 @@ vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
 }));
 
 beforeAll(async () => {
-  configureOverlayHost({
-    onDismiss: vi.fn(),
-    openFullscreen: vi.fn(),
-    closeFullscreen: vi.fn(),
-    resolvePlayer: () => undefined
-  });
+  configureSessionOverlayTestHost();
   activeSession = (await import("./session.store")).activeSession;
 }, 30_000);
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-12T12:00:10Z"));
-  configureCommandHost({
-    resolveAction: () => null,
-    runAction: vi.fn(),
-    runResourceAction: vi.fn()
-  });
-  configureOverlayHost({
-    onDismiss: vi.fn(),
-    openFullscreen: vi.fn(),
-    closeFullscreen: vi.fn(),
-    resolvePlayer: () => undefined
-  });
+  configureSessionTestHosts();
   vi.spyOn(activeSession as any, "persist").mockResolvedValue(undefined);
   vi.spyOn(sessionNotifications, "refreshSessionNotifications").mockReturnValue(0);
   vi.spyOn(
