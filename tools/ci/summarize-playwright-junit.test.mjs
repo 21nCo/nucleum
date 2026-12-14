@@ -73,14 +73,14 @@ test("picks an unused fence length and handles unusual titles", () => {
   assert.ok(summary.includes("› ```a ` b `` c```"));
   assert.ok(summary.includes("› `` ` ``"));
   assert.ok(summary.includes("›     \n"));
-  assert.ok(summary.includes("› \\`a\\`\\`a"));
+  assert.ok(summary.includes("› \\``a`\\`\\``a`\\`\\`\\``a`"));
   assert.ok(summary.includes("› ``ab`a`a"));
   const edge = renderSummary([record(" \u00a0* "), record("user@example.com_x"), record(allRuns + " www.example.com/a_b")], { top: 1 });
   assert.ok(edge.includes("› `  \u00a0*  `"));
   assert.ok(edge.includes("› `user@example.com_x`"));
-  assert.ok(edge.includes(" www&#46;example.com/a\\_b"));
+  assert.ok(edge.includes("`  www.example.com/a_b `\n"));
   const email = renderSummary([record(allRuns + " user@example.com")], { top: 1 });
-  assert.ok(email.includes(" user&#64;example.com"));
+  assert.ok(email.includes("`  user@example.com `\n"));
 });
 
 test("reports run-level errors such as the global timeout", () => {

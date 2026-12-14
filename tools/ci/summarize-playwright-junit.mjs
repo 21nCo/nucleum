@@ -82,25 +82,34 @@ export function parseRunErrors(json) {
 /** The longest backtick run cmark-gfm reads as a code span delimiter. */
 const maxFence = 80;
 
+/** A code span around text, padded when it starts or ends with a backtick or space (unless it is only spaces). */
+function codeSpan(text, fenceLength) {
+  const fence = "`".repeat(fenceLength);
+  const pad = /^[` ]|[` ]$/.test(text) && !/^ +$/.test(text) ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 /**
  * One line of Markdown that renders as the literal text. Text without inline Markdown characters stays as it is;
  * other text becomes an inline code span whose backtick fence length doesn't occur inside, so no escape, emphasis,
- * HTML or autolink applies. Table cells also escape pipes, which GFM splits on before
- * reading code spans. Text that would need a fence longer than cmark-gfm accepts falls back to backslash escapes,
- * with the dot of `www.` and every `@` written as entities so no autolink forms.
+ * HTML or autolink applies. Table cells also escape pipes, which GFM splits on before reading code spans. Text that
+ * would need a fence longer than cmark-gfm accepts is split instead: each backtick run is written as escaped
+ * backticks and each stretch between runs becomes its own single-backtick code span.
  */
 function literal(value, { table = false } = {}) {
   const text = value.replace(/\r\n?|\n/g, " ");
   if (!/[\\`*_[\]<>|~&]/.test(text)) return text;
+  const body = table ? text.replaceAll("|", String.raw`\|`) : text;
   const runLengths = new Set();
-  for (const [run] of text.matchAll(/`+/g)) runLengths.add(run.length);
+  for (const [run] of body.matchAll(/`+/g)) runLengths.add(run.length);
   let fenceLength = 1;
   while (runLengths.has(fenceLength)) fenceLength += 1;
-  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`).replace(/www\./gi, (prefix) => `${prefix.slice(0, 3)}&#46;`).replaceAll("@", "&#64;");
-  const fence = "`".repeat(fenceLength);
-  const pad = /^[` ]|[` ]$/.test(text) && !/^ +$/.test(text) ? " " : "";
-  const body = table ? text.replaceAll("|", String.raw`\|`) : text;
-  return `${fence}${pad}${body}${pad}${fence}`;
+  if (fenceLength <= maxFence) return codeSpan(body, fenceLength);
+  return body
+    .split(/(`+)/)
+    .filter((part) => part !== "")
+    .map((part) => (part.startsWith("`") ? String.raw`\``.repeat(part.length) : codeSpan(part, 1)))
+    .join("");
 }
 
 /** Render the ranked failing spec files without changing the test order. */
