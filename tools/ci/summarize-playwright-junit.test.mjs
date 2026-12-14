@@ -57,6 +57,12 @@ test("escapes backslashes and pipes in the Markdown summary", () => {
   ]);
   assert.ok(summary.includes(String.raw`| nucleum | focus\\fixtures\|review.spec.ts | 1 |`));
   assert.ok(summary.includes("first line second line third line"));
+  assert.ok(summary.includes(String.raw`- nucleum: focus\fixtures|review.spec.ts › first line`));
+});
+
+test("keeps run error text unescaped in the Markdown list", () => {
+  const summary = renderSummary([], { runErrors: [{ product: "nucleum", shard: "1", message: "expected `\\d+|x`" }] });
+  assert.ok(summary.includes("- nucleum shard 1: expected `\\d+|x`"));
 });
 
 test("reports run-level errors such as the global timeout", () => {

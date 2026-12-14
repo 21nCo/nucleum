@@ -79,12 +79,14 @@ export function parseRunErrors(json) {
   }
 }
 
+/** Put text on one line for a Markdown list item, keeping its characters as they are. */
+function oneLine(value) {
+  return value.replace(/\r\n?|\n/g, " ");
+}
+
 /** Escape backslashes before adding the Markdown escape for a table separator. */
 function escapeCell(value) {
-  return value
-    .replaceAll("\\", String.raw`\\`)
-    .replaceAll("|", String.raw`\|`)
-    .replace(/\r\n?|\n/g, " ");
+  return oneLine(value.replaceAll("\\", String.raw`\\`).replaceAll("|", String.raw`\|`));
 }
 
 /** Render the ranked failing spec files without changing the test order. */
@@ -132,7 +134,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   if (runErrors.length > 0) {
     lines.push("## Shards ended early or with run errors (their skipped counts include unfinished tests)", "");
-    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${escapeCell(entry.message)}`);
+    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${oneLine(entry.message)}`);
     lines.push("");
   }
 
@@ -141,7 +143,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   lines.push(`## Failing tests (first ${Math.min(top * 3, failed.length)} of ${failed.length})`, "");
   for (const record of failed.slice(0, top * 3)) {
-    lines.push(`- ${record.product}: ${escapeCell(record.file)} › ${escapeCell(record.title)}`);
+    lines.push(`- ${record.product}: ${oneLine(record.file)} › ${oneLine(record.title)}`);
   }
   if (failed.length === 0) lines.push("None.");
   lines.push("");
