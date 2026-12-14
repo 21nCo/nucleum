@@ -205,6 +205,7 @@ function playwrightEnv(product, baseUrl) {
   const env = {
     ...process.env,
     APP_BASE_URL: baseUrl,
+    E2E_STATIC_BUILD: "true",
     PRODUCT: product
   };
 

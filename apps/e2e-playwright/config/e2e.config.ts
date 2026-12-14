@@ -8,6 +8,9 @@ export const e2eProducts = [
 
 export type E2EProduct = (typeof e2eProducts)[number];
 
+/** Whether Playwright is running against the static product runner. */
+export const isStaticE2EBuild = process.env.E2E_STATIC_BUILD === "true";
+
 export type SurfaceKey =
   | "calendar"
   | "calendar.layout.classic"

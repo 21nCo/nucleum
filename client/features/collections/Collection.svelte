@@ -74,6 +74,7 @@
   import { Action } from "@nucleum/client/config/action.enum";
   import InlineSearchBar from "@21n/ui/elements/InlineSearchBar.svelte";
   import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
+  import { registerCollectionEditFinisher } from "@nucleum/features/collections/collection-edit-finish";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { Product } from "@nucleum/client/config/product.type";
@@ -410,13 +411,32 @@
     isStickied = positionFromTop !== undefined ? positionFromTop <= 0 : false;
   }
 
-  async function closeEditMode() {
+  /**
+   * Saves the title typed in edit mode. Done awaits it before leaving edit
+   * mode, and it is registered as the collection's edit mode finisher so
+   * other ways out, such as the edit mode shortcut, save it first too.
+   */
+  async function saveEditedLabel() {
     const label = $collection.label?.trim();
     if (label) {
       await collection.modify({ label });
     }
+  }
+
+  async function closeEditMode() {
+    await saveEditedLabel();
     collection.toggleEditMode(false);
   }
+
+  const collectionId = $derived($collection.id?.toString());
+
+  $effect(() => {
+    if (!collectionId) return;
+    return registerCollectionEditFinisher(collectionId, {
+      isInEditMode: () => Boolean($collection.isInEditMode),
+      saveTitle: saveEditedLabel
+    });
+  });
 
   async function onViewSwitch() {
     logger.log({ at: "onViewSwitch", selectedViewId });

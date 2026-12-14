@@ -272,7 +272,9 @@ export async function reloadActiveSession(page: Page) {
       state: live.state
     });
     sessionId = live.currentSessionId;
-  }, "The running session, its active item, and its phase are persisted before reload").toPass({ timeout: 10_000 });
+  }, "The running session, its active item, and its phase are persisted before reload").toPass(
+    { timeout: 10_000 }
+  );
   await page.reload({ waitUntil: "domcontentloaded" });
   await expectAnyLocatorVisible(
     [
@@ -714,4 +716,21 @@ export async function assertFocusSessionInTimeline(
   await expect(
     page.getByText(objectiveName, { exact: true }).first()
   ).toBeVisible({ timeout: 10_000 });
+}
+
+/** Reads whether DataFn has saved a focus record as starred, or undefined when it is missing. */
+export async function readFocusResourceStarred(
+  page: Page,
+  resource: "objective" | "task",
+  id: string
+) {
+  return page.evaluate(
+    async ({ modulePath, resource, id }) => {
+      const { datafn } = await import(modulePath);
+      const result = await datafn.table(resource).query({ filters: { id } });
+      const record = result.data?.[0];
+      return record ? Boolean(record.isStarred) : undefined;
+    },
+    { modulePath: datafnStorePath, resource, id }
+  );
 }

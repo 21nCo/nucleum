@@ -15,7 +15,7 @@
     "@nucleum/shared-state": "*",
     "@21n/ui": "*",
     "svelte": "^5.55.0",
-    "@sveltejs/kit": "^2.55.0",
+    "@sveltejs/kit": "^2.70.4",
     "@fontsource-variable/space-grotesk": "^5.2.6",
     "@fontsource-variable/hanken-grotesk": "^5.1.0",
     "@fontsource-variable/sen": "^5.2.6",

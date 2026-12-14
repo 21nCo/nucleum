@@ -1,10 +1,10 @@
 import path from "node:path";
 
-import { defineConfig } from "vitest/config";
+import { defineProject } from "vitest/config";
 
-import { alias, basePlugins, baseSetupFile, coverageConfig, repoRoot } from "../vitest.base";
+import { alias, basePlugins, baseSetupFile, repoRoot } from "../vitest.base";
 
-export default defineConfig({
+export default defineProject({
   root: repoRoot,
   plugins: basePlugins,
   resolve: { alias },
@@ -15,7 +15,6 @@ export default defineConfig({
     name: "server",
     setupFiles: [baseSetupFile, path.join(__dirname, "../server/setup.ts")],
     include: ["server/**/*.test.ts", "server/**/*.spec.ts"],
-    exclude: ["**/node_modules/**", "**/.turbo/**", "**/dist/**"],
-    coverage: coverageConfig("server")
+    exclude: ["**/node_modules/**", "**/.turbo/**", "**/dist/**"]
   }
 });
