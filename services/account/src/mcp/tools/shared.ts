@@ -22,7 +22,8 @@ export interface CurrentFocusSession {
   type: 'COUNTDOWN' | 'COUNTUP' | 'PREDEFINED_INTERVALS';
   startedAt: string;
   plannedDurationSeconds: number | null;
-  focusItemIds: string[];
+  /** Null when the stored focus items cannot be tied to this session. */
+  focusItemIds: string[] | null;
 }
 
 /**

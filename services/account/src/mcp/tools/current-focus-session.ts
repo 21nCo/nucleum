@@ -61,7 +61,7 @@ export async function readCurrentFocusSession(
     type,
     startedAt: startedAt.toISOString(),
     plannedDurationSeconds: duration,
-    focusItemIds: activeFocusItemIds(focusItems)
+    focusItemIds: activeFocusItemIds(focusItems, id)
   };
 }
 
@@ -73,9 +73,10 @@ function kvValue(result: unknown): unknown {
   return row.value;
 }
 
-function activeFocusItemIds(value: unknown): string[] {
-  if (value == null || (isRecord(value) && value.items === undefined)) return [];
-  if (!isRecord(value) || !Array.isArray(value.items)) throw invalidSnapshot();
+function activeFocusItemIds(value: unknown, sessionId: string): string[] | null {
+  if (!isRecord(value) || value.sessionId !== sessionId) return null;
+  if (value.items === undefined) return [];
+  if (!Array.isArray(value.items)) throw invalidSnapshot();
   return value.items.map((item: unknown) => {
     if (!isRecord(item) || typeof item.id !== 'string' || item.id.length === 0) throw invalidSnapshot();
     return item.id;
@@ -99,7 +100,7 @@ export function currentFocusSessionTool(app: Exclude<InterfaceApp, 'memotron'>):
   return {
     name: 'current_focus_session',
     title: 'Get the current focus session',
-    description: 'Returns the running session with its id, timer type, start time, planned duration in seconds, and active focus item ids. The planned duration is null for an open-ended timer. Returns { session: null } when no session is running.',
+    description: 'Returns the running session with its id, timer type, start time, planned duration in seconds, and active focus item ids. focusItemIds is null when the stored items cannot be tied to the running session. The planned duration is null for an open-ended timer. Returns { session: null } when no session is running.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: readAnnotations,
     metadata: { [SCOPES_METADATA]: [interfaceContract[app].scopes.read] },

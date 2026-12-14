@@ -466,7 +466,7 @@
     {
       "name": "current_focus_session",
       "title": "Get the current focus session",
-      "description": "Returns the running session with its id, timer type, start time, planned duration in seconds, and active focus item ids. The planned duration is null for an open-ended timer. Returns { session: null } when no session is running.",
+      "description": "Returns the running session with its id, timer type, start time, planned duration in seconds, and active focus item ids. focusItemIds is null when the stored items cannot be tied to the running session. The planned duration is null for an open-ended timer. Returns { session: null } when no session is running.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -2028,5 +2028,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "77f0d70d986c7c17d1fda665aacadfab80bf16fcd14011de685fc29904f6b89b"
+  "hash": "6bb9002bbcd635d8ba0fdd76625258b119d9e4f86393482a9365b15aa72dcfdb"
 }

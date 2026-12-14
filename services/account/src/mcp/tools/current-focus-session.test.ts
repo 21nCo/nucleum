@@ -288,24 +288,6 @@ describe('focus KV policy', () => {
 });
 
 describe(toolName, () => {
-  it.each([
-    { type: 'COUNTDOWN', start: startedAt, plannedDuration: 1500, expectedDuration: 1500 },
-    { type: 'COUNTUP', start: Date.parse(startedAt), plannedDuration: 0, expectedDuration: null }
-  ])('returns a running $type for both supported apps', async ({ expectedDuration, ...timer }) => {
-    await seedKv(sessionKey, { ...running, ...timer });
-    for (const [app, headers] of [['pointron', pointron], ['nucleum', nucleum]] as const) {
-      await withClient(app, headers, async (client) => {
-        const result = await client.callTool(toolName, {});
-        expect(result.structuredContent).toEqual({
-          session: {
-            id: running.currentSessionId, startedAt, type: timer.type,
-            plannedDurationSeconds: expectedDuration, focusItemIds: ['task:test']
-          }
-        });
-      });
-    }
-  });
-
   it('does not read a running snapshot from another namespace', async () => {
     await seedKv(sessionKey, { ...running, type: 'COUNTUP', plannedDuration: 0 });
     const owner = await signUpAccount(fetchApp, 'empty-focus-session@example.test');
@@ -324,6 +306,35 @@ describe(toolName, () => {
     });
 
     afterEach(() => isolated.services.close());
+
+    describe.each(['pointron', 'nucleum'] as const)('%s running sessions', (app) => {
+      const countdown = { type: 'COUNTDOWN', start: startedAt, plannedDuration: 1500, expectedDuration: 1500 };
+      const countup = { type: 'COUNTUP', start: Date.parse(startedAt), plannedDuration: 0, expectedDuration: null };
+
+      it.each([
+        { ...countdown, name: 'matching countdown', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
+        { ...countup, name: 'matching open-ended timer', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
+        { ...countdown, name: 'legacy items without a session ID', itemSessionId: undefined, expectedIds: null },
+        { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null }
+      ])('returns the session with $name', async ({ itemSessionId, expectedIds, expectedDuration, type, start, plannedDuration }) => {
+        await seedKv(sessionKey, { ...running, type, start, plannedDuration }, owner, handle);
+        await seedKv(itemsKey, {
+          sessionId: itemSessionId,
+          items: [{ id: 'task:test' }],
+          removedItems: [{ id: 'task:removed' }]
+        }, owner, handle);
+        const token = await createAppKey(handle, owner, [`${app}:read`]);
+        await connect(app, token, async (client) => {
+          const result = await client.callTool(toolName, {});
+          expect(result.structuredContent).toEqual({
+            session: {
+              id: running.currentSessionId, startedAt, type,
+              plannedDurationSeconds: expectedDuration, focusItemIds: expectedIds
+            }
+          });
+        });
+      });
+    });
 
     it.each<{
       name: string;
