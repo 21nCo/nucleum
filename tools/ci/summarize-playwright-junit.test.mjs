@@ -35,7 +35,7 @@ test("summary counts per app, flags apps with no results and ranks failing files
   const summary = renderSummary(records, { shardsByProduct: { nucleum: 2 } });
   assert.match(summary, /\| nucleum \| 2 \| 2 \| 1 \| 1 \|/);
   assert.match(summary, /\| pointron \| 0 \(no results\) \| 0 \| 0 \| 0 \|/);
-  assert.match(summary, /\| nucleum \| `focus\/a\.spec\.ts` \| 1 \|/);
+  assert.match(summary, /\| nucleum \| focus\/a\.spec\.ts \| 1 \|/);
 });
 
 test("ignores markup-like text inside CDATA output", () => {
@@ -46,7 +46,7 @@ test("ignores markup-like text inside CDATA output", () => {
   assert.deepEqual(parseJunit(noisy).map((c) => c.status), ["passed", "failed"]);
 });
 
-test("renders summary text as literal code spans", () => {
+test("renders summary text with Markdown characters as literal code spans", () => {
   const summary = renderSummary(
     [
       { product: "nucleum", file: "focus\\fixtures|review_spec.ts", title: "first line\rsecond line\nthird line", status: "failed" },
@@ -60,8 +60,8 @@ test("renders summary text as literal code spans", () => {
     }
   );
   assert.ok(summary.includes("| nucleum | `focus\\fixtures\\|review_spec.ts` | 1 |"));
-  assert.ok(summary.includes("- nucleum: `focus\\fixtures|review_spec.ts` › `first line second line third line`"));
-  assert.ok(summary.includes("- nucleum: `a.spec.ts` › ``match \\| exactly, expected \\`literal\\` <b>*x*</b>``"));
+  assert.ok(summary.includes("- nucleum: `focus\\fixtures|review_spec.ts` › first line second line third line"));
+  assert.ok(summary.includes("- nucleum: a.spec.ts › ``match \\| exactly, expected \\`literal\\` <b>*x*</b>``"));
   assert.ok(summary.includes("- nucleum shard 1: `` expected `\\d+|x` ``"));
   assert.ok(summary.includes("- nucleum shard 2: `see https://example.com/search?q=foo_bar&mode=full`"));
 });
@@ -69,20 +69,24 @@ test("renders summary text as literal code spans", () => {
 test("picks an unused fence length and handles unusual titles", () => {
   const record = (title) => ({ product: "nucleum", file: "a.spec.ts", title, status: "failed" });
   const allRuns = Array.from({ length: 80 }, (_, index) => "`".repeat(index + 1)).join("a");
-  const summary = renderSummary([record("a ` b `` c"), record("    "), record(allRuns), record("ab" + "`a".repeat(150000))], { top: 2 });
+  const summary = renderSummary([record("a ` b `` c"), record("    "), record("`"), record(allRuns), record("ab" + "`a".repeat(150000))], { top: 2 });
   assert.ok(summary.includes("› ```a ` b `` c```"));
-  assert.ok(summary.includes("› `    `"));
+  assert.ok(summary.includes("› `` ` ``"));
+  assert.ok(summary.includes("›     \n"));
   assert.ok(summary.includes("› \\`a\\`\\`a"));
   assert.ok(summary.includes("› ``ab`a`a"));
-  const edge = renderSummary([record(" \u00a0 "), record(allRuns + " www.example.com/a_b")], { top: 1 });
-  assert.ok(edge.includes("› `  \u00a0  `"));
+  const edge = renderSummary([record(" \u00a0* "), record("user@example.com_x"), record(allRuns + " www.example.com/a_b")], { top: 1 });
+  assert.ok(edge.includes("› `  \u00a0*  `"));
+  assert.ok(edge.includes("› `user@example.com_x`"));
   assert.ok(edge.includes(" www&#46;example.com/a\\_b"));
+  const email = renderSummary([record(allRuns + " user@example.com")], { top: 1 });
+  assert.ok(email.includes(" user&#64;example.com"));
 });
 
 test("reports run-level errors such as the global timeout", () => {
   assert.deepEqual(parseRunErrors('{"errors":[{"message":"Timed out waiting 3900s\\nmore"}]}'), ["Timed out waiting 3900s"]);
   const summary = renderSummary([], { runErrors: [{ product: "nucleum", shard: "2", message: "Timed out" }] });
-  assert.match(summary, /nucleum shard 2: `Timed out`/);
+  assert.match(summary, /nucleum shard 2: Timed out/);
 });
 
 test("summarizeDirectory attributes run errors and lists missing shards", () => {
@@ -92,7 +96,7 @@ test("summarizeDirectory attributes run errors and lists missing shards", () => 
     fs.writeFileSync(path.join(dir, "report-nucleum-2.json"), '{"errors":[{"message":"Timed out waiting 3900s"}]}');
     assert.equal(productOfFile("x/report-pointron-1.json"), "pointron");
     const summary = summarizeDirectory(dir);
-    assert.match(summary, /- nucleum shard 2: `Timed out waiting 3900s`/);
+    assert.match(summary, /- nucleum shard 2: Timed out waiting 3900s/);
     assert.match(summary, /- pointron shard 1\n/);
     assert.match(summary, /- nucleum shard 2\n/);
   } finally {

@@ -83,18 +83,20 @@ export function parseRunErrors(json) {
 const maxFence = 80;
 
 /**
- * One line of Markdown that renders as the literal text: an inline code span whose backtick fence length doesn't occur
- * inside, so no escape, emphasis, HTML or autolink applies. Table cells also escape pipes, which GFM splits on before
- * reading code spans. Text that would need a fence longer than cmark-gfm accepts falls back to backslash escapes.
+ * One line of Markdown that renders as the literal text. Text without inline Markdown characters stays as it is;
+ * other text becomes an inline code span whose backtick fence length doesn't occur inside, so no escape, emphasis,
+ * HTML or autolink applies. Table cells also escape pipes, which GFM splits on before
+ * reading code spans. Text that would need a fence longer than cmark-gfm accepts falls back to backslash escapes,
+ * with the dot of `www.` and every `@` written as entities so no autolink forms.
  */
 function literal(value, { table = false } = {}) {
   const text = value.replace(/\r\n?|\n/g, " ");
-  if (text === "") return "";
+  if (!/[\\`*_[\]<>|~&]/.test(text)) return text;
   const runLengths = new Set();
   for (const [run] of text.matchAll(/`+/g)) runLengths.add(run.length);
   let fenceLength = 1;
   while (runLengths.has(fenceLength)) fenceLength += 1;
-  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`).replace(/www\./gi, (prefix) => `${prefix.slice(0, 3)}&#46;`);
+  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`).replace(/www\./gi, (prefix) => `${prefix.slice(0, 3)}&#46;`).replaceAll("@", "&#64;");
   const fence = "`".repeat(fenceLength);
   const pad = /^[` ]|[` ]$/.test(text) && !/^ +$/.test(text) ? " " : "";
   const body = table ? text.replaceAll("|", String.raw`\|`) : text;
