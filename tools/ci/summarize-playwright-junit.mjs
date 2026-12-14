@@ -79,19 +79,26 @@ export function parseRunErrors(json) {
   }
 }
 
+/** The longest backtick run cmark-gfm reads as a code span delimiter. */
+const maxFence = 80;
+
 /**
- * One line of Markdown that renders as the literal text: an inline code span whose backtick fence is longer than any
- * backtick run inside, so no escape, emphasis, HTML or autolink applies. Table cells also escape pipes, which GFM
- * splits on before reading code spans.
+ * One line of Markdown that renders as the literal text: an inline code span whose backtick fence length doesn't occur
+ * inside, so no escape, emphasis, HTML or autolink applies. Table cells also escape pipes, which GFM splits on before
+ * reading code spans. Text that would need a fence longer than cmark-gfm accepts falls back to backslash escapes.
  */
 function literal(value, { table = false } = {}) {
-  let text = value.replace(/\r\n?|\n/g, " ");
+  const text = value.replace(/\r\n?|\n/g, " ");
   if (text === "") return "";
-  if (table) text = text.replaceAll("|", String.raw`\|`);
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(longestRun + 1);
-  const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
-  return `${fence}${pad}${text}${pad}${fence}`;
+  const runLengths = new Set();
+  for (const [run] of text.matchAll(/`+/g)) runLengths.add(run.length);
+  let fenceLength = 1;
+  while (runLengths.has(fenceLength)) fenceLength += 1;
+  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`);
+  const fence = "`".repeat(fenceLength);
+  const pad = /^[` ]|[` ]$/.test(text) && text.trim() !== "" ? " " : "";
+  const body = table ? text.replaceAll("|", String.raw`\|`) : text;
+  return `${fence}${pad}${body}${pad}${fence}`;
 }
 
 /** Render the ranked failing spec files without changing the test order. */

@@ -66,6 +66,16 @@ test("renders summary text as literal code spans", () => {
   assert.ok(summary.includes("- nucleum shard 2: `see https://example.com/search?q=foo_bar&mode=full`"));
 });
 
+test("picks an unused fence length and handles unusual titles", () => {
+  const record = (title) => ({ product: "nucleum", file: "a.spec.ts", title, status: "failed" });
+  const allRuns = Array.from({ length: 80 }, (_, index) => "`".repeat(index + 1)).join("a");
+  const summary = renderSummary([record("a ` b `` c"), record("    "), record(allRuns), record("ab" + "`a".repeat(150000))], { top: 2 });
+  assert.ok(summary.includes("› ```a ` b `` c```"));
+  assert.ok(summary.includes("› `    `"));
+  assert.ok(summary.includes("› \\`a\\`\\`a"));
+  assert.ok(summary.includes("› ``ab`a`a"));
+});
+
 test("reports run-level errors such as the global timeout", () => {
   assert.deepEqual(parseRunErrors('{"errors":[{"message":"Timed out waiting 3900s\\nmore"}]}'), ["Timed out waiting 3900s"]);
   const summary = renderSummary([], { runErrors: [{ product: "nucleum", shard: "2", message: "Timed out" }] });
