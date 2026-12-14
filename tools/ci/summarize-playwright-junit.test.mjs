@@ -57,12 +57,16 @@ test("escapes backslashes and pipes in the Markdown summary", () => {
   ]);
   assert.ok(summary.includes(String.raw`| nucleum | focus\\fixtures\|review.spec.ts | 1 |`));
   assert.ok(summary.includes("first line second line third line"));
-  assert.ok(summary.includes(String.raw`- nucleum: focus\fixtures|review.spec.ts › first line`));
+  assert.ok(summary.includes(String.raw`- nucleum: focus\\fixtures|review.spec.ts › first line`));
 });
 
-test("keeps run error text unescaped in the Markdown list", () => {
-  const summary = renderSummary([], { runErrors: [{ product: "nucleum", shard: "1", message: "expected `\\d+|x`" }] });
-  assert.ok(summary.includes("- nucleum shard 1: expected `\\d+|x`"));
+test("escapes backslashes in list text but not inside code spans", () => {
+  const summary = renderSummary(
+    [{ product: "nucleum", file: "a.spec.ts", title: String.raw`match \| exactly`, status: "failed" }],
+    { runErrors: [{ product: "nucleum", shard: "1", message: String.raw`C:\tmp failed: expected ` + "`" + String.raw`\d+|x` + "`" }] }
+  );
+  assert.ok(summary.includes(String.raw`- nucleum: a.spec.ts › match \\| exactly`));
+  assert.ok(summary.includes(String.raw`- nucleum shard 1: C:\\tmp failed: expected ` + "`" + String.raw`\d+|x` + "`"));
 });
 
 test("reports run-level errors such as the global timeout", () => {

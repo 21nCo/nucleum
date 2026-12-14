@@ -79,14 +79,38 @@ export function parseRunErrors(json) {
   }
 }
 
-/** Put text on one line for a Markdown list item, keeping its characters as they are. */
-function oneLine(value) {
-  return value.replace(/\r\n?|\n/g, " ");
+/** Escape backslashes outside inline code spans, so the rendered text keeps them; code spans show their text as is. */
+function escapeBackslashes(value) {
+  let out = "";
+  let index = 0;
+  while (index < value.length) {
+    const tick = value.indexOf("`", index);
+    if (tick === -1) return out + value.slice(index).replaceAll("\\", String.raw`\\`);
+    out += value.slice(index, tick).replaceAll("\\", String.raw`\\`);
+    let runEnd = tick;
+    while (value[runEnd] === "`") runEnd += 1;
+    const run = value.slice(tick, runEnd);
+    let close = value.indexOf(run, runEnd);
+    while (close !== -1 && (value[close - 1] === "`" || value[close + run.length] === "`")) close = value.indexOf(run, close + 1);
+    if (close === -1) {
+      out += run;
+      index = runEnd;
+    } else {
+      out += value.slice(tick, close + run.length);
+      index = close + run.length;
+    }
+  }
+  return out;
 }
 
-/** Escape backslashes before adding the Markdown escape for a table separator. */
+/** Text for a Markdown list item: one line, backslashes kept as written. */
+function escapeText(value) {
+  return escapeBackslashes(value).replace(/\r\n?|\n/g, " ");
+}
+
+/** Text for a Markdown table cell: as escapeText, plus the escape for a table separator. */
 function escapeCell(value) {
-  return oneLine(value.replaceAll("\\", String.raw`\\`).replaceAll("|", String.raw`\|`));
+  return escapeText(value).replaceAll("|", String.raw`\|`);
 }
 
 /** Render the ranked failing spec files without changing the test order. */
@@ -134,7 +158,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   if (runErrors.length > 0) {
     lines.push("## Shards ended early or with run errors (their skipped counts include unfinished tests)", "");
-    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${oneLine(entry.message)}`);
+    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${escapeText(entry.message)}`);
     lines.push("");
   }
 
@@ -143,7 +167,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   lines.push(`## Failing tests (first ${Math.min(top * 3, failed.length)} of ${failed.length})`, "");
   for (const record of failed.slice(0, top * 3)) {
-    lines.push(`- ${record.product}: ${oneLine(record.file)} › ${oneLine(record.title)}`);
+    lines.push(`- ${record.product}: ${escapeText(record.file)} › ${escapeText(record.title)}`);
   }
   if (failed.length === 0) lines.push("None.");
   lines.push("");
