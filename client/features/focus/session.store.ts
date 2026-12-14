@@ -1340,8 +1340,12 @@ export const lastActiveObjectiveIdForEditing = writable<IRecordId | undefined>(
   undefined
 );
 
-export const focusItemsStore = new FocusItemsStore((id) =>
-  lastActiveObjectiveIdForEditing.set(id)
+export const focusItemsStore = new FocusItemsStore(
+  (id) => lastActiveObjectiveIdForEditing.set(id),
+  () => {
+    const session = activeSession.get();
+    return session.isSessionRunning ? session.currentSessionId : undefined;
+  }
 );
 
 function addToRecentFocusItems(logs: ISessionLogCapture[]) {

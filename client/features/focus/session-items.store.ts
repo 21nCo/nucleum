@@ -37,7 +37,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     { defaultValue: { ...seedFocusItemsStore } }
   );
 
-  constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
+  constructor(
+    private readonly onObjectiveSelected: (id: IRecordId) => void,
+    private readonly getRunningSessionId: () => string | undefined
+  ) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
     this.signal.subscribe((value) => {
@@ -81,7 +84,23 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     this._set({ ...data });
   }
 
-  async modify(
+  /** Refreshes a stale list before any of its items can be edited. */
+  private getEditableItems() {
+    const current = this.get();
+    const runningSessionId = this.getRunningSessionId();
+    if (
+      runningSessionId &&
+      current.sessionId != null &&
+      current.sessionId !== runningSessionId
+    ) {
+      if (this.pendingWrites > 0) this.refreshAfterWrites = true;
+      else void this.loadPersistedItems();
+      return;
+    }
+    return current;
+  }
+
+  private async modify(
     n: Partial<IFocusItemsStore>,
     params: {
       isPersist?: boolean;
@@ -93,12 +112,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   ) {
     const current = this.get();
     const next = { ...current, ...n };
+    const editsItems = n.items !== undefined || n.removedItems !== undefined;
+    if (editsItems && n.sessionId === undefined) {
+      next.sessionId = this.getRunningSessionId() ?? current.sessionId;
+    }
     this._set(next);
     if (params.isPreventCachingDefault) return;
     const patch =
-      n.items !== undefined ||
-      n.removedItems !== undefined ||
-      n.sessionId !== undefined
+      editsItems || n.sessionId !== undefined
         ? {
             ...n,
             sessionId: next.sessionId ?? null,
@@ -125,9 +146,11 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     }
   }
 
-  /** Persists the staged items under the ID of the session being started. */
-  bindSession(sessionId: string) {
-    return this.modify({ sessionId });
+  /** Saves the staged list at start and reloads it if the bind fails. */
+  async bindSession(sessionId: string) {
+    if (!this.getEditableItems()) return;
+    const result = await this.modify({ sessionId });
+    if (result?.ok === false) await this.loadPersistedItems();
   }
 
   reset(isPersist: boolean = false) {
@@ -171,7 +194,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
     let id = generateResourceId(Resource.task);
-    await this.addTask(id, objectiveId);
+    if (!(await this.addTask(id, objectiveId))) return [];
     const task: ITaskCapture = {
       id,
       label,
@@ -193,7 +216,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async addTask(id: IRecordId, objectiveId?: IRecordId) {
-    let n = this.get();
+    const n = this.getEditableItems();
+    if (!n) return false;
     if (n.items.some(resourceInList(id)))
       throw new Error("Task already exists");
     let blocks:
@@ -239,11 +263,12 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       ]
     });
     if (objectiveId) this.onObjectiveSelected(objectiveId);
+    return true;
   }
 
   async addObjective(id: IRecordId) {
-    let n = this.get();
-    if (n.items.some(resourceInList(id))) return;
+    const n = this.getEditableItems();
+    if (!n || n.items.some(resourceInList(id))) return;
 
     const removedObjective = n.removedItems?.find(resourceInList(id));
     if (removedObjective) {
@@ -253,19 +278,20 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     } else {
       n.items.push({ id, tasks: [], blocks: [] });
     }
-    this.modify(n);
+    this.modify({ items: n.items, removedItems: n.removedItems });
     this.onObjectiveSelected(id);
   }
   async resetToPresetObjectives(ids: IRecordId[]) {
-    let n = this.get();
-    n.items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-    this.modify(n);
+    if (!this.getEditableItems()) return;
+    const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
+    this.modify({ items });
     this.onObjectiveSelected(ids[0]);
     appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
   }
 
   async appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
-    let n = this.get();
+    const n = this.getEditableItems();
+    if (!n) return;
     const items = n.items.map((item) => {
       if (isSameResource(item.id, id)) {
         item.blocks = [...(item.blocks ?? []), block];
@@ -277,7 +303,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async removeFocusItem(id: IRecordId) {
-    let n = this.get();
+    const n = this.getEditableItems();
     if (!n || n.items.length === 0) return;
     const removedItem = n.items.find((item) => isSameResource(item.id, id));
     if (!removedItem) return;
@@ -312,7 +338,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       return item;
     });
 
-    this.modify(n);
+    this.modify({ items: n.items, removedItems: n.removedItems });
   }
 
   async propagateDependencyChanges(data: any) {
@@ -327,8 +353,9 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
-    let n = this.get();
+    const n = this.getEditableItems();
     if (
+      !n ||
       !fromId ||
       !toId ||
       !n.items.some(resourceInList(fromId)) ||
@@ -351,7 +378,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     fromId: IRecordId,
     toId: IRecordId
   ) {
-    let n = this.get();
+    const n = this.getEditableItems();
+    if (!n) return;
     const objectiveItem = n.items.find(resourceInList(objectiveId));
     if (
       !objectiveItem ||
