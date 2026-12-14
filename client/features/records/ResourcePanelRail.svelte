@@ -6,6 +6,7 @@
   import type { ISelectItem } from "@21n/ui/elements/select/select.type";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
   import type { ContextZoneViews } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
 
   let {
     panels,
@@ -22,9 +23,14 @@
     onPresence?: (isShown: boolean) => void;
   } = $props();
 
+  const panelRailHost = getPanelRailHost();
+
   $effect(() => {
     const report = onPresence;
-    untrack(() => report?.(true));
+    untrack(() => {
+      report?.(true);
+      if (panelRailHost) panelRailHost.placement = "side";
+    });
     return () => untrack(() => report?.(false));
   });
 

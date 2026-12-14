@@ -86,7 +86,14 @@
     ($container && $container.width < resolveMinWidth(2)) ?? false
   );
   /** The view switcher rail; beside the sub-objectives panel when that panel shows. */
-  const panelRail = $derived(isConstrainedWidth ? undefined : panelRailHost.rail);
+  const isPanelSwitcherOnTop = $derived(panelRailHost.placement === "top");
+  const panelRail = $derived(
+    isConstrainedWidth || isPanelSwitcherOnTop ? undefined : panelRailHost.rail
+  );
+  /** The view switcher on top of the open view, the way the calendar day shows its panels. */
+  const panelHeader = $derived(
+    isPanelSwitcherOnTop ? panelRailHost.rail : undefined
+  );
   const isThreeColumned = $derived(
     ($container && $container.width >= resolveMinWidth(3)) ?? false
   );
@@ -237,6 +244,9 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
+            {#if panelHeader}
+              {@render panelHeader()}
+            {/if}
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(

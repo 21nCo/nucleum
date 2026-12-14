@@ -82,6 +82,10 @@
   const panelRailHost = getPanelRailHost();
   /** The view switcher rail that sits between the body and the right panel. */
   const panelRail = $derived(panelRailHost?.rail);
+  /** The switcher sits on top of the right panel instead of beside it. */
+  const isPanelSwitcherOnTop = $derived(
+    !!panelRail && panelRailHost?.placement === "top"
+  );
 
   /** Pane this view of the note is open in; its top bar reads the body title. */
   const bodyTitlePane = getContextZonePane();
@@ -408,12 +412,19 @@
           <div
             class={cn({
               contents: !panelRail,
-              "flex h-full shrink-0": !!panelRail
+              "flex h-full shrink-0": !!panelRail,
+              "flex-col border-l border-l-brs2": isPanelSwitcherOnTop
             })}
           >
           {#if panelRail}
             {@render panelRail()}
           {/if}
+          <div
+            class={cn({
+              contents: !isPanelSwitcherOnTop,
+              "flex flex-1 min-h-0 [&>*]:border-l-0": isPanelSwitcherOnTop
+            })}
+          >
           {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
             {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
               <NodeRightPane {node} {mdId} />
@@ -433,6 +444,7 @@
               </div>
             {/if}
           {/if}
+          </div>
           </div>
         </div>
       {/key}

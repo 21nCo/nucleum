@@ -49,6 +49,10 @@
   const isRightPaneShown = $derived(
     !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)
   );
+  /** The switcher sits on top of the side panel instead of beside it, and only while the side panel shows. */
+  const isPanelSwitcherOnTop = $derived(
+    !!panelRail && panelRailHost?.placement === "top"
+  );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
 
   function contextEventListener(event: string, data: any) {
@@ -112,7 +116,26 @@
       />
     </main>
   {/if}
-  {#if panelRail}
+  {#if isPanelSwitcherOnTop && panelRail}
+    {#if isRightPaneShown}
+      <div
+        class={cn("flex flex-col h-full border-l border-brs2", {
+          "shrink-0": !isConstrainedWidth,
+          "flex-1 min-w-0": isConstrainedWidth
+        })}
+      >
+        {@render panelRail()}
+        <div class="flex flex-1 min-h-0">
+          <MediaNodeRightPane
+            {node}
+            {accessMode}
+            {renderingDetails}
+            {isConstrainedWidth}
+          />
+        </div>
+      </div>
+    {/if}
+  {:else if panelRail}
     <div
       class={cn("flex shrink-0 h-full", {
         "border-r border-brs2": isRightPaneShown
@@ -121,7 +144,7 @@
       {@render panelRail()}
     </div>
   {/if}
-  {#if isRightPaneShown}
+  {#if isRightPaneShown && !isPanelSwitcherOnTop}
     <div
       class={cn({
         contents: !panelRail || !isConstrainedWidth,

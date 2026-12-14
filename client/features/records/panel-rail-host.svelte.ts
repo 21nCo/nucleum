@@ -9,7 +9,17 @@ const panelRailHostKey = Symbol("panel-rail-host");
  */
 export class PanelRailHost {
   rail = $state<Snippet | undefined>(undefined);
+  /**
+   * Where the layout puts the switcher: beside the right panel as a rail, or
+   * on top of the right panel as a header row. The rail and the header each
+   * set it when they mount, so a layout that leaves the header out does not
+   * flip it back.
+   */
+  placement = $state<PanelSwitcherPlacement>("side");
 }
+
+/** Beside the right panel as a vertical rail, or on top of it. */
+export type PanelSwitcherPlacement = "side" | "top";
 
 /** Gives the components of a resource page one shared rail host. */
 export function providePanelRailHost() {

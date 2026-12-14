@@ -11,6 +11,7 @@
   import view from "@21n/ui/environment/view.store";
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ResourcePanelRail from "@nucleum/features/records/ResourcePanelRail.svelte";
+  import ResourcePanelHeader from "@nucleum/features/records/ResourcePanelHeader.svelte";
   import { Variants } from "@iterbar/svelte";
   import { VerticalSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
   import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
@@ -174,16 +175,26 @@
 
 {#snippet panelTabsInTopBar()}{/snippet}
 
+{#snippet panelHeaderOnPanel()}
+  <ResourcePanelHeader
+    {panels}
+    {views}
+    onPresence={(isShown) => (panelRailCount += isShown ? 1 : -1)}
+  />
+{/snippet}
+
 {#snippet panelSwitcherSlot()}
   <Variants
     slot="resource-panel-switcher"
     variants={{
       rail: { snippet: panelRail },
-      "top-bar": { snippet: panelTabsInTopBar }
+      "top-bar": { snippet: panelTabsInTopBar },
+      "panel-top": { snippet: panelHeaderOnPanel }
     }}
     descriptions={{
       rail: "Vertical rail between the body and the right panel",
-      "top-bar": "Tabs in the top bar context zone, as now"
+      "top-bar": "Tabs in the top bar context zone, as now",
+      "panel-top": "Switcher on top of the right panel, like the calendar day's Timeline / Overview / Notes"
     }}
     default="rail"
   />

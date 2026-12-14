@@ -38,7 +38,9 @@
   const panelRailHost = getPanelRailHost();
   /** At a constrained width the sub-objectives panel is hidden, so the rail sits here at the body's right edge. */
   const panelRail = $derived(
-    isConstrainedWidth ? panelRailHost?.rail : undefined
+    isConstrainedWidth && panelRailHost?.placement !== "top"
+      ? panelRailHost?.rail
+      : undefined
   );
 
   const objectivePanel = $derived($objective?.panel);
