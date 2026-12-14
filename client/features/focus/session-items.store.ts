@@ -84,20 +84,21 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     this._set({ ...data });
   }
 
-  /** Refreshes a stale list before any of its items can be edited. */
-  private getEditableItems() {
-    const current = this.get();
+  /** Retries an edit against the refreshed list while the same session is running. */
+  private async editItems<T>(edit: (items: IFocusItemsStore) => T) {
     const runningSessionId = this.getRunningSessionId();
-    if (
-      runningSessionId &&
-      current.sessionId != null &&
-      current.sessionId !== runningSessionId
-    ) {
-      if (this.pendingWrites > 0) this.refreshAfterWrites = true;
-      else void this.loadPersistedItems();
-      return;
+    const canEdit = (items: IFocusItemsStore) =>
+      !runningSessionId ||
+      items.sessionId == null ||
+      items.sessionId === runningSessionId;
+    let current = this.get();
+    if (!canEdit(current)) {
+      await this.loadPersistedItems();
+      if (this.getRunningSessionId() !== runningSessionId) return;
+      current = this.get();
+      if (!canEdit(current)) return;
     }
-    return current;
+    return edit(current);
   }
 
   private async modify(
@@ -148,9 +149,13 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   /** Saves the staged list at start and reloads it if the bind fails. */
   async bindSession(sessionId: string) {
-    if (!this.getEditableItems()) return;
-    const result = await this.modify({ sessionId });
-    if (result?.ok === false) await this.loadPersistedItems();
+    try {
+      const result = await this.modify({ sessionId });
+      if (result?.ok) return;
+    } catch (error) {
+      logger.error({ at: "bindFocusItemsSession", error });
+    }
+    await this.loadPersistedItems();
   }
 
   reset(isPersist: boolean = false) {
@@ -216,129 +221,134 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async addTask(id: IRecordId, objectiveId?: IRecordId) {
-    const n = this.getEditableItems();
-    if (!n) return false;
-    if (n.items.some(resourceInList(id)))
-      throw new Error("Task already exists");
-    let blocks:
-      | {
-          start: number;
-          end: number;
-        }[]
-      | undefined = undefined;
-    const removedTask = n.removedItems?.find(resourceInList(id));
-    if (removedTask) {
-      n.removedItems =
-        n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
-      blocks = removedTask.blocks ?? [];
-    }
-
-    if (objectiveId && !n.items.some(resourceInList(objectiveId))) {
-      const removedObjective = n.removedItems?.find(
-        resourceInList(objectiveId)
-      );
-      if (removedObjective) {
+    const added = await this.editItems((n) => {
+      if (n.items.some(resourceInList(id)))
+        throw new Error("Task already exists");
+      let blocks:
+        | {
+            start: number;
+            end: number;
+          }[]
+        | undefined = undefined;
+      const removedTask = n.removedItems?.find(resourceInList(id));
+      if (removedTask) {
         n.removedItems =
-          n.removedItems?.filter(
-            (item) => !isSameResource(item, objectiveId)
-          ) ?? [];
-        n.items.push({ ...removedObjective, tasks: [] });
-      } else {
-        n.items.push({ id: objectiveId, tasks: [], blocks: [] });
+          n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
+        blocks = removedTask.blocks ?? [];
       }
-    }
 
-    this.modify({
-      items: [
-        ...(n.items.map((x: IFocusItem) => {
-          if (objectiveId && isSameResource(x.id, objectiveId))
-            x.tasks = [...(x.tasks ?? []), id];
-          return x;
-        }) ?? []),
-        {
-          id,
-          tasks: [],
-          blocks: [...(blocks ?? [])]
+      if (objectiveId && !n.items.some(resourceInList(objectiveId))) {
+        const removedObjective = n.removedItems?.find(
+          resourceInList(objectiveId)
+        );
+        if (removedObjective) {
+          n.removedItems =
+            n.removedItems?.filter(
+              (item) => !isSameResource(item, objectiveId)
+            ) ?? [];
+          n.items.push({ ...removedObjective, tasks: [] });
+        } else {
+          n.items.push({ id: objectiveId, tasks: [], blocks: [] });
         }
-      ]
+      }
+
+      this.modify({
+        items: [
+          ...(n.items.map((x: IFocusItem) => {
+            if (objectiveId && isSameResource(x.id, objectiveId))
+              x.tasks = [...(x.tasks ?? []), id];
+            return x;
+          }) ?? []),
+          {
+            id,
+            tasks: [],
+            blocks: [...(blocks ?? [])]
+          }
+        ]
+      });
+      if (objectiveId) this.onObjectiveSelected(objectiveId);
+      return true;
     });
-    if (objectiveId) this.onObjectiveSelected(objectiveId);
-    return true;
+    return added ?? false;
   }
 
   async addObjective(id: IRecordId) {
-    const n = this.getEditableItems();
-    if (!n || n.items.some(resourceInList(id))) return;
+    return this.editItems((n) => {
+      if (n.items.some(resourceInList(id))) return true;
 
-    const removedObjective = n.removedItems?.find(resourceInList(id));
-    if (removedObjective) {
-      n.removedItems =
-        n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
-      n.items.push(removedObjective);
-    } else {
-      n.items.push({ id, tasks: [], blocks: [] });
-    }
-    this.modify({ items: n.items, removedItems: n.removedItems });
-    this.onObjectiveSelected(id);
+      const removedObjective = n.removedItems?.find(resourceInList(id));
+      if (removedObjective) {
+        n.removedItems =
+          n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
+        n.items.push(removedObjective);
+      } else {
+        n.items.push({ id, tasks: [], blocks: [] });
+      }
+      this.modify({ items: n.items, removedItems: n.removedItems });
+      this.onObjectiveSelected(id);
+      return true;
+    });
   }
   async resetToPresetObjectives(ids: IRecordId[]) {
-    if (!this.getEditableItems()) return;
-    const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-    this.modify({ items });
-    this.onObjectiveSelected(ids[0]);
-    appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+    return this.editItems(() => {
+      const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
+      this.modify({ items });
+      this.onObjectiveSelected(ids[0]);
+      appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+    });
   }
 
   async appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
-    const n = this.getEditableItems();
-    if (!n) return;
-    const items = n.items.map((item) => {
-      if (isSameResource(item.id, id)) {
-        item.blocks = [...(item.blocks ?? []), block];
+    return this.editItems((n) => {
+      const items = n.items.map((item) => {
+        if (isSameResource(item.id, id)) {
+          item.blocks = [...(item.blocks ?? []), block];
+          return item;
+        }
         return item;
-      }
-      return item;
+      });
+      return this.modify({ items });
     });
-    return this.modify({ items });
   }
 
   async removeFocusItem(id: IRecordId) {
-    const n = this.getEditableItems();
-    if (!n || n.items.length === 0) return;
-    const removedItem = n.items.find((item) => isSameResource(item.id, id));
-    if (!removedItem) return;
-    const parentObjectiveId = n.items.find((item) =>
-      item.tasks?.some(resourceInList(id))
-    )?.id;
+    return this.editItems((n) => {
+      if (n.items.length === 0) return;
+      const removedItem = n.items.find((item) => isSameResource(item.id, id));
+      if (!removedItem) return;
+      const parentObjectiveId = n.items.find((item) =>
+        item.tasks?.some(resourceInList(id))
+      )?.id;
 
-    if (!n.removedItems) n.removedItems = [];
-    const itemsToRemove = n.items
-      .filter(
+      if (!n.removedItems) n.removedItems = [];
+      const itemsToRemove = n.items
+        .filter(
+          (item) =>
+            isSameResource(item.id, id) ||
+            removedItem.tasks?.some(resourceInList(item.id))
+        )
+        .map((item) =>
+          isSameResource(item.id, id) && parentObjectiveId
+            ? { ...item, parentObjectiveId }
+            : item
+        );
+      n.removedItems.push(...itemsToRemove);
+
+      n.items = n.items.filter(
         (item) =>
-          isSameResource(item.id, id) ||
-          removedItem.tasks?.some(resourceInList(item.id))
-      )
-      .map((item) =>
-        isSameResource(item.id, id) && parentObjectiveId
-          ? { ...item, parentObjectiveId }
-          : item
+          !isSameResource(item.id, id) &&
+          !removedItem.tasks?.some(resourceInList(item.id))
       );
-    n.removedItems.push(...itemsToRemove);
 
-    n.items = n.items.filter(
-      (item) =>
-        !isSameResource(item.id, id) &&
-        !removedItem.tasks?.some(resourceInList(item.id))
-    );
+      n.items = n.items.map((item) => {
+        if (item.tasks && item.tasks?.length > 0) {
+          item.tasks = item.tasks.filter((t) => !isSameResource(t, id));
+        }
+        return item;
+      });
 
-    n.items = n.items.map((item) => {
-      if (item.tasks && item.tasks?.length > 0) {
-        item.tasks = item.tasks.filter((t) => !isSameResource(t, id));
-      }
-      return item;
+      this.modify({ items: n.items, removedItems: n.removedItems });
     });
-
-    this.modify({ items: n.items, removedItems: n.removedItems });
   }
 
   async propagateDependencyChanges(data: any) {
@@ -353,24 +363,24 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
-    const n = this.getEditableItems();
-    if (
-      !n ||
-      !fromId ||
-      !toId ||
-      !n.items.some(resourceInList(fromId)) ||
-      !n.items.some(resourceInList(toId))
-    ) {
-      return;
-    }
-    const items = [...n.items];
-    const fromIndex = items.findIndex((item) =>
-      isSameResource(item.id, fromId)
-    );
-    const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
-    const [movedItem] = items.splice(fromIndex, 1);
-    items.splice(toIndex, 0, movedItem);
-    this.modify({ items });
+    return this.editItems((n) => {
+      if (
+        !fromId ||
+        !toId ||
+        !n.items.some(resourceInList(fromId)) ||
+        !n.items.some(resourceInList(toId))
+      ) {
+        return;
+      }
+      const items = [...n.items];
+      const fromIndex = items.findIndex((item) =>
+        isSameResource(item.id, fromId)
+      );
+      const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
+      const [movedItem] = items.splice(fromIndex, 1);
+      items.splice(toIndex, 0, movedItem);
+      this.modify({ items });
+    });
   }
 
   async rearrangeTasksInObjective(
@@ -378,36 +388,36 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     fromId: IRecordId,
     toId: IRecordId
   ) {
-    const n = this.getEditableItems();
-    if (!n) return;
-    const objectiveItem = n.items.find(resourceInList(objectiveId));
-    if (
-      !objectiveItem ||
-      !objectiveItem.tasks ||
-      objectiveItem.tasks.length === 0
-    ) {
-      return;
-    }
-    const fromIndex = objectiveItem.tasks.findIndex(resourceInList(fromId));
-    const toIndex = objectiveItem.tasks.findIndex(resourceInList(toId));
-    if (
-      fromIndex < 0 ||
-      toIndex < 0 ||
-      fromIndex >= objectiveItem.tasks.length ||
-      toIndex >= objectiveItem.tasks.length
-    ) {
-      return;
-    }
-    const tasks = [...objectiveItem.tasks];
-    const [movedTask] = tasks.splice(fromIndex, 1);
-    tasks.splice(toIndex, 0, movedTask);
-
-    const items = n.items.map((item) => {
-      if (isSameResource(item.id, objectiveId)) {
-        return { ...item, tasks };
+    return this.editItems((n) => {
+      const objectiveItem = n.items.find(resourceInList(objectiveId));
+      if (
+        !objectiveItem ||
+        !objectiveItem.tasks ||
+        objectiveItem.tasks.length === 0
+      ) {
+        return;
       }
-      return item;
+      const fromIndex = objectiveItem.tasks.findIndex(resourceInList(fromId));
+      const toIndex = objectiveItem.tasks.findIndex(resourceInList(toId));
+      if (
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= objectiveItem.tasks.length ||
+        toIndex >= objectiveItem.tasks.length
+      ) {
+        return;
+      }
+      const tasks = [...objectiveItem.tasks];
+      const [movedTask] = tasks.splice(fromIndex, 1);
+      tasks.splice(toIndex, 0, movedTask);
+
+      const items = n.items.map((item) => {
+        if (isSameResource(item.id, objectiveId)) {
+          return { ...item, tasks };
+        }
+        return item;
+      });
+      this.modify({ items });
     });
-    this.modify({ items });
   }
 }

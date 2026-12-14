@@ -48,14 +48,16 @@ async function postOkBody(handle: typeof fetchApp, path: string, headers: Header
   return response.text();
 }
 
+async function expectPostOkJson(path: string, headers: HeadersInit, body: unknown, expected: object, handle = fetchApp) {
+  expect(JSON.parse(await postOkBody(handle, path, headers, body))).toMatchObject(expected);
+}
+
 function expectHidden(body: string, ...markers: string[]) {
   for (const marker of markers) expect(body).not.toContain(marker);
 }
 
 async function seedKv(key: string, value: unknown, owner = cookie, handle = fetchApp) {
-  const response = await postJson(handle, '/datafn/mutation', owner, writeKv(key, value));
-  await expectPostOk(response);
-  expect(await response.json()).toMatchObject({ ok: true, result: { ok: true } });
+  await expectPostOkJson('/datafn/mutation', owner, writeKv(key, value), { ok: true, result: { ok: true } }, handle);
 }
 
 async function readKv(headers: HeadersInit, handle = fetchApp) {
@@ -239,23 +241,18 @@ describe('focus KV policy', () => {
 
   it('counts only focus KV rows in a Nucleum reconcile response', async () => {
     const request = { clientId: 'test-focus-reader', resources: ['kv'] };
-    const scoped = await post('/datafn/reconcile', writer, request);
-    await expectPostOk(scoped);
-    expect(await scoped.json()).toMatchObject({ result: { counts: { kv: 2 } } });
-    const unscoped = await post('/datafn/reconcile', cookie, request);
-    await expectPostOk(unscoped);
-    expect(await unscoped.json()).toMatchObject({ result: { counts: { kv: 3 } } });
+    await expectPostOkJson('/datafn/reconcile', writer, request, { result: { counts: { kv: 2 } } });
+    await expectPostOkJson('/datafn/reconcile', cookie, request, { result: { counts: { kv: 3 } } });
     expect((await post('/datafn/reconcile', nucleum, request)).status).toBe(403);
   });
 
   it('leaves KV rows unchanged when Nucleum records a seed marker', async () => {
     const before = await readKv(cookie);
-    const response = await post('/datafn/seed', writer, {
+    const request = {
       clientId: 'test-focus-seed',
       rows: { kv: [{ id: kvId(privateKey), value: { setting: 'test-seed-value' } }] }
-    });
-    await expectPostOk(response);
-    expect(await response.json()).toMatchObject({ ok: true, result: { ok: true } });
+    };
+    await expectPostOkJson('/datafn/seed', writer, request, { ok: true, result: { ok: true } });
     expect(await readKv(cookie)).toEqual(before);
   });
 

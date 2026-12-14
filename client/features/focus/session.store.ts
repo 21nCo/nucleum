@@ -1126,20 +1126,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         currentFocusItem.set(currentFocus);
       }
     }
+    const saveItems = focusItemsStore.bindSession(sessionId);
     this.modify(
       {
         currentSessionId: sessionId,
         isSessionRunning: true,
         start: new Date(),
+        timeElapsed: 0,
         state: SessionState.FOCUS_RUNNING,
         isBreakReminderNotified: false,
         currentFocusItem: currentFocus
       },
       { isPersist: false }
     );
-    const saveItems = focusItemsStore.bindSession(sessionId);
-    this._resumeTimer();
-    await Promise.all([saveItems, this.persist(undefined)]);
+    this._resumeTimer({ isResetTimer: false });
+    try {
+      await Promise.all([saveItems, this.persist(undefined)]);
+    } catch (error) {
+      logger.error({ at: "saveStartedSession", error });
+    }
     return true;
   }
 
@@ -1169,8 +1174,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (this.isCurrentFocusItem(objectiveId)) return;
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
-      await focusItemsStore.addObjective(objectiveId);
-      await this.startTask(objectiveId);
+      if (await focusItemsStore.addObjective(objectiveId)) {
+        await this.startTask(objectiveId);
+      }
     } else {
       await this.quickStart(objectiveId);
     }
@@ -1179,9 +1185,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
     if (this.isCurrentFocusItem(taskId)) return;
     try {
-      await focusItemsStore.addTask(taskId, objectiveId);
+      if (!(await focusItemsStore.addTask(taskId, objectiveId))) return;
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
+      if (!focusItemsStore.get().items.some(resourceInList(taskId))) return;
     }
     const session = this.get();
     if (!session.isSessionRunning) {

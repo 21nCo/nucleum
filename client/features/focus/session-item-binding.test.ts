@@ -12,6 +12,7 @@ import { configureSessionTestHosts } from "./session-hosts.test.setup";
 import type { IActiveSessionStore, IFocusItemsStore } from "./session.type";
 
 const failItemBind = vi.hoisted(() => vi.fn<() => boolean>());
+const rejectStartWrite = vi.hoisted(() => vi.fn<(resource: string) => boolean>());
 
 vi.mock(import("@nucleum/datafn/datafn.store"), async (importOriginal) => {
   const original = await importOriginal();
@@ -19,6 +20,9 @@ vi.mock(import("@nucleum/datafn/datafn.store"), async (importOriginal) => {
     get(target, property, receiver) {
       if (property !== "merge") return Reflect.get(target, property, receiver);
       const merge: typeof target.merge = (key, patch, params) => {
+        if (rejectStartWrite(key)) {
+          return Promise.reject(new Error("test session start write rejected"));
+        }
         if (
           key === Resource.sessionFocusItems &&
           typeof patch.sessionId === "string" &&
@@ -148,9 +152,10 @@ describe("recovering focus item ownership", () => {
     await expectSavedItems(sessionId, [staged, added]);
   });
 
-  it("refreshes a stale list before an edit can attach it to the running session", async () => {
+  it("reapplies an edit to the running list after refreshing stale items", async () => {
     const { activeSession, focusItemsStore } = stores;
     const current = "objective:current";
+    const added = "objective:added";
     await focusItemsStore.addObjective(current);
     await activeSession.startSession();
     const sessionId = await readRunningSessionId();
@@ -160,15 +165,90 @@ describe("recovering focus item ownership", () => {
       sessionId: "session:previous",
       items: [{ id: "objective:stale", tasks: [], blocks: [] }]
     });
-    await focusItemsStore.addObjective("objective:added");
+    await focusItemsStore.addObjective(added);
 
-    await expect.poll(() => focusItemsStore.get()).toMatchObject({
+    expect(focusItemsStore.get()).toMatchObject({
       sessionId,
-      items: [{ id: current }]
+      items: [{ id: current }, { id: added }]
     });
-    expect(await readItems()).toMatchObject({
-      sessionId,
-      items: [{ id: current }]
-    });
+    await expectSavedItems(sessionId, [current, added]);
   });
+
+  it("rebinds the staged list when restarting after finish without closing", async () => {
+    const { activeSession, focusItemsStore } = stores;
+    const staged = "objective:staged";
+    await focusItemsStore.addObjective(staged);
+    await activeSession.startSession();
+    const previous = await readRunningSessionId();
+
+    await activeSession.finishSession();
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    await expectSavedItems(previous, [staged]);
+    await activeSession.startSession();
+
+    const current = await readRunningSessionId();
+    expect(current).not.toBe(previous);
+    await expectSavedItems(current, [staged]);
+  });
+
+  it("rebinds a previous owner's list restored from persistence at start", async () => {
+    const { activeSession } = stores;
+    const staged = "objective:restored";
+    const previous = await loadPreviousItems(staged);
+
+    await activeSession.startSession();
+
+    const current = await readRunningSessionId();
+    expect(current).not.toBe(previous);
+    await expectSavedItems(current, [staged]);
+  });
+
+  it.each([Resource.pointSessionSnapshotv2, Resource.sessionFocusItems])(
+    "keeps the timer running when the start write to %s rejects",
+    async (resource) => {
+      const { activeSession } = stores;
+      rejectStartWrite.mockImplementation((key) => key === resource);
+      try {
+        expect(await activeSession.startSession()).toBe(true);
+        expect(activeSession.get().isSessionRunning).toBe(true);
+        expect(activeSession.timer).toBeDefined();
+      } finally {
+        rejectStartWrite.mockReset();
+      }
+    }
+  );
+
+  it.each(["task", "objective"] as const)(
+    "keeps the selected focus when a persisted stale list refuses the %s",
+    async (kind) => {
+      const { activeSession, focusItemsStore } = stores;
+      const selected = "objective:selected";
+      await focusItemsStore.addObjective(selected);
+      await activeSession.startSession();
+      await expectSavedItems(await readRunningSessionId(), [selected]);
+      expect(activeSession.get().currentFocusItem?.id).toBe(selected);
+
+      const stale = "objective:stale";
+      const previous = await loadPreviousItems(stale);
+      if (kind === "task") await activeSession.focusTask("task:refused");
+      else await activeSession.focusObjective("objective:refused");
+
+      expect(activeSession.get().currentFocusItem?.id).toBe(selected);
+      await expectSavedItems(previous, [stale]);
+    }
+  );
 });
+
+async function loadPreviousItems(id: string) {
+  const sessionId = "session:previous";
+  const stored = await datafn.kv.merge(Resource.sessionFocusItems, {
+    sessionId,
+    items: [{ id, tasks: [], blocks: [] }],
+    removedItems: []
+  });
+  expect(stored.ok).toBe(true);
+  const saved = await readItems();
+  if (!saved) throw new Error("No saved focus items");
+  stores.focusItemsStore.loader(saved);
+  return sessionId;
+}
