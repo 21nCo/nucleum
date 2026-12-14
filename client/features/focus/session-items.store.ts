@@ -29,6 +29,9 @@ const seedFocusItemsStore: IFocusItemsStore = {
 /** Owns persisted active and removed focus items independently of the timer. */
 export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   isInitialized = false;
+  private pendingWrites = 0;
+  private refreshAfterWrites = false;
+  private loadVersion = 0;
   private signal = datafn.kv.signal<IFocusItemsStore>(
     Resource.sessionFocusItems,
     { defaultValue: { ...seedFocusItemsStore } }
@@ -38,8 +41,37 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
     this.signal.subscribe((value) => {
-      this.loader(value);
+      if (this.pendingWrites > 0) {
+        this.refreshAfterWrites = true;
+        return;
+      }
+      const sessionId = this.get().sessionId;
+      if (sessionId && sessionId !== value.sessionId) {
+        void this.loadPersistedItems();
+      } else {
+        this.loader(value);
+      }
     });
+  }
+
+  /** Reads the latest KV value when a signal refresh may still contain an older write. */
+  private async loadPersistedItems() {
+    const version = ++this.loadVersion;
+    const current = this.get();
+    try {
+      const value = await datafn.kv.get<IFocusItemsStore>(
+        Resource.sessionFocusItems
+      );
+      if (
+        this.pendingWrites === 0 &&
+        this.loadVersion === version &&
+        this.get() === current
+      ) {
+        this.loader(value ?? { ...seedFocusItemsStore });
+      }
+    } catch (error) {
+      logger.error({ at: "loadPersistedFocusItems", error });
+    }
   }
 
   loader(data: IFocusItemsStore) {
@@ -63,23 +95,45 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     const next = { ...current, ...n };
     this._set(next);
     if (params.isPreventCachingDefault) return;
+    const patch =
+      n.items !== undefined ||
+      n.removedItems !== undefined ||
+      n.sessionId !== undefined
+        ? {
+            ...n,
+            sessionId: next.sessionId ?? null,
+            items: next.items,
+            removedItems: next.removedItems ?? []
+          }
+        : n;
     if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.sessionFocusItems, n, {
+      return datafn.kv.merge(Resource.sessionFocusItems, patch, {
         debounceMs: 3000
       });
     }
     if (params.isPersist) {
-      return datafn.kv.merge(
-        Resource.sessionFocusItems,
-        n as Record<string, unknown>
-      );
+      this.pendingWrites++;
+      try {
+        return await datafn.kv.merge(Resource.sessionFocusItems, patch);
+      } finally {
+        this.pendingWrites--;
+        if (this.pendingWrites === 0 && this.refreshAfterWrites) {
+          this.refreshAfterWrites = false;
+          void this.loadPersistedItems();
+        }
+      }
     }
+  }
+
+  /** Persists the staged items under the ID of the session being started. */
+  bindSession(sessionId: string) {
+    return this.modify({ sessionId });
   }
 
   reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
     this.modify(
-      { items: [], removedItems: [] },
+      { sessionId: null, items: [], removedItems: [] },
       {
         isPersist
       }

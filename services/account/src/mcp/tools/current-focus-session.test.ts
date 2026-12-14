@@ -259,6 +259,26 @@ describe('focus KV policy', () => {
     expect(await readKv(cookie)).toEqual(before);
   });
 
+  it.each(['cookie', 'nucleum'] as const)('creates only a seed marker in a fresh %s namespace', async (grant) => {
+    const owner = await signUpAccount(fetchApp, `focus-seed-${grant}@example.test`);
+    const auth = await harness.services.auth.provider.authenticate(new Request(ACCOUNT_TEST_ORIGIN, { headers: owner }));
+    if (!auth) throw new Error('Expected a signed-in account');
+    const namespace = resolveAccountUserNamespace(auth.actorId);
+    const marker = () => harness.datafnDatabase.internal.findOne('__datafn_seed', [
+      { field: 'namespace', op: 'eq', value: namespace }
+    ]);
+    const headers = grant === 'cookie' ? owner : await createAppKey(fetchApp, owner, ['nucleum:*']);
+    expect(await readKv(owner)).toEqual([]);
+    expect(await marker()).toBeFalsy();
+    const response = await post('/datafn/seed', headers, {
+      clientId: 'test-fresh-focus-seed',
+      rows: { kv: [itemsKey, privateKey].map((key) => ({ id: kvId(key), value: { items: [] } })) }
+    });
+    await expectPostOk(response);
+    expect(await marker()).toMatchObject({ namespace, status: 'completed' });
+    expect(await readKv(owner)).toEqual([]);
+  });
+
   it('supplies exact keys to the DataFn cursor notification filter', async () => {
     const server = await harness.services.getSyncServer();
     const session = await harness.services.auth.provider.authenticate(new Request(ACCOUNT_TEST_ORIGIN, { headers: pointron }));

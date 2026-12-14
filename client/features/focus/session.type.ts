@@ -125,6 +125,8 @@ export enum SessionUIContext {
 }
 
 export interface IFocusItemsStore {
+  /** The session owning the list, or null for a draft. Legacy lists omit it. */
+  sessionId?: string | null;
   /**
    * @deprecated - use items instead
    */

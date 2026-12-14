@@ -1137,8 +1137,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       },
       { isPersist: false }
     );
+    const saveItems = focusItemsStore.bindSession(sessionId);
     this._resumeTimer();
-    await this.persist(undefined);
+    await Promise.all([saveItems, this.persist(undefined)]);
     return true;
   }
 
