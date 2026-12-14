@@ -46,27 +46,18 @@ test("ignores markup-like text inside CDATA output", () => {
   assert.deepEqual(parseJunit(noisy).map((c) => c.status), ["passed", "failed"]);
 });
 
-test("escapes backslashes and pipes in the Markdown summary", () => {
-  const summary = renderSummary([
-    {
-      product: "nucleum",
-      file: String.raw`focus\fixtures|review.spec.ts`,
-      title: "first line\rsecond line\nthird line",
-      status: "failed"
-    }
-  ]);
-  assert.ok(summary.includes(String.raw`| nucleum | focus\\fixtures\|review.spec.ts | 1 |`));
-  assert.ok(summary.includes("first line second line third line"));
-  assert.ok(summary.includes(String.raw`- nucleum: focus\\fixtures|review.spec.ts › first line`));
-});
-
-test("escapes backslashes in list text but not inside code spans", () => {
+test("escapes Markdown characters so the summary renders the literal text", () => {
   const summary = renderSummary(
-    [{ product: "nucleum", file: "a.spec.ts", title: String.raw`match \| exactly`, status: "failed" }],
-    { runErrors: [{ product: "nucleum", shard: "1", message: String.raw`C:\tmp failed: expected ` + "`" + String.raw`\d+|x` + "`" }] }
+    [
+      { product: "nucleum", file: "focus\\fixtures|review_spec.ts", title: "first line\rsecond line\nthird line", status: "failed" },
+      { product: "nucleum", file: "a.spec.ts", title: "match \\| exactly, expected \\`literal\\` <b>*x*</b>", status: "failed" }
+    ],
+    { runErrors: [{ product: "nucleum", shard: "1", message: "expected `\\d+|x`" }] }
   );
-  assert.ok(summary.includes(String.raw`- nucleum: a.spec.ts › match \\| exactly`));
-  assert.ok(summary.includes(String.raw`- nucleum shard 1: C:\\tmp failed: expected ` + "`" + String.raw`\d+|x` + "`"));
+  assert.ok(summary.includes("| nucleum | focus\\\\fixtures\\|review\\_spec.ts | 1 |"));
+  assert.ok(summary.includes("- nucleum: focus\\\\fixtures\\|review\\_spec.ts › first line second line third line"));
+  assert.ok(summary.includes("- nucleum: a.spec.ts › match \\\\\\| exactly, expected \\\\\\`literal\\\\\\` \\<b\\>\\*x\\*\\</b\\>"));
+  assert.ok(summary.includes("- nucleum shard 1: expected \\`\\\\d+\\|x\\`"));
 });
 
 test("reports run-level errors such as the global timeout", () => {

@@ -79,38 +79,9 @@ export function parseRunErrors(json) {
   }
 }
 
-/** Escape backslashes outside inline code spans, so the rendered text keeps them; code spans show their text as is. */
-function escapeBackslashes(value) {
-  let out = "";
-  let index = 0;
-  while (index < value.length) {
-    const tick = value.indexOf("`", index);
-    if (tick === -1) return out + value.slice(index).replaceAll("\\", String.raw`\\`);
-    out += value.slice(index, tick).replaceAll("\\", String.raw`\\`);
-    let runEnd = tick;
-    while (value[runEnd] === "`") runEnd += 1;
-    const run = value.slice(tick, runEnd);
-    let close = value.indexOf(run, runEnd);
-    while (close !== -1 && (value[close - 1] === "`" || value[close + run.length] === "`")) close = value.indexOf(run, close + 1);
-    if (close === -1) {
-      out += run;
-      index = runEnd;
-    } else {
-      out += value.slice(tick, close + run.length);
-      index = close + run.length;
-    }
-  }
-  return out;
-}
-
-/** Text for a Markdown list item: one line, backslashes kept as written. */
+/** One line of Markdown that renders as the literal text: every character with inline Markdown meaning is backslash-escaped. */
 function escapeText(value) {
-  return escapeBackslashes(value).replace(/\r\n?|\n/g, " ");
-}
-
-/** Text for a Markdown table cell: as escapeText, plus the escape for a table separator. */
-function escapeCell(value) {
-  return escapeText(value).replaceAll("|", String.raw`\|`);
+  return value.replace(/[\\`*_[\]<>|~&]/g, String.raw`\$&`).replace(/\r\n?|\n/g, " ");
 }
 
 /** Render the ranked failing spec files without changing the test order. */
@@ -127,7 +98,7 @@ function renderFailingFiles(failed, top) {
   lines.push("| App | Spec file | Failed tests |", "| --- | --- | ---: |");
   for (const [key, count] of rankedFiles) {
     const [product, ...rest] = key.split(" ");
-    lines.push(`| ${product} | ${escapeCell(rest.join(" "))} | ${count} |`);
+    lines.push(`| ${product} | ${escapeText(rest.join(" "))} | ${count} |`);
   }
   return [...lines, ""];
 }
