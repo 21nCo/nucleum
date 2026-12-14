@@ -74,6 +74,9 @@ test("picks an unused fence length and handles unusual titles", () => {
   assert.ok(summary.includes("› `    `"));
   assert.ok(summary.includes("› \\`a\\`\\`a"));
   assert.ok(summary.includes("› ``ab`a`a"));
+  const edge = renderSummary([record(" \u00a0 "), record(allRuns + " www.example.com/a_b")], { top: 1 });
+  assert.ok(edge.includes("› `  \u00a0  `"));
+  assert.ok(edge.includes(" www&#46;example.com/a\\_b"));
 });
 
 test("reports run-level errors such as the global timeout", () => {

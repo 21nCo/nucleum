@@ -94,9 +94,9 @@ function literal(value, { table = false } = {}) {
   for (const [run] of text.matchAll(/`+/g)) runLengths.add(run.length);
   let fenceLength = 1;
   while (runLengths.has(fenceLength)) fenceLength += 1;
-  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`);
+  if (fenceLength > maxFence) return text.replace(/[\\`*_[\]<>|~&:]/g, String.raw`\$&`).replace(/www\./gi, (prefix) => `${prefix.slice(0, 3)}&#46;`);
   const fence = "`".repeat(fenceLength);
-  const pad = /^[` ]|[` ]$/.test(text) && text.trim() !== "" ? " " : "";
+  const pad = /^[` ]|[` ]$/.test(text) && !/^ +$/.test(text) ? " " : "";
   const body = table ? text.replaceAll("|", String.raw`\|`) : text;
   return `${fence}${pad}${body}${pad}${fence}`;
 }
