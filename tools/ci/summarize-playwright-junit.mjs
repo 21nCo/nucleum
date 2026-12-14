@@ -79,9 +79,19 @@ export function parseRunErrors(json) {
   }
 }
 
-/** One line of Markdown that renders as the literal text: every character with inline Markdown meaning is backslash-escaped. */
-function escapeText(value) {
-  return value.replace(/[\\`*_[\]<>|~&]/g, String.raw`\$&`).replace(/\r\n?|\n/g, " ");
+/**
+ * One line of Markdown that renders as the literal text: an inline code span whose backtick fence is longer than any
+ * backtick run inside, so no escape, emphasis, HTML or autolink applies. Table cells also escape pipes, which GFM
+ * splits on before reading code spans.
+ */
+function literal(value, { table = false } = {}) {
+  let text = value.replace(/\r\n?|\n/g, " ");
+  if (text === "") return "";
+  if (table) text = text.replaceAll("|", String.raw`\|`);
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longestRun + 1);
+  const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
 }
 
 /** Render the ranked failing spec files without changing the test order. */
@@ -98,7 +108,7 @@ function renderFailingFiles(failed, top) {
   lines.push("| App | Spec file | Failed tests |", "| --- | --- | ---: |");
   for (const [key, count] of rankedFiles) {
     const [product, ...rest] = key.split(" ");
-    lines.push(`| ${product} | ${escapeText(rest.join(" "))} | ${count} |`);
+    lines.push(`| ${product} | ${literal(rest.join(" "), { table: true })} | ${count} |`);
   }
   return [...lines, ""];
 }
@@ -129,7 +139,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   if (runErrors.length > 0) {
     lines.push("## Shards ended early or with run errors (their skipped counts include unfinished tests)", "");
-    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${escapeText(entry.message)}`);
+    for (const entry of runErrors) lines.push(`- ${entry.product} shard ${entry.shard}: ${literal(entry.message)}`);
     lines.push("");
   }
 
@@ -138,7 +148,7 @@ export function renderSummary(records, { shardsByProduct = {}, runErrors = [], m
 
   lines.push(`## Failing tests (first ${Math.min(top * 3, failed.length)} of ${failed.length})`, "");
   for (const record of failed.slice(0, top * 3)) {
-    lines.push(`- ${record.product}: ${escapeText(record.file)} › ${escapeText(record.title)}`);
+    lines.push(`- ${record.product}: ${literal(record.file)} › ${literal(record.title)}`);
   }
   if (failed.length === 0) lines.push("None.");
   lines.push("");
