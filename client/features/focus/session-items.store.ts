@@ -32,6 +32,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   private pendingWrites = 0;
   private refreshAfterWrites = false;
   private loadVersion = 0;
+  private stagedSessionId?: string;
+  private editRefresh?: { from: IFocusItemsStore; promise: Promise<void> };
   private signal = datafn.kv.signal<IFocusItemsStore>(
     Resource.sessionFocusItems,
     { defaultValue: { ...seedFocusItemsStore } }
@@ -78,10 +80,27 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   loader(data: IFocusItemsStore) {
+    if (
+      this.stagedSessionId &&
+      this.stagedSessionId === this.getRunningSessionId() &&
+      data.sessionId !== this.stagedSessionId
+    ) {
+      return;
+    }
     if (!data.items) data.items = [];
     if (!data.removedItems) data.removedItems = [];
     this.isInitialized = true;
     this._set({ ...data });
+  }
+
+  /** Shares a reload between edits waiting to replace the same stale list. */
+  private refreshForEdit(from: IFocusItemsStore) {
+    if (this.editRefresh?.from === from) return this.editRefresh.promise;
+    const promise = this.loadPersistedItems().finally(() => {
+      if (this.editRefresh?.promise === promise) this.editRefresh = undefined;
+    });
+    this.editRefresh = { from, promise };
+    return promise;
   }
 
   /** Retries an edit against the refreshed list while the same session is running. */
@@ -93,7 +112,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       items.sessionId === runningSessionId;
     let current = this.get();
     if (!canEdit(current)) {
-      await this.loadPersistedItems();
+      await this.refreshForEdit(current);
       if (this.getRunningSessionId() !== runningSessionId) return;
       current = this.get();
       if (!canEdit(current)) return;
@@ -136,7 +155,11 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     if (params.isPersist) {
       this.pendingWrites++;
       try {
-        return await datafn.kv.merge(Resource.sessionFocusItems, patch);
+        const result = await datafn.kv.merge(Resource.sessionFocusItems, patch);
+        if (result.ok && patch.sessionId === this.stagedSessionId) {
+          this.stagedSessionId = undefined;
+        }
+        return result;
       } finally {
         this.pendingWrites--;
         if (this.pendingWrites === 0 && this.refreshAfterWrites) {
@@ -147,19 +170,19 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     }
   }
 
-  /** Saves the staged list at start and reloads it if the bind fails. */
+  /** Stages the new owner until a start bind or a subsequent item edit saves it. */
   async bindSession(sessionId: string) {
+    this.stagedSessionId = sessionId;
     try {
-      const result = await this.modify({ sessionId });
-      if (result?.ok) return;
+      await this.modify({ sessionId });
     } catch (error) {
       logger.error({ at: "bindFocusItemsSession", error });
     }
-    await this.loadPersistedItems();
   }
 
   reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
+    this.stagedSessionId = undefined;
     this.modify(
       { sessionId: null, items: [], removedItems: [] },
       {

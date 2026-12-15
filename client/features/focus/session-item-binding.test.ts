@@ -75,6 +75,12 @@ async function readRunningSessionId() {
   return snapshot.currentSessionId;
 }
 
+async function startWithObjectives(...ids: string[]) {
+  for (const id of ids) await stores.focusItemsStore.addObjective(id);
+  await stores.activeSession.startSession();
+  return readRunningSessionId();
+}
+
 function readItems() {
   return datafn.kv.get<IFocusItemsStore>(Resource.sessionFocusItems);
 }
@@ -92,12 +98,7 @@ describe("persisting focus item ownership", () => {
     const first = "objective:first";
     const second = "objective:second";
     const third = "task:third";
-    await focusItemsStore.addObjective(first);
-    await focusItemsStore.addObjective(second);
-
-    await activeSession.startSession();
-
-    const firstSession = await readRunningSessionId();
+    const firstSession = await startWithObjectives(first, second);
     await expectSavedItems(firstSession, [first, second]);
     await focusItemsStore.addTask(third);
     await expectSavedItems(firstSession, [first, second, third]);
@@ -109,10 +110,7 @@ describe("persisting focus item ownership", () => {
 
     await activeSession.close();
     await expectSavedItems(null, []);
-    await focusItemsStore.addObjective(second);
-    await activeSession.startSession();
-
-    const nextSession = await readRunningSessionId();
+    const nextSession = await startWithObjectives(second);
     expect(nextSession).not.toBe(firstSession);
     await expectSavedItems(nextSession, [second]);
   });
@@ -153,18 +151,13 @@ describe("recovering focus item ownership", () => {
   });
 
   it("reapplies an edit to the running list after refreshing stale items", async () => {
-    const { activeSession, focusItemsStore } = stores;
+    const { focusItemsStore } = stores;
     const current = "objective:current";
     const added = "objective:added";
-    await focusItemsStore.addObjective(current);
-    await activeSession.startSession();
-    const sessionId = await readRunningSessionId();
+    const sessionId = await startWithObjectives(current);
     await expectSavedItems(sessionId, [current]);
 
-    focusItemsStore.loader({
-      sessionId: "session:previous",
-      items: [{ id: "objective:stale", tasks: [], blocks: [] }]
-    });
+    loadStaleItemsInMemory();
     await focusItemsStore.addObjective(added);
 
     expect(focusItemsStore.get()).toMatchObject({
@@ -174,12 +167,59 @@ describe("recovering focus item ownership", () => {
     await expectSavedItems(sessionId, [current, added]);
   });
 
+  it.each(["failure result", "rejection"] as const)(
+    "retries a staged previous-owner binding on the next edit after a %s",
+    async (failure) => {
+      const { activeSession, focusItemsStore } = stores;
+      const staged = "objective:staged";
+      const added = "objective:added";
+      const previous = await loadPreviousItems(staged);
+
+      if (failure === "failure result") failItemBind.mockReturnValueOnce(true);
+      else {
+        rejectStartWrite.mockImplementation(
+          (key) => key === Resource.sessionFocusItems
+        );
+      }
+      try {
+        expect(await activeSession.startSession()).toBe(true);
+      } finally {
+        failItemBind.mockReset();
+        rejectStartWrite.mockReset();
+      }
+
+      const sessionId = await readRunningSessionId();
+      const saved = await readItems();
+      expect(saved).toMatchObject({ sessionId: previous });
+      if (!saved) throw new Error("No saved focus items");
+      focusItemsStore.loader(saved);
+
+      expect(await focusItemsStore.addObjective(added)).toBe(true);
+      await expectSavedItems(sessionId, [staged, added]);
+    }
+  );
+
+  it("applies both overlapping edits after refreshing a stale list", async () => {
+    const { focusItemsStore } = stores;
+    const current = "objective:current";
+    const removed = "objective:removed";
+    const added = "objective:added";
+    const sessionId = await startWithObjectives(current, removed);
+    loadStaleItemsInMemory();
+
+    await Promise.all([
+      focusItemsStore.removeFocusItem(removed),
+      focusItemsStore.addObjective(added)
+    ]);
+
+    await expectSavedItems(sessionId, [current, added]);
+    expect(await readItems()).toMatchObject({ removedItems: [{ id: removed }] });
+  });
+
   it("rebinds the staged list when restarting after finish without closing", async () => {
-    const { activeSession, focusItemsStore } = stores;
+    const { activeSession } = stores;
     const staged = "objective:staged";
-    await focusItemsStore.addObjective(staged);
-    await activeSession.startSession();
-    const previous = await readRunningSessionId();
+    const previous = await startWithObjectives(staged);
 
     await activeSession.finishSession();
     expect(activeSession.get().isSessionRunning).toBe(false);
@@ -221,11 +261,10 @@ describe("recovering focus item ownership", () => {
   it.each(["task", "objective"] as const)(
     "keeps the selected focus when a persisted stale list refuses the %s",
     async (kind) => {
-      const { activeSession, focusItemsStore } = stores;
+      const { activeSession } = stores;
       const selected = "objective:selected";
-      await focusItemsStore.addObjective(selected);
-      await activeSession.startSession();
-      await expectSavedItems(await readRunningSessionId(), [selected]);
+      const sessionId = await startWithObjectives(selected);
+      await expectSavedItems(sessionId, [selected]);
       expect(activeSession.get().currentFocusItem?.id).toBe(selected);
 
       const stale = "objective:stale";
@@ -238,6 +277,13 @@ describe("recovering focus item ownership", () => {
     }
   );
 });
+
+function loadStaleItemsInMemory() {
+  stores.focusItemsStore.loader({
+    sessionId: "session:previous",
+    items: [{ id: "objective:stale", tasks: [], blocks: [] }]
+  });
+}
 
 async function loadPreviousItems(id: string) {
   const sessionId = "session:previous";
