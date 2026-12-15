@@ -40,3 +40,13 @@ jobs:
           AGENT_CHECK_SETUP: '[["env","ONNXRUNTIME_NODE_INSTALL_CUDA=skip","npm","ci","--legacy-peer-deps","--no-audit","--no-fund"]]'
           CHECKOUT_TOKEN: ${{ github.token }}
         run: exec bash "$SHARED_SCRIPT" run
+      # A dispatch without a command file keeps the workflow's earlier default: the unified suite, same command as the
+      # vitest job in .github/workflows/tests.yml. Gated on the read step so it never runs with a command file present.
+      - name: Install dependencies (default run)
+        if: steps.exact.outputs.present == 'false'
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Run the unified test suite (default run)
+        if: steps.exact.outputs.present == 'false'
+        run: npm run test
