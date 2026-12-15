@@ -1,34 +1,42 @@
-# Opt-in Depot CI run of the unit test suite, for agent checks that must run
-# in parallel with other checks (`remote-check --parallel`, which looks for this
-# file by default). Manual dispatch only: it is not a default, automatic or
-# required check. Remote checks run on Instabox unless --parallel is chosen.
+# Opt-in Depot CI run of agent checks (`remote-check --parallel`). Manual dispatch only: not a default, automatic or
+# required check. The isolation logic is the shared script pinned below (thyaravind/dot-agents, docs/remote-check.md).
 name: Agent check (Depot)
-
+# remote-check: command-file job=check isolation=user
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   check:
-    name: Unified test suite
-    if: github.repository == '21nCo/nucleum'
+    if: github.repository == '21nCo/nucleum' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
-    env:
-      ONNXRUNTIME_NODE_INSTALL_CUDA: skip
     steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
-      - name: Install dependencies
-        run: npm ci --legacy-peer-deps --no-audit --no-fund
-      # The same command as the vitest job in .github/workflows/tests.yml.
-      - name: Run the unified test suite
-        run: npm run test
+          node-version: "22"
+      - name: Verify the shared script and read the command
+        id: exact
+        shell: bash
+        run: |
+          script_commit='aff65726ae2dd7ef17ac2a44dbea70d42959b7b2'
+          script_sha256='0b858b8c579b2edecf3c9e21b9824eee5f2be90408fb74c1dce3f12428d035c6'
+          script=$(mktemp "$RUNNER_TEMP/depot-agent-check.XXXXXXXX")
+          git cat-file blob "HEAD:.depot/shared/$script_commit/depot-agent-check.sh" > "$script"
+          actual=$(sha256sum < "$script")
+          test "${actual%% *}" = "$script_sha256"
+          printf 'script=%s\n' "$script" >> "$GITHUB_OUTPUT"
+          exec bash "$script" read
+      - name: Run the exact command as an isolated user
+        if: steps.exact.outputs.present == 'true'
+        env:
+          SHARED_SCRIPT: ${{ steps.exact.outputs.script }}
+          DIGEST: ${{ steps.exact.outputs.digest }}
+          AGENT_CHECK_USER: agent-check
+          AGENT_CHECK_SETUP: '[["env","ONNXRUNTIME_NODE_INSTALL_CUDA=skip","npm","ci","--legacy-peer-deps","--no-audit","--no-fund"]]'
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: exec bash "$SHARED_SCRIPT" run
