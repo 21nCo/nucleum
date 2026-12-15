@@ -1,5 +1,6 @@
 import { Resource } from "@nucleum/datafn/resource.enum";
 import {
+  type ICurrentFocusItem,
   type IFocusItemsStore,
   type IFocusItem
 } from "@nucleum/features/focus/session.type";
@@ -21,6 +22,7 @@ import { getUtcSafeDay } from "@21n/ui/elements/datetime/datetime.utils";
 import type { ITaskCapture } from "@nucleum/features/focus/tasks/task.type";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
 import { generateSHA256Hash } from "@21n/shared-utils/crypto.utils";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 
 const seedFocusItemsStore: IFocusItemsStore = {
   items: [],
@@ -153,6 +155,34 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       if (this.getRunningSessionId() !== runningSessionId) return;
     }
     return edit(this.get());
+  }
+
+  /** Reports a refused edit and restores a failed optimistic edit if it is still current. */
+  private async saveItemEdit<T>(
+    edit: (items: IFocusItemsStore) =>
+      | { patch: Partial<IFocusItemsStore>; result: T }
+      | undefined
+  ): Promise<T | false> {
+    try {
+      const result = await this.editItems(async (current) => {
+        const change = edit(current);
+        if (!change) return;
+        const write = this.modify(change.patch);
+        const optimistic = this.get();
+        let saved = false;
+        try {
+          saved = (await write)?.ok === true;
+          if (saved) return change.result;
+        } finally {
+          if (!saved && this.get() === optimistic) this._set(current);
+        }
+      });
+      if (result !== undefined) return result;
+    } catch (error) {
+      logger.error({ at: "saveFocusItemEdit", error });
+    }
+    toasts.error("Couldn't save the focus item change. Try again.");
+    return false;
   }
 
   private async modify(
@@ -372,56 +402,56 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     });
   }
 
-  async appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
-    return this.editItems((n) => {
-      const items = n.items.map((item) => {
-        if (isSameResource(item.id, id)) {
-          item.blocks = [...(item.blocks ?? []), block];
-          return item;
-        }
-        return item;
-      });
-      return this.modify({ items });
+  /** Saves a completed block before the timer changes its active selection. */
+  appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
+    return this.saveItemEdit((n) => {
+      if (!n.items.some(resourceInList(id))) return;
+      const items = n.items.map((item) =>
+        isSameResource(item.id, id)
+          ? { ...item, blocks: [...(item.blocks ?? []), block] }
+          : item
+      );
+      return { patch: { items }, result: true };
     });
   }
 
-  async removeFocusItem(id: IRecordId) {
-    return this.editItems((n) => {
-      if (n.items.length === 0) return;
+  /** Archives a removed item and its active block in the same write. */
+  removeFocusItem(id: IRecordId, focus?: ICurrentFocusItem & { end: number }) {
+    return this.saveItemEdit((n) => {
       const removedItem = n.items.find((item) => isSameResource(item.id, id));
       if (!removedItem) return;
       const parentObjectiveId = n.items.find((item) =>
         item.tasks?.some(resourceInList(id))
       )?.id;
 
-      if (!n.removedItems) n.removedItems = [];
-      const itemsToRemove = n.items
-        .filter(
-          (item) =>
-            isSameResource(item.id, id) ||
-            removedItem.tasks?.some(resourceInList(item.id))
-        )
-        .map((item) =>
-          isSameResource(item.id, id) && parentObjectiveId
-            ? { ...item, parentObjectiveId }
-            : item
-        );
-      n.removedItems.push(...itemsToRemove);
-
-      n.items = n.items.filter(
-        (item) =>
-          !isSameResource(item.id, id) &&
-          !removedItem.tasks?.some(resourceInList(item.id))
-      );
-
-      n.items = n.items.map((item) => {
-        if (item.tasks && item.tasks?.length > 0) {
-          item.tasks = item.tasks.filter((t) => !isSameResource(t, id));
+      const items: IFocusItem[] = [];
+      const removedItems = [...(n.removedItems ?? [])];
+      let removedFocus = false;
+      for (const item of n.items) {
+        const isTarget = isSameResource(item.id, id);
+        if (isTarget || removedItem.tasks?.some(resourceInList(item.id))) {
+          const archived = { ...item };
+          if (isTarget && parentObjectiveId) {
+            archived.parentObjectiveId = parentObjectiveId;
+          }
+          if (focus && isSameResource(item.id, focus.id)) {
+            archived.blocks = [
+              ...(item.blocks ?? []),
+              { start: focus.start, end: focus.end }
+            ];
+            removedFocus = true;
+          }
+          removedItems.push(archived);
+        } else {
+          items.push(
+            item.tasks?.length
+              ? { ...item, tasks: item.tasks.filter((taskId) => !isSameResource(taskId, id)) }
+              : item
+          );
         }
-        return item;
-      });
+      }
 
-      this.modify({ items: n.items, removedItems: n.removedItems });
+      return { patch: { items, removedItems }, result: { removedFocus } };
     });
   }
 
@@ -436,8 +466,9 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     return items.length;
   }
 
-  async rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
-    return this.editItems((n) => {
+  /** Moves an item only when the active list can be edited. */
+  rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
+    return this.saveItemEdit((n) => {
       if (
         !fromId ||
         !toId ||
@@ -453,16 +484,17 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
       const [movedItem] = items.splice(fromIndex, 1);
       items.splice(toIndex, 0, movedItem);
-      this.modify({ items });
+      return { patch: { items }, result: true };
     });
   }
 
-  async rearrangeTasksInObjective(
+  /** Moves a task within its objective only when the active list can be edited. */
+  rearrangeTasksInObjective(
     objectiveId: IRecordId,
     fromId: IRecordId,
     toId: IRecordId
   ) {
-    return this.editItems((n) => {
+    return this.saveItemEdit((n) => {
       const objectiveItem = n.items.find(resourceInList(objectiveId));
       if (
         !objectiveItem ||
@@ -491,7 +523,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         }
         return item;
       });
-      this.modify({ items });
+      return { patch: { items }, result: true };
     });
   }
 }

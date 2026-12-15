@@ -113,6 +113,41 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
   });
 }, 60_000);
 
+it('applies the focus key allowlist to routed transaction query steps', async () => {
+  await withMigratedDatabase({ name: 'focus_transact' }, async (database) => {
+    const owner = await signUpAccount(fetchApp, 'postgres-transact@example.test');
+    const focusKeys = [snapshotKey, Resource.sessionFocusItems];
+    const focusIds = focusKeys.map((key) => kvId(key)).sort();
+    const privateId = kvId(privateKey);
+    await withSyncServer(database, async (handle) => {
+      for (const key of [...focusKeys, privateKey]) {
+        await postKvOk(handle, owner, key, `test-transact-seed-${key}`);
+      }
+      const query = { resource: 'kv', version: 1 };
+      const steps = [
+        { query },
+        { query: { ...query, filters: { id: { eq: privateId } } } }
+      ];
+      const actors = [
+        { scope: 'pointron:read', expected: [focusIds, []] },
+        { scope: 'nucleum:read', expected: [focusIds, []] },
+        { scope: 'memotron:read', expected: [[], []] },
+        { scope: null, expected: [[...focusIds, privateId].sort(), [privateId]] }
+      ];
+      for (const { scope, expected } of actors) {
+        const headers = scope ? await createAppKey(fetchApp, owner, [scope]) : owner;
+        const response = await postJson(handle, '/datafn/transact', headers, { steps });
+        await expectPostOk(response);
+        const body = await response.json() as {
+          result: { results: { data: { id: string }[] }[] }
+        };
+        expect(body, scope ?? 'cookie').toMatchObject({ ok: true, result: { ok: true } });
+        expect(body.result.results.map(({ data }) => data.map(({ id }) => id).sort())).toEqual(expected);
+      }
+    });
+  });
+}, 60_000);
+
 it('requires explicit non-KV resources for Nucleum API-key search on Postgres', async () => {
   await withMigratedDatabase({ name: 'focus_search' }, async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');

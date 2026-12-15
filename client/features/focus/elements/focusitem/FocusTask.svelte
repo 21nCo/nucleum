@@ -112,7 +112,6 @@
   async function onCheckClicked(event: CustomEvent<any>) {
     if (context === "history") return;
     if (isInprogress) {
-      isInprogress = false;
       await activeSession.stopCurrentFocusItem();
     }
   }

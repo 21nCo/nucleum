@@ -148,6 +148,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
+  private isSavingFocusEdit = false;
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -657,34 +658,59 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return true;
   }
 
-  /**
-   *
-   * Note: Not modifying `isQuickStartOn` state for finish session context as this is triggering refresh on QuickStart component and thus `isFinishingState` state on quick start thumbnail is being replaced which is not desirable.
-   * @param props
-   * @returns
-   */
-  private async _stopCurrentFocusItem(
-    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {
-      isPersist: false
-    }
+  /** Applies a focus edit before clearing the block it closed, with one edit in flight. */
+  private async saveCurrentFocusEdit(
+    edit: (
+      focus: ICurrentFocusItem | undefined
+    ) => Promise<{ clearFocus: boolean } | false>,
+    props: { isPersist?: boolean; isSessionFinish?: boolean }
   ) {
-    let session = this.get();
-    let currentFocus = get(currentFocusItem);
-    if (!currentFocus) return;
-    let end = props?.end ?? new Date().getTime();
-    await focusItemsStore.appendFocusBlock(currentFocus.id, {
-      start: currentFocus.start,
-      end
-    });
-    currentFocusItem.set(undefined);
-    return this.modify(
-      {
-        currentFocusItem: undefined,
-        isQuickStartOn: props?.isSessionFinish ? session.isQuickStartOn : false
-      },
-      {
-        isPersist: props.isPersist
+    if (this.isSavingFocusEdit) {
+      toasts.error("A focus item change is already being saved.");
+      return false;
+    }
+    const focus = get(currentFocusItem);
+    const sessionId = this.get().currentSessionId;
+    this.isSavingFocusEdit = true;
+    try {
+      const result = await edit(focus);
+      if (!result || this.get().currentSessionId !== sessionId) return false;
+      if (result.clearFocus) {
+        const current = get(currentFocusItem);
+        if (
+          !focus ||
+          !current ||
+          current.start !== focus.start ||
+          !isSameResource(current.id, focus.id)
+        ) return false;
+        currentFocusItem.set(undefined);
+        await this.modify(
+          {
+            currentFocusItem: undefined,
+            isQuickStartOn: props.isSessionFinish && this.get().isQuickStartOn
+          },
+          { isPersist: props.isPersist }
+        );
       }
+      return true;
+    } finally {
+      this.isSavingFocusEdit = false;
+    }
+  }
+
+  private _stopCurrentFocusItem(
+    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {}
+  ) {
+    return this.saveCurrentFocusEdit(
+      async (focus) => {
+        if (!focus) return { clearFocus: false };
+        const saved = await focusItemsStore.appendFocusBlock(focus.id, {
+          start: focus.start,
+          end: props.end ?? Date.now()
+        });
+        return saved ? { clearFocus: true } : false;
+      },
+      props
     );
   }
 
@@ -754,6 +780,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       !this.isClosedSession(savedSessionStore)
     ) {
       this.shallowReset();
+      if (savedSessionStore.state === SessionState.PRE_FINISHED) {
+        currentFocusItem.set(savedSessionStore.currentFocusItem);
+      }
       requireCommandHost().runAction(PointronEvent.SESSION_FINISHED);
       this.modify(savedSessionStore, { isPersist: false });
     } else {
@@ -901,20 +930,18 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     isQuickStartSwitch?: boolean;
   }) {
     let session = this.get();
-    let currentFocus = get(currentFocusItem);
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
+    const end = this.resolveEffectiveFinishEnd(Date.now());
+    if (!(await this._stopCurrentFocusItem({
+      isSessionFinish: true,
+      end: end.getTime()
+    }))) {
+      return;
+    }
     if (!session.isQuickStartOn)
       fullPageLoadingScreen.show("Finishing session...");
     try {
-      const now = new Date().getTime();
-      const end = this.resolveEffectiveFinishEnd(now);
-      if (currentFocus)
-        await this._stopCurrentFocusItem({
-          isSessionFinish: true,
-          end: end.getTime()
-        });
-
       finishedSession = this.resolveFinishedSession(end);
       this.modify(finishedSession, { isPersist: false });
       await sessionStore.finishFocus({ end: end.getTime() });
@@ -945,8 +972,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   async startTask(id: IRecordId) {
     let session = this.get();
-    let currentFocus = get(currentFocusItem);
-    if (currentFocus) await this._stopCurrentFocusItem();
+    if (!(await this._stopCurrentFocusItem())) return;
     const newFocus = { start: new Date().getTime(), id };
     currentFocusItem.set(newFocus);
     this.modify(
@@ -958,8 +984,23 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   }
 
-  async stopCurrentFocusItem() {
-    await this._stopCurrentFocusItem({ isPersist: true });
+  /** Stops the selection only after its active block is saved. */
+  stopCurrentFocusItem() {
+    return this._stopCurrentFocusItem({ isPersist: true });
+  }
+
+  /** Removes an item before clearing a selection affected by that removal. */
+  removeFocusItem(id: IRecordId) {
+    return this.saveCurrentFocusEdit(
+      async (focus) => {
+        const removed = await focusItemsStore.removeFocusItem(
+          id,
+          focus && { ...focus, end: Date.now() }
+        );
+        return removed ? { clearFocus: removed.removedFocus } : false;
+      },
+      { isPersist: true }
+    );
   }
 
   resumeTimer(isResetTimer: boolean = true) {
@@ -1216,8 +1257,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
-    if (this.get().isSessionRunning)
-      await activeSession.finishSession({ isQuickStartSwitch: true });
+    const session = this.get();
+    if (
+      (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) &&
+      !(await this.finishSession({ isQuickStartSwitch: true }))
+    ) return;
     let n = this.reset();
     focusItemsStore.reset();
     try {
@@ -1365,7 +1409,9 @@ export const focusItemsStore = new FocusItemsStore(
   (id) => lastActiveObjectiveIdForEditing.set(id),
   () => {
     const session = activeSession.get();
-    return session.isSessionRunning ? session.currentSessionId : undefined;
+    if (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) {
+      return session.currentSessionId;
+    }
   },
   () => activeSession.get().focusItemsRecoveryFingerprint
 );
