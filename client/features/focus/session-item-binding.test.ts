@@ -13,11 +13,43 @@ import type { IActiveSessionStore, IFocusItemsStore } from "./session.type";
 
 const failItemBind = vi.hoisted(() => vi.fn<() => boolean>());
 const rejectStartWrite = vi.hoisted(() => vi.fn<(resource: string) => boolean>());
+const readFocusItemsOnce = vi.hoisted(() =>
+  vi.fn<() => Promise<IFocusItemsStore | null>>()
+);
+const focusItemsSignal = vi.hoisted(() => ({
+  emit: undefined as ((items: IFocusItemsStore) => void) | undefined
+}));
 
 vi.mock(import("@nucleum/datafn/datafn.store"), async (importOriginal) => {
   const original = await importOriginal();
   const kv = new Proxy(original.datafn.kv, {
     get(target, property, receiver) {
+      if (property === "get") {
+        return (key: string) =>
+          (key === Resource.sessionFocusItems && readFocusItemsOnce()) ||
+          target.get(key);
+      }
+      if (property === "signal") {
+        const signal: typeof target.signal = <T>(
+          key: string,
+          options?: Parameters<typeof target.signal<T>>[1]
+        ) => {
+          const source = target.signal<T>(key, options);
+          if (key !== Resource.sessionFocusItems) return source;
+          return new Proxy(source, {
+            get(signal, property, receiver) {
+              if (property !== "subscribe") {
+                return Reflect.get(signal, property, receiver);
+              }
+              return (handler: (value: T) => void) => {
+                focusItemsSignal.emit ??= (value) => handler(value as T);
+                return signal.subscribe(handler);
+              };
+            }
+          });
+        };
+        return signal;
+      }
       if (property !== "merge") return Reflect.get(target, property, receiver);
       const merge: typeof target.merge = (key, patch, params) => {
         if (rejectStartWrite(key)) {
@@ -61,6 +93,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  readFocusItemsOnce.mockReset();
   stores?.activeSession.shallowReset();
   await destroyNucleumDatafn();
   vi.unstubAllGlobals();
@@ -83,6 +116,22 @@ async function startWithObjectives(...ids: string[]) {
 
 function readItems() {
   return datafn.kv.get<IFocusItemsStore>(Resource.sessionFocusItems);
+}
+
+async function startDespiteWriteFailure(assertStarted?: () => void) {
+  try {
+    expect(await stores.activeSession.startSession()).toBe(true);
+    assertStarted?.();
+  } finally {
+    failItemBind.mockReset();
+    rejectStartWrite.mockReset();
+  }
+}
+
+async function readSavedFocusList() {
+  const saved = await readItems();
+  if (!saved) throw new Error("No saved focus items");
+  return saved;
 }
 
 async function expectSavedItems(sessionId: string | null, ids: string[]) {
@@ -127,18 +176,14 @@ describe("recovering focus item ownership", () => {
   });
 
   it("binds a reloaded draft on the first edit after a failed start bind", async () => {
-    const { activeSession, focusItemsStore } = stores;
+    const { focusItemsStore } = stores;
     const staged = "objective:staged";
     const added = "objective:added";
     await focusItemsStore.addObjective(staged);
     await expectSavedItems(null, [staged]);
 
     failItemBind.mockReturnValueOnce(true);
-    try {
-      expect(await activeSession.startSession()).toBe(true);
-    } finally {
-      failItemBind.mockReset();
-    }
+    await startDespiteWriteFailure();
 
     const sessionId = await readRunningSessionId();
     const savedDraft = await readItems();
@@ -170,7 +215,7 @@ describe("recovering focus item ownership", () => {
   it.each(["failure result", "rejection"] as const)(
     "retries a staged previous-owner binding on the next edit after a %s",
     async (failure) => {
-      const { activeSession, focusItemsStore } = stores;
+      const { focusItemsStore } = stores;
       const staged = "objective:staged";
       const added = "objective:added";
       const previous = await loadPreviousItems(staged);
@@ -181,17 +226,11 @@ describe("recovering focus item ownership", () => {
           (key) => key === Resource.sessionFocusItems
         );
       }
-      try {
-        expect(await activeSession.startSession()).toBe(true);
-      } finally {
-        failItemBind.mockReset();
-        rejectStartWrite.mockReset();
-      }
+      await startDespiteWriteFailure();
 
       const sessionId = await readRunningSessionId();
-      const saved = await readItems();
+      const saved = await readSavedFocusList();
       expect(saved).toMatchObject({ sessionId: previous });
-      if (!saved) throw new Error("No saved focus items");
       focusItemsStore.loader(saved);
 
       expect(await focusItemsStore.addObjective(added)).toBe(true);
@@ -214,6 +253,78 @@ describe("recovering focus item ownership", () => {
 
     await expectSavedItems(sessionId, [current, added]);
     expect(await readItems()).toMatchObject({ removedItems: [{ id: removed }] });
+  });
+
+  it.each(["original", "different owner", "different contents"] as const)(
+    "checks the %s list after recreating the store following a failed start bind",
+    async (list) => {
+      const staged = "objective:staged";
+      const added = "objective:added";
+      const previous = await loadPreviousItems(staged);
+      failItemBind.mockReturnValueOnce(true);
+      await startDespiteWriteFailure();
+
+      const sessionId = await readRunningSessionId();
+      await expectSavedItems(previous, [staged]);
+      if (list === "different owner") {
+        await datafn.kv.merge(Resource.sessionFocusItems, {
+          sessionId: "session:unrelated"
+        });
+      } else if (list === "different contents") {
+        await loadPreviousItems("objective:unrelated");
+      }
+      const saved = await readSavedFocusList();
+      const snapshot = await datafn.kv.get<IActiveSessionStore>(
+        Resource.pointSessionSnapshotv2
+      );
+      const { FocusItemsStore } = await import("./session-items.store");
+      const restored = new FocusItemsStore(
+        () => {},
+        () => snapshot?.currentSessionId,
+        () => snapshot?.focusItemsRecoveryFingerprint
+      );
+      restored.loader(saved);
+
+      const result = await restored.addObjective(added);
+      if (list === "original") {
+        expect(result).toBe(true);
+        await expectSavedItems(sessionId, [staged, added]);
+      } else {
+        expect(result).toBeUndefined();
+        expect(await readItems()).toEqual(saved);
+      }
+    }
+  );
+
+  it("keeps a removal and focus block when a signal competes with their refresh", async () => {
+    const { focusItemsStore } = stores;
+    const current = "objective:current";
+    const removed = "objective:removed";
+    const sessionId = await startWithObjectives(current, removed);
+    const saved = await readSavedFocusList();
+    loadStaleItemsInMemory();
+
+    let releaseRead!: (items: IFocusItemsStore) => void;
+    readFocusItemsOnce.mockReturnValueOnce(
+      new Promise((resolve) => {
+        releaseRead = resolve;
+      })
+    );
+    const block = { start: 10, end: 20 };
+    const edits = [
+      focusItemsStore.removeFocusItem(removed),
+      focusItemsStore.appendFocusBlock(current, block)
+    ];
+    expect(focusItemsSignal.emit).toBeDefined();
+    focusItemsSignal.emit?.(saved);
+    releaseRead(saved);
+    await Promise.all(edits);
+
+    await expectSavedItems(sessionId, [current]);
+    expect(await readItems()).toMatchObject({
+      items: [{ id: current, blocks: [block] }],
+      removedItems: [{ id: removed }]
+    });
   });
 
   it("rebinds the staged list when restarting after finish without closing", async () => {
@@ -248,13 +359,10 @@ describe("recovering focus item ownership", () => {
     async (resource) => {
       const { activeSession } = stores;
       rejectStartWrite.mockImplementation((key) => key === resource);
-      try {
-        expect(await activeSession.startSession()).toBe(true);
+      await startDespiteWriteFailure(() => {
         expect(activeSession.get().isSessionRunning).toBe(true);
         expect(activeSession.timer).toBeDefined();
-      } finally {
-        rejectStartWrite.mockReset();
-      }
+      });
     }
   );
 
@@ -293,8 +401,6 @@ async function loadPreviousItems(id: string) {
     removedItems: []
   });
   expect(stored.ok).toBe(true);
-  const saved = await readItems();
-  if (!saved) throw new Error("No saved focus items");
-  stores.focusItemsStore.loader(saved);
+  stores.focusItemsStore.loader(await readSavedFocusList());
   return sessionId;
 }

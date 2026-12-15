@@ -20,20 +20,47 @@ import { resolveUnixTimestamp } from "@21n/shared-utils/time.utils";
 import { getUtcSafeDay } from "@21n/ui/elements/datetime/datetime.utils";
 import type { ITaskCapture } from "@nucleum/features/focus/tasks/task.type";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
+import { generateSHA256Hash } from "@21n/shared-utils/crypto.utils";
 
 const seedFocusItemsStore: IFocusItemsStore = {
   items: [],
   removedItems: []
 };
 
+/** Identifies the exact pre-bind list a specific session is allowed to recover. */
+export async function fingerprintFocusItems(
+  sessionId: string,
+  list: IFocusItemsStore
+) {
+  const itemFields = (item: IFocusItem) => [
+    item.id,
+    item.parentObjectiveId ?? null,
+    item.tasks ?? [],
+    item.blocks?.map(({ start, end }) => [start, end]) ?? []
+  ];
+  try {
+    return await generateSHA256Hash(
+      JSON.stringify([
+        sessionId,
+        list.sessionId ?? null,
+        list.items.map(itemFields),
+        (list.removedItems ?? []).map(itemFields)
+      ])
+    );
+  } catch (error) {
+    logger.error({ at: "fingerprintFocusItems", error });
+    return null;
+  }
+}
+
 /** Owns persisted active and removed focus items independently of the timer. */
 export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   isInitialized = false;
   private pendingWrites = 0;
   private refreshAfterWrites = false;
-  private loadVersion = 0;
-  private stagedSessionId?: string;
-  private editRefresh?: { from: IFocusItemsStore; promise: Promise<void> };
+  private binding?: Promise<void>;
+  private refresh?: Promise<boolean>;
+  private refreshAgain = false;
   private signal = datafn.kv.signal<IFocusItemsStore>(
     Resource.sessionFocusItems,
     { defaultValue: { ...seedFocusItemsStore } }
@@ -41,7 +68,8 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   constructor(
     private readonly onObjectiveSelected: (id: IRecordId) => void,
-    private readonly getRunningSessionId: () => string | undefined
+    private readonly getRunningSessionId: () => string | undefined,
+    private readonly getRecoveryFingerprint: () => string | null | undefined
   ) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
@@ -51,73 +79,80 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         return;
       }
       const sessionId = this.get().sessionId;
-      if (sessionId && sessionId !== value.sessionId) {
-        void this.loadPersistedItems();
+      if (this.refresh) {
+        this.refreshAgain = true;
+      } else if (sessionId && sessionId !== value.sessionId) {
+        void this.refreshPersistedItems();
       } else {
         this.loader(value);
       }
     });
   }
 
-  /** Reads the latest KV value when a signal refresh may still contain an older write. */
+  /** Shares an authoritative read between editors and signal callbacks. */
+  private refreshPersistedItems() {
+    return (this.refresh ??= this.loadPersistedItems());
+  }
+
+  /** Re-reads after a competing signal and applies only an unsuperseded result. */
   private async loadPersistedItems() {
-    const version = ++this.loadVersion;
-    const current = this.get();
     try {
-      const value = await datafn.kv.get<IFocusItemsStore>(
-        Resource.sessionFocusItems
-      );
-      if (
-        this.pendingWrites === 0 &&
-        this.loadVersion === version &&
-        this.get() === current
-      ) {
-        this.loader(value ?? { ...seedFocusItemsStore });
-      }
+      do {
+        this.refreshAgain = false;
+        const current = this.get();
+        const value = await datafn.kv.get<IFocusItemsStore>(
+          Resource.sessionFocusItems
+        );
+        if (
+          !this.refreshAgain &&
+          this.pendingWrites === 0 &&
+          this.get() === current
+        ) {
+          this.loader(value ?? { ...seedFocusItemsStore });
+          return true;
+        }
+      } while (this.refreshAgain);
     } catch (error) {
       logger.error({ at: "loadPersistedFocusItems", error });
+    } finally {
+      this.refresh = undefined;
     }
+    return false;
   }
 
   loader(data: IFocusItemsStore) {
-    if (
-      this.stagedSessionId &&
-      this.stagedSessionId === this.getRunningSessionId() &&
-      data.sessionId !== this.stagedSessionId
-    ) {
-      return;
-    }
     if (!data.items) data.items = [];
     if (!data.removedItems) data.removedItems = [];
     this.isInitialized = true;
     this._set({ ...data });
   }
 
-  /** Shares a reload between edits waiting to replace the same stale list. */
-  private refreshForEdit(from: IFocusItemsStore) {
-    if (this.editRefresh?.from === from) return this.editRefresh.promise;
-    const promise = this.loadPersistedItems().finally(() => {
-      if (this.editRefresh?.promise === promise) this.editRefresh = undefined;
-    });
-    this.editRefresh = { from, promise };
-    return promise;
-  }
-
-  /** Retries an edit against the refreshed list while the same session is running. */
+  /** Recovers only the persisted list identified at start while the same timer runs. */
   private async editItems<T>(edit: (items: IFocusItemsStore) => T) {
     const runningSessionId = this.getRunningSessionId();
-    const canEdit = (items: IFocusItemsStore) =>
-      !runningSessionId ||
-      items.sessionId == null ||
-      items.sessionId === runningSessionId;
-    let current = this.get();
-    if (!canEdit(current)) {
-      await this.refreshForEdit(current);
+    const hasPreviousOwner = (items: IFocusItemsStore) =>
+      items.sessionId != null && items.sessionId !== runningSessionId;
+    if (runningSessionId && hasPreviousOwner(this.get())) {
+      if (this.binding) await this.binding;
       if (this.getRunningSessionId() !== runningSessionId) return;
-      current = this.get();
-      if (!canEdit(current)) return;
+      let refreshed = await this.refreshPersistedItems();
+      let current = this.get();
+      while (hasPreviousOwner(current)) {
+        const expected = this.getRecoveryFingerprint();
+        if (!expected || !refreshed) return;
+        const actual = await fingerprintFocusItems(runningSessionId, current);
+        if (this.refresh) refreshed = await this.refresh;
+        if (this.getRunningSessionId() !== runningSessionId) return;
+        const latest = this.get();
+        if (latest === current) {
+          if (actual !== expected || !refreshed) return;
+          break;
+        }
+        current = latest;
+      }
+      if (this.getRunningSessionId() !== runningSessionId) return;
     }
-    return edit(current);
+    return edit(this.get());
   }
 
   private async modify(
@@ -152,29 +187,46 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         debounceMs: 3000
       });
     }
-    if (params.isPersist) {
-      this.pendingWrites++;
-      try {
-        const result = await datafn.kv.merge(Resource.sessionFocusItems, patch);
-        if (result.ok && patch.sessionId === this.stagedSessionId) {
-          this.stagedSessionId = undefined;
-        }
-        return result;
-      } finally {
-        this.pendingWrites--;
-        if (this.pendingWrites === 0 && this.refreshAfterWrites) {
-          this.refreshAfterWrites = false;
-          void this.loadPersistedItems();
-        }
+    if (params.isPersist) return this.persistItems(patch);
+  }
+
+  private async persistItems(patch: Partial<IFocusItemsStore>) {
+    this.pendingWrites++;
+    try {
+      return await datafn.kv.merge(Resource.sessionFocusItems, patch);
+    } finally {
+      this.pendingWrites--;
+      if (this.pendingWrites === 0 && this.refreshAfterWrites) {
+        this.refreshAfterWrites = false;
+        void this.refreshPersistedItems();
       }
     }
   }
 
-  /** Stages the new owner until a start bind or a subsequent item edit saves it. */
-  async bindSession(sessionId: string) {
-    this.stagedSessionId = sessionId;
+  /** Keeps the prior owner in memory until the start bind succeeds. */
+  bindSession(sessionId: string) {
+    const binding = this.saveBinding(sessionId).finally(() => {
+      if (this.binding === binding) this.binding = undefined;
+    });
+    this.binding = binding;
+    return binding;
+  }
+
+  private async saveBinding(sessionId: string) {
+    const current = this.get();
     try {
-      await this.modify({ sessionId });
+      const result = await this.persistItems({
+        sessionId,
+        items: current.items,
+        removedItems: current.removedItems ?? []
+      });
+      if (
+        result.ok &&
+        this.get() === current &&
+        this.getRunningSessionId() === sessionId
+      ) {
+        this._set({ ...current, sessionId });
+      }
     } catch (error) {
       logger.error({ at: "bindFocusItemsSession", error });
     }
@@ -182,7 +234,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
-    this.stagedSessionId = undefined;
     this.modify(
       { sessionId: null, items: [], removedItems: [] },
       {

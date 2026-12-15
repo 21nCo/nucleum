@@ -6,6 +6,8 @@ import type { SessionType } from "@nucleum/features/focus/logs/log.type";
 
 export type IActiveSessionStore = {
   currentSessionId: IRecordId | undefined;
+  /** Fingerprint of the exact previous-owner list staged when this timer starts. */
+  focusItemsRecoveryFingerprint?: string | null;
   type: SessionType;
   state: SessionState;
   composition: SessionComposition;

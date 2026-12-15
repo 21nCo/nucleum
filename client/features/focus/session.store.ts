@@ -7,6 +7,7 @@ import { requireCommandHost } from "@nucleum/shared-state/commands/command-host"
 import { Resource } from "@nucleum/datafn/resource.enum";
 import {
   type IActiveSessionStore,
+  type IFocusItemsStore,
   type ISessionInterval,
   BlockType,
   type ICurrentFocusItem
@@ -71,7 +72,10 @@ import {
   resolveSessionNumber,
   normalizeSavedSessionStore
 } from "@nucleum/features/focus/session-snapshot";
-import { FocusItemsStore } from "@nucleum/features/focus/session-items.store";
+import {
+  fingerprintFocusItems,
+  FocusItemsStore
+} from "@nucleum/features/focus/session-items.store";
 
 /** @deprecated */
 export const todayFocusStore = initTodayFocus();
@@ -104,6 +108,7 @@ export const currentFocusItem = writable<ICurrentFocusItem | undefined>(
 
 const seedSessionStore: IActiveSessionStore = {
   currentSessionId: undefined,
+  focusItemsRecoveryFingerprint: null,
   isQuickStartOn: false,
   type: SessionType.COUNTUP,
   state: SessionState.NOT_STARTED,
@@ -1093,6 +1098,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @returns
    */
   async startSession(isQuickStart: boolean = false) {
+    const sessionId = generateResourceId(Resource.session);
+    let focusItems: IFocusItemsStore;
+    let focusItemsRecoveryFingerprint: string | null;
+    do {
+      focusItems = focusItemsStore.get();
+      focusItemsRecoveryFingerprint = focusItems.sessionId
+        ? await fingerprintFocusItems(sessionId, focusItems)
+        : null;
+    } while (focusItemsStore.get() !== focusItems);
+
     const advancedDraft = get(advancedCompositionDraft);
     if (!isQuickStart && advancedDraft) {
       this.modify(
@@ -1111,9 +1126,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (!get(context).isEmbed && Notification.permission !== "granted") {
       Notification.requestPermission();
     }
-    const sessionId = generateResourceId(Resource.session);
     let currentFocus = get(currentFocusItem);
-    let focusItems = focusItemsStore.get();
     if (!isQuickStart && focusItems.items.length > 0) {
       const item = focusItems.items.find(
         (x) => !x.tasks || x.tasks.length === 0
@@ -1130,6 +1143,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     this.modify(
       {
         currentSessionId: sessionId,
+        focusItemsRecoveryFingerprint,
         isSessionRunning: true,
         start: new Date(),
         timeElapsed: 0,
@@ -1352,7 +1366,8 @@ export const focusItemsStore = new FocusItemsStore(
   () => {
     const session = activeSession.get();
     return session.isSessionRunning ? session.currentSessionId : undefined;
-  }
+  },
+  () => activeSession.get().focusItemsRecoveryFingerprint
 );
 
 function addToRecentFocusItems(logs: ISessionLogCapture[]) {
