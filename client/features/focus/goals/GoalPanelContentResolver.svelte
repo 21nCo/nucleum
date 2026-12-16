@@ -16,6 +16,11 @@
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
+  import {
+    rightPanelFrame,
+    rightPanelFrameClass
+  } from "@nucleum/features/records/right-panel-frame";
+  import { elementControlShape as frameShape } from "@21n/ui/environment/control-shape";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
 
@@ -109,7 +114,7 @@
   {/if}
   {#if isThreeColumned && isOverviewLayout && isRightPanelShown}
     <div
-      class="flex flex-col bg-bgs2 border-l border-brs2 min-w-96 w-96 p-4 overflow-y-auto"
+      class={`flex flex-col min-w-96 w-96 p-4 overflow-y-auto ${$rightPanelFrame === "open" && $frameShape.isFramed ? "" : "bg-bgs2"} ${rightPanelFrameClass($rightPanelFrame, $frameShape)}`}
       data-testid="objective-side-panel"
     >
       {#if objectivePanel === ResourcePanelType.PROPERTIES}
