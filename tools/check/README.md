@@ -4,6 +4,9 @@
   app alias resolution, consumed workspace exports, and dependency-map parity.
 - `npm run check:type-ownership`: recorded destinations and baseline runtime enum declarations.
 - `npm run check:no-legacy-runtime`: forbidden retired web data runtime references.
+- `npm run check:no-new-inline-comments -- --base <ref>`: added script comments.
+  Without a base override, the check uses the merge base with `origin/dev`
+  if that ref exists and `HEAD` otherwise.
 - `node tools/check/architecture.mjs --graph`: observed resolved imports, including type-only and app-host edges.
 
 The owner matrix is acyclic; neither file-level cycles nor aggregate npm peer
@@ -14,6 +17,11 @@ Tests/specs are excluded from production boundaries; stories are included.
 Workspace dependency/export checks exclude tests and stories. Retired imports
 remain checked in tests. Unused-file decisions require entrypoint, worker, asset,
 and external-host evidence in addition to this static graph.
+
+The inline-comment check writes one `mistake-checks` JSON record per completed
+invocation. The trial counts reported violations as catches and records
+confirmed false alarms after triage. A null `falseAlarms` field means the
+reported violations still need classification.
 
 # App Check Reporter
 

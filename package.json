@@ -64,6 +64,7 @@
   "scripts": {
     "build": "turbo run build",
     "check:apps": "node tools/check/run-app-checks.mjs --format=json",
+    "check:no-new-inline-comments": "node tools/check/no-new-inline-comments.mjs",
     "check:no-fixed-test-waits": "node tools/check/no-fixed-test-waits.mjs",
     "check:no-legacy-runtime": "node tools/check/no-legacy-runtime.mjs",
     "dev": "turbo run dev --parallel",
@@ -75,7 +76,7 @@
     "codemod:alias": "tsx tools/codemods/alias-migration/index.ts",
     "icons:gen": "tsx tools/icons/bundle.ts",
     "lint": "npm run check:static && npm run check:apps",
-    "check:static": "npm run check:architecture && npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits",
+    "check:static": "npm run check:architecture && npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits && npm run check:no-new-inline-comments",
     "test": "turbo run test --filter=@nucleum/tests",
     "build:packages": "turbo run build --filter='./client/*' --filter='./shared/*' --filter='./schema'",
     "build:products": "turbo run build --filter='./apps/*'",
