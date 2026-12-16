@@ -11,13 +11,16 @@
     node,
     accessMode = undefined,
     renderingDetails = undefined,
-    isConstrainedWidth = false
+    isConstrainedWidth = false,
+    isHeadingShown = true
   }: {
     node: IActiveNodeStore;
     /** Mode this view of the node is open in; views share one store. */
     accessMode?: AccessMode;
     renderingDetails?: any;
     isConstrainedWidth?: boolean;
+    /** Shows a panel's name and close button above its content. */
+    isHeadingShown?: boolean;
   } = $props();
   const panelsWithLargerContent = [
     ResourcePanelType.SIDENOTES,
@@ -52,7 +55,7 @@
   in:fly={{ x: 10, duration: 300, easing: quadInOut }}
 >
   {#if !isOverview}
-    <NodeRightPaneContent {node} {renderingDetails} />
+    <NodeRightPaneContent {node} {renderingDetails} {isHeadingShown} />
   {:else}
     <NodeDefaultRightPane {node} {accessMode} />
   {/if}

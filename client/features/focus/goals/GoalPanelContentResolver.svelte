@@ -24,6 +24,7 @@
     isConstrainedWidth = false,
     isThreeColumned = false,
     isRightPanelShown = false,
+    hasPanelHeader = false,
     isCollectionsInTopBar = false,
     status = $bindable()
   }: {
@@ -33,6 +34,8 @@
     isThreeColumned?: boolean;
     /** Whether the Overview view shows its info column beside the tasks. */
     isRightPanelShown?: boolean;
+    /** Whether a view switcher names and closes the open view, so views leave out their own heading. */
+    hasPanelHeader?: boolean;
     /** Whether the top bar holds the objective's title and collections. */
     isCollectionsInTopBar?: boolean;
     status?: IInlineStatus | undefined;
@@ -111,17 +114,19 @@
     >
       {#if objectivePanel === ResourcePanelType.PROPERTIES}
         <div class="flex flex-col gap-4 h-full">
-          <div class="flex items-center justify-between gap-2">
-            <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
-            <Button
-              icon="x-circle"
-              tooltip="Close"
-              ariaLabel="Close"
-              size={Size.sm}
-              style={ButtonStyle.PLAIN}
-              onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
-            />
-          </div>
+          {#if !hasPanelHeader}
+            <div class="flex items-center justify-between gap-2">
+              <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
+              <Button
+                icon="x-circle"
+                tooltip="Close"
+                ariaLabel="Close"
+                size={Size.sm}
+                style={ButtonStyle.PLAIN}
+                onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
+              />
+            </div>
+          {/if}
           <PropertiesPane item={objective} resource={Resource.objective} />
         </div>
       {:else if peekedId && $peekedId}

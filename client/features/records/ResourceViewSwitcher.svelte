@@ -11,6 +11,9 @@
   import view from "@21n/ui/environment/view.store";
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
   import ResourcePanelHeader from "@nucleum/features/records/ResourcePanelHeader.svelte";
+  import type { ISelectItem } from "@21n/ui/elements/select/select.type";
+  import { properCase } from "@21n/shared-utils/text.utils";
+  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
@@ -121,6 +124,43 @@
     );
   }
 
+  /** Views a page shows as its first view, which are never extra views. */
+  const firstViewPanels: string[] = [
+    ResourcePanelType.DEFAULT,
+    ResourcePanelType.NONE,
+    ResourcePanelType.CONTENT,
+    ResourcePanelType.OVERVIEW,
+    ResourcePanelType.INFO
+  ];
+
+  /**
+   * An open view the switcher does not list, such as Side note or Properties
+   * opened from the menu, named and drawn as the menu shows it.
+   */
+  const extraView = $derived.by<ISelectItem | undefined>(() => {
+    const active = $resourceStore.panel;
+    if (
+      !active ||
+      firstViewPanels.includes(active) ||
+      panels.some((panel) => String(panel.value) === active)
+    )
+      return undefined;
+    const item = (contextMenuResolver?.() ?? [])
+      .flatMap((group) => group.items)
+      .find((menuItem) => String(menuItem.value) === active);
+    return {
+      value: active,
+      label: item?.label ?? properCase(active),
+      icon: item?.icon
+    };
+  });
+
+  /** Closes an extra view, back to the panel's first view. */
+  function closeExtraView() {
+    const first = panels[0]?.value;
+    if (first !== undefined) $resourceStore.switchPanel(String(first));
+  }
+
   $effect(() => {
     if (!panelHeaderHost || !isPanelHeaderOffered) return;
     panelHeaderHost.header = panelHeader;
@@ -152,6 +192,8 @@
   <ResourcePanelHeader
     {panels}
     {views}
+    {extraView}
+    onCloseExtraView={closeExtraView}
     isCollapsible={isRightPanelCollapsible}
   />
 {/snippet}

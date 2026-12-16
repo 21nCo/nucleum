@@ -154,7 +154,12 @@
     }).slice(0, isPanelViewHidden ? 1 : undefined)
   );
 
-  /** A note's body shows its title; the top bar shows it once that scrolls away. */
+  /** A markdown or heading note's top bar always shows its title and avatar. */
+  const isTitleAlwaysShown = $derived(
+    resolveFirstView($node.contentType) === ResourcePanelType.CONTENT
+  );
+
+  /** Other notes' bodies show their title; the top bar shows it once that scrolls away. */
   const isBodyTitleInView = $derived(
     bodyTitleInView(bodyTitleKey(contextZonePane.id, $node.id.toString()))
   );
@@ -193,7 +198,7 @@
 
 <ResourceViewSwitcher
   title={contextTitle}
-  isTitleHidden={$isBodyTitleInView}
+  isTitleHidden={!isTitleAlwaysShown && $isBodyTitleInView}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}

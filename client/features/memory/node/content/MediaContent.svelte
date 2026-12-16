@@ -119,7 +119,12 @@
         {@render panelHeader()}
       {/if}
       <div class="flex flex-1 min-h-0">
-        <MediaNodeRightPane {node} {accessMode} {renderingDetails} />
+        <MediaNodeRightPane
+          {node}
+          {accessMode}
+          {renderingDetails}
+          isHeadingShown={!panelHeader}
+        />
       </div>
     </div>
   {:else if isPanelViewInBody}

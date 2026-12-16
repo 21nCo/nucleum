@@ -16,32 +16,40 @@
   let {
     node,
     mdId = undefined,
-    renderingDetails = undefined
+    renderingDetails = undefined,
+    isHeadingShown = true
   }: {
     node: IActiveNodeStore;
     mdId?: string | undefined;
     renderingDetails?: any;
+    /**
+     * Shows the panel's name and close button; left out when the right
+     * panel's view switcher names the view and closes it.
+     */
+    isHeadingShown?: boolean;
   } = $props();
 </script>
 
 <div
   class="flex flex-col h-full w-full overflow-y-auto items-start gap-3 cw:py-4 cw:px-0 p-4"
 >
-  <div class="w-full flex items-center justify-between gap-2">
-    <Text
-      content={$node.panel === ResourcePanelType.SIDENOTES
-        ? "Side note"
-        : properCase($node.panel)}
-      style={TextStyle.PANEL_HEADING_SMALL}
-    />
-    <Button
-      icon="x-circle"
-      tooltip="Close"
-      onclick={() => {
-        node.switchPanel($node.defaultPanel);
-      }}
-    />
-  </div>
+  {#if isHeadingShown}
+    <div class="w-full flex items-center justify-between gap-2">
+      <Text
+        content={$node.panel === ResourcePanelType.SIDENOTES
+          ? "Side note"
+          : properCase($node.panel)}
+        style={TextStyle.PANEL_HEADING_SMALL}
+      />
+      <Button
+        icon="x-circle"
+        tooltip="Close"
+        onclick={() => {
+          node.switchPanel($node.defaultPanel);
+        }}
+      />
+    </div>
+  {/if}
   {#if $node.panel === ResourcePanelType.OUTLINE && mdId}
     <TableOfContents {mdId} />
   {:else if $node.panel === ResourcePanelType.LINKS}

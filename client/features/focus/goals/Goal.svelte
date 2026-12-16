@@ -286,6 +286,7 @@
                 {isConstrainedWidth}
                 {isThreeColumned}
                 {isRightPanelShown}
+                hasPanelHeader={!!panelHeader}
                 isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />

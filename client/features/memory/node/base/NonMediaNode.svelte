@@ -415,7 +415,7 @@
               {/if}
               <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
                 {#if $node.panel && !overviewPanels.includes($node.panel)}
-                  <NodeRightPane {node} {mdId} />
+                  <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />
                 {:else}
                   <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">
                     <NodeDefaultRightPane {node} isBesideContent={true} />
