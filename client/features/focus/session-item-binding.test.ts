@@ -1,6 +1,14 @@
 import "fake-indexeddb/auto";
 import { get } from "svelte/store";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance
+} from "vitest";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
@@ -13,6 +21,7 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { configureSessionTestHosts } from "./session-hosts.test.setup";
 import type { IActiveSessionStore, IFocusItemsStore } from "./session.type";
+import { SessionState } from "./sessionState.enum";
 
 const failItemBind = vi.hoisted(() => vi.fn<() => boolean>());
 const rejectStartWrite = vi.hoisted(() => vi.fn<(resource: string) => boolean>());
@@ -466,6 +475,93 @@ function loadStaleItemsInMemory() {
     items: [{ id: "objective:stale", tasks: [], blocks: [] }]
   });
 }
+
+describe("stopping focus on the running session's own list", () => {
+  let finishFocus: MockInstance<typeof stores.sessionStore.finishFocus>;
+
+  beforeEach(async () => {
+    await stores.activeSession.close();
+    await expectSavedItems(null, []);
+    finishFocus = vi
+      .spyOn(stores.sessionStore, "finishFocus")
+      .mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    finishFocus.mockRestore();
+  });
+
+  it("finishes an empty session after abandoning a focused session", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const selected = "objective:selected";
+    await startWithObjectives(selected);
+    expect(get(currentFocusItem)?.id).toBe(selected);
+
+    await activeSession.close();
+    await expectSavedItems(null, []);
+    const sessionId = await startWithObjectives();
+    await activeSession.finishSession();
+
+    expect(activeSession.get()).toMatchObject({
+      currentSessionId: sessionId,
+      state: SessionState.FINISHED
+    });
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(false);
+  });
+
+  it("stops focus when the selected item has already been removed", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const selected = "objective:selected";
+    const sessionId = await startWithObjectives(selected);
+    const removed = await datafn.kv.merge(Resource.sessionFocusItems, {
+      items: []
+    });
+    expect(removed.ok).toBe(true);
+    await reloadSavedItems(sessionId);
+    expect(get(currentFocusItem)?.id).toBe(selected);
+
+    expect(await activeSession.stopCurrentFocusItem()).toBe(true);
+    expect(get(currentFocusItem)).toBeUndefined();
+    const snapshot = await datafn.kv.get<IActiveSessionStore>(
+      Resource.pointSessionSnapshotv2
+    );
+    expect(snapshot).toMatchObject({
+      currentSessionId: sessionId,
+      isQuickStartOn: false
+    });
+    expect(snapshot?.currentFocusItem).toBeUndefined();
+    await expectSavedItems(sessionId, []);
+    expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(false);
+  });
+
+  it.each([
+    { first: "finish", second: "finish" },
+    { first: "finish", second: "stop" },
+    { first: "stop", second: "finish" }
+  ] as const)(
+    "finishes once without an error when $second overlaps $first",
+    async ({ first, second }) => {
+      const { activeSession } = stores;
+      const selected = "objective:selected";
+      const sessionId = await startWithObjectives(selected);
+      const run = {
+        finish: () => activeSession.finishSession(),
+        stop: () => activeSession.stopCurrentFocusItem()
+      };
+      await Promise.all([run[first](), run[second]()]);
+
+      expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(
+        false
+      );
+      expect(activeSession.get().state).toBe(SessionState.FINISHED);
+      expect(finishFocus).toHaveBeenCalledTimes(1);
+      const saved = await readSavedFocusList();
+      expect(saved.sessionId).toBe(sessionId);
+      expect(saved.items.find(({ id }) => id === selected)?.blocks).toHaveLength(1);
+    }
+  );
+});
 
 async function loadPreviousItems(id: string) {
   const sessionId = "session:previous";

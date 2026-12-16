@@ -160,13 +160,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   /** Reports a refused edit and restores a failed optimistic edit if it is still current. */
   private async saveItemEdit<T>(
     edit: (items: IFocusItemsStore) =>
-      | { patch: Partial<IFocusItemsStore>; result: T }
+      | { patch?: Partial<IFocusItemsStore>; result: T }
       | undefined
   ): Promise<T | false> {
     try {
       const result = await this.editItems(async (current) => {
         const change = edit(current);
         if (!change) return;
+        if (!change.patch) return change.result;
         const write = this.modify(change.patch);
         const optimistic = this.get();
         let saved = false;
@@ -402,10 +403,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     });
   }
 
-  /** Saves a completed block before the timer changes its active selection. */
+  /** Saves a completed block unless the verified list no longer contains the item. */
   appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
     return this.saveItemEdit((n) => {
-      if (!n.items.some(resourceInList(id))) return;
+      if (!n.items.some(resourceInList(id))) return { result: true };
       const items = n.items.map((item) =>
         isSameResource(item.id, id)
           ? { ...item, blocks: [...(item.blocks ?? []), block] }

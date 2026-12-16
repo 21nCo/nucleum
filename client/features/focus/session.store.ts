@@ -148,7 +148,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private isSavingFocusEdit = false;
+  private pendingFocusEdit?: {
+    sessionId: IActiveSessionStore["currentSessionId"];
+    result: Promise<boolean>;
+  };
+  private pendingFinish?: {
+    sessionId: IActiveSessionStore["currentSessionId"];
+    completion: Promise<IActiveSessionStore | undefined>;
+  };
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -211,6 +218,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   reset() {
     logger.log("session store reset");
     this.shallowReset();
+    currentFocusItem.set(undefined);
     modalEvent.hide(PointronEvent.SESSION_FINISHED);
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
@@ -658,21 +666,23 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return true;
   }
 
-  /** Applies a focus edit before clearing the block it closed, with one edit in flight. */
+  /** Waits for the preceding edit before deciding which block to close. */
   private async saveCurrentFocusEdit(
     edit: (
       focus: ICurrentFocusItem | undefined
     ) => Promise<{ clearFocus: boolean } | false>,
     props: { isPersist?: boolean; isSessionFinish?: boolean }
   ) {
-    if (this.isSavingFocusEdit) {
-      toasts.error("A focus item change is already being saved.");
-      return false;
-    }
-    const focus = get(currentFocusItem);
     const sessionId = this.get().currentSessionId;
-    this.isSavingFocusEdit = true;
-    try {
+    const previous = this.pendingFocusEdit;
+    const pending = Promise.resolve(previous?.result).then(async (saved) => {
+      if (
+        this.get().currentSessionId !== sessionId ||
+        (saved === false && previous?.sessionId === sessionId)
+      ) {
+        return false;
+      }
+      const focus = get(currentFocusItem);
       const result = await edit(focus);
       if (!result || this.get().currentSessionId !== sessionId) return false;
       if (result.clearFocus) {
@@ -687,14 +697,22 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         await this.modify(
           {
             currentFocusItem: undefined,
-            isQuickStartOn: props.isSessionFinish && this.get().isQuickStartOn
+            isQuickStartOn: props.isSessionFinish
+              ? (this.get().isQuickStartOn ?? false)
+              : false
           },
           { isPersist: props.isPersist }
         );
       }
-      return true;
+      return this.get().currentSessionId === sessionId;
+    });
+    this.pendingFocusEdit = { sessionId, result: pending };
+    try {
+      return await pending;
     } finally {
-      this.isSavingFocusEdit = false;
+      if (this.pendingFocusEdit?.result === pending) {
+        this.pendingFocusEdit = undefined;
+      }
     }
   }
 
@@ -925,11 +943,31 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     });
   }
 
+  /** The first finish request controls completion and closing for that session. */
   async finishSession(params?: {
     isClose?: boolean;
     isQuickStartSwitch?: boolean;
   }) {
-    let session = this.get();
+    const session = this.get();
+    const sessionId = session.currentSessionId;
+    const pending = this.pendingFinish;
+    if (pending && pending.sessionId === sessionId) return pending.completion;
+
+    const completion = this.completeSession(session, params);
+    this.pendingFinish = { sessionId, completion };
+    try {
+      return await completion;
+    } finally {
+      if (this.pendingFinish?.completion === completion) {
+        this.pendingFinish = undefined;
+      }
+    }
+  }
+
+  private async completeSession(
+    session: IActiveSessionStore,
+    params?: { isClose?: boolean; isQuickStartSwitch?: boolean }
+  ) {
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
     const end = this.resolveEffectiveFinishEnd(Date.now());
