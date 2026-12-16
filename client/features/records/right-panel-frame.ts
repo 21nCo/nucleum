@@ -22,7 +22,7 @@ export function rightPanelFrameClass(
   if (!shape.isFramed || frame === "line") return "border-l border-brs2";
   if (frame === "open") return "";
   return [
-    "my-2 mr-2 border border-brs2 bg-bgs2 overflow-hidden",
+    "my-2 mr-2 border border-brs2 shadow-sm overflow-hidden",
     shape.isRounded ? "rounded-3xl" : "rounded-xl"
   ].join(" ");
 }
