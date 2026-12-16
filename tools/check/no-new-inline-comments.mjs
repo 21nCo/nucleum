@@ -9,7 +9,7 @@ const sourceFile = /\.(?:tsx?|[mc]?js|svelte)$/;
 const ignoredPath =
   /(?:^|\/)(?:node_modules|dist|build|\.svelte-kit|coverage|__generated__|generated|vendor|vendored)\/|\.(?:gen|generated|min)\.[^/]+$/;
 const allowedComment =
-  /^(?:\/\*\*|\/\/\s*(?:@ts-(?:expect-error|ignore|nocheck)|eslint-disable(?:-next-line|-line)?|prettier-ignore|svelte-ignore)\b(?!-)|\/\/\/\s*<reference(?=\s)|\/\*\s*(?:eslint-disable(?:-next-line|-line)?|(?:istanbul|c8|v8)\s+ignore|@vite-ignore)\b(?!-)|\/\*\s*webpackChunkName:)/;
+  /^(?:\/\/\s*(?:@ts-(?:expect-error|ignore|nocheck)|eslint-disable(?:-next-line|-line)?|prettier-ignore|svelte-ignore)\b(?!-)|\/\/\/\s*<reference(?=\s)|\/\*\s*(?:eslint-disable(?:-next-line|-line)?|(?:istanbul|c8|v8)\s+ignore|@vite-ignore)\b(?!-)|\/\*\s*webpackChunkName:)/;
 
 /** Scans trivia between parsed tokens so literal contents keep their parser context. */
 function scriptComments(file, text) {
@@ -21,6 +21,7 @@ function scriptComments(file, text) {
     text
   );
   const comments = [];
+  const jsDocs = new Map();
   let end = 0;
   const scanGap = (start) => {
     scanner.setTextPos(end);
@@ -29,14 +30,23 @@ function scriptComments(file, text) {
       if (
         (kind === ts.SyntaxKind.SingleLineCommentTrivia ||
           kind === ts.SyntaxKind.MultiLineCommentTrivia) &&
+        jsDocs.get(scanner.getTokenStart()) !== scanner.getTextPos() &&
         !allowedComment.test(scanner.getTokenText())
       ) {
-        comments.push([scanner.getTokenStart(), scanner.getTextPos()]);
+        comments.push({
+          start: scanner.getTokenStart(),
+          end: scanner.getTextPos(),
+          text: scanner.getTokenText()
+        });
       }
     }
   };
   const visit = (node) => {
-    if (ts.isJSDoc(node) || node.pos === node.end) return;
+    if (ts.isJSDoc(node)) {
+      jsDocs.set(node.getStart(source), node.end);
+      return;
+    }
+    if (node.pos === node.end) return;
     const children = node.getChildren(source);
     if (children.length) {
       children.forEach(visit);
@@ -51,14 +61,18 @@ function scriptComments(file, text) {
 }
 
 /** Returns the lines occupied by each disallowed script comment. */
-export function commentSpans(file, text) {
-  const positions = ts.computeLineStarts(text);
+function commentsWithLines(file, text) {
+  const positions = [
+    0,
+    ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)
+  ];
   const lineNumber = (offset) =>
     ts.computeLineAndCharacterOfPosition(positions, offset).line + 1;
-  const toLines = (start, [from, to]) => [
-    lineNumber(start + from),
-    lineNumber(start + to - 1)
-  ];
+  const toLines = (offset, { start, end, text }) => ({
+    from: lineNumber(offset + start),
+    to: lineNumber(offset + end - 1),
+    text
+  });
   if (!file.endsWith(".svelte")) {
     return scriptComments(file, text).map((span) => toLines(0, span));
   }
@@ -70,7 +84,20 @@ export function commentSpans(file, text) {
         toLines(start, span)
       )
     )
-    .sort(([a], [b]) => a - b);
+    .sort((a, b) => a.from - b.from);
+}
+
+/** Returns the lines occupied by each disallowed script comment. */
+export function commentSpans(file, text) {
+  return commentsWithLines(file, text).map(({ from, to }) => [from, to]);
+}
+
+/** Finds the first diff line in a comment span. */
+function changedLine({ from, to }, ranges) {
+  const range = ranges.find(
+    ([start, length]) => length > 0 && from < start + length && to >= start
+  );
+  return range && Math.max(from, range[0]);
 }
 
 /** Checks tracked changes and new, unignored source files against a Git base. */
@@ -81,7 +108,14 @@ export function checkInlineComments(cwd, base) {
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024
     });
-  base ??= git("merge-base", "origin/dev", "HEAD").trim();
+  if (!base) {
+    const dev = git(
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/remotes/origin/dev"
+    ).trim();
+    base = dev ? git("merge-base", dev, "HEAD").trim() : "HEAD";
+  }
   const revision = git(
     "rev-parse",
     "--verify",
@@ -102,7 +136,10 @@ export function checkInlineComments(cwd, base) {
     const status = paths[i++];
     const first = paths[i++];
     const file = status.startsWith("R") ? paths[i++] : first;
-    changes.set(file, file === first ? [file] : [first, file]);
+    changes.set(file, {
+      oldFile: status === "A" ? undefined : first,
+      pathspecs: file === first ? [file] : [first, file]
+    });
   }
   for (const file of git(
     "ls-files",
@@ -110,14 +147,14 @@ export function checkInlineComments(cwd, base) {
     "--exclude-standard",
     "-z"
   ).split("\0")) {
-    if (file) changes.set(file, []);
+    if (file) changes.set(file, { pathspecs: [] });
   }
   const violations = [];
-  for (const [file, pathspecs] of changes) {
+  for (const [file, { oldFile, pathspecs }] of changes) {
     if (!sourceFile.test(file) || ignoredPath.test(file)) continue;
     const absolute = path.join(cwd, file);
     if (!lstatSync(absolute, { throwIfNoEntry: false })?.isFile()) continue;
-    const added = pathspecs.length
+    const hunks = pathspecs.length
       ? [
           ...git(
             "diff",
@@ -129,22 +166,39 @@ export function checkInlineComments(cwd, base) {
             revision,
             "--",
             ...pathspecs
-          ).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)
-        ].map(([, start, length = "1"]) => [Number(start), Number(length)])
-      : [[1, Infinity]];
+          ).matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)
+        ].map(([, oldStart, oldLength = "1", newStart, newLength = "1"]) => ({
+          old: [Number(oldStart), Number(oldLength)],
+          current: [Number(newStart), Number(newLength)]
+        }))
+      : [{ current: [1, Infinity] }];
+    const added = hunks.map((hunk) => hunk.current);
     if (!added.some(([, length]) => length > 0)) continue;
-    for (const [from, to] of commentSpans(
+    const inherited = new Map();
+    const removed = hunks.flatMap(({ old }) => (old?.[1] ? [old] : []));
+    if (oldFile && sourceFile.test(oldFile) && removed.length) {
+      for (const comment of commentsWithLines(
+        oldFile,
+        git("show", `${revision}:${oldFile}`)
+      )) {
+        if (changedLine(comment, removed))
+          inherited.set(comment.text, (inherited.get(comment.text) ?? 0) + 1);
+      }
+    }
+    for (const comment of commentsWithLines(
       file,
       readFileSync(absolute, "utf8")
     )) {
-      const firstChangedLine = added.find(
-        ([start, length]) => length > 0 && from < start + length && to >= start
-      );
-      if (firstChangedLine) {
-        violations.push(
-          `${file}:${Math.max(from, firstChangedLine[0])}: inline comment (use JSDoc or remove it)`
-        );
+      const line = changedLine(comment, added);
+      if (!line) continue;
+      const count = inherited.get(comment.text) ?? 0;
+      if (count) {
+        inherited.set(comment.text, count - 1);
+        continue;
       }
+      violations.push(
+        `${file}:${line}: inline comment (use JSDoc or remove it)`
+      );
     }
   }
   return violations;
@@ -160,7 +214,10 @@ if (
       "Usage: node tools/check/no-new-inline-comments.mjs [--base <ref>]"
     );
   }
-  const violations = checkInlineComments(process.cwd(), args[1]);
+  const violations = checkInlineComments(
+    process.cwd(),
+    args[1] ?? process.env.INLINE_COMMENTS_BASE
+  );
   console.log(
     `mistake-checks ${JSON.stringify({
       kind: "mistake-check-result",

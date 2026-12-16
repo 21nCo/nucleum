@@ -23,6 +23,18 @@ test("reports line and block comments in script source", () => {
   ]);
 });
 
+test("reports ordinary comments using a JSDoc opener", () => {
+  assert.deepEqual(
+    commentSpans("example.ts", "const total = 1; /** trailing */"),
+    [[1, 1]]
+  );
+});
+
+test("uses Git line numbering after a Unicode line separator", () => {
+  const source = 'const text = "\u2028";\nconst value = 1; // comment\n';
+  assert.deepEqual(commentSpans("example.ts", source), [[2, 2]]);
+});
+
 test("allows JSDoc, shebangs and supported directives", () => {
   const source = [
     "#!/usr/bin/env node",
@@ -86,9 +98,11 @@ test("checks additions against a Git base and ignores removed or existing commen
   git("config", "commit.gpgsign", "false");
   write("touched.ts", "// existing\nconst value = 1;\n// removed\n");
   write("original.ts", "// existing in renamed file\n");
+  write("legacy.ts", "const legacy = 1; // retained\n");
   git("add", ".");
   git("commit", "--quiet", "-m", "Base");
   write("touched.ts", "// existing\nconst value = 2; // added\n");
+  write("legacy.ts", "const legacy = 2; // retained\n");
   renameSync(path.join(cwd, "original.ts"), path.join(cwd, "renamed.ts"));
   git("add", "-A");
   write("new.test.ts", "const next = 1; /* added */\n");

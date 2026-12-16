@@ -197,6 +197,9 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 
 ### Sync Impact Report
 
+- Version change: 1.13.0 to 1.13.1.
+- Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.
+
 - Version change: 1.12.1 to 1.13.0.
 - Added the Copied Test Code section (master decision 2026-12-02): the shared test helpers to reuse, the new-copies check the loops and the hand-made review loop run (a warning for now), and where generated files and data tables are excluded.
 - Added an exception to the rule against modifying existing tests: removing duplication is allowed when every existing case and assertion still runs with the same inputs and expectations. Clarified that a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright), with the existing rows and shared body unchanged, is a new test. No user-facing behavior authorization rules changed.
@@ -252,7 +255,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.13.0 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-02
+**Version**: 1.13.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-16
 
 ## Agent hooks (Entire)
 
