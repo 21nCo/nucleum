@@ -34,8 +34,6 @@ import "posthog-js/dist/logs.js";
 import "posthog-js/dist/posthog-recorder.js";
 import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
 
-// The logs and replay bundles are imported above; the SDK's script loader
-// would otherwise fetch them from the PostHog CDN.
 (window as any).__PosthogExtensions__.loadExternalDependency = (
   _instance: unknown,
   _kind: string,
@@ -146,7 +144,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
           true
         );
         expect(posthog.sessionRecordingStarted()).toBe(true);
-        // The remote config turned console Logs on and the SDK loaded them.
         expect(posthog.get_property("$logs_capture_enabled_server_side")).toBe(
           true
         );
@@ -155,8 +152,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
       { timeout: 5000 }
     );
 
-    // A credential in the query of an ordinary route: Logs would add it as
-    // url.full after logs.beforeSend.
     navigate(`/notes?id=1&token=${SESSION_TOKEN}`, pathname);
     console.info("log probe on an ordinary route");
     const note = document.createElement("p");
@@ -190,7 +185,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
     navigate("/notes?id=1", pathname);
     expect(posthog.sessionRecordingStarted()).toBe(true);
     note.textContent = "replayed after the share page";
-    // Replay holds its buffer until the user interacts with the page.
     note.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     posthog.capture("wire-probe", {}, { send_instantly: true });
@@ -206,7 +200,6 @@ describe("PostHog on the wire (real posthog-js)", () => {
       },
       { timeout: 10_000, interval: 100 }
     );
-    // Send any log record now instead of after the SDK's flush interval.
     (posthog as any).logs.flushLogs("fetch");
     dispose();
 
