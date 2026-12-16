@@ -1,4 +1,8 @@
 import { expect, test, type E2ESeed } from "../../fixtures/e2e-test";
+import {
+  requireE2EProduct,
+  resolveSurfaceContract
+} from "../../../config/e2e.config";
 import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
 import {
   getResourceRecordsContainer,
@@ -101,6 +105,45 @@ test.describe("collection - all workflows @creation @browse @smoke", () => {
       );
       const recordsContainer = getResourceRecordsContainer(page, contract);
       await expect(recordsContainer).toBeVisible({ timeout: 15_000 });
+    });
+
+    test("dismisses collection creation when switching from Nodes to Collections without a reload", async ({
+      page
+    }, testInfo) => {
+      const product = requireE2EProduct(testInfo.project.name);
+      test.skip(
+        !resolveSurfaceContract(product, "library.nodes"),
+        "Switching from Nodes requires the Nodes Library"
+      );
+      await ensureInAppOnHome(page);
+      const label = `E2E browse collection ${Date.now()}`;
+      await e2eSeed.collections.collection({ label });
+      await openResourceBrowser(page, product, "node");
+      await runCommand(page, "Create a new collection", "click");
+      const dialog = page.locator("#collection_create");
+      await expect(dialog).toBeVisible();
+      const draftTitle = dialog.getByPlaceholder("Name of the collection");
+      await draftTitle.fill("Collection draft");
+      await openResourceBrowser(page, product, "node");
+      await expect(draftTitle).toHaveValue("Collection draft");
+
+      const documentPaths: string[] = [];
+      page.on("request", (request) => {
+        if (
+          request.isNavigationRequest() &&
+          request.frame() === page.mainFrame()
+        ) {
+          documentPaths.push(new URL(request.url()).pathname);
+        }
+      });
+      const contract = await openResourceBrowser(page, product, "collection");
+      await expect(dialog).toBeHidden();
+      await expect(
+        getResourceRecordsContainer(page, contract).getByText(label, {
+          exact: true
+        })
+      ).toBeVisible();
+      expect(documentPaths).toEqual([]);
     });
   });
 

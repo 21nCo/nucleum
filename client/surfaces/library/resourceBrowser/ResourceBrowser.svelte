@@ -179,7 +179,7 @@
       {:else}
         {#key id}
           {#if id}
-            <ResourceResolver {id} />
+            <ResourceResolver {id} isSelectedRecord={true} />
           {:else}
             <EmptyStatusView
               size={Size.lg}

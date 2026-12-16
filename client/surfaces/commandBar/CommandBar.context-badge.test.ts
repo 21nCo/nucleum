@@ -1,3 +1,4 @@
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { readable } from "svelte/store";
@@ -54,18 +55,7 @@ import { BASE_CONTEXT_ZONE_PANE } from "@nucleum/shell/topNav/contextZone/contex
 let release: (() => void) | undefined;
 
 describe("super bar rows of the open resource", () => {
-  beforeAll(() => {
-    Element.prototype.scrollIntoView = vi.fn();
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    }));
-  });
+  beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
     release?.();

@@ -1,23 +1,54 @@
 <script lang="ts">
   import { AccessMode } from "@nucleum/datafn/resource.type";
-  import { isSameResource } from "@nucleum/datafn/resource.utils";
+  import {
+    availableResources,
+    determineResourceType,
+    isRecordId,
+    isSameResource
+  } from "@nucleum/datafn/resource.utils";
   import { requireActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
   import { onMount } from "svelte";
+  import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import {
+    getContextZonePane,
+    isContextZoneAccessMode
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
 
   const ComponentResolver = requireActionRenderer();
+  const pane = getContextZonePane();
   let {
     id,
     isFromSplitView = false,
+    isSelectedRecord = false,
     componentParams = {},
     accessMode
   }: {
     id: string;
     isFromSplitView?: boolean;
+    /** This in-place record is the browser's selected detail. */
+    isSelectedRecord?: boolean;
     componentParams?: any;
     accessMode?: AccessMode;
   } = $props();
   let refreshId = $state<number>(new Date().getTime());
   let resolvedId = $derived(typeof id === "string" ? id : "");
+
+  $effect(() => {
+    if (
+      !isRecordId(resolvedId) ||
+      (!isSelectedRecord && !isContextZoneAccessMode(accessMode))
+    ) {
+      return;
+    }
+    const resource = determineResourceType(resolvedId);
+    if (!availableResources.has(resource)) return;
+    return contextActions.register(pane, {
+      id: resolvedId,
+      resource,
+      resolve: () => [],
+      isFallback: true
+    });
+  });
 
   onMount(() => {
     const reloadResourceHandler: EventListener = (event) => {

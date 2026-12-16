@@ -75,6 +75,55 @@ the dev URLs may carry no query parameters other than `sslmode`. Pre and live
 deployments require `verify-full` or `sslrootcert=system`; remote Worker and
 Node runtime connections require the same.
 
+AuthFn tables live in the regional account database (`DATABASE_URL`), and
+their schema comes from AuthFn `getSchema()` through `npm run authfn:generate`.
+Deployments apply the committed history in `drizzle/authfn` (journal
+`drizzle.__drizzle_migrations_authfn`) to each selected regional account
+database before deploying any Worker, with `npm run authfn:migrate`. It takes
+a Postgres advisory lock, reads the journal and applies the history on one
+session whose `search_path` is `public`, so concurrent runs apply it once and
+a schema named after the migrating role never receives the tables. The whole history runs in one
+transaction, and every table lock it takes is held until that transaction
+commits. What is bounded is each wait and each statement: a 10 s
+`lock_timeout` fails a run that waits on the advisory lock or on a busy AuthFn
+table, and a 30 s `statement_timeout` fails a statement that runs longer, such
+as a slow index build; a failed run rolls back, exits nonzero and can be rerun.
+On a database `db:push` built at v2, the baseline skips every existing index
+and foreign key without locking its table, and the v3 step locks only
+`otp_challenges` (writes wait while its new index builds) and, briefly before
+commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
+missing or whose migration fails. `authfn:migrate` reads the URL once and
+builds its postgres.js client from that parse alone, never from the URL
+string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
+(the user may be followed by a colon and a password) with exactly one host, a
+user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
+no percent-encoding), no control character in the user or password, and no
+fragment. The only query parameters accepted are `sslmode`,
+`ssl` and `sslrootcert`, each at most once (any other key, `application_name`
+included, is refused). A remote URL must use `sslmode=verify-full`,
+`ssl=verify-full` or `sslrootcert=system` (exact lowercase values; any other
+`sslrootcert` is refused) and name its host by DNS name, not IP address; a
+loopback URL (`localhost`, `127.0.0.1`) takes no TLS parameter. On a dev
+deploy with a pinned CA the chain is checked against that CA and only the
+hostname check is skipped. Host, port,
+user, password, database and certificate checks are set on the client
+itself, so no `PG*` variable and no `NODE_TLS_REJECT_UNAUTHORIZED` can change
+them. Before the advisory lock and any DDL, the session checks on the server
+that `current_database()` and `session_user` are the parsed database and
+user, and that a remote session is encrypted; a mismatch fails the run.
+Configure these environment-scoped GitHub secrets, with the optional dev CA
+variables `AUTHFN_INSOUTH_ROOT_CA_PEM`, `AUTHFN_USEAST_ROOT_CA_PEM` and
+`AUTHFN_EUWEST_ROOT_CA_PEM`:
+
+- `AUTHFN_INSOUTH_DATABASE_URL`
+- `AUTHFN_USEAST_DATABASE_URL`
+- `AUTHFN_EUWEST_DATABASE_URL`
+
+`db:push` and `db:push:local` stay for local development only; shared
+environments use `authfn:migrate`. After changing the AuthFn schema, run
+`authfn:generate`, then `authfn:migration:generate`, keep every statement
+additive and re-runnable, and verify with `test:authfn:migrations` (Docker).
+
 Optional sync settings:
 
 ```bash
@@ -410,6 +459,34 @@ omit `DATAFN_OPENSEARCH_URL` and `DATAFN_OPENSEARCH_API_KEY` until those
 secrets exist in the 21n-dev store; OpenSearch search stays disabled while
 `DATAFN_OPENSEARCH_URL` is unset. Remove the entry once the secrets are added.
 
+All three dev regional Workers bind `AUTHFN_TOTP_ENCRYPTION_KEY` to
+`NUCLEUS_ACCOUNT_DEV_AUTHFN_TOTP_ENCRYPTION_KEY` in the shared 21n-dev Secrets
+Store. Local Wrangler, pre and live omit this Secrets Store binding. For
+local Node or Worker development, provide `AUTHFN_TOTP_ENCRYPTION_KEY` through
+the runtime's private environment. Use a base64-encoded 32-byte key. Keep the
+key stable wherever the same encrypted enrollments are used. Authenticator
+operations require a usable key. Password sign-in for accounts without TOTP
+continues to work when the key is unavailable.
+
+Before enabling authenticator enrollment in pre or live, obtain separate owner
+approval for environment access, key provisioning and deployment. Keep enrollment
+restricted to the rollout test until all Workers sharing storage are verified.
+
+1. Verify the resolved account database and AuthFn namespace for every regional
+   Worker that can read the enrollments, including pre and live. Follow each
+   `ACCOUNT_DB` Hyperdrive binding to its actual database and schema, including
+   when the override names match.
+2. Make every Worker sharing enrollment storage resolve the same stable
+   `AUTHFN_TOTP_ENCRYPTION_KEY`. Use the corresponding Secrets Store entries
+   `NUCLEUS_ACCOUNT_PRE_AUTHFN_TOTP_ENCRYPTION_KEY` and
+   `NUCLEUS_ACCOUNT_LIVE_AUTHFN_TOTP_ENCRYPTION_KEY`. Remove
+   `AUTHFN_TOTP_ENCRYPTION_KEY` from the participating environments'
+   `omitSecretsStoreBindings` and verify the rendered regional bindings.
+3. Where storage is shared, use a test enrollment created on that storage and
+   verify authenticator sign-in in each participating environment before enabling
+   enrollment for users. Until the key is bound, authenticator operations fail
+   closed, as on AuthFn 0.8.0 without a key resolver.
+
 Sync missing secrets from local env files:
 
 ```bash
@@ -456,7 +533,7 @@ npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
 
-Deployments apply regional DataFn database migrations, then update Worker code,
+Deployments apply regional DataFn and AuthFn database migrations, then update Worker code,
 vars, bindings, placement, and Durable Object migrations. They intentionally do
 not create or mutate custom-domain routes.
 
@@ -469,6 +546,36 @@ CI deploys:
 The CI Cloudflare token needs Worker deploy permissions, access to the
 configured Hyperdrive/KV/DO bindings, and permission to bind Secrets Store
 secrets. It does not need Workers Route edit permissions.
+
+### AuthFn 0.10.0 release order
+
+1. Deploy `frontend-pre-<version>` or `frontend-live-<version>` first. Wait for
+   the Nucleum, Memotron and Pointron jobs in [Frontend Cloudflare Deploy](../../.github/workflows/frontend-cloudflare-deploy.yml)
+   to succeed. Match each job's reported Worker version to the active deployment
+   for that product and environment in Cloudflare. At the run's checkout SHA,
+   verify that `client/package.json` and `client/surfaces/package.json` pin
+   `@authfn/client` to `0.5.0` and that `package-lock.json` resolves that version.
+2. After all three frontend deployments are verified, cut the matching
+   `backend-pre-<version>` or `backend-live-<version>` tag. After the backend
+   rollout, verify cookie-authenticated **Set password** in a freshly loaded
+   web app. Tabs opened before the frontend rollout need a reload to pick up the
+   SDK that sends the CSRF header required by AuthFn 0.10.0.
+
+On `dev`, [Account Service Deploy](../../.github/workflows/account-service-deploy.yml)
+runs the three frontend deployments at the same commit before activating the
+account Worker. It checks that each reported frontend Worker version is serving
+100% of traffic. Delayed, failed or mismatched frontend deployments hold account
+activation. Manual account deploys from `dev` use the same gate. Standalone
+manual dev frontend deploys share the rollout lock and verify the same client
+version. Use the current `dev` commit for retries and launch a fresh run if an
+older run was superseded or its deployment records expired. For the first
+coordinated rollout, let earlier dev deploys finish and retry from current
+`dev` if the gate reports another run. Use the coordinated workflow for dev
+deployments and retries.
+
+After the rollout, reload tabs opened on the older build and verify **Set
+password** in each product. A stale tab can still receive HTTP 409 until it
+loads the CSRF-capable client.
 
 ## Route Setup
 

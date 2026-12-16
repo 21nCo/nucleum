@@ -26,7 +26,7 @@ import type {
 import type { Logger } from "@logfn/core";
 import type { FileFn, FileFnRuntime } from "@filefn/server";
 import type { StorageAdapter } from "@superfunctions/storage";
-import { createAccountAuth } from "./auth.js";
+import { createAccountAuth, type CreateAccountAuthInput } from "./auth.js";
 import { registerAccountAuthRoutes } from "./auth/routes.js";
 import {
   createAccountOtpDeliveryMessage,
@@ -106,6 +106,8 @@ export interface AccountIntegrations {
     Record<"google" | "apple", AuthFnSocialProviderConfig | undefined>
   >;
   oauthPlugin?: Omit<SocialOAuthPluginRuntimeConfig, "providers">;
+  /** Supplies TOTP encryption key material through the runtime integration. */
+  twoFactorKeyResolver?: CreateAccountAuthInput["twoFactorKeyResolver"];
   authRateLimit?: false | AuthFnRateLimitConfig;
   syncRateLimit?: false | RateLimitConfig;
   eventSink?: AccountEventSink;
@@ -283,6 +285,7 @@ export function buildAccountServices(
     regionLookupStore: deployment.regionLookupStore,
     oauthProviders: integrations.oauthProviders,
     oauthPlugin: integrations.oauthPlugin,
+    twoFactorKeyResolver: integrations.twoFactorKeyResolver,
     rateLimit: authRateLimit,
     observability
   });

@@ -58,6 +58,7 @@
   let rightPanel = $state<IAction | undefined>(undefined);
   let pop = $state<{ id: IRecordId; action: IAction } | undefined>(undefined);
   let mainPath = $state<string | undefined>(undefined);
+  let isLayoutReady = $state(false);
   let popId = $derived.by(() => {
     if (!pop || typeof pop !== "object") return undefined;
     return typeof pop.id === "string" && pop.id.length > 0 ? pop.id : undefined;
@@ -110,6 +111,7 @@
       mainPath = route.mainPath;
       besidePage =
         p?.url?.searchParams.get(AccessMode.BESIDE_PAGE) ?? undefined;
+      isLayoutReady = !!p?.url;
     });
     const appEventSub = appEvents.subscribe((x) => {
       if (x.event === GlobalEvent.ESCAPE) {
@@ -213,6 +215,7 @@
             inert={isBaseCovered}
             aria-hidden={isBaseCovered ? "true" : undefined}
             data-testid="base-page-layer"
+            data-layout-ready={isLayoutReady}
           >
             <AppSplitView>
               <ContextZonePaneScope

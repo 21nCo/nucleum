@@ -14,6 +14,7 @@ import {
   registerCoreRoutes,
   type AccountDeployment,
   type AccountFilesInfra,
+  type AccountIntegrations,
   type AccountServices
 } from "../app.js";
 import {
@@ -61,6 +62,7 @@ export function createAccountTestHarness(
     corsOrigins?: string[];
     files?: AccountFilesInfra;
     resolveClientIp?: AccountDeployment["resolveClientIp"];
+    twoFactorKeyResolver?: AccountIntegrations["twoFactorKeyResolver"];
   } = {}
 ): AccountTestHarness {
   const regionId = input.regionId ?? "local";
@@ -144,6 +146,7 @@ export function createAccountTestHarness(
       delivery,
       oauthProviders: oauth.oauthProviders,
       oauthPlugin: oauth.oauthPlugin,
+      twoFactorKeyResolver: input.twoFactorKeyResolver,
       authRateLimit: input.enableRateLimit === false ? false : undefined,
       syncRateLimit: input.enableRateLimit === false ? false : undefined,
       eventSink: (event) => {

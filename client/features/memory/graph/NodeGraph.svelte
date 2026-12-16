@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { createGraphLoadState } from "./graph-loading.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import NodeGraphUsingG6 from "@nucleum/features/memory/graph/NodeGraphUsingG6.svelte";
 
@@ -19,7 +20,8 @@
     onCanvasClick?: ((event: CustomEvent<void>) => void) | undefined;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
-  let isRendered = false;
+  let isRendered = $state(false);
+  const loadState = createGraphLoadState();
   let graphRef: NodeGraphUsingG6;
   const hasData = $derived(!!(data?.nodes && data.nodes.length > 0));
 
@@ -35,6 +37,19 @@
     isRendered = true;
   }
 
+  function onLoadError(error: unknown) {
+    console.error("Error loading graph:", error);
+    isRendered = false;
+    loadState.fail();
+  }
+
+  $effect(() => {
+    if (!hasData) {
+      isRendered = false;
+      loadState.reset();
+    }
+  });
+
   function handleSelect(event: any) {
     onSelect?.(new CustomEvent("select", { detail: event }));
   }
@@ -49,18 +64,30 @@
     <div
       class="absolute z-10 inset-0 w-full h-full flex justify-center items-center bg-bgs1"
     >
-      <EmptyStatusView isLoadingState={hasData} subText="No links found." />
+      {#if loadState.isFailed}
+        <EmptyStatusView
+          mainText="Couldn't load the graph."
+          subText="Check your connection and try again."
+          actionText={loadState.attempt > 0 ? "Reload" : "Retry"}
+          onclick={loadState.retry}
+        />
+      {:else}
+        <EmptyStatusView isLoadingState={hasData} subText="No links found." />
+      {/if}
     </div>
   {/if}
   {#if hasData}
-    <NodeGraphUsingG6
-      bind:this={graphRef}
-      {data}
-      {layout}
-      centerNodeId={nodeId}
-      onSelect={handleSelect}
-      onRender={onRender}
-      onCanvasClick={handleCanvasClick}
-    />
+    {#key loadState.attempt}
+      <NodeGraphUsingG6
+        bind:this={graphRef}
+        {data}
+        {layout}
+        centerNodeId={nodeId}
+        onSelect={handleSelect}
+        {onRender}
+        {onLoadError}
+        onCanvasClick={handleCanvasClick}
+      />
+    {/key}
   {/if}
 </div>

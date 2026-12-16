@@ -9,6 +9,7 @@
     type Snippet
   } from "svelte";
   import GlobalGraphUsingG6 from "@nucleum/features/memory/graph/GlobalGraphUsingG6.svelte";
+  import { createGraphLoadState } from "./graph-loading.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import { rootNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import {
@@ -41,6 +42,7 @@
   } = $props();
 
   let isRendered = $state(false);
+  const loadState = createGraphLoadState();
   let isHideOrphans = $state(false);
   let graphRef = $state<GlobalGraphUsingG6>();
   let splitResource = $state<IRecordId | undefined>(undefined);
@@ -205,6 +207,19 @@
     isRendered = true;
   }
 
+  function onLoadError(error: unknown) {
+    logger.error("globalGraph - onLoadError", error);
+    isRendered = false;
+    loadState.fail();
+  }
+
+  $effect(() => {
+    if (data.nodes.length === 0) {
+      isRendered = false;
+      loadState.reset();
+    }
+  });
+
   function onNodeSelect(event: any) {
     const newResource = event.target.id;
     logger.log({
@@ -272,17 +287,32 @@
     <div
       class="absolute z-10 inset-0 w-full h-full flex justify-center items-center bg-bgs1"
     >
-      <EmptyStatusView isLoadingState={isLoading} mainText="Not enough data." />
+      {#if loadState.isFailed}
+        <EmptyStatusView
+          mainText="Couldn't load the graph."
+          subText="Check your connection and try again."
+          actionText={loadState.attempt > 0 ? "Reload" : "Retry"}
+          onclick={loadState.retry}
+        />
+      {:else}
+        <EmptyStatusView
+          isLoadingState={isLoading || data.nodes.length > 0}
+          mainText="Not enough data."
+        />
+      {/if}
     </div>
   {/if}
   {#if data.nodes.length > 0}
-    <GlobalGraphUsingG6
-      bind:this={graphRef}
-      {data}
-      {onRender}
-      onSelect={onNodeSelect}
-      {onCanvasClick}
-      layout="d3-force"
-    />
+    {#key loadState.attempt}
+      <GlobalGraphUsingG6
+        bind:this={graphRef}
+        {data}
+        {onRender}
+        {onLoadError}
+        onSelect={onNodeSelect}
+        {onCanvasClick}
+        layout="d3-force"
+      />
+    {/key}
   {/if}
 </Layout>

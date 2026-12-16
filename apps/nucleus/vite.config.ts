@@ -1,3 +1,4 @@
+import { iterbar } from "@iterbar/vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, loadEnv, searchForWorkspaceRoot } from "vite";
 // import topLevelAwait from "vite-plugin-top-level-await";
@@ -5,6 +6,8 @@ import fetchJsonPlugin from "../fetch-json-data.js";
 // import monacoEditorPlugin from "vite-plugin-monaco-editor";
 import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
+import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
+import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 /**
@@ -27,9 +30,10 @@ process.env.VITE_PRODUCT =
     ? "nucleum"
     : process.env.VITE_PRODUCT || "nucleum";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, isPreview, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
   return {
+    define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
     resolve: {
       alias: aliasConfig
     },
@@ -42,13 +46,12 @@ export default defineConfig(({ mode }) => {
         "local.nucleus.to",
         "nucleum.21n.dev"
       ],
-      ...(devFsAllow.length > 0
-        ? {
-            fs: {
-              allow: [searchForWorkspaceRoot(process.cwd()), ...devFsAllow]
-            }
-          }
-        : {})
+      fs: {
+        deny: devServerFsDeny,
+        ...(devFsAllow.length > 0
+          ? { allow: [searchForWorkspaceRoot(process.cwd()), ...devFsAllow] }
+          : {})
+      }
     },
     build: {
       target: "esnext",
@@ -68,7 +71,7 @@ export default defineConfig(({ mode }) => {
               return "charts";
             }
             // Group visualization libraries
-            if (id.includes("highlight.js")) {
+            if (id.includes("/highlight.js/") && id.endsWith("/core.js")) {
               return "syntax";
             }
             // Group map related code
@@ -100,7 +103,7 @@ export default defineConfig(({ mode }) => {
       include: [
         "@antv/g6",
         "@carbon/charts-svelte",
-        "highlight.js",
+        "highlight.js/lib/core",
         "maplibre-gl"
       ],
       esbuildOptions: {
@@ -130,7 +133,15 @@ export default defineConfig(({ mode }) => {
       //   languageWorkers: ["json", "editorWorkerService"]
       // })
       fetchJsonPlugin("product.json"),
-      staticPlugin()
+      staticPlugin(),
+      ...(command === "serve" && !isPreview && process.env.ITERBAR === "1"
+        ? [
+            iterbar({
+              projectRoot: "../..",
+              origins: ["https://local.nucleum.app"]
+            })
+          ]
+        : [])
     ]
   };
 });

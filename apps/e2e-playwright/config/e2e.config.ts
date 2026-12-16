@@ -8,6 +8,9 @@ export const e2eProducts = [
 
 export type E2EProduct = (typeof e2eProducts)[number];
 
+/** Whether Playwright is running against the static product runner. */
+export const isStaticE2EBuild = process.env.E2E_STATIC_BUILD === "true";
+
 export type SurfaceKey =
   | "calendar"
   | "calendar.layout.classic"
@@ -32,6 +35,10 @@ type SurfaceTriggerRole = "button" | "tab" | "link";
 
 export interface SurfaceContract {
   route?: string;
+  /** Wait on the current page when its path is already under route. */
+  reuseCurrentRoute?: boolean;
+  /** Library section path to open directly when the navigation controls are hidden. */
+  librarySectionPath?: string;
   triggerTestId?: string;
   /** Role of the trigger; a list matches an element with any of the roles. */
   triggerRole?: SurfaceTriggerRole | readonly SurfaceTriggerRole[];
@@ -118,8 +125,7 @@ const QUICK_FOCUS_SURFACE_WITH_TAB: SurfaceContract = {
 
 const LIBRARY_SURFACE: SurfaceContract = {
   route: "/library",
-  triggerRole: "button",
-  triggerName: /^Library$/i,
+  reuseCurrentRoute: true,
   anchorTestIds: ["resource-records-container", "task-library"],
   anchorRoles: [
     { role: "button", name: /^Collections(?:\s+\d+)?$/i },
@@ -128,12 +134,15 @@ const LIBRARY_SURFACE: SurfaceContract = {
 };
 
 function makeLibrarySurface(
+  resource: string,
   resourceLabel: string,
   searchLabel: string,
   anchorTestIds: readonly string[] = []
 ): SurfaceContract {
   return {
     route: "/library",
+    reuseCurrentRoute: true,
+    librarySectionPath: `/library/${resource}`,
     triggerRole: ["button", "tab"],
     triggerName: new RegExp(String.raw`^(${resourceLabel})(\s+\d+)?$`, "i"),
     anchorTestIds,
@@ -149,15 +158,19 @@ function makeLibrarySurface(
 }
 
 const LIBRARY_COLLECTIONS_SURFACE = makeLibrarySurface(
+  "collection",
   "Collections",
   "collections"
 );
 const LIBRARY_OBJECTIVES_SURFACE = makeLibrarySurface(
+  "objective",
   "Objectives",
   "objectives"
 );
-const LIBRARY_TASKS_SURFACE = makeLibrarySurface("Tasks", "", ["task-library"]);
-const LIBRARY_NODES_SURFACE = makeLibrarySurface("Nodes", "nodes");
+const LIBRARY_TASKS_SURFACE = makeLibrarySurface("task", "Tasks", "", [
+  "task-library"
+]);
+const LIBRARY_NODES_SURFACE = makeLibrarySurface("node", "Nodes", "nodes");
 
 type SurfaceResolver = (product: E2EProduct) => SurfaceContract | null;
 

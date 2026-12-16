@@ -1,0 +1,35 @@
+{
+  "name": "pointron",
+  "version": "1.0.0",
+  "description": "Pointron tools for tracking tasks, goals, and time",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/21nCo/nucleum.git",
+    "directory": "packages/sdk-pointron/pointron"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "prepack": "node ../../sdk-common/copy-license.mjs"
+  },
+  "dependencies": {
+    "@pointron/sdk": "1.0.0"
+  }
+}

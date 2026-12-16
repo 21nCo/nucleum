@@ -1,8 +1,8 @@
-import { defineConfig } from "vitest/config";
+import { defineProject } from "vitest/config";
 
-import { alias, basePlugins, baseSetupFile, coverageConfig, repoRoot } from "../vitest.base";
+import { alias, basePlugins, baseSetupFile, repoRoot } from "../vitest.base";
 
-export default defineConfig({
+export default defineProject({
   root: repoRoot,
   plugins: basePlugins,
   resolve: { alias },
@@ -18,7 +18,6 @@ export default defineConfig({
       "schema/**/*.test.ts",
       "schema/**/*.spec.ts"
     ],
-    exclude: ["**/node_modules/**", "**/.turbo/**", "**/dist/**"],
-    coverage: coverageConfig("shared")
+    exclude: ["**/node_modules/**", "**/.turbo/**", "**/dist/**"]
   }
 });

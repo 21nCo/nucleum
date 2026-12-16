@@ -42,7 +42,8 @@ export const idempotencySchema: JsonSchema = {
   description:
     'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with ' +
     'the same key and arguments does not write again and returns the record\'s current state. A key is ' +
-    'remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`.'
+    'remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create ' +
+    'key keeps deriving the same record ID after that, so repeating the create later never makes a second record.'
 };
 
 export const readAnnotations: ToolAnnotations = {

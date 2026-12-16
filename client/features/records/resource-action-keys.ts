@@ -75,7 +75,7 @@ export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
 export const keyedContextActions = derived(
   [
     singleKeyShortcutsEnabled,
-    contextActions.active,
+    contextActions.activeMenu,
     contextZone.activePaneId,
     contextZone.pane,
     contextZone.visibleLayers

@@ -4,6 +4,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { Hono } from "hono";
 import { createAsyncLocalRequestContext } from "@superfunctions/observability/node";
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
+import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createNodeDatabase } from "./db/node.js";
 import { createNodeSyncDatabase } from "./db/datafn-node.js";
 import {
@@ -67,6 +68,9 @@ const services = buildAccountServices({
     regionLookupStore: createAccountLookupStore(),
     observability,
     resolveClientIp: (request) => verifiedClientIps.get(request)
+  },
+  integrations: {
+    twoFactorKeyResolver: createAccountTotpKeyResolver(() => process.env.AUTHFN_TOTP_ENCRYPTION_KEY)
   }
 });
 const app = new Hono();

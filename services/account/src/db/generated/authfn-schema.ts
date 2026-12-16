@@ -4,7 +4,7 @@
  * 
  * DO NOT EDIT MANUALLY
  * 
- * To regenerate: npx superfunctions generate-schema
+ * To regenerate: npx superfunctions generate-schema --dialect postgres
  */
 
 import { boolean, index, integer, json, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
@@ -78,6 +78,7 @@ export const otp_challenges = pgTable(
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   },
   (table) => ({
+    idx_authfn_otp_challenges_email_created_at: index('idx_authfn_otp_challenges_email_created_at').on(table.email, table.createdAt, table.id),
     idx_authfn_otp_challenges_email_purpose_created_at: index('idx_authfn_otp_challenges_email_purpose_created_at').on(table.email, table.purpose, table.createdAt),
     idx_authfn_otp_challenges_expires_at: index('idx_authfn_otp_challenges_expires_at').on(table.expiresAt)
   })
@@ -193,8 +194,10 @@ export const two_factor_enrollments = pgTable(
   {
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  failedAttemptCount: integer('failed_attempt_count'),
   id: text('id').primaryKey().notNull(),
   lastUsedCounter: integer('last_used_counter'),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
   secretEncrypted: text('secret_encrypted').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
   userId: text('user_id').notNull(),

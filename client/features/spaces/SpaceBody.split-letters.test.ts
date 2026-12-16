@@ -85,7 +85,12 @@ vi.mock("@datafn/svelte", async () => {
   return { toSvelteStore: () => readable({ data: [] }) };
 });
 vi.mock("@nucleum/datafn/datafn.store", () => ({
-  datafn: { space: { signal: () => undefined } }
+  datafn: {
+    space: { signal: () => undefined },
+    kv: {
+      signal: () => ({ subscribe: () => () => undefined, dispose: () => {} })
+    }
+  }
 }));
 vi.mock("@nucleum/shell/navigation/app-menu.store", () => ({
   appMenuStore: {

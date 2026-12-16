@@ -56,7 +56,8 @@ const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
 
 if (!dryRun) {
   for (const region of regions) {
-    migrateDatafnDatabase(region);
+    migrateRegionalDatabase(region, { prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' });
+    migrateRegionalDatabase(region, { prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' });
   }
 }
 
@@ -79,23 +80,30 @@ function deployWorker(wranglerEnv) {
   run('wrangler', ['deploy', '--config', wranglerConfig, '--env', wranglerEnv, ...(dryRun ? ['--dry-run'] : []), ...bundleArgs]);
 }
 
-function migrateDatafnDatabase(region) {
-  const variable = `DATAFN_${region}_DATABASE_URL`
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_');
+/**
+ * Applies one migration history to one region's database before any worker
+ * deploys. The URL comes from `<prefix>_<REGION>_DATABASE_URL` and is passed to
+ * the npm script as `urlEnv`; dev deploys may pin that database's root CA with
+ * `<prefix>_<REGION>_ROOT_CA_PEM`. A missing URL or a failed migration stops
+ * the deploy.
+ */
+function migrateRegionalDatabase(region, { prefix, script, urlEnv }) {
+  const variable = regionVariable(prefix, region, 'DATABASE_URL');
   const databaseUrl = process.env[variable]?.trim();
   if (!databaseUrl) {
     console.error(`Cannot deploy ${environment}/${region}; set the ${variable} secret.`);
     process.exit(1);
   }
-  const rootCaVariable = `DATAFN_${region}_ROOT_CA_PEM`
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, '_');
-  run('npm', ['run', 'datafn:migrate'], {
-    DATAFN_DATABASE_URL: databaseUrl,
-    DATAFN_DEPLOY_ENVIRONMENT: environment,
-    DATAFN_DEV_ROOT_CA_PEM: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
+  const rootCaVariable = regionVariable(prefix, region, 'ROOT_CA_PEM');
+  run('npm', ['run', script], {
+    [urlEnv]: databaseUrl,
+    [`${prefix}_DEPLOY_ENVIRONMENT`]: environment,
+    [`${prefix}_DEV_ROOT_CA_PEM`]: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
   });
+}
+
+function regionVariable(prefix, region, suffix) {
+  return `${prefix}_${region}_${suffix}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 }
 
 function run(command, args, env = {}) {

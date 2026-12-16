@@ -8,7 +8,10 @@
   import { loadInitialProductData } from "@nucleum/shared-state/app-context/product-data";
   import { checkForEnvironmentChange } from "@nucleum/surfaces/account/environment-session";
   import { handleCustomAlert } from "@nucleum/shared-state/notifications/browser-alerts";
-  import { installBrowserNavigation } from "@nucleum/shell/navigation/browser-navigation";
+  import {
+    installBrowserNavigation,
+    restoreNativeReloadPath
+  } from "@nucleum/shell/navigation/browser-navigation";
   import { createBrowserLayout } from "@nucleum/shell/layers/browser-layout";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
@@ -152,6 +155,7 @@
    */
   async function bootup() {
     setAppVersion();
+    await restoreNativeReloadPath();
     await accountSession.init();
     await setLaunchContext();
     initActions();

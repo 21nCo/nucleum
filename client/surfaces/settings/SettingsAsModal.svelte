@@ -25,10 +25,13 @@
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { useContextZoneSubViews } from "@nucleum/shell/topNav/contextZone/context-zone-sub-views.svelte";
   let {
-    isModal = false
+    isModal = false,
+    backClearance
   }: {
     /** Whether Settings is hosted in a modal rather than rendered as a page. */
     isModal?: boolean;
+    /** CSS length reserving room for the floating Back control. */
+    backClearance?: string;
   } = $props();
   const ComponentResolver = requireActionRenderer();
   let selected: string = $state("");
@@ -108,7 +111,7 @@
     if (openInRightModal(item)) return;
     selected = item;
     const action = requireCommandHost().resolveAction(item);
-    if (action?.component) pageAction = action;
+    if (action?.component || action?.loadComponent) pageAction = action;
     navigation.toggleSearchParam({
       [AppSearchParam.SETTING]: item
     });
@@ -122,7 +125,8 @@
   function isListStop(item: string) {
     if (item === Action.APPEARANCE_SETTINGS && !$view.isConstrainedWidth)
       return false;
-    return !!requireCommandHost().resolveAction(item)?.component;
+    const action = requireCommandHost().resolveAction(item);
+    return !!(action?.component || action?.loadComponent);
   }
 
   /** The settings list, so the keyboard knows which modal holds it. */
@@ -146,7 +150,7 @@
     if (openInRightModal(slug)) return;
     selected = slug;
     const action = requireCommandHost().resolveAction(slug);
-    if (action?.component) {
+    if (action?.component || action?.loadComponent) {
       pageAction = action;
       return;
     }
@@ -189,7 +193,10 @@
         }}
       />
       {#if config}
-        <div class=" flex flex-col w-full gap-8">
+        <div
+          class="flex flex-col w-full gap-8"
+          style:padding-bottom={backClearance}
+        >
           {#each config as section}
             <div class="flex flex-col w-full gap-2 items-start">
               {#if !section.isHideTitle}

@@ -13,7 +13,6 @@ import { AccessMode } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { resourceAction } from "@nucleum/datafn/resource.utils";
 import PasteConfirmationModal from "@nucleum/features/memory/capture/PasteConfirmationModal.svelte";
-import Chat from "@nucleum/products/memotron/taco/Chat.svelte";
 import CaptureDnD from "@nucleum/features/memory/capture/CaptureDnD.svelte";
 import MemotronOnboarding from "@nucleum/products/memotron/base/MemotronOnboarding.svelte";
 import NodeTitleLabelPart from "@nucleum/features/memory/node/title/NodeTitleLabelPart.svelte";
@@ -95,7 +94,8 @@ export const memotronActions: IAction[] = [
   },
   {
     action: MemotronAction.OPEN_CHAT,
-    component: Chat,
+    loadComponent: () =>
+      import("@nucleum/products/memotron/taco/Chat.svelte"),
     type: ActionType.MODAL,
     isInactive: true,
     modalParams: {

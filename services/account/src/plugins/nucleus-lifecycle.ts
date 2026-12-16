@@ -1,4 +1,5 @@
 import {
+  AuthFnSessionRevokedError,
   AuthFnUnauthenticatedError,
   AuthFnValidationError,
   type AuthFnPlugin,
@@ -6,6 +7,7 @@ import {
   type AuthFnSession,
   type AuthFnUserRecord
 } from 'authfn';
+import { isAuthFnUserDisabled } from 'authfn/core/users';
 import { authenticateAccountMutation } from './request-auth.js';
 import { createAuthFnRouteMeta } from 'authfn/http/router';
 import { jsonSuccess } from 'authfn/http/envelopes';
@@ -70,6 +72,9 @@ export function nucleusLifecyclePlugin(options: NucleusLifecyclePluginOptions = 
               namespace: ctx.config.namespace ?? 'authfn'
             })
           : null;
+        if (user && isAuthFnUserDisabled(user)) {
+          throw new AuthFnSessionRevokedError('Account is disabled');
+        }
         const userNucleus = readNucleusMetadata(user?.metadata);
 
         return {

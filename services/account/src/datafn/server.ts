@@ -11,7 +11,7 @@ import {
   type DatafnServer,
   type SearchProvider
 } from '@datafn/server';
-import type { AuthFnSession } from 'authfn';
+import { AuthFnError, type AuthFnSession } from 'authfn';
 import {
   wrapWithRowLevelNamespace,
   type Adapter,
@@ -41,6 +41,12 @@ export interface SyncContext {
   session: AuthFnSession | null;
   publicLink: DatafnPublicLinkPrincipal | null;
   regionId?: string;
+  /**
+   * The request presented a credential AuthFn refused (a revoked, expired or
+   * malformed bearer token). It runs unauthenticated and its denial is
+   * answered 401 rather than 403.
+   */
+  credentialRejected?: boolean;
 }
 
 export interface SyncAuthProvider {
@@ -173,12 +179,12 @@ export function createSyncServer(
       const publicLink = publicLinkToken
         ? await publicLinks.resolve(input.database, publicLinkToken)
         : null;
-      const session = publicLinkToken
-        ? null
-        : await input.auth.authenticate(request);
+      const authentication = publicLinkToken
+        ? { session: null, credentialRejected: false }
+        : await authenticateSyncRequest(input.auth, request);
       return {
         request,
-        session,
+        ...authentication,
         publicLink,
         regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
       };
@@ -233,6 +239,7 @@ export function createSyncServer(
         },
     routeHooks: {
       afterResponse: [
+        answerRejectedCredential,
         settleFileDeletions,
         (hook) => filterScopedResponse(hook, scopeStore)
       ],
@@ -310,6 +317,59 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
   'push',
   'reconcile'
 ]);
+
+/**
+ * Authenticates a DataFn request without letting an AuthFn refusal escape as a
+ * 500. A 401 AuthFnError (a revoked key) or a bearer token that resolves no
+ * session (an expired or malformed one) leaves the request unauthenticated and
+ * marks its credential rejected; a 403 AuthFnError leaves it unauthenticated,
+ * so DataFn answers 403. Any other error propagates.
+ *
+ * Adoption debt: duplicates DataFn's own mapping (DATA-101); removed with the
+ * DataFn upgrade in TIDY-757.
+ */
+async function authenticateSyncRequest(
+  auth: SyncAuthProvider,
+  request: Request
+): Promise<{ session: AuthFnSession | null; credentialRejected: boolean }> {
+  try {
+    const session = await auth.authenticate(request);
+    return {
+      session,
+      credentialRejected: !session && hasBearerCredential(request)
+    };
+  } catch (error) {
+    if (!(error instanceof AuthFnError) || (error.status !== 401 && error.status !== 403)) {
+      throw error;
+    }
+    return { session: null, credentialRejected: error.status === 401 };
+  }
+}
+
+function hasBearerCredential(request: Request): boolean {
+  return /^bearer(\s|$)/i.test(request.headers.get('authorization')?.trim() ?? '');
+}
+
+/**
+ * Answers DataFn's denial of a request whose credential AuthFn refused with
+ * 401 and the body DataFn's public-link routes give an unauthenticated
+ * caller, never the AuthFn message.
+ */
+function answerRejectedCredential(
+  hook: DatafnRouteHookInput<SyncContext>
+): Response {
+  if (!hook.context.credentialRejected || hook.response.status !== 403) {
+    return hook.response;
+  }
+  const headers = new Headers(hook.response.headers);
+  headers.delete('content-length');
+  headers.set('content-type', 'application/json');
+  headers.set('www-authenticate', 'Bearer error="invalid_token"');
+  return new Response(JSON.stringify({
+    ok: false,
+    error: { code: 'FORBIDDEN', message: 'Authenticated session is required' }
+  }), { status: 401, headers });
+}
 
 async function authorizeMutationRequest(
   auth: SyncAuthProvider,

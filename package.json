@@ -2,6 +2,9 @@
   "name": "@21n/nucleus",
   "private": true,
   "version": "0.0.0",
+  "engines": {
+    "node": "^22.13.0 || >=24.0.0"
+  },
   "workspaces": [
     "apps/*",
     "extensions/*",
@@ -39,9 +42,10 @@
     "@types/markdown-it": "^14.1.2",
     "@iconify/json": "^2.2.286",
     "@iconify/utils": "^2.2.1",
-    "authfn": "0.8.0",
+    "authfn": "0.10.0",
     "cookie": "^0.6.0",
     "fake-indexeddb": "^6.0.0",
+    "fast-check": "3.23.2",
     "jiti": "^2.6.1",
     "mrmime": "^2.0.1",
     "prettier": "^3.6.2",
@@ -55,23 +59,25 @@
     "tsx": "^4.19.1",
     "turbo": "^2.0.0",
     "typescript": "^5.0.0",
-    "vitest": "^2.0.5",
+    "vitest": "4.1.12",
     "zod": "^3.25.76"
   },
   "scripts": {
     "build": "turbo run build",
     "check:apps": "node tools/check/run-app-checks.mjs --format=json",
+    "check:no-new-inline-comments": "node tools/check/no-new-inline-comments.mjs",
     "check:no-fixed-test-waits": "node tools/check/no-fixed-test-waits.mjs",
     "check:no-legacy-runtime": "node tools/check/no-legacy-runtime.mjs",
     "dev": "turbo run dev --parallel",
     "dev:nucleus": "turbo run dev --filter=@nucleum/app",
+    "dev:nucleus:iterbar": "npm --workspace @nucleum/app run dev:iterbar",
     "dev:memotron": "turbo run dev --filter=@memotron/app",
     "dev:pointron": "turbo run dev --filter=pointron",
     "dev:memotron-share": "turbo run dev --filter=memotron-share",
     "codemod:alias": "tsx tools/codemods/alias-migration/index.ts",
     "icons:gen": "tsx tools/icons/bundle.ts",
     "lint": "npm run check:static && npm run check:apps",
-    "check:static": "npm run check:architecture && npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits",
+    "check:static": "npm run check:architecture && npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits && npm run check:no-new-inline-comments",
     "test": "turbo run test --filter=@nucleum/tests",
     "build:packages": "turbo run build --filter='./client/*' --filter='./shared/*' --filter='./schema'",
     "build:products": "turbo run build --filter='./apps/*'",
@@ -101,7 +107,7 @@
     "setup:ios:whisper": "node tools/ios/setup-whisper.mjs",
     "build:memotron-share": "turbo run build --filter=memotron-share",
     "clean": "turbo run clean",
-    "check:architecture": "node --test tools/check/*.test.mjs && node tools/check/architecture.mjs && node tools/check/dependency-docs.mjs",
+    "check:architecture": "node --test tools/check/*.test.mjs tools/ci/*.test.mjs && node tools/check/architecture.mjs && node tools/check/dependency-docs.mjs",
     "check:type-ownership": "node tools/check/type-ownership.mjs"
   },
   "packageManager": "npm@10.0.0",
@@ -114,6 +120,6 @@
     "@searchfn/datafn-provider": {
       "@datafn/core": "0.1.3"
     },
-    "@superfunctions/observability": "0.0.3"
+    "glob@^13.0.6": "14.0.6"
   }
 }

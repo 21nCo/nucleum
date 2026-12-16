@@ -1,0 +1,52 @@
+# Opt-in Depot CI run of agent checks (`remote-check --parallel`). Manual dispatch only: not a default, automatic or
+# required check. The isolation logic is the shared script pinned below (thyaravind/dot-agents, docs/remote-check.md).
+name: Agent check (Depot)
+# remote-check: command-file job=check isolation=user
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == '21nCo/nucleum' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Verify the shared script and read the command
+        id: exact
+        shell: bash
+        run: |
+          script_commit='85e8a598b24b654639dd668c705f028aff648b59'
+          script_sha256='fcaff1eb2ed06af30b60e63c2ef48c7ef7fe8f5b27fade26c49ea7bc7b0301b6'
+          script=$(mktemp "$RUNNER_TEMP/depot-agent-check.XXXXXXXX")
+          git cat-file blob "HEAD:.depot/shared/$script_commit/depot-agent-check.sh" > "$script"
+          actual=$(sha256sum < "$script")
+          test "${actual%% *}" = "$script_sha256"
+          printf 'script=%s\n' "$script" >> "$GITHUB_OUTPUT"
+          exec bash "$script" read
+      - name: Run the exact command as an isolated user
+        if: steps.exact.outputs.present == 'true'
+        env:
+          SHARED_SCRIPT: ${{ steps.exact.outputs.script }}
+          DIGEST: ${{ steps.exact.outputs.digest }}
+          AGENT_CHECK_USER: agent-check
+          AGENT_CHECK_SETUP: '[["env","ONNXRUNTIME_NODE_INSTALL_CUDA=skip","npm","ci","--legacy-peer-deps","--no-audit","--no-fund"]]'
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: exec bash "$SHARED_SCRIPT" run
+      # A dispatch without a command file keeps the workflow's earlier default: the unified suite, same command as the
+      # vitest job in .github/workflows/tests.yml. Gated on the read step so it never runs with a command file present.
+      - name: Install dependencies (default run)
+        if: steps.exact.outputs.present == 'false'
+        env:
+          ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - name: Run the unified test suite (default run)
+        if: steps.exact.outputs.present == 'false'
+        run: npm run test

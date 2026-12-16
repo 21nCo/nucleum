@@ -16,6 +16,30 @@ export type SeedNodeOptions = {
 export class MemorySeed {
   constructor(private readonly transport: DatafnSeedTransport) {}
 
+  /** Seeds directed links between existing nodes without using the Links UI. */
+  async linkNodes(links: readonly { from: string; to: string }[]) {
+    await this.transport.mutate(
+      "node",
+      links.map(({ from, to }) => ({
+        operation: "relate",
+        id: from,
+        relations: {
+          links: [{ $ref: to, fromResource: "node", toResource: "node" }]
+        }
+      })),
+      { trackInserts: false }
+    );
+  }
+
+  /** Archives or trashes an existing node through DataFn without the record UI. */
+  async setNodeLifecycle(id: string, operation: "archive" | "trash") {
+    await this.transport.mutate(
+      "node",
+      { operation, id },
+      { trackInserts: false }
+    );
+  }
+
   /** Seeds one root node with an editable simple-text child block. */
   async node(options: SeedNodeOptions = {}) {
     const [node] = await this.nodes(1, options);
