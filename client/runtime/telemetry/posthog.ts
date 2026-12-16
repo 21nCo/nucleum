@@ -115,6 +115,7 @@ function syncSessionRecording() {
   else posthog.stopSessionRecording();
 }
 
+/** Discards Logs because the SDK appends the page URL after its callback. */
 function initializePosthog(projectKey: string) {
   posthog.init(projectKey, {
     api_host: "https://us.i.posthog.com",
@@ -122,8 +123,6 @@ function initializePosthog(projectKey: string) {
     mask_personal_data_properties: true,
     custom_personal_data_properties: SENSITIVE_URL_PARAMETERS,
     enable_recording_console_log: false,
-    // Logs add `url.full` from the page after `beforeSend` runs, so no log
-    // record is sent, even when the project enables console logs remotely.
     logs: { captureConsoleLogs: false, beforeSend: () => null },
     before_send: (event) => {
       if (!isCaptureAllowed()) return null;

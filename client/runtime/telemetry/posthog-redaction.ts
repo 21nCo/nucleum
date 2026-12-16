@@ -1,5 +1,6 @@
 import type { CaptureResult } from "posthog-js";
 import { stringify } from "@21n/shared-utils/json.utils";
+import { redactOAuthValue } from "@superfunctions/oauth-core/redaction";
 
 /** URL parameters masked by the SDK itself before it builds a URL property. */
 export const SENSITIVE_URL_PARAMETERS = [
@@ -14,33 +15,27 @@ export const SENSITIVE_URL_PARAMETERS = [
 const REDACTED = "[redacted]";
 const MAX_DEPTH = 64;
 const SENSITIVE_ROUTE = /^\/+(?:share|oauth)(?:\/|$)/i;
-const SENSITIVE_EXACT_NAMES = new Set([
+const REDACTION_OPTIONS = {
+  maxDepth: MAX_DEPTH,
+  redactionMarker: REDACTED
+};
+const RELATIVE_URL_BASE = "https://telemetry.invalid";
+const URL_START = /^(?:https?:\/\/|\/(?!\/)|\/\/[^/])/i;
+const URL_IN_TEXT =
+  /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*[?#][^\s"'<>\\]*/gi;
+const EXTRA_CREDENTIAL_FIELDS = new Set([
   "code",
-  "state",
+  "oauthcode",
+  "oauthstate",
+  "authtoken",
   "otp",
-  "authorization",
-  "cookie",
-  "setcookie",
-  "bearer"
-]);
-const SENSITIVE_NAME_SUFFIXES = [
-  "token",
-  "secret",
-  "password",
   "passwd",
-  "apikey",
-  "credential",
-  "credentials",
-  "authorization",
-  "cookie"
-];
-const ABSOLUTE_URL_FRAGMENT = /(\bhttps?:\/\/[^\s"'<>#\\]*)#[^\s"'<>\\]*/gi;
+  "setcookie"
+]);
 const AUTH_SCHEME_VALUE = /\b(Bearer|Basic)(\s+)[\w.~+/=-]+/gi;
-const PARAMETER_SEPARATOR = String.raw`(^|[?&#;\s,(]|%3F|%26|%23)`;
-const PARAMETER_NAME = String.raw`(?:(?!%3F|%26|%23|%3D)[^=&#?;\s"'<>\\])+?`;
-const PARAMETER_PATTERN = String.raw`${PARAMETER_SEPARATOR}(${PARAMETER_NAME})(=|%3D)([^&#\s"'<>\\]*)`;
-const QUOTED_FIELD_PATTERN = String.raw`(\\?")([^"\\]{1,80})(\\?"\s*:\s*\\?")([^"\\]*)`;
-const UNQUOTED_FIELD_PATTERN = String.raw`(^|[\s,{(])([A-Za-z_$][\w$-]{0,79})(\s*:\s*)([^\s,;"'}\])]+)`;
+const FIELD_PREFIX = /\b([a-z][\w-]*)(?:\\?["'])?\s*[:=]\s*/gi;
+const FIELD_VALUE =
+  /\\"[^\r\n]*?(?:(?<!\\)\\"|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;{}"'\\]+/my;
 
 /** Interaction events; never sent when recorded on a sensitive route. */
 const INTERACTION_EVENTS = new Set([
@@ -65,64 +60,38 @@ export function isSensitiveCapturePath(pathname: unknown) {
   return route === null || SENSITIVE_ROUTE.test(route);
 }
 
-/** True for a field or parameter name that holds a credential, in any case or naming style. */
-export function isSensitiveFieldName(name: string) {
-  const normalized = decodeName(name)
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-  if (!normalized) return false;
-  return (
-    SENSITIVE_EXACT_NAMES.has(normalized) ||
-    SENSITIVE_NAME_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+/** Redacts capture properties, including the input shapes tracked by SFNS-482. */
+export function redactSensitiveValue(value: unknown): unknown {
+  const redacted = redactOAuthValue(
+    prepareCaptureValue(value, 0),
+    REDACTION_OPTIONS
   );
-}
-
-/** Removes URL fragments, credential parameters, credential fields and auth header values from text. */
-export function redactSensitiveText(text: string): string {
-  return redactParameters(
-    text
-      .replace(ABSOLUTE_URL_FRAGMENT, "$1")
-      .replace(AUTH_SCHEME_VALUE, `$1$2${REDACTED}`)
-      .replace(new RegExp(QUOTED_FIELD_PATTERN, "g"), (match, ...groups) =>
-        isSensitiveFieldName(groups[1])
-          ? `${groups[0]}${groups[1]}${groups[2]}${REDACTED}`
-          : match
-      )
-      .replace(new RegExp(UNQUOTED_FIELD_PATTERN, "g"), (match, ...groups) =>
-        isSensitiveFieldName(groups[1])
-          ? `${groups[0]}${groups[1]}${groups[2]}${REDACTED}`
-          : match
-      )
-  );
-}
-
-/** Returns a copy of `value` with credential fields replaced and every string and key redacted. */
-export function redactSensitiveValue(value: unknown, depth = 0): unknown {
-  if (depth > MAX_DEPTH) throw new Error("Payload too deep to redact");
-  if (typeof value === "string") return redactSensitiveText(value);
-  if (value instanceof Error) return redactError(value);
-  if (Array.isArray(value))
-    return value.map((entry) => redactSensitiveValue(entry, depth + 1));
-  if (!isPlainRecord(value)) return value;
-  const result: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    result[redactSensitiveText(key)] = isSensitiveFieldName(key)
-      ? REDACTED
-      : redactSensitiveValue(entry, depth + 1);
-  }
-  return result;
+  return restoreUrlMarkers(redacted);
 }
 
 /** Converts an `errorLog` event detail into a redacted exception payload. */
 export function resolveRedactedErrorPayload(detail: any): Error | string {
-  const message = detail?.message;
-  if (typeof message === "string") return redactSensitiveText(message);
-  if (message) return stringifyRedacted(message);
-  const error = detail?.error;
-  if (error instanceof Error) return redactError(error);
-  if (typeof error === "string") return redactSensitiveText(error);
-  if (error) return stringifyRedacted(error);
-  return "Error";
+  const value = detail?.message || detail?.error;
+  if (!value) return "Error";
+  try {
+    const redacted = redactSensitiveValue(value);
+    if (value instanceof Error) {
+      const fields = redacted as {
+        name: string;
+        message: string;
+        stack?: string;
+      };
+      const error = new Error(fields.message);
+      error.name = fields.name;
+      error.stack = fields.stack;
+      return error;
+    }
+    return typeof redacted === "string"
+      ? redacted
+      : (stringify(redacted) ?? "Error");
+  } catch {
+    return "Error";
+  }
 }
 
 /**
@@ -196,20 +165,25 @@ export function createPosthogCaptureFilter(now: () => number = Date.now) {
   }
 
   function redactProperties(properties: Record<string, unknown>) {
-    const result: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(properties)) {
-      if (key === "$snapshot_data" && Array.isArray(entry)) {
-        result[key] = filterSnapshotData(entry).map(redactSnapshotItem);
-      } else if (key === "$heatmap_data") {
-        const heatmap = filterHeatmapData(entry);
-        if (heatmap) result[key] = heatmap;
-      } else if (SDK_OWNED_PROPERTIES.has(key)) {
-        result[key] = entry;
-      } else {
-        result[redactSensitiveText(key)] = isSensitiveFieldName(key)
-          ? REDACTED
-          : redactSensitiveValue(entry);
-      }
+    const ordinary = Object.entries(properties).filter(
+      ([key]) =>
+        !SDK_OWNED_PROPERTIES.has(key) &&
+        key !== "$snapshot_data" &&
+        key !== "$heatmap_data"
+    );
+    const result = redactSensitiveValue(Object.fromEntries(ordinary)) as Record<
+      string,
+      unknown
+    >;
+    const snapshot = properties.$snapshot_data;
+    if (Array.isArray(snapshot)) {
+      result.$snapshot_data =
+        filterSnapshotData(snapshot).map(redactSnapshotItem);
+    }
+    const heatmap = filterHeatmapData(properties.$heatmap_data);
+    if (heatmap) result.$heatmap_data = heatmap;
+    for (const key of SDK_OWNED_PROPERTIES) {
+      if (Object.hasOwn(properties, key)) result[key] = properties[key];
     }
     return result;
   }
@@ -250,14 +224,127 @@ export type PosthogCaptureFilter = ReturnType<
   typeof createPosthogCaptureFilter
 >;
 
-function redactParameters(text: string, depth = 0): string {
-  if (depth > 8) return text;
-  return text.replace(
-    new RegExp(PARAMETER_PATTERN, "gi"),
-    (_match, separator: string, name: string, equals: string, value: string) =>
-      isSensitiveFieldName(name)
-        ? `${separator}${name}${equals}${REDACTED}`
-        : `${separator}${name}${equals}${redactParameters(value, depth + 1)}`
+/**
+ * Prepares shapes oauth-core 0.2.2 does not cover and sanitizes URL-valued
+ * object keys. The shared redactor handles generic fields and object values.
+ */
+function prepareCaptureValue(value: unknown, depth: number): unknown {
+  if (depth > MAX_DEPTH) throw new Error("Payload too deep to redact");
+  if (typeof value === "string") return prepareCaptureText(value);
+  if (value instanceof URL) return redactCaptureUrl(value.href);
+  if (Array.isArray(value))
+    return value.map((entry) => prepareCaptureValue(entry, depth + 1));
+  if (!isPlainRecord(value)) return value;
+  const fields = Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      prepareCaptureText(key),
+      isExtraCredentialField(key)
+        ? REDACTED
+        : prepareCaptureValue(entry, depth + 1)
+    ])
+  );
+  if (!(value instanceof Error)) return fields;
+  const error = new Error(prepareCaptureText(value.message));
+  error.name = prepareCaptureText(value.name);
+  error.stack = value.stack && prepareCaptureText(value.stack);
+  return Object.defineProperties(
+    error,
+    Object.getOwnPropertyDescriptors(fields)
+  );
+}
+
+function isExtraCredentialField(key: string) {
+  return EXTRA_CREDENTIAL_FIELDS.has(key.toLowerCase().replace(/[-_]/g, ""));
+}
+
+/** Handles relative and encoded redirects before delegating URL sanitization. */
+function redactCaptureUrl(candidate: string, depth = 0): string {
+  if (depth > 8) return REDACTED;
+  const relative = candidate.startsWith("/");
+  const url = new URL(candidate, RELATIVE_URL_BASE);
+  const params = new URLSearchParams();
+  let changed = false;
+  for (const [key, value] of url.searchParams) {
+    const sanitized = isExtraCredentialField(key)
+      ? REDACTED
+      : redactRedirect(value, depth);
+    params.append(key, sanitized);
+    changed ||= sanitized !== value;
+  }
+  if (changed) url.search = params.toString();
+  const sanitized = redactOAuthValue(url, REDACTION_OPTIONS) as string;
+  if (candidate.startsWith("//")) return sanitized.slice(url.protocol.length);
+  return relative ? sanitized.slice(RELATIVE_URL_BASE.length) : sanitized;
+}
+
+function redactRedirect(value: string, depth: number): string {
+  if (URL_START.test(value)) return redactCaptureUrl(value, depth + 1);
+  if (!/^(?:%[0-9a-f]{2}|https?%)/i.test(value)) return value;
+  if (depth >= 8) return REDACTED;
+  try {
+    const decoded = decodeURIComponent(value);
+    const sanitized = redactRedirect(decoded, depth + 1);
+    return sanitized === decoded ? value : encodeURIComponent(sanitized);
+  } catch {
+    return REDACTED;
+  }
+}
+
+/** Covers credential assignments nested in text, including escaped quotes. */
+function prepareCaptureText(text: string) {
+  const prepared = text
+    .replace(URL_IN_TEXT, (candidate) => {
+      try {
+        return redactCaptureUrl(candidate);
+      } catch {
+        return REDACTED;
+      }
+    })
+    .replace(AUTH_SCHEME_VALUE, `$1$2${REDACTED}`);
+  const fields = new RegExp(FIELD_PREFIX);
+  const values = new RegExp(FIELD_VALUE);
+  let offset = 0;
+  let result = "";
+  for (
+    let field = fields.exec(prepared);
+    field;
+    field = fields.exec(prepared)
+  ) {
+    const key = field[1];
+    const sharedFields = redactOAuthValue(
+      { [key]: true },
+      REDACTION_OPTIONS
+    ) as Record<string, unknown>;
+    if (!isExtraCredentialField(key) && sharedFields[key] !== REDACTED)
+      continue;
+    values.lastIndex = fields.lastIndex;
+    const match = values.exec(prepared);
+    if (!match) continue;
+    const value = match[0];
+    const escapedQuote = String.raw`\"`;
+    const quote = value.startsWith(escapedQuote)
+      ? escapedQuote
+      : /^["']/.test(value)
+        ? value[0]
+        : "";
+    result += prepared.slice(offset, match.index) + quote + REDACTED + quote;
+    offset = fields.lastIndex = values.lastIndex;
+  }
+  return result + prepared.slice(offset);
+}
+
+/** Keeps the original display marker in stored URLs and heatmap keys. */
+function restoreUrlMarkers(value: unknown): unknown {
+  const restore = (text: string) =>
+    text.replaceAll("=%5Bredacted%5D", `=${REDACTED}`);
+  if (typeof value === "string") return restore(value);
+  if (Array.isArray(value)) return value.map(restoreUrlMarkers);
+  if (!isPlainRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      restore(key),
+      restoreUrlMarkers(entry)
+    ])
   );
 }
 
@@ -267,37 +354,6 @@ function resolveRoutePath(pathname: string) {
     return pathname.split("%25").map(decodeURI).join("%25");
   } catch {
     return null;
-  }
-}
-
-function decodeName(name: string) {
-  let decoded = name;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const next = decodeURIComponent(decoded);
-      if (next === decoded) break;
-      decoded = next;
-    } catch {
-      break;
-    }
-  }
-  return decoded;
-}
-
-function redactError(error: Error) {
-  const redacted = new Error(redactSensitiveText(error.message));
-  redacted.name = error.name;
-  redacted.stack = error.stack && redactSensitiveText(error.stack);
-  return redacted;
-}
-
-function stringifyRedacted(value: unknown) {
-  try {
-    return redactSensitiveText(
-      stringify(redactSensitiveValue(value)) ?? "Error"
-    );
-  } catch {
-    return "Error";
   }
 }
 
