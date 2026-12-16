@@ -62,6 +62,7 @@ function scriptComments(file, text) {
 
 /** Returns the lines occupied by each disallowed script comment. */
 function commentsWithLines(file, text) {
+  if (file.endsWith(".svelte")) text = text.replace(/^\uFEFF/, "");
   const positions = [
     0,
     ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1)
@@ -71,7 +72,10 @@ function commentsWithLines(file, text) {
   const toLines = (offset, { start, end, text }) => ({
     from: lineNumber(offset + start),
     to: lineNumber(offset + end - 1),
-    text
+    text: text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .join("\n")
   });
   if (!file.endsWith(".svelte")) {
     return scriptComments(file, text).map((span) => toLines(0, span));
@@ -98,6 +102,24 @@ function changedLine({ from, to }, ranges) {
     ([start, length]) => length > 0 && from < start + length && to >= start
   );
   return range && Math.max(from, range[0]);
+}
+
+/** Accounts for each removed comment at most once. */
+function matchComments(added, removed) {
+  const counts = new Map();
+  for (const comment of removed)
+    counts.set(comment.text, (counts.get(comment.text) ?? 0) + 1);
+  const unmatched = added.filter((comment) => {
+    const count = counts.get(comment.text) ?? 0;
+    if (count) counts.set(comment.text, count - 1);
+    return !count;
+  });
+  const leftovers = removed.filter((comment) => {
+    const count = counts.get(comment.text);
+    if (count) counts.set(comment.text, count - 1);
+    return count > 0;
+  });
+  return { unmatched, leftovers };
 }
 
 /** Checks tracked changes and new, unignored source files against a Git base. */
@@ -127,7 +149,7 @@ export function checkInlineComments(cwd, base) {
     "--name-status",
     "-z",
     "--find-renames",
-    "--diff-filter=AMRT",
+    "--diff-filter=ADMRT",
     revision,
     "--"
   ).split("\0");
@@ -138,6 +160,7 @@ export function checkInlineComments(cwd, base) {
     const file = status.startsWith("R") ? paths[i++] : first;
     changes.set(file, {
       oldFile: status === "A" ? undefined : first,
+      deleted: status === "D",
       pathspecs: file === first ? [file] : [first, file]
     });
   }
@@ -149,11 +172,11 @@ export function checkInlineComments(cwd, base) {
   ).split("\0")) {
     if (file) changes.set(file, { pathspecs: [] });
   }
-  const violations = [];
-  for (const [file, { oldFile, pathspecs }] of changes) {
+  const addedComments = [];
+  const removedComments = [];
+  for (const [file, { oldFile, deleted, pathspecs }] of changes) {
     if (!sourceFile.test(file) || ignoredPath.test(file)) continue;
     const absolute = path.join(cwd, file);
-    if (!lstatSync(absolute, { throwIfNoEntry: false })?.isFile()) continue;
     const hunks = pathspecs.length
       ? [
           ...git(
@@ -171,37 +194,40 @@ export function checkInlineComments(cwd, base) {
           old: [Number(oldStart), Number(oldLength)],
           current: [Number(newStart), Number(newLength)]
         }))
-      : [{ current: [1, Infinity] }];
-    const added = hunks.map((hunk) => hunk.current);
-    if (!added.some(([, length]) => length > 0)) continue;
-    const inherited = new Map();
-    const removed = hunks.flatMap(({ old }) => (old?.[1] ? [old] : []));
-    if (oldFile && sourceFile.test(oldFile) && removed.length) {
-      for (const comment of commentsWithLines(
-        oldFile,
-        git("show", `${revision}:${oldFile}`)
-      )) {
-        if (changedLine(comment, removed))
-          inherited.set(comment.text, (inherited.get(comment.text) ?? 0) + 1);
-      }
-    }
-    for (const comment of commentsWithLines(
-      file,
-      readFileSync(absolute, "utf8")
-    )) {
-      const line = changedLine(comment, added);
-      if (!line) continue;
-      const count = inherited.get(comment.text) ?? 0;
-      if (count) {
-        inherited.set(comment.text, count - 1);
-        continue;
-      }
-      violations.push(
-        `${file}:${line}: inline comment (use JSDoc or remove it)`
-      );
+      : [{ old: [0, 0], current: [1, Infinity] }];
+    if (!hunks.length) continue;
+    const before =
+      oldFile && sourceFile.test(oldFile) && !ignoredPath.test(oldFile)
+        ? commentsWithLines(oldFile, git("show", `${revision}:${oldFile}`))
+        : [];
+    const after =
+      !deleted && lstatSync(absolute, { throwIfNoEntry: false })?.isFile()
+        ? commentsWithLines(file, readFileSync(absolute, "utf8"))
+        : [];
+    const oldMatched = new Set();
+    const newMatched = new Set();
+    for (const { old, current } of hunks) {
+      const removed = before.filter((comment) => {
+        if (oldMatched.has(comment) || !changedLine(comment, [old]))
+          return false;
+        oldMatched.add(comment);
+        return true;
+      });
+      const added = after.flatMap((comment) => {
+        const line = changedLine(comment, [current]);
+        if (newMatched.has(comment) || !line) return [];
+        newMatched.add(comment);
+        return [{ ...comment, file, line }];
+      });
+      const { unmatched, leftovers } = matchComments(added, removed);
+      addedComments.push(...unmatched);
+      removedComments.push(...leftovers);
     }
   }
-  return violations;
+  return matchComments(addedComments, removedComments).unmatched.map(
+    ({ file, line }) =>
+      `${file}:${line}: inline comment (use JSDoc or remove it)`
+  );
 }
 
 if (

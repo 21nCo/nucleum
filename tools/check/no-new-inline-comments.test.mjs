@@ -84,6 +84,10 @@ test("only checks actual Svelte scripts and preserves both script offsets", () =
     [2, 2],
     [6, 6]
   ]);
+  assert.deepEqual(commentSpans("example.svelte", `\uFEFF${source}`), [
+    [2, 2],
+    [6, 6]
+  ]);
 });
 
 test("checks additions against a Git base and ignores removed or existing comments", (t) => {
@@ -98,17 +102,32 @@ test("checks additions against a Git base and ignores removed or existing commen
   git("config", "commit.gpgsign", "false");
   write("touched.ts", "// existing\nconst value = 1;\n// removed\n");
   write("original.ts", "// existing in renamed file\n");
-  write("legacy.ts", "const legacy = 1; // retained\n");
+  const separator = "\n\n\n\n\n\n";
+  write(
+    "legacy.ts",
+    `const start = 1;${separator}const legacy = 1; // retained\n`
+  );
+  write("removed.ts", "// moved to another file\nconst old = 1;\n");
+  write("destination.ts", "const destination = true;\n");
   git("add", ".");
   git("commit", "--quiet", "-m", "Base");
   write("touched.ts", "// existing\nconst value = 2; // added\n");
-  write("legacy.ts", "const legacy = 2; // retained\n");
+  write(
+    "legacy.ts",
+    `const start = 1; // retained${separator}const legacy = 2; // retained\n`
+  );
+  rmSync(path.join(cwd, "removed.ts"));
+  write(
+    "destination.ts",
+    "const destination = true;\n// moved to another file\nconst old = 1;\n"
+  );
   renameSync(path.join(cwd, "original.ts"), path.join(cwd, "renamed.ts"));
   git("add", "-A");
   write("new.test.ts", "const next = 1; /* added */\n");
   mkdirSync(path.join(cwd, "dist"));
   write("dist/sample.js", "// generated output\n");
   assert.deepEqual(checkInlineComments(cwd, "HEAD").sort(), [
+    "legacy.ts:1: inline comment (use JSDoc or remove it)",
     "new.test.ts:1: inline comment (use JSDoc or remove it)",
     "touched.ts:2: inline comment (use JSDoc or remove it)"
   ]);
