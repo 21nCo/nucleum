@@ -32,7 +32,10 @@ const wire = vi.hoisted(() => {
 import posthog from "posthog-js";
 import "posthog-js/dist/logs.js";
 import "posthog-js/dist/posthog-recorder.js";
-import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
+import {
+  installPosthogTelemetry,
+  setPosthogUserIdentity
+} from "@nucleum/client/runtime/telemetry/posthog";
 
 (window as any).__PosthogExtensions__.loadExternalDependency = (
   _instance: unknown,
@@ -103,6 +106,22 @@ async function sentPayloads() {
       body: expandReplayData(await decodeBody(body))
     }))
   );
+}
+
+type SentEvent = { event: string; properties: Record<string, unknown> };
+
+async function sentEventsSince(start: number): Promise<SentEvent[]> {
+  const bodies = await Promise.all(
+    wire.requests.slice(start).map(({ body }) => decodeBody(body))
+  );
+  return bodies.flatMap((body) => {
+    try {
+      const sent = JSON.parse(body);
+      return [sent.batch ?? sent].flat();
+    } catch {
+      return [];
+    }
+  });
 }
 
 function navigate(path: string, pathname: ReturnType<typeof writable<string>>) {
@@ -230,24 +249,10 @@ describe("PostHog on the wire (real posthog-js)", () => {
     note.textContent = "session identifier probe";
     document.body.append(note);
 
-    const sentEvents = async () => {
-      const bodies = await Promise.all(
-        wire.requests.slice(sentBefore).map(({ body }) => decodeBody(body))
-      );
-      return bodies.flatMap((body) => {
-        try {
-          const sent = JSON.parse(body);
-          return [sent.batch ?? sent].flat();
-        } catch {
-          return [];
-        }
-      });
-    };
-    let events: Array<{ event: string; properties: Record<string, unknown> }> =
-      [];
+    let events: SentEvent[] = [];
     await vi.waitFor(
       async () => {
-        events = await sentEvents();
+        events = await sentEventsSince(sentBefore);
         expect(events.map(({ event }) => event)).toEqual(
           expect.arrayContaining(["$pageview", "$snapshot"])
         );
@@ -264,5 +269,35 @@ describe("PostHog on the wire (real posthog-js)", () => {
       expect(sent?.properties.$window_id).toEqual(expect.any(String));
       expect(sent?.properties.$window_id).not.toBe("[redacted]");
     }
+  }, 20_000);
+
+  it("sends events after an identified account context ends without its id", async () => {
+    vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
+    const accountId = "00000000-0000-4000-8000-000000000001";
+    const sentBefore = wire.requests.length;
+    const pathname = writable("/");
+    navigate("/notes?id=3", pathname);
+    const dispose = installPosthogTelemetry(writable(true), pathname);
+    const release = setPosthogUserIdentity({ id: accountId });
+    expect(posthog.get_distinct_id()).toBe(accountId);
+
+    release();
+    posthog.capture("after-account-ends", {}, { send_instantly: true });
+    let events: SentEvent[] = [];
+    await vi.waitFor(
+      async () => {
+        events = await sentEventsSince(sentBefore);
+        expect(events.map(({ event }) => event)).toContain(
+          "after-account-ends"
+        );
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+    dispose();
+
+    const sent = events.find(({ event }) => event === "after-account-ends");
+    expect(sent?.properties.distinct_id).toEqual(expect.any(String));
+    expect(sent?.properties.distinct_id).not.toBe(accountId);
+    expect(JSON.stringify(sent)).not.toContain(accountId);
   }, 20_000);
 });

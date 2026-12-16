@@ -85,6 +85,14 @@ function createFilter(start = 0) {
   };
 }
 
+/** A filter whose page visited /share from 1s to 2s and is now on /notes. */
+function createFilterAfterShareVisit() {
+  const created = createFilter();
+  created.at(1_000, "/share?id=1");
+  created.at(2_000, "/notes");
+  return created;
+}
+
 describe("PostHog before_send credential filter", () => {
   beforeEach(() => goTo("/"));
 
@@ -231,9 +239,7 @@ describe("PostHog before_send credential filter", () => {
   });
 
   it("drops an interaction recorded on /share but sent after navigation", () => {
-    const { filter, at } = createFilter();
-    at(1_000, "/share?id=1");
-    at(2_000, "/notes");
+    const { filter } = createFilterAfterShareVisit();
 
     expect(
       filter.beforeSend(
@@ -256,9 +262,7 @@ describe("PostHog before_send credential filter", () => {
   });
 
   it("drops a DOM-only replay batch recorded on /share and flushed after leaving", () => {
-    const { filter, at } = createFilter();
-    at(1_000, "/share?id=1");
-    at(2_000, "/notes");
+    const { filter } = createFilterAfterShareVisit();
 
     expect(
       filter.beforeSend(
@@ -273,9 +277,7 @@ describe("PostHog before_send credential filter", () => {
   });
 
   it("keeps the replay records from outside the sensitive span", () => {
-    const { filter, at } = createFilter();
-    at(1_000, "/share?id=1");
-    at(2_000, "/notes");
+    const { filter } = createFilterAfterShareVisit();
 
     const result = filter.beforeSend(
       event("$snapshot", {
@@ -825,6 +827,39 @@ describe("installPosthogTelemetry", () => {
       expect(identify).toHaveBeenCalledTimes(1);
       expect(identify).toHaveBeenCalledWith(next.id, next.properties);
       releaseNext();
+    });
+
+    it("resets the SDK identity when an identified account context ends", () => {
+      const next = {
+        id: "00000000-0000-4000-8000-000000000002",
+        properties: { region: "us" }
+      };
+      install(true);
+      const releaseFirst = setPosthogUserIdentity(account);
+      expect(identify).toHaveBeenCalledTimes(1);
+
+      releaseFirst();
+      releaseFirst();
+      expect(posthogMock.reset).toHaveBeenCalledTimes(1);
+      expect(posthogMock.reset.mock.invocationCallOrder[0]).toBeGreaterThan(
+        identify.mock.invocationCallOrder[0]
+      );
+
+      const releaseNext = setPosthogUserIdentity(next);
+      setPosthogUserIdentity(next);
+      expect(identify).toHaveBeenCalledTimes(2);
+      expect(identify).toHaveBeenLastCalledWith(next.id, next.properties);
+      releaseNext();
+    });
+
+    it("does not reset the SDK when the ended account was never identified", () => {
+      const { consent } = install(true);
+      consent.set(false);
+      const release = setPosthogUserIdentity(account);
+      release();
+
+      expect(identify).not.toHaveBeenCalled();
+      expect(posthogMock.reset).not.toHaveBeenCalled();
     });
   });
 });

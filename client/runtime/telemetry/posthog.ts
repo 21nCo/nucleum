@@ -44,13 +44,18 @@ const identity = {
  * before `init`, which waits for consent and a non-sensitive route, so the
  * identity is applied once capture is allowed, and again when it changes.
  * The returned release ends the account context: a later account's consent
- * then never identifies this one.
+ * then never identifies this one, and when this account was identified the
+ * SDK identity is reset so later events stay anonymous until the next
+ * consenting account is identified.
  */
 export function setPosthogUserIdentity(next: PosthogUserIdentity) {
   identity.pending = next;
   applyUserIdentity();
   return () => {
     if (identity.pending === next) identity.pending = null;
+    if (identity.appliedId !== next.id) return;
+    identity.appliedId = null;
+    posthog.reset();
   };
 }
 

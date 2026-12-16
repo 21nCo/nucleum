@@ -110,7 +110,8 @@ describe("resolveStoredAnalyticsPreference", () => {
   it.each([
     [{ isAnonymousAnalyticsEnabled: false }, true, "off"],
     [{ isAnonymousAnalyticsEnabled: true }, false, "on"],
-    [{ name: "" }, false, "on"],
+    [{ name: "" }, true, "on"],
+    [{ name: "" }, false, "unknown"],
     [null, true, "on"],
     [null, false, "unknown"],
     [{ isAnonymousAnalyticsEnabled: "no" }, true, "unknown"],
@@ -192,7 +193,7 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
    * context, then a completed first sync. The in-memory preferences hold the
    * seed default (on) throughout, as they do before the stored record loads.
    */
-  async function runStartup(mode: Mode) {
+  async function startConsent(mode: Mode) {
     const runtime = get(datafnRuntime)!;
     const reader = readerFor(mode);
     const status = writable<AnalyticsConsentStatus>({
@@ -216,6 +217,12 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       lastSyncAt: null
     });
     await vi.waitFor(() => expect(reader.reads.length).toBeGreaterThan(0));
+    return { runtime, reader, status, values, unsubscribe };
+  }
+
+  async function runStartup(mode: Mode) {
+    const { runtime, reader, status, values, unsubscribe } =
+      await startConsent(mode);
     await runtime.storage!.setHydrationState(KV_RESOURCE_NAME, "ready");
     const readsBeforeSync = reader.reads.length;
     status.set({
@@ -265,6 +272,40 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
 
     expect(reads[0]).toBe("unknown");
     await vi.waitFor(() => expect(posthogMock.init).toHaveBeenCalledTimes(1));
+  });
+
+  it("treats a partial record merged before the kv clone loads as unknown until the stored opt-out arrives", async () => {
+    const storage = (await startDatafn(null)).storage!;
+    await vi.waitFor(async () => {
+      expect(await storage.getHydrationState(KV_RESOURCE_NAME)).toBe("ready");
+    });
+    await datafn.kv.merge(Resource.globalPreferences, { theme: "dark" });
+    await vi.waitFor(async () => {
+      expect(await datafn.kv.get(Resource.globalPreferences)).toMatchObject({
+        theme: "dark"
+      });
+    });
+    await storage.setHydrationState(KV_RESOURCE_NAME, "hydrating");
+    const { runtime, reader, status, values, unsubscribe } =
+      await startConsent("sync");
+    expect(reader.reads).toEqual(["unknown"]);
+
+    await datafn.kv.set(Resource.globalPreferences, {
+      theme: "dark",
+      isAnonymousAnalyticsEnabled: false
+    });
+    await runtime.storage!.setHydrationState(KV_RESOURCE_NAME, "ready");
+    status.set({
+      namespace: runtime.namespace,
+      nucleumMode: "sync",
+      lastSyncAt: 1
+    });
+    await vi.waitFor(() => expect(reader.reads.at(-1)).toBe("off"));
+    unsubscribe();
+
+    expect(values).not.toContain(true);
+    expect(posthogMock.init).not.toHaveBeenCalled();
+    expect(posthogMock.opt_in_capturing).not.toHaveBeenCalled();
   });
 
   it("ignores an older read that settles after a newer one", async () => {

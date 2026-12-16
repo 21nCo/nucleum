@@ -32,9 +32,10 @@ export function resolveAnalyticsConsent(input: AnalyticsConsentInput) {
 }
 
 /**
- * Reads a stored preferences record. A record without the field uses the
- * default (on). No record means the default only when the read could see
- * every stored record (`isAbsenceAuthoritative`); otherwise it is unknown.
+ * Reads a stored preferences record. A missing record, or a record without
+ * the field, means the default (on) only when the read could see every
+ * stored record (`isAbsenceAuthoritative`); otherwise it is unknown, since a
+ * partial record merged locally before the clone loads may hide an opt-out.
  */
 export function resolveStoredAnalyticsPreference(
   stored: unknown,
@@ -46,7 +47,8 @@ export function resolveStoredAnalyticsPreference(
   const value = (stored as { isAnonymousAnalyticsEnabled?: unknown })
     .isAnonymousAnalyticsEnabled;
   if (value === false) return "off";
-  return value === true || value === undefined ? "on" : "unknown";
+  if (value === true) return "on";
+  return value === undefined && isAbsenceAuthoritative ? "on" : "unknown";
 }
 
 type AnalyticsPreferenceRuntime = {
