@@ -10,6 +10,10 @@ const root = path.resolve(
 );
 const isTestSource = (file) =>
   /\.(test|spec|stories)\./.test(file) || file.includes("/tests/");
+
+/** Identifies sources covered by the external test dependency check. */
+export const isWorkspaceTestSource = (file) =>
+  isTestSource(file) || file.startsWith("tests/");
 const packedSdkImports = new Set([
   "@memotron/sdk",
   "@nucleum/sdk",
@@ -67,6 +71,7 @@ export function checkWorkspaceDependencies(
     manifests.find((manifest) => file.startsWith(`${manifest.directory}/`));
   const failures = new Map();
   const testFailures = new Map();
+  const seenBaseline = new Set();
   for (const edge of edges) {
     if (edge.appHost && edge.from.startsWith("client/routes/")) continue;
     if (isTestSource(edge.from)) continue;
@@ -95,11 +100,12 @@ export function checkWorkspaceDependencies(
     )
       continue;
     const source = owner(edge.from);
-    const testSource = isTestSource(edge.from) || edge.from.startsWith("tests/");
+    const testSource = isWorkspaceTestSource(edge.from);
     if (!source && !testSource) continue;
-    if (testSource && edge.to.startsWith("@tests/")) continue;
     if (
-      /^packages\/sdk-common\/packed-(?:account-)?sdk\.test\.mjs$/.test(edge.from) &&
+      /^packages\/sdk-common\/packed-(?:account-)?sdk\.test\.mjs$/.test(
+        edge.from
+      ) &&
       packedSdkImports.has(edge.to)
     )
       continue;
@@ -110,12 +116,11 @@ export function checkWorkspaceDependencies(
       ...source?.dependencies,
       ...source?.devDependencies,
       ...source?.peerDependencies,
-      ...(testSource
-        ? rootManifest.devDependencies
-        : source?.optionalDependencies)
+      ...source?.optionalDependencies,
+      ...(testSource ? rootManifest.devDependencies : {})
     };
     const ownerName = source?.name ?? rootManifest.name;
-    if (Object.hasOwn(declared, name)) continue;
+    if (Object.hasOwn(declared, name) && declared[name]) continue;
     const violation = {
       ...edge,
       reason: `Undeclared external dependency: ${ownerName} -> ${name}`
@@ -125,10 +130,23 @@ export function checkWorkspaceDependencies(
       continue;
     }
     const key = JSON.stringify([edge.from, edge.to]);
-    if (!inherited.has(key)) testFailures.set(key, violation);
+    if (inherited.has(key)) seenBaseline.add(key);
+    else testFailures.set(key, violation);
   }
+  const staleBaseline = baseline
+    .filter(([from, to]) => !seenBaseline.has(JSON.stringify([from, to])))
+    .map(([from, to]) => ({
+      from,
+      to,
+      reason:
+        "Remove this obsolete entry from tools/check/test-dependency-baseline.json"
+    }));
   return {
-    violations: [...failures.values(), ...testFailures.values()],
+    violations: [
+      ...failures.values(),
+      ...testFailures.values(),
+      ...staleBaseline
+    ],
     testCatches: testFailures.size
   };
 }

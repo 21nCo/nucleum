@@ -9,7 +9,10 @@ import {
   resolveAppImport,
   checkAppAssemblyImport
 } from "./app-imports.mjs";
-import { checkWorkspaceDependencies } from "./workspace-dependencies.mjs";
+import {
+  checkWorkspaceDependencies,
+  isWorkspaceTestSource
+} from "./workspace-dependencies.mjs";
 import {
   checkClientDependencyMatrix,
   checkClientManifestMatrix
@@ -149,7 +152,21 @@ function resolveSource(target) {
   );
 }
 
+/** Resolves the Vitest-only fixture alias within test runner source roots. */
+function isLocalTestAlias(specifier, file) {
+  if (
+    !specifier.startsWith("@tests/") ||
+    !/^(?:client|schema|shared|server|services\/account\/src|tests)\//.test(
+      file
+    )
+  )
+    return false;
+  const target = path.posix.normalize(specifier.slice(1));
+  return target.startsWith("tests/") && sourceFiles.has(resolveSource(target));
+}
+
 for (const file of files) {
+  const testSource = isWorkspaceTestSource(file);
   const text = fs.readFileSync(path.join(root, file), "utf8");
   const scripts = file.endsWith(".svelte")
     ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(
@@ -175,6 +192,12 @@ for (const file of files) {
           reason: "Domain behavior returned to a shared state module"
         });
       let specifier;
+      const moduleCall =
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          /^(require|vi\.(mock|doMock|importActual|importMock))$/.test(
+            node.expression.getText(source)
+          ));
       if (
         (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
         node.moduleSpecifier &&
@@ -188,16 +211,28 @@ for (const file of files) {
       )
         specifier = node.argument.literal.text;
       else if (
-        ts.isCallExpression(node) &&
-        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          /^(require|vi\.(mock|doMock|importActual|importMock))$/.test(
-            node.expression.getText(source)
-          )) &&
+        moduleCall &&
         node.arguments[0] &&
         ts.isStringLiteral(node.arguments[0])
       )
         specifier = node.arguments[0].text;
-      if (specifier) {
+      if (testSource && !specifier) {
+        const argument = moduleCall
+          ? node.arguments[0]
+          : ts.isImportEqualsDeclaration(node) &&
+              ts.isExternalModuleReference(node.moduleReference)
+            ? node.moduleReference.expression
+            : undefined;
+        if (
+          argument &&
+          ts.isStringLiteralLike(argument) &&
+          !isLocalTestAlias(argument.text, file) &&
+          !resolveImport(argument.text, file).length
+        ) {
+          externalImports.push({ from: file, to: argument.text });
+        }
+      }
+      if (specifier && !(testSource && isLocalTestAlias(specifier, file))) {
         const relativeTarget = specifier.startsWith(".")
           ? path.posix.normalize(
               path.posix.join(path.posix.dirname(file), specifier)

@@ -14,8 +14,11 @@ Tests/specs are excluded from production boundaries; stories are included.
 Production workspace dependency and export checks exclude tests and stories.
 The external dependency check covers tests and stories, including type imports.
 Packages may be declared in the owning workspace or in root dev dependencies.
-The baseline records existing undeclared file/specifier pairs and should only
-shrink as their declarations are fixed. Retired imports
+The baseline records existing undeclared file/specifier pairs. Remove an entry
+when the import is removed or its dependency is declared. The two packed SDK
+consumer fixtures get their SDK packages from `packages/sdk-common/verify.sh`.
+The check writes an `undeclared-test-imports` result for the mistake-checks trial.
+Retired imports
 remain checked in tests. Unused-file decisions require entrypoint, worker, asset,
 and external-host evidence in addition to this static graph.
 

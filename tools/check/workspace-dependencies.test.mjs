@@ -37,7 +37,6 @@ test("checks test packages in the workspace or root and skips internal test edge
     [
       { from, to: "test-tool" },
       { from: "server/widget.test.ts", to: "root-tool" },
-      { from, to: "@tests/fixtures/example" },
       { from, to: "node:test" },
       { from: "packages/sdk-common/packed-sdk.test.mjs", to: "@nucleum/sdk" },
       missing
@@ -53,6 +52,19 @@ test("checks test packages in the workspace or root and skips internal test edge
     ],
     testCatches: 1
   });
+});
+
+test("reports stale baseline exclusions and unrecognized test alias imports", (t) => {
+  const options = fixture(t);
+  const from = "tools/check/example.test.mjs";
+  const to = "@tests/nonexistent-tool";
+  const result = checkWorkspaceDependencies([], [{ from, to }], {
+    ...options,
+    baseline: [["tests/removed.spec.ts", "old-package"]]
+  });
+  assert.equal(result.testCatches, 1);
+  assert.match(result.violations[0].reason, /Undeclared external dependency/);
+  assert.match(result.violations[1].reason, /Remove this obsolete entry/);
 });
 
 test("inherits only the listed file and specifier", (t) => {
