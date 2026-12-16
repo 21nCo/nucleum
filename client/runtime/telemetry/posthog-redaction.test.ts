@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createPosthogCaptureFilter,
+  redactSensitiveValue,
   resolveRedactedErrorPayload
 } from "./posthog-redaction";
 
@@ -78,6 +79,43 @@ describe("PostHog redaction at the SDK boundary", () => {
         expect(detail).toContain(kept);
         expect(detail).not.toContain(CREDENTIAL);
       }
+    }
+  );
+
+  it.each([
+    ["an ordinary redirect", `${ORIGIN}/notes?id=1`, `${ORIGIN}/notes?id=1`, 1],
+    [
+      "a redirect containing a space",
+      `${ORIGIN}/notes?q=a b&id=1`,
+      `${ORIGIN}/notes?q=a b&id=1`,
+      1
+    ],
+    [
+      "a credential-carrying redirect",
+      `${ORIGIN}/notes?id=1&code=${CREDENTIAL}`,
+      `${ORIGIN}/notes?id=1&code=[redacted]`,
+      1
+    ],
+    [
+      "a double-encoded credential-carrying redirect",
+      `${ORIGIN}/notes?id=1&code=${CREDENTIAL}&tab=2`,
+      `${ORIGIN}/notes?id=1&code=[redacted]&tab=2`,
+      2
+    ]
+  ])(
+    "keeps %s at its encoding depth and is stable on a second pass",
+    (_label, target, kept, levels) => {
+      const encode = (value: string) =>
+        Array.from({ length: levels }).reduce<string>(
+          (encoded) => encodeURIComponent(encoded),
+          value
+        );
+      const redacted = redactSensitiveValue(
+        `${ORIGIN}/login?redirect=${encode(target)}`
+      );
+
+      expect(redacted).toBe(`${ORIGIN}/login?redirect=${encode(kept)}`);
+      expect(redactSensitiveValue(redacted)).toBe(redacted);
     }
   );
 

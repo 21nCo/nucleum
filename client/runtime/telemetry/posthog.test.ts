@@ -804,5 +804,27 @@ describe("installPosthogTelemetry", () => {
       expect(identify).toHaveBeenCalledTimes(1);
       expect(identify).toHaveBeenCalledWith(account.id, account.properties);
     });
+
+    it("never identifies an ended account context once the next account consents", () => {
+      const next = {
+        id: "00000000-0000-4000-8000-000000000002",
+        properties: { region: "us" }
+      };
+      const { consent } = install(false);
+      const releaseFirst = setPosthogUserIdentity(account);
+      releaseFirst();
+      consent.set(true);
+      expect(posthogMock.init).toHaveBeenCalledTimes(1);
+      expect(identify).not.toHaveBeenCalled();
+
+      const releaseNext = setPosthogUserIdentity(next);
+      releaseFirst();
+      consent.set(false);
+      consent.set(true);
+
+      expect(identify).toHaveBeenCalledTimes(1);
+      expect(identify).toHaveBeenCalledWith(next.id, next.properties);
+      releaseNext();
+    });
   });
 });

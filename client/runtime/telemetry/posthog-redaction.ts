@@ -25,6 +25,8 @@ const REDACTION_OPTIONS = {
 };
 const MAX_URL_DEPTH = 8;
 const ABSOLUTE_URL = /^[a-z][a-z\d+.-]*:\//i;
+const URL_USERINFO = /^((?:[a-z][a-z\d+.-]*:)?\/\/)[^/?#\\]*@/i;
+const PERCENT_ENCODED = /%[\da-f]{2}/i;
 const URL_IN_TEXT =
   /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*[?#][^\s"'<>\\]*/gi;
 const EXTRA_CREDENTIAL_FIELDS = new Set([
@@ -285,62 +287,129 @@ function isCredentialName(key: string) {
 }
 
 /**
- * Removes the fragment and credential parameters from an absolute,
+ * Removes the fragment, userinfo and credential parameters from an absolute,
  * protocol-relative, root-relative or path-relative URL, including every
- * redirect nested in its parameter values.
+ * redirect nested in its parameter values. Only those bytes change, so the
+ * result keeps its encoding and a second pass returns it unchanged.
  */
 function redactCaptureUrl(candidate: string, depth = 0): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
-  const withoutFragment = cutFragment(candidate);
-  const queryStart = withoutFragment.indexOf("?");
-  const sanitized =
-    queryStart < 0
-      ? withoutFragment
-      : withoutFragment.slice(0, queryStart + 1) +
-        redactQuery(withoutFragment.slice(queryStart + 1), depth);
-  if (ABSOLUTE_URL.test(sanitized))
-    return redactOAuthValue(sanitized, REDACTION_OPTIONS) as string;
-  if (!sanitized.startsWith("//")) return sanitized;
-  const absolute = redactOAuthValue(`https:${sanitized}`, REDACTION_OPTIONS);
-  return (absolute as string).slice("https:".length);
+  const url = cutFragment(candidate).replace(URL_USERINFO, "$1");
+  const queryStart = url.indexOf("?");
+  if (queryStart < 0) return url;
+  return (
+    url.slice(0, queryStart + 1) +
+    redactQuery(url.slice(queryStart + 1), depth)
+  );
 }
 
 function redactQuery(query: string, depth: number) {
-  const params = new URLSearchParams();
-  let changed = false;
-  for (const [key, value] of new URLSearchParams(query)) {
-    const sanitized = isCredentialName(key)
-      ? REDACTED
-      : redactParameterValue(value, depth + 1);
-    params.append(key, sanitized);
-    changed ||= sanitized !== value;
-  }
-  return changed ? params.toString() : query;
+  return query
+    .split("&")
+    .map((pair) => {
+      const separator = pair.indexOf("=");
+      if (separator < 0) return pair;
+      const rawKey = pair.slice(0, separator);
+      const rawValue = pair.slice(separator + 1);
+      const key = decodeLevel(rawKey.replaceAll("+", " "));
+      if (key && !isCredentialName(key.points.join("")))
+        return `${rawKey}=${redactParameterValue(rawValue, depth + 1)}`;
+      return isRedactionMarker(rawValue) ? pair : `${rawKey}=${REDACTED}`;
+    })
+    .join("&");
 }
 
 /**
- * Sanitizes one decoded parameter value at every encoding level: whatever
- * its form, everything from a `#` is removed, nested queries are redacted,
- * and a remaining percent-encoded level is decoded and handled the same way.
+ * Sanitizes one raw parameter value at every encoding level: whatever its
+ * form, everything from a `#` is removed and nested queries are redacted,
+ * then a remaining percent-encoded level is decoded and handled the same way.
+ * A changed level is written back by re-encoding only the span that differs,
+ * so untouched bytes keep their original encoding.
  */
-function redactParameterValue(value: string, depth: number): string {
+function redactParameterValue(raw: string, depth: number): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
-  const withoutFragment = cutFragment(value);
+  const value = cutFragment(raw);
   const sanitized =
-    withoutFragment.includes("?") ||
-    ABSOLUTE_URL.test(withoutFragment) ||
-    withoutFragment.startsWith("//")
-      ? redactCaptureUrl(withoutFragment, depth)
-      : withoutFragment;
-  if (!/%[\da-f]{2}/i.test(sanitized)) return sanitized;
-  let decoded: string;
+    value.includes("?") || ABSOLUTE_URL.test(value) || value.startsWith("//")
+      ? redactCaptureUrl(value, depth)
+      : value;
+  if (!PERCENT_ENCODED.test(sanitized)) return sanitized;
+  const level = decodeLevel(sanitized);
+  if (!level) return REDACTED;
+  const decoded = level.points.join("");
+  const inner = Array.from(redactParameterValue(decoded, depth + 1));
+  if (inner.join("") === decoded) return sanitized;
+  const prefix = commonPrefixLength(level.points, inner);
+  const suffix = commonSuffixLength(level.points, inner, prefix);
+  return (
+    sanitized.slice(0, level.offsets[prefix]) +
+    encodeURIComponent(inner.slice(prefix, inner.length - suffix).join("")) +
+    sanitized.slice(level.offsets[level.points.length - suffix])
+  );
+}
+
+/**
+ * Decodes one percent-encoding level into code points, recording where each
+ * starts in the raw text; returns null when the encoding is malformed.
+ */
+function decodeLevel(raw: string) {
+  const points: string[] = [];
+  const offsets: number[] = [];
+  let index = 0;
   try {
-    decoded = decodeURIComponent(sanitized);
+    while (index < raw.length) {
+      offsets.push(index);
+      if (raw[index] !== "%") {
+        const point = String.fromCodePoint(raw.codePointAt(index)!);
+        points.push(point);
+        index += point.length;
+        continue;
+      }
+      const lead = Number.parseInt(raw.slice(index + 1, index + 3), 16);
+      const bytes = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+      const sequence = raw.slice(index, index + bytes * 3);
+      points.push(decodeURIComponent(sequence));
+      index += sequence.length;
+    }
   } catch {
-    return REDACTED;
+    return null;
   }
-  const inner = redactParameterValue(decoded, depth + 1);
-  return inner === decoded ? sanitized : encodeURIComponent(inner);
+  offsets.push(raw.length);
+  return { points, offsets };
+}
+
+function commonPrefixLength(left: string[], right: string[]) {
+  let length = 0;
+  while (
+    length < left.length &&
+    length < right.length &&
+    left[length] === right[length]
+  )
+    length++;
+  return length;
+}
+
+function commonSuffixLength(left: string[], right: string[], prefix: number) {
+  let length = 0;
+  while (
+    length < left.length - prefix &&
+    length < right.length - prefix &&
+    left[left.length - 1 - length] === right[right.length - 1 - length]
+  )
+    length++;
+  return length;
+}
+
+/** True when a value already holds the marker at some encoding level. */
+function isRedactionMarker(raw: string) {
+  let value = raw;
+  for (let depth = 0; depth <= MAX_URL_DEPTH; depth++) {
+    if (value === REDACTED) return true;
+    const level = PERCENT_ENCODED.test(value) && decodeLevel(value);
+    if (!level) return false;
+    value = level.points.join("");
+  }
+  return false;
 }
 
 function cutFragment(value: string) {

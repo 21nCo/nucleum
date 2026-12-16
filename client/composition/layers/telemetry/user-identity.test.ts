@@ -49,4 +49,14 @@ describe("initializeUserConfig", () => {
         });
     }
   );
+
+  it("returns the release of the identity it hands over", () => {
+    const release = vi.fn();
+    stores.setPosthogUserIdentity.mockReturnValueOnce(release);
+    Object.assign(stores, { mode: "sync", isSheet: false });
+
+    initializeUserConfig()();
+
+    expect(release).toHaveBeenCalledTimes(1);
+  });
 });

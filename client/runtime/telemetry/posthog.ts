@@ -43,10 +43,15 @@ const identity = {
  * Records the account analytics should identify. PostHog ignores `identify`
  * before `init`, which waits for consent and a non-sensitive route, so the
  * identity is applied once capture is allowed, and again when it changes.
+ * The returned release ends the account context: a later account's consent
+ * then never identifies this one.
  */
-export function setPosthogUserIdentity(next: PosthogUserIdentity | null) {
+export function setPosthogUserIdentity(next: PosthogUserIdentity) {
   identity.pending = next;
   applyUserIdentity();
+  return () => {
+    if (identity.pending === next) identity.pending = null;
+  };
 }
 
 function applyUserIdentity() {

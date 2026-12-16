@@ -107,6 +107,8 @@
   let error = $state<string | null>(null);
   let dev_isDisableSyncOnAppear = false;
   let isStartupCompleted = false;
+  let isDestroyed = false;
+  let releaseAnalyticsIdentity = () => {};
   const recovery = createLegacyDataRecovery({
     initializeDatabase,
     completeApplicationStartup,
@@ -161,13 +163,11 @@
   }
 
   async function completeApplicationStartup() {
-    if (isStartupCompleted) return;
-    await Promise.all([
-      initializeUserConfig(),
-      recentsStore.refresh(
-        resolveProductResources($appStore.product, "search") ?? []
-      )
-    ]);
+    if (isStartupCompleted || isDestroyed) return;
+    releaseAnalyticsIdentity = initializeUserConfig();
+    await recentsStore.refresh(
+      resolveProductResources($appStore.product, "search") ?? []
+    );
     $appLoadingState.isBaseLoaded = true;
     isStartupCompleted = true;
     if (typeof onReady === "function") {
@@ -359,6 +359,8 @@
     }
   }
   onDestroy(() => {
+    isDestroyed = true;
+    releaseAnalyticsIdentity();
     removeWindowEventListeners();
   });
 </script>

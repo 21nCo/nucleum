@@ -8,24 +8,23 @@ import { setPosthogUserIdentity } from "@nucleum/client/runtime/telemetry/postho
 
 import { nucleumDatafnStatus } from "@nucleum/datafn/datafn.store";
 
-/** Identifies a cloud user for analytics after application data initialization. */
-export async function initializeUserConfig() {
+/**
+ * Identifies a cloud user for analytics after application data
+ * initialization, and returns the release that ends that account context.
+ */
+export function initializeUserConfig(): () => void {
   console.time("initializeUserConfig");
   const isLiteMode = get(context).isSheet;
-  if (
-    (get(nucleumDatafnStatus).nucleumMode === "sync" ||
-      get(nucleumDatafnStatus).nucleumMode === "sync-direct") &&
-    !isLiteMode
-  ) {
-    setAnalyticsUserIdentity();
-  }
+  const mode = get(nucleumDatafnStatus).nucleumMode;
+  const userInfo = get(account).userInfo;
+  const isCloudUser = mode === "sync" || mode === "sync-direct";
+  const release =
+    isCloudUser && !isLiteMode && userInfo
+      ? setPosthogUserIdentity({
+          id: userInfo.id,
+          properties: { region: userInfo.region }
+        })
+      : () => {};
   console.timeEnd("initializeUserConfig");
-  function setAnalyticsUserIdentity() {
-    const userInfo = get(account).userInfo;
-    if (!userInfo) return;
-    setPosthogUserIdentity({
-      id: userInfo.id,
-      properties: { region: userInfo.region }
-    });
-  }
+  return release;
 }
