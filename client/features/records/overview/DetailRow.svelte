@@ -32,48 +32,59 @@
   });
 </script>
 
-{#if look === "pair"}
-  <span class="text-b2 text-fgs3 py-1">{label}</span>
-  <svelte:element
-    this={onclick ? "button" : "span"}
-    type={onclick ? "button" : undefined}
-    class={cn("text-b2 text-fgs1 text-left py-1 truncate", {
-      "hover:underline underline-offset-2": !!onclick
+{#snippet rowContent()}
+  {#if look === "icon"}
+    <Icon {icon} size={Size.sm} class="text-fgs3" />
+  {/if}
+  <span
+    class={cn("text-b2 text-fgs3", {
+      "flex-1": look === "icon",
+      "w-28 shrink-0": look === "form"
     })}
-    {onclick}
+  >
+    {label}
+  </span>
+  <span
+    class={cn("text-b2 text-fgs1 truncate", {
+      "font-medium": look === "icon",
+      "flex-1 text-right": look === "form"
+    })}
   >
     {text}
-  </svelte:element>
-{:else}
-  <svelte:element
-    this={onclick ? "button" : "div"}
-    type={onclick ? "button" : undefined}
+  </span>
+{/snippet}
+
+{#if look === "pair"}
+  <span class="text-b2 text-fgs3 py-1">{label}</span>
+  {#if onclick}
+    <button
+      type="button"
+      class="text-b2 text-fgs1 text-left py-1 truncate hover:underline underline-offset-2"
+      {onclick}
+    >
+      {text}
+    </button>
+  {:else}
+    <span class="text-b2 text-fgs1 py-1 truncate">{text}</span>
+  {/if}
+{:else if onclick}
+  <button
+    type="button"
     class={cn("group flex items-center w-full gap-2.5 text-left rounded-md", {
-      "h-8 px-1 -mx-1": look === "icon",
-      "h-10 px-2 -mx-2": look === "form",
-      "hover:bg-bgs1/70": look === "icon" && !!onclick,
-      "hover:bg-bgs2": look === "form" && !!onclick
+      "h-8 px-1 -mx-1 hover:bg-bgs1/70": look === "icon",
+      "h-10 px-2 -mx-2 hover:bg-bgs2": look === "form"
     })}
     {onclick}
   >
-    {#if look === "icon"}
-      <Icon {icon} size={Size.sm} class="text-fgs3" />
-    {/if}
-    <span
-      class={cn("text-b2 text-fgs3", {
-        "flex-1": look === "icon",
-        "w-28 shrink-0": look === "form"
-      })}
-    >
-      {label}
-    </span>
-    <span
-      class={cn("text-b2 text-fgs1 truncate", {
-        "font-medium": look === "icon",
-        "flex-1 text-right": look === "form"
-      })}
-    >
-      {text}
-    </span>
-  </svelte:element>
+    {@render rowContent()}
+  </button>
+{:else}
+  <div
+    class={cn("flex items-center w-full gap-2.5", {
+      "h-8": look === "icon",
+      "h-10": look === "form"
+    })}
+  >
+    {@render rowContent()}
+  </div>
 {/if}
