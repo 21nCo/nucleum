@@ -32,5 +32,8 @@
     "@nucleum/products": "*",
     "@21n/ui": "*",
     "@nucleum/extensions": "*"
+  },
+  "devDependencies": {
+    "qrcode": "1.5.4"
   }
 }

@@ -23,5 +23,8 @@
     "@nucleum/client": "*",
     "@21n/ui": "*",
     "@nucleum/surfaces": "*"
+  },
+  "devDependencies": {
+    "@storybook/svelte": "10.6.10"
   }
 }

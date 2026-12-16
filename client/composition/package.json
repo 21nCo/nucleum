@@ -32,5 +32,8 @@
     "@nucleum/static": "*",
     "@nucleum/shell": "*",
     "@nucleum/surfaces": "*"
+  },
+  "devDependencies": {
+    "@testing-library/svelte": "5.4.2"
   }
 }

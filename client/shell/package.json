@@ -25,5 +25,9 @@
     "@21n/shared-utils": "*",
     "@21n/theme": "*",
     "@nucleum/client": "*"
+  },
+  "devDependencies": {
+    "@storybook/svelte": "10.6.10",
+    "@testing-library/svelte": "5.4.2"
   }
 }
