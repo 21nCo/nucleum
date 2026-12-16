@@ -189,5 +189,10 @@
     "@nucleum/persistence": "*",
     "@nucleum/shared-state": "*",
     "@nucleum/shell": "*"
+  },
+  "devDependencies": {
+    "@datafn/core": "0.1.3",
+    "@storybook/svelte": "10.6.10",
+    "@testing-library/svelte": "5.4.2"
   }
 }

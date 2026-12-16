@@ -11,5 +11,8 @@
   },
   "peerDependencies": {
     "@21n/shared-dbo": "*"
+  },
+  "devDependencies": {
+    "fast-check": "3.23.2"
   }
 }
