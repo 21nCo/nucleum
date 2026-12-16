@@ -172,6 +172,16 @@ run_command() {
   const OVERLAP = Math.max(4096, ...needles.map((needle) => needle.bytes.length));
   const names = [...new Set(credentials.map(([name]) => name))].sort();
 
+  // Close the runner home first: the runner image keeps job credentials in files there (such as ~/.bazelrc), and the
+  // isolated user must not be able to read them. The toolchains below are bind-mounted, so they stay reachable.
+  const runnerHome = process.env.HOME;
+  if (!runnerHome || !path.isAbsolute(runnerHome) || path.resolve(runnerHome) === "/") fail("the runner home is invalid");
+  const runnerHomeInfo = fs.lstatSync(runnerHome);
+  if (!runnerHomeInfo.isDirectory() || runnerHomeInfo.uid === 0 || runnerHomeInfo.uid !== process.geteuid()) {
+    fail("the runner home must be a directory owned by the runner user");
+  }
+  fs.chmodSync(runnerHome, 0o700);
+
   // A user that exists only for this run, with no sudo rights and no groups but its own.
   if (spawnSync("id", ["-u", user], { cwd: "/", env: SYSTEM, stdio: "ignore" }).status === 0) fail(`the user ${user} already exists, so it could hold files from before this run`);
   if (fs.existsSync(base)) fail(`${base} already exists`);
