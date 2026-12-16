@@ -106,7 +106,7 @@ For more developer specific information, overrides -> check `local-context.md`
 
 - Default to TypeScript, Svelte, and Tailwind conventions already present in the repo.
 - Match existing Svelte component organization: `<script lang="ts">`, markup, then `<style>` if needed, with shared logic kept in stores or utilities.
-- Keep code free of inline comments per repository policy.
+- Run `npm run check:no-new-inline-comments` to check changed script lines for inline comments.
 - Add concise JSDoc comments for exported symbols, public APIs, and functions whose purpose or constraints are not immediately obvious from the implementation.
 - Honor accessibility and UX patterns by reusing primitives from `@21n/ui/elements` and domain-neutral compositions from `@21n/ui/compositions`. Connect them to preferences, app state, and workflows only from the owning application, shell, or feature layer.
 - Follow naming conventions (`camelCase` for functions, `PascalCase` for components, enums colocated with their owning feature, primitive, runtime, or schema).
@@ -173,7 +173,7 @@ For more developer specific information, overrides -> check `local-context.md`
 
 ## Operational Constraints
 
-- Maintain ASCII-only edits unless files already contain extended characters, never introduce inline comments when modifying code, and prefer JSDoc comments for symbol or function documentation.
+- Maintain ASCII-only edits unless files already contain extended characters, and prefer JSDoc comments for symbol or function documentation.
 - During migrations or refactors, agents MUST NOT introduce intermediary scaffolding, compatibility shims, bridge layers, duplicate config/schema entrypoints, or temporary wrapper APIs unless the user explicitly asks for them. Replace old patterns directly with the target architecture, remove obsolete callers and files in the same change, and stop to ask if a temporary bridge appears unavoidable.
 
 ### Non-Negotiable Change Rules

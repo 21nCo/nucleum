@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import {
+  checkInlineComments,
+  commentSpans
+} from "./no-new-inline-comments.mjs";
+
+test("reports line and block comments in script source", () => {
+  const source = "// first\nconst value = 1; /* second\nline */\n";
+  assert.deepEqual(commentSpans("example.ts", source), [
+    [1, 1],
+    [2, 3]
+  ]);
+});
+
+test("allows JSDoc, shebangs and supported directives", () => {
+  const source = [
+    "#!/usr/bin/env node",
+    '/// <reference types="node" />',
+    "// @ts-expect-error",
+    "// @ts-ignore",
+    "// @ts-nocheck",
+    "// eslint-disable-next-line example",
+    "/* eslint-disable example */",
+    "// prettier-ignore",
+    "// svelte-ignore example",
+    "/* istanbul ignore next */",
+    "/* c8 ignore next */",
+    "/* v8 ignore next */",
+    "/* @vite-ignore */",
+    '/* webpackChunkName: "fixture" */',
+    "/** Example. */",
+    "const value = 1;"
+  ].join("\n");
+  assert.deepEqual(commentSpans("example.ts", source), []);
+});
+
+test("retains the parser context of strings, templates, regex and JSX text", () => {
+  const source = [
+    'const url = "https://example.test";',
+    'const value = "// text /* text */";',
+    "const template = `// text ${value} /* text */`;",
+    String.raw`const regex = /[//]/;`,
+    "const jsx = <div>https://example.test /* text */</div>;",
+    "const nested = `plain ${value /* actual comment */}`;"
+  ].join("\n");
+  assert.deepEqual(commentSpans("example.tsx", source), [[6, 6]]);
+});
+
+test("only checks actual Svelte scripts and preserves both script offsets", () => {
+  const source = [
+    '<script module lang="ts">',
+    "// module",
+    "</script>",
+    "<!-- <script> // markup </script> -->",
+    '<script lang="ts">',
+    "const value: number = 1; // instance",
+    "</script>",
+    "<div>{value}</div>"
+  ].join("\n");
+  assert.deepEqual(commentSpans("example.svelte", source), [
+    [2, 2],
+    [6, 6]
+  ]);
+});
+
+test("checks additions against a Git base and ignores removed or existing comments", (t) => {
+  const cwd = mkdtempSync(path.join(tmpdir(), "nucleum-inline-comments-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd });
+  const write = (file, contents) =>
+    writeFileSync(path.join(cwd, file), contents);
+  git("init", "--quiet");
+  git("config", "user.email", "fixture@example.test");
+  git("config", "user.name", "Fixture");
+  git("config", "commit.gpgsign", "false");
+  write("touched.ts", "// existing\nconst value = 1;\n// removed\n");
+  write("original.ts", "// existing in renamed file\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "Base");
+  write("touched.ts", "// existing\nconst value = 2; // added\n");
+  renameSync(path.join(cwd, "original.ts"), path.join(cwd, "renamed.ts"));
+  git("add", "-A");
+  write("new.test.ts", "const next = 1; /* added */\n");
+  mkdirSync(path.join(cwd, "dist"));
+  write("dist/sample.js", "// generated output\n");
+  assert.deepEqual(checkInlineComments(cwd, "HEAD").sort(), [
+    "new.test.ts:1: inline comment (use JSDoc or remove it)",
+    "touched.ts:2: inline comment (use JSDoc or remove it)"
+  ]);
+});
