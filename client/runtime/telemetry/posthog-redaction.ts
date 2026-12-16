@@ -15,12 +15,16 @@ export const SENSITIVE_URL_PARAMETERS = [
 const REDACTED = "[redacted]";
 const MAX_DEPTH = 64;
 const SENSITIVE_ROUTE = /^\/+(?:share|oauth)(?:\/|$)/i;
+/** PostHog payloads keep every entry and character; too-deep values are dropped. */
 const REDACTION_OPTIONS = {
   maxDepth: MAX_DEPTH,
+  maxArrayEntries: Number.MAX_SAFE_INTEGER,
+  maxObjectEntries: Number.MAX_SAFE_INTEGER,
+  maxStringLength: Number.MAX_SAFE_INTEGER,
   redactionMarker: REDACTED
 };
-const RELATIVE_URL_BASE = "https://telemetry.invalid";
-const URL_START = /^(?:https?:\/\/|\/(?!\/)|\/\/[^/])/i;
+const MAX_URL_DEPTH = 8;
+const ABSOLUTE_URL = /^[a-z][a-z\d+.-]*:\//i;
 const URL_IN_TEXT =
   /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*[?#][^\s"'<>\\]*/gi;
 const EXTRA_CREDENTIAL_FIELDS = new Set([
@@ -48,6 +52,17 @@ const INTERACTION_EVENTS = new Set([
 const RRWEB_DOM_EVENT_TYPES = new Set([2, 3]);
 /** Top-level properties the SDK owns: the project key travels as `token`. */
 const SDK_OWNED_PROPERTIES = new Set(["token"]);
+/**
+ * SDK identifiers whose names look like credentials to the shared redactor
+ * (`$session_id`), so they are redacted by value only.
+ */
+const SDK_IDENTIFIER_PROPERTIES = new Set([
+  "$session_id",
+  "$window_id",
+  "distinct_id",
+  "$device_id",
+  "$anon_distinct_id"
+]);
 
 /**
  * True for public-link and OAuth callback routes, whose URLs carry
@@ -168,6 +183,7 @@ export function createPosthogCaptureFilter(now: () => number = Date.now) {
     const ordinary = Object.entries(properties).filter(
       ([key]) =>
         !SDK_OWNED_PROPERTIES.has(key) &&
+        !SDK_IDENTIFIER_PROPERTIES.has(key) &&
         key !== "$snapshot_data" &&
         key !== "$heatmap_data"
     );
@@ -184,6 +200,10 @@ export function createPosthogCaptureFilter(now: () => number = Date.now) {
     if (heatmap) result.$heatmap_data = heatmap;
     for (const key of SDK_OWNED_PROPERTIES) {
       if (Object.hasOwn(properties, key)) result[key] = properties[key];
+    }
+    for (const key of SDK_IDENTIFIER_PROPERTIES) {
+      if (Object.hasOwn(properties, key))
+        result[key] = redactSensitiveValue(properties[key]);
     }
     return result;
   }
@@ -257,37 +277,75 @@ function isExtraCredentialField(key: string) {
   return EXTRA_CREDENTIAL_FIELDS.has(key.toLowerCase().replace(/[-_]/g, ""));
 }
 
-/** Handles relative and encoded redirects before delegating URL sanitization. */
+/** True for a field or parameter name either redactor treats as a credential. */
+function isCredentialName(key: string) {
+  if (isExtraCredentialField(key)) return true;
+  const shared = redactOAuthValue({ [key]: true }, REDACTION_OPTIONS);
+  return (shared as Record<string, unknown>)[key] === REDACTED;
+}
+
+/**
+ * Removes the fragment and credential parameters from an absolute,
+ * protocol-relative, root-relative or path-relative URL, including every
+ * redirect nested in its parameter values.
+ */
 function redactCaptureUrl(candidate: string, depth = 0): string {
-  if (depth > 8) return REDACTED;
-  const relative = candidate.startsWith("/");
-  const url = new URL(candidate, RELATIVE_URL_BASE);
+  if (depth > MAX_URL_DEPTH) return REDACTED;
+  const withoutFragment = cutFragment(candidate);
+  const queryStart = withoutFragment.indexOf("?");
+  const sanitized =
+    queryStart < 0
+      ? withoutFragment
+      : withoutFragment.slice(0, queryStart + 1) +
+        redactQuery(withoutFragment.slice(queryStart + 1), depth);
+  if (ABSOLUTE_URL.test(sanitized))
+    return redactOAuthValue(sanitized, REDACTION_OPTIONS) as string;
+  if (!sanitized.startsWith("//")) return sanitized;
+  const absolute = redactOAuthValue(`https:${sanitized}`, REDACTION_OPTIONS);
+  return (absolute as string).slice("https:".length);
+}
+
+function redactQuery(query: string, depth: number) {
   const params = new URLSearchParams();
   let changed = false;
-  for (const [key, value] of url.searchParams) {
-    const sanitized = isExtraCredentialField(key)
+  for (const [key, value] of new URLSearchParams(query)) {
+    const sanitized = isCredentialName(key)
       ? REDACTED
-      : redactRedirect(value, depth);
+      : redactParameterValue(value, depth + 1);
     params.append(key, sanitized);
     changed ||= sanitized !== value;
   }
-  if (changed) url.search = params.toString();
-  const sanitized = redactOAuthValue(url, REDACTION_OPTIONS) as string;
-  if (candidate.startsWith("//")) return sanitized.slice(url.protocol.length);
-  return relative ? sanitized.slice(RELATIVE_URL_BASE.length) : sanitized;
+  return changed ? params.toString() : query;
 }
 
-function redactRedirect(value: string, depth: number): string {
-  if (URL_START.test(value)) return redactCaptureUrl(value, depth + 1);
-  if (!/^(?:%[0-9a-f]{2}|https?%)/i.test(value)) return value;
-  if (depth >= 8) return REDACTED;
+/**
+ * Sanitizes one decoded parameter value at every encoding level: whatever
+ * its form, everything from a `#` is removed, nested queries are redacted,
+ * and a remaining percent-encoded level is decoded and handled the same way.
+ */
+function redactParameterValue(value: string, depth: number): string {
+  if (depth > MAX_URL_DEPTH) return REDACTED;
+  const withoutFragment = cutFragment(value);
+  const sanitized =
+    withoutFragment.includes("?") ||
+    ABSOLUTE_URL.test(withoutFragment) ||
+    withoutFragment.startsWith("//")
+      ? redactCaptureUrl(withoutFragment, depth)
+      : withoutFragment;
+  if (!/%[\da-f]{2}/i.test(sanitized)) return sanitized;
+  let decoded: string;
   try {
-    const decoded = decodeURIComponent(value);
-    const sanitized = redactRedirect(decoded, depth + 1);
-    return sanitized === decoded ? value : encodeURIComponent(sanitized);
+    decoded = decodeURIComponent(sanitized);
   } catch {
     return REDACTED;
   }
+  const inner = redactParameterValue(decoded, depth + 1);
+  return inner === decoded ? sanitized : encodeURIComponent(inner);
+}
+
+function cutFragment(value: string) {
+  const fragmentStart = value.indexOf("#");
+  return fragmentStart < 0 ? value : value.slice(0, fragmentStart);
 }
 
 /** Covers credential assignments nested in text, including escaped quotes. */
@@ -310,13 +368,7 @@ function prepareCaptureText(text: string) {
     field;
     field = fields.exec(prepared)
   ) {
-    const key = field[1];
-    const sharedFields = redactOAuthValue(
-      { [key]: true },
-      REDACTION_OPTIONS
-    ) as Record<string, unknown>;
-    if (!isExtraCredentialField(key) && sharedFields[key] !== REDACTED)
-      continue;
+    if (!isCredentialName(field[1])) continue;
     values.lastIndex = fields.lastIndex;
     const match = values.exec(prepared);
     if (!match) continue;

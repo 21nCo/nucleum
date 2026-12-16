@@ -214,4 +214,55 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(flags?.body).toContain(PROJECT_KEY);
     expect(payloads.some(({ url }) => url.includes("/i/v1/logs"))).toBe(false);
   }, 20_000);
+
+  it("keeps the SDK session identifiers on sent pageviews and replay batches", async () => {
+    vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
+    const sentBefore = wire.requests.length;
+    const pathname = writable("/");
+    navigate("/notes?id=2", pathname);
+    const dispose = installPosthogTelemetry(writable(true), pathname);
+    await vi.waitFor(
+      () => expect(posthog.sessionRecordingStarted()).toBe(true),
+      { timeout: 5000 }
+    );
+    posthog.capture("$pageview", {}, { send_instantly: true });
+    const note = document.createElement("p");
+    note.textContent = "session identifier probe";
+    document.body.append(note);
+
+    const sentEvents = async () => {
+      const bodies = await Promise.all(
+        wire.requests.slice(sentBefore).map(({ body }) => decodeBody(body))
+      );
+      return bodies.flatMap((body) => {
+        try {
+          const sent = JSON.parse(body);
+          return [sent.batch ?? sent].flat();
+        } catch {
+          return [];
+        }
+      });
+    };
+    let events: Array<{ event: string; properties: Record<string, unknown> }> =
+      [];
+    await vi.waitFor(
+      async () => {
+        events = await sentEvents();
+        expect(events.map(({ event }) => event)).toEqual(
+          expect.arrayContaining(["$pageview", "$snapshot"])
+        );
+      },
+      { timeout: 10_000, interval: 100 }
+    );
+    dispose();
+
+    const sessionId = posthog.get_session_id();
+    expect(sessionId).toEqual(expect.any(String));
+    for (const name of ["$pageview", "$snapshot"]) {
+      const sent = events.find(({ event }) => event === name);
+      expect(sent?.properties.$session_id).toBe(sessionId);
+      expect(sent?.properties.$window_id).toEqual(expect.any(String));
+      expect(sent?.properties.$window_id).not.toBe("[redacted]");
+    }
+  }, 20_000);
 });

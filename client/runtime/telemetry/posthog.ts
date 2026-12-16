@@ -29,6 +29,35 @@ const capture = {
   isRecordingAllowed: true
 };
 
+/** The signed-in account to identify, and the id the SDK was last given. */
+export interface PosthogUserIdentity {
+  id: string;
+  properties?: Record<string, unknown>;
+}
+const identity = {
+  pending: null as PosthogUserIdentity | null,
+  appliedId: null as string | null
+};
+
+/**
+ * Records the account analytics should identify. PostHog ignores `identify`
+ * before `init`, which waits for consent and a non-sensitive route, so the
+ * identity is applied once capture is allowed, and again when it changes.
+ */
+export function setPosthogUserIdentity(next: PosthogUserIdentity | null) {
+  identity.pending = next;
+  applyUserIdentity();
+}
+
+function applyUserIdentity() {
+  const next = identity.pending;
+  if (!next || next.id === identity.appliedId) return;
+  if (!capture.isInitialized || !isCaptureAllowed()) return;
+  if (posthog.has_opted_out_capturing()) return;
+  posthog.identify(next.id, next.properties);
+  identity.appliedId = next.id;
+}
+
 /**
  * True only while an installation is mounted, its analytics consent is on and
  * the app is off public-link and OAuth routes. The SDK's own opt-in state is
@@ -73,6 +102,7 @@ export function installPosthogTelemetry(
       posthog.opt_in_capturing({ captureEventName: false });
     }
     syncSessionRecording();
+    applyUserIdentity();
   }
 
   const handleError = (event: Event) => {
@@ -165,7 +195,10 @@ export function sanitizePersistedProperties(instance: {
 }
 
 function dropPersistedProperty(
-  persistence: { props?: Record<string, unknown>; unregister(prop: string): unknown },
+  persistence: {
+    props?: Record<string, unknown>;
+    unregister(prop: string): unknown;
+  },
   key: string
 ) {
   try {

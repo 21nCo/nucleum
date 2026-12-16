@@ -753,4 +753,56 @@ describe("installPosthogTelemetry", () => {
     install(true);
     expect(posthogMock.init).not.toHaveBeenCalled();
   });
+
+  describe("account identity", () => {
+    const account = {
+      id: "00000000-0000-4000-8000-000000000001",
+      properties: { region: "eu" }
+    };
+    const identify = vi.fn();
+    let setPosthogUserIdentity: typeof import("@nucleum/client/runtime/telemetry/posthog").setPosthogUserIdentity;
+
+    beforeEach(async () => {
+      Object.assign(posthogMock, { identify });
+      ({ setPosthogUserIdentity } =
+        await import("@nucleum/client/runtime/telemetry/posthog"));
+    });
+
+    it.each([
+      ["analytics turns on", false, "/notes"],
+      ["the app leaves /share", true, `/share?id=1#token=${LINK_TOKEN}`]
+    ])(
+      "identifies an account known before init exactly once, after PostHog starts when %s",
+      (_label, enabled, path) => {
+        setPosthogUserIdentity(account);
+        const { consent, navigate } = install(enabled, path);
+        expect(identify).not.toHaveBeenCalled();
+
+        consent.set(true);
+        navigate("/notes");
+        consent.set(false);
+        consent.set(true);
+        setPosthogUserIdentity(account);
+
+        expect(identify).toHaveBeenCalledTimes(1);
+        expect(identify).toHaveBeenCalledWith(account.id, account.properties);
+        expect(identify.mock.invocationCallOrder[0]).toBeGreaterThan(
+          posthogMock.init.mock.invocationCallOrder[0]
+        );
+      }
+    );
+
+    it("applies an account change only while capture is allowed", () => {
+      const { consent, navigate } = install(true);
+      consent.set(false);
+      setPosthogUserIdentity(account);
+      navigate(`/oauth/google?code=${OAUTH_CODE}`);
+      consent.set(true);
+      expect(identify).not.toHaveBeenCalled();
+
+      navigate("/notes");
+      expect(identify).toHaveBeenCalledTimes(1);
+      expect(identify).toHaveBeenCalledWith(account.id, account.properties);
+    });
+  });
 });

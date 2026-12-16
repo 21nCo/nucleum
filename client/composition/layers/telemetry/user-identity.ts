@@ -4,7 +4,7 @@ import account from "@nucleum/client/runtime/account/account.store";
 
 import context from "@nucleum/client/runtime/context.store";
 
-import posthog from "posthog-js";
+import { setPosthogUserIdentity } from "@nucleum/client/runtime/telemetry/posthog";
 
 import { nucleumDatafnStatus } from "@nucleum/datafn/datafn.store";
 
@@ -23,8 +23,9 @@ export async function initializeUserConfig() {
   function setAnalyticsUserIdentity() {
     const userInfo = get(account).userInfo;
     if (!userInfo) return;
-    posthog.identify(userInfo.id, {
-      region: userInfo.region
+    setPosthogUserIdentity({
+      id: userInfo.id,
+      properties: { region: userInfo.region }
     });
   }
 }

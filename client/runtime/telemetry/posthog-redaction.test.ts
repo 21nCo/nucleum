@@ -5,6 +5,7 @@ import {
 } from "./posthog-redaction";
 
 const CREDENTIAL = "test-credential-value";
+const ORIGIN = "https://app.example.test";
 
 describe("PostHog redaction at the SDK boundary", () => {
   const relative = `/share?id=1#${CREDENTIAL}`;
@@ -34,6 +35,26 @@ describe("PostHog redaction at the SDK boundary", () => {
         errorCode: "invalid"
       }),
       "invalid"
+    ],
+    [
+      "path-relative share redirect",
+      `${ORIGIN}/notes?next=${encodeURIComponent(`./share#${CREDENTIAL}`)}`,
+      "next=.%2Fshare"
+    ],
+    [
+      "bare share redirect",
+      `${ORIGIN}/notes?next=${encodeURIComponent(`share#${CREDENTIAL}`)}`,
+      "next=share"
+    ],
+    [
+      "double-encoded path-relative redirect",
+      `${ORIGIN}/notes?next=${encodeURIComponent(encodeURIComponent(`./share?id=1#${CREDENTIAL}`))}`,
+      encodeURIComponent(encodeURIComponent("./share?id=1"))
+    ],
+    [
+      "fragment marker encoded once inside a redirect",
+      `${ORIGIN}/notes?next=share${encodeURIComponent(encodeURIComponent("#"))}${CREDENTIAL}`,
+      "next=share"
     ]
   ])(
     "redacts a %s in captures and exception messages",
@@ -79,5 +100,45 @@ describe("PostHog redaction at the SDK boundary", () => {
     });
     expect(payload).not.toContain(CREDENTIAL);
     expect(JSON.parse(payload as string)).toMatchObject(diagnostic);
+  });
+
+  it.each([
+    ["$pageview", {}],
+    ["$snapshot", { $snapshot_data: [{ type: 4, timestamp: 1, data: {} }] }]
+  ])("keeps SDK identifiers and every entry of a large %s", (name, extra) => {
+    const flags = Object.fromEntries(
+      Array.from({ length: 150 }, (_, index) => [
+        `$feature/flag-${index}`,
+        true
+      ])
+    );
+    const sdkIdentifiers = {
+      $session_id: "test-session-id",
+      $window_id: "test-window-id",
+      distinct_id: "test-distinct-id",
+      $anon_distinct_id: "test-anonymous-id"
+    };
+    const { beforeSend } = createPosthogCaptureFilter();
+    const result = beforeSend({
+      uuid: "00000000-0000-4000-8000-000000000001",
+      event: name,
+      properties: {
+        ...sdkIdentifiers,
+        ...flags,
+        ...extra,
+        $device_id: `${ORIGIN}/oauth/google?code=${CREDENTIAL}`,
+        $active_feature_flags: Object.keys(flags),
+        detail: "x".repeat(3000)
+      }
+    });
+
+    expect(result?.properties).toMatchObject({ ...sdkIdentifiers, ...flags });
+    expect(result?.properties.$active_feature_flags).toEqual(
+      Object.keys(flags)
+    );
+    expect(result?.properties.detail).toHaveLength(3000);
+    expect(result?.properties.$device_id).toContain("/oauth/google");
+    expect(JSON.stringify(result)).not.toContain(CREDENTIAL);
+    expect(JSON.stringify(result)).not.toContain("TRUNCATED");
   });
 });
