@@ -1,4 +1,3 @@
-import type { CaptureResult } from "posthog-js";
 import { describe, expect, it } from "vitest";
 import {
   createPosthogCaptureFilter,
@@ -41,11 +40,12 @@ describe("PostHog redaction at the SDK boundary", () => {
     (_label, value, kept) => {
       const { beforeSend } = createPosthogCaptureFilter();
       const result = beforeSend({
+        uuid: "00000000-0000-4000-8000-000000000001",
         event: "$exception",
         properties: { detail: value },
         $set: { detail: value },
         $set_once: { detail: value }
-      } as CaptureResult);
+      });
       const error = resolveRedactedErrorPayload({ error: new Error(value) });
       for (const detail of [
         result?.properties.detail,
