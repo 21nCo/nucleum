@@ -131,12 +131,9 @@ export function checkInlineComments(cwd, base) {
       maxBuffer: 32 * 1024 * 1024
     });
   if (!base) {
-    const dev = git(
-      "for-each-ref",
-      "--format=%(refname)",
-      "refs/remotes/origin/dev"
-    ).trim();
-    base = dev ? git("merge-base", dev, "HEAD").trim() : "HEAD";
+    const dev = "refs/remotes/origin/dev";
+    const refs = git("for-each-ref", "--format=%(refname)", dev).split("\n");
+    base = refs.includes(dev) ? git("merge-base", dev, "HEAD").trim() : "HEAD";
   }
   const revision = git(
     "rev-parse",

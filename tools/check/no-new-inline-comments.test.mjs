@@ -131,4 +131,8 @@ test("checks additions against a Git base and ignores removed or existing commen
     "new.test.ts:1: inline comment (use JSDoc or remove it)",
     "touched.ts:2: inline comment (use JSDoc or remove it)"
   ]);
+  git("update-ref", "refs/remotes/origin/dev/experiment", "HEAD");
+  git("add", "-A");
+  git("commit", "--quiet", "-m", "Record existing comments");
+  assert.deepEqual(checkInlineComments(cwd), []);
 });
