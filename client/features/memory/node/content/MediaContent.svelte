@@ -1,7 +1,6 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
-  import { webNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
   import { type IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
@@ -18,7 +17,8 @@
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { page } from "$app/stores";
   import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
-  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
+  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   let {
     node,
     accessMode = undefined,
@@ -42,16 +42,16 @@
         ResourcePanelType.CONTENT
       ].includes($node.panel as ResourcePanelType)
   );
-  const panelRailHost = getPanelRailHost();
-  /** The view switcher rail at the right edge of the content, before the side panel. */
-  const panelRail = $derived(isMaximized ? undefined : panelRailHost?.rail);
-  /** The side panel beside the content: hidden when maximized, and at a constrained width unless another panel is open. */
-  const isRightPaneShown = $derived(
-    !isMaximized && (!isConstrainedWidth || isOtherPanelOpen)
+  const panelHeaderHost = getPanelHeaderHost();
+  /** The view switcher on top of the right panel. */
+  const panelHeader = $derived(panelHeaderHost?.header);
+  /** At the wide width the right panel sits beside the content, unless hidden or maximized. */
+  const isRightPanelShown = $derived(
+    !isMaximized && !isConstrainedWidth && !$rightPanelCollapsed
   );
-  /** The switcher sits on top of the side panel instead of beside it, and only while the side panel shows. */
-  const isPanelSwitcherOnTop = $derived(
-    !!panelRail && panelRailHost?.placement === "top"
+  /** At a constrained width a view other than the content takes the body in its place. */
+  const isPanelViewInBody = $derived(
+    !isMaximized && isConstrainedWidth && isOtherPanelOpen
   );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
 
@@ -93,12 +93,6 @@
   {#if isMaximized || !(isConstrainedWidth && isOtherPanelOpen)}
     <main
       class={cn("relative flex justify-center min-w-96 flex-1", {
-        "border-r border-brs2":
-          !panelRail &&
-          !isMaximized &&
-          ($node.panel ||
-            (webNodeTypeList.includes($node?.contentType) &&
-              !isConstrainedWidth)),
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
@@ -116,47 +110,24 @@
       />
     </main>
   {/if}
-  {#if isPanelSwitcherOnTop && panelRail}
-    {#if isRightPaneShown}
-      <div
-        class={cn("flex flex-col h-full border-l border-brs2", {
-          "shrink-0": !isConstrainedWidth,
-          "flex-1 min-w-0": isConstrainedWidth
-        })}
-      >
-        {@render panelRail()}
-        <div class="flex flex-1 min-h-0">
-          <MediaNodeRightPane
-            {node}
-            {accessMode}
-            {renderingDetails}
-            {isConstrainedWidth}
-          />
-        </div>
+  {#if isRightPanelShown}
+    <div
+      class="flex flex-col h-full shrink-0 border-l border-brs2"
+      data-testid="node-right-panel"
+    >
+      {#if panelHeader}
+        {@render panelHeader()}
+      {/if}
+      <div class="flex flex-1 min-h-0">
+        <MediaNodeRightPane {node} {accessMode} {renderingDetails} />
       </div>
-    {/if}
-  {:else if panelRail}
-    <div
-      class={cn("flex shrink-0 h-full", {
-        "border-r border-brs2": isRightPaneShown
-      })}
-    >
-      {@render panelRail()}
     </div>
-  {/if}
-  {#if isRightPaneShown && !isPanelSwitcherOnTop}
-    <div
-      class={cn({
-        contents: !panelRail || !isConstrainedWidth,
-        "flex flex-1 min-w-0 h-full": !!panelRail && isConstrainedWidth
-      })}
-    >
-      <MediaNodeRightPane
-        {node}
-        {accessMode}
-        {renderingDetails}
-        {isConstrainedWidth}
-      />
-    </div>
+  {:else if isPanelViewInBody}
+    <MediaNodeRightPane
+      {node}
+      {accessMode}
+      {renderingDetails}
+      isConstrainedWidth={true}
+    />
   {/if}
 </div>

@@ -1,8 +1,10 @@
 <script lang="ts">
   import {
+    headingNodeTypes,
     mediaNodeTypeList,
     webNodeTypeList
   } from "@nucleum/features/memory/node/node.type";
+  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import {
     type AccessMode,
     ResourceAccessPoint
@@ -32,6 +34,7 @@
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
   import type { ISelectValue } from "@21n/ui/elements/select/select.type";
   import type { NoteContentState } from "@nucleum/features/memory/markdown/note-editor-focus";
+  import view from "@21n/ui/environment/view.store";
   let {
     node,
     accessMode = undefined,
@@ -98,6 +101,17 @@
     panelViewHidden.set(isPanelViewHidden);
   });
 
+  /**
+   * The view a wide page shows its overview under: a markdown or heading
+   * note's content view, or a web or media note's overview view.
+   */
+  function resolveFirstView(contentType: NodeType) {
+    return contentType === NodeType.NODULAR_MARKDOWN ||
+      headingNodeTypes.includes(contentType)
+      ? ResourcePanelType.CONTENT
+      : ResourcePanelType.OVERVIEW;
+  }
+
   const adaptedStore = derived(
     [node, narrowOverview, panelViewHidden],
     ([$node, $narrowOverview, $panelViewHidden]): IResourcePageWithPanels => ({
@@ -105,7 +119,7 @@
       panel: $panelViewHidden
         ? ($node.defaultPanel ?? ResourcePanelType.OVERVIEW)
         : !$narrowOverview && $node.panel === ResourcePanelType.INFO
-          ? ResourcePanelType.OVERVIEW
+          ? resolveFirstView($node.contentType)
           : $node.panel,
       defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
       isInFocusMode: $node.isInFocusMode,
@@ -135,7 +149,8 @@
 
   let panels = $derived(
     resolvePanelOptions($node, {
-      isConstrainedWidth: isNarrowOverviewShown
+      isConstrainedWidth: isNarrowOverviewShown,
+      isOverviewViewShown: !$view.isPortrait
     }).slice(0, isPanelViewHidden ? 1 : undefined)
   );
 
@@ -182,6 +197,7 @@
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}
+  hasRightPanel={!isConstrainedWidth && !isPanelViewHidden}
   {isFloatingHidden}
   {accessMode}
   contextMenuResolver={() =>

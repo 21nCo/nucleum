@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import {
     ReadingWidth,
     resolveReadingWidth
@@ -69,23 +69,27 @@
     selectedView?: NodeView;
     isConstrainedWidth?: boolean;
     /**
-     * Shows the overview side panel beside the content, holding pinned
-     * properties, the side note and details; the table of contents then
-     * moves to the left gutter.
+     * Shows the right panel beside the content: the overview (pinned
+     * properties, the side note and details) or another view such as Links.
+     * The table of contents then moves to the left gutter.
      */
     isOverviewPanelShown?: boolean;
-    /** With the overview panel, lists the contents in full on the left. */
+    /** With the right panel, lists the contents in full on the left. */
     isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
 
-  const panelRailHost = getPanelRailHost();
-  /** The view switcher rail that sits between the body and the right panel. */
-  const panelRail = $derived(panelRailHost?.rail);
-  /** The switcher sits on top of the right panel instead of beside it. */
-  const isPanelSwitcherOnTop = $derived(
-    !!panelRail && panelRailHost?.placement === "top"
-  );
+  const panelHeaderHost = getPanelHeaderHost();
+  /** The view switcher on top of the right panel. */
+  const panelHeader = $derived(panelHeaderHost?.header);
+  /** Views the right panel shows its overview for; the others have panes of their own. */
+  const overviewPanels: string[] = [
+    ResourcePanelType.CONTENT,
+    ResourcePanelType.DEFAULT,
+    ResourcePanelType.NONE,
+    ResourcePanelType.OVERVIEW,
+    ResourcePanelType.INFO
+  ];
 
   /** Pane this view of the note is open in; its top bar reads the body title. */
   const bodyTitlePane = getContextZonePane();
@@ -206,30 +210,16 @@
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
-            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[88rem]":
-              !isWidened &&
-              !isConstrainedWidth &&
-              isOverviewPanelShown &&
-              !isTocInline &&
-              !panelRail,
-            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[100rem]":
-              !isWidened &&
-              !isConstrainedWidth &&
-              isOverviewPanelShown &&
-              isTocInline &&
-              !panelRail,
             "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[91rem]":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
-              !isTocInline &&
-              !!panelRail,
+              !isTocInline,
             "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[103rem]":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
-              isTocInline &&
-              !!panelRail,
+              isTocInline,
             "px-0":
               isConstrainedWidth && $node.panel !== ResourcePanelType.DEFAULT
           })}
@@ -405,47 +395,41 @@
                 </main>
               {/if}
             </div>
+          {:else if isConstrainedWidth && $node.panel === ResourcePanelType.INFO}
+            <div class="flex w-full h-full overflow-y-auto">
+              <NodeDefaultRightPane {node} />
+            </div>
           {:else if isConstrainedWidth && $node.panel !== ResourcePanelType.CONTENT}
             <NodeRightPaneContent {node} {mdId} />
           {/if}
 
-          <div
-            class={cn({
-              contents: !panelRail,
-              "flex h-full shrink-0": !!panelRail,
-              "flex-col border-l border-l-brs2": isPanelSwitcherOnTop
-            })}
-          >
-          {#if panelRail}
-            {@render panelRail()}
-          {/if}
-          <div
-            class={cn({
-              contents: !isPanelSwitcherOnTop,
-              "flex flex-1 min-h-0 [&>*]:border-l-0": isPanelSwitcherOnTop
-            })}
-          >
-          {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
-            {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
-              <NodeRightPane {node} {mdId} />
-            {:else if isOverviewPanelShown}
-              <aside
-                class="flex shrink-0 w-[28rem] h-full overflow-y-auto border-l border-l-brs2"
-              >
-                <NodeDefaultRightPane {node} isBesideContent={true} />
-              </aside>
-            {:else}
-              <div class="flex max-w-sm px-1">
-                <TableOfContents
-                  {mdId}
-                  isHideEmptyPlaceholder={true}
-                  isExpandOnHover={isConstrainedWidth}
-                />
+          {#if isOverviewPanelShown}
+            <div
+              class="flex flex-col h-full shrink-0 border-l border-l-brs2"
+              data-testid="node-right-panel"
+            >
+              {#if panelHeader}
+                {@render panelHeader()}
+              {/if}
+              <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
+                {#if $node.panel && !overviewPanels.includes($node.panel)}
+                  <NodeRightPane {node} {mdId} />
+                {:else}
+                  <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">
+                    <NodeDefaultRightPane {node} isBesideContent={true} />
+                  </aside>
+                {/if}
               </div>
-            {/if}
+            </div>
+          {:else if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
+            <div class="flex max-w-sm px-1">
+              <TableOfContents
+                {mdId}
+                isHideEmptyPlaceholder={true}
+                isExpandOnHover={isConstrainedWidth}
+              />
+            </div>
           {/if}
-          </div>
-          </div>
         </div>
       {/key}
     {:else}

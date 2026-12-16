@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { providePanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { providePanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
+  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import ShowRightPanelButton from "@nucleum/features/records/ShowRightPanelButton.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import view from "@21n/ui/environment/view.store";
   import {
@@ -47,6 +49,9 @@
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { createSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
 
+  /** Narrowest page that keeps the sub-objectives panel beside the body: the 24rem panel and a 24rem body. */
+  const OBJECTIVE_LEFT_PANEL_MIN_WIDTH = 768;
+
   let {
     id,
     accessPoint = ResourceAccessPoint.SELF,
@@ -59,7 +64,7 @@
     status?: IInlineStatus | undefined;
   } = $props();
 
-  const panelRailHost = providePanelRailHost();
+  const panelHeaderHost = providePanelHeaderHost();
 
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
@@ -82,21 +87,30 @@
   );
   let isReady = $state(false);
 
+  /**
+   * The phone layout: a portrait window, or a page too narrow for the
+   * sub-objectives panel beside the body. The objective then shows one view
+   * at a time, without the sub-objectives panel.
+   */
   const isConstrainedWidth = $derived(
-    ($container && $container.width < resolveMinWidth(2)) ?? false
+    $view.isPortrait ||
+      (($container && $container.width < OBJECTIVE_LEFT_PANEL_MIN_WIDTH) ??
+        false)
   );
-  /** The view switcher rail; beside the sub-objectives panel when that panel shows. */
-  const isPanelSwitcherOnTop = $derived(panelRailHost.placement === "top");
-  const panelRail = $derived(
-    isConstrainedWidth || isPanelSwitcherOnTop ? undefined : panelRailHost.rail
-  );
-  /** The view switcher on top of the open view, the way the calendar day shows its panels. */
-  const panelHeader = $derived(
-    isPanelSwitcherOnTop ? panelRailHost.rail : undefined
-  );
+  /**
+   * The wide layout, measured on this page's own container so split views
+   * follow it too: the right panel fits beside the sub-objectives panel and
+   * the tasks. Between this and the phone layout the objective keeps its
+   * sub-objectives panel and switches its views from the top bar.
+   */
   const isThreeColumned = $derived(
-    ($container && $container.width >= resolveMinWidth(3)) ?? false
+    !isConstrainedWidth &&
+      (($container && $container.width >= resolveMinWidth(3)) ?? false)
   );
+  /** The view switcher on top of the right panel. */
+  const panelHeader = $derived(panelHeaderHost.header);
+  /** The right panel beside the tasks: wide enough, and not hidden. */
+  const isRightPanelShown = $derived(isThreeColumned && !$rightPanelCollapsed);
 
   const tabs = $derived(
     resolvePanelOptions($objective, { isConstrainedWidth, isThreeColumned })
@@ -107,7 +121,7 @@
    * panel; its own page is a step further, from the peek's "Open page".
    */
   const isPeekEnabled = $derived(
-    isThreeColumned &&
+    isRightPanelShown &&
       ($objective?.panel === ResourcePanelType.OVERVIEW ||
         $objective?.panel === ResourcePanelType.PROPERTIES)
   );
@@ -156,9 +170,9 @@
       panel:
         panel ??
         resolvePreviouslySelectedView() ??
-        (isThreeColumned
-          ? ResourcePanelType.OVERVIEW
-          : ResourcePanelType.DEFAULT)
+        (isConstrainedWidth
+          ? ResourcePanelType.DEFAULT
+          : ResourcePanelType.OVERVIEW)
     });
     isReady = true;
     return objective.afterInit();
@@ -216,12 +230,10 @@
       {#if !$objective || !isReady}
         <ResourcePageSkeleton shape="columns" />
       {:else if $objective}
-        <div class="flex w-full h-full overflow-auto">
+        <div class="relative flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
             <aside
-              class={cn("flex flex-col gap-4 w-96 2k:w-[35rem]", {
-                "border-r border-brs2": !panelRail
-              })}
+              class="flex flex-col gap-4 w-96 2k:w-[35rem] border-r border-brs2"
             >
               <ObjectiveLeftPanel
                 {objective}
@@ -230,11 +242,6 @@
                 bind:status
               />
             </aside>
-            {#if panelRail}
-              <div class="flex shrink-0 h-full border-r border-brs2">
-                {@render panelRail()}
-              </div>
-            {/if}
           {/if}
           <ObjectivePanelSwitcher
             panels={tabs}
@@ -244,9 +251,6 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
-            {#if panelHeader}
-              {@render panelHeader()}
-            {/if}
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
@@ -273,6 +277,8 @@
                 {objective}
                 {isConstrainedWidth}
                 {isThreeColumned}
+                {isRightPanelShown}
+                {panelHeader}
                 isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />
@@ -281,6 +287,9 @@
               {/if}
             </div>
           </main>
+          {#if isThreeColumned && $rightPanelCollapsed}
+            <ShowRightPanelButton />
+          {/if}
         </div>
       {/if}
     </CustomColorPropagator>

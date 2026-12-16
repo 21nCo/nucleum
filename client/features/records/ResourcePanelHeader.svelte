@@ -1,33 +1,21 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import BoxSwitcher from "@21n/ui/elements/switcher/BoxSwitcher.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { Size } from "@21n/ui/elements/size.enum";
   import type { ISelectItem } from "@21n/ui/elements/select/select.type";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
   import type { ContextZoneViews } from "@nucleum/shell/topNav/contextZone/context-zone";
-  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
 
   let {
     panels,
-    views,
-    onPresence = undefined
+    views
   }: {
     panels: (IToggleItem & { label?: string })[];
-    /** The same views the top bar tabs and the keyboard switch between. */
+    /** The same views the keyboard switches between. */
     views: ContextZoneViews;
-    /** Reports whether the switcher is shown, so the top bar can leave its tabs out. */
-    onPresence?: (isShown: boolean) => void;
   } = $props();
-
-  const panelRailHost = getPanelRailHost();
-
-  $effect(() => {
-    const report = onPresence;
-    untrack(() => {
-      report?.(true);
-      if (panelRailHost) panelRailHost.placement = "top";
-    });
-    return () => untrack(() => report?.(false));
-  });
 
   const items = $derived<ISelectItem[]>(
     panels.map((panel) => ({
@@ -39,7 +27,7 @@
 </script>
 
 <nav
-  class="flex w-full items-center justify-end gap-2 px-2 border-b border-brs2 h-10 min-h-10 shrink-0"
+  class="flex w-full items-center justify-between gap-2 px-2 border-b border-brs2 h-10 min-h-10 shrink-0"
   aria-label="Resource views"
   data-testid="resource-panel-header"
 >
@@ -50,5 +38,17 @@
       if (event.detail !== undefined) views.select(String(event.detail));
     }}
     isExpandOnActiveForIcon={true}
+    isTablist={true}
+    ariaLabel="Views"
+  />
+  <Button
+    icon="ph:sidebar"
+    class="-scale-x-100"
+    tooltip="Hide right panel"
+    ariaLabel="Hide right panel"
+    size={Size.sm}
+    style={ButtonStyle.PLAIN}
+    testId="resource-panel-collapse"
+    onclick={() => setRightPanelCollapsed(true)}
   />
 </nav>

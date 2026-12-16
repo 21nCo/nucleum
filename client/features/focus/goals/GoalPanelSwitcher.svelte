@@ -209,6 +209,7 @@
   {panels}
   {accessMode}
   {isConstrainedWidth}
+  hasRightPanel={isThreeColumned}
   contextMenuResolver={() =>
     resolveObjectiveContextMenu(
       resolveObjectiveThumb(),

@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { providePanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { providePanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
+  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import ShowRightPanelButton from "@nucleum/features/records/ShowRightPanelButton.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
-  import { navigation } from "@nucleum/shell/navigation/navigation";
+  import {
+    isFullScreenPage,
+    navigation
+  } from "@nucleum/shell/navigation/navigation";
 
   import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import {
@@ -34,7 +39,7 @@
   import { get, readable, type Writable } from "svelte/store";
   import type { IContainer } from "@nucleum/shell/layout.type";
   import {
-    isNodeOverviewPanelShown,
+    isNodeRightPanelShown,
     isNodeTocInline,
     resolveNodeMinWidth
   } from "@nucleum/features/memory/node/node-layout";
@@ -62,7 +67,7 @@
     isFromSplitView?: boolean;
   } = $props();
 
-  providePanelRailHost();
+  providePanelHeaderHost();
   let view = $state<NodeView>(NodeView.CONTENT);
   /**
    * Whether this pane's note content shows an editor that takes edits, as
@@ -99,31 +104,48 @@
   });
   let isRenderSplitView = false;
   let node = $derived(ActiveNodeStore.resolve(id));
+  /**
+   * Below the width that fits the content beside the right panel, measured on
+   * this page's own container so split views follow it too, the note uses
+   * its narrow layout: one view at a time, switched from the top bar.
+   */
   let isConstrainedWidth = $derived(
     !!$container &&
       $container.width <
         resolveNodeMinWidth(
-          {
-            contentType: $node?.contentType,
-            panel: $node?.panel,
-            isInFocusMode: $node?.isInFocusMode
-          },
+          { contentType: $node?.contentType },
           resolveRootFontSize()
         )
   );
 
-  /** A note shows its overview side panel beside the content when it fits. */
+  /** A maximized web or media note shows only its content, with no right panel. */
+  let isMaximized = $derived(
+    !!$node && isFullScreenPage($node.id, $page.url.searchParams)
+  );
+
+  /** At the wide width, with the right panel hidden, a button brings it back. */
+  let isShowRightPanelOffered = $derived(
+    !!$node &&
+      !isConstrainedWidth &&
+      $rightPanelCollapsed &&
+      !$node.isInFocusMode &&
+      !(
+        isMaximized &&
+        [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
+      )
+  );
+
+  /** The right panel beside the content: wide enough, and not hidden. */
   let isOverviewPanelShown = $derived(
     !!$container &&
       !!$node &&
-      isNodeOverviewPanelShown(
+      isNodeRightPanelShown(
         {
           contentType: $node.contentType,
-          panel: $node.panel,
           isInFocusMode: $node.isInFocusMode
         },
         $container.width,
-        resolveRootFontSize()
+        { remPx: resolveRootFontSize(), isCollapsed: $rightPanelCollapsed }
       )
   );
 
@@ -286,6 +308,9 @@
       {contentState}
       isFloatingHidden={!isShowFloatingBar}
     />
+    {#if isShowRightPanelOffered}
+      <ShowRightPanelButton />
+    {/if}
   </div>
 {:else}
   <ResourcePageSkeleton shape="document" />

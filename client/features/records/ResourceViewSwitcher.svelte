@@ -10,11 +10,8 @@
   } from "@nucleum/datafn/resource.type";
   import view from "@21n/ui/environment/view.store";
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
-  import ResourcePanelRail from "@nucleum/features/records/ResourcePanelRail.svelte";
   import ResourcePanelHeader from "@nucleum/features/records/ResourcePanelHeader.svelte";
-  import { Variants } from "@iterbar/svelte";
-  import { VerticalSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
-  import { getPanelRailHost } from "@nucleum/features/records/panel-rail-host.svelte";
+  import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
@@ -32,6 +29,7 @@
     resourceStore,
     panels,
     isConstrainedWidth = false,
+    hasRightPanel = false,
     accessMode = undefined,
     onAction = undefined,
     isFloatingHidden = false,
@@ -44,6 +42,11 @@
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
     isConstrainedWidth?: boolean;
+    /**
+     * Whether the page lays its right panel out beside the body, at a wide
+     * width. The views then switch from the top of that panel, not the top bar.
+     */
+    hasRightPanel?: boolean;
     accessMode?: AccessMode;
     onAction?: ((detail: IContextMenuItem["value"]) => void) | undefined;
     /** Hides the floating bar, such as while the content scrolls down. */
@@ -95,13 +98,18 @@
     }
   });
   const contextZonePane = getContextZonePane();
-  /** Rails on the page; switching the rail's style can mount the new one before the old one leaves. */
-  let panelRailCount = $state(0);
-  const isPanelRailShown = $derived(panelRailCount > 0);
-  const isPanelRailOffered = $derived(
-    panels.length > 1 && !$resourceStore.isInFocusMode
+  const panelHeaderHost = getPanelHeaderHost();
+  /**
+   * Whether the views switch from the top of the right panel. While the
+   * panel is hidden they stay out of the top bar too, until it shows again.
+   */
+  const isPanelHeaderOffered = $derived(
+    !!panelHeaderHost &&
+      isInContextZone &&
+      hasRightPanel &&
+      panels.length > 1 &&
+      !$resourceStore.isInFocusMode
   );
-  const panelRailHost = getPanelRailHost();
 
   /** Saves any open editor, then leaves edit mode. */
   function closeEditMode() {
@@ -111,10 +119,10 @@
   }
 
   $effect(() => {
-    if (!panelRailHost || !isInContextZone || !isPanelRailOffered) return;
-    panelRailHost.rail = panelSwitcherSlot;
+    if (!panelHeaderHost || !isPanelHeaderOffered) return;
+    panelHeaderHost.header = panelHeader;
     return () => {
-      if (panelRailHost.rail === panelSwitcherSlot) panelRailHost.rail = undefined;
+      if (panelHeaderHost.header === panelHeader) panelHeaderHost.header = undefined;
     };
   });
 
@@ -137,67 +145,8 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
-{#snippet railOfStyle(style: VerticalSwitcherStyle)}
-  <ResourcePanelRail
-    {panels}
-    {views}
-    {style}
-    onPresence={(isShown) => (panelRailCount += isShown ? 1 : -1)}
-  />
-{/snippet}
-
-{#snippet dotRail()}{@render railOfStyle(VerticalSwitcherStyle.DOT)}{/snippet}
-{#snippet barRail()}{@render railOfStyle(VerticalSwitcherStyle.BAR)}{/snippet}
-{#snippet barV2Rail()}{@render railOfStyle(VerticalSwitcherStyle.BAR_V2)}{/snippet}
-{#snippet gradientRail()}{@render railOfStyle(VerticalSwitcherStyle.GRADIENT)}{/snippet}
-{#snippet bgRail()}{@render railOfStyle(VerticalSwitcherStyle.BG)}{/snippet}
-
-{#snippet panelRail()}
-  <Variants
-    slot="resource-rail-type"
-    variants={{
-      dot: { snippet: dotRail },
-      bar: { snippet: barRail },
-      "bar-v2": { snippet: barV2Rail },
-      gradient: { snippet: gradientRail },
-      bg: { snippet: bgRail }
-    }}
-    descriptions={{
-      dot: "DOT: accent icon with a dot under the active view, as now",
-      bar: "BAR: a bar along the active view's edge",
-      "bar-v2": "BAR_V2: a rounded bar on the active view, a faint track on the rest",
-      gradient: "GRADIENT: an accent gradient behind the active view",
-      bg: "BG: an accent fill behind the active view"
-    }}
-    default="dot"
-  />
-{/snippet}
-
-{#snippet panelTabsInTopBar()}{/snippet}
-
-{#snippet panelHeaderOnPanel()}
-  <ResourcePanelHeader
-    {panels}
-    {views}
-    onPresence={(isShown) => (panelRailCount += isShown ? 1 : -1)}
-  />
-{/snippet}
-
-{#snippet panelSwitcherSlot()}
-  <Variants
-    slot="resource-panel-switcher"
-    variants={{
-      rail: { snippet: panelRail },
-      "top-bar": { snippet: panelTabsInTopBar },
-      "panel-top": { snippet: panelHeaderOnPanel }
-    }}
-    descriptions={{
-      rail: "Vertical rail between the body and the right panel",
-      "top-bar": "Tabs in the top bar context zone, as now",
-      "panel-top": "Switcher on top of the right panel, like the calendar day's Timeline / Overview / Notes"
-    }}
-    default="rail"
-  />
+{#snippet panelHeader()}
+  <ResourcePanelHeader {panels} {views} />
 {/snippet}
 
 {#if isInContextZone}
@@ -215,7 +164,7 @@
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
-      isPanelTabsHidden={isPanelRailShown && isPanelRailOffered}
+      isPanelTabsHidden={isPanelHeaderOffered}
       {resourceStore}
       {panels}
       {isConstrainedWidth}

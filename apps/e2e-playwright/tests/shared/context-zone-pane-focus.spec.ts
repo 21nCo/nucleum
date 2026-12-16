@@ -5,7 +5,7 @@ import {
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
-import { ensureInAppOnHome } from "../utils/helpers";
+import { ensureInAppOnHome, recordViewTabs } from "../utils/helpers";
 import {
   blockExternalAuthRequests,
   getNodeStarMenuItem,
@@ -101,9 +101,9 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expect(secondContent).toHaveText("Second pane focus target", { timeout: 15_000 });
 
   const zone = page.getByTestId("top-bar-context-zone");
-  const tabs = zone.getByTestId("resource-context-tabs");
+  const tabs = recordViewTabs(page);
   const linksTab = tabs.getByRole("tab", { name: "Links", exact: true });
-  const overviewTab = tabs.getByRole("tab", { name: "Overview", exact: true });
+  const markdownTab = tabs.getByRole("tab", { name: "Markdown", exact: true });
   const focusFirst = zone.getByRole("button", {
     name: `Focus pane: ${first.label}`,
     exact: true
@@ -137,7 +137,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
 
   await firstContent.click();
   await expectRecordContext(page, first.label);
-  await expect(overviewTab).toHaveAttribute("aria-selected", "true");
+  await expect(markdownTab).toHaveAttribute("aria-selected", "true");
   const onlyFirstStarred = { [first.id]: true, [second.id]: false };
   await setStarred(page, first.id, onlyFirstStarred);
 
@@ -149,7 +149,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expectStarred(page, false);
   await setStarred(page, second.id, { [first.id]: true, [second.id]: true });
   await setStarred(page, second.id, onlyFirstStarred);
-  await overviewTab.click();
+  await markdownTab.click();
   await secondContent.click();
   await expectRecordContext(page, second.label);
 

@@ -23,7 +23,11 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { resolveCollectionTypes } from "@nucleum/features/collections/collection.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
-import { generateMarkdownText } from "@nucleum/features/memory/node/node.utils";
+import {
+  generateMarkdownText,
+  resolveNodeContentLabel,
+  resolveNodeIcon
+} from "@nucleum/features/memory/node/node.utils";
 import {
   resourceInList,
   isSameResource,
@@ -1456,47 +1460,54 @@ export function resolveVisibleActions(
 }
 
 /**
- * A note's view tabs; the default view is Overview. At a constrained width a
- * web or media note shows its content alone, so its source, pinned
- * properties, side note and details get an Info tab of their own.
+ * A note's views. At the wide width the content shows with its right panel
+ * beside it, whose views (Overview, Links, Activity) switch at its top. At a
+ * constrained width the views take turns in the body: the first is the
+ * content itself, named after its type, then the panel's views, with the
+ * overview (source, pinned properties, side note, details) as its own view.
+ * The phone layout keeps its own views: a markdown note there has no
+ * Overview view, as before.
  */
 export function resolvePanelOptions(
   node: INode,
-  params?: { isConstrainedWidth?: boolean }
+  params?: { isConstrainedWidth?: boolean; isOverviewViewShown?: boolean }
 ) {
   const nodeActions = new NodeActions(node);
-  const overviewPanel = {
-    value: ResourcePanelType.OVERVIEW,
-    label: "Overview",
-    icon: "overview"
-  };
-  const contentMode = {
-    value: ResourcePanelType.CONTENT,
-    label: "Overview",
-    icon: "overview"
-  };
-  if (
+  const isConstrained = !!params?.isConstrainedWidth;
+  const isMarkdown =
     node.contentType === NodeType.NODULAR_MARKDOWN ||
-    headingNodeTypes.includes(node.contentType)
-  ) {
-    return [
-      contentMode,
-      nodeActions.linksPane(),
-      nodeStaticActions.activityPane
-    ];
-  }
+    headingNodeTypes.includes(node.contentType);
+  const contentLabel = resolveNodeContentLabel(node.contentType);
+  const overviewView = {
+    value: ResourcePanelType.INFO,
+    label: "Overview",
+    icon: "overview"
+  };
+  const firstView = isMarkdown
+    ? {
+        value: ResourcePanelType.CONTENT,
+        label: isConstrained ? contentLabel : "Overview",
+        icon: isConstrained
+          ? node.contentType === NodeType.NODULAR_MARKDOWN
+            ? "markdown"
+            : "hexagon"
+          : "overview"
+      }
+    : {
+        value: ResourcePanelType.OVERVIEW,
+        label: isConstrained ? contentLabel : "Overview",
+        icon: isConstrained
+          ? (resolveNodeIcon(node.contentType) ?? "hexagon")
+          : "overview"
+      };
+  const isOverviewViewShown =
+    isConstrained &&
+    (isMarkdown
+      ? !!params?.isOverviewViewShown
+      : [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType));
   const baseActions: IToggleItem[] = [
-    overviewPanel,
-    ...(params?.isConstrainedWidth &&
-    [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType)
-      ? [
-          {
-            value: ResourcePanelType.INFO,
-            label: "Info",
-            icon: "info"
-          }
-        ]
-      : []),
+    firstView,
+    ...(isOverviewViewShown ? [overviewView] : []),
     nodeActions.linksPane(),
     nodeStaticActions.activityPane
   ];

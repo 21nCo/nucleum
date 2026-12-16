@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type E2ESeed } from "../fixtures/e2e-test";
-import { ensureInAppOnHome } from "../utils/helpers";
+import { ensureInAppOnHome, recordViewTabs } from "../utils/helpers";
 import {
   blockExternalAuthRequests,
   openNodeRecordFromLibraryById
@@ -9,9 +9,7 @@ import {
 let e2eSeed: E2ESeed;
 
 function selectedTab(page: Page) {
-  return page
-    .getByTestId("resource-context-tabs")
-    .locator('[role="tab"][aria-selected="true"]');
+  return recordViewTabs(page).locator('[role="tab"][aria-selected="true"]');
 }
 
 test.describe("context view keys", () => {
@@ -80,9 +78,7 @@ test.describe("context view keys", () => {
     });
     await openNodeRecordFromLibraryById(page, node.id);
 
-    const tabs = page
-      .getByTestId("resource-context-tabs")
-      .locator('[role="tab"]');
+    const tabs = recordViewTabs(page).locator('[role="tab"]');
     await expect(tabs.first()).toBeVisible({ timeout: 15_000 });
     const count = await tabs.count();
     test.skip(count < 2, "The node shows fewer than two view tabs");
