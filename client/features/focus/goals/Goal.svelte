@@ -250,7 +250,11 @@
             {isConstrainedWidth}
             {isThreeColumned}
           />
-          <main class="flex flex-col flex-1 overflow-auto">
+          <main
+            class={cn("flex flex-col flex-1 overflow-auto", {
+              "pr-10": isThreeColumned && $rightPanelCollapsed
+            })}
+          >
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
