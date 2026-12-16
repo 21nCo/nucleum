@@ -14,14 +14,14 @@ describe("resolvePanelOptions", () => {
     });
   });
 
-  it("starts with the objective itself, then its Overview, at a narrow width", () => {
+  it("starts with Tasks, then Info, at a narrow width", () => {
     const options = resolvePanelOptions(objective, {
       isConstrainedWidth: false,
       isThreeColumned: false
     });
     expect(options.slice(0, 2)).toMatchObject([
-      { value: ResourcePanelType.OVERVIEW, label: "Objective" },
-      { value: ResourcePanelType.DEFAULT, label: "Overview" }
+      { value: ResourcePanelType.TASKS, label: "Tasks" },
+      { value: ResourcePanelType.DEFAULT, label: "Info" }
     ]);
     expect(options.map((option) => option.value)).not.toContain(
       ResourcePanelType.SUB

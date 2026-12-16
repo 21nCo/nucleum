@@ -175,7 +175,9 @@
         resolvePreviouslySelectedView() ??
         (isConstrainedWidth
           ? ResourcePanelType.DEFAULT
-          : ResourcePanelType.OVERVIEW)
+          : isThreeColumned
+            ? ResourcePanelType.OVERVIEW
+            : ResourcePanelType.TASKS)
     });
     isReady = true;
     return objective.afterInit();
