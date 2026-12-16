@@ -1035,7 +1035,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           id,
           focus && { ...focus, end: Date.now() }
         );
-        return removed ? { clearFocus: removed.removedFocus } : false;
+        if (!removed) return false;
+        return {
+          clearFocus:
+            removed.removedFocus || (!!focus && isSameResource(focus.id, id))
+        };
       },
       { isPersist: true }
     );

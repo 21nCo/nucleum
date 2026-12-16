@@ -127,6 +127,16 @@ async function startWithObjectives(...ids: string[]) {
   return readRunningSessionId();
 }
 
+async function startWithSelectedFocus() {
+  const selected = "objective:selected";
+  const sessionId = await startWithObjectives(selected);
+  return { selected, sessionId };
+}
+
+function expectNoErrorToast() {
+  expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(false);
+}
+
 function readItems() {
   return datafn.kv.get<IFocusItemsStore>(Resource.sessionFocusItems);
 }
@@ -388,8 +398,7 @@ describe("recovering focus item ownership", () => {
     "keeps the selected focus when a persisted stale list refuses the %s",
     async (kind) => {
       const { activeSession } = stores;
-      const selected = "objective:selected";
-      const sessionId = await startWithObjectives(selected);
+      const { selected, sessionId } = await startWithSelectedFocus();
       await expectSavedItems(sessionId, [selected]);
       expect(activeSession.get().currentFocusItem?.id).toBe(selected);
 
@@ -416,8 +425,7 @@ describe("recovering focus item ownership", () => {
     { action: "remove", run: () => stores.activeSession.removeFocusItem("objective:selected") }
   ])("preserves the active block when $action is refused", async ({ prepare, run }) => {
     const { activeSession, currentFocusItem } = stores;
-    const selected = "objective:selected";
-    const sessionId = await startWithObjectives(selected);
+    const { selected, sessionId } = await startWithSelectedFocus();
     const originalFocus = get(currentFocusItem);
     expect(originalFocus?.id).toBe(selected);
     await loadPreviousItems("objective:unrelated");
@@ -446,8 +454,7 @@ describe("recovering focus item ownership", () => {
 
   it("archives the current block when removal succeeds on retry", async () => {
     const { activeSession, currentFocusItem, focusItemsStore } = stores;
-    const selected = "objective:selected";
-    const sessionId = await startWithObjectives(selected);
+    const { selected, sessionId } = await startWithSelectedFocus();
     const focus = get(currentFocusItem);
     expect(focus?.id).toBe(selected);
 
@@ -493,8 +500,7 @@ describe("stopping focus on the running session's own list", () => {
 
   it("finishes an empty session after abandoning a focused session", async () => {
     const { activeSession, currentFocusItem } = stores;
-    const selected = "objective:selected";
-    await startWithObjectives(selected);
+    const { selected } = await startWithSelectedFocus();
     expect(get(currentFocusItem)?.id).toBe(selected);
 
     await activeSession.close();
@@ -507,19 +513,23 @@ describe("stopping focus on the running session's own list", () => {
       state: SessionState.FINISHED
     });
     expect(get(currentFocusItem)).toBeUndefined();
-    expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(false);
+    expectNoErrorToast();
   });
 
-  it("stops focus when the selected item has already been removed", async () => {
-    const { activeSession, currentFocusItem } = stores;
-    const selected = "objective:selected";
-    const sessionId = await startWithObjectives(selected);
+  async function startWithAlreadyRemovedFocus() {
+    const { selected, sessionId } = await startWithSelectedFocus();
     const removed = await datafn.kv.merge(Resource.sessionFocusItems, {
       items: []
     });
     expect(removed.ok).toBe(true);
     await reloadSavedItems(sessionId);
-    expect(get(currentFocusItem)?.id).toBe(selected);
+    expect(get(stores.currentFocusItem)?.id).toBe(selected);
+    return { selected, sessionId };
+  }
+
+  it("stops focus when the selected item has already been removed", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const { sessionId } = await startWithAlreadyRemovedFocus();
 
     expect(await activeSession.stopCurrentFocusItem()).toBe(true);
     expect(get(currentFocusItem)).toBeUndefined();
@@ -532,7 +542,18 @@ describe("stopping focus on the running session's own list", () => {
     });
     expect(snapshot?.currentFocusItem).toBeUndefined();
     await expectSavedItems(sessionId, []);
-    expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(false);
+    expectNoErrorToast();
+  });
+
+  it("clears the selection when removing an already removed focus item", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const { selected, sessionId } = await startWithAlreadyRemovedFocus();
+
+    expect(await activeSession.removeFocusItem(selected)).toBe(true);
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(activeSession.get().currentFocusItem).toBeUndefined();
+    await expectSavedItems(sessionId, []);
+    expectNoErrorToast();
   });
 
   it.each([
@@ -543,22 +564,47 @@ describe("stopping focus on the running session's own list", () => {
     "finishes once without an error when $second overlaps $first",
     async ({ first, second }) => {
       const { activeSession } = stores;
-      const selected = "objective:selected";
-      const sessionId = await startWithObjectives(selected);
+      const { selected, sessionId } = await startWithSelectedFocus();
       const run = {
         finish: () => activeSession.finishSession(),
         stop: () => activeSession.stopCurrentFocusItem()
       };
       await Promise.all([run[first](), run[second]()]);
 
-      expect(get(toasts).some(({ type }) => type === AlertType.ERROR)).toBe(
-        false
-      );
+      expectNoErrorToast();
       expect(activeSession.get().state).toBe(SessionState.FINISHED);
       expect(finishFocus).toHaveBeenCalledTimes(1);
       const saved = await readSavedFocusList();
       expect(saved.sessionId).toBe(sessionId);
       expect(saved.items.find(({ id }) => id === selected)?.blocks).toHaveLength(1);
+    }
+  );
+
+  it.each(["item", "task", "objective"] as const)(
+    "leaves the list intact without an error when the %s is unknown",
+    async (kind) => {
+      const { focusItemsStore } = stores;
+      const { selected, sessionId } = await startWithSelectedFocus();
+      const task = "task:listed";
+      await focusItemsStore.addTask(task, selected);
+      await expectSavedItems(sessionId, [selected, task]);
+      const before = await readSavedFocusList();
+
+      const saved =
+        kind === "item"
+          ? await focusItemsStore.rearrangeFocusItems(
+              "objective:unknown",
+              selected
+            )
+          : await focusItemsStore.rearrangeTasksInObjective(
+              kind === "task" ? selected : "objective:unknown",
+              task,
+              "task:unknown"
+            );
+
+      expectNoErrorToast();
+      expect(saved).toBe(true);
+      expect(await readItems()).toEqual(before);
     }
   );
 });

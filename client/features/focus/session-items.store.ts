@@ -159,14 +159,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   /** Reports a refused edit and restores a failed optimistic edit if it is still current. */
   private async saveItemEdit<T>(
-    edit: (items: IFocusItemsStore) =>
-      | { patch?: Partial<IFocusItemsStore>; result: T }
-      | undefined
+    edit: (items: IFocusItemsStore) => {
+      patch?: Partial<IFocusItemsStore>;
+      result: T;
+    }
   ): Promise<T | false> {
     try {
       const result = await this.editItems(async (current) => {
         const change = edit(current);
-        if (!change) return;
         if (!change.patch) return change.result;
         const write = this.modify(change.patch);
         const optimistic = this.get();
@@ -420,7 +420,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   removeFocusItem(id: IRecordId, focus?: ICurrentFocusItem & { end: number }) {
     return this.saveItemEdit((n) => {
       const removedItem = n.items.find((item) => isSameResource(item.id, id));
-      if (!removedItem) return;
+      if (!removedItem) return { result: { removedFocus: false } };
       const parentObjectiveId = n.items.find((item) =>
         item.tasks?.some(resourceInList(id))
       )?.id;
@@ -470,19 +470,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   /** Moves an item only when the active list can be edited. */
   rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
     return this.saveItemEdit((n) => {
-      if (
-        !fromId ||
-        !toId ||
-        !n.items.some(resourceInList(fromId)) ||
-        !n.items.some(resourceInList(toId))
-      ) {
-        return;
-      }
+      const fromIndex = n.items.findIndex(resourceInList(fromId));
+      const toIndex = n.items.findIndex(resourceInList(toId));
+      if (fromIndex < 0 || toIndex < 0) return { result: true };
       const items = [...n.items];
-      const fromIndex = items.findIndex((item) =>
-        isSameResource(item.id, fromId)
-      );
-      const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
       const [movedItem] = items.splice(fromIndex, 1);
       items.splice(toIndex, 0, movedItem);
       return { patch: { items }, result: true };
@@ -496,25 +487,12 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     toId: IRecordId
   ) {
     return this.saveItemEdit((n) => {
-      const objectiveItem = n.items.find(resourceInList(objectiveId));
-      if (
-        !objectiveItem ||
-        !objectiveItem.tasks ||
-        objectiveItem.tasks.length === 0
-      ) {
-        return;
-      }
-      const fromIndex = objectiveItem.tasks.findIndex(resourceInList(fromId));
-      const toIndex = objectiveItem.tasks.findIndex(resourceInList(toId));
-      if (
-        fromIndex < 0 ||
-        toIndex < 0 ||
-        fromIndex >= objectiveItem.tasks.length ||
-        toIndex >= objectiveItem.tasks.length
-      ) {
-        return;
-      }
-      const tasks = [...objectiveItem.tasks];
+      const objectiveTasks = n.items.find(resourceInList(objectiveId))?.tasks;
+      if (!objectiveTasks?.length) return { result: true };
+      const fromIndex = objectiveTasks.findIndex(resourceInList(fromId));
+      const toIndex = objectiveTasks.findIndex(resourceInList(toId));
+      if (fromIndex < 0 || toIndex < 0) return { result: true };
+      const tasks = [...objectiveTasks];
       const [movedTask] = tasks.splice(fromIndex, 1);
       tasks.splice(toIndex, 0, movedTask);
 
