@@ -9,7 +9,11 @@ import {
   resolveAppImport,
   checkAppAssemblyImport
 } from "./app-imports.mjs";
-import { checkWorkspaceDependencies } from "./workspace-dependencies.mjs";
+import {
+  checkWorkspaceDependencies,
+  isVitestSetupSource,
+  isWorkspaceTestSource
+} from "./workspace-dependencies.mjs";
 import {
   checkClientDependencyMatrix,
   checkClientManifestMatrix
@@ -149,7 +153,35 @@ function resolveSource(target) {
   );
 }
 
+const vitestAliasSources = [
+  /^client\/.*\.(?:test\.(?:tsx?|svelte)|spec\.(?:ts|svelte))$/,
+  /^(?:schema|shared|server)\/.*\.(?:test|spec)\.ts$/,
+  /^services\/account\/src\/.*\.test\.ts$/,
+  /^tests\/(?:unit|integration)\/.*\.spec\.ts$/,
+  /^tests\/(?:fixtures|utils)\//
+];
+
+/** Resolves the Vitest-only fixture alias within test runner source roots. */
+function isLocalTestAlias(specifier, file) {
+  if (
+    !specifier.startsWith("@tests/") ||
+    !(
+      isVitestSetupSource(file) ||
+      vitestAliasSources.some((pattern) => pattern.test(file))
+    )
+  )
+    return false;
+  const target = path.posix.normalize(specifier.slice(1).split("?")[0]);
+  return (
+    target.startsWith("tests/") &&
+    [resolveSource(target), `${target}.tsx`, `${target}/index.tsx`].some(
+      (candidate) => sourceFiles.has(candidate)
+    )
+  );
+}
+
 for (const file of files) {
+  const testSource = isWorkspaceTestSource(file);
   const text = fs.readFileSync(path.join(root, file), "utf8");
   const scripts = file.endsWith(".svelte")
     ? [...text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(
@@ -175,6 +207,12 @@ for (const file of files) {
           reason: "Domain behavior returned to a shared state module"
         });
       let specifier;
+      const moduleCall =
+        ts.isCallExpression(node) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+          /^(require|vi\.(mock|doMock|importActual|importMock))$/.test(
+            node.expression.getText(source)
+          ));
       if (
         (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
         node.moduleSpecifier &&
@@ -188,16 +226,28 @@ for (const file of files) {
       )
         specifier = node.argument.literal.text;
       else if (
-        ts.isCallExpression(node) &&
-        (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          /^(require|vi\.(mock|doMock|importActual|importMock))$/.test(
-            node.expression.getText(source)
-          )) &&
+        moduleCall &&
         node.arguments[0] &&
         ts.isStringLiteral(node.arguments[0])
       )
         specifier = node.arguments[0].text;
-      if (specifier) {
+      if (testSource && !specifier) {
+        const argument = moduleCall
+          ? node.arguments[0]
+          : ts.isImportEqualsDeclaration(node) &&
+              ts.isExternalModuleReference(node.moduleReference)
+            ? node.moduleReference.expression
+            : undefined;
+        if (
+          argument &&
+          ts.isStringLiteralLike(argument) &&
+          !isLocalTestAlias(argument.text, file) &&
+          !resolveImport(argument.text, file).length
+        ) {
+          externalImports.push({ from: file, to: argument.text });
+        }
+      }
+      if (specifier && !(testSource && isLocalTestAlias(specifier, file))) {
         const relativeTarget = specifier.startsWith(".")
           ? path.posix.normalize(
               path.posix.join(path.posix.dirname(file), specifier)
@@ -690,7 +740,8 @@ for (const entry of contract) {
       reason: "Public feature entry has no external consumer"
     });
 }
-violations.push(...checkWorkspaceDependencies(edges, externalImports));
+const dependencies = checkWorkspaceDependencies(edges, externalImports);
+violations.push(...dependencies.violations);
 const exportedPackages = aliases.flatMap(([name, directory]) => {
   const file = path.join(root, directory, "package.json");
   if (!fs.existsSync(file)) return [];
@@ -701,6 +752,16 @@ violations.push(...checkWorkspaceExports(sourceImports, exportedPackages));
 if (process.argv.includes("--graph"))
   console.log(JSON.stringify(edges, null, 2));
 else {
+  console.log(
+    `mistake-checks ${JSON.stringify({
+      kind: "mistake-check-result",
+      rule: "undeclared-test-imports",
+      at: new Date().toISOString(),
+      runs: 1,
+      catches: dependencies.testCatches,
+      falseAlarms: dependencies.testCatches ? null : 0
+    })}`
+  );
   for (const diagnostic of resolutionDiagnostics)
     console.error(
       `${diagnostic.from} -> ${diagnostic.to}: ${diagnostic.reason} (${diagnostic.targets.join(", ")})`
