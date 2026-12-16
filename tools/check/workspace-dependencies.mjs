@@ -14,6 +14,16 @@ const isTestSource = (file) =>
 /** Identifies sources covered by the external test dependency check. */
 export const isWorkspaceTestSource = (file) =>
   isTestSource(file) || file.startsWith("tests/");
+
+const vitestSetupFiles = new Set([
+  "tests/test.setup.ts",
+  "tests/client/setup.ts",
+  "tests/integration/setup.ts",
+  "tests/server/setup.ts"
+]);
+
+/** Identifies setup paths used by the repository's Vitest configurations. */
+export const isVitestSetupSource = (file) => vitestSetupFiles.has(file);
 const packedSdkImports = new Set([
   "@memotron/sdk",
   "@nucleum/sdk",

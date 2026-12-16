@@ -11,6 +11,7 @@ import {
 } from "./app-imports.mjs";
 import {
   checkWorkspaceDependencies,
+  isVitestSetupSource,
   isWorkspaceTestSource
 } from "./workspace-dependencies.mjs";
 import {
@@ -164,7 +165,10 @@ const vitestAliasSources = [
 function isLocalTestAlias(specifier, file) {
   if (
     !specifier.startsWith("@tests/") ||
-    !vitestAliasSources.some((pattern) => pattern.test(file))
+    !(
+      isVitestSetupSource(file) ||
+      vitestAliasSources.some((pattern) => pattern.test(file))
+    )
   )
     return false;
   const target = path.posix.normalize(specifier.slice(1).split("?")[0]);

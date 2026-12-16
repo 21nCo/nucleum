@@ -4,7 +4,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { checkWorkspaceDependencies } from "./workspace-dependencies.mjs";
+import {
+  checkWorkspaceDependencies,
+  isVitestSetupSource
+} from "./workspace-dependencies.mjs";
+
+test("recognizes configured Vitest setup sources without granting other files the alias", () => {
+  for (const file of [
+    "tests/test.setup.ts",
+    "tests/client/setup.ts",
+    "tests/integration/setup.ts",
+    "tests/server/setup.ts"
+  ])
+    assert.equal(isVitestSetupSource(file), true, file);
+  assert.equal(isVitestSetupSource("tools/check/setup.ts"), false);
+  assert.equal(isVitestSetupSource("tests/unrelated.setup.ts"), false);
+});
 
 /** Creates a repository with two workspaces and a root test dependency. */
 function fixture(t) {
