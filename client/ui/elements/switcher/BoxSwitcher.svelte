@@ -6,7 +6,7 @@
   import Icon from "../Icon.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
   import type {
     IContextMenuGroup,
@@ -251,33 +251,35 @@
     return groups;
   }
 
-  onMount(() => {
-    if (isOverflowToMenu) return;
-    if (isExpandOnActiveForIcon) {
-      const tempDiv = document.createElement("div");
-      tempDiv.style.cssText =
-        "position:absolute;visibility:hidden;white-space:nowrap";
-      tempDiv.className = "text-b2";
-      document.body.appendChild(tempDiv);
+  /**
+   * Sizes the expand-on-active track for its current options. It re-runs
+   * when the options change, so an option added later, such as a view opened
+   * from a menu, still fits inside the track.
+   */
+  $effect(() => {
+    if (isOverflowToMenu || !isExpandOnActiveForIcon) return;
+    const tempDiv = document.createElement("div");
+    tempDiv.style.cssText =
+      "position:absolute;visibility:hidden;white-space:nowrap";
+    tempDiv.className = "text-b2";
+    document.body.appendChild(tempDiv);
 
-      const iconWidth = size === Size.sm ? 20 : 24;
-      const padding = size === Size.sm ? 24 : 32;
-      const iconOnlyWidth = iconWidth + padding;
-      const inactiveCount = options.length - 1;
+    const iconWidth = size === Size.sm ? 20 : 24;
+    const padding = size === Size.sm ? 24 : 32;
+    const iconOnlyWidth = iconWidth + padding;
+    const inactiveCount = options.length - 1;
 
-      let maxLabelWidth = 0;
-      options.forEach((opt) => {
-        if (opt.label) {
-          tempDiv.textContent = opt.label;
-          maxLabelWidth = Math.max(maxLabelWidth, tempDiv.offsetWidth);
-        }
-      });
-
-      containerWidth =
-        inactiveCount * iconOnlyWidth +
-        (iconWidth + maxLabelWidth + padding + 4);
-      document.body.removeChild(tempDiv);
+    let maxLabelWidth = 0;
+    for (const opt of options) {
+      if (!opt.label) continue;
+      tempDiv.textContent = opt.label;
+      maxLabelWidth = Math.max(maxLabelWidth, tempDiv.offsetWidth);
     }
+
+    containerWidth =
+      inactiveCount * iconOnlyWidth +
+      (iconWidth + maxLabelWidth + padding + 4);
+    document.body.removeChild(tempDiv);
   });
 </script>
 
