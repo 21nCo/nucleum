@@ -109,9 +109,17 @@ test("checks additions against a Git base and ignores removed or existing commen
   );
   write("removed.ts", "// moved to another file\nconst old = 1;\n");
   write("destination.ts", "const destination = true;\n");
+  write(
+    "invalid.svelte",
+    '<script lang="ts">\nlet isDisableClipper = true;\nlet isDisableClipper = false; // inherited\n</script>\n'
+  );
   git("add", ".");
   git("commit", "--quiet", "-m", "Base");
   write("touched.ts", "// existing\nconst value = 2; // added\n");
+  write(
+    "invalid.svelte",
+    '<script lang="ts">\nlet isDisableClipper = true; // inherited\n</script>\n'
+  );
   write(
     "legacy.ts",
     `const start = 1; // retained${separator}const legacy = 2; // retained\n`

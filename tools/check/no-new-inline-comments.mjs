@@ -61,7 +61,7 @@ function scriptComments(file, text) {
 }
 
 /** Returns the lines occupied by each disallowed script comment. */
-function commentsWithLines(file, text) {
+function commentsWithLines(file, text, historical = false) {
   if (file.endsWith(".svelte")) text = text.replace(/^\uFEFF/, "");
   const positions = [
     0,
@@ -80,8 +80,18 @@ function commentsWithLines(file, text) {
   if (!file.endsWith(".svelte")) {
     return scriptComments(file, text).map((span) => toLines(0, span));
   }
-  const { instance, module } = parse(text, { modern: true, loose: true });
-  return [module, instance]
+  const parseScripts = (source) => {
+    try {
+      const { instance, module } = parse(source, { modern: true, loose: true });
+      return [module, instance];
+    } catch (error) {
+      if (!historical || error.name !== "CompileError") throw error;
+      return undefined;
+    }
+  };
+  const scripts =
+    parseScripts(text) ?? parseScripts(maskHistoricalScripts(text)) ?? [];
+  return scripts
     .filter(Boolean)
     .flatMap(({ content: { start, end } }) =>
       scriptComments("script.ts", text.slice(start, end)).map((span) =>
@@ -89,6 +99,15 @@ function commentsWithLines(file, text) {
       )
     )
     .sort((a, b) => a.from - b.from);
+}
+
+/** Preserves script offsets when recovering markup from invalid historical JavaScript. */
+function maskHistoricalScripts(text) {
+  return text.replace(
+    /<!--[\s\S]*?-->|(<script(?=[\s>])(?:[^>"']|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/script\s*>)/g,
+    (tag, open, body, close) =>
+      open ? open + body.replace(/[^\r\n]/g, " ") + close : tag
+  );
 }
 
 /** Returns the lines occupied by each disallowed script comment. */
@@ -195,7 +214,11 @@ export function checkInlineComments(cwd, base) {
     if (!hunks.length) continue;
     const before =
       oldFile && sourceFile.test(oldFile) && !ignoredPath.test(oldFile)
-        ? commentsWithLines(oldFile, git("show", `${revision}:${oldFile}`))
+        ? commentsWithLines(
+            oldFile,
+            git("show", `${revision}:${oldFile}`),
+            true
+          )
         : [];
     const after =
       !deleted && lstatSync(absolute, { throwIfNoEntry: false })?.isFile()
