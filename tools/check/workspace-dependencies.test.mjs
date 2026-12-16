@@ -18,7 +18,7 @@ function fixture(t) {
   write("package.json", {
     name: "fixture",
     workspaces: ["tests", "client"],
-    devDependencies: { "root-tool": "1.0.0" }
+    devDependencies: { "root-tool": "1.0.0", "test-tool": "" }
   });
   write("tests/package.json", {
     name: "test-owner",

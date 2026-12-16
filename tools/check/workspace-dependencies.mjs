@@ -116,11 +116,17 @@ export function checkWorkspaceDependencies(
       ...source?.dependencies,
       ...source?.devDependencies,
       ...source?.peerDependencies,
-      ...source?.optionalDependencies,
-      ...(testSource ? rootManifest.devDependencies : {})
+      ...source?.optionalDependencies
     };
     const ownerName = source?.name ?? rootManifest.name;
     if (Object.hasOwn(declared, name) && declared[name]) continue;
+    if (
+      testSource &&
+      rootManifest.devDependencies &&
+      Object.hasOwn(rootManifest.devDependencies, name) &&
+      rootManifest.devDependencies[name]
+    )
+      continue;
     const violation = {
       ...edge,
       reason: `Undeclared external dependency: ${ownerName} -> ${name}`

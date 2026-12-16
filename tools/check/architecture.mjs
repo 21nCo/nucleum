@@ -152,17 +152,28 @@ function resolveSource(target) {
   );
 }
 
+const vitestAliasSources = [
+  /^client\/.*\.(?:test\.(?:tsx?|svelte)|spec\.(?:ts|svelte))$/,
+  /^(?:schema|shared|server)\/.*\.(?:test|spec)\.ts$/,
+  /^services\/account\/src\/.*\.test\.ts$/,
+  /^tests\/(?:unit|integration)\/.*\.spec\.ts$/,
+  /^tests\/(?:fixtures|utils)\//
+];
+
 /** Resolves the Vitest-only fixture alias within test runner source roots. */
 function isLocalTestAlias(specifier, file) {
   if (
     !specifier.startsWith("@tests/") ||
-    !/^(?:client|schema|shared|server|services\/account\/src|tests)\//.test(
-      file
-    )
+    !vitestAliasSources.some((pattern) => pattern.test(file))
   )
     return false;
-  const target = path.posix.normalize(specifier.slice(1));
-  return target.startsWith("tests/") && sourceFiles.has(resolveSource(target));
+  const target = path.posix.normalize(specifier.slice(1).split("?")[0]);
+  return (
+    target.startsWith("tests/") &&
+    [resolveSource(target), `${target}.tsx`, `${target}/index.tsx`].some(
+      (candidate) => sourceFiles.has(candidate)
+    )
+  );
 }
 
 for (const file of files) {
