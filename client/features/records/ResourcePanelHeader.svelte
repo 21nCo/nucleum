@@ -1,7 +1,6 @@
 <script lang="ts">
   import BoxSwitcher from "@21n/ui/elements/switcher/BoxSwitcher.svelte";
-  import Button from "@21n/ui/elements/button/Button.svelte";
-  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import type { ISelectItem } from "@21n/ui/elements/select/select.type";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
@@ -10,11 +9,14 @@
 
   let {
     panels,
-    views
+    views,
+    isCollapsible = true
   }: {
     panels: (IToggleItem & { label?: string })[];
     /** The same views the keyboard switches between. */
     views: ContextZoneViews;
+    /** Offers the button that hides the right panel; objectives keep theirs shown. */
+    isCollapsible?: boolean;
   } = $props();
 
   const items = $derived<ISelectItem[]>(
@@ -27,7 +29,7 @@
 </script>
 
 <nav
-  class="flex w-full items-center justify-between gap-2 px-2 border-b border-brs2 h-10 min-h-10 shrink-0"
+  class="flex w-full items-center justify-between gap-2 pl-2 border-b border-brs2 h-10 min-h-10 shrink-0"
   aria-label="Resource views"
   data-testid="resource-panel-header"
 >
@@ -41,14 +43,16 @@
     isTablist={true}
     ariaLabel="Views"
   />
-  <Button
-    icon="ph:sidebar"
-    class="-scale-x-100"
-    tooltip="Hide right panel"
-    ariaLabel="Hide right panel"
-    size={Size.sm}
-    style={ButtonStyle.PLAIN}
-    testId="resource-panel-collapse"
-    onclick={() => setRightPanelCollapsed(true)}
-  />
+  {#if isCollapsible}
+    <div class="flex items-center justify-center w-10 h-10 shrink-0">
+      <BoxButton
+        icon="ph:sidebar"
+        tooltip="Hide right panel"
+        ariaLabel="Hide right panel"
+        size={Size.sm}
+        testId="resource-panel-collapse"
+        onclick={() => setRightPanelCollapsed(true)}
+      />
+    </div>
+  {/if}
 </nav>

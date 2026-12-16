@@ -30,6 +30,7 @@
     panels,
     isConstrainedWidth = false,
     hasRightPanel = false,
+    isRightPanelCollapsible = true,
     accessMode = undefined,
     onAction = undefined,
     isFloatingHidden = false,
@@ -47,6 +48,8 @@
      * width. The views then switch from the top of that panel, not the top bar.
      */
     hasRightPanel?: boolean;
+    /** Offers the button that hides the right panel. */
+    isRightPanelCollapsible?: boolean;
     accessMode?: AccessMode;
     onAction?: ((detail: IContextMenuItem["value"]) => void) | undefined;
     /** Hides the floating bar, such as while the content scrolls down. */
@@ -146,7 +149,11 @@
   />
 {/if}
 {#snippet panelHeader()}
-  <ResourcePanelHeader {panels} {views} />
+  <ResourcePanelHeader
+    {panels}
+    {views}
+    isCollapsible={isRightPanelCollapsible}
+  />
 {/snippet}
 
 {#if isInContextZone}

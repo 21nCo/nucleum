@@ -206,16 +206,18 @@
       {#key refreshId}
         <div
           class={cn("h-full w-full flex mo:gap-0 cw:gap-0 gap-4", {
-            "px-4 otop:pt-12": !isRenderCover,
+            "otop:pt-12": !isRenderCover,
+            "px-4": !isRenderCover && !isOverviewPanelShown,
+            "pl-4": !isRenderCover && isOverviewPanelShown,
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
-            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[91rem]":
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_auto] dp:gap-4":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
               !isTocInline,
-            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_auto] dp:gap-4 mx-auto max-w-[103rem]":
+            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_auto] dp:gap-4":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&

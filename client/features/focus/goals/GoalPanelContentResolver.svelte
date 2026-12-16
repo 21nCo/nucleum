@@ -18,25 +18,21 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
-  import type { Snippet } from "svelte";
 
   let {
     objective,
     isConstrainedWidth = false,
     isThreeColumned = false,
     isRightPanelShown = false,
-    panelHeader = undefined,
     isCollectionsInTopBar = false,
     status = $bindable()
   }: {
     objective: IActiveObjectiveStore;
     isConstrainedWidth?: boolean;
-    /** The wide layout: the tasks stay in the body and the views switch the right panel. */
+    /** The wide layout: the right panel takes all the space beside the sub-objectives panel. */
     isThreeColumned?: boolean;
-    /** Whether the right panel shows beside the tasks, rather than hidden. */
+    /** Whether the Overview view shows its info column beside the tasks. */
     isRightPanelShown?: boolean;
-    /** The view switcher on top of the right panel. */
-    panelHeader?: Snippet;
     /** Whether the top bar holds the objective's title and collections. */
     isCollectionsInTopBar?: boolean;
     status?: IInlineStatus | undefined;
@@ -44,9 +40,10 @@
 
   const objectivePanel = $derived($objective?.panel);
   const objectiveId = $derived($objective?.id);
-  /** The wide layout keeps the tasks in the body whichever view the right panel shows. */
+  /** The Overview view shows the tasks; at the wide width with full properties beside them too. */
   const isOverviewLayout = $derived(
-    isThreeColumned || objectivePanel === ResourcePanelType.OVERVIEW
+    objectivePanel === ResourcePanelType.OVERVIEW ||
+      (isThreeColumned && objectivePanel === ResourcePanelType.PROPERTIES)
   );
   const peek = getSubObjectivePeek();
   const peekedId = peek?.peekedId;
@@ -107,51 +104,40 @@
       {/if}
     </div>
   {/if}
-  {#if isRightPanelShown}
+  {#if isThreeColumned && isOverviewLayout && isRightPanelShown}
     <div
-      class="flex flex-col bg-bgs2 border-l border-brs2 min-w-96 w-96 h-full"
+      class="flex flex-col bg-bgs2 border-l border-brs2 min-w-96 w-96 p-4 overflow-y-auto"
       data-testid="objective-side-panel"
     >
-      {#if panelHeader}
-        {@render panelHeader()}
-      {/if}
-      <div class="flex flex-col flex-1 min-h-0 p-4 overflow-y-auto">
-        {#if objectivePanel === ResourcePanelType.PROPERTIES}
-          <div class="flex flex-col gap-4 h-full">
-            <div class="flex items-center justify-between gap-2">
-              <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
-              <Button
-                icon="x-circle"
-                tooltip="Close"
-                ariaLabel="Close"
-                size={Size.sm}
-                style={ButtonStyle.PLAIN}
-                onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
-              />
-            </div>
-            <PropertiesPane item={objective} resource={Resource.objective} />
+      {#if objectivePanel === ResourcePanelType.PROPERTIES}
+        <div class="flex flex-col gap-4 h-full">
+          <div class="flex items-center justify-between gap-2">
+            <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
+            <Button
+              icon="x-circle"
+              tooltip="Close"
+              ariaLabel="Close"
+              size={Size.sm}
+              style={ButtonStyle.PLAIN}
+              onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
+            />
           </div>
-        {:else if objectivePanel === ResourcePanelType.ANALYTICS}
-          {#if objectiveId}
-            <ObjectiveAnalytics id={objectiveId} />
-          {/if}
-        {:else if objectivePanel === ResourcePanelType.ACTIVITY}
-          <ObjectiveHistory {objective} />
-        {:else if peekedId && $peekedId}
-          <SubObjectivePeek
-            id={$peekedId}
-            onClose={() => peek?.close()}
-            onOpenPage={(event) => {
-              const id = $peekedId;
-              if (!id) return;
-              peek?.close();
-              openPeekedPage(event, id);
-            }}
-          />
-        {:else if objectivePanel !== ResourcePanelType.LINKS}
-          <ObjectiveInfoPanel {objective} />
-        {/if}
-      </div>
+          <PropertiesPane item={objective} resource={Resource.objective} />
+        </div>
+      {:else if peekedId && $peekedId}
+        <SubObjectivePeek
+          id={$peekedId}
+          onClose={() => peek?.close()}
+          onOpenPage={(event) => {
+            const id = $peekedId;
+            if (!id) return;
+            peek?.close();
+            openPeekedPage(event, id);
+          }}
+        />
+      {:else}
+        <ObjectiveInfoPanel {objective} />
+      {/if}
     </div>
   {/if}
 </div>

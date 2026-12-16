@@ -1,7 +1,5 @@
 <script lang="ts">
   import { providePanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
-  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
-  import ShowRightPanelButton from "@nucleum/features/records/ShowRightPanelButton.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import view from "@21n/ui/environment/view.store";
   import {
@@ -107,10 +105,15 @@
     !isConstrainedWidth &&
       (($container && $container.width >= resolveMinWidth(3)) ?? false)
   );
-  /** The view switcher on top of the right panel. */
-  const panelHeader = $derived(panelHeaderHost.header);
-  /** The right panel beside the tasks: wide enough, and not hidden. */
-  const isRightPanelShown = $derived(isThreeColumned && !$rightPanelCollapsed);
+  /**
+   * The view switcher on top of the right panel: at the wide width, all the
+   * space beside the sub-objectives panel.
+   */
+  const panelHeader = $derived(
+    isThreeColumned ? panelHeaderHost.header : undefined
+  );
+  /** The info column beside the tasks in the Overview view, always shown at the wide width. */
+  const isRightPanelShown = $derived(isThreeColumned);
 
   const tabs = $derived(
     resolvePanelOptions($objective, { isConstrainedWidth, isThreeColumned })
@@ -250,11 +253,10 @@
             {isConstrainedWidth}
             {isThreeColumned}
           />
-          <main
-            class={cn("flex flex-col flex-1 overflow-auto", {
-              "pr-10": isThreeColumned && $rightPanelCollapsed
-            })}
-          >
+          <main class="flex flex-col flex-1 overflow-auto">
+            {#if panelHeader}
+              {@render panelHeader()}
+            {/if}
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
@@ -282,7 +284,6 @@
                 {isConstrainedWidth}
                 {isThreeColumned}
                 {isRightPanelShown}
-                {panelHeader}
                 isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />
@@ -291,9 +292,6 @@
               {/if}
             </div>
           </main>
-          {#if isThreeColumned && $rightPanelCollapsed}
-            <ShowRightPanelButton />
-          {/if}
         </div>
       {/if}
     </CustomColorPropagator>

@@ -1,18 +1,18 @@
 <script lang="ts">
-  import Button from "@21n/ui/elements/button/Button.svelte";
-  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
 </script>
 
-<div class="absolute top-2 right-2 z-10" data-testid="resource-panel-show">
-  <Button
+<div
+  class="absolute top-0 right-0 z-10 flex items-center justify-center w-10 h-10"
+  data-testid="resource-panel-show"
+>
+  <BoxButton
     icon="ph:sidebar"
-    class="-scale-x-100"
     tooltip="Show right panel"
     ariaLabel="Show right panel"
     size={Size.sm}
-    style={ButtonStyle.PLAIN}
     onclick={() => setRightPanelCollapsed(false)}
   />
 </div>
