@@ -99,7 +99,7 @@ export function checkWorkspaceDependencies(
     if (!source && !testSource) continue;
     if (testSource && edge.to.startsWith("@tests/")) continue;
     if (
-      edge.from === "packages/sdk-common/packed-sdk.test.mjs" &&
+      /^packages\/sdk-common\/packed-(?:account-)?sdk\.test\.mjs$/.test(edge.from) &&
       packedSdkImports.has(edge.to)
     )
       continue;
