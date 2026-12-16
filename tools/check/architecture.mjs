@@ -690,7 +690,8 @@ for (const entry of contract) {
       reason: "Public feature entry has no external consumer"
     });
 }
-violations.push(...checkWorkspaceDependencies(edges, externalImports));
+const dependencies = checkWorkspaceDependencies(edges, externalImports);
+violations.push(...dependencies.violations);
 const exportedPackages = aliases.flatMap(([name, directory]) => {
   const file = path.join(root, directory, "package.json");
   if (!fs.existsSync(file)) return [];
@@ -701,6 +702,16 @@ violations.push(...checkWorkspaceExports(sourceImports, exportedPackages));
 if (process.argv.includes("--graph"))
   console.log(JSON.stringify(edges, null, 2));
 else {
+  console.log(
+    `mistake-checks ${JSON.stringify({
+      kind: "mistake-check-result",
+      rule: "undeclared-test-imports",
+      at: new Date().toISOString(),
+      runs: 1,
+      catches: dependencies.testCatches,
+      falseAlarms: dependencies.testCatches ? null : 0
+    })}`
+  );
   for (const diagnostic of resolutionDiagnostics)
     console.error(
       `${diagnostic.from} -> ${diagnostic.to}: ${diagnostic.reason} (${diagnostic.targets.join(", ")})`

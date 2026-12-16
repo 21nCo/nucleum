@@ -11,7 +11,11 @@ cycles are prohibited by that fact alone. Shared routes resolve app-local
 assembly in every host configured to use the shared route tree. Framework
 modules are external. Missing local targets are reported separately and fail the check.
 Tests/specs are excluded from production boundaries; stories are included.
-Workspace dependency/export checks exclude tests and stories. Retired imports
+Production workspace dependency and export checks exclude tests and stories.
+The external dependency check covers tests and stories, including type imports.
+Packages may be declared in the owning workspace or in root dev dependencies.
+The baseline records existing undeclared file/specifier pairs and should only
+shrink as their declarations are fixed. Retired imports
 remain checked in tests. Unused-file decisions require entrypoint, worker, asset,
 and external-host evidence in addition to this static graph.
 
