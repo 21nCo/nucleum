@@ -6,8 +6,9 @@
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
   import type { ContextZoneViews } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
-  import RightPanelFrameMark from "@nucleum/features/records/RightPanelFrameMark.svelte";
-  import type { RightPanelFrame } from "@nucleum/features/records/right-panel-frame";
+  import RightPanelDesignMark from "@nucleum/features/records/RightPanelDesignMark.svelte";
+  import PanelViewTabs from "@nucleum/features/records/PanelViewTabs.svelte";
+  import type { RightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { cn } from "@21n/ui/environment/presentation";
   import { Variants } from "@iterbar/svelte";
@@ -44,90 +45,120 @@
   ]);
 </script>
 
-{#snippet header(frame: RightPanelFrame)}
+{#snippet closeButton()}
+  {#if extraView && onCloseExtraView}
+    <div
+      class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
+    >
+      <BoxButton
+        icon="cross"
+        tooltip={`Close ${extraView.label ?? ""}`.trim()}
+        ariaLabel={`Close ${extraView.label ?? ""}`.trim()}
+        size={Size.sm}
+        testId="resource-panel-close-view"
+        onclick={onCloseExtraView}
+      />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet collapseButton()}
+  {#if isCollapsible}
+    <div
+      class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
+    >
+      <BoxButton
+        icon="ph:sidebar"
+        tooltip="Hide right panel"
+        ariaLabel="Hide right panel"
+        size={Size.sm}
+        testId="resource-panel-collapse"
+        onclick={() => setRightPanelCollapsed(true)}
+      />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet header(design: RightPanelDesign)}
+  {@const selected = extraView ? String(extraView.value) : views.active}
   <nav
-    class={cn(
-      "flex w-full items-center justify-between gap-2 pl-2 h-10 min-h-10 shrink-0 app-framed:h-16 app-framed:min-h-16 app-framed:px-2",
-      frame === "line" && "border-b border-brs2",
-      frame === "open" && "app-framed:px-4"
-    )}
+    class={cn("flex w-full items-center justify-between gap-2 shrink-0", {
+      "pl-2 h-10 min-h-10 border-b border-brs2 app-framed:h-16 app-framed:min-h-16 app-framed:px-2":
+        design === "current",
+      "h-14 min-h-14 px-5 pt-2": design === "canvas",
+      "h-16 min-h-16 px-3": design === "cards",
+      "h-16 min-h-16 px-4 gap-3": design === "sheet"
+    })}
     aria-label="Resource views"
     data-testid="resource-panel-header"
   >
-    <div class="flex items-center gap-1 min-w-0 h-full">
-      <BoxSwitcher
-        options={items}
-        selected={extraView ? extraView.value : views.active}
-        onSelect={(event) => {
-          if (event.detail !== undefined) views.select(String(event.detail));
-        }}
-        isExpandOnActiveForIcon={true}
-        isTablist={true}
-        isTrackFilled={frame !== "open"}
-        ariaLabel="Views"
-      />
-      {#if extraView && onCloseExtraView}
-        <div
-          class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
-        >
-          <BoxButton
-            icon="cross"
-            tooltip={`Close ${extraView.label ?? ""}`.trim()}
-            ariaLabel={`Close ${extraView.label ?? ""}`.trim()}
-            size={Size.sm}
-            testId="resource-panel-close-view"
-            onclick={onCloseExtraView}
-          />
-        </div>
-      {/if}
-    </div>
-    {#if isCollapsible}
-      <div
-        class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
-      >
-        <BoxButton
-          icon="ph:sidebar"
-          tooltip="Hide right panel"
-          ariaLabel="Hide right panel"
-          size={Size.sm}
-          testId="resource-panel-collapse"
-          onclick={() => setRightPanelCollapsed(true)}
+    <div
+      class={cn("flex items-center gap-1 min-w-0 h-full", {
+        "flex-1": design === "sheet"
+      })}
+    >
+      {#if design === "canvas" || design === "sheet"}
+        <PanelViewTabs
+          options={items}
+          {selected}
+          look={design === "canvas" ? "text" : "segmented"}
+          onSelect={(value) => views.select(value)}
         />
-      </div>
-    {/if}
+      {:else}
+        <BoxSwitcher
+          options={items}
+          {selected}
+          onSelect={(event) => {
+            if (event.detail !== undefined) views.select(String(event.detail));
+          }}
+          isExpandOnActiveForIcon={true}
+          isTablist={true}
+          ariaLabel="Views"
+        />
+      {/if}
+      {@render closeButton()}
+    </div>
+    {@render collapseButton()}
   </nav>
 {/snippet}
 
-{#snippet lineFrame()}
-  <RightPanelFrameMark frame="line" />
-  {@render header("line")}
+{#snippet currentDesign()}
+  <RightPanelDesignMark design="current" />
+  {@render header("current")}
 {/snippet}
 
-{#snippet openFrame()}
-  <RightPanelFrameMark frame="open" />
-  {@render header("open")}
+{#snippet canvasDesign()}
+  <RightPanelDesignMark design="canvas" />
+  {@render header("canvas")}
 {/snippet}
 
-{#snippet cardFrame()}
-  <RightPanelFrameMark frame="card" />
-  {@render header("card")}
+{#snippet cardsDesign()}
+  <RightPanelDesignMark design="cards" />
+  {@render header("cards")}
+{/snippet}
+
+{#snippet sheetDesign()}
+  <RightPanelDesignMark design="sheet" />
+  {@render header("sheet")}
 {/snippet}
 
 {#if $shape.isFramed}
   <Variants
-    slot="resource-panel-frame"
+    slot="resource-panel-design"
     variants={{
-      line: { snippet: lineFrame },
-      open: { snippet: openFrame },
-      card: { snippet: cardFrame }
+      cards: { snippet: cardsDesign },
+      canvas: { snippet: canvasDesign },
+      sheet: { snippet: sheetDesign },
+      current: { snippet: currentDesign }
     }}
     descriptions={{
-      line: "Dividers beside the panel and under its switcher, as now",
-      open: "No dividers: the panel sits on the page, with switcher chips on no track",
-      card: "The panel is an inset rounded card that holds its switcher"
+      cards: "After Linear: pill tabs, each section its own rounded card with a header row and a label and value list",
+      canvas: "After Craft: panel on the app background beside a raised body, text tabs, uppercase labels, icon lists",
+      sheet: "After Airtable and Asana: one elevated sheet, full-width segmented tabs, form rows, side note as a composer",
+      current: "Today's panel, for comparison"
     }}
-    default="line"
+    default="cards"
   />
 {:else}
-  {@render header("line")}
+  {@render header("current")}
 {/if}

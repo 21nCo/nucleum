@@ -18,11 +18,7 @@
   import { page } from "$app/stores";
   import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
-  import {
-    rightPanelFrame,
-    rightPanelFrameClass
-  } from "@nucleum/features/records/right-panel-frame";
-  import { elementControlShape as frameShape } from "@21n/ui/environment/control-shape";
+  import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   let {
     node,
@@ -116,9 +112,9 @@
     </main>
   {/if}
   {#if isRightPanelShown}
-    <div
-      class={`flex flex-col shrink-0 ${$rightPanelFrame === "card" && $frameShape.isFramed ? "" : "h-full"} ${rightPanelFrameClass($rightPanelFrame, $frameShape)}`}
-      data-testid="node-right-panel"
+    <RightPanelSurface
+      class="flex flex-col h-full shrink-0"
+      testId="node-right-panel"
     >
       {#if panelHeader}
         {@render panelHeader()}
@@ -131,7 +127,7 @@
           isHeadingShown={!panelHeader}
         />
       </div>
-    </div>
+    </RightPanelSurface>
   {:else if isPanelViewInBody}
     <MediaNodeRightPane
       {node}

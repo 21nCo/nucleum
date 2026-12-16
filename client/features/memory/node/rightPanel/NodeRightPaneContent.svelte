@@ -13,6 +13,9 @@
   import NodeMetadataPane from "@nucleum/features/memory/node/metadata/NodeMetadataPane.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
+  import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   let {
     node,
     mdId = undefined,
@@ -28,11 +31,30 @@
      */
     isHeadingShown?: boolean;
   } = $props();
+
+  /** The right panel design this view follows, inside a right panel. */
+  const design = useRightPanelDesign();
 </script>
 
 <div
-  class="flex flex-col h-full w-full overflow-y-auto items-start gap-3 cw:py-4 cw:px-0 p-4"
+  class={cn("flex flex-col h-full w-full overflow-y-auto items-start", {
+    "gap-3 cw:py-4 cw:px-0 p-4": $design === "current",
+    "gap-3 px-5 pt-3 pb-4": $design === "canvas",
+    "px-3 pt-1 pb-3": $design === "cards",
+    "gap-4 px-6 pt-3 pb-4": $design === "sheet"
+  })}
+  data-right-panel-view={$node.panel}
 >
+  <div
+    class={cn("flex flex-col w-full items-start", {
+      contents: $design === "current",
+      "flex-1 min-h-0 gap-3": $design === "canvas" || $design === "sheet",
+      "flex-1 min-h-0 gap-3 p-3 border border-brs2 bg-bgs1 shadow-sm overflow-y-auto":
+        $design === "cards",
+      "rounded-2xl": $design === "cards" && $shape.isRounded,
+      "rounded-lg": $design === "cards" && !$shape.isRounded
+    })}
+  >
   {#if isHeadingShown}
     <div class="w-full flex items-center justify-between gap-2">
       <Text
@@ -65,4 +87,5 @@
   {:else if $node.panel === ResourcePanelType.METADATA}
     <NodeMetadataPane {node} {renderingDetails} />
   {/if}
+  </div>
 </div>

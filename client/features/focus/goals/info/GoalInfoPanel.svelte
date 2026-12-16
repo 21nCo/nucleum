@@ -12,6 +12,9 @@
     type ObjectiveStatusValue
   } from "@nucleum/features/focus/goals/goal.type";
   import { cn } from "@21n/ui/environment/presentation";
+  import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
+  import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
+  import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   import TimelineCard from "@nucleum/features/focus/goals/info/TimelineCard.svelte";
   import {
     activeSession,
@@ -93,10 +96,19 @@
       type: AlertType.SUCCESS
     };
   }, 1000);
+  /** The right panel design the info column follows at a wide width. */
+  const design = useRightPanelDesign();
+  const detailLook = $derived(
+    $design === "canvas" ? "icon" : $design === "sheet" ? "form" : "pair"
+  );
 </script>
 
 <div
-  class={cn("relative flex flex-col gap-6 ", {
+  class={cn("relative flex flex-col", {
+    "gap-6": $design === "current",
+    "gap-7 px-1": $design === "canvas",
+    "gap-3": $design === "cards",
+    "gap-8 px-2 h-full": $design === "sheet",
     "rounded-md p-3": isConstrainedWidth,
     "pt-3": $objective.isInEditMode
   })}
@@ -149,13 +161,22 @@
     </button>
   {/if}
   {#if !$objective.isInEditMode}
-    <div class="flex flex-col gap-1">
-      <span class="text-b2 text-fgs3">Status</span>
-      <ObjectiveStatusSwitcher
-        status={$objective.status}
-        onChange={handleStatusChange}
-      />
-    </div>
+    {#if $design === "current"}
+      <div class="flex flex-col gap-1">
+        <span class="text-b2 text-fgs3">Status</span>
+        <ObjectiveStatusSwitcher
+          status={$objective.status}
+          onChange={handleStatusChange}
+        />
+      </div>
+    {:else}
+      <OverviewSection title="Status" testId="objective-info-status">
+        <ObjectiveStatusSwitcher
+          status={$objective.status}
+          onChange={handleStatusChange}
+        />
+      </OverviewSection>
+    {/if}
     {#if $objective.status === ObjectiveStatus.COMPLETED}
       <InlineInfoBanner
         icon="check-circle"
@@ -180,8 +201,34 @@
   {/if}
   <InlineFeedbackText bind:feedback={status} />
   {#if $objective.createdAt}
-    <div class="text-fgs3 text-b3 mx-auto mt-auto userdata">
-      Created: {formatDatetime($userPreferences, $objective.createdAt)}
-    </div>
+    {#if $design === "current"}
+      <div class="text-fgs3 text-b3 mx-auto mt-auto userdata">
+        Created: {formatDatetime($userPreferences, $objective.createdAt)}
+      </div>
+    {:else}
+      <OverviewSection title="Details" testId="objective-info-details">
+        <div
+          class={cn("w-full userdata", {
+            "flex flex-col": detailLook !== "pair",
+            "grid grid-cols-[auto_1fr] gap-x-6": detailLook === "pair"
+          })}
+        >
+          <DetailRow
+            label="Created"
+            icon="ph:calendar-blank-light"
+            look={detailLook}
+            value={new Date($objective.createdAt).toISOString()}
+          />
+          {#if $objective.updatedAt}
+            <DetailRow
+              label="Updated"
+              icon="ph:clock-clockwise-light"
+              look={detailLook}
+              value={new Date($objective.updatedAt).toISOString()}
+            />
+          {/if}
+        </div>
+      </OverviewSection>
+    {/if}
   {/if}
 </div>

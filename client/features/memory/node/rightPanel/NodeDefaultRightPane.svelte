@@ -14,6 +14,8 @@
   } from "@nucleum/features/memory/node/node.type";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { focusById } from "@21n/ui/actions/focusById.action";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import InfoCard from "@nucleum/features/memory/node/metadata/InfoCard.svelte";
@@ -30,6 +32,10 @@
     isResourceInContextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import view from "@21n/ui/environment/view.store";
+  import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
+  import Icon from "@21n/ui/elements/Icon.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
+  import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   let {
     node,
     accessMode = undefined,
@@ -84,6 +90,15 @@
     node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
+  /** Opens the note's parent, as the Parent detail does. */
+  function openParent(event: MouseEvent) {
+    if (!_label || typeof _label !== "object" || !("parent" in _label)) return;
+    if (!_label.parent.id) return;
+    navigation.resourceClickHandler(event, _label.parent.id, {
+      origin: $node.id
+    });
+  }
+
   onDestroy(() => {
     flushNotes();
     isClosed = true;
@@ -95,6 +110,12 @@
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
   const isInPlaceView = isInPlaceResource();
+  /** The right panel design the overview follows beside a note. */
+  const design = useRightPanelDesign();
+  /** How the details list draws its rows in each design. */
+  const detailLook = $derived(
+    $design === "canvas" ? "icon" : $design === "sheet" ? "form" : "pair"
+  );
   const isTitleInContextZone = $derived(
     isResourceInContextZone(
       $isContextZoneHosted,
@@ -105,84 +126,16 @@
   );
 </script>
 
-<div
-  class={cn("flex flex-col w-full h-full", {
-    "bg-bgs2": !isBesideContent
-  })}
->
-  {#if !isTitleInContextZone && !isBesideContent}
-    <section class="flex flex-col cw:px-2 px-3 pb-6">
-      <div class="flex w-full justify-between py-2">
-        <NodeTitle
-          node={$node}
-          onLabelChange={() => {
-            if ($node.label !== undefined) node.modify({ label: $node.label });
-          }}
-          onEditModeChange={(value) => {
-            node.toggleEditMode(value);
-          }}
-        />
-      </div>
-      <div class="flex w-full justify-between">
-        <CollectionsLane {node} />
-      </div>
-    </section>
-  {/if}
-  <section
-    class={cn("overflow-y-auto w-full flex flex-col gap-6 cw:px-2 px-3 pb-6", {
-      "pt-4 cw:pt-3": isTitleInContextZone || isBesideContent
-    })}
-    data-testid="node-overview-panel"
+{#snippet detailsSection()}
+  <OverviewSection
+    title="Details"
+    actionIcon="ph:file-light"
+    actionLabel="Open metadata"
+    actionTestId="overview-details-metadata"
+    onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
+    testId="overview-details"
   >
-    {#if "url" in $node && $node.url}
-      <div class="w-full">
-        {#if socialPostNodeTypeList.has($node.contentType)}
-          <SocialPostActions node={$node} />
-        {:else}
-          <WebNodeUrlSegment url={$node.url} />
-        {/if}
-      </div>
-    {/if}
-    <PropertiesPane
-      item={node}
-      resource={Resource.node}
-      isPinnedOnly={true}
-      parentBgIndex={bgIndex}
-      onShowAll={() => node.switchPanel(ResourcePanelType.PROPERTIES)}
-    />
-    <OverviewSection
-      title="Side note"
-      actionIcon="expand"
-      actionLabel="Expand side note"
-      actionTestId="overview-side-note-expand"
-      onAction={expandSideNote}
-      testId="overview-side-note"
-    >
-      <button
-        type="button"
-        class={cn(
-          "flex w-full min-h-24 max-h-64 overflow-y-auto rounded-md px-3 py-2 text-left",
-          isBesideContent ? "bg-bgs2" : "bg-bgs1"
-        )}
-        use:focusById={notesInputId}
-      >
-        <InlineMarkdownTextInput
-          id={notesInputId}
-          placeholder="Write a side note…"
-          bind:content={_notes}
-          isReadOnly={isNotesReadOnly}
-          onDebouncedChange={onNotesChange}
-        />
-      </button>
-    </OverviewSection>
-    <OverviewSection
-      title="Details"
-      actionIcon="ph:file-light"
-      actionLabel="Open metadata"
-      actionTestId="overview-details-metadata"
-      onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
-      testId="overview-details"
-    >
+    {#if $design === "current"}
       <div class="w-full grid grid-cols-2 gap-2">
         {#if _label && typeof _label === "object" && "parent" in _label}
           <InfoCard
@@ -190,12 +143,7 @@
             value={_label.parent.label}
             parentBgIndex={bgIndex}
             span="col-span-2"
-            onclick={(e) => {
-              if (!_label?.parent.id) return;
-              navigation.resourceClickHandler(e, _label?.parent.id, {
-                origin: $node.id
-              });
-            }}
+            onclick={openParent}
           />
         {/if}
         <InfoCard
@@ -227,6 +175,185 @@
           />
         {/if}
       </div>
-    </OverviewSection>
+    {:else}
+      <div
+        class={cn("w-full", {
+          "flex flex-col": detailLook !== "pair",
+          "grid grid-cols-[auto_1fr] gap-x-6": detailLook === "pair"
+        })}
+      >
+        {#if _label && typeof _label === "object" && "parent" in _label}
+          <DetailRow
+            label="Parent"
+            icon="ph:folder-light"
+            look={detailLook}
+            value={_label.parent.label}
+            onclick={openParent}
+          />
+        {/if}
+        <DetailRow
+          label="Saved"
+          icon="ph:calendar-blank-light"
+          look={detailLook}
+          value={new Date($node.createdAt).toISOString()}
+          onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
+        />
+        {#if $node.updatedAt}
+          <DetailRow
+            label="Updated"
+            icon="ph:clock-clockwise-light"
+            look={detailLook}
+            value={new Date($node.updatedAt).toISOString()}
+            onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
+          />
+        {/if}
+        <DetailRow
+          label="Links"
+          icon="ph:link-simple-light"
+          look={detailLook}
+          value={$node.links?.length || 0}
+          onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
+        />
+        {#if canHaveTraces.includes($node.contentType)}
+          <DetailRow
+            label="Bookmarks"
+            icon="ph:bookmark-simple-light"
+            look={detailLook}
+            value={$node.clips?.length || 0}
+            onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
+          />
+        {/if}
+      </div>
+    {/if}
+  </OverviewSection>
+{/snippet}
+
+{#snippet sideNoteInput(placeholder: string)}
+  <InlineMarkdownTextInput
+    id={notesInputId}
+    {placeholder}
+    bind:content={_notes}
+    isReadOnly={isNotesReadOnly}
+    onDebouncedChange={onNotesChange}
+  />
+{/snippet}
+
+{#snippet sideNoteSection()}
+  <OverviewSection
+    title="Side note"
+    actionIcon="expand"
+    actionLabel="Expand side note"
+    actionTestId="overview-side-note-expand"
+    onAction={expandSideNote}
+    testId="overview-side-note"
+  >
+    <button
+      type="button"
+      class={cn(
+        "flex w-full max-h-64 overflow-y-auto text-left",
+        $design === "canvas"
+          ? "min-h-16 py-1"
+          : $design === "cards"
+            ? "min-h-20 py-1"
+            : [
+                "min-h-24 rounded-md px-3 py-2",
+                isBesideContent ? "bg-bgs2" : "bg-bgs1"
+              ]
+      )}
+      use:focusById={notesInputId}
+    >
+      {@render sideNoteInput("Write a side note…")}
+    </button>
+  </OverviewSection>
+{/snippet}
+
+{#snippet sideNoteComposer()}
+  <div
+    class="mt-auto sticky bottom-0 pt-4 pb-1 bg-bgs1"
+    data-testid="overview-side-note"
+  >
+    <div
+      class="flex items-start gap-2 w-full rounded-xl border border-brs2 bg-bgs1 shadow-sm pl-3 pr-1.5 py-1.5 focus-within:border-aps1"
+    >
+      <span class="flex pt-1.5 text-fgs3">
+        <Icon icon="ph:pencil-simple-line-light" size={Size.sm} />
+      </span>
+      <button
+        type="button"
+        class="flex flex-1 min-h-9 max-h-48 overflow-y-auto py-1 text-left"
+        use:focusById={notesInputId}
+      >
+        {@render sideNoteInput("Add a side note…")}
+      </button>
+      <Button
+        icon="expand"
+        tooltip="Expand side note"
+        ariaLabel="Expand side note"
+        size={Size.xs}
+        style={ButtonStyle.PLAIN}
+        testId="overview-side-note-expand"
+        onclick={expandSideNote}
+      />
+    </div>
+  </div>
+{/snippet}
+
+<div
+  class={cn("flex flex-col w-full h-full", {
+    "bg-bgs2": !isBesideContent && $design === "current"
+  })}
+>
+  {#if !isTitleInContextZone && !isBesideContent}
+    <section class="flex flex-col cw:px-2 px-3 pb-6">
+      <div class="flex w-full justify-between py-2">
+        <NodeTitle
+          node={$node}
+          onLabelChange={() => {
+            if ($node.label !== undefined) node.modify({ label: $node.label });
+          }}
+          onEditModeChange={(value) => {
+            node.toggleEditMode(value);
+          }}
+        />
+      </div>
+      <div class="flex w-full justify-between">
+        <CollectionsLane {node} />
+      </div>
+    </section>
+  {/if}
+  <section
+    class={cn("overflow-y-auto w-full flex flex-col", {
+      "gap-6 cw:px-2 px-3 pb-6": $design === "current",
+      "gap-7 px-5 pb-6 pt-3": $design === "canvas",
+      "gap-3 px-3 pb-4 pt-1": $design === "cards",
+      "gap-8 px-6 pb-4 pt-3 h-full": $design === "sheet",
+      "pt-4 cw:pt-3":
+        $design === "current" && (isTitleInContextZone || isBesideContent)
+    })}
+    data-testid="node-overview-panel"
+  >
+    {#if "url" in $node && $node.url}
+      <div class="w-full">
+        {#if socialPostNodeTypeList.has($node.contentType)}
+          <SocialPostActions node={$node} />
+        {:else}
+          <WebNodeUrlSegment url={$node.url} />
+        {/if}
+      </div>
+    {/if}
+    <PropertiesPane
+      item={node}
+      resource={Resource.node}
+      isPinnedOnly={true}
+      parentBgIndex={bgIndex}
+      onShowAll={() => node.switchPanel(ResourcePanelType.PROPERTIES)}
+    />
+    {#if $design === "sheet"}
+      {@render detailsSection()}
+      {@render sideNoteComposer()}
+    {:else}
+      {@render sideNoteSection()}
+      {@render detailsSection()}
+    {/if}
   </section>
 </div>

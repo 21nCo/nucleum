@@ -1,10 +1,6 @@
 <script lang="ts">
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
-  import {
-    rightPanelFrame,
-    rightPanelFrameClass
-  } from "@nucleum/features/records/right-panel-frame";
-  import { elementControlShape as frameShape } from "@21n/ui/environment/control-shape";
+  import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import {
     ReadingWidth,
     resolveReadingWidth
@@ -411,9 +407,10 @@
           {/if}
 
           {#if isOverviewPanelShown}
-            <div
-              class={`flex flex-col shrink-0 ${$rightPanelFrame === "card" && $frameShape.isFramed ? "" : "h-full"} ${rightPanelFrameClass($rightPanelFrame, $frameShape)}`}
-              data-testid="node-right-panel"
+            <RightPanelSurface
+              class="flex flex-col h-full shrink-0"
+              currentClass="border-l border-l-brs2"
+              testId="node-right-panel"
             >
               {#if panelHeader}
                 {@render panelHeader()}
@@ -427,7 +424,7 @@
                   </aside>
                 {/if}
               </div>
-            </div>
+            </RightPanelSurface>
           {:else if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
             <div class="flex max-w-sm px-1">
               <TableOfContents
