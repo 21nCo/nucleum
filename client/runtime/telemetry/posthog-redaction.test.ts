@@ -18,11 +18,11 @@ describe("PostHog redaction at the SDK boundary", () => {
   const redirect = `https://app.example.test/notes?next=${encodeURIComponent(encodeURIComponent(relative))}`;
 
   it.each([
-    ["relative share URL", relative, "/share?id=1"],
+    ["relative share URL", relative, "/share"],
     [
       "encoded redirect",
       redirect,
-      encodeURIComponent(encodeURIComponent("/share?id=1"))
+      `next=${encodeURIComponent(encodeURIComponent("/share"))}`
     ],
     ["single-quoted token", `token='${CREDENTIAL} with spaces'`, "token"],
     [
@@ -55,7 +55,7 @@ describe("PostHog redaction at the SDK boundary", () => {
     [
       "double-encoded path-relative redirect",
       `${ORIGIN}/notes?next=${encodeURIComponent(encodeURIComponent(`./share?id=1#${CREDENTIAL}`))}`,
-      encodeURIComponent(encodeURIComponent("./share?id=1"))
+      `next=${encodeURIComponent(encodeURIComponent("./share"))}`
     ],
     [
       "fragment marker encoded once inside a redirect",
@@ -233,13 +233,15 @@ describe("PostHog redaction of URL parameter values", () => {
       (character) =>
         `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
     ).join("");
-  const inNextRedirect = (target: string) => ({
+  const inNextRedirect = (target: string, reference: string) => ({
     value: `${ORIGIN}/login?next=${target}`,
-    kept: `${ORIGIN}/login?next=`
+    kept: `${ORIGIN}/login?next=`,
+    decodedRoute: `${ORIGIN}/login?next=${reference}`
   });
-  const atTopLevel = (target: string) => ({
+  const atTopLevel = (target: string, reference: string) => ({
     value: target,
-    kept: target.slice(0, target.indexOf("?") + 1)
+    kept: reference,
+    decodedRoute: reference
   });
   const caseMatrix = (
     form: string,
@@ -257,7 +259,10 @@ describe("PostHog redaction of URL parameter values", () => {
           levels,
           form,
           decodedKept: "",
-          ...place(build(shapes[shape as keyof typeof shapes], payload, levels))
+          ...place(
+            build(shapes[shape as keyof typeof shapes], payload, levels),
+            shapes[shape as keyof typeof shapes]
+          )
         }))
       )
     );
@@ -313,7 +318,7 @@ describe("PostHog redaction of URL parameter values", () => {
         atTopLevel,
         topLevelShapes
       )
-    ].map((entry) => ({ ...entry, decodedKept: "id=1" }))
+    ].map((entry) => ({ ...entry, decodedKept: entry.decodedRoute }))
   );
   const credentialPayloads = payloads.filter(
     (payload) => payload !== "fragment"
@@ -387,6 +392,75 @@ describe("PostHog redaction of URL parameter values", () => {
     }
   );
 
+  const routeQueries: Record<string, string> = {
+    ...Object.fromEntries(
+      payloads.map((payload) => [payload, withPayload("", payload)])
+    ),
+    "fragment at two depths": `?id=1%2523${CREDENTIAL}%23s`,
+    "fragment at two deeper depths": `?id=1%252523${CREDENTIAL}%2523s%23t`
+  };
+  const routePlacements: Record<
+    string,
+    {
+      shapeNames: string[];
+      place: (target: string, route: string) => Record<string, string>;
+    }
+  > = {
+    "inside next= after an ordinary parameter": {
+      shapeNames: credentialRouteShapes,
+      place: (target, route) => ({
+        value: `${ORIGIN}/login?id=1&next=${target}`,
+        expected: `${ORIGIN}/login?id=1&next=${route}`
+      })
+    },
+    "at the top level": {
+      shapeNames: topLevelShapes,
+      place: (target, route) => ({ value: target, expected: route })
+    },
+    ...Object.fromEntries(
+      [1, 2].map((levels) => [
+        `in a parameter name encoded ${levels} times`,
+        {
+          shapeNames: credentialRouteShapes,
+          place: (target: string, route: string) => ({
+            value: `${ORIGIN}/notes?${encodeTimes(target, levels)}=1&id=1`,
+            expected: `${ORIGIN}/notes?${encodeTimes(route, levels)}=[redacted]&id=1`
+          })
+        }
+      ])
+    ),
+    "in free text": {
+      shapeNames: credentialRouteShapes.filter(
+        (shape) => !shape.startsWith("bare")
+      ),
+      place: (target, route) => ({
+        value: `see ${target} now`,
+        expected: `see ${route} now`
+      })
+    }
+  };
+  const credentialRouteCases = Object.entries(routePlacements).flatMap(
+    ([placement, { shapeNames, place }]) =>
+      caseMatrix(
+        placement,
+        Object.keys(routeQueries),
+        [0, 1, 2],
+        (reference, payload, levels) =>
+          reference + encodeTimes(routeQueries[payload], levels),
+        place,
+        shapeNames
+      )
+  );
+
+  it.each(credentialRouteCases)(
+    "keeps only the route of a $shape URL carrying a $payload $form, its query encoded $levels times",
+    ({ value, expected }) => {
+      const redacted = expectStableRedaction(value);
+      expect(decodeFully(redacted)).not.toContain(CREDENTIAL);
+      expect(redacted).toBe(expected);
+    }
+  );
+
   const ordinaryQueries = [
     "q=C%23",
     "q=C%2523",
@@ -397,7 +471,9 @@ describe("PostHog redaction of URL parameter values", () => {
     "statusCode=401&errorCode=invalid&postcode=1234&encode=true",
     "flag",
     "x=1&flag",
-    "a%20b"
+    "a%20b",
+    "q=C%23&id=1",
+    "q=C%2523x%23y&id=1"
   ];
   const preservationCases = ordinaryQueries.flatMap((query) => {
     const plain = `${ORIGIN}/notes?${query}`;
@@ -469,7 +545,7 @@ describe("PostHog redaction of URL parameter values", () => {
     [
       "a redirect whose query and fragment are encoded after a literal path",
       `${ORIGIN}/login?next=/share%3Fid%3D1%23token%3D${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/share%3Fid%3D1`
+      `${ORIGIN}/login?next=/share`
     ],
     [
       "a redirect whose fragment is encoded after a literal path",
@@ -479,12 +555,12 @@ describe("PostHog redaction of URL parameter values", () => {
     [
       "an absolute redirect whose query is encoded after a literal path",
       `${ORIGIN}/login?next=${ORIGIN}/oauth/google%3Fcode%3D${CREDENTIAL}`,
-      `${ORIGIN}/login?next=${ORIGIN}/oauth/google%3Fcode%3D%5Bredacted%5D`
+      `${ORIGIN}/login?next=${ORIGIN}/oauth/google`
     ],
     [
       "a redirect whose parameter name is encoded twice",
       `${ORIGIN}/login?next=/oauth/google?%2563ode=${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/oauth/google?%2563ode=[redacted]`
+      `${ORIGIN}/login?next=/oauth/google`
     ],
     [
       "a redirect whose fragment is encoded twice after a literal path",
@@ -494,12 +570,12 @@ describe("PostHog redaction of URL parameter values", () => {
     [
       "a redirect whose pair delimiters are encoded",
       `${ORIGIN}/login?next=/share?id%3D1%23token%3D${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/share?id%3D1`
+      `${ORIGIN}/login?next=/share`
     ],
     [
       "a redirect whose encoded pair has a twice-encoded name",
       `${ORIGIN}/login?next=/oauth/google?%2563ode%3D${CREDENTIAL}%26id%3D1`,
-      `${ORIGIN}/login?next=/oauth/google?%2563ode%3D%5Bredacted%5D%26id%3D1`
+      `${ORIGIN}/login?next=/oauth/google`
     ],
     [
       "a redirect whose credential pair follows an encoded &",
@@ -509,12 +585,12 @@ describe("PostHog redaction of URL parameter values", () => {
     [
       "a URL whose pair delimiters are encoded",
       `${ORIGIN}/share?id%3D1%23token%3D${CREDENTIAL}`,
-      `${ORIGIN}/share?id%3D1`
+      `${ORIGIN}/share`
     ],
     [
       "a URL whose credential pair is encoded",
       `${ORIGIN}/oauth/cb?code%3D${CREDENTIAL}`,
-      `${ORIGIN}/oauth/cb?code%3D%5Bredacted%5D`
+      `${ORIGIN}/oauth/cb`
     ],
     [
       "an encoded credential pair after a literal pair",
@@ -529,32 +605,87 @@ describe("PostHog redaction of URL parameter values", () => {
     [
       "a share redirect whose fragment is encoded below its query",
       `${ORIGIN}/login?next=/share?id=1%23${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/share?id=1`
+      `${ORIGIN}/login?next=/share`
     ],
     [
       "a share URL whose fragment is encoded below its query",
       `${ORIGIN}/share?id=1%23${CREDENTIAL}`,
-      `${ORIGIN}/share?id=1`
+      `${ORIGIN}/share`
     ],
     [
       "an OAuth redirect whose fragment is encoded below its query",
       `${ORIGIN}/login?next=/oauth/cb?x=1%23${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/oauth/cb?x=1`
+      `${ORIGIN}/login?next=/oauth/cb`
     ],
     [
       "an encoded share redirect whose fragment is encoded once more",
       `${ORIGIN}/login?next=%2Fshare%3Fid%3D1%2523${CREDENTIAL}`,
-      `${ORIGIN}/login?next=%2Fshare%3Fid%3D1`
+      `${ORIGIN}/login?next=%2Fshare`
     ],
     [
       "an absolute share redirect whose fragment is encoded below its query",
       `${ORIGIN}/login?next=${ORIGIN}/share?id=1%23${CREDENTIAL}`,
-      `${ORIGIN}/login?next=${ORIGIN}/share?id=1`
+      `${ORIGIN}/login?next=${ORIGIN}/share`
     ],
     [
       "a nested share redirect whose fragment is encoded twice below its query",
       `${ORIGIN}/login?next=/share/x?id=1%2523${CREDENTIAL}`,
-      `${ORIGIN}/login?next=/share/x?id=1`
+      `${ORIGIN}/login?next=/share/x`
+    ],
+    [
+      "a share URL with fragments at two depths",
+      `/share?id=1%2523${CREDENTIAL}%23section`,
+      "/share"
+    ],
+    [
+      "an absolute share URL with fragments at two depths",
+      `${ORIGIN}/share?id=1%2523${CREDENTIAL}%23section`,
+      `${ORIGIN}/share`
+    ],
+    [
+      "a share redirect with fragments at two depths",
+      `/login?next=/share?id=1%2523${CREDENTIAL}%23section`,
+      "/login?next=/share"
+    ],
+    [
+      "an OAuth URL with fragments at two depths",
+      `/oauth/cb?x=1%2523${CREDENTIAL}%23s`,
+      "/oauth/cb"
+    ],
+    [
+      "a share URL with fragments at two depths in text",
+      `see /share?id=1%2523${CREDENTIAL}%23s now`,
+      "see /share now"
+    ],
+    [
+      "an encoded share redirect with fragments at two depths",
+      `${ORIGIN}/notes?next=%2Fshare%3Fid%3D1%252523${CREDENTIAL}%2523s&id=1`,
+      `${ORIGIN}/notes?next=%2Fshare&id=1`
+    ],
+    [
+      "an encoded share redirect with fragments at two depths on /login",
+      `/login?next=%2Fshare%3Fid%3D1%252523${CREDENTIAL}%2523s`,
+      "/login?next=%2Fshare"
+    ],
+    [
+      "a share URL with fragments at two depths in a parameter name",
+      `${ORIGIN}/notes?%2Fshare%3Fid%3D1%252523${CREDENTIAL}%2523s=1&id=1`,
+      `${ORIGIN}/notes?%2Fshare=[redacted]&id=1`
+    ],
+    [
+      "a share URL with an encoded fragment in a parameter name",
+      `${ORIGIN}/notes?%2Fshare%3Fid%3D1%2523${CREDENTIAL}=1&id=1`,
+      `${ORIGIN}/notes?%2Fshare=[redacted]&id=1`
+    ],
+    [
+      "a share URL in a literal parameter name",
+      `${ORIGIN}/notes?/share?id=1%2523${CREDENTIAL}%23s=1&id=1`,
+      `${ORIGIN}/notes?/share=[redacted]&id=1`
+    ],
+    [
+      "a parameter named after a route",
+      `${ORIGIN}/notes?share=1&id=1`,
+      `${ORIGIN}/notes?share=1&id=1`
     ]
   ])("handles %s", (_label, value, expected) => {
     expect(expectStableRedaction(value)).toBe(expected);

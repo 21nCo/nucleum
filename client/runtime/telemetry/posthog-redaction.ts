@@ -294,25 +294,41 @@ function isCredentialName(key: string) {
  * Removes the fragment, userinfo and credential parameters from an absolute,
  * protocol-relative, root-relative or path-relative URL, including every
  * redirect nested in its parameter values and every URL encoded in the part
- * before its first literal `?`. Only those bytes change, so the result keeps
- * its encoding and a second pass returns it unchanged.
+ * before its first literal `?`. A public-link or OAuth URL keeps only its
+ * route path. Only those bytes change, so the result keeps its encoding and a
+ * second pass returns it unchanged.
  */
 function redactCaptureUrl(candidate: string, depth = 0): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
+  const { reference, query } = splitCaptureUrl(candidate);
+  const path = redactEncodedReference(reference, depth);
+  if (query === null || isCredentialRoute(reference)) return path;
+  return `${path}?${redactQuery(query, depth).text}`;
+}
+
+/** Splits a URL without its fragment and userinfo at its first literal `?`. */
+function splitCaptureUrl(candidate: string) {
   const url = cutFragment(candidate).replace(URL_USERINFO, "$1");
   const queryStart = url.indexOf("?");
-  const end = queryStart < 0 ? url.length : queryStart;
-  const reference = redactEncodedReference(url.slice(0, end), depth);
-  if (queryStart < 0) return reference;
-  const route = isCredentialRoute(url.slice(0, end));
-  const query = redactQuery(url.slice(queryStart + 1), depth, route);
-  return `${reference}?${query.text}`;
+  if (queryStart < 0) return { reference: url, query: null };
+  return {
+    reference: url.slice(0, queryStart),
+    query: url.slice(queryStart + 1)
+  };
+}
+
+/** True when one decoded level is a URL to a public-link or OAuth route. */
+function isCredentialRouteUrl(value: string) {
+  return (
+    classifyDecodedValue(value) === "url" &&
+    isCredentialRoute(splitCaptureUrl(value).reference)
+  );
 }
 
 /**
  * True when a URL reference, at any decoding level, resolves to a public-link
- * or OAuth route, whose credential travels in the fragment. A level that
- * cannot be decoded or parsed counts as one, failing closed.
+ * or OAuth route, whose credential travels in the query or fragment. A level
+ * that cannot be decoded or parsed counts as one, failing closed.
  */
 function isCredentialRoute(reference: string) {
   if (isSensitiveUrl(reference)) return true;
@@ -357,20 +373,14 @@ interface RedactedKey extends RedactedQuery {
  * Redacts a query split on its literal `&` and `=`. A key, or a pair without
  * a literal `=`, may hide further pairs behind percent-encoding, so it is
  * decoded level by level and parsed again; a `#` found there ends the query.
- * On a credential route a `#` at any decoding level of a value ends it too.
  */
-function redactQuery(
-  query: string,
-  depth: number,
-  credentialRoute: boolean
-): RedactedQuery {
+function redactQuery(query: string, depth: number): RedactedQuery {
   const kept: string[] = [];
   for (const pair of query.split("&")) {
     const separator = pair.indexOf("=");
     const key = redactQueryKey(
       separator < 0 ? pair : pair.slice(0, separator),
-      depth,
-      credentialRoute
+      depth
     );
     if (key.fragment)
       return { text: [...kept, key.text].join("&"), fragment: true };
@@ -379,48 +389,22 @@ function redactQuery(
       continue;
     }
     const rawValue = pair.slice(separator + 1);
-    if (key.credential) {
-      kept.push(
-        `${key.text}=${isRedactionMarker(rawValue) ? rawValue : REDACTED}`
-      );
-      continue;
-    }
-    const value = credentialRoute
-      ? cutEncodedFragment(rawValue, depth + 1)
-      : { text: rawValue, fragment: false };
-    kept.push(`${key.text}=${redactParameterValue(value.text, depth + 1)}`);
-    if (value.fragment) return { text: kept.join("&"), fragment: true };
+    const value = !key.credential
+      ? redactParameterValue(rawValue, depth + 1)
+      : isRedactionMarker(rawValue)
+        ? rawValue
+        : REDACTED;
+    kept.push(`${key.text}=${value}`);
   }
   return { text: kept.join("&"), fragment: false };
-}
-
-/**
- * Cuts a raw value at the first `#` found at any decoding level, writing the
- * cut back at its original depth; a malformed or too deep level is the marker.
- */
-function cutEncodedFragment(raw: string, depth: number): RedactedQuery {
-  if (depth > MAX_URL_DEPTH) return { text: REDACTED, fragment: false };
-  const fragmentStart = raw.indexOf("#");
-  if (fragmentStart >= 0)
-    return { text: raw.slice(0, fragmentStart), fragment: true };
-  if (!PERCENT_ENCODED.test(raw)) return { text: raw, fragment: false };
-  const level = decodeLevel(raw);
-  if (!level) return { text: REDACTED, fragment: false };
-  const inner = cutEncodedFragment(level.points.join(""), depth + 1);
-  if (!inner.fragment) return { text: raw, fragment: false };
-  return { text: writeBackLevel(raw, level, inner.text), fragment: true };
 }
 
 /**
  * Redacts a raw parameter key. It is a credential when any encoding level
  * names one or when the pair its literal value continues is a credential.
  */
-function redactQueryKey(
-  rawKey: string,
-  depth: number,
-  credentialRoute: boolean
-): RedactedKey {
-  const nested = redactKeyLevels(rawKey, depth, credentialRoute);
+function redactQueryKey(rawKey: string, depth: number): RedactedKey {
+  const nested = redactKeyLevels(rawKey, depth);
   return {
     ...nested,
     credential: isCredentialKey(rawKey) || nested.credential
@@ -428,44 +412,47 @@ function redactQueryKey(
 }
 
 /**
- * Decodes a raw key level by level. A level that shows an `=`, `&` or `#` is
- * parsed as a query and written back at its original depth; a malformed or
- * too deep level becomes the marker.
+ * Decodes a raw key level by level. A level that is a public-link or OAuth URL
+ * keeps only its route path, and when it carried more than that path the key
+ * is a credential, so the value that continues it is too. A level that
+ * shows an `=`, `&` or `#` is parsed as a query. Both are written back at
+ * their original depth; a malformed or too deep level becomes the marker.
  */
-function redactKeyLevels(
-  raw: string,
-  depth: number,
-  credentialRoute: boolean
-): RedactedKey {
+function redactKeyLevels(raw: string, depth: number): RedactedKey {
   const marker = { text: REDACTED, fragment: false, credential: true };
   if (depth > MAX_URL_DEPTH) return marker;
+  if (isCredentialRouteUrl(raw)) {
+    const text = redactCaptureUrl(raw, depth);
+    return {
+      text,
+      fragment: false,
+      credential: text !== raw || /[?#]/.test(raw)
+    };
+  }
   if (!PERCENT_ENCODED.test(raw))
     return { text: raw, fragment: false, credential: false };
   const level = decodeLevel(raw);
   if (!level) return marker;
   const decoded = level.points.join("");
-  const inner = QUERY_DELIMITER.test(decoded)
-    ? redactEncodedQuery(decoded, depth + 1, credentialRoute)
-    : redactKeyLevels(decoded, depth + 1, credentialRoute);
+  const inner =
+    QUERY_DELIMITER.test(decoded) && !isCredentialRouteUrl(decoded)
+      ? redactEncodedQuery(decoded, depth + 1)
+      : redactKeyLevels(decoded, depth + 1);
   return { ...inner, text: writeBackLevel(raw, level, inner.text) };
 }
 
 /** Redacts a decoded key level that holds query delimiters. */
-function redactEncodedQuery(
-  decoded: string,
-  depth: number,
-  credentialRoute: boolean
-): RedactedKey {
+function redactEncodedQuery(decoded: string, depth: number): RedactedKey {
   const fragmentStart = decoded.indexOf("#");
   const query = fragmentStart < 0 ? decoded : decoded.slice(0, fragmentStart);
-  const redacted = redactQuery(query, depth, credentialRoute);
+  const redacted = redactQuery(query, depth);
   const tail = query.slice(query.lastIndexOf("&") + 1);
   const tailSeparator = tail.indexOf("=");
   const tailKey = tailSeparator < 0 ? tail : tail.slice(0, tailSeparator);
   return {
     text: redacted.text,
     fragment: fragmentStart >= 0 || redacted.fragment,
-    credential: redactQueryKey(tailKey, depth, credentialRoute).credential
+    credential: redactQueryKey(tailKey, depth).credential
   };
 }
 

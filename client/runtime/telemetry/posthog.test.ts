@@ -97,22 +97,49 @@ describe("PostHog before_send credential filter", () => {
   beforeEach(() => goTo("/"));
 
   it.each([
-    ["public-link token in the fragment", `/share?id=1#token=${LINK_TOKEN}`],
-    ["session token query", `/notes?id=1&token=${LINK_TOKEN}`],
-    ["OAuth code", `/oauth/google?id=1&code=${OAUTH_CODE}`],
-    ["OAuth state", `/oauth/google?id=1&state=${OAUTH_STATE}`],
-    ["access token", `/notes?id=1&access_token=${ACCESS_TOKEN}`],
+    [
+      "public-link token in the fragment",
+      `/share?id=1#token=${LINK_TOKEN}`,
+      "/share"
+    ],
+    [
+      "session token query",
+      `/notes?id=1&token=${LINK_TOKEN}`,
+      "/notes?id=1&token=[redacted]"
+    ],
+    ["OAuth code", `/oauth/google?id=1&code=${OAUTH_CODE}`, "/oauth/google"],
+    ["OAuth state", `/oauth/google?id=1&state=${OAUTH_STATE}`, "/oauth/google"],
+    [
+      "access token",
+      `/notes?id=1&access_token=${ACCESS_TOKEN}`,
+      "/notes?id=1&access_token=[redacted]"
+    ],
     [
       "access token in the fragment",
-      `/notes?id=1#access_token=${ACCESS_TOKEN}`
+      `/notes?id=1#access_token=${ACCESS_TOKEN}`,
+      "/notes?id=1"
     ],
-    ["percent-encoded code name", `/oauth/google?id=1&%63ode=${OAUTH_CODE}`],
-    ["camelCase session token", `/notes?id=1&authToken=${SESSION_TOKEN}`],
+    [
+      "percent-encoded code name",
+      `/oauth/google?id=1&%63ode=${OAUTH_CODE}`,
+      "/oauth/google"
+    ],
+    [
+      "camelCase session token",
+      `/notes?id=1&authToken=${SESSION_TOKEN}`,
+      "/notes?id=1&authToken=[redacted]"
+    ],
     [
       "public-link fragment encoded below a redirect's query",
-      `/login?next=/share?id=1%23${LINK_TOKEN}`
+      `/login?next=/share?id=1%23${LINK_TOKEN}`,
+      "/login?next=/share"
+    ],
+    [
+      "public-link fragments at two depths in a redirect",
+      `/login?next=/share?id=1%2523${LINK_TOKEN}%23section`,
+      "/login?next=/share"
     ]
-  ])("strips the %s from every URL property", (_label, path) => {
+  ])("strips the %s from every URL property", (_label, path, kept) => {
     const { filter } = createFilter();
     const url = `${ORIGIN}${path}`;
     const result = filter.beforeSend({
@@ -125,8 +152,7 @@ describe("PostHog before_send credential filter", () => {
     } as CaptureResult);
 
     expectNoSecret(result);
-    expect(result?.properties.$current_url).toContain("id=1");
-    expect(result?.properties.$current_url).not.toContain("#");
+    expect(result?.properties.$current_url).toBe(`${ORIGIN}${kept}`);
     expect(result?.properties.token).toBe(PROJECT_KEY);
   });
 
@@ -458,7 +484,8 @@ describe("sanitizePersistedProperties", () => {
       $initial_person_info: {
         r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
         u: `${ORIGIN}/share?id=1#token=${LINK_TOKEN}`,
-        n: `${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`
+        n: `${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`,
+        m: `${ORIGIN}/login?next=/share?id=1%2523${LINK_TOKEN}%23section`
       },
       $stored_person_properties: { authToken: SESSION_TOKEN }
     });
@@ -467,8 +494,9 @@ describe("sanitizePersistedProperties", () => {
     expect(store.register).toHaveBeenCalledTimes(2);
     expectNoSecret(store.props);
     expect(store.props.$initial_person_info).toMatchObject({
-      u: `${ORIGIN}/share?id=1`,
-      n: `${ORIGIN}/login?next=/share?id=1`
+      u: `${ORIGIN}/share`,
+      n: `${ORIGIN}/login?next=/share`,
+      m: `${ORIGIN}/login?next=/share`
     });
     expect(store.props.distinct_id).toBe("test-distinct-id");
   });
@@ -493,7 +521,7 @@ describe("sanitizePersistedProperties", () => {
     expect(store.props).not.toHaveProperty("$stored_person_properties");
     expectNoSecret(store.props);
     expect(store.props.$initial_person_info).toEqual({
-      r: `${ORIGIN}/oauth/google?code=[redacted]`
+      r: `${ORIGIN}/oauth/google`
     });
   });
 
@@ -742,7 +770,8 @@ describe("installPosthogTelemetry", () => {
 
   it.each([
     { at: "Network error", params: { authToken: SESSION_TOKEN } },
-    `Redirect failed: ${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`
+    `Redirect failed: ${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`,
+    `Redirect failed: ${ORIGIN}/login?next=/share?id=1%2523${LINK_TOKEN}%23section`
   ])("captures errors as redacted payloads (%#)", (message) => {
     install(true);
     emitErrorLog({ message });
