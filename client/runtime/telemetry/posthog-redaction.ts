@@ -291,18 +291,32 @@ function isCredentialName(key: string) {
 /**
  * Removes the fragment, userinfo and credential parameters from an absolute,
  * protocol-relative, root-relative or path-relative URL, including every
- * redirect nested in its parameter values. Only those bytes change, so the
- * result keeps its encoding and a second pass returns it unchanged.
+ * redirect nested in its parameter values and every URL encoded in the part
+ * before its first literal `?`. Only those bytes change, so the result keeps
+ * its encoding and a second pass returns it unchanged.
  */
 function redactCaptureUrl(candidate: string, depth = 0): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
   const url = cutFragment(candidate).replace(URL_USERINFO, "$1");
   const queryStart = url.indexOf("?");
-  if (queryStart < 0) return url;
-  return (
-    url.slice(0, queryStart + 1) +
-    redactQuery(url.slice(queryStart + 1), depth)
-  );
+  const end = queryStart < 0 ? url.length : queryStart;
+  const reference = redactEncodedReference(url.slice(0, end), depth);
+  if (queryStart < 0) return reference;
+  return `${reference}?${redactQuery(url.slice(queryStart + 1), depth)}`;
+}
+
+/**
+ * Decodes the part of a URL before its first literal `?` one level at a time
+ * and redacts each level as a URL, so a `?`, `#` or userinfo hidden by
+ * percent-encoding is treated like a literal one. An encoded `#` or `?` in a
+ * path segment is therefore cut or parsed too, which fails closed.
+ */
+function redactEncodedReference(reference: string, depth: number): string {
+  if (!PERCENT_ENCODED.test(reference)) return reference;
+  const level = decodeLevel(reference);
+  if (!level) return REDACTED;
+  const decoded = level.points.join("");
+  return writeBackLevel(reference, level, redactCaptureUrl(decoded, depth + 1));
 }
 
 function redactQuery(query: string, depth: number) {
@@ -313,8 +327,7 @@ function redactQuery(query: string, depth: number) {
       if (separator < 0) return pair;
       const rawKey = pair.slice(0, separator);
       const rawValue = pair.slice(separator + 1);
-      const key = decodeLevel(rawKey.replaceAll("+", " "));
-      if (key && !isCredentialName(key.points.join("")))
+      if (!isCredentialKey(rawKey))
         return `${rawKey}=${redactParameterValue(rawValue, depth + 1)}`;
       return isRedactionMarker(rawValue) ? pair : `${rawKey}=${REDACTED}`;
     })
@@ -322,12 +335,27 @@ function redactQuery(query: string, depth: number) {
 }
 
 /**
+ * True when any encoding level of a raw parameter key is a credential name,
+ * so `%2563ode` counts as `code`; a malformed or too deep key fails closed.
+ */
+function isCredentialKey(rawKey: string) {
+  let key = rawKey.replaceAll("+", " ");
+  for (let depth = 0; depth <= MAX_URL_DEPTH; depth++) {
+    const level = decodeLevel(key);
+    if (!level) return true;
+    key = level.points.join("");
+    if (isCredentialName(key)) return true;
+    if (!PERCENT_ENCODED.test(key)) return false;
+  }
+  return true;
+}
+
+/**
  * Sanitizes one raw parameter value at every encoding level. A level that is
- * a URL reference is redacted as a URL, whose own parameters carry any deeper
- * levels. Any other level is text: credential assignments in it are redacted,
- * a `#` is kept, and a remaining percent-encoded level is decoded and
- * classified again. A changed level is written back by re-encoding only the
- * span that differs, so untouched bytes keep their original encoding.
+ * a URL reference is redacted as a URL, whose own parameters and encoded
+ * reference carry any deeper levels. Any other level is text: credential
+ * assignments in it are redacted, a `#` is kept, and a remaining
+ * percent-encoded level is decoded and classified again.
  */
 function redactParameterValue(raw: string, depth: number): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
@@ -337,14 +365,30 @@ function redactParameterValue(raw: string, depth: number): string {
   const level = decodeLevel(sanitized);
   if (!level) return REDACTED;
   const decoded = level.points.join("");
-  const inner = Array.from(redactParameterValue(decoded, depth + 1));
-  if (inner.join("") === decoded) return sanitized;
+  return writeBackLevel(
+    sanitized,
+    level,
+    redactParameterValue(decoded, depth + 1)
+  );
+}
+
+/**
+ * Writes a redacted decoded level back into its raw text by re-encoding only
+ * the span that differs, so untouched bytes keep their original encoding.
+ */
+function writeBackLevel(
+  raw: string,
+  level: { points: string[]; offsets: number[] },
+  redacted: string
+) {
+  if (redacted === level.points.join("")) return raw;
+  const inner = Array.from(redacted);
   const prefix = commonPrefixLength(level.points, inner);
   const suffix = commonSuffixLength(level.points, inner, prefix);
   return (
-    sanitized.slice(0, level.offsets[prefix]) +
+    raw.slice(0, level.offsets[prefix]) +
     encodeURIComponent(inner.slice(prefix, inner.length - suffix).join("")) +
-    sanitized.slice(level.offsets[level.points.length - suffix])
+    raw.slice(level.offsets[level.points.length - suffix])
   );
 }
 
