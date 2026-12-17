@@ -1,5 +1,5 @@
 {
-  "id": "19d8e1ff-7ecf-46c9-9661-4a7708b8f79f",
+  "id": "3ceb54d6-332c-48af-b640-1c8c8a169c61",
   "prevId": "b5fb8e88-31b4-4e5f-a36b-9927726001db",
   "version": "7",
   "dialect": "postgresql",
@@ -524,11 +524,77 @@
           "method": "btree",
           "with": {}
         },
+        "filefn_files_owner_list_idx": {
+          "name": "filefn_files_owner_list_idx",
+          "columns": [
+            {
+              "expression": "ownerId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tenantId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updatedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fileId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "filefn_files_tenant_idx": {
           "name": "filefn_files_tenant_idx",
           "columns": [
             {
               "expression": "tenantId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "filefn_files_tenant_list_idx": {
+          "name": "filefn_files_tenant_list_idx",
+          "columns": [
+            {
+              "expression": "tenantId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "visibility",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "updatedAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "fileId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -618,6 +684,12 @@
       "name": "filefn_upload_sessions",
       "schema": "",
       "columns": {
+        "admission": {
+          "name": "admission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "chunkSizeBytes": {
           "name": "chunkSizeBytes",
           "type": "integer",
@@ -798,6 +870,13 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
+        "filefn_upload_sessions_idempotencyKey_unique": {
+          "name": "filefn_upload_sessions_idempotencyKey_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "idempotencyKey"
+          ]
+        },
         "filefn_upload_sessions_uploadSessionId_unique": {
           "name": "filefn_upload_sessions_uploadSessionId_unique",
           "nullsNotDistinct": false,

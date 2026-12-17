@@ -21,7 +21,7 @@ RUN apt-get update \
 # The inherited job server resolves the same packages from /app/node_modules.
 # Both use the base image's sharp built against the system libvips.
 RUN npm install --prefix /app/nucleum --omit=dev --no-save --no-package-lock --ignore-scripts \
-    @filefn/server@0.7.5 @filefn/processing@0.4.2 \
+    @filefn/server@0.8.2 @filefn/processing@0.4.3 \
     @superfunctions/db@0.2.0 drizzle-orm@0.45.2 postgres@3.4.9 \
   && ln -sfn /app/nucleum/node_modules/@filefn/server /app/node_modules/@filefn/server \
   && ln -sfn /app/nucleum/node_modules/@filefn/processing /app/node_modules/@filefn/processing \
