@@ -333,6 +333,7 @@
         "ACCOUNT_CORS_ORIGINS": "https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
       },
       "envAllowlist": [
+        "ACCOUNT_LOCAL_HTTPS_PORT",
         "ACCOUNT_MEMORY_RATE_LIMIT"
       ],
       "health": {
@@ -356,12 +357,11 @@
       "ports": ["account-insouth"],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
+        "ACCOUNT_LOCAL_HTTPS_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "secretEnv": [
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "health": {
@@ -385,12 +385,11 @@
       "ports": ["account-useast"],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
+        "ACCOUNT_LOCAL_HTTPS_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "secretEnv": [
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "health": {
@@ -414,12 +413,11 @@
       "ports": ["account-euwest"],
       "envAllowlist": [
         "ACCOUNT_DEV_SECRETS_STORE_ID",
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
+        "ACCOUNT_LOCAL_HTTPS_PORT",
         "CLOUDFLARE_DEV_ACCOUNT_ID",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "secretEnv": [
-        "AUTHFN_TOTP_ENCRYPTION_KEY",
         "CLOUDFLARE_DEV_API_TOKEN"
       ],
       "health": {
@@ -438,18 +436,13 @@
         "--ip",
         "127.0.0.1",
         "--port",
-        "{{env.DEBUG_SINK_PORT}}"
+        "{{env.DEBUG_SINK_PORT}}",
+        "--var",
+        "DEBUG_SINK_ALLOW_UNAUTHENTICATED:true",
+        "--var",
+        "ALLOWED_ORIGINS:https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
       ],
       "ports": ["debug-sink"],
-      "envAllowlist": [
-        "DEBUG_SINK_ALLOW_UNAUTHENTICATED",
-        "DEBUG_SINK_READ_TOKEN",
-        "DEBUG_SINK_WRITE_TOKEN"
-      ],
-      "secretEnv": [
-        "DEBUG_SINK_READ_TOKEN",
-        "DEBUG_SINK_WRITE_TOKEN"
-      ],
       "health": {
         "type": "http",
         "port": "debug-sink",
@@ -495,6 +488,30 @@
       "domain": "debug-pre.memotron.app",
       "exact": true,
       "profiles": ["debug-pre", "all"]
+    },
+    "account-insouth-nucleum-sink-exact": {
+      "target": "account-insouth",
+      "domain": "account-insouth-local.nucleum.app",
+      "exact": true,
+      "path": "/debug-sink",
+      "match": "exact",
+      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+    },
+    "account-insouth-memotron-sink-exact": {
+      "target": "account-insouth",
+      "domain": "account-insouth-local.memotron.app",
+      "exact": true,
+      "path": "/debug-sink",
+      "match": "exact",
+      "profiles": ["local-node", "local-memory", "local-multi", "all"]
+    },
+    "account-insouth-pointron-sink-exact": {
+      "target": "account-insouth",
+      "domain": "account-insouth-local.pointron.app",
+      "exact": true,
+      "path": "/debug-sink",
+      "match": "exact",
+      "profiles": ["local-node", "local-memory", "local-multi", "all"]
     },
     "debug-sink-nucleum": {
       "target": "debug-sink",

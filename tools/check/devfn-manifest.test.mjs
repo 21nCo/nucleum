@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { renderConfig } from "../../services/account/scripts/wrangler-config.mjs";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -48,9 +49,11 @@ function parseCaddyfileRoutes(source) {
     if (currentHosts) {
       const handlePath = /^handle_path\s+([^\s{]+)\s*\{$/.exec(line);
       if (handlePath) {
+        const rawPattern = handlePath[1];
         currentPath = {
-          path: handlePath[1].replace(/\/\*$/, "") || "/",
-          stripPrefix: true
+          path: rawPattern.replace(/\/\*$/, "") || "/",
+          stripPrefix: true,
+          descendantsOnly: rawPattern.endsWith("/*")
         };
       }
 
@@ -61,6 +64,7 @@ function parseCaddyfileRoutes(source) {
             host,
             path: "/",
             stripPrefix: false,
+            descendantsOnly: false,
             port: Number(viteImport[1])
           });
         }
@@ -75,6 +79,7 @@ function parseCaddyfileRoutes(source) {
             host,
             path: currentPath?.path ?? "/",
             stripPrefix: currentPath?.stripPrefix ?? false,
+            descendantsOnly: currentPath?.descendantsOnly ?? false,
             port: Number(reverseProxy[1])
           });
         }
@@ -159,6 +164,34 @@ test("devfn.config.json covers every Caddyfile host, path route, and preferred u
       expected.port,
       `Preferred port for ${expected.host}${expected.path} must match Caddyfile (${expected.port})`
     );
+    if (expected.descendantsOnly) {
+      const fallbackRoute = caddyRoutes.find(
+        (candidate) =>
+          candidate.host === expected.host &&
+          candidate.path === "/" &&
+          !candidate.stripPrefix
+      );
+      assert.ok(fallbackRoute, `Expected root fallback route for ${expected.host}`);
+      const exactBareRoute = exactRoutes.find(({ spec }) => {
+        const routePath = (spec.path ?? "/").replace(/\/$/, "") || "/";
+        const expectedPath = expected.path.replace(/\/$/, "") || "/";
+        return (
+          spec.domain === expected.host &&
+          routePath === expectedPath &&
+          spec.match === "exact" &&
+          !spec.stripPrefix
+        );
+      });
+      assert.ok(
+        exactBareRoute,
+        `Missing exact route keeping bare ${expected.host}${expected.path} on the fallback backend`
+      );
+      assert.equal(
+        manifest.ports[exactBareRoute.spec.target].preferred,
+        fallbackRoute.port,
+        `Bare ${expected.host}${expected.path} must stay on fallback port ${fallbackRoute.port}`
+      );
+    }
   }
 });
 
@@ -267,4 +300,34 @@ test("Vite app configs allow local, debug-pre, and .localhost DevFn routes", () 
       );
     }
   }
+});
+
+test("account Worker config allows :8443 local origins and optional local HTTPS port authority", () => {
+  const environments = JSON.parse(
+    fs.readFileSync(
+      path.join(root, "services/account/config/environments.json"),
+      "utf8"
+    )
+  );
+
+  const localDefault = renderConfig(environments, "local");
+  assert.match(localDefault, /https:\/\/local\.nucleum\.app:8443/);
+  assert.match(localDefault, /https:\/\/local\.memotron\.app:8443/);
+  assert.match(localDefault, /https:\/\/local\.pointron\.app:8443/);
+  assert.match(
+    localDefault,
+    /ACCOUNT_AUTHORITY = "https:\/\/account-insouth-local\.nucleum\.app"/
+  );
+
+  const local8443 = renderConfig(environments, "local", { localHttpsPort: "8443" });
+  assert.match(
+    local8443,
+    /ACCOUNT_AUTHORITY = "https:\/\/account-insouth-local\.nucleum\.app:8443"/
+  );
+
+  const devRendered = renderConfig(environments, "dev");
+  assert.match(devRendered, /https:\/\/local\.nucleum\.app:8443/);
+
+  const liveRendered = renderConfig(environments, "live");
+  assert.doesNotMatch(liveRendered, /:8443/);
 });

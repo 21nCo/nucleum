@@ -81,14 +81,14 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
   ```bash
   npm --workspace @21n/account-service run dev:local
   ```
-- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first:
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS before `devfn forward-443` is installed):
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \
     -H 'Origin: https://local.nucleum.app' \
     -H 'Access-Control-Request-Method: POST'
   ```
-  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin: https://local.nucleum.app`.
+  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin` matching the active local origin (`https://local.nucleum.app` or `https://local.nucleum.app:8443`).
 - Do not confuse the local account API upstream with the debug-sink upstream:
   - `https://account-insouth-local.<product-domain>/debug-sink/*` routes to `localhost:8790`.
   - Normal `/auth/*` and `/datafn/*` account-service traffic routes to `localhost:8787` for `insouth`, `localhost:8788` for `useast`, and `localhost:8789` for `euwest`.
@@ -198,6 +198,9 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 
 ### Sync Impact Report
 
+- Version change: 1.13.1 to 1.13.2.
+- Clarified the Local Debugging & Observability guidance to document DevFn 0.2.0 shared local HTTPS Caddy routing (`devfn.config.json`), `:8443` macOS fallback URLs prior to `devfn forward-443`, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
+
 - Version change: 1.13.0 to 1.13.1.
 - Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.
 
@@ -256,7 +259,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.13.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-16
+**Version**: 1.13.2 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-17
 
 ## Agent hooks (Entire)
 
