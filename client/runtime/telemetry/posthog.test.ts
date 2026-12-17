@@ -8,10 +8,13 @@ const posthogMock = vi.hoisted(() => {
     state,
     init: vi.fn(),
     reset: vi.fn(),
+    set_config: vi.fn(),
     consent: {},
+    config: {},
     __request_queue: [],
     _send_request: vi.fn(),
     get_distinct_id: vi.fn(),
+    get_property: vi.fn(),
     captureException: vi.fn(),
     opt_in_capturing: vi.fn(() => {
       state.optedOut = false;
