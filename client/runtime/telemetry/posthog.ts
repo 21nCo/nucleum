@@ -22,10 +22,9 @@ const PERSISTED_URL_PROPERTIES = [
  */
 const filter = createPosthogCaptureFilter();
 const PRIVATE_REPLAY_TEXT = ".email, .sensitive, .userdata, .ph-mask";
+const REPLAY_TEXT_CONTAINER =
+  "div, p, pre, li, td, th, label, button, section, article, body";
 const captureGenerations = new WeakMap<object, number>();
-let replayTextContexts:
-  | WeakMap<Element, { text: string; sanitized: string }>
-  | undefined;
 const capture = {
   activeInstall: 0,
   lastInstall: 0,
@@ -89,8 +88,8 @@ function isCaptureAllowed() {
 }
 
 /**
- * Runs PostHog only while `isAnalyticsEnabled` is true and the current route
- * is not a public-link or OAuth route, and returns its lifecycle cleanup.
+ * Runs PostHog while the caller authorizes analytics on an ordinary route,
+ * and returns its lifecycle cleanup.
  * PostHog is never initialised on those routes; when the app moves to one
  * later, nothing is sent and session replay stops until it leaves.
  */
@@ -190,13 +189,9 @@ function guardTransport(sdk: typeof posthog) {
       const current = data.filter(isCurrent);
       if (!current.length) return;
       data = current;
-    } else if (
-      data &&
-      typeof data === "object" &&
-      captureGenerations.has(data) &&
-      !isCurrent(data)
-    ) {
-      return;
+    } else if (data && typeof data === "object") {
+      if (!captureGenerations.has(data)) captureGenerations.set(data, generation);
+      if (!isCurrent(data)) return;
     }
     send({
       ...request,
@@ -271,38 +266,41 @@ function initializePosthog(projectKey: string) {
       compress_events: false,
       maskTextSelector: "*",
       maskTextFn: redactReplayText,
-      maskAttributeFn: (name, value) =>
-        redactReplayField(name.replace(/^data-/i, ""), value)
+      maskAttributeFn: (name, value, element) =>
+        !element || element.closest(PRIVATE_REPLAY_TEXT)
+          ? "[redacted]"
+          : redactReplayField(name.replace(/^data-/i, ""), value)
     }
   });
 }
 
 /** Check adjacent text spans whose combined content may contain a credential. */
-function redactReplayText(text: string, element?: HTMLElement): string {
+function redactReplayText(text: string, element?: HTMLElement | null): string {
   if (!element || element.closest(PRIVATE_REPLAY_TEXT))
     return text.replace(/\S/g, "*");
   const value = redactReplayField("text", text);
   if (value !== text || !text.trim()) return value;
-  if (!replayTextContexts) {
-    replayTextContexts = new WeakMap();
-    queueMicrotask(() => {
-      replayTextContexts = undefined;
-    });
-  }
-  for (let node: Element | null = element; node; node = node.parentElement) {
-    const context = node.textContent;
-    if (!context || context === text || !context.includes(text)) continue;
-    const cached = replayTextContexts.get(node);
-    const sanitized =
-      cached?.text === context
-        ? cached.sanitized
-        : redactReplayField("text", context);
-    replayTextContexts.set(node, { text: context, sanitized });
-    if (
-      context !== sanitized &&
-      context.split(text).length > sanitized.split(text).length
-    )
-      return text.replace(/\S/g, "*");
+  const container = element.closest(REPLAY_TEXT_CONTAINER) ?? element;
+  const context = readReplayTextContext(container);
+  if (context === null) return text.replace(/\S/g, "*");
+  const sanitized = redactReplayField("text", context);
+  return context.split(text).length > sanitized.split(text).length
+    ? text.replace(/\S/g, "*")
+    : text;
+}
+
+/** Bounds each live DOM read by visited nodes and characters. */
+function readReplayTextContext(element: Element): string | null {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ALL);
+  let text = "";
+  let count = 0;
+  while (walker.nextNode()) {
+    if (++count > 64) return null;
+    const node = walker.currentNode;
+    if (node.nodeType !== Node.TEXT_NODE) continue;
+    const value = (node as Text).data;
+    if (text.length + value.length > 512) return null;
+    text += value;
   }
   return text;
 }

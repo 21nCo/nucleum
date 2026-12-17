@@ -50,6 +50,7 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
+    analyticsAccountNamespace,
     createAnalyticsConsent,
     createDatafnAnalyticsPreferenceReader
   } from "@nucleum/composition/layers/telemetry/analytics-consent";
@@ -105,9 +106,14 @@
     })
   });
   const pathname = derived(page, ($page) => $page.url.pathname);
+  const authorizedAnalytics = derived(
+    [isAnalyticsEnabled, analyticsAccountNamespace, nucleumDatafnStatus],
+    ([enabled, namespace, status]) =>
+      enabled && namespace !== null && namespace === status.namespace
+  );
   onMount(() => {
     if (import.meta.env.VITE_NATIVE_EMBED !== "true")
-      return installPosthogTelemetry(isAnalyticsEnabled, pathname);
+      return installPosthogTelemetry(authorizedAnalytics, pathname);
   });
 
   onMount(async () => {

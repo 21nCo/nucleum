@@ -1,5 +1,8 @@
 import { KV_RESOURCE_NAME, type DatafnStorageAdapter } from "@datafn/client";
-import { readable, type Readable } from "svelte/store";
+import { readable, writable, type Readable } from "svelte/store";
+
+/** Namespace confirmed by the mounted user layer after registering its analytics identity. */
+export const analyticsAccountNamespace = writable<string | null>(null);
 
 /** The DataFn status fields that identify the context preferences are read from. */
 export type AnalyticsConsentStatus = {

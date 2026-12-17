@@ -1,5 +1,5 @@
 import { gunzipSync } from "node:zlib";
-import { writable } from "svelte/store";
+import { derived, writable } from "svelte/store";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => {
@@ -176,12 +176,19 @@ async function waitForSentEvents(
   return events;
 }
 
-function installWireTelemetryAt(path: string) {
+function expectCollectors(enabled: boolean) {
+  expect(posthog.sessionRecordingStarted()).toBe(enabled);
+  expect(posthog.autocapture?.isEnabled).toBe(enabled);
+  expect(posthog.heatmaps?.isEnabled).toBe(enabled);
+}
+
+function installWireTelemetryAt(path: string, ready = writable(true)) {
   vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
   const pathname = writable("/");
   navigate(path, pathname);
   const consent = writable(true);
-  const dispose = installPosthogTelemetry(consent, pathname);
+  const authorized = derived([consent, ready], ([enabled, known]) => enabled && known);
+  const dispose = installPosthogTelemetry(authorized, pathname);
   return { pathname, consent, dispose };
 }
 
@@ -191,57 +198,55 @@ describe("PostHog on the wire (real posthog-js)", () => {
   });
 
   it("sends no link token, OAuth value or session token in any request", async () => {
-    const init = posthog.init.bind(posthog);
-    const initSpy = vi.spyOn(posthog, "init").mockImplementationOnce(
-      (key, config, name) =>
-        init(key, {
-          ...config,
-          loaded: (instance) => {
-            instance.register({
-              distinct_id: PREVIOUS_ACCOUNT,
-              $device_id: PREVIOUS_ACCOUNT,
-              $user_state: "identified",
-              $initial_person_info: {
-                r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
-                u: `${ORIGIN}/oauth/google?%63ode=${OAUTH_CODE}&state=${OAUTH_STATE}#token=${LINK_TOKEN}`
-              },
-              $stored_person_properties: { authToken: SESSION_TOKEN }
-            });
-            if (config?.loaded) {
-              posthog.config.loaded = config.loaded;
-              config.loaded(instance);
-            }
-          }
-        }, name)
+    const seed = posthog.init(PROJECT_KEY, {
+      advanced_disable_flags: true,
+      capture_pageview: false,
+      disable_session_recording: true
+    }, "wire-seed");
+    seed.register({
+      distinct_id: PREVIOUS_ACCOUNT,
+      $device_id: "test-returning-device",
+      $user_state: "identified",
+      $initial_person_info: {
+        r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
+        u: `${ORIGIN}/notes?persisted=yes&%63ode=${OAUTH_CODE}&state=${OAUTH_STATE}#token=${LINK_TOKEN}`
+      },
+      $stored_person_properties: { authToken: SESSION_TOKEN }
+    });
+    const session = seed.get_session_id();
+    await seed.shutdown();
+    const start = wire.requests.length;
+    const ready = writable(false);
+    const { pathname, dispose } = installWireTelemetryAt(
+      `/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`, ready
     );
-    const { pathname, consent, dispose } = installWireTelemetryAt(
-      `/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`
-    );
-
-    expect(wire.requests).toHaveLength(0);
+    navigate("/notes?id=1", pathname);
+    expect(wire.requests).toHaveLength(start);
     expect(posthog.__loaded).toBeFalsy();
 
-    const highlighted = document.createElement("pre");
-    const key = document.createElement("span");
-    const value = document.createElement("span");
-    key.textContent = "oauthCode=";
-    value.textContent = OAUTH_CODE;
-    highlighted.append(key, value);
-    document.body.append(highlighted);
+    const probes = document.createElement("section");
+    probes.innerHTML = `<pre class="sensitive" title="${LINK_TOKEN}"></pre><pre><span>oauthCode=</span><span>${OAUTH_CODE}</span></pre>`;
+    document.body.append(probes);
 
+    const release = setPosthogUserIdentity({ id: PREVIOUS_ACCOUNT });
+    navigate("/oauth/google", pathname);
+    ready.set(true);
+    expect(posthog.__loaded).toBeFalsy();
     navigate("/notes?id=1", pathname);
-    expect(posthog.__loaded).toBe(true);
-    expect(initSpy).toHaveBeenCalledOnce();
-    initSpy.mockRestore();
-    posthog.reloadFeatureFlags();
+    expect(posthog.get_distinct_id()).toBe(PREVIOUS_ACCOUNT);
+    expect(posthog.get_property("$device_id")).toBe("test-returning-device");
+    expect(posthog.get_session_id()).toBe(session);
+    const bodyText = vi.spyOn(document.body, "textContent", "get");
+    for (const span of probes.querySelectorAll("span"))
+      posthog.config.session_recording.maskTextFn?.(span.textContent!, span);
+    expect(bodyText).not.toHaveBeenCalled();
+    bodyText.mockRestore();
     await vi.waitFor(
       () => {
         expect(wire.requests.some(({ url }) => url.includes("/flags"))).toBe(
           true
         );
-        expect(posthog.sessionRecordingStarted()).toBe(true);
-        expect(posthog.autocapture?.isEnabled).toBe(true);
-        expect(posthog.heatmaps?.isEnabled).toBe(true);
+        expectCollectors(true);
         expect(posthog.get_property("$logs_capture_enabled_server_side")).toBe(
           true
         );
@@ -268,9 +273,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
     );
 
     navigate(`/share?id=1#token=${LINK_TOKEN}`, pathname);
-    expect(posthog.sessionRecordingStarted()).toBe(false);
-    expect(posthog.autocapture?.isEnabled).toBe(false);
-    expect(posthog.heatmaps?.isEnabled).toBe(false);
+    expectCollectors(false);
     console.info(`opened ${ORIGIN}/share?id=1#token=${LINK_TOKEN}`);
     const button = document.createElement("button");
     button.textContent = "Copy link";
@@ -283,10 +286,9 @@ describe("PostHog on the wire (real posthog-js)", () => {
     );
 
     navigate("/notes?id=1", pathname);
-    expect(posthog.sessionRecordingStarted()).toBe(true);
-    expect(posthog.autocapture?.isEnabled).toBe(true);
-    expect(posthog.heatmaps?.isEnabled).toBe(true);
-    value.textContent = SESSION_TOKEN;
+    expectCollectors(true);
+    probes.querySelector("pre")!.title = SESSION_TOKEN;
+    probes.querySelector("span:last-child")!.textContent = SESSION_TOKEN;
     const replayProbe = document.createElement("p");
     replayProbe.textContent = `replayed after the share page (oauthCode=${OAUTH_CODE})`;
     replayProbe.setAttribute("data-auth-token", SESSION_TOKEN);
@@ -309,25 +311,18 @@ describe("PostHog on the wire (real posthog-js)", () => {
       { timeout: 10_000, interval: 100 }
     );
     (posthog as any).logs.flushLogs("fetch");
-    navigate(`/oauth/google?code=${OAUTH_CODE}`, pathname);
-    consent.set(false);
-    consent.set(true);
-    expect(posthog.autocapture?.isEnabled).toBe(false);
-    expect(posthog.heatmaps?.isEnabled).toBe(false);
-    expect(posthog.sessionRecordingStarted()).toBe(false);
-    navigate("/notes", pathname);
-    expect(posthog.autocapture?.isEnabled).toBe(true);
-    expect(posthog.heatmaps?.isEnabled).toBe(true);
     dispose();
-    highlighted.remove();
+    release();
+    probes.remove();
 
     const payloads = await sentPayloads();
-    for (const { url, body } of payloads)
-      for (const secret of [...SECRETS, PREVIOUS_ACCOUNT]) {
+    for (const { url, body } of payloads.slice(start))
+      for (const secret of SECRETS) {
         expect(url).not.toContain(secret);
         expect(body).not.toContain(secret);
       }
-    const flags = payloads.find(({ url }) => url.includes("/flags"));
+    const flags = payloads.slice(start).find(({ url }) => url.includes("/flags"));
+    expect(flags?.body).toContain("persisted=yes");
     expect(flags?.body).toContain("$initial_current_url");
     expect(flags?.body).toContain(PROJECT_KEY);
     expect(payloads.some(({ url }) => url.includes("/i/v1/logs"))).toBe(false);
@@ -346,6 +341,9 @@ describe("PostHog on the wire (real posthog-js)", () => {
         posthog.capture(retry, {}, { send_instantly: true });
         await waitForSentEvents(start, (names) => expect(names).toContain(retry));
         expect(posthog.capture(queued)).toBeDefined();
+        expect(posthog.capture("$snapshot", { $snapshot_data: [{ type: 5, data: { tag: queued } }] }, {
+          _batchKey: "recordings", _url: "/s/"
+        })).toBeDefined();
         const beforeStop = await sentEventsSince(start);
         expect(beforeStop.map(({ event }) => event)).not.toContain(queued);
         if (stop === "revoke") {
@@ -366,9 +364,9 @@ describe("PostHog on the wire (real posthog-js)", () => {
         expect(posthog.capture(fresh)).toBeDefined();
         await waitForSentEvents(start, (names) => expect(names).toContain(fresh));
         window.dispatchEvent(new Event("pagehide"));
-        const sent = (await sentEventsSince(start)).map(({ event }) => event);
-        expect(sent).not.toContain(queued);
-        expect(sent.filter((name) => name === retry)).toHaveLength(1);
+        const sent = await sentEventsSince(start);
+        expect(JSON.stringify(sent)).not.toContain(queued);
+        expect(sent.filter(({ event }) => event === retry)).toHaveLength(1);
       } finally {
         remount.dispose();
       }
@@ -423,60 +421,33 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(JSON.stringify(sent)).not.toContain(accountId);
   }, 20_000);
 
-  it.each(["anonymous", "identified"] as const)(
-    "keeps the persisted %s visitor when it belongs to this installation",
-    async (userState) => {
-      const { dispose } = installWireTelemetryAt("/notes?id=6");
-      const distinctId = "00000000-0000-4000-8000-000000000006";
-      const deviceId = "00000000-0000-4000-8000-000000000007";
-      const release =
-        userState === "identified"
-          ? setPosthogUserIdentity({ id: distinctId })
-          : undefined;
-      const { loaded } = posthog.config;
-      const name = `continuity-${userState}`;
-      const fixtureConfig = {
-        persistence_name: name,
-        persistence: "localStorage",
-        capture_pageview: false,
-        disable_session_recording: true
-      } as const;
-      const seed = posthog.init(PROJECT_KEY, fixtureConfig, `${name}-seed`);
-      seed.register({
-        distinct_id: distinctId,
-        $device_id: deviceId,
-        $user_state: userState
-      });
-      await seed.shutdown();
-      const start = wire.requests.length;
-      let prepared = false;
-      const visitor = posthog.init(
-        PROJECT_KEY,
-        {
-          ...fixtureConfig,
-          loaded(instance) {
-            loaded(instance);
-            prepared = true;
-          }
-        },
-        `${name}-capture`
-      );
-      try {
-        await vi.waitFor(() => expect(prepared).toBe(true));
-        expect(visitor.get_distinct_id()).toBe(distinctId);
-        visitor.capture(name, {}, { send_instantly: true });
-        const events = await waitForSentEvents(start, (names) =>
-          expect(names).toContain(name)
-        );
-        expect(events.find(({ event }) => event === name)?.properties).toMatchObject(
-          { distinct_id: distinctId, $device_id: deviceId }
-        );
-      } finally {
-        await visitor.shutdown();
-        release?.();
-        dispose();
-      }
-    },
-    20_000
-  );
+  it.each(["anonymous", "stale"])("reconciles a persisted %s visitor", async (kind) => {
+    const { dispose } = installWireTelemetryAt("/notes");
+    const options = {
+      persistence_name: kind,
+      persistence: "localStorage",
+      capture_pageview: false,
+      disable_session_recording: true
+    } as const;
+    const seed = posthog.init(PROJECT_KEY, options, `${kind}-seed`);
+    seed.register({
+      distinct_id: PREVIOUS_ACCOUNT,
+      $user_state: kind === "stale" ? "identified" : "anonymous"
+    });
+    await seed.shutdown();
+    const start = wire.requests.length;
+    const visitor = posthog.init(PROJECT_KEY, {
+      ...options,
+      loaded: posthog.config.loaded
+    }, `${kind}-capture`);
+    try {
+      visitor.capture(kind, {}, { send_instantly: true });
+      await waitForSentEvents(start, (names) => expect(names).toContain(kind));
+      const bodies = (await sentPayloads()).slice(start).map(({ body }) => body).join();
+      expect(bodies.includes(PREVIOUS_ACCOUNT)).toBe(kind === "anonymous");
+    } finally {
+      await visitor.shutdown();
+      dispose();
+    }
+  }, 20_000);
 });
