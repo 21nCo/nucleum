@@ -72,15 +72,16 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
 
 ### Local Debugging & Observability
 
-- Use Caddy HTTPS product hosts for browser debugging, not raw localhost, unless the task explicitly targets localhost behavior:
-  - Nucleum: `https://local.nucleum.app` -> `localhost:5050`.
-  - Pointron: `https://local.pointron.app` -> `localhost:5001`.
-  - Memotron: `https://local.memotron.app` -> `localhost:5002`.
-- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through Caddy. For Nucleum local single-region debugging, start the account service with:
+- Use local HTTPS product hosts through DevFn's shared Caddy (`devfn.config.json`, `@devfn/cli >=0.2.0`) — or the legacy repository `Caddyfile` until cut-over — rather than raw localhost, unless the task explicitly targets localhost behavior:
+  - Nucleum: `https://local.nucleum.app` -> leased port (preferred `127.0.0.1:5050`).
+  - Pointron: `https://local.pointron.app` -> leased port (preferred `127.0.0.1:5001`).
+  - Memotron: `https://local.memotron.app` -> leased port (preferred `127.0.0.1:5002`).
+  - On macOS without `devfn forward-443` installed, DevFn's loopback-only Caddy serves on `:8443` (`DEVFN_PROXY_HTTPS_PORT=8443`); once `devfn forward-443` is installed after cut-over, the same hosts answer on port 443 without a port suffix. All 15 local names resolve to `127.0.0.1` and `::1` via public DNS (never edit `/etc/hosts`). Trust DevFn's shared Caddy internal CA once for browser and Chrome-extension QA; DevFn never stops or adopts a Caddy it did not start.
+- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through the local HTTPS proxy. Start the stack with DevFn (`npx @devfn/cli up --profile local-node`) or run the account service directly:
   ```bash
   npm --workspace @21n/account-service run dev:local
   ```
-- For cloud-user, login, local-sync, or DataFn failures, check the Caddy-fronted account endpoints first:
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first:
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \

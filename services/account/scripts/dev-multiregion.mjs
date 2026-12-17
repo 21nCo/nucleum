@@ -9,7 +9,8 @@ import { missingHyperdriveIds, missingSecretsStoreId, renderWranglerConfig } fro
 const serviceRoot = path.resolve(import.meta.dirname, '..');
 const config = JSON.parse(fs.readFileSync(path.join(serviceRoot, 'config/environments.json'), 'utf8'));
 const environment = normalizeEnvironment(process.argv[2] ?? 'dev');
-const regionsArg = process.argv.find((arg) => arg.startsWith('--regions='))?.split('=')[1];
+const regionsArg = process.argv.find((arg) => arg.startsWith('--regions='))?.slice('--regions='.length);
+const portArg = process.argv.find((arg) => arg.startsWith('--port='))?.slice('--port='.length);
 
 if (!environment || !config.environments[environment]) {
   console.error('Usage: node scripts/dev-multiregion.mjs <local|dev|pre|live>');
@@ -18,6 +19,14 @@ if (!environment || !config.environments[environment]) {
 
 const envConfig = config.environments[environment];
 const regions = regionsArg ? regionsArg.split(',').map((entry) => entry.trim()).filter(Boolean) : Object.keys(config.regions);
+if (portArg !== undefined && regions.length !== 1) {
+  console.error('--port can only be used when running a single region.');
+  process.exit(1);
+}
+if (portArg !== undefined && (!/^\d+$/.test(portArg) || Number(portArg) < 1 || Number(portArg) > 65535)) {
+  console.error(`Invalid --port value: ${portArg}`);
+  process.exit(1);
+}
 const missing = missingHyperdriveIds(config, environment, regions);
 if (missing.length > 0) {
   console.error(`Cannot run ${environment} multi-region Worker dev; configure these Hyperdrive IDs first:`);
@@ -53,8 +62,13 @@ for (const regionId of regions) {
   if (!regionalEnv) {
     continue;
   }
-  const port = String(region.localPort);
-  const child = spawn(process.execPath, [wrangler, 'dev', '--config', wranglerConfig, '--env', regionalEnv, '--port', port, '--remote'], {
+  const port = portArg ?? String(region.localPort);
+  const ip = process.env.DEVFN_HOST?.trim();
+  const wranglerArgs = [wrangler, 'dev', '--config', wranglerConfig, '--env', regionalEnv, '--port', port, '--remote'];
+  if (ip) {
+    wranglerArgs.push('--ip', ip);
+  }
+  const child = spawn(process.execPath, wranglerArgs, {
     cwd: serviceRoot,
     stdio: 'inherit',
     env: process.env

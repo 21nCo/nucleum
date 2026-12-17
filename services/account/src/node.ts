@@ -86,9 +86,11 @@ app.use("*", async (c, next) => {
 });
 registerCoreRoutes(app, services);
 const port = Number(process.env.PORT ?? 8787);
+const hostname = process.env.DEVFN_HOST?.trim() || undefined;
 
 const server = serve({
   fetch: app.fetch,
+  ...(hostname ? { hostname } : {}),
   port
 });
 

@@ -43,8 +43,10 @@ export default defineConfig(({ command, isPreview, mode }) => {
     server: {
       allowedHosts: [
         "local.nucleum.app",
+        "debug-pre.nucleum.app",
         "local.nucleus.to",
-        "nucleum.21n.dev"
+        "nucleum.21n.dev",
+        ".localhost"
       ],
       fs: {
         deny: devServerFsDeny,
@@ -138,7 +140,10 @@ export default defineConfig(({ command, isPreview, mode }) => {
         ? [
             iterbar({
               projectRoot: "../..",
-              origins: ["https://local.nucleum.app"]
+              origins: [
+                "https://local.nucleum.app",
+                "https://local.nucleum.app:8443"
+              ]
             })
           ]
         : [])
