@@ -30,8 +30,9 @@ const PERCENT_ENCODED = /%[\da-f]{2}/i;
 const QUERY_DELIMITER = /[=&#]/;
 const RELATIVE_URL_START = /^(?:\/|\.\.?\/|(?:share|oauth)(?:[/?#]|$))/i;
 const PATH_WITH_QUERY = /^[\w.~-]+(?:\/[\w.~-]*)*\?/;
+/** Absolute URLs, and root-relative ones with a literal or encoded `?` or `#`. */
 const URL_IN_TEXT =
-  /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*[?#][^\s"'<>\\]*/gi;
+  /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*?(?:[?#]|%(?:25)*(?:3f|23))[^\s"'<>\\]*/gi;
 const EXTRA_CREDENTIAL_FIELDS = new Set([
   "code",
   "oauthcode",
@@ -303,7 +304,28 @@ function redactCaptureUrl(candidate: string, depth = 0): string {
   const end = queryStart < 0 ? url.length : queryStart;
   const reference = redactEncodedReference(url.slice(0, end), depth);
   if (queryStart < 0) return reference;
-  return `${reference}?${redactQuery(url.slice(queryStart + 1), depth).text}`;
+  const route = isCredentialRoute(url.slice(0, end));
+  const query = redactQuery(url.slice(queryStart + 1), depth, route);
+  return `${reference}?${query.text}`;
+}
+
+/**
+ * True when a URL reference, at any decoding level, resolves to a public-link
+ * or OAuth route, whose credential travels in the fragment. A level that
+ * cannot be decoded or parsed counts as one, failing closed.
+ */
+function isCredentialRoute(reference: string) {
+  if (isSensitiveUrl(reference)) return true;
+  let level = reference;
+  for (let depth = 0; depth < MAX_URL_DEPTH; depth++) {
+    if (!PERCENT_ENCODED.test(level)) return false;
+    const decoded = decodeLevel(level);
+    if (!decoded) return true;
+    level = decoded.points.join("");
+    const pathname = urlPathname(level);
+    if (pathname === null || SENSITIVE_ROUTE.test(pathname)) return true;
+  }
+  return true;
 }
 
 /**
@@ -335,14 +357,20 @@ interface RedactedKey extends RedactedQuery {
  * Redacts a query split on its literal `&` and `=`. A key, or a pair without
  * a literal `=`, may hide further pairs behind percent-encoding, so it is
  * decoded level by level and parsed again; a `#` found there ends the query.
+ * On a credential route a `#` at any decoding level of a value ends it too.
  */
-function redactQuery(query: string, depth: number): RedactedQuery {
+function redactQuery(
+  query: string,
+  depth: number,
+  credentialRoute: boolean
+): RedactedQuery {
   const kept: string[] = [];
   for (const pair of query.split("&")) {
     const separator = pair.indexOf("=");
     const key = redactQueryKey(
       separator < 0 ? pair : pair.slice(0, separator),
-      depth
+      depth,
+      credentialRoute
     );
     if (key.fragment)
       return { text: [...kept, key.text].join("&"), fragment: true };
@@ -351,22 +379,48 @@ function redactQuery(query: string, depth: number): RedactedQuery {
       continue;
     }
     const rawValue = pair.slice(separator + 1);
-    const value = !key.credential
-      ? redactParameterValue(rawValue, depth + 1)
-      : isRedactionMarker(rawValue)
-        ? rawValue
-        : REDACTED;
-    kept.push(`${key.text}=${value}`);
+    if (key.credential) {
+      kept.push(
+        `${key.text}=${isRedactionMarker(rawValue) ? rawValue : REDACTED}`
+      );
+      continue;
+    }
+    const value = credentialRoute
+      ? cutEncodedFragment(rawValue, depth + 1)
+      : { text: rawValue, fragment: false };
+    kept.push(`${key.text}=${redactParameterValue(value.text, depth + 1)}`);
+    if (value.fragment) return { text: kept.join("&"), fragment: true };
   }
   return { text: kept.join("&"), fragment: false };
+}
+
+/**
+ * Cuts a raw value at the first `#` found at any decoding level, writing the
+ * cut back at its original depth; a malformed or too deep level is the marker.
+ */
+function cutEncodedFragment(raw: string, depth: number): RedactedQuery {
+  if (depth > MAX_URL_DEPTH) return { text: REDACTED, fragment: false };
+  const fragmentStart = raw.indexOf("#");
+  if (fragmentStart >= 0)
+    return { text: raw.slice(0, fragmentStart), fragment: true };
+  if (!PERCENT_ENCODED.test(raw)) return { text: raw, fragment: false };
+  const level = decodeLevel(raw);
+  if (!level) return { text: REDACTED, fragment: false };
+  const inner = cutEncodedFragment(level.points.join(""), depth + 1);
+  if (!inner.fragment) return { text: raw, fragment: false };
+  return { text: writeBackLevel(raw, level, inner.text), fragment: true };
 }
 
 /**
  * Redacts a raw parameter key. It is a credential when any encoding level
  * names one or when the pair its literal value continues is a credential.
  */
-function redactQueryKey(rawKey: string, depth: number): RedactedKey {
-  const nested = redactKeyLevels(rawKey, depth);
+function redactQueryKey(
+  rawKey: string,
+  depth: number,
+  credentialRoute: boolean
+): RedactedKey {
+  const nested = redactKeyLevels(rawKey, depth, credentialRoute);
   return {
     ...nested,
     credential: isCredentialKey(rawKey) || nested.credential
@@ -378,7 +432,11 @@ function redactQueryKey(rawKey: string, depth: number): RedactedKey {
  * parsed as a query and written back at its original depth; a malformed or
  * too deep level becomes the marker.
  */
-function redactKeyLevels(raw: string, depth: number): RedactedKey {
+function redactKeyLevels(
+  raw: string,
+  depth: number,
+  credentialRoute: boolean
+): RedactedKey {
   const marker = { text: REDACTED, fragment: false, credential: true };
   if (depth > MAX_URL_DEPTH) return marker;
   if (!PERCENT_ENCODED.test(raw))
@@ -387,23 +445,27 @@ function redactKeyLevels(raw: string, depth: number): RedactedKey {
   if (!level) return marker;
   const decoded = level.points.join("");
   const inner = QUERY_DELIMITER.test(decoded)
-    ? redactEncodedQuery(decoded, depth + 1)
-    : redactKeyLevels(decoded, depth + 1);
+    ? redactEncodedQuery(decoded, depth + 1, credentialRoute)
+    : redactKeyLevels(decoded, depth + 1, credentialRoute);
   return { ...inner, text: writeBackLevel(raw, level, inner.text) };
 }
 
 /** Redacts a decoded key level that holds query delimiters. */
-function redactEncodedQuery(decoded: string, depth: number): RedactedKey {
+function redactEncodedQuery(
+  decoded: string,
+  depth: number,
+  credentialRoute: boolean
+): RedactedKey {
   const fragmentStart = decoded.indexOf("#");
   const query = fragmentStart < 0 ? decoded : decoded.slice(0, fragmentStart);
-  const redacted = redactQuery(query, depth);
+  const redacted = redactQuery(query, depth, credentialRoute);
   const tail = query.slice(query.lastIndexOf("&") + 1);
   const tailSeparator = tail.indexOf("=");
   const tailKey = tailSeparator < 0 ? tail : tail.slice(0, tailSeparator);
   return {
     text: redacted.text,
     fragment: fragmentStart >= 0 || redacted.fragment,
-    credential: redactQueryKey(tailKey, depth).credential
+    credential: redactQueryKey(tailKey, depth, credentialRoute).credential
   };
 }
 
@@ -610,10 +672,16 @@ function resolveRoutePath(pathname: string) {
 
 function isSensitiveUrl(value: unknown) {
   if (typeof value !== "string") return false;
+  const pathname = urlPathname(value);
+  return pathname !== null && isSensitiveCapturePath(pathname);
+}
+
+/** The pathname a URL reference resolves to, or null when it cannot be parsed. */
+function urlPathname(value: string) {
   try {
-    return isSensitiveCapturePath(new URL(value, "https://x.invalid").pathname);
+    return new URL(value, "https://x.invalid").pathname;
   } catch {
-    return false;
+    return null;
   }
 }
 

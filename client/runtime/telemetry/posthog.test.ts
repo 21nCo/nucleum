@@ -107,7 +107,11 @@ describe("PostHog before_send credential filter", () => {
       `/notes?id=1#access_token=${ACCESS_TOKEN}`
     ],
     ["percent-encoded code name", `/oauth/google?id=1&%63ode=${OAUTH_CODE}`],
-    ["camelCase session token", `/notes?id=1&authToken=${SESSION_TOKEN}`]
+    ["camelCase session token", `/notes?id=1&authToken=${SESSION_TOKEN}`],
+    [
+      "public-link fragment encoded below a redirect's query",
+      `/login?next=/share?id=1%23${LINK_TOKEN}`
+    ]
   ])("strips the %s from every URL property", (_label, path) => {
     const { filter } = createFilter();
     const url = `${ORIGIN}${path}`;
@@ -453,7 +457,8 @@ describe("sanitizePersistedProperties", () => {
       distinct_id: "test-distinct-id",
       $initial_person_info: {
         r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
-        u: `${ORIGIN}/share?id=1#token=${LINK_TOKEN}`
+        u: `${ORIGIN}/share?id=1#token=${LINK_TOKEN}`,
+        n: `${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`
       },
       $stored_person_properties: { authToken: SESSION_TOKEN }
     });
@@ -461,9 +466,10 @@ describe("sanitizePersistedProperties", () => {
 
     expect(store.register).toHaveBeenCalledTimes(2);
     expectNoSecret(store.props);
-    expect((store.props.$initial_person_info as any).u).toBe(
-      `${ORIGIN}/share?id=1`
-    );
+    expect(store.props.$initial_person_info).toMatchObject({
+      u: `${ORIGIN}/share?id=1`,
+      n: `${ORIGIN}/login?next=/share?id=1`
+    });
     expect(store.props.distinct_id).toBe("test-distinct-id");
   });
 
@@ -493,7 +499,9 @@ describe("sanitizePersistedProperties", () => {
 
   it("removes a credential URL whose redacted value cannot be saved", () => {
     const store = persistence({
-      $initial_referrer_info: { referrer: `${ORIGIN}/share#token=${LINK_TOKEN}` }
+      $initial_referrer_info: {
+        referrer: `${ORIGIN}/share#token=${LINK_TOKEN}`
+      }
     });
     store.register.mockImplementation(() => {
       throw new Error("storage full");
@@ -515,9 +523,8 @@ describe("installPosthogTelemetry", () => {
     vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     goTo("/");
     vi.resetModules();
-    ({ installPosthogTelemetry } = await import(
-      "@nucleum/client/runtime/telemetry/posthog"
-    ));
+    ({ installPosthogTelemetry } =
+      await import("@nucleum/client/runtime/telemetry/posthog"));
   });
 
   afterEach(() => {
@@ -733,11 +740,12 @@ describe("installPosthogTelemetry", () => {
     expect(sdkConfig().before_send(event("$pageview", {}))).not.toBeNull();
   });
 
-  it("captures errors as redacted payloads", () => {
+  it.each([
+    { at: "Network error", params: { authToken: SESSION_TOKEN } },
+    `Redirect failed: ${ORIGIN}/login?next=/share?id=1%23${LINK_TOKEN}`
+  ])("captures errors as redacted payloads (%#)", (message) => {
     install(true);
-    emitErrorLog({
-      message: { at: "Network error", params: { authToken: SESSION_TOKEN } }
-    });
+    emitErrorLog({ message });
 
     expect(posthogMock.captureException).toHaveBeenCalledTimes(1);
     expectNoSecret(posthogMock.captureException.mock.calls[0][0]);
