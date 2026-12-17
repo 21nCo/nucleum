@@ -190,6 +190,9 @@
         "pre"
       ],
       "ports": ["nucleum-pre"],
+      "env": {
+        "VITE_ENV": "pre"
+      },
       "envAllowlist": [
         "ITERBAR",
         "VITE_ACCOUNT_BASE_URL",
@@ -225,6 +228,9 @@
         "pre"
       ],
       "ports": ["pointron-pre"],
+      "env": {
+        "VITE_ENV": "pre"
+      },
       "envAllowlist": [
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -258,6 +264,9 @@
         "pre"
       ],
       "ports": ["memotron-pre"],
+      "env": {
+        "VITE_ENV": "pre"
+      },
       "envAllowlist": [
         "VITE_ACCOUNT_BASE_URL",
         "VITE_ACCOUNT_BASE_URL_TEMPLATE",
@@ -437,8 +446,6 @@
         "127.0.0.1",
         "--port",
         "{{env.DEBUG_SINK_PORT}}",
-        "--var",
-        "DEBUG_SINK_ALLOW_UNAUTHENTICATED:true",
         "--var",
         "ALLOWED_ORIGINS:https://local.nucleum.app,https://local.nucleum.app:8443,https://local.memotron.app,https://local.memotron.app:8443,https://local.pointron.app,https://local.pointron.app:8443"
       ],

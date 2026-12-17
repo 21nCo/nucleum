@@ -273,6 +273,20 @@ test("devfn.config.json references resolve cleanly and follow loopback and secre
       }
     }
   }
+  for (const processName of ["nucleum-pre", "pointron-pre", "memotron-pre"]) {
+    assert.equal(
+      manifest.processes[processName]?.env?.VITE_ENV,
+      "pre",
+      `Process ${processName} must set VITE_ENV=pre for debug-pre account resolution`
+    );
+  }
+
+  assert.ok(
+    !(manifest.processes["debug-sink"]?.command ?? []).some((arg) =>
+      String(arg).includes("DEBUG_SINK_ALLOW_UNAUTHENTICATED")
+    ),
+    "debug-sink must stay fail-closed by default instead of enabling unauthenticated mode"
+  );
 });
 
 test("Vite app configs allow local, debug-pre, and .localhost DevFn routes", () => {
@@ -310,7 +324,7 @@ test("account Worker config allows :8443 local origins and optional local HTTPS 
     )
   );
 
-  const localDefault = renderConfig(environments, "local");
+  const localDefault = renderConfig(environments, "local", { localHttpsPort: "443" });
   assert.match(localDefault, /https:\/\/local\.nucleum\.app:8443/);
   assert.match(localDefault, /https:\/\/local\.memotron\.app:8443/);
   assert.match(localDefault, /https:\/\/local\.pointron\.app:8443/);

@@ -70,25 +70,39 @@ Local HTTPS routing for Nucleum product apps, local account backends, and the de
    ```
 5. Trust DevFn's shared Caddy internal CA in your OS trust store once DevFn's Caddy is running (DevFn configures Caddy with `skip_install_trust`, and `doctor --trust` only trusts the manifest):
    ```bash
-   caddy trust --address "http://127.0.0.1:${DEVFN_PROXY_ADMIN_PORT:-2019}"
+   caddy trust --address "127.0.0.1:${DEVFN_PROXY_ADMIN_PORT:-2019}"
    ```
 6. **macOS HTTPS port 443 and `:8443`:** On macOS, unprivileged processes cannot bind `127.0.0.1:443`, so DevFn's loopback-only Caddy listens on `:8443` by default (`DEVFN_PROXY_HTTPS_PORT=8443`).
    - When browsing `https://local.<product>:8443`, the client preserves `:8443` on derived local account URLs (`https://account-<region>-local.<product>:8443`).
-   - Ensure `services/account/.env.local` includes the `:8443` origins from `services/account/.env.example` (and `:8443` on `ACCOUNT_AUTHORITY` / `ACCOUNT_REGIONS_JSON` if testing local OAuth or region lookup on `:8443`). For `local-memory` or `local-multi`, export `ACCOUNT_LOCAL_HTTPS_PORT=8443` when local authorities should include `:8443`.
+   - Ensure `services/account/.env.local` includes the `:8443` origins from `services/account/.env.example` (and `:8443` on `ACCOUNT_AUTHORITY`, `ACCOUNT_REGIONS_JSON`, `GOOGLE_OAUTH_REDIRECT_URIS` / `GOOGLE_OAUTH_RETURN_TO`, and any enabled Apple OAuth callback/return allowlists, plus matching `:8443` callback registrations in the OAuth provider console if testing OAuth on `:8443`). For `local-memory` or `local-multi`, export `ACCOUNT_LOCAL_HTTPS_PORT=8443` when local authorities should include `:8443`.
    - Once ready to serve portless `https://local.nucleum.app` URLs after switching over from the repository `Caddyfile`, install DevFn's loopback-only packet-filter forward (`npx @devfn/cli forward-443 print` and `install`).
 
 ### Pre-cut-over verification alongside the legacy `Caddyfile`
 
 The checked-in [`Caddyfile`](Caddyfile) remains functional until parity cut-over is completed; DevFn never stops, reconfigures, or adopts a Caddy instance it did not start. Note that DevFn 0.2.0 renders standard `reverse_proxy` routes without the legacy `Caddyfile`'s custom `vite_dev` transport directives (`max_conns_per_host` / `lb_try_duration`).
 
-If the legacy repository Caddy is already running on default admin port `2019` (or listener ports `80`/`443`), run DevFn against free proxy ports and a dedicated state directory so the two instances do not collide:
+If the legacy repository Caddy is already running on default admin port `2019` (or listener ports `80`/`443`), run DevFn against free proxy ports and a dedicated state directory. Because domain registrations live inside the state directory, trust the manifest, register the 15 domains, and run `doctor` / `up` with the same `--state-dir` and `DEVFN_PROXY_*` values:
 
 ```bash
-DEVFN_PROXY_ADMIN_PORT=12019 \
-DEVFN_PROXY_HTTP_PORT=18080 \
-DEVFN_PROXY_HTTPS_PORT=18443 \
-npx @devfn/cli --state-dir /tmp/devfn-verify doctor --trust
+export DEVFN_PROXY_ADMIN_PORT=12019
+export DEVFN_PROXY_HTTP_PORT=18080
+export DEVFN_PROXY_HTTPS_PORT=18443
+export DEVFN_STATE_DIR=/tmp/devfn-verify
+
+npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" doctor --trust --profile worktree-nucleum
+for host in \
+  local.nucleum.app local.pointron.app local.memotron.app \
+  debug-pre.nucleum.app debug-pre.pointron.app debug-pre.memotron.app \
+  account-insouth-local.nucleum.app account-useast-local.nucleum.app account-euwest-local.nucleum.app \
+  account-insouth-local.memotron.app account-useast-local.memotron.app account-euwest-local.memotron.app \
+  account-insouth-local.pointron.app account-useast-local.pointron.app account-euwest-local.pointron.app; do
+  npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" domains register "$host" --tls internal
+done
+npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" doctor
+ACCOUNT_LOCAL_HTTPS_PORT=18443 npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" up --profile local-memory
 ```
+
+For `local-node` on `:18443`, also add the matching `:18443` origins and authorities to `services/account/.env.local`; run `caddy trust --address "127.0.0.1:12019"` once DevFn's Caddy is running if verifying in a browser.
 
 ### Profile prerequisites
 
@@ -100,7 +114,9 @@ npx @devfn/cli --state-dir /tmp/devfn-verify doctor --trust
   ```bash
   npm --workspace @21n/debug-sink run d1:migrate:local
   ```
-- **Local Worker secrets:** Wrangler does not forward arbitrary shell variables into Worker bindings. Place local secrets (such as `AUTHFN_TOTP_ENCRYPTION_KEY` for `services/account`, or `DEBUG_SINK_READ_TOKEN` / `DEBUG_SINK_WRITE_TOKEN` for token-authenticated `services/debug-sink` tests) in gitignored `.dev.vars` files beside each Wrangler config (`services/account/.dev.vars`, `services/debug-sink/.dev.vars`).
+- **Local Worker secrets and debug-sink access:** Wrangler does not forward arbitrary shell variables into Worker bindings and loads `.dev.vars` from the directory containing the active Wrangler config (`.dev.vars` and `.dev.vars.*` are gitignored):
+  - Account Workers (`local-multi`, `all`): place local secrets (such as `AUTHFN_TOTP_ENCRYPTION_KEY`) in `services/account/.wrangler/.dev.vars`, beside the generated `services/account/.wrangler/wrangler.local.deploy.toml`.
+  - Debug sink (`local-node`, `local-memory`, `local-multi`, `all`): fails closed by default. Configure `DEBUG_SINK_WRITE_TOKEN` and `DEBUG_SINK_READ_TOKEN` in `services/debug-sink/.dev.vars` (or opt in explicitly with `DEBUG_SINK_ALLOW_UNAUTHENTICATED=true` only for isolated local experiments).
 
 ### Profiles
 
