@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { crc32, deflateSync } from 'node:zlib';
 import { createNucleumProcessors, detectNucleumCodecs, NUCLEUM_PROCESSOR_NAMES } from '@21n/file-processing';
-import { createFileFn, createProcessingJobHandler, type FileFnRuntime, type Processor } from '@filefn/server';
+import { createFileFn, createProcessingJobHandler, getSchema, type FileFnRuntime, type Processor } from '@filefn/server';
+import { wrapWithSchema } from '@superfunctions/db';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { Hono } from 'hono';
 import postgres from 'postgres';
@@ -462,6 +463,15 @@ describe('SVG render sources', () => {
     const { fileId } = await earlier.upload('logo.svg', 'image/svg+xml', SVG_BYTES);
     await before.deferred.settled();
     expect(await earlier.render(fileId, 'thumbnail')).toMatchObject({ state: 'unsupported' });
+    /** A file stored before FileFn 0.7 has no origin version. */
+    const fileQuery = {
+      model: 'files',
+      namespace: 'filefn',
+      where: [{ field: 'fileId', operator: 'eq' as const, value: fileId }]
+    };
+    const db = wrapWithSchema(earlier.database, getSchema({ namespace: 'filefn' }));
+    await db.update({ ...fileQuery, data: { originVersionId: null } });
+    expect(await db.findOne(fileQuery)).toMatchObject({ originVersionId: null });
 
     const { deferred, processing } = await nodeProcessing();
     const files = createFilesHarness(processing, deferred.runtime, earlier);

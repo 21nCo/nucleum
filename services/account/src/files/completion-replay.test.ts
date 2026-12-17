@@ -88,9 +88,10 @@ it.each([
   );
   const headers = { authorization: `Bearer ${token}` };
   const bytes = new TextEncoder().encode("test upload bytes");
+  const idempotencyKey = "test-replay";
   const initRequest = {
     method: "POST",
-    headers: { ...headers, "content-type": "application/json", "x-idempotency-key": "test-replay" },
+    headers: { ...headers, "content-type": "application/json", "x-idempotency-key": idempotencyKey },
     body: JSON.stringify({
       policy: "nucleus-durable-default",
       fileName: "replay.txt",
@@ -114,12 +115,23 @@ it.each([
     namespace,
     where: [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }]
   };
-  const legacyColumns = { completionClaim: null, completionPublication: null };
-  if (legacyState === "in_progress") {
-    expect(await db.update({ ...sessionQuery, data: legacyColumns })).toMatchObject({
-      status: "in_progress",
-      ...legacyColumns
+  /** A FileFn 0.6 row: the client's raw key, and none of the columns later releases add. */
+  const legacySession = {
+    idempotencyKey,
+    admission: null,
+    completionClaim: null,
+    completionPublication: null
+  };
+  async function seedLegacySession(status: string) {
+    expect(await db.findOne(sessionQuery)).toMatchObject({
+      status,
+      idempotencyKey: expect.stringMatching(/^idem_[0-9a-f]{64}$/)
     });
+    await db.update({ ...sessionQuery, data: legacySession });
+    expect(await db.findOne(sessionQuery)).toMatchObject({ status, ...legacySession });
+  }
+  if (legacyState === "in_progress") {
+    await seedLegacySession("in_progress");
   }
 
   const completeRequest = { method: "POST", headers };
@@ -139,16 +151,14 @@ it.each([
   });
   assert(committed);
   if (legacyState === "completed") {
-    expect(await db.update({ ...sessionQuery, data: legacyColumns })).toMatchObject({
-      ...committed,
-      ...legacyColumns
-    });
-    await db.update({
+    await seedLegacySession("completed");
+    const fileQuery = {
       model: "files",
       namespace,
-      where: [{ field: "fileId", operator: "eq", value: committed.fileId }],
-      data: { originVersionId: null }
-    });
+      where: [{ field: "fileId", operator: "eq" as const, value: committed.fileId }]
+    };
+    await db.update({ ...fileQuery, data: { originVersionId: null } });
+    expect(await db.findOne(fileQuery)).toMatchObject({ originVersionId: null });
   }
 
   const restarted = new Hono();
