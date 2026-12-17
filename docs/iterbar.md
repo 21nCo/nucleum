@@ -98,12 +98,13 @@ whose menu normally shows, such as `/home`, in a landscape window: the menu neve
 as `/mobilehome` hide it themselves, which the readout follows. The controls are page-local and transient: a reload
 restores the route's own menu state, and nothing is persisted.
 
-To try it, start `npm run dev:nucleus:iterbar`, open `https://local.nucleum.app/home`, and open the Dev sheet from the
-bar. The same controls are on the MCP server registered above:
+To try it, start `npm run dev:nucleus:iterbar`, open `https://local.nucleum.app/home` signed in or in offline mode (the
+app shell, and with it the menu, renders only once the app has a session), expand the bar and open **Dev**. The same
+controls are on the MCP server registered above:
 
 - `list_controls`: the controls of the connected dev page, with their states.
-- `run_control`: runs one, such as `{ "id": "nucleum.menu.hide" }`.
-- `get_control_state`: reads one, such as `nucleum.menu.hidden`.
+- `run_control`: runs one, such as `{ "controlId": "nucleum.menu.hide" }`.
+- `get_control_state`: reads one, such as `{ "controlId": "nucleum.menu.hidden" }`, or every control without an id.
 
 Pass `pageUrl` on `run_control` and `get_control_state` when more than one dev page is open.
 
