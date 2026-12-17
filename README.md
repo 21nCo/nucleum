@@ -102,11 +102,11 @@ npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" doctor
 ACCOUNT_LOCAL_HTTPS_PORT=18443 npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" up --profile local-memory
 ```
 
-For `local-node` on `:18443`, also add the matching `:18443` origins and authorities to `services/account/.env.local`; run `caddy trust --address "127.0.0.1:12019"` once DevFn's Caddy is running if verifying in a browser.
+For `local-node` on `:18443`, also add the matching `:18443` origins and authorities to `services/account/.env.local`; run `caddy trust --address "127.0.0.1:12019"` once DevFn's Caddy is running if verifying in a browser. Note that `debug-sink` browser CORS is configured for port `443` and `:8443`, so verify `/debug-sink/*` via `curl` or backend requests when using a custom pre-cut-over port such as `:18443`.
 
 ### Profile prerequisites
 
-- **`local-multi` / `all`:** Build the account Worker bundle first so `services/account/dist/worker.js` exists:
+- **`local-multi` / `all`:** Build the account Worker bundle first so `services/account/dist/worker.js` exists, and export the required Cloudflare dev environment variables (`ACCOUNT_DEV_SECRETS_STORE_ID` and `CLOUDFLARE_DEV_ACCOUNT_ID`, plus optional `CLOUDFLARE_DEV_API_TOKEN`; see [`services/account/README.md`](services/account/README.md) for Cloudflare authentication setup):
   ```bash
   npm --workspace @21n/account-service run build
   ```
@@ -122,7 +122,7 @@ For `local-node` on `:18443`, also add the matching `:18443` origins and authori
 
 - `npx @devfn/cli up` (default profile `frontends`): runs Nucleum, Pointron, and Memotron Vite dev servers behind `local.{nucleum,pointron,memotron}.app`.
 - `npx @devfn/cli up --profile nucleum` (or `pointron`, `memotron`): runs a single frontend app (for example with `VITE_ACCOUNT_BASE_URL_TEMPLATE=https://nucleum-account-{region}.21n.dev`).
-- `npx @devfn/cli up --profile debug-pre`: runs the three `--mode pre` frontend servers behind `debug-pre.{nucleum,pointron,memotron}.app`.
+- `npx @devfn/cli up --profile debug-pre`: frontend-only preview routes matching the legacy `Caddyfile`'s `debug-pre.{nucleum,pointron,memotron}.app` hosts (the deployed `pre` account Workers currently allow `pre.<product>.app` CORS origins only).
 - `npx @devfn/cli up --profile local-node`: runs all three frontends, the local Node account service (`services/account/.env.local`), and the local debug-sink Worker (`/debug-sink/*` with prefix stripping; bare `/debug-sink` routes to the account service).
 - `npx @devfn/cli up --profile local-memory`: runs all three frontends, the in-memory account harness (no PostgreSQL required), and the local debug-sink Worker.
 - `npx @devfn/cli up --profile local-multi`: runs all three frontends, all three regional local account Workers (`insouth`, `useast`, `euwest`), and the local debug-sink Worker.

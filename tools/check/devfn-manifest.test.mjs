@@ -345,3 +345,15 @@ test("account Worker config allows :8443 local origins and optional local HTTPS 
   const liveRendered = renderConfig(environments, "live");
   assert.doesNotMatch(liveRendered, /:8443/);
 });
+
+test("fetch-json-data plugin isolates concurrent Vite servers via a virtual JS module", () => {
+  const source = fs.readFileSync(
+    path.join(root, "apps/fetch-json-data.js"),
+    "utf8"
+  );
+  assert.match(source, /enforce:\s*"pre"/);
+  assert.match(source, /\\0virtual:fetch-json-data:.*\.js/);
+  assert.match(source, /resolveId\(source,\s*importer\)/);
+  assert.match(source, /async load\(id\)/);
+  assert.match(source, /fs\.rename\(tempPath,\s*fullOutputPath\)/);
+});
