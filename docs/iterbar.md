@@ -104,7 +104,9 @@ controls are on the MCP server registered above:
 - `run_control`: runs one, such as `{ "controlId": "nucleum.menu.hide" }`.
 - `get_control_state`: reads one, such as `{ "controlId": "nucleum.menu.hidden" }`, or every control without an id.
 
-Pass `pageUrl` on `run_control` and `get_control_state` when more than one dev page is open.
+Pass `pageUrl` on `run_control` and `get_control_state` when more than one dev page is open. Run Hide and Show
+without `input`: they take none, and Iterbar records any input a run is given in its run log and in later comment
+snapshots.
 
 When you pick an element for a comment, the bar takes a snapshot of the dev controls at that moment. `get_feedback`
 returns it as the comment's `devState`: each control's state (here only the `nucleum.menu.hidden` boolean) and the
