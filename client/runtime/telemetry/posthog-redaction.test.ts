@@ -233,23 +233,60 @@ describe("PostHog redaction of URL parameter values", () => {
       (character) =>
         `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`
     ).join("");
+  const inNextRedirect = (target: string) => ({
+    value: `${ORIGIN}/login?next=${target}`,
+    kept: `${ORIGIN}/login?next=`
+  });
+  const atTopLevel = (target: string) => ({
+    value: target,
+    kept: target.slice(0, target.indexOf("?") + 1)
+  });
   const caseMatrix = (
     form: string,
     payloadList: string[],
     levelList: number[],
-    build: (reference: string, payload: string, levels: number) => string
+    build: (reference: string, payload: string, levels: number) => string,
+    place = inNextRedirect,
+    shapeNames = Object.keys(shapes)
   ) =>
-    Object.entries(shapes).flatMap(([shape, reference]) =>
+    shapeNames.flatMap((shape) =>
       payloadList.flatMap((payload) =>
         levelList.map((levels) => ({
           shape,
           payload,
           levels,
           form,
-          value: `${ORIGIN}/login?next=${build(reference, payload, levels)}`
+          ...place(build(shapes[shape as keyof typeof shapes], payload, levels))
         }))
       )
     );
+  const encodeDelimiters = (pairs: string, levels: number) =>
+    pairs.replace(/[=&#]/g, (delimiter) => encodeTimes(delimiter, levels));
+  const withQueryPayload = (reference: string, payload: string) => {
+    const [path, query = "id=1"] = reference.split("?");
+    return { path, pairs: withPayload(`?${query}`, payload).slice(1) };
+  };
+  const withEncodedPairs = (
+    reference: string,
+    payload: string,
+    levels: number
+  ) => {
+    const { path, pairs } = withQueryPayload(reference, payload);
+    return `${path}?${encodeDelimiters(pairs, levels)}`;
+  };
+  const withLiteralCredentialValue = (
+    reference: string,
+    payload: string,
+    levels: number
+  ) => {
+    const { path, pairs } = withQueryPayload(reference, payload);
+    const valueStart = pairs.lastIndexOf("=");
+    return `${path}?${encodeDelimiters(pairs.slice(0, valueStart), levels)}${pairs.slice(valueStart)}`;
+  };
+  const topLevelShapes = ["absolute", "root-relative"];
+  const credentialPayloads = payloads.filter(
+    (payload) => payload !== "fragment"
+  );
   const credentialCases = [
     ...caseMatrix(
       "encoded",
@@ -270,22 +307,50 @@ describe("PostHog redaction of URL parameter values", () => {
     ),
     ...caseMatrix(
       "with an encoded parameter name",
-      payloads.filter((payload) => payload !== "fragment"),
+      credentialPayloads,
       [1, 2],
       (reference, payload, levels) =>
         withPayload(
           reference,
           encodeTimes(percentEncodeEvery(payload), levels - 1)
         )
+    ),
+    ...caseMatrix(
+      "with encoded pair delimiters",
+      payloads,
+      [1, 2],
+      withEncodedPairs
+    ),
+    ...caseMatrix(
+      "with encoded pair delimiters at the top level",
+      payloads,
+      [1, 2],
+      withEncodedPairs,
+      atTopLevel,
+      topLevelShapes
+    ),
+    ...caseMatrix(
+      "with encoded delimiters before a literal value",
+      credentialPayloads,
+      [1, 2],
+      withLiteralCredentialValue
+    ),
+    ...caseMatrix(
+      "with encoded delimiters before a literal value at the top level",
+      credentialPayloads,
+      [1, 2],
+      withLiteralCredentialValue,
+      atTopLevel,
+      topLevelShapes
     )
   ];
 
   it.each(credentialCases)(
     "removes a $payload carried by a $shape redirect $form $levels times",
-    ({ value }) => {
+    ({ value, kept }) => {
       const redacted = expectStableRedaction(value);
       expect(decodeFully(redacted)).not.toContain(CREDENTIAL);
-      expect(redacted).toContain(`${ORIGIN}/login?next=`);
+      expect(redacted).toContain(kept);
     }
   );
 
@@ -296,7 +361,10 @@ describe("PostHog redaction of URL parameter values", () => {
     "tag=a%23b&id=1",
     "q=a%20b",
     "q=a+b",
-    "statusCode=401&errorCode=invalid&postcode=1234&encode=true"
+    "statusCode=401&errorCode=invalid&postcode=1234&encode=true",
+    "flag",
+    "x=1&flag",
+    "a%20b"
   ];
   const preservationCases = ordinaryQueries.flatMap((query) => {
     const plain = `${ORIGIN}/notes?${query}`;
@@ -379,6 +447,41 @@ describe("PostHog redaction of URL parameter values", () => {
       "a redirect whose fragment is encoded twice after a literal path",
       `${ORIGIN}/login?next=/share%2523${CREDENTIAL}`,
       `${ORIGIN}/login?next=/share`
+    ],
+    [
+      "a redirect whose pair delimiters are encoded",
+      `${ORIGIN}/login?next=/share?id%3D1%23token%3D${CREDENTIAL}`,
+      `${ORIGIN}/login?next=/share?id%3D1`
+    ],
+    [
+      "a redirect whose encoded pair has a twice-encoded name",
+      `${ORIGIN}/login?next=/oauth/google?%2563ode%3D${CREDENTIAL}%26id%3D1`,
+      `${ORIGIN}/login?next=/oauth/google?%2563ode%3D%5Bredacted%5D%26id%3D1`
+    ],
+    [
+      "a redirect whose credential pair follows an encoded &",
+      `${ORIGIN}/login?next=/x?a%26code%3D${CREDENTIAL}`,
+      `${ORIGIN}/login?next=/x?a%26code%3D%5Bredacted%5D`
+    ],
+    [
+      "a URL whose pair delimiters are encoded",
+      `${ORIGIN}/share?id%3D1%23token%3D${CREDENTIAL}`,
+      `${ORIGIN}/share?id%3D1`
+    ],
+    [
+      "a URL whose credential pair is encoded",
+      `${ORIGIN}/oauth/cb?code%3D${CREDENTIAL}`,
+      `${ORIGIN}/oauth/cb?code%3D%5Bredacted%5D`
+    ],
+    [
+      "an encoded credential pair after a literal pair",
+      `${ORIGIN}/login?next=/x?a=1&b%3D2%26token%3D${CREDENTIAL}`,
+      `${ORIGIN}/login?next=/x?a=1&b%3D2%26token%3D%5Bredacted%5D`
+    ],
+    [
+      "a literal value continuing an encoded credential pair",
+      `${ORIGIN}/login?next=/x?a%26token%3D${CREDENTIAL}=x`,
+      `${ORIGIN}/login?next=/x?a%26token%3D%5Bredacted%5D=[redacted]`
     ]
   ])("handles %s", (_label, value, expected) => {
     expect(expectStableRedaction(value)).toBe(expected);

@@ -27,6 +27,7 @@ const MAX_URL_DEPTH = 8;
 const ABSOLUTE_URL = /^[a-z][a-z\d+.-]*:\//i;
 const URL_USERINFO = /^((?:[a-z][a-z\d+.-]*:)?\/\/)[^/?#\\]*@/i;
 const PERCENT_ENCODED = /%[\da-f]{2}/i;
+const QUERY_DELIMITER = /[=&#]/;
 const RELATIVE_URL_START = /^(?:\/|\.\.?\/|(?:share|oauth)(?:[/?#]|$))/i;
 const PATH_WITH_QUERY = /^[\w.~-]+(?:\/[\w.~-]*)*\?/;
 const URL_IN_TEXT =
@@ -302,7 +303,7 @@ function redactCaptureUrl(candidate: string, depth = 0): string {
   const end = queryStart < 0 ? url.length : queryStart;
   const reference = redactEncodedReference(url.slice(0, end), depth);
   if (queryStart < 0) return reference;
-  return `${reference}?${redactQuery(url.slice(queryStart + 1), depth)}`;
+  return `${reference}?${redactQuery(url.slice(queryStart + 1), depth).text}`;
 }
 
 /**
@@ -319,19 +320,91 @@ function redactEncodedReference(reference: string, depth: number): string {
   return writeBackLevel(reference, level, redactCaptureUrl(decoded, depth + 1));
 }
 
-function redactQuery(query: string, depth: number) {
-  return query
-    .split("&")
-    .map((pair) => {
-      const separator = pair.indexOf("=");
-      if (separator < 0) return pair;
-      const rawKey = pair.slice(0, separator);
-      const rawValue = pair.slice(separator + 1);
-      if (!isCredentialKey(rawKey))
-        return `${rawKey}=${redactParameterValue(rawValue, depth + 1)}`;
-      return isRedactionMarker(rawValue) ? pair : `${rawKey}=${REDACTED}`;
-    })
-    .join("&");
+/** A redacted query component; `fragment` is set when an encoded `#` cut it. */
+interface RedactedQuery {
+  text: string;
+  fragment: boolean;
+}
+
+/** A redacted parameter key; `credential` is set when its value is a credential. */
+interface RedactedKey extends RedactedQuery {
+  credential: boolean;
+}
+
+/**
+ * Redacts a query split on its literal `&` and `=`. A key, or a pair without
+ * a literal `=`, may hide further pairs behind percent-encoding, so it is
+ * decoded level by level and parsed again; a `#` found there ends the query.
+ */
+function redactQuery(query: string, depth: number): RedactedQuery {
+  const kept: string[] = [];
+  for (const pair of query.split("&")) {
+    const separator = pair.indexOf("=");
+    const key = redactQueryKey(
+      separator < 0 ? pair : pair.slice(0, separator),
+      depth
+    );
+    if (key.fragment)
+      return { text: [...kept, key.text].join("&"), fragment: true };
+    if (separator < 0) {
+      kept.push(key.text);
+      continue;
+    }
+    const rawValue = pair.slice(separator + 1);
+    const value = !key.credential
+      ? redactParameterValue(rawValue, depth + 1)
+      : isRedactionMarker(rawValue)
+        ? rawValue
+        : REDACTED;
+    kept.push(`${key.text}=${value}`);
+  }
+  return { text: kept.join("&"), fragment: false };
+}
+
+/**
+ * Redacts a raw parameter key. It is a credential when any encoding level
+ * names one or when the pair its literal value continues is a credential.
+ */
+function redactQueryKey(rawKey: string, depth: number): RedactedKey {
+  const nested = redactKeyLevels(rawKey, depth);
+  return {
+    ...nested,
+    credential: isCredentialKey(rawKey) || nested.credential
+  };
+}
+
+/**
+ * Decodes a raw key level by level. A level that shows an `=`, `&` or `#` is
+ * parsed as a query and written back at its original depth; a malformed or
+ * too deep level becomes the marker.
+ */
+function redactKeyLevels(raw: string, depth: number): RedactedKey {
+  const marker = { text: REDACTED, fragment: false, credential: true };
+  if (depth > MAX_URL_DEPTH) return marker;
+  if (!PERCENT_ENCODED.test(raw))
+    return { text: raw, fragment: false, credential: false };
+  const level = decodeLevel(raw);
+  if (!level) return marker;
+  const decoded = level.points.join("");
+  const inner = QUERY_DELIMITER.test(decoded)
+    ? redactEncodedQuery(decoded, depth + 1)
+    : redactKeyLevels(decoded, depth + 1);
+  return { ...inner, text: writeBackLevel(raw, level, inner.text) };
+}
+
+/** Redacts a decoded key level that holds query delimiters. */
+function redactEncodedQuery(decoded: string, depth: number): RedactedKey {
+  const fragmentStart = decoded.indexOf("#");
+  const query = fragmentStart < 0 ? decoded : decoded.slice(0, fragmentStart);
+  const redacted = redactQuery(query, depth);
+  const tail = query.slice(query.lastIndexOf("&") + 1);
+  const tailSeparator = tail.indexOf("=");
+  const tailKey = tailSeparator < 0 ? tail : tail.slice(0, tailSeparator);
+  return {
+    text: redacted.text,
+    fragment: fragmentStart >= 0 || redacted.fragment,
+    credential: redactQueryKey(tailKey, depth).credential
+  };
 }
 
 /**
