@@ -8,7 +8,7 @@ import {
   APP_MENU_GROUP,
   registerIterbarDevControls
 } from "../../apps/nucleus/src/iterbar-dev-controls.ts";
-import { resolveIterbarMode } from "../../apps/nucleus/iterbar-gate.ts";
+import { isIterbarDevServe } from "../../apps/nucleus/iterbar-gate.ts";
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -176,17 +176,18 @@ test("cleanup unregisters every control and stops the store subscription", () =>
 
 test("only opted-in vite dev enables the bar and the dev controls", () => {
   const cases = [
-    [{ command: "serve", isPreview: false, env: { ITERBAR: "1" } }, "dev"],
-    [{ command: "serve", isPreview: false, env: {} }, "off"],
-    [{ command: "serve", isPreview: false, env: { ITERBAR: "0" } }, "off"],
-    [{ command: "serve", isPreview: false, env: { ITERBAR: "true" } }, "off"],
-    [{ command: "serve", isPreview: true, env: { ITERBAR: "1" } }, "off"],
-    [{ command: "serve", isPreview: true, env: {} }, "off"],
-    [{ command: "build", isPreview: false, env: { ITERBAR: "1" } }, "build"],
-    [{ command: "build", isPreview: false, env: {} }, "build"]
+    [{ command: "serve", isPreview: false, env: { ITERBAR: "1" } }, true],
+    [{ command: "serve", env: { ITERBAR: "1" } }, true],
+    [{ command: "serve", isPreview: false, env: {} }, false],
+    [{ command: "serve", isPreview: false, env: { ITERBAR: "0" } }, false],
+    [{ command: "serve", isPreview: false, env: { ITERBAR: "true" } }, false],
+    [{ command: "serve", isPreview: true, env: { ITERBAR: "1" } }, false],
+    [{ command: "serve", isPreview: true, env: {} }, false],
+    [{ command: "build", isPreview: false, env: { ITERBAR: "1" } }, false],
+    [{ command: "build", isPreview: false, env: {} }, false]
   ];
   for (const [input, expected] of cases) {
-    assert.equal(resolveIterbarMode(input), expected, JSON.stringify(input));
+    assert.equal(isIterbarDevServe(input), expected, JSON.stringify(input));
   }
 });
 
@@ -195,16 +196,13 @@ test("the Vite config and client hook use the tested gate", () => {
     path.join(root, "apps/nucleus/vite.config.ts"),
     "utf8"
   );
-  assert.match(config, /import \{ resolveIterbarMode \} from "\.\/iterbar-gate";/);
+  assert.match(config, /import \{ isIterbarDevServe \} from "\.\/iterbar-gate";/);
   assert.match(
     config,
-    /const iterbarMode = resolveIterbarMode\(\{ command, isPreview, env: process\.env \}\);/
+    /const iterbarDev = isIterbarDevServe\(\{ command, isPreview, env: process\.env \}\);/
   );
-  assert.match(
-    config,
-    /__ITERBAR_DEV_CONTROLS__: JSON\.stringify\(iterbarMode === "dev"\)/
-  );
-  assert.match(config, /\.\.\.\(iterbarMode !== "off"\s*\?\s*\[\s*iterbar\(/);
+  assert.match(config, /__ITERBAR_DEV_CONTROLS__: JSON\.stringify\(iterbarDev\)/);
+  assert.match(config, /\.\.\.\(iterbarDev\s*\?\s*\[\s*iterbar\(/);
   assert.equal(
     config.match(/iterbar\(\{/g)?.length,
     1,

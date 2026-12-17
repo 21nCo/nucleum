@@ -8,7 +8,7 @@ import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
-import { resolveIterbarMode } from "./iterbar-gate";
+import { isIterbarDevServe } from "./iterbar-gate";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 /**
@@ -33,11 +33,11 @@ process.env.VITE_PRODUCT =
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
-  const iterbarMode = resolveIterbarMode({ command, isPreview, env: process.env });
+  const iterbarDev = isIterbarDevServe({ command, isPreview, env: process.env });
   return {
     define: {
       __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases,
-      __ITERBAR_DEV_CONTROLS__: JSON.stringify(iterbarMode === "dev")
+      __ITERBAR_DEV_CONTROLS__: JSON.stringify(iterbarDev)
     },
     resolve: {
       alias: aliasConfig
@@ -141,7 +141,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
       // })
       fetchJsonPlugin("product.json"),
       staticPlugin(),
-      ...(iterbarMode !== "off"
+      ...(iterbarDev
         ? [
             iterbar({
               projectRoot: "../..",

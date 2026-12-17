@@ -7,17 +7,13 @@ The setup is committed for the Nucleum app (`apps/nucleus`). It is opt-in and ru
 
 - `@iterbar/vite`, `@iterbar/cli` and `@iterbar/controls` are devDependencies of `@nucleum/app`, from npm, at the same
   release.
-- `apps/nucleus/iterbar-gate.ts` holds the one opt-in predicate, `resolveIterbarMode`. `apps/nucleus/vite.config.ts`
-  uses it twice: it adds the `iterbar()` plugin, and it sets the compile-time flag `__ITERBAR_DEV_CONTROLS__`.
-  - `vite dev` with `ITERBAR=1` (`dev`): the plugin serves the bar and starts the daemon, and the flag is `true`.
-  - every `vite build` (`build`): the plugin only analyses the build and resolves `@iterbar/controls` to its
-    production module, which registers nothing. The flag is `false`, so no bar, daemon or dev control reaches the
-    output.
-  - a plain `vite dev`, `vite preview`, the Playwright harness and the Storybook dev server (`off`): no plugin, and the
-    flag is `false`.
-- `apps/nucleus/src/hooks.client.ts` imports `@iterbar/vite/client`, which is an empty module outside opted-in dev. Only
-  when `__ITERBAR_DEV_CONTROLS__` is `true` does it load `@iterbar/controls` and `src/iterbar-dev-controls.ts` and
-  register the dev controls; the bundler drops that branch everywhere else.
+- `apps/nucleus/iterbar-gate.ts` holds the one opt-in predicate, `isIterbarDevServe`: true only when Vite serves
+  (`command === "serve"`, not `vite preview`) and `ITERBAR=1` is set. `apps/nucleus/vite.config.ts` uses it to add the
+  `iterbar()` plugin and to set the compile-time flag `__ITERBAR_DEV_CONTROLS__`. A plain `npm run dev`, `vite preview`,
+  the Playwright harness, Storybook and every `vite build` run without the plugin, with the flag `false`.
+- `apps/nucleus/src/hooks.client.ts` imports `@iterbar/vite/client`. Without the plugin that module is empty. Only when
+  `__ITERBAR_DEV_CONTROLS__` is `true` does the hook load `@iterbar/controls` and `src/iterbar-dev-controls.ts` and
+  register the dev controls; builds compile that branch out, so production output contains no Iterbar code.
 - The plugin's project root is the repository root, so source locations (`data-iterbar-src`) are repository-relative
   and the daemon keeps its store in `.iterbar/` at the root (gitignored). Every app and extension dev server
   (Nucleum, Memotron, Pointron, Timear, Memotron Share), and the app Storybooks, deny `.iterbar/` through
@@ -95,8 +91,10 @@ stay in charge of the menu:
 
 Hide and Show set the value explicitly, so running either twice gives the same result. Use an ordinary desktop route
 whose menu normally shows, such as `/home`, in a landscape window: the menu never renders in portrait, and routes such
-as `/mobilehome` hide it themselves, which the readout follows. The controls are page-local and transient: a reload
-restores the route's own menu state, and nothing is persisted.
+as `/mobilehome` hide it themselves, which the readout follows. Navigation stays in charge: moving to another route
+applies that route's own menu state, whatever the controls did before. The app keeps the menu state in memory only, so
+a reload also restores the route's own state; runs made over MCP are logged by Iterbar in `.iterbar/control-runs.jsonl`
+and listed by `list_feedback`.
 
 To try it, start `npm run dev:nucleus:iterbar`, open `https://local.nucleum.app/home` signed in or in offline mode (the
 app shell, and with it the menu, renders only once the app has a session), expand the bar and open **Dev**. The same
@@ -111,5 +109,9 @@ Pass `pageUrl` on `run_control` and `get_control_state` when more than one dev p
 When you pick an element for a comment, the bar takes a snapshot of the dev controls at that moment. `get_feedback`
 returns it as the comment's `devState`: each control's state (here only the `nucleum.menu.hidden` boolean) and the
 recent runs (`nucleum.menu.hide` or `nucleum.menu.show`, when they ran and whether you or an agent ran them). Changing
-the menu after the pick does not change the snapshot. It holds no app records or handler data. To see what the
-commenter saw, replay the runs with `run_control` on a freshly loaded page, never on the commenter's own tab.
+the menu after the pick does not change the snapshot. It holds no app records or handler data.
+
+To see what the commenter saw, open the comment's `pageUrl` yourself at a URL the commenter's tab does not have (the
+same page with an extra unused query parameter), pass that `pageUrl` on every `run_control` and `get_control_state`,
+and run `nucleum.menu.hide` or `nucleum.menu.show` to match the captured `nucleum.menu.hidden`. Treat the recent runs as
+context rather than steps to replay: a navigation after a run can have changed the menu without a run.
