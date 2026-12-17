@@ -97,8 +97,9 @@ export function createDatafnAnalyticsPreferenceReader(deps: {
  * Builds the analytics consent signal. It stays false until a read of the
  * stored preferences for the current DataFn namespace and mode completes. It
  * reads again when the in-memory preferences change, or after a sync while
- * the answer is unknown, and ignores a read that a newer one superseded. A
- * failed read counts as unknown.
+ * the answer is unknown or a read is still pending (that read may have looked
+ * before the sync), and ignores a read that a newer one superseded. A failed
+ * read counts as unknown.
  */
 export function createAnalyticsConsent(stores: {
   app: Readable<{ appData?: { isAnalyticsEnabled?: boolean } } | null>;
@@ -113,6 +114,7 @@ export function createAnalyticsConsent(stores: {
     let namespace: string | null = null;
     let lastSyncAt: number | null = null;
     let read: { key: string; state: AnalyticsPreferenceState } | null = null;
+    let isReadPending = false;
     let generation = 0;
 
     const publish = () =>
@@ -128,10 +130,12 @@ export function createAnalyticsConsent(stores: {
     function readStoredPreference() {
       const id = ++generation;
       const key = contextKey;
+      isReadPending = Boolean(key && namespace);
       publish();
       if (!key || !namespace) return;
       const settle = (state: AnalyticsPreferenceState) => {
         if (id !== generation) return;
+        isReadPending = false;
         read = { key, state };
         publish();
       };
@@ -154,7 +158,10 @@ export function createAnalyticsConsent(stores: {
           namespace = $status.namespace;
           read = null;
           readStoredPreference();
-        } else if (hasSynced && read?.state === "unknown") {
+        } else if (
+          hasSynced &&
+          (isReadPending || read?.state === "unknown")
+        ) {
           readStoredPreference();
         }
       }),

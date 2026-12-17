@@ -353,4 +353,42 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
 
     expect(values).not.toContain(true);
   });
+
+  it.each([
+    { stale: "unknown", staleSettlesFirst: true },
+    { stale: "off", staleSettlesFirst: false }
+  ] as const)(
+    "reads again after a sync that completes while the first read is pending (superseded read settles $stale)",
+    async ({ stale, staleSettlesFirst }) => {
+      const resolvers: Array<(state: AnalyticsPreferenceState) => void> = [];
+      const status = writable<AnalyticsConsentStatus>({
+        namespace: "user:first",
+        nucleumMode: "sync",
+        lastSyncAt: null
+      });
+      const { values, unsubscribe } = subscribeConsent(
+        status,
+        () =>
+          new Promise((resolve) => {
+            resolvers.push(resolve);
+          })
+      );
+      const pending = resolvers.splice(0);
+      expect(pending).not.toHaveLength(0);
+
+      status.set({ namespace: "user:first", nucleumMode: "sync", lastSyncAt: 1 });
+      expect(resolvers).toHaveLength(1);
+      const settleStale = () => {
+        for (const resolve of pending) resolve(stale);
+      };
+      if (staleSettlesFirst) settleStale();
+      resolvers[0]("on");
+      if (!staleSettlesFirst) settleStale();
+      await Promise.resolve();
+      await Promise.resolve();
+      unsubscribe();
+
+      expect(values.at(-1)).toBe(true);
+    }
+  );
 });
