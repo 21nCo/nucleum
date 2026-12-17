@@ -165,7 +165,10 @@ entries are provisioned; remove them there, then run `secrets:sync:<env>`.
 `fileProcessingMode` in `config/environments.json` (rendered as the
 `FILEFN_PROCESSING_MODE` var) selects where uploads are processed: `local`
 (the default, on the device only), `remote` (the region's queue and
-processing container) or `both`. Every environment is `local` today.
+processing container) or `both`. Every environment is `both`: devices keep
+making their thumbnails, and the container also rasters SVGs to the PNG
+thumbnails and full render FileFn shows in their place. Existing SVGs get
+those rasters from `backfillMissingRenders`.
 
 In `remote` and `both` modes each regional Worker gets:
 

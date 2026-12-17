@@ -52,15 +52,15 @@ function processingSections(rendered: string, wranglerEnv: string): string {
 }
 
 describe("account Worker config for file processing", () => {
-  it("sets local mode in every checked-in environment", () => {
+  it("sets both mode in every checked-in environment, so the container rasters SVGs", () => {
     for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
-      expect(envConfig.fileProcessingMode, environment).toBe("local");
+      expect(envConfig.fileProcessingMode, environment).toBe("both");
     }
   });
 
   it("runs the cleanup cron in every region in local mode, with no queue or container", () => {
     for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
-      const rendered = renderConfig(environmentsConfig, environment);
+      const rendered = renderConfig(withMode(environment, "local"), environment);
       for (const { wranglerEnv } of Object.values<any>(envConfig.regions)) {
         const section = processingSections(rendered, wranglerEnv);
         expect(section, wranglerEnv).toBe(
