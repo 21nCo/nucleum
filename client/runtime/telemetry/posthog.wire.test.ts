@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 const wire = vi.hoisted(() => {
   const requests: Array<{ url: string; body: unknown }> = [];
+  let heldCaptureResponse: Promise<Response> | undefined;
   /** Remote config and flags that turn on session replay and console Logs. */
   const remoteConfig = JSON.stringify({
     sessionRecording: { endpoint: "/s/" },
@@ -12,7 +13,13 @@ const wire = vi.hoisted(() => {
     flags: {}
   });
   const fetchMock = async (input: unknown, init?: { body?: unknown }) => {
-    requests.push({ url: String(input), body: init?.body });
+    const url = String(input);
+    requests.push({ url, body: init?.body });
+    if (heldCaptureResponse && /\/e\/(?:\?|$)/.test(url)) {
+      const response = heldCaptureResponse;
+      heldCaptureResponse = undefined;
+      return response;
+    }
     return new Response(remoteConfig, {
       status: 200,
       headers: { "Content-Type": "application/json" }
@@ -26,7 +33,19 @@ const wire = vi.hoisted(() => {
       return true;
     }
   });
-  return { requests };
+  return {
+    requests,
+    holdNextCapture() {
+      let respond!: (response: Response) => void;
+      heldCaptureResponse = new Promise((resolve) => {
+        respond = resolve;
+      });
+      return () => {
+        heldCaptureResponse = undefined;
+        respond(new Response("{}", { status: 500 }));
+      };
+    }
+  };
 });
 
 import posthog from "posthog-js";
@@ -54,13 +73,24 @@ const OAUTH_CODE = "test-oauth-code";
 const OAUTH_STATE = "test-oauth-state";
 const SESSION_TOKEN = "test-session-token";
 const SECRETS = [LINK_TOKEN, OAUTH_CODE, OAUTH_STATE, SESSION_TOKEN];
+const PREVIOUS_ACCOUNT = "00000000-0000-4000-8000-000000000003";
+
+/** Read the browser's beacon Blob in environments without Blob.arrayBuffer. */
+function readBlob(body: Blob): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(body);
+  });
+}
 
 async function decodeBody(body: unknown): Promise<string> {
   if (body === undefined || body === null) return "";
   if (typeof body === "string") return decodeBase64Form(body);
   const bytes =
     body instanceof Blob
-      ? new Uint8Array(await body.arrayBuffer())
+      ? new Uint8Array(await readBlob(body))
       : body instanceof ArrayBuffer || ArrayBuffer.isView(body)
         ? new Uint8Array(body instanceof ArrayBuffer ? body : body.buffer)
         : new TextEncoder().encode(String(body));
@@ -148,8 +178,9 @@ function installWireTelemetryAt(path: string) {
   vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
   const pathname = writable("/");
   navigate(path, pathname);
-  const dispose = installPosthogTelemetry(writable(true), pathname);
-  return { pathname, dispose };
+  const consent = writable(true);
+  const dispose = installPosthogTelemetry(consent, pathname);
+  return { pathname, consent, dispose };
 }
 
 describe("PostHog on the wire (real posthog-js)", () => {
@@ -158,16 +189,24 @@ describe("PostHog on the wire (real posthog-js)", () => {
   });
 
   it("sends no link token, OAuth value or session token in any request", async () => {
-    localStorage.setItem(
-      `ph_${PROJECT_KEY}_posthog`,
-      JSON.stringify({
-        distinct_id: "test-distinct-id",
-        $initial_person_info: {
-          r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
-          u: `${ORIGIN}/oauth/google?%63ode=${OAUTH_CODE}&state=${OAUTH_STATE}#token=${LINK_TOKEN}`
-        },
-        $stored_person_properties: { authToken: SESSION_TOKEN }
-      })
+    const init = posthog.init.bind(posthog);
+    const initSpy = vi.spyOn(posthog, "init").mockImplementationOnce(
+      (key, config, name) =>
+        init(key, {
+          ...config,
+          loaded: (instance) => {
+            instance.register({
+              distinct_id: PREVIOUS_ACCOUNT,
+              $device_id: PREVIOUS_ACCOUNT,
+              $initial_person_info: {
+                r: `${ORIGIN}/oauth/google?code=${OAUTH_CODE}`,
+                u: `${ORIGIN}/oauth/google?%63ode=${OAUTH_CODE}&state=${OAUTH_STATE}#token=${LINK_TOKEN}`
+              },
+              $stored_person_properties: { authToken: SESSION_TOKEN }
+            });
+            config?.loaded?.(instance);
+          }
+        }, name)
     );
     const { pathname, dispose } = installWireTelemetryAt(
       `/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`
@@ -178,6 +217,8 @@ describe("PostHog on the wire (real posthog-js)", () => {
 
     navigate("/notes?id=1", pathname);
     expect(posthog.__loaded).toBe(true);
+    expect(initSpy).toHaveBeenCalledOnce();
+    initSpy.mockRestore();
     posthog.reloadFeatureFlags();
     await vi.waitFor(
       () => {
@@ -225,7 +266,10 @@ describe("PostHog on the wire (real posthog-js)", () => {
 
     navigate("/notes?id=1", pathname);
     expect(posthog.sessionRecordingStarted()).toBe(true);
-    note.textContent = "replayed after the share page";
+    const replayProbe = document.createElement("p");
+    replayProbe.textContent = `replayed after the share page (oauthCode=${OAUTH_CODE})`;
+    replayProbe.setAttribute("data-auth-token", SESSION_TOKEN);
+    document.body.append(replayProbe);
     note.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     posthog.capture("wire-probe", {}, { send_instantly: true });
@@ -236,8 +280,10 @@ describe("PostHog on the wire (real posthog-js)", () => {
         const bodies = payloads.map(({ body }) => body).join();
         expect(bodies).toContain("wire-probe");
         expect(bodies).toContain("$exception");
-        expect(bodies).toContain("replayed after the share page");
-        expect(payloads.some(({ url }) => url.includes("/s/"))).toBe(true);
+        const replays = payloads.filter(({ url }) => url.includes("/s/"));
+        expect(replays.map(({ body }) => body).join()).toContain(
+          "replayed after the share page"
+        );
       },
       { timeout: 10_000, interval: 100 }
     );
@@ -246,7 +292,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
 
     const payloads = await sentPayloads();
     for (const { url, body } of payloads)
-      for (const secret of SECRETS) {
+      for (const secret of [...SECRETS, PREVIOUS_ACCOUNT]) {
         expect(url).not.toContain(secret);
         expect(body).not.toContain(secret);
       }
@@ -255,6 +301,48 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(flags?.body).toContain(PROJECT_KEY);
     expect(payloads.some(({ url }) => url.includes("/i/v1/logs"))).toBe(false);
   }, 20_000);
+
+  it.each(["revoke", "dispose"] as const)(
+    "drops queued requests on %s and sends after an authorized remount",
+    async (stop) => {
+      const start = wire.requests.length;
+      const installation = installWireTelemetryAt("/notes?id=4");
+      const queued = `queued-before-${stop}`;
+      const fresh = `queued-after-${stop}`;
+      const retry = `retry-before-${stop}`;
+      const failPending = wire.holdNextCapture();
+      try {
+        posthog.capture(retry, {}, { send_instantly: true });
+        await waitForSentEvents(start, (names) => expect(names).toContain(retry));
+        expect(posthog.capture(queued)).toBeDefined();
+        const beforeStop = await sentEventsSince(start);
+        expect(beforeStop.map(({ event }) => event)).not.toContain(queued);
+        if (stop === "revoke") {
+          const storedConsentKey = `__ph_opt_in_out_${PROJECT_KEY}`;
+          const priorValue = localStorage.getItem(storedConsentKey);
+          installation.consent.set(false);
+          expect(localStorage.getItem(storedConsentKey)).toBe(priorValue);
+        } else installation.dispose();
+        window.dispatchEvent(new Event("pagehide"));
+      } finally {
+        installation.dispose();
+        failPending();
+      }
+
+      const remount = installWireTelemetryAt("/notes?id=5");
+      try {
+        expect(posthog.capture(fresh)).toBeDefined();
+        await waitForSentEvents(start, (names) => expect(names).toContain(fresh));
+        window.dispatchEvent(new Event("pagehide"));
+        const sent = (await sentEventsSince(start)).map(({ event }) => event);
+        expect(sent).not.toContain(queued);
+        expect(sent.filter((name) => name === retry)).toHaveLength(1);
+      } finally {
+        remount.dispose();
+      }
+    },
+    20_000
+  );
 
   it("keeps the SDK session identifiers on sent pageviews and replay batches", async () => {
     const sentBefore = wire.requests.length;

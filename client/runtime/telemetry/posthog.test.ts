@@ -8,6 +8,10 @@ const posthogMock = vi.hoisted(() => {
     state,
     init: vi.fn(),
     reset: vi.fn(),
+    consent: {},
+    __request_queue: [],
+    _send_request: vi.fn(),
+    get_distinct_id: vi.fn(),
     captureException: vi.fn(),
     opt_in_capturing: vi.fn(() => {
       state.optedOut = false;
@@ -343,7 +347,7 @@ describe("PostHog before_send credential filter", () => {
   it("redacts replay metadata elsewhere and leaves compressed DOM data intact", () => {
     const { filter } = createFilter();
     goTo("/notes");
-    const compressedDom = `binary&code=${OAUTH_CODE}`;
+    const compressedDom = "\u001f\u008btest-compressed-dom";
     const result = filter.beforeSend(
       event("$snapshot", {
         $snapshot_data: [
@@ -547,6 +551,8 @@ describe("installPosthogTelemetry", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     posthogMock.state.optedOut = false;
+    posthogMock.consent = {};
+    posthogMock._send_request = vi.fn();
     posthogMock.persistence = undefined;
     vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     goTo("/");

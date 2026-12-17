@@ -1,4 +1,4 @@
-import posthog from "posthog-js";
+import posthog, { type CaptureResult } from "posthog-js";
 import type { Readable } from "svelte/store";
 import {
   SENSITIVE_URL_PARAMETERS,
@@ -21,9 +21,13 @@ const PERSISTED_URL_PROPERTIES = [
  * must update the same state those callbacks read.
  */
 const filter = createPosthogCaptureFilter();
+const PRIVATE_REPLAY_TEXT = ".email, .sensitive, .userdata";
+const captureGenerations = new WeakMap<object, number>();
 const capture = {
   activeInstall: 0,
   lastInstall: 0,
+  consentGeneration: 0,
+  lastConsentEnd: -Infinity,
   isEnabled: false,
   isInitialized: false,
   isRecordingAllowed: true
@@ -97,6 +101,7 @@ export function installPosthogTelemetry(
   const installId = ++capture.lastInstall;
   capture.activeInstall = installId;
   capture.isEnabled = false;
+  discardPendingCaptures();
   const isActive = () => capture.activeInstall === installId;
 
   function sync() {
@@ -130,7 +135,10 @@ export function installPosthogTelemetry(
     sync();
   });
   const unsubscribeConsent = isAnalyticsEnabled.subscribe((enabled) => {
-    if (isActive()) capture.isEnabled = enabled;
+    if (!isActive()) return;
+    const revoked = capture.isEnabled && !enabled;
+    capture.isEnabled = enabled;
+    if (revoked) discardPendingCaptures();
     sync();
   });
   window.addEventListener("errorLog", handleError);
@@ -141,6 +149,7 @@ export function installPosthogTelemetry(
     if (!isActive()) return;
     capture.activeInstall = 0;
     capture.isEnabled = false;
+    discardPendingCaptures();
     syncSessionRecording();
   };
 }
@@ -155,6 +164,74 @@ function syncSessionRecording() {
   else posthog.stopSessionRecording();
 }
 
+/** Fence the SDK's queued requests and any replay still being compressed. */
+function discardPendingCaptures() {
+  if (!capture.isInitialized) return;
+  capture.consentGeneration++;
+  capture.lastConsentEnd = Date.now();
+}
+
+/** The SDK shares this transport entry point across batches, retries and unload beacons. */
+function guardTransport() {
+  const send = posthog._send_request.bind(posthog);
+  posthog._send_request = (request) => {
+    if (!isCaptureAllowed()) return;
+    const generation = capture.consentGeneration;
+    let data = request.data;
+    const isCurrent = (event: object) =>
+      captureGenerations.get(event) === generation;
+    if (Array.isArray(data) && data.some((item) => captureGenerations.has(item))) {
+      const current = data.filter(isCurrent);
+      if (!current.length) return;
+      data = current;
+    } else if (
+      data &&
+      typeof data === "object" &&
+      captureGenerations.has(data) &&
+      !isCurrent(data)
+    ) {
+      return;
+    }
+    send({
+      ...request,
+      data,
+      callback: (response) => {
+        if (generation === capture.consentGeneration)
+          request.callback?.(response);
+      }
+    });
+  };
+}
+
+/** Keep SDK consent in the page since the app owns the persisted preference. */
+function useLocalSdkConsent() {
+  const consent = posthog.consent;
+  let choice: typeof consent.consent = -1;
+  Object.defineProperty(consent, "consent", { get: () => choice });
+  consent.optInOut = (enabled) => {
+    choice = enabled ? 1 : 0;
+  };
+  consent.reset = () => {
+    choice = -1;
+  };
+}
+
+/** Exclude rrweb records still in asynchronous compression at revocation. */
+function discardStaleReplayItems(event: CaptureResult): CaptureResult | null {
+  const snapshots: unknown = event.properties?.$snapshot_data;
+  if (!Array.isArray(snapshots)) return event;
+  const current = snapshots.filter(
+    (item) =>
+      typeof item?.timestamp === "number" &&
+      item.timestamp > capture.lastConsentEnd
+  );
+  if (!current.length) return null;
+  return {
+    ...event,
+    properties: { ...event.properties, $snapshot_data: current }
+  };
+}
+
 /** Discards Logs because the SDK appends the page URL after its callback. */
 function initializePosthog(projectKey: string) {
   posthog.init(projectKey, {
@@ -167,13 +244,43 @@ function initializePosthog(projectKey: string) {
     before_send: (event) => {
       if (!isCaptureAllowed()) return null;
       sanitizePersistedProperties(posthog);
-      return filter.beforeSend(event);
+      const allowed =
+        event?.event === "$snapshot" && capture.consentGeneration
+          ? discardStaleReplayItems(event)
+          : event;
+      const sanitized = filter.beforeSend(allowed);
+      if (sanitized)
+        captureGenerations.set(sanitized, capture.consentGeneration);
+      return sanitized;
     },
-    loaded: () => sanitizePersistedProperties(posthog),
+    loaded: () => {
+      useLocalSdkConsent();
+      guardTransport();
+      const pendingId = identity.pending?.id;
+      if (!pendingId || posthog.get_distinct_id() !== pendingId)
+        posthog.reset(true);
+      sanitizePersistedProperties(posthog);
+    },
     session_recording: {
-      maskTextSelector: ".email, .sensitive, .userdata"
+      maskTextSelector: "*",
+      maskTextFn: (text, element) => {
+        if (!element || element.closest(PRIVATE_REPLAY_TEXT))
+          return text.replace(/\S/g, "*");
+        return redactReplayField("text", text);
+      },
+      maskAttributeFn: (name, value) =>
+        redactReplayField(name.replace(/^data-/i, ""), value)
     }
   });
+}
+
+/** Redact rrweb fields before the recorder compresses full and incremental DOM. */
+function redactReplayField(name: string, value: string): string {
+  const sanitized = redactSensitiveValue({ [name]: value }) as Record<
+    string,
+    unknown
+  >;
+  return typeof sanitized[name] === "string" ? sanitized[name] : "[redacted]";
 }
 
 /**
