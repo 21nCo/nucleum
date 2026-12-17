@@ -129,13 +129,35 @@ function navigate(path: string, pathname: ReturnType<typeof writable<string>>) {
   pathname.set(new URL(path, ORIGIN).pathname);
 }
 
+async function waitForSentEvents(
+  start: number,
+  check: (names: string[]) => void
+): Promise<SentEvent[]> {
+  let events: SentEvent[] = [];
+  await vi.waitFor(
+    async () => {
+      events = await sentEventsSince(start);
+      check(events.map(({ event }) => event));
+    },
+    { timeout: 10_000, interval: 100 }
+  );
+  return events;
+}
+
+function installWireTelemetryAt(path: string) {
+  vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
+  const pathname = writable("/");
+  navigate(path, pathname);
+  const dispose = installPosthogTelemetry(writable(true), pathname);
+  return { pathname, dispose };
+}
+
 describe("PostHog on the wire (real posthog-js)", () => {
   afterAll(() => {
     vi.unstubAllEnvs();
   });
 
   it("sends no link token, OAuth value or session token in any request", async () => {
-    vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     localStorage.setItem(
       `ph_${PROJECT_KEY}_posthog`,
       JSON.stringify({
@@ -147,9 +169,9 @@ describe("PostHog on the wire (real posthog-js)", () => {
         $stored_person_properties: { authToken: SESSION_TOKEN }
       })
     );
-    const pathname = writable("/");
-    navigate(`/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`, pathname);
-    const dispose = installPosthogTelemetry(writable(true), pathname);
+    const { pathname, dispose } = installWireTelemetryAt(
+      `/oauth/google?code=${OAUTH_CODE}&state=${OAUTH_STATE}`
+    );
 
     expect(wire.requests).toHaveLength(0);
     expect(posthog.__loaded).toBeFalsy();
@@ -235,11 +257,8 @@ describe("PostHog on the wire (real posthog-js)", () => {
   }, 20_000);
 
   it("keeps the SDK session identifiers on sent pageviews and replay batches", async () => {
-    vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     const sentBefore = wire.requests.length;
-    const pathname = writable("/");
-    navigate("/notes?id=2", pathname);
-    const dispose = installPosthogTelemetry(writable(true), pathname);
+    const { dispose } = installWireTelemetryAt("/notes?id=2");
     await vi.waitFor(
       () => expect(posthog.sessionRecordingStarted()).toBe(true),
       { timeout: 5000 }
@@ -249,15 +268,8 @@ describe("PostHog on the wire (real posthog-js)", () => {
     note.textContent = "session identifier probe";
     document.body.append(note);
 
-    let events: SentEvent[] = [];
-    await vi.waitFor(
-      async () => {
-        events = await sentEventsSince(sentBefore);
-        expect(events.map(({ event }) => event)).toEqual(
-          expect.arrayContaining(["$pageview", "$snapshot"])
-        );
-      },
-      { timeout: 10_000, interval: 100 }
+    const events = await waitForSentEvents(sentBefore, (names) =>
+      expect(names).toEqual(expect.arrayContaining(["$pageview", "$snapshot"]))
     );
     dispose();
 
@@ -272,26 +284,16 @@ describe("PostHog on the wire (real posthog-js)", () => {
   }, 20_000);
 
   it("sends events after an identified account context ends without its id", async () => {
-    vi.stubEnv("VITE_POSTHOG_PROJECT_KEY", PROJECT_KEY);
     const accountId = "00000000-0000-4000-8000-000000000001";
     const sentBefore = wire.requests.length;
-    const pathname = writable("/");
-    navigate("/notes?id=3", pathname);
-    const dispose = installPosthogTelemetry(writable(true), pathname);
+    const { dispose } = installWireTelemetryAt("/notes?id=3");
     const release = setPosthogUserIdentity({ id: accountId });
     expect(posthog.get_distinct_id()).toBe(accountId);
 
     release();
     posthog.capture("after-account-ends", {}, { send_instantly: true });
-    let events: SentEvent[] = [];
-    await vi.waitFor(
-      async () => {
-        events = await sentEventsSince(sentBefore);
-        expect(events.map(({ event }) => event)).toContain(
-          "after-account-ends"
-        );
-      },
-      { timeout: 10_000, interval: 100 }
+    const events = await waitForSentEvents(sentBefore, (names) =>
+      expect(names).toContain("after-account-ends")
     );
     dispose();
 

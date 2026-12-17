@@ -180,3 +180,137 @@ describe("PostHog redaction at the SDK boundary", () => {
     expect(JSON.stringify(result)).not.toContain("TRUNCATED");
   });
 });
+
+describe("PostHog redaction of URL parameter values", () => {
+  const encodeTimes = (value: string, levels: number) =>
+    Array.from({ length: levels }).reduce<string>(
+      (encoded) => encodeURIComponent(encoded),
+      value
+    );
+  const decodeFully = (value: string) => {
+    let current = value;
+    for (let level = 0; level < 8; level++) {
+      try {
+        const next = decodeURIComponent(current);
+        if (next === current) break;
+        current = next;
+      } catch {
+        break;
+      }
+    }
+    return current;
+  };
+  const expectStableRedaction = (value: string) => {
+    const redacted = redactSensitiveValue(value) as string;
+    expect(redactSensitiveValue(redacted)).toBe(redacted);
+    return redacted;
+  };
+
+  const shapes = {
+    absolute: `${ORIGIN}/share`,
+    "protocol-relative": "//app.example.test/oauth/google",
+    "root-relative": "/share",
+    "dot-relative": "./share",
+    "parent-relative": "../share",
+    "bare share": "share",
+    "bare oauth": "oauth/google",
+    "path-relative with a query": "notes/view?id=1"
+  };
+  const payloads = [
+    "fragment",
+    "token",
+    "code",
+    "state",
+    "access_token",
+    "oauthCode",
+    "oauthState",
+    "authToken"
+  ];
+  const withPayload = (reference: string, payload: string) => {
+    if (payload === "fragment") return `${reference}#${CREDENTIAL}`;
+    const separator = reference.includes("?") ? "&" : "?";
+    return `${reference}${separator}${payload}=${CREDENTIAL}`;
+  };
+  const credentialCases = Object.entries(shapes).flatMap(([shape, reference]) =>
+    payloads.flatMap((payload) =>
+      [0, 1, 2].map((levels) => ({
+        shape,
+        payload,
+        levels,
+        value: `${ORIGIN}/login?next=${encodeTimes(withPayload(reference, payload), levels)}`
+      }))
+    )
+  );
+
+  it.each(credentialCases)(
+    "removes a $payload carried by a $shape redirect encoded $levels times",
+    ({ value }) => {
+      const redacted = expectStableRedaction(value);
+      expect(decodeFully(redacted)).not.toContain(CREDENTIAL);
+      expect(redacted).toContain(`${ORIGIN}/login?next=`);
+    }
+  );
+
+  const ordinaryQueries = [
+    "q=C%23",
+    "q=C%2523",
+    "color=%23ff0000",
+    "tag=a%23b&id=1",
+    "q=a%20b",
+    "q=a+b",
+    "statusCode=401&errorCode=invalid&postcode=1234&encode=true"
+  ];
+  const preservationCases = ordinaryQueries.flatMap((query) => {
+    const plain = `${ORIGIN}/notes?${query}`;
+    return [
+      { query, form: "a plain URL", value: plain },
+      ...[0, 1, 2].map((levels) => ({
+        query,
+        form: `a redirect encoded ${levels} times`,
+        value: `${ORIGIN}/login?redirect=${encodeTimes(plain, levels)}`
+      }))
+    ];
+  });
+
+  it.each(preservationCases)(
+    "keeps $query byte for byte inside $form",
+    ({ value }) => {
+      expect(expectStableRedaction(value)).toBe(value);
+    }
+  );
+
+  it.each([
+    [
+      "an encoded # in a value",
+      `${ORIGIN}/notes?q=C%23`,
+      `${ORIGIN}/notes?q=C%23`
+    ],
+    [
+      "an encoded colour",
+      `${ORIGIN}/notes?color=%23ff0000`,
+      `${ORIGIN}/notes?color=%23ff0000`
+    ],
+    [
+      "an encoded # before another parameter",
+      `${ORIGIN}/notes?tag=a%23b&id=1`,
+      `${ORIGIN}/notes?tag=a%23b&id=1`
+    ],
+    [
+      "a redirect whose fragment follows an encoded #",
+      `${ORIGIN}/login?next=${encodeURIComponent(`/notes?q=C%23#token=${CREDENTIAL}`)}`,
+      `${ORIGIN}/login?next=${encodeURIComponent("/notes?q=C%23")}`
+    ],
+    [
+      "a credential assignment in encoded text",
+      `${ORIGIN}/notes?q=${encodeURIComponent(`x access_token=${CREDENTIAL}`)}`,
+      `${ORIGIN}/notes?q=${encodeURIComponent("x access_token=[redacted]")}`
+    ],
+    [
+      "a fragment-shaped credential assignment in encoded text",
+      `${ORIGIN}/notes?ref=${encodeURIComponent(`#token=${CREDENTIAL}`)}`,
+      `${ORIGIN}/notes?ref=${encodeURIComponent("#token=[redacted]")}`
+    ]
+  ])("handles %s", (_label, value, expected) => {
+    expect(expectStableRedaction(value)).toBe(expected);
+  });
+});

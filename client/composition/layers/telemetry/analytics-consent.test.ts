@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { KV_RESOURCE_NAME } from "@datafn/client";
-import { get, writable } from "svelte/store";
+import { get, writable, type Writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const posthogMock = vi.hoisted(() => {
@@ -188,6 +188,24 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
     await destroyNucleumDatafn();
   });
 
+  /** Creates the consent signal with analytics allowed and records its values. */
+  function subscribeConsent(
+    status: Writable<AnalyticsConsentStatus>,
+    readPreference: Parameters<
+      typeof createAnalyticsConsent
+    >[0]["readPreference"]
+  ) {
+    const isEnabled = createAnalyticsConsent({
+      app: writable({ appData: { isAnalyticsEnabled: true } }),
+      preferences: writable({ isAnonymousAnalyticsEnabled: true }),
+      status,
+      readPreference
+    });
+    const values: boolean[] = [];
+    const unsubscribe = isEnabled.subscribe((value) => values.push(value));
+    return { isEnabled, values, unsubscribe };
+  }
+
   /**
    * Drives the consent signal through a DataFn start: idle, the starting
    * context, then a completed first sync. The in-memory preferences hold the
@@ -201,14 +219,10 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       nucleumMode: null,
       lastSyncAt: null
     });
-    const isEnabled = createAnalyticsConsent({
-      app: writable({ appData: { isAnalyticsEnabled: true } }),
-      preferences: writable({ isAnonymousAnalyticsEnabled: true }),
+    const { isEnabled, values, unsubscribe } = subscribeConsent(
       status,
-      readPreference: reader.read
-    });
-    const values: boolean[] = [];
-    const unsubscribe = isEnabled.subscribe((value) => values.push(value));
+      reader.read
+    );
     disposeTelemetry = installPosthogTelemetry(isEnabled, writable("/notes"));
 
     status.set({
@@ -217,12 +231,16 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       lastSyncAt: null
     });
     await vi.waitFor(() => expect(reader.reads.length).toBeGreaterThan(0));
-    return { runtime, reader, status, values, unsubscribe };
+    return { mode, runtime, reader, status, values, unsubscribe };
   }
 
-  async function runStartup(mode: Mode) {
-    const { runtime, reader, status, values, unsubscribe } =
-      await startConsent(mode);
+  /** Marks the kv clone complete and reports the first finished sync. */
+  async function completeFirstSync({
+    mode,
+    runtime,
+    reader,
+    status
+  }: Awaited<ReturnType<typeof startConsent>>) {
     await runtime.storage!.setHydrationState(KV_RESOURCE_NAME, "ready");
     const readsBeforeSync = reader.reads.length;
     status.set({
@@ -230,6 +248,19 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       nucleumMode: mode,
       lastSyncAt: 1
     });
+    return readsBeforeSync;
+  }
+
+  function expectAnalyticsNeverEnabled(values: boolean[]) {
+    expect(values).not.toContain(true);
+    expect(posthogMock.init).not.toHaveBeenCalled();
+    expect(posthogMock.opt_in_capturing).not.toHaveBeenCalled();
+  }
+
+  async function runStartup(mode: Mode) {
+    const started = await startConsent(mode);
+    const { reader, values, unsubscribe } = started;
+    const readsBeforeSync = await completeFirstSync(started);
     if (reader.reads.at(-1) === "unknown")
       await vi.waitFor(() =>
         expect(reader.reads.length).toBeGreaterThan(readsBeforeSync)
@@ -244,9 +275,7 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       await startDatafn({ isAnonymousAnalyticsEnabled: false });
       const { values } = await runStartup(mode);
 
-      expect(values).not.toContain(true);
-      expect(posthogMock.init).not.toHaveBeenCalled();
-      expect(posthogMock.opt_in_capturing).not.toHaveBeenCalled();
+      expectAnalyticsNeverEnabled(values);
     }
   );
 
@@ -255,8 +284,7 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
     const { values, reads } = await runStartup("local-only");
 
     expect(reads).not.toHaveLength(0);
-    expect(values).not.toContain(true);
-    expect(posthogMock.init).not.toHaveBeenCalled();
+    expectAnalyticsNeverEnabled(values);
   });
 
   it("initialises once the read finds a stored opt-in in sync mode", async () => {
@@ -286,26 +314,19 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       });
     });
     await storage.setHydrationState(KV_RESOURCE_NAME, "hydrating");
-    const { runtime, reader, status, values, unsubscribe } =
-      await startConsent("sync");
+    const started = await startConsent("sync");
+    const { reader, values, unsubscribe } = started;
     expect(reader.reads).toEqual(["unknown"]);
 
     await datafn.kv.set(Resource.globalPreferences, {
       theme: "dark",
       isAnonymousAnalyticsEnabled: false
     });
-    await runtime.storage!.setHydrationState(KV_RESOURCE_NAME, "ready");
-    status.set({
-      namespace: runtime.namespace,
-      nucleumMode: "sync",
-      lastSyncAt: 1
-    });
+    await completeFirstSync(started);
     await vi.waitFor(() => expect(reader.reads.at(-1)).toBe("off"));
     unsubscribe();
 
-    expect(values).not.toContain(true);
-    expect(posthogMock.init).not.toHaveBeenCalled();
-    expect(posthogMock.opt_in_capturing).not.toHaveBeenCalled();
+    expectAnalyticsNeverEnabled(values);
   });
 
   it("ignores an older read that settles after a newer one", async () => {
@@ -315,17 +336,13 @@ describe("analytics consent with PostHog (real DataFn kv)", () => {
       nucleumMode: "sync",
       lastSyncAt: 1
     });
-    const isEnabled = createAnalyticsConsent({
-      app: writable({ appData: { isAnalyticsEnabled: true } }),
-      preferences: writable({ isAnonymousAnalyticsEnabled: true }),
+    const { values, unsubscribe } = subscribeConsent(
       status,
-      readPreference: () =>
+      () =>
         new Promise((resolve) => {
           resolvers.push(resolve);
         })
-    });
-    const values: boolean[] = [];
-    const unsubscribe = isEnabled.subscribe((value) => values.push(value));
+    );
     status.set({ namespace: "user:second", nucleumMode: "sync", lastSyncAt: 1 });
 
     resolvers.at(-1)!("off");

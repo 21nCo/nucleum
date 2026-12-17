@@ -335,30 +335,23 @@ describe("PostHog before_send credential filter", () => {
   });
 
   it.each([
-    "/%73hare?id=1",
-    "/o%61uth/google",
-    "/SHARE",
-    "/%E0%A4%A"
-  ])("treats %s as a sensitive route", (path) => {
+    ["/%73hare?id=1", true],
+    ["/o%61uth/google", true],
+    ["/SHARE", true],
+    ["/%E0%A4%A", true],
+    ["/shared-notes", false],
+    ["/oauthx", false],
+    ["/notes/share", false],
+    ["/%73hared", false]
+  ])("classifies %s as sensitive: %s", (path, isSensitive) => {
     const { filter, at } = createFilter();
     at(1_000, path);
-    expect(filter.isOnSensitiveRoute()).toBe(true);
-    expect(
-      filter.beforeSend(event("$autocapture", { $pathname: path }))
-    ).toBeNull();
+    expect(filter.isOnSensitiveRoute()).toBe(isSensitive);
+    const result = filter.beforeSend(
+      event("$autocapture", { $pathname: path })
+    );
+    expect(result === null).toBe(isSensitive);
   });
-
-  it.each(["/shared-notes", "/oauthx", "/notes/share", "/%73hared"])(
-    "keeps the look-alike route %s",
-    (path) => {
-      const { filter, at } = createFilter();
-      at(1_000, path);
-      expect(filter.isOnSensitiveRoute()).toBe(false);
-      expect(
-        filter.beforeSend(event("$autocapture", { $pathname: path }))
-      ).not.toBeNull();
-    }
-  );
 
   it("drops heatmap pages and replay metadata of percent-encoded sensitive routes", () => {
     const { filter } = createFilter();
@@ -761,7 +754,18 @@ describe("installPosthogTelemetry", () => {
       id: "00000000-0000-4000-8000-000000000001",
       properties: { region: "eu" }
     };
+    const nextAccount = {
+      id: "00000000-0000-4000-8000-000000000002",
+      properties: { region: "us" }
+    };
     const identify = vi.fn();
+    const expectIdentifiedOnce = (identified: typeof account) => {
+      expect(identify).toHaveBeenCalledTimes(1);
+      expect(identify).toHaveBeenCalledWith(
+        identified.id,
+        identified.properties
+      );
+    };
     let setPosthogUserIdentity: typeof import("@nucleum/client/runtime/telemetry/posthog").setPosthogUserIdentity;
 
     beforeEach(async () => {
@@ -786,8 +790,7 @@ describe("installPosthogTelemetry", () => {
         consent.set(true);
         setPosthogUserIdentity(account);
 
-        expect(identify).toHaveBeenCalledTimes(1);
-        expect(identify).toHaveBeenCalledWith(account.id, account.properties);
+        expectIdentifiedOnce(account);
         expect(identify.mock.invocationCallOrder[0]).toBeGreaterThan(
           posthogMock.init.mock.invocationCallOrder[0]
         );
@@ -803,15 +806,10 @@ describe("installPosthogTelemetry", () => {
       expect(identify).not.toHaveBeenCalled();
 
       navigate("/notes");
-      expect(identify).toHaveBeenCalledTimes(1);
-      expect(identify).toHaveBeenCalledWith(account.id, account.properties);
+      expectIdentifiedOnce(account);
     });
 
     it("never identifies an ended account context once the next account consents", () => {
-      const next = {
-        id: "00000000-0000-4000-8000-000000000002",
-        properties: { region: "us" }
-      };
       const { consent } = install(false);
       const releaseFirst = setPosthogUserIdentity(account);
       releaseFirst();
@@ -819,21 +817,16 @@ describe("installPosthogTelemetry", () => {
       expect(posthogMock.init).toHaveBeenCalledTimes(1);
       expect(identify).not.toHaveBeenCalled();
 
-      const releaseNext = setPosthogUserIdentity(next);
+      const releaseNext = setPosthogUserIdentity(nextAccount);
       releaseFirst();
       consent.set(false);
       consent.set(true);
 
-      expect(identify).toHaveBeenCalledTimes(1);
-      expect(identify).toHaveBeenCalledWith(next.id, next.properties);
+      expectIdentifiedOnce(nextAccount);
       releaseNext();
     });
 
     it("resets the SDK identity when an identified account context ends", () => {
-      const next = {
-        id: "00000000-0000-4000-8000-000000000002",
-        properties: { region: "us" }
-      };
       install(true);
       const releaseFirst = setPosthogUserIdentity(account);
       expect(identify).toHaveBeenCalledTimes(1);
@@ -845,10 +838,13 @@ describe("installPosthogTelemetry", () => {
         identify.mock.invocationCallOrder[0]
       );
 
-      const releaseNext = setPosthogUserIdentity(next);
-      setPosthogUserIdentity(next);
+      const releaseNext = setPosthogUserIdentity(nextAccount);
+      setPosthogUserIdentity(nextAccount);
       expect(identify).toHaveBeenCalledTimes(2);
-      expect(identify).toHaveBeenLastCalledWith(next.id, next.properties);
+      expect(identify).toHaveBeenLastCalledWith(
+        nextAccount.id,
+        nextAccount.properties
+      );
       releaseNext();
     });
 

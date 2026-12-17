@@ -27,6 +27,8 @@ const MAX_URL_DEPTH = 8;
 const ABSOLUTE_URL = /^[a-z][a-z\d+.-]*:\//i;
 const URL_USERINFO = /^((?:[a-z][a-z\d+.-]*:)?\/\/)[^/?#\\]*@/i;
 const PERCENT_ENCODED = /%[\da-f]{2}/i;
+const RELATIVE_URL_START = /^(?:\/|\.\.?\/|(?:share|oauth)(?:[/?#]|$))/i;
+const PATH_WITH_QUERY = /^[\w.~-]+(?:\/[\w.~-]*)*\?/;
 const URL_IN_TEXT =
   /\bhttps?:\/\/[^\s"'<>\\]+|(?<![\w/])\/[^\s"'<>\\?#]*[?#][^\s"'<>\\]*/gi;
 const EXTRA_CREDENTIAL_FIELDS = new Set([
@@ -320,19 +322,17 @@ function redactQuery(query: string, depth: number) {
 }
 
 /**
- * Sanitizes one raw parameter value at every encoding level: whatever its
- * form, everything from a `#` is removed and nested queries are redacted,
- * then a remaining percent-encoded level is decoded and handled the same way.
- * A changed level is written back by re-encoding only the span that differs,
- * so untouched bytes keep their original encoding.
+ * Sanitizes one raw parameter value at every encoding level. A level that is
+ * a URL reference is redacted as a URL, whose own parameters carry any deeper
+ * levels. Any other level is text: credential assignments in it are redacted,
+ * a `#` is kept, and a remaining percent-encoded level is decoded and
+ * classified again. A changed level is written back by re-encoding only the
+ * span that differs, so untouched bytes keep their original encoding.
  */
 function redactParameterValue(raw: string, depth: number): string {
   if (depth > MAX_URL_DEPTH) return REDACTED;
-  const value = cutFragment(raw);
-  const sanitized =
-    value.includes("?") || ABSOLUTE_URL.test(value) || value.startsWith("//")
-      ? redactCaptureUrl(value, depth)
-      : value;
+  if (classifyDecodedValue(raw) === "url") return redactCaptureUrl(raw, depth);
+  const sanitized = prepareCaptureText(raw, depth);
   if (!PERCENT_ENCODED.test(sanitized)) return sanitized;
   const level = decodeLevel(sanitized);
   if (!level) return REDACTED;
@@ -346,6 +346,19 @@ function redactParameterValue(raw: string, depth: number): string {
     encodeURIComponent(inner.slice(prefix, inner.length - suffix).join("")) +
     sanitized.slice(level.offsets[level.points.length - suffix])
   );
+}
+
+/**
+ * Decides whether one decoded level is a URL reference: absolute,
+ * protocol-relative, root-relative, dot-relative, a bare sensitive route or a
+ * path-relative reference with a query. Anything else is text.
+ */
+function classifyDecodedValue(value: string): "url" | "text" {
+  return ABSOLUTE_URL.test(value) ||
+    RELATIVE_URL_START.test(value) ||
+    PATH_WITH_QUERY.test(value)
+    ? "url"
+    : "text";
 }
 
 /**
@@ -418,11 +431,11 @@ function cutFragment(value: string) {
 }
 
 /** Covers credential assignments nested in text, including escaped quotes. */
-function prepareCaptureText(text: string) {
+function prepareCaptureText(text: string, depth = 0) {
   const prepared = text
     .replace(URL_IN_TEXT, (candidate) => {
       try {
-        return redactCaptureUrl(candidate);
+        return redactCaptureUrl(candidate, depth);
       } catch {
         return REDACTED;
       }
