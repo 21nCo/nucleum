@@ -4,6 +4,9 @@
   app alias resolution, consumed workspace exports, and dependency-map parity.
 - `npm run check:type-ownership`: recorded destinations and baseline runtime enum declarations.
 - `npm run check:no-legacy-runtime`: forbidden retired web data runtime references.
+- `npm run check:no-new-inline-comments -- --base <ref>`: added script comments.
+  Without a base override, the check uses the merge base with `origin/dev`
+  if that ref exists and `HEAD` otherwise.
 - `node tools/check/architecture.mjs --graph`: observed resolved imports, including type-only and app-host edges.
 
 The owner matrix is acyclic; neither file-level cycles nor aggregate npm peer
@@ -11,9 +14,21 @@ cycles are prohibited by that fact alone. Shared routes resolve app-local
 assembly in every host configured to use the shared route tree. Framework
 modules are external. Missing local targets are reported separately and fail the check.
 Tests/specs are excluded from production boundaries; stories are included.
-Workspace dependency/export checks exclude tests and stories. Retired imports
+Production workspace dependency and export checks exclude tests and stories.
+The external dependency check covers tests and stories, including type imports.
+Packages may be declared in the owning workspace or in root dev dependencies.
+The baseline records existing undeclared file/specifier pairs. Remove an entry
+when the import is removed or its dependency is declared. The two packed SDK
+consumer fixtures get their SDK packages from `packages/sdk-common/verify.sh`.
+The check writes an `undeclared-test-imports` result for the mistake-checks trial.
+Retired imports
 remain checked in tests. Unused-file decisions require entrypoint, worker, asset,
 and external-host evidence in addition to this static graph.
+
+The inline-comment check writes one `mistake-checks` JSON record per completed
+invocation. The trial counts reported violations as catches and records
+confirmed false alarms after triage. A null `falseAlarms` field means the
+reported violations still need classification.
 
 # App Check Reporter
 

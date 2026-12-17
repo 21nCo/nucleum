@@ -7,6 +7,7 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
+    "@superfunctions/db": "0.2.0",
     "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@testing-library/dom": "^10.4.0",
     "@testing-library/jest-dom": "^6.4.2",
@@ -16,11 +17,16 @@
     "@vitest/coverage-v8": "4.1.12",
     "axe-core": "^4.9.1",
     "esbuild": "^0.28.2",
+    "eslint": "8.57.1",
     "fast-check": "^3.14.0",
+    "hono": "4.13.19",
     "jsdom": "^24.0.0",
+    "postgres": "3.4.9",
     "svelte": "^5.55.0",
     "undici": "7.29.0",
-    "vite-tsconfig-paths": "^4.3.2"
+    "vite": "7.3.8",
+    "vite-tsconfig-paths": "^4.3.2",
+    "yaml": "2.9.0"
   },
   "dependencies": {
     "@nucleum/datafn": "*",

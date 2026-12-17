@@ -60,7 +60,11 @@ jobs:
           at: ~/project
       - run:
           name: Run static workspace checks
-          command: npm run check:static
+          command: |
+            if [[ "$CIRCLE_BRANCH" == dev ]]; then
+              export INLINE_COMMENTS_BASE=HEAD^
+            fi
+            npm run check:static
 
   type-check:
     executor: node-executor

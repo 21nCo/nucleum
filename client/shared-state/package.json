@@ -25,7 +25,8 @@
     "svelte": "^5.55.0"
   },
   "devDependencies": {
-    "@datafn/server": "0.2.6"
+    "@datafn/server": "0.2.6",
+    "@superfunctions/db": "0.2.0"
   },
   "peerDependencies": {
     "@21n/theme": "*",
