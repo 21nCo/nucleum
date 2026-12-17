@@ -53,7 +53,8 @@ export function resolveAccountBaseUrl(region: string) {
   const accountDomain = resolveAccountDomain(host);
   const normalizedRegion = normalizeAccountRegion(region);
   const envSuffix = accountEnv === "live" ? "" : `-${accountEnv}`;
-  return `https://account-${normalizedRegion}${envSuffix}.${accountDomain}`;
+  const portSuffix = accountEnv === "local" ? resolveLocalHttpsPortSuffix() : "";
+  return `https://account-${normalizedRegion}${envSuffix}.${accountDomain}${portSuffix}`;
 }
 
 export function resolveAccountCookiePrefix(region = "insouth") {
@@ -273,4 +274,20 @@ function normalizeAccountRegion(region: string | undefined): string {
 
 function isLoopbackHost(host: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "0.0.0.0";
+}
+
+/**
+ * Preserves a non-default HTTPS page port (for example `:8443` on macOS before
+ * `devfn forward-443` is installed) when deriving local account URLs.
+ */
+function resolveLocalHttpsPortSuffix(): string {
+  if (
+    typeof window === "undefined" ||
+    window.location?.protocol !== "https:" ||
+    !window.location.port ||
+    window.location.port === "443"
+  ) {
+    return "";
+  }
+  return /^\d+$/.test(window.location.port) ? `:${window.location.port}` : "";
 }

@@ -7,6 +7,8 @@ node_modules
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 
@@ -91,5 +93,6 @@ local-context.md
 # Cursor hooks are global (~/.cursor/hooks.json); never commit repo-level ones
 .cursor/hooks.json
 .iterbar/
+.devfn/
 
 .depot/agent-check.command

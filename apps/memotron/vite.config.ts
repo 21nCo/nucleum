@@ -21,7 +21,8 @@ export default defineConfig({
     allowedHosts: [
       "local.memotron.app",
       "debug-pre.memotron.app",
-      "memotron.21n.dev"
+      "memotron.21n.dev",
+      ".localhost"
     ],
     fs: {
       deny: devServerFsDeny
