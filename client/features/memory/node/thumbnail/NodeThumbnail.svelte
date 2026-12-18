@@ -270,7 +270,8 @@
           <div
             class={cn(
               {
-                "w-full h-full flex justify-start": isFullExpand
+                "w-full h-full flex justify-start": isFullExpand,
+                userdata: !!item.bodySearch
               },
               !isFullExpand && {
                 "min-w-10 w-1/10 max-w-1/10": true,
@@ -398,7 +399,7 @@
       {#if !isHidePreview}
         <div class="relative flex-1 min-h-0 w-full pt-3 px-3">
           {#if item.bodySearch}
-            <span class="text-b2 text-fgs2">
+            <span class="text-b2 text-fgs2 userdata">
               {@html renderMdAsHtml(item.bodySearch)}
             </span>
           {:else if item.cover}
