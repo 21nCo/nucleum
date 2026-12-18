@@ -1,5 +1,13 @@
 import { render } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock
+} from "vitest";
 import {
   contextZone,
   ContextZoneLayer
@@ -22,7 +30,9 @@ vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
           ? { action: "previous-context-view" }
           : event.altKey && event.key === "ArrowRight"
             ? { action: "next-context-view" }
-            : undefined,
+            : event.key === "v"
+              ? { action: "cycle-context-view" }
+              : undefined,
       modifiers: []
     })
   }
@@ -33,14 +43,18 @@ vi.mock("@nucleum/shell/navigation/top-layer", () => ({
 
 import ShortcutRunner from "./ShortcutRunner.svelte";
 
-function press(key: string, init: KeyboardEventInit = {}) {
+function press(
+  key: string,
+  init: KeyboardEventInit = {},
+  target: Element = document.body
+) {
   const event = new KeyboardEvent("keydown", {
     key,
     bubbles: true,
     cancelable: true,
     ...init
   });
-  document.body.dispatchEvent(event);
+  target.dispatchEvent(event);
   return event;
 }
 
@@ -88,5 +102,51 @@ describe("ShortcutRunner with a full-screen overlay over a page switcher", () =>
     const digit = press("2");
     expect(select).toHaveBeenCalledTimes(2);
     expect(digit.defaultPrevented).toBe(true);
+  });
+});
+
+describe("ShortcutRunner view keys on a visible page switcher", () => {
+  let release: () => void;
+  let select: Mock<(value: string) => void>;
+
+  beforeEach(() => {
+    document.body.innerHTML = "";
+    render(ShortcutRunner);
+    select = vi.fn<(value: string) => void>();
+    release = contextZone.registerViews(
+      { id: "base", layer: ContextZoneLayer.BASE },
+      { views: { values: ["view", "chat"], active: "view", select } }
+    );
+    contextZone.setVisibleLayers(BASE_LAYERS);
+  });
+
+  afterEach(() => {
+    release();
+    contextZone.setVisibleLayers(undefined);
+    document.body.innerHTML = "";
+  });
+
+  it("steps the views with V", () => {
+    const key = press("v");
+    expect(select).toHaveBeenLastCalledWith("chat");
+    expect(key.defaultPrevented).toBe(true);
+  });
+
+  it("leaves V alone when another handler consumed it", () => {
+    const consumer = document.createElement("div");
+    consumer.addEventListener("keydown", (event) => event.preventDefault());
+    document.body.append(consumer);
+
+    press("v", {}, consumer);
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("leaves a digit typed into a native select to the select", () => {
+    const field = document.createElement("select");
+    document.body.append(field);
+
+    const digit = press("2", {}, field);
+    expect(select).not.toHaveBeenCalled();
+    expect(digit.defaultPrevented).toBe(false);
   });
 });

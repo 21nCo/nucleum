@@ -120,15 +120,16 @@
   };
 
   const CONTEXT_VIEW_STEPS: Partial<Record<string, number>> = {
+    [Action.CYCLE_CONTEXT_VIEW]: 1,
     [Action.PREVIOUS_CONTEXT_VIEW]: -1,
     [Action.NEXT_CONTEXT_VIEW]: 1
   };
 
   /**
-   * Steps the shown page's views for Option+Left / Option+Right. Skips a key
-   * another handler already consumed (such as a Space nav tree move), and
-   * keeps the browser default (Alt+Left/Right history on Windows and Linux)
-   * unless a view was selected.
+   * Steps the shown page's views for V and Option+Left / Option+Right. Skips
+   * a key another handler already consumed (such as a Space nav tree move),
+   * and keeps the browser default (Alt+Left/Right history on Windows and
+   * Linux) unless a view was selected.
    */
   function stepContextViewByKey(event: KeyboardEvent, delta: number) {
     if (event.defaultPrevented) return;
@@ -177,11 +178,13 @@
 
   /**
    * Selects the shown page's view numbered by a plain 1 to 9 key, unless
-   * another handler consumed the key or a modal, dialog, popover or
+   * another handler consumed the key, the key went to a native select (which
+   * picks an option by its first character) or a modal, dialog, popover or
    * `aria-modal` layer is in front.
    */
   function selectContextViewByNumber(event: KeyboardEvent) {
     if (event.defaultPrevented) return;
+    if (event.target instanceof HTMLSelectElement) return;
     const index = resolveContextViewIndex(event);
     if (index === undefined) return;
     if (selectContextViewAt(index)) event.preventDefault();
