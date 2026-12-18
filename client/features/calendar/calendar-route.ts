@@ -3,11 +3,11 @@ import { Product } from "@nucleum/client/config/product.type";
 import { CalendarLayout } from "@nucleum/features/calendar/calendar.type";
 import type { PageViewSegment } from "@nucleum/shared-state/commands/page-view-actions";
 
-/** Classic calendar heatmap option value shown by the scale selector. */
-export const CALENDAR_HEATMAP_SCALE = "heatmap";
-
-/** Scale values selectable in a calendar layout. */
-export type CalendarScale = TimeScaleUnit | typeof CALENDAR_HEATMAP_SCALE;
+/**
+ * Scale values selectable in a calendar layout. Only scales a layout renders
+ * are offered: the classic calendar has no heatmap view, so no heatmap scale.
+ */
+export type CalendarScale = TimeScaleUnit;
 
 /** Calendar view encoded in the `calendar/<layout>/<scale>` path. */
 export type CalendarView = {
@@ -26,8 +26,7 @@ const scaleLabels: Record<CalendarScale, string> = {
   [TimeScaleUnit.WEEK]: "Week",
   [TimeScaleUnit.MONTH]: "Month",
   [TimeScaleUnit.QUARTER]: "Quarter",
-  [TimeScaleUnit.YEAR]: "Year",
-  [CALENDAR_HEATMAP_SCALE]: "Heatmap"
+  [TimeScaleUnit.YEAR]: "Year"
 };
 
 /** Layouts offered by the layout switcher for a product. */
@@ -62,9 +61,8 @@ export function resolveCalendarScales(
     TimeScaleUnit.DAY,
     ...(isDev ? [TimeScaleUnit.WEEK] : []),
     TimeScaleUnit.MONTH,
-    TimeScaleUnit.YEAR,
-    ...(isDev ? [CALENDAR_HEATMAP_SCALE] : [])
-  ] as CalendarScale[];
+    TimeScaleUnit.YEAR
+  ];
 }
 
 /** URL slug for a calendar layout. */
