@@ -166,13 +166,28 @@
     });
   });
 
+  /** Saves already given a failure toast, so callers sharing one save report it once. */
+  const reportedSaves = new WeakSet<Promise<unknown>>();
+
+  /**
+   * Saves a title through the shared queue. Once it saves and the draft
+   * still reads the same, the draft counts as unedited again, so it follows
+   * a title saved later from elsewhere, such as the top bar.
+   */
   function submitTitle(label: string) {
-    return submitCollectionTitle(
+    const save = submitCollectionTitle(
       titleQueue,
       label,
       get(collection).label ?? "",
       (next) => collection.modify({ label: next })
     );
+    if (!reportedSaves.has(save)) {
+      reportedSaves.add(save);
+      save.catch(reportTitleSaveFailure);
+    }
+    return save.then(() => {
+      if (titleDraft.trim() === label) isTitleEdited = false;
+    });
   }
 
   function reportTitleSaveFailure(error: unknown) {
@@ -188,17 +203,24 @@
   /** Saves the edited title once typing pauses. */
   function onLabelChange() {
     if (!isTitleEdited || !get(collection).isInEditMode) return;
-    submitTitle(titleDraft.trim()).catch(reportTitleSaveFailure);
+    submitTitle(titleDraft.trim()).catch(() => undefined);
   }
 
-  onMount(() =>
-    registerCollectionTitleFinisher(collection.id.toString(), {
+  onMount(() => {
+    const release = registerCollectionTitleFinisher(collection.id.toString(), {
       isInEditMode: () => Boolean(get(collection).isInEditMode),
       readEditedDraft: () => (isTitleEdited ? titleDraft : undefined),
-      submit: submitTitle,
-      onSaveFailed: reportTitleSaveFailure
-    })
-  );
+      settlePendingSaves: () =>
+        titleQueue.resolveLatestSave()?.catch(() => undefined),
+      submit: submitTitle
+    });
+    return () => {
+      release();
+      if (isTitleEdited && get(collection).isInEditMode) {
+        submitTitle(titleDraft.trim()).catch(() => undefined);
+      }
+    };
+  });
 
   function onAvatarChange() {
     collection.modify({ avatar: $collection.avatar });

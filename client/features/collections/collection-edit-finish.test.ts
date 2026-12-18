@@ -79,8 +79,8 @@ describe("collection body title finisher", () => {
       registerCollectionTitleFinisher(id, {
         isInEditMode: () => true,
         readEditedDraft: () => undefined,
+        settlePendingSaves: () => undefined,
         submit: async () => {},
-        onSaveFailed: () => {},
         ...editor
       })
     );
@@ -115,21 +115,38 @@ describe("collection body title finisher", () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps edit mode open and reports a failed save", async () => {
-    const onSaveFailed = vi.fn();
+  it("keeps edit mode open when the save fails", async () => {
     register("collection:1", {
       readEditedDraft: () => "Renamed",
       submit: async () => {
         throw new Error("offline");
-      },
-      onSaveFailed
+      }
     });
     const close = vi.fn();
 
     await finishEditMode("collection:1", close);
 
     expect(close).not.toHaveBeenCalled();
-    expect(onSaveFailed).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  it("reads the draft only after queued title saves settle", async () => {
+    let draft: string | undefined;
+    const pending = deferred();
+    const saved: string[] = [];
+    register("collection:1", {
+      readEditedDraft: () => draft,
+      settlePendingSaves: () => pending.promise,
+      submit: async (label) => void saved.push(label)
+    });
+    const close = vi.fn();
+
+    const finishing = finishEditMode("collection:1", close);
+    draft = "Typed while the top bar saved";
+    pending.resolve();
+    await finishing;
+
+    expect(saved).toEqual(["Typed while the top bar saved"]);
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("saves text typed while the exit save runs before closing", async () => {
@@ -146,6 +163,7 @@ describe("collection body title finisher", () => {
     const close = vi.fn();
 
     const finishing = finishEditMode("collection:1", close);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
     draft = "Renamed again";
     first.resolve();
     await finishing;
@@ -164,6 +182,7 @@ describe("collection body title finisher", () => {
     const close = vi.fn();
 
     const finishing = finishEditMode("collection:1", close);
+    await Promise.resolve();
     draft = "Renamed again";
     first.reject(new Error("offline"));
     await finishing;

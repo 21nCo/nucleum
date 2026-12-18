@@ -105,7 +105,43 @@ describe("collection body title in edit mode", () => {
     expect(get(state).isInEditMode).toBe(true);
     expect(get(state).label).toBe("Old title");
     await waitFor(() => expect(titleInput().value).toBe("New title, more"));
-    expect(mocks.toastError).toHaveBeenCalledWith("Could not save the title");
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(
+      "Could not save the title"
+    );
+  });
+
+  it("follows a title saved elsewhere once its own draft has saved", async () => {
+    const { id, state, saves, store } = fakeCollection("Old title");
+    renderTitleBar(store);
+    await waitFor(() => expect(titleInput()).toBeTruthy());
+
+    await type("Body title");
+    const finishing = finishEditMode(id, () => undefined);
+    await waitFor(() => expect(saves).toHaveLength(1));
+    saves[0].settle(true);
+    await finishing;
+    state.update((current) => ({ ...current, label: "Top bar title" }));
+    await waitFor(() => expect(titleInput().value).toBe("Top bar title"));
+    await finishEditMode(id, () => store.toggleEditMode(false));
+
+    expect(saves).toHaveLength(1);
+    expect(get(state).label).toBe("Top bar title");
+    expect(get(state).isInEditMode).toBe(false);
+  });
+
+  it("saves an edited draft when the editor is removed during edit mode", async () => {
+    const { saves, store } = fakeCollection("Old title");
+    const { unmount } = renderTitleBar(store);
+    await waitFor(() => expect(titleInput()).toBeTruthy());
+
+    await type("Renamed before removal");
+    unmount();
+
+    await waitFor(() =>
+      expect(saves.map((save) => save.label)).toEqual([
+        "Renamed before removal"
+      ])
+    );
   });
 
   it("saves text typed during the exit save before leaving edit mode", async () => {
