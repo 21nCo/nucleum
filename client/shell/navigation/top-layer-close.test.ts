@@ -4,6 +4,7 @@ import { writable } from "svelte/store";
 const mocks = vi.hoisted(() => ({
   navigation: {
     exitFullScreen: vi.fn(),
+    minimizeFullScreen: vi.fn(),
     toggleSearchParam: vi.fn(),
     closeResource: vi.fn()
   },
@@ -53,10 +54,11 @@ describe("closeTopLayer", () => {
     expect(mocks.navigation.closeResource).not.toHaveBeenCalled();
   });
 
-  it("leaves full screen before closing the page", () => {
+  it("minimizes full screen before closing the page", () => {
     visit("?page=node:a&max=true");
     expect(closeTopLayer()).toBe("full-screen");
-    expect(mocks.navigation.exitFullScreen).toHaveBeenCalledTimes(1);
+    expect(mocks.navigation.minimizeFullScreen).toHaveBeenCalledTimes(1);
+    expect(mocks.navigation.closeResource).not.toHaveBeenCalled();
   });
 
   it("hides the full screen host of a maximized overlay", () => {

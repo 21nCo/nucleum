@@ -5,11 +5,15 @@ import SpaceSideNav from "@nucleum/features/spaces/SpaceSideNav.svelte";
 import type { ISpaceNavContext } from "@nucleum/features/spaces/space-nav.type";
 import type { ISpaceResourceNavItem } from "@nucleum/features/spaces/space.type";
 
-type RendererProps = { resourceId?: string; onClose?: () => void };
+type RendererProps = {
+  resourceId?: string;
+  onClose?: () => void;
+  isStartView?: boolean;
+};
 
 /**
  * Props each mounted side nav passed, with the node it rendered at. The start
- * view records an entry without a resource.
+ * view records an entry marked as the start view, without a resource.
  */
 const mocks = vi.hoisted(() => ({
   renderers: [] as { anchor: Node; props: RendererProps }[],
@@ -74,7 +78,7 @@ vi.mock("@nucleum/features/spaces/space-recents", () => ({
 }));
 vi.mock("@nucleum/features/spaces/SpaceStartView.svelte", () => ({
   default: (anchor: Node) => {
-    mocks.renderers.push({ anchor, props: {} });
+    mocks.renderers.push({ anchor, props: { isStartView: true } });
   }
 }));
 vi.mock("@nucleum/features/memory/capture/Capture.svelte", () => ({
@@ -103,21 +107,28 @@ async function mountSpace(spaceId = "space:s", isEmbedded = false) {
     }
   });
   await settle();
-  const within = <T extends { anchor: Node }>(list: T[]) =>
-    list.filter((entry) => target.contains(entry.anchor)).pop();
+  const within = <T extends { anchor: Node }>(list: T[]) => {
+    const entry = list.filter((item) => target.contains(item.anchor)).pop();
+    if (!entry) throw new Error("Nothing is mounted in this side nav");
+    return entry;
+  };
   return {
     unmount: () => {
       view.unmount();
       target.remove();
     },
     /** The resource this side nav shows. */
-    shown: () => within(mocks.renderers)?.props.resourceId,
+    shown: () => within(mocks.renderers).props.resourceId,
+    /** Whether this side nav shows its start view. */
+    isOnStartView: () => !!within(mocks.renderers).props.isStartView,
     close: async () => {
-      within(mocks.renderers)?.props.onClose?.();
+      const onClose = within(mocks.renderers).props.onClose;
+      if (!onClose) throw new Error("The shown item has no close");
+      onClose();
       await settle();
     },
     open: async (item: ISpaceResourceNavItem) => {
-      within(mocks.navs)?.nav.onOpen(item);
+      within(mocks.navs).nav.onOpen(item);
       await settle();
     }
   };
@@ -139,11 +150,12 @@ afterEach(() => {
 describe("closing the item open in a space", () => {
   it("returns to the start view and opens no other item on its own", async () => {
     const space = await mountSpace();
-    expect(space.shown()).toBeUndefined();
+    expect(space.isOnStartView()).toBe(true);
     await space.open(itemTwo);
     expect(space.shown()).toBe("node:two");
 
     await space.close();
+    expect(space.isOnStartView()).toBe(true);
     expect(space.shown()).toBeUndefined();
   });
 });
@@ -155,7 +167,9 @@ describe("reopening a space", () => {
     expect(first.shown()).toBe("node:two");
     first.unmount();
 
-    expect((await mountSpace()).shown()).toBeUndefined();
+    const reopened = await mountSpace();
+    expect(reopened.isOnStartView()).toBe(true);
+    expect(reopened.shown()).toBeUndefined();
   });
 
   it("opens the embedded side nav on the start view too", async () => {
@@ -163,6 +177,8 @@ describe("reopening a space", () => {
     await embedded.open(itemTwo);
     embedded.unmount();
 
-    expect((await mountSpace("space:s", true)).shown()).toBeUndefined();
+    const reopened = await mountSpace("space:s", true);
+    expect(reopened.isOnStartView()).toBe(true);
+    expect(reopened.shown()).toBeUndefined();
   });
 });

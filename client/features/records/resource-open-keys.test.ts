@@ -587,8 +587,7 @@ describe("E on a note whose editor an editable state hides without a navigation"
       readPanel: (_id, url) => url.searchParams.get(URL_PANEL_PARAM),
       writePanel: vi.fn(),
       close: vi.fn(),
-      goBack: vi.fn(),
-      maximize: vi.fn()
+      goBack: vi.fn()
     });
   });
 

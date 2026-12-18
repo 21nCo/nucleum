@@ -20,7 +20,7 @@ vi.mock("@nucleum/shell/overlays/modal.store", () => ({
   fullScreen: { get: () => ({ path: mocks.fullScreenPath }), hide: vi.fn() }
 }));
 
-const { closeTopLayer, minimizeFullScreen } = await import("./top-layer");
+const { closeTopLayer } = await import("./top-layer");
 const { isPageFullScreenOwner, isPageOpenedInFullScreen } = await import(
   "./full-screen-origin"
 );
@@ -47,23 +47,15 @@ describe("isPageOpenedInFullScreen", () => {
   });
 });
 
-describe("minimizeFullScreen", () => {
-  it("closes a page that was opened straight into full screen", () => {
+describe("Escape on a full screen page", () => {
+  it("minimizes a page opened straight into full screen", () => {
     at("?page=node:1&max=true&maxOpened=true");
-    minimizeFullScreen();
+    expect(closeTopLayer()).toBe("full-screen");
     expect(mocks.navigation.minimizeFullScreen).toHaveBeenCalledTimes(1);
-    expect(mocks.navigation.exitFullScreen).not.toHaveBeenCalled();
   });
 
-  it("only leaves full screen for a page that was already open", () => {
+  it("hands a page that was already open to the same minimize", () => {
     at("?page=node:1&max=true");
-    minimizeFullScreen();
-    expect(mocks.navigation.exitFullScreen).toHaveBeenCalled();
-    expect(mocks.navigation.minimizeFullScreen).not.toHaveBeenCalled();
-  });
-
-  it("is what Escape does on a page opened in full screen", () => {
-    at("?page=node:1&max=true&maxOpened=true");
     expect(closeTopLayer()).toBe("full-screen");
     expect(mocks.navigation.minimizeFullScreen).toHaveBeenCalledTimes(1);
   });
@@ -97,8 +89,5 @@ describe("a page over a full screen overlay", () => {
     expect(
       isPageOpenedInFullScreen(new URLSearchParams(window.location.search))
     ).toBe(false);
-    minimizeFullScreen();
-    expect(mocks.navigation.minimizeFullScreen).not.toHaveBeenCalled();
-    expect(mocks.navigation.exitFullScreen).toHaveBeenCalledTimes(1);
   });
 });
