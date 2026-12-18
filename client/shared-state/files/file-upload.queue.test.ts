@@ -3792,4 +3792,37 @@ describe("local-only records with bytes kept before the local queue", () => {
       )
     );
   });
+
+  it("moves bytes a restored guest backup put back on a record, in the object form JSON gives them, at the next start", async () => {
+    await bootData(localAccount);
+    uninstall = installDeviceFileQueue();
+    await settleTasks();
+    uninstall();
+    const id = "file:restored";
+    await datafn.file.mutate({
+      operation: "insert",
+      id,
+      record: {
+        id,
+        label: "scan.png",
+        name: "scan.png",
+        type: "image/png",
+        size: 3,
+        data: JSON.parse(JSON.stringify(new Uint8Array([7, 8, 9]))),
+        thumbnailData: JSON.parse(JSON.stringify(new Uint8Array([6])))
+      }
+    } as never);
+
+    uninstall = installDeviceFileQueue();
+    await settleTasks();
+
+    const moved = await savedRecord(id);
+    const fileId = moved?.fileId as string;
+    expect(fileId).toMatch(/^file_m[0-9a-f]{40}$/);
+    expect(moved?.data ?? null).toBeNull();
+    expect(
+      opfs.read(LOCAL_QUEUE, `queued_${fileId}`, "committed")
+    ).toBeDefined();
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([`queued_${fileId}`]);
+  });
 });

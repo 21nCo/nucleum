@@ -7,26 +7,6 @@ import {
   type DeviceFileBytesRecord
 } from "@nucleum/persistence/migrations/device-file-bytes.migration";
 
-/** Client storage kept in memory, so a second run sees what the first saved. */
-const storage = vi.hoisted(() => {
-  const values = new Map<string, unknown>();
-  return {
-    values,
-    clientStorage: {
-      get: async (key: string) => values.get(key),
-      set: async (key: string, value: unknown) => {
-        values.set(key, JSON.stringify(value));
-      },
-      remove: async (key: string) => {
-        values.delete(key);
-      }
-    }
-  };
-});
-vi.mock("@nucleum/persistence/client-storage", () => ({
-  clientStorage: storage.clientStorage
-}));
-
 const NAMESPACE = "guest:device-1";
 
 /**
@@ -88,12 +68,11 @@ function bytes(text: string) {
 }
 
 beforeEach(() => {
-  storage.values.clear();
   configurePersistenceLogger({ error: vi.fn(), info: vi.fn() });
 });
 
 describe("migrateDeviceFileBytes", () => {
-  it("moves every record's bytes to the queue once, leaving records without bytes alone", async () => {
+  it("moves every record's bytes to the queue, leaving records without bytes alone, and moves bytes put back on a record at a later run", async () => {
     const device = createDevice([
       { id: "file:a", data: bytes("a"), thumbnailData: bytes("ta") },
       { id: "file:b", data: bytes("b") },
@@ -120,10 +99,12 @@ describe("migrateDeviceFileBytes", () => {
 
     device.table.set("file:e", { id: "file:e", data: bytes("e") });
     expect(await migrateDeviceFileBytes(device.host())).toEqual({
-      moved: 0,
+      moved: 1,
       failed: 0
     });
-    expect(device.table.get("file:e")?.fileId).toBeUndefined();
+    expect(device.table.get("file:e")?.fileId).toBe(
+      await deriveDeviceFileId(NAMESPACE, "file:e")
+    );
   });
 
   it.each(["stage", "commit"] as const)(

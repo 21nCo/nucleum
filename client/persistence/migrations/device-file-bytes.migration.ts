@@ -1,8 +1,4 @@
-import { FallbackTracker } from "@nucleum/persistence/migrations/fallback-tracker";
 import { requirePersistenceLogger } from "@nucleum/persistence/logging-host";
-
-/** Name the migration is tracked under, once per DataFn namespace. */
-export const DEVICE_FILE_BYTES_MIGRATION = "device-file-bytes-to-opfs";
 
 const MIGRATION_LOCK_PREFIX = "nucleum-device-file-bytes-migration";
 
@@ -17,17 +13,21 @@ export type DeviceFileBytesRecord = {
 
 /** Storage the migration moves a namespace's file bytes between. */
 export type DeviceFileBytesMigrationHost = {
-  /** DataFn namespace whose records move; the migration runs once per one. */
+  /** DataFn namespace whose records move. */
   namespace: string;
   /** IDs of the namespace's `file` records. */
   listRecordIds(): Promise<string[]>;
   readRecord(id: string): Promise<DeviceFileBytesRecord | undefined>;
   /**
    * Keeps the record's bytes and thumbnail in the FileFn OPFS queue under
-   * `fileId`, replacing what an interrupted run kept there.
+   * `fileId`, replacing what an interrupted run kept there, and rejects,
+   * keeping nothing, when either cannot be kept.
    */
   stage(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
-  /** Saves the record with `fileId` and without its bytes. */
+  /**
+   * Saves the record with `fileId` and without its bytes, and rejects,
+   * saving nothing, when the record is gone or no longer keeps its bytes.
+   */
   commit(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
   /** Removes a file the migration kept but no record references. */
   unstage(fileId: string): Promise<void>;
@@ -66,14 +66,15 @@ export async function deriveDeviceFileId(
 /**
  * Moves the bytes of a namespace's `file` records (`data` and
  * `thumbnailData`, written before files were kept in the FileFn OPFS queue)
- * into the queue, once. Each record is staged first and then saved with its
+ into the queue. Each record is staged first and then saved with its
  * `fileId` and without bytes, so a run interrupted at any point leaves every
  * record either untouched or moved, and the next run stages an untouched
  * record again under the same `fileId`. A record whose save fails has its
- * staged file removed and stays as it was. The namespace is marked done only
- * when every record moved; until then the migration runs again at the next
- * start. Tabs run it one at a time through a Web Lock when the browser has
- * one. Returns how many records moved and failed.
+ * staged file removed and stays as it was, for the next run. It runs at every
+ * start, since a restored backup puts bytes back on records (a moved record
+ * has a `fileId`, so it is passed over). Tabs run it one at a time through a
+ * Web Lock when the browser has one. Returns how many records moved and
+ * failed.
  */
 export async function migrateDeviceFileBytes(
   host: DeviceFileBytesMigrationHost
@@ -85,9 +86,7 @@ export async function migrateDeviceFileBytes(
 }
 
 async function runMigration(host: DeviceFileBytesMigrationHost) {
-  const name = `${DEVICE_FILE_BYTES_MIGRATION}:${host.namespace}`;
   const result = { moved: 0, failed: 0 };
-  if (await FallbackTracker.hasRun(name)) return result;
   const logger = requirePersistenceLogger();
   for (const id of await host.listRecordIds()) {
     const record = await host.readRecord(id);
@@ -106,7 +105,7 @@ async function runMigration(host: DeviceFileBytesMigrationHost) {
       await unstageUnreferenced(host, record.id, fileId);
     }
   }
-  if (result.failed === 0) await FallbackTracker.markAsRun(name);
+  if (!result.moved && !result.failed) return result;
   logger.info({
     at: "migrateDeviceFileBytes",
     namespace: host.namespace,

@@ -124,6 +124,8 @@ export type QueuedFileInput = {
   contentType: string;
   blob: Blob;
   thumbnailBlob?: Blob;
+  /** Fails the staging, removing the entry, when the thumbnail is not kept. */
+  isThumbnailRequired?: boolean;
   isTemp?: boolean;
   /** The local-only record of a file in the local queue (see enqueueFile). */
   record?: QueuedFileRecord;
@@ -313,7 +315,8 @@ function toEntryName(fileId: string) {
 /**
  * Keeps a file and its thumbnail in a queue until it uploads. Staging the
  * same `fileId` again replaces the entry. A thumbnail that cannot be kept is
- * logged and left out; the original is what the file needs. The record
+ * logged and left out (the original is what the file needs), unless
+ * `isThumbnailRequired`: then the entry is removed and the staging rejects. The record
  * metadata a local file is published with, or the authority an account's
  * file is captured at, is written after the original, and a failure to write
  * it removes the entry and rejects, so an entry the replay reads has both.
@@ -373,6 +376,10 @@ async function writeQueuedEntry(dir: string, input: QueuedFileInput) {
       await input.thumbnailBlob.arrayBuffer()
     );
   } catch (error) {
+    if (input.isThumbnailRequired) {
+      await store.deletePendingUpload(entryName).catch(() => undefined);
+      throw error;
+    }
     logger.warn({
       at: "fileQueue.enqueue.thumbnail",
       fileId: input.fileId,

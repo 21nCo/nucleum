@@ -238,7 +238,11 @@ function isAbandoned(entry: QueuedFileEntry) {
   );
 }
 
-/** Copies a record's stored bytes, whatever binary form storage kept them in. */
+/**
+ * Copies a record's stored bytes, whatever form storage kept them in: binary,
+ * an array of byte values, or the object of byte values a typed array becomes
+ * through a JSON backup and its restore.
+ */
 function toBlobPart(value: unknown): ArrayBuffer {
   if (value instanceof ArrayBuffer) return value.slice(0);
   if (ArrayBuffer.isView(value)) {
@@ -246,7 +250,17 @@ function toBlobPart(value: unknown): ArrayBuffer {
       new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
     ).buffer;
   }
-  if (Array.isArray(value)) return Uint8Array.from(value).buffer;
+  const values = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? Object.entries(value).map(([key, byte], index) =>
+          key === String(index) ? byte : NaN
+        )
+      : undefined;
+  if (
+    values?.every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 256)
+  )
+    return Uint8Array.from(values as number[]).buffer;
   throw new TypeError("A file record's bytes are in an unknown form");
 }
 
@@ -254,7 +268,8 @@ function toBlobPart(value: unknown): ArrayBuffer {
  * Returns the storage the device file bytes migration moves a guest
  * namespace's `file` records with: their bytes go to the local queue with a
  * copy of the record under `fileId`, uncommitted, and each record is then
- * saved with `fileId` and without bytes, which commits its file; the pass
+ * saved with `fileId` and without bytes, if it still keeps them, which
+ * commits its file; the pass
  * that follows copies the saved record to its file (see reconcileLocalFile).
  * Every read and save throws once DataFn left the namespace.
  */
@@ -294,10 +309,15 @@ function createDeviceFileBytesHost(
         thumbnailBlob: record.thumbnailData
           ? new Blob([toBlobPart(record.thumbnailData)])
           : undefined,
+        isThumbnailRequired: true,
         record: toQueuedFileRecord({ ...fields, fileId }, namespace)
       });
     },
     async commit(record, fileId) {
+      const current = await readFileRecord(namespace, { id: record.id });
+      if (!current?.data || current.fileId || current.url) {
+        throw new Error("The record changed while its bytes were staged");
+      }
       assertNamespace(namespace);
       assertSaved(
         await datafn.file.mutate({
@@ -319,9 +339,9 @@ function createDeviceFileBytesHost(
 }
 
 /**
- * Moves the bytes a guest namespace's `file` records kept, from before files
- * were kept in the local queue, to that queue once (see
- * migrateDeviceFileBytes). Without Web Locks the local queue never uploads,
+ * Moves the bytes a guest namespace's `file` records keep (from before files
+ * were kept in the local queue, or put back by a restored backup) to that
+ * queue (see migrateDeviceFileBytes). Without Web Locks the local queue never uploads,
  * so the bytes stay on their records there.
  */
 async function migrateLocalFileBytes(namespace: string) {
