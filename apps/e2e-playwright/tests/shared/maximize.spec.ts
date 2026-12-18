@@ -30,14 +30,19 @@ const mutationUtilsPath = resolveRepoFsImportPath(
 
 /**
  * Whether the app server serves repo source modules, as the Vite dev server
- * does; a static build answers those imports with HTML. Any other answer,
- * such as a module that fails to transform, fails setup instead of skipping.
+ * does; a static build answers those imports with its HTML app shell, with
+ * or without a 404 status. Any other answer, such as a module that fails to
+ * transform, fails setup instead of skipping.
  */
 async function isRepoSourceServed(page: Page) {
   const response = await page.request.get(spaceStorePath);
   const contentType = response.headers()["content-type"] ?? "";
   if (response.ok() && /javascript/.test(contentType)) return true;
-  if (response.ok() && /text\/html/.test(contentType)) return false;
+  if (
+    (response.ok() || response.status() === 404) &&
+    /text\/html/.test(contentType)
+  )
+    return false;
   throw new Error(
     `Unexpected answer for ${spaceStorePath}: HTTP ${response.status()} ${contentType}`
   );
@@ -218,6 +223,7 @@ test.describe("maximize", () => {
         prefix: "E2E maximize space item"
       });
       const spaceId = await openSideNavSpace(page, nodes);
+      let isPassed = false;
       try {
         const sideNav = page.getByTestId("space-sidenav");
         await expect(sideNav).toBeVisible({ timeout: 15_000 });
@@ -253,8 +259,15 @@ test.describe("maximize", () => {
         await expect(
           page.getByRole("button", { name: "Command bar" })
         ).toBeVisible();
+        isPassed = true;
       } finally {
-        await deleteSpace(page, spaceId);
+        await deleteSpace(page, spaceId).catch((error: Error) => {
+          if (isPassed) throw error;
+          test.info().annotations.push({
+            type: "cleanup failed",
+            description: `Deleting space ${spaceId}: ${error.message}`
+          });
+        });
       }
     });
   }

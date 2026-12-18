@@ -83,7 +83,7 @@ describe("a page over a full screen overlay", () => {
     );
   });
 
-  it("is never minimized by history, even when flagged", () => {
+  it("is never treated as opened into full screen, even when flagged", () => {
     mocks.fullScreenPath = "focus";
     at("?overlay=focus&max=true&page=node:1&maxOpened=true");
     expect(
