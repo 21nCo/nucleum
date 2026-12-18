@@ -126,8 +126,9 @@
   };
 
   /**
-   * Steps the shown page's views for Option+Left / Option+Right and a key the
-   * user bound to Next view tab (`CYCLE_CONTEXT_VIEW`, no default key). Skips
+   * Steps the shown page's views for Option+Left / Option+Right and a key an
+   * existing saved mapping gives Next view tab (`CYCLE_CONTEXT_VIEW`, which
+   * has no default key and no row in Shortcut Settings). Skips
    * a key another handler already consumed (such as a Space nav tree move),
    * and keeps the browser default (Alt+Left/Right history on Windows and
    * Linux) unless a view was selected.

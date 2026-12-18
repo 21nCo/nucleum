@@ -51,7 +51,8 @@ with `topNav/contextZone/ContextZoneContent.svelte`; the zone follows the pane
 A page switcher shown outside the zone, such as the Library types in the side
 panel, registers its views with `contextZone.registerViews` so the view keys
 (Option+Left/Right and 1 to 9, plus the Next view tab command,
-`CYCLE_CONTEXT_VIEW`, which has no default key) can step it. The keys use, in order, the
+`CYCLE_CONTEXT_VIEW`, which has no default key and runs from the command
+palette or a saved key mapping) can step it. The keys use, in order, the
 shown entry's own views, then the newest visible page switcher registered on
 the shown pane (when several register on one pane, the newest wins), then the
 shown entry's `fallbackViews`, such as a space layout below the tabs of a

@@ -13,16 +13,19 @@ import {
   ContextZoneLayer
 } from "@nucleum/shell/topNav/contextZone/context-zone";
 
+const TEST_ALT_ACTIONS: Partial<Record<string, string>> = {
+  ArrowLeft: "previous-context-view",
+  ArrowRight: "next-context-view"
+};
+
 /**
  * Test key map: Option+Left / Option+Right resolve to the context view
- * commands and V to Next view tab, as if the user bound it; any other key
- * has no shortcut.
+ * commands and V to Next view tab, as an existing saved mapping for
+ * `CYCLE_CONTEXT_VIEW` would; any other key has no shortcut.
  */
 function resolveTestShortcut(event: KeyboardEvent) {
   const action = event.altKey
-    ? { ArrowLeft: "previous-context-view", ArrowRight: "next-context-view" }[
-        event.key
-      ]
+    ? TEST_ALT_ACTIONS[event.key]
     : event.key === "v"
       ? "cycle-context-view"
       : undefined;
