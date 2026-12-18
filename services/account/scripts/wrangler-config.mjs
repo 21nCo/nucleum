@@ -10,8 +10,16 @@ import path from 'node:path';
  */
 export const WRANGLER_CONFIG_TARGETS = ['deploy', 'bundle', 'remote-preview'];
 
+/**
+ * Writes the config to `.wrangler/wrangler.<env>.<target>.toml` (or
+ * `wrangler.<env>.<target>.with-routes.toml`) and returns its path. Each
+ * target has its own file, so a dry run never reads a config a concurrent
+ * deploy rendered; the file is replaced by rename, so a concurrent render
+ * never leaves it half written.
+ */
 export function renderWranglerConfig(serviceRoot, config, environment, options = {}) {
   const includeRoutes = options.includeRoutes === true;
+  const target = wranglerConfigTarget(options.target);
   const outputDir = path.join(serviceRoot, '.wrangler');
   fs.mkdirSync(outputDir, { recursive: true });
   const generatedConfig = {
@@ -21,11 +29,13 @@ export function renderWranglerConfig(serviceRoot, config, environment, options =
   const source = renderConfig(generatedConfig, environment, {
     includeRoutes,
     localHttpsPort: options.localHttpsPort,
-    target: options.target
+    target
   });
-  const suffix = includeRoutes ? 'with-routes' : 'deploy';
+  const suffix = includeRoutes ? `${target}.with-routes` : target;
   const outputPath = path.join(outputDir, `wrangler.${environment}.${suffix}.toml`);
-  fs.writeFileSync(outputPath, source);
+  const pendingPath = `${outputPath}.${process.pid}.tmp`;
+  fs.writeFileSync(pendingPath, source);
+  fs.renameSync(pendingPath, outputPath);
   return outputPath;
 }
 

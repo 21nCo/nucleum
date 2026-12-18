@@ -395,7 +395,9 @@ regional account-service infrastructure config:
 - CORS/OAuth return origins
 
 `wrangler.toml` is intentionally minimal. Deploy and local Worker scripts
-generate `.wrangler/wrangler.<env>.deploy.toml` from `environments.json`.
+generate `.wrangler/wrangler.<env>.<target>.toml` from `environments.json`:
+`deploy` for a deploy, `bundle` for a `--dry-run` and `remote-preview` for
+`dev:worker:*`.
 Generated deploy configs do not contain routes.
 Run the route sync scripts when adding a product domain so Cloudflare maps the
 product account hostnames to the existing regional Workers.

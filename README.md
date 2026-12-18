@@ -115,7 +115,7 @@ For `local-node` on `:18443`, also add the matching `:18443` origins and authori
   npm --workspace @21n/debug-sink run d1:migrate:local
   ```
 - **Local Worker secrets and debug-sink access:** Wrangler does not forward arbitrary shell variables into Worker bindings and loads `.dev.vars` from the directory containing the active Wrangler config (`.dev.vars` and `.dev.vars.*` are gitignored):
-  - Account Workers (`local-multi`, `all`): place local secrets (such as `AUTHFN_TOTP_ENCRYPTION_KEY`) in `services/account/.wrangler/.dev.vars`, beside the generated `services/account/.wrangler/wrangler.local.deploy.toml`.
+  - Account Workers (`local-multi`, `all`): place local secrets (such as `AUTHFN_TOTP_ENCRYPTION_KEY`) in `services/account/.wrangler/.dev.vars`, beside the generated `services/account/.wrangler/wrangler.local.remote-preview.toml`.
   - Debug sink (`local-node`, `local-memory`, `local-multi`, `all`): fails closed by default. Configure `DEBUG_SINK_WRITE_TOKEN` and `DEBUG_SINK_READ_TOKEN` in `services/debug-sink/.dev.vars` (or opt in explicitly with `DEBUG_SINK_ALLOW_UNAUTHENTICATED=true` only for isolated local experiments).
 
 ### Profiles

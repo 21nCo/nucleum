@@ -14,7 +14,8 @@ import {
   FILE_PROCESSING_CONSUMER,
   FILE_PROCESSING_IMAGE,
   FILE_PROCESSING_IMAGE_BUILD_CONTEXT,
-  renderConfig
+  renderConfig,
+  renderWranglerConfig
 } from "../../../services/account/scripts/wrangler-config.mjs";
 
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -135,6 +136,26 @@ describe("account Worker launchers in both mode", () => {
       expect(preview).not.toContain("queues");
       expect(preview).not.toContain("FileProcessingContainer");
       expect(preview).not.toContain("FILEFN_PROCESSING_DATABASE_URL");
+    }
+  });
+
+  it("renders each launcher target to its own file, so a later deploy render leaves the bundle config without the container", () => {
+    const containers = /^\[\[env\.[^\]]+\.containers\]\]$/m;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "account-wrangler-targets-"));
+    try {
+      const bundlePath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "bundle" });
+      const bundled = fs.readFileSync(bundlePath, "utf8");
+      const deployPath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "deploy" });
+      const previewPath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "remote-preview" });
+      expect(new Set([bundlePath, deployPath, previewPath]).size).toBe(3);
+      expect(fs.readFileSync(bundlePath, "utf8")).toBe(bundled);
+      expect(bundled).not.toMatch(containers);
+      expect(fs.readFileSync(deployPath, "utf8")).toMatch(containers);
+      expect(fs.readdirSync(path.dirname(bundlePath)).sort()).toEqual(
+        [bundlePath, deployPath, previewPath].map((file) => path.basename(file)).sort()
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
