@@ -57,8 +57,8 @@ export const updateIdempotencySchema: JsonSchema = {
   pattern: IDEMPOTENCY_KEY_PATTERN,
   description:
     IDEMPOTENCY_KEY_FORMAT + 'repeating the update with the same key and arguments does not write again and ' +
-    'returns the record\'s current state, even after a later change to the record, so use a new key to apply ' +
-    'the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails ' +
+    'returns the record\'s current state, even after a later change to the record (or `not_found` once it is ' +
+    'trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails ' +
     'with `idempotency_key_reused`, and a repeat while the first update is still running can fail with ' +
     '`idempotency_in_progress`.'
 };
