@@ -109,7 +109,7 @@
       </div>
       {#if asNode(item).bodySearch}
         <div
-          class="text-left text-b2 text-fgs3 text-opacity-80 max-h-12 overflow-hidden"
+          class="text-left text-b2 text-fgs3 text-opacity-80 max-h-12 overflow-hidden userdata"
         >
           {@html renderMdAsHtml(asNode(item).bodySearch ?? "")}
         </div>

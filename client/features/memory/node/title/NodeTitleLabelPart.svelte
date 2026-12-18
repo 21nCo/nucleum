@@ -137,7 +137,7 @@
   >
     <NodeAvatar node={item} {accessPoint} />
     {#if item.labelSearch}
-      <span>
+      <span class="userdata">
         {@html renderMdAsHtml(item.labelSearch)}
       </span>
     {:else if _label}

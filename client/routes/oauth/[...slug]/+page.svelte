@@ -4,4 +4,6 @@
   appStore.toggleMenuVisibility(true);
 </script>
 
-<OAuthRedirect />
+<div class="contents ph-mask">
+  <OAuthRedirect />
+</div>
