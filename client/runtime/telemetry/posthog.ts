@@ -22,7 +22,9 @@ const PERSISTED_URL_PROPERTIES = [
  * must update the same state those callbacks read.
  */
 const filter = createPosthogCaptureFilter();
-const PRIVATE_REPLAY_TEXT = ".email, .sensitive, .userdata, .ph-mask";
+/** Private surfaces, plus code blocks whose highlighting splits keys from values. */
+const PRIVATE_REPLAY_TEXT =
+  ".email, .sensitive, .userdata, .ph-mask, pre, code, .hljs";
 const captureGenerations = new WeakMap<object, number>();
 const capture = {
   activeInstall: 0,

@@ -458,6 +458,47 @@ describe("PostHog on the wire (real posthog-js)", () => {
     20_000
   );
 
+  it("masks split credentials in code and private Markdown on an ordinary route", async () => {
+    const start = wire.requests.length;
+    const { dispose } = installWireTelemetryAt("/notes?id=4");
+    const longText = "A benign note paragraph stays byte-identical. ".repeat(20).trim();
+    const manyNodes = Array.from({ length: 80 }, (_, i) => `Benign node ${i}.`);
+    const block = document.createElement("section");
+    block.innerHTML = `<pre class="hljs"><code class="language-json">{<span class="hljs-attr">"access_token"</span>: <span class="hljs-string">"${SESSION_TOKEN}"</span>, <span class="hljs-attr">"oauthCode"</span>: <span class="hljs-string">"${OAUTH_CODE}"</span>}</code></pre><div class="userdata"><p><span>oauthState=</span><span>${OAUTH_STATE}</span></p></div><p>${longText}</p><div>${
+      manyNodes.map((text) => `<span>${text}</span>`).join("")
+    }</div>`;
+    document.body.append(block);
+    const replay = async () =>
+      (await sentPayloads()).slice(start)
+        .filter(({ url }) => url.includes("/s/"))
+        .map(({ body }) => body).join();
+    try {
+      await vi.waitFor(async () => {
+        const sent = await replay();
+        expect(sent).toContain('"type":2');
+        expect(sent).toContain(longText);
+      }, { timeout: 10_000, interval: 100 });
+      block.querySelector(".hljs-string")!.textContent = `"${LINK_TOKEN}"`;
+      block.querySelector(".userdata span:last-child")!.textContent = LINK_TOKEN;
+      const marker = document.createElement("p");
+      marker.textContent = "incremental split probe";
+      block.append(marker);
+      await vi.waitFor(async () => {
+        const sent = await replay();
+        expect(sent).toContain('"type":3');
+        expect(sent).toContain("incremental split probe");
+      }, { timeout: 10_000, interval: 100 });
+    } finally {
+      dispose();
+      block.remove();
+    }
+
+    const sent = await replay();
+    for (const secret of SECRETS) expect(sent).not.toContain(secret);
+    expect(sent).toContain(longText);
+    for (const text of manyNodes) expect(sent).toContain(text);
+  }, 20_000);
+
   it("keeps the SDK session identifiers on sent pageviews and replay batches", async () => {
     const sentBefore = wire.requests.length;
     const { dispose } = installWireTelemetryAt("/notes?id=2");
