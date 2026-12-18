@@ -8942,6 +8942,38 @@ describe("backup and restore of a local-only user's files", () => {
     expect(decode(restored?.data)).toBe("replacement bytes");
   });
 
+  it("revalidates an account backup's staged files once a guest restore waited for the local queue's lock, rolling back when one was removed meanwhile", async () => {
+    await bootData(cloudAccount("user-a"));
+    isOnline = false;
+    const record = await capturePhoto();
+    const backup = await backupFile();
+    await clearBrowser();
+    await bootData(localAccount);
+
+    const lockName = `${REPLAY_LOCK}${LOCAL_FILE_QUEUE_DIR}`;
+    const countLocalLocks = () =>
+      lockNames.filter((name) => name === lockName).length;
+    let restore: Promise<void> | undefined;
+    await withQueueLock(
+      LOCAL_FILE_QUEUE_DIR,
+      new AbortController().signal,
+      async () => {
+        const requested = countLocalLocks();
+        restore = restoreBackup(backup, { triggerCloneUp: () => false });
+        restore.catch(() => undefined);
+        await vi.waitFor(() =>
+          expect(countLocalLocks()).toBeGreaterThan(requested)
+        );
+        await dequeueFile(QUEUE_A, record.fileId);
+      }
+    );
+
+    await expect(restore).rejects.toThrow(
+      "A queued file changed while the backup was restored"
+    );
+    expect(await savedRecord(record.id)).toBeUndefined();
+  });
+
   const LOCAL_QUEUE = "nucleum-file-queue-local";
   const HELD_FILES = [
     "record.json",

@@ -278,9 +278,11 @@ async function restoreInRuntime(
     throw error;
   };
   try {
-    await withRecordsLock(namespace, async () => {
+    await withRecordsLock(namespace, async (isLocked) => {
       if (staged && !isChanged()) {
-        await renewRestoredFiles(staged).catch(rollBack);
+        await renewRestoredFiles(staged, { isForced: isLocked }).catch(
+          rollBack
+        );
       }
       if (isChanged()) {
         await rollBack(
@@ -311,14 +313,18 @@ async function restoreInRuntime(
  * migration commits its records under (see device-file-queue): the
  * migration checks that a record still keeps the bytes it moved and then
  * saves it without them, two separate saves, so an import between them
- * (from this tab or another) would lose the bytes it restored.
+ * (from this tab or another) would lose the bytes it restored. `run` is
+ * told whether it holds that lock, so it revalidates its staged files
+ * after the wait (see renewRestoredFiles).
  */
 async function withRecordsLock(
   namespace: ReturnType<typeof datafn.currentNamespace>,
-  run: () => Promise<void>
+  run: (isLocked: boolean) => Promise<void>
 ) {
-  if (!namespace?.startsWith("guest:")) return run();
-  await withQueueLock(LOCAL_FILE_QUEUE_DIR, new AbortController().signal, run);
+  if (!namespace?.startsWith("guest:")) return run(false);
+  await withQueueLock(LOCAL_FILE_QUEUE_DIR, new AbortController().signal, () =>
+    run(true)
+  );
 }
 
 /**
