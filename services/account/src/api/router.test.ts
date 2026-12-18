@@ -813,6 +813,23 @@ describe('v1 writes on the real DataFn executor', () => {
     }
   });
 
+  it('answers 409 read_only and leaves storage alone when an archived note is unarchived and locked before its unarchive lands', async () => {
+    const id = 'node:race-unarchive';
+    await seed(insert('node', id, { label: 'Archived in a race', contentType: 'SIMPLE_TEXT' }), mutation('node', 'archive', id, {}));
+    let raced: Body | undefined;
+    const send = routerAround('memotron', {
+      beforeWrite: async () => {
+        await seed(mutation('node', 'unarchive', id, {}), mutation('node', 'merge', id, { record: { isLocked: true } }));
+        raced = await stored('node', id);
+      }
+    });
+    await problem(await send(`/v1/memotron/nodes/${id}`, actors.memotronWrite, {
+      method: 'PATCH', body: { isArchived: false }
+    }), 409, 'read_only');
+    expect(raced).toMatchObject({ isArchived: false, isLocked: true });
+    expect(await stored('node', id)).toEqual(raced);
+  });
+
   it('answers 404 when a shared record stops being visible to the app before the update lands', async () => {
     const id = 'collection:race-type';
     await seed(insert('collection', id, { label: 'Notes in a race', type: 'list', resource: 'node' }));

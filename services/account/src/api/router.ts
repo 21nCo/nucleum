@@ -839,13 +839,14 @@ function updateOperation(update: InterfaceUpdatePolicyResult): 'merge' | 'unarch
  * The condition DataFn checks on the stored row inside an update's write: the
  * row must still exist (DataFn fails a guard on a missing row), must not be
  * trashed unless the update restores it, and must still hold a type this app
- * may see. A content update, and a clear of a row read in no read-only state,
- * also need the row still unlocked and unarchived where the resource declares
- * those states read-only. A delete, trash, lock,
- * archive or change of type that lands after the existence check fails the
- * guard, so the write neither recreates nor changes the row. The reference
- * fields the body leaves alone must still hold the values read before,
- * because DataFn's readback omits them and the answer takes them from that read.
+ * may see. Of the read-only states the resource declares, a state the row was
+ * read without must still be unset, and the state a clear clears must still
+ * be set, so the update still meets the read-only row policy on the row it
+ * writes. A delete, trash, lock, archive or change of type that lands after
+ * the existence check fails the guard, so the write neither recreates nor
+ * changes the row. The reference fields the body leaves alone must still
+ * hold the values read before, because DataFn's readback omits them and the
+ * answer takes them from that read.
  */
 function updateGuard(
   app: InterfaceApp,
@@ -856,12 +857,15 @@ function updateGuard(
 ): Row {
   const resource = contract.resource;
   const guard: Row = {};
-  const restores = update.kind === 'clear' && update.state === 'trashed';
-  if (hasCapability(resource, 'trash') && !restores) guard.trashedAt = { is_null: true };
-  if (update.kind === 'content' || resolveInterfaceRowStates(contract, before).length === 0) {
-    for (const state of ['locked', 'archived'] as const) {
-      if (contract.readOnly.includes(state)) guard[interfaceReadOnlyStates[state].field] = { ne: true };
-    }
+  if (hasCapability(resource, 'trash')) guard.trashedAt = { is_null: true };
+  const states = resolveInterfaceRowStates(contract, before);
+  for (const state of contract.readOnly) {
+    const { field } = interfaceReadOnlyStates[state];
+    const set = state === 'trashed' ? { is_not_null: true } : { eq: true };
+    const unset = state === 'trashed' ? { is_null: true } : { ne: true };
+    if (update.kind === 'clear' && update.state === state && states.includes(state)) guard[field] = set;
+    else if (states.includes(state)) delete guard[field];
+    else guard[field] = unset;
   }
   const shared = resolveInterfaceSharedFilter(app, resource as InterfaceExposedResource);
   const visible = resolveInterfaceVisibleTypes(app);
