@@ -149,7 +149,12 @@ async function readDeclaredSvgMediaType(request: Request): Promise<string | null
   return mimeType.split(";", 1)[0].trim().toLowerCase() === SVG_MEDIA_TYPE ? mimeType : null;
 }
 
-/** Reads a body as text, or returns null without reading further once it passes `maxBytes`. */
+/**
+ * Reads a body as text, or returns null without reading further once it
+ * passes `maxBytes`. The body is a tee branch of the request FileFn still has
+ * to read, and cancelling one branch settles only once the other is also
+ * cancelled or drained, so the cancellation is not awaited.
+ */
 async function readTextWithin(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string | null> {
   const reader = body?.getReader();
   if (!reader) return null;
@@ -159,7 +164,7 @@ async function readTextWithin(body: ReadableStream<Uint8Array> | null, maxBytes:
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
     total += next.value.byteLength;
     if (total > maxBytes) {
-      await reader.cancel();
+      reader.cancel().catch(() => undefined);
       return null;
     }
     text += decoder.decode(next.value, { stream: true });

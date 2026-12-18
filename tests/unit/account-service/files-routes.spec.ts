@@ -600,6 +600,37 @@ describe("account service /files", () => {
     expect(essenceOnly.body.error.code).toBe("FILEFN_IDEMPOTENCY_CONFLICT");
   });
 
+  it.each(["image/svg+xml; charset=utf-8", "image/png"])(
+    "answers an upload init body over 64 KiB declaring %s with FileFn's size rejection",
+    { timeout: 5_000 },
+    async (mimeType) => {
+      const user = await signUpBearer(testApp.app);
+      const body = (padding: number) => ({
+        policy: "nucleus-durable-default",
+        fileName: "large.svg",
+        mimeType,
+        size: 10,
+        padding: "x".repeat(padding)
+      });
+      const overCap = await request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: user.headers,
+        body: body(64 * 1024)
+      });
+      expect(overCap.status).toBe(413);
+      expect(overCap.body.error.code).toBe("FILEFN_BODY_TOO_LARGE");
+
+      const atCapPadding = 64 * 1024 - JSON.stringify(body(0)).length;
+      expect(JSON.stringify(body(atCapPadding)).length).toBe(64 * 1024);
+      const atCap = await request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: user.headers,
+        body: body(atCapPadding)
+      });
+      expect(atCap.status, JSON.stringify(atCap.body)).toBe(200);
+    }
+  );
+
   it("allows FileFn preflights from product origins only", async () => {
     const preflight = (origin: string) =>
       testApp.app.request(`${AUTHORITY}/files/upload/init`, {
