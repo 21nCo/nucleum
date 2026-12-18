@@ -201,10 +201,12 @@ vi.mock("@nucleum/shared-state/files/file-queue", async (importOriginal) => {
 const { fileUpload } = await import("@nucleum/shared-state/files/file-upload");
 const { resolveFileUrl } = await import("@nucleum/shared-state/files/file-url");
 const {
+  LOCAL_FILE_QUEUE_DIR,
   RESTORE_HOLD_LIFETIME_MS,
   UNCOMMITTED_GRACE_MS,
   dequeueFile,
-  resolveQueuedFileUrl
+  resolveQueuedFileUrl,
+  withQueueLock
 } = await import("@nucleum/shared-state/files/file-queue");
 const { createBackupBlob, restoreBackup } =
   await import("./backup-and-restore");
@@ -8874,6 +8876,70 @@ describe("backup and restore of a local-only user's files", () => {
     expect(restored?.fileId).toBeUndefined();
     expect(decode(restored?.data)).toBe("");
     expect(restored?.size).toBe(0);
+  });
+
+  /** Merges fields into a `file` record, failing the test if it is not saved. */
+  async function saveRecord(id: string, record: Record<string, unknown>) {
+    const result = (await datafn.file.mutate({
+      operation: "merge",
+      id,
+      record
+    } as never)) as { ok?: boolean };
+    expect(result?.ok).not.toBe(false);
+  }
+
+  /**
+   * A guest restore replaces a record while the device file bytes migration
+   * commits it, as the migration does under the local queue's lock: it
+   * checks that the record still keeps the bytes it staged, then saves it
+   * without them. The restore imports only once the commit is done.
+   */
+  it("keeps the bytes a guest restore puts back on a record the device file bytes migration is committing meanwhile", async () => {
+    await bootData(localAccount);
+    const record = await capturePhoto();
+    const original = await backupFile();
+    await clearBrowser();
+    await bootData(localAccount);
+    await restoreBackup(original, { triggerCloneUp: () => false });
+    await saveRecord(record.id, {
+      data: Array.from(new TextEncoder().encode("replacement bytes"))
+    });
+    const replacement = await backupFile();
+    await restoreBackup(original, { triggerCloneUp: () => false });
+    const staged = await savedRecord(record.id);
+    expect(decode(staged?.data)).toBe("photo bytes");
+
+    const lockName = `${REPLAY_LOCK}${LOCAL_FILE_QUEUE_DIR}`;
+    const countLocalLocks = () =>
+      lockNames.filter((name) => name === lockName).length;
+    let restore: Promise<void> | undefined;
+    let isRestored = false;
+    await withQueueLock(
+      LOCAL_FILE_QUEUE_DIR,
+      new AbortController().signal,
+      async () => {
+        const current = await savedRecord(record.id);
+        expect(decode(current?.data)).toBe(decode(staged?.data));
+        const requested = countLocalLocks();
+        restore = restoreBackup(replacement, {
+          triggerCloneUp: () => false
+        }).finally(() => {
+          isRestored = true;
+        });
+        await vi.waitFor(() =>
+          expect(isRestored || countLocalLocks() > requested).toBe(true)
+        );
+        await saveRecord(record.id, {
+          fileId: "test-file-id",
+          data: null,
+          thumbnailData: null
+        });
+      }
+    );
+    await restore;
+
+    const restored = await savedRecord(record.id);
+    expect(decode(restored?.data)).toBe("replacement bytes");
   });
 
   const LOCAL_QUEUE = "nucleum-file-queue-local";

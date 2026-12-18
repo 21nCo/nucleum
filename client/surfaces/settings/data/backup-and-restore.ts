@@ -12,6 +12,7 @@ import {
   stageRestoredFiles,
   toRecordsView,
   unstageRestoredFiles,
+  withQueueLock,
   type QueuedFileCopy
 } from "@nucleum/shared-state/files/file-queue";
 import { get } from "svelte/store";
@@ -206,7 +207,8 @@ function withLocalFileBytes(
  * whatever the restore does next (see restoreLocalQueuedFiles).
  * `triggerCloneUp` decides, right before the
  * records are imported into the account checked unchanged, whether DataFn
- * clones them up.
+ * clones them up. A guest restore imports its records under the local
+ * queue's lock (see withRecordsLock).
  */
 export async function restoreBackup(
   file: Blob,
@@ -274,16 +276,19 @@ async function restoreInRuntime(
       throw error;
     });
   }
-  if (isChanged()) {
-    if (staged) await unstageRestoredFiles(staged);
-    throw new Error("The account changed while the backup was restored");
-  }
   let isImported = false;
+  let isChangedBeforeImport = false;
   try {
-    await importRecords(records, options.triggerCloneUp);
-    isImported = true;
+    await withRecordsLock(namespace, async () => {
+      if (isChanged()) {
+        isChangedBeforeImport = true;
+        return;
+      }
+      await importRecords(records, options.triggerCloneUp);
+      isImported = true;
+    });
   } finally {
-    if (staged) {
+    if (staged && !isChangedBeforeImport) {
       const isReferenced = (fileId: string) =>
         isReferencedIn(namespace, isSwitched, fileId);
       await settleRestoredFiles(
@@ -293,7 +298,27 @@ async function restoreInRuntime(
       );
     }
   }
+  if (isChangedBeforeImport) {
+    if (staged) await unstageRestoredFiles(staged);
+    throw new Error("The account changed while the backup was restored");
+  }
   if (isOwnAccount) await uploadQueuedFiles();
+}
+
+/**
+ * Runs a restore's record import, in a guest namespace under the local
+ * queue's lock, which the device file bytes migration commits its records
+ * under (see device-file-queue): the migration checks that a record still
+ * keeps the bytes it moved and then saves it without them, two separate
+ * saves, so an import between them (from this tab or another) would lose
+ * the bytes it restored.
+ */
+async function withRecordsLock(
+  namespace: ReturnType<typeof datafn.currentNamespace>,
+  run: () => Promise<void>
+) {
+  if (!namespace?.startsWith("guest:")) return run();
+  await withQueueLock(LOCAL_FILE_QUEUE_DIR, new AbortController().signal, run);
 }
 
 /**
