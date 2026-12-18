@@ -72,22 +72,23 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
 
 ### Local Debugging & Observability
 
-- Use Caddy HTTPS product hosts for browser debugging, not raw localhost, unless the task explicitly targets localhost behavior:
-  - Nucleum: `https://local.nucleum.app` -> `localhost:5050`.
-  - Pointron: `https://local.pointron.app` -> `localhost:5001`.
-  - Memotron: `https://local.memotron.app` -> `localhost:5002`.
-- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through Caddy. For Nucleum local single-region debugging, start the account service with:
+- Use local HTTPS product hosts through DevFn's shared Caddy (`devfn.config.json`, `@devfn/cli >=0.2.0`) — or the legacy repository `Caddyfile` until cut-over — rather than raw localhost, unless the task explicitly targets localhost behavior:
+  - Nucleum: `https://local.nucleum.app` -> leased port (preferred `127.0.0.1:5050`).
+  - Pointron: `https://local.pointron.app` -> leased port (preferred `127.0.0.1:5001`).
+  - Memotron: `https://local.memotron.app` -> leased port (preferred `127.0.0.1:5002`).
+  - On macOS without `devfn forward-443` installed, DevFn's loopback-only Caddy serves on `:8443` (`DEVFN_PROXY_HTTPS_PORT=8443`); once `devfn forward-443` is installed after cut-over, the same hosts answer on port 443 without a port suffix. All 15 local names resolve to `127.0.0.1` and `::1` via public DNS (never edit `/etc/hosts`). Trust DevFn's shared Caddy internal CA once for browser and Chrome-extension QA; DevFn never stops or adopts a Caddy it did not start.
+- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through the local HTTPS proxy. Start the stack with DevFn (`npx @devfn/cli up --profile local-node`) or run the account service directly:
   ```bash
   npm --workspace @21n/account-service run dev:local
   ```
-- For cloud-user, login, local-sync, or DataFn failures, check the Caddy-fronted account endpoints first:
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS before `devfn forward-443` is installed):
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \
     -H 'Origin: https://local.nucleum.app' \
     -H 'Access-Control-Request-Method: POST'
   ```
-  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin: https://local.nucleum.app`.
+  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin` matching the active local origin (`https://local.nucleum.app` or `https://local.nucleum.app:8443`).
 - Do not confuse the local account API upstream with the debug-sink upstream:
   - `https://account-insouth-local.<product-domain>/debug-sink/*` routes to `localhost:8790`.
   - Normal `/auth/*` and `/datafn/*` account-service traffic routes to `localhost:8787` for `insouth`, `localhost:8788` for `useast`, and `localhost:8789` for `euwest`.
@@ -197,6 +198,9 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 
 ### Sync Impact Report
 
+- Version change: 1.13.1 to 1.13.2.
+- Clarified the Local Debugging & Observability guidance to document DevFn 0.2.0 shared local HTTPS Caddy routing (`devfn.config.json`), `:8443` macOS fallback URLs prior to `devfn forward-443`, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
+
 - Version change: 1.13.0 to 1.13.1.
 - Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.
 
@@ -255,7 +259,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.13.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-16
+**Version**: 1.13.2 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-17
 
 ## Agent hooks (Entire)
 

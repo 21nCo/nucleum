@@ -47,17 +47,22 @@ The account environment config currently contains placeholder Hyperdrive identif
 
 ## Local runtime
 
-[Caddyfile](../../Caddyfile) defines the local HTTPS entrypoints:
+[devfn.config.json](../../devfn.config.json) declares the DevFn (`@devfn/cli >=0.2.0`) local HTTPS routes and leased loopback upstreams behind DevFn's shared Caddy with internal TLS. The checked-in [Caddyfile](../../Caddyfile) remains intact until parity cut-over is completed; DevFn never adopts or stops an externally started Caddy.
 
-| Host or route | Upstream |
+| Host or route | Preferred loopback upstream |
 | --- | --- |
-| `local.nucleum.app` | `localhost:5050` |
-| `local.pointron.app` | `localhost:5001` |
-| `local.memotron.app` | `localhost:5002` |
-| Local account `insouth` | `localhost:8787` |
-| Local account `useast` | `localhost:8788` |
-| Local account `euwest` | `localhost:8789` |
-| Local insouth account `/debug-sink/*` | `localhost:8790` |
+| `local.nucleum.app` | `127.0.0.1:5050` |
+| `local.pointron.app` | `127.0.0.1:5001` |
+| `local.memotron.app` | `127.0.0.1:5002` |
+| `debug-pre.nucleum.app` | `127.0.0.1:5100` |
+| `debug-pre.pointron.app` | `127.0.0.1:5101` |
+| `debug-pre.memotron.app` | `127.0.0.1:5102` |
+| `account-insouth-local.{nucleum,memotron,pointron}.app` | `127.0.0.1:8787` |
+| `account-useast-local.{nucleum,memotron,pointron}.app` | `127.0.0.1:8788` |
+| `account-euwest-local.{nucleum,memotron,pointron}.app` | `127.0.0.1:8789` |
+| `account-insouth-local.{nucleum,memotron,pointron}.app/debug-sink/*` (`stripPrefix`) | `127.0.0.1:8790` |
+
+All 15 local names resolve to loopback (`127.0.0.1` / `::1`) via public DNS; name resolution remains outside DevFn. On macOS, DevFn's loopback-only Caddy listens on `:8443` by default (`DEVFN_PROXY_HTTPS_PORT=8443`), and `devfn forward-443` provides portless `443` access once cut-over occurs. Linked worktrees can run concurrently via the `worktree` / `worktree-nucleum` profiles using `*.localhost` internal-TLS routes.
 
 The account package supports Node development and local multi-region Worker development; these are different adapter choices. Node uses PostgreSQL connection variables and memory runtime stores. Worker mode uses its configured bindings and can depend on remote development resources. The word `local` does not by itself guarantee all persistence is local.
 

@@ -8,6 +8,7 @@ import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
+import { isIterbarDevServe } from "./iterbar-gate";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
 /**
@@ -32,8 +33,12 @@ process.env.VITE_PRODUCT =
 
 export default defineConfig(({ command, isPreview, mode }) => {
   const devFsAllow = resolveDevFsAllow(mode);
+  const iterbarDev = isIterbarDevServe({ command, isPreview, env: process.env });
   return {
-    define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
+    define: {
+      __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases,
+      __ITERBAR_DEV_CONTROLS__: JSON.stringify(iterbarDev)
+    },
     resolve: {
       alias: aliasConfig
     },
@@ -43,8 +48,10 @@ export default defineConfig(({ command, isPreview, mode }) => {
     server: {
       allowedHosts: [
         "local.nucleum.app",
+        "debug-pre.nucleum.app",
         "local.nucleus.to",
-        "nucleum.21n.dev"
+        "nucleum.21n.dev",
+        ".localhost"
       ],
       fs: {
         deny: devServerFsDeny,
@@ -134,11 +141,14 @@ export default defineConfig(({ command, isPreview, mode }) => {
       // })
       fetchJsonPlugin("product.json"),
       staticPlugin(),
-      ...(command === "serve" && !isPreview && process.env.ITERBAR === "1"
+      ...(iterbarDev
         ? [
             iterbar({
               projectRoot: "../..",
-              origins: ["https://local.nucleum.app"]
+              origins: [
+                "https://local.nucleum.app",
+                "https://local.nucleum.app:8443"
+              ]
             })
           ]
         : [])
