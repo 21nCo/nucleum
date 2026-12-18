@@ -556,8 +556,10 @@ export const contextZone = {
     );
   },
   /**
-   * Selects the next view of the shown page, wrapping to the first. Key and
-   * command callers go through `stepContextView`, which skips covered pages.
+   * Selects the next view of the shown page, wrapping to the first. Page
+   * switchers on covered layers never count (see `resolveContextZoneViews`);
+   * key and command callers go through `stepContextView`, which also skips
+   * the keys while a modal, dialog, popover or `aria-modal` layer is in front.
    */
   cycle() {
     contextZone.step(1);

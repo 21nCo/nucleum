@@ -12,7 +12,6 @@
   import { Action } from "@nucleum/client/config/action.enum";
   import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
   import {
-    CALENDAR_HEATMAP_SCALE,
     calendarViewSubPath,
     parseCalendarLayout,
     parseCalendarScale,
@@ -52,7 +51,7 @@
       product,
       CalendarLayout.Classic,
       isDev
-    ).filter((option) => option !== CALENDAR_HEATMAP_SCALE);
+    );
     return supportedScales.includes(scaleState)
       ? scaleState
       : TimeScaleUnit.YEAR;

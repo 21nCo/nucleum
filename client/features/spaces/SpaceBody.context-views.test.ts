@@ -1,7 +1,15 @@
 import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get, type Writable } from "svelte/store";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock
+} from "vitest";
 import {
   BASE_CONTEXT_ZONE_PANE,
   contextZone
@@ -9,13 +17,20 @@ import {
 
 const mocks = vi.hoisted(() => ({
   updateView: undefined as unknown as ReturnType<typeof vi.fn>,
-  state: undefined as unknown as Writable<{ view?: string }>
+  setEditMode: undefined as unknown as Mock<(value: boolean) => void>,
+  state: undefined as unknown as Writable<{
+    view?: string;
+    isInEditMode?: boolean;
+  }>
 }));
 
 vi.mock("@nucleum/features/spaces/space.store", async () => {
   const { writable } = await import("svelte/store");
-  const subject = writable<{ view?: string }>({});
+  const subject = writable<{ view?: string; isInEditMode?: boolean }>({});
   mocks.state = subject;
+  mocks.setEditMode = vi.fn((isInEditMode: boolean) =>
+    subject.update((prev) => ({ ...prev, isInEditMode }))
+  );
   mocks.updateView = vi.fn((view: string) =>
     subject.update((prev) => ({ ...prev, view }))
   );
@@ -24,7 +39,7 @@ vi.mock("@nucleum/features/spaces/space.store", async () => {
       resolve: () => ({
         subscribe: subject.subscribe,
         init: async () => undefined,
-        setEditMode: () => undefined,
+        setEditMode: (value: boolean) => mocks.setEditMode(value),
         setTitleEditing: () => undefined,
         updateView: (view: string) => mocks.updateView(view)
       })
@@ -137,6 +152,7 @@ describe("SpaceBody layout on the view keys", () => {
     document.body.innerHTML = "";
     mocks.state.set({ view: SpaceView.WALL });
     mocks.updateView.mockClear();
+    mocks.setEditMode.mockClear();
     release.push(contextZone.host());
     render(ShortcutRunner);
     render(SpaceBody, {
@@ -153,6 +169,19 @@ describe("SpaceBody layout on the view keys", () => {
   afterEach(() => {
     release.forEach((unregister) => unregister());
     release = [];
+  });
+
+  it("leaves edit mode when the layout changes", async () => {
+    mocks.state.set({ view: SpaceView.SIDENAV, isInEditMode: true });
+    await settle();
+    press("1");
+    expect(mocks.setEditMode).not.toHaveBeenCalled();
+    press("2");
+    expect(mocks.setEditMode).toHaveBeenCalledWith(false);
+    expect(get(mocks.state)).toEqual({
+      view: SpaceView.WALL,
+      isInEditMode: false
+    });
   });
 
   it("follows the menu order of the space layouts", () => {

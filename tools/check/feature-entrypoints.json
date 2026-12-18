@@ -143,6 +143,7 @@
   "client/features/records/subtype-switcher-params.ts",
   "client/features/records/EditableTopBarTitle.svelte",
   "client/features/records/reported-save-error.ts",
+  "client/features/records/title-save-queue.ts",
   "client/features/records/resource-menu.ts",
   "client/features/records/overview/OverviewSection.svelte",
   "client/features/records/identity/ResourceIdentity.svelte",

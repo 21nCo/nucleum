@@ -87,7 +87,7 @@ export function captureNoteTool(app: InterfaceApp): McpFnToolDefinition<McpCalle
       'a space list items; `+`, `[ ]`, `[]` or `[x]` and a space, or `- [ ]` or `- [x]` and two spaces, checklist ' +
       'items; `1.` and a space numbered items; a line of only `---` or `===` a divider; any other line text. ' +
       `\`text\` may hold ${MAX_LINES} lines. The whole JSON-RPC request, including the envelope and all arguments, must fit in ${MAX_BODY_BYTES} UTF-8 bytes. ` +
-      '\`title\` defaults to the first line, cut to 100 characters. ' +
+      '`title` defaults to the first line, cut to 100 characters. ' +
       'Returns `{ note, blocks }`: the note node and its block nodes in line order. ' +
       `Requires ${scopes.write}${app === 'nucleum' ? '' : ' (or nucleum)'}. ` +
       `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`,
