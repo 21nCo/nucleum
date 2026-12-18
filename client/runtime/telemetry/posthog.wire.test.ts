@@ -60,11 +60,16 @@ import {
   setPosthogUserIdentity
 } from "@nucleum/client/runtime/telemetry/posthog";
 
+let holdDeadClickLoad: ((callback: () => void) => void) | undefined;
 (window as any).__PosthogExtensions__.loadExternalDependency = (
   _instance: unknown,
-  _kind: string,
+  kind: string,
   callback: (error?: unknown) => void
-) => callback();
+) => {
+  if (kind === "dead-clicks-autocapture" && holdDeadClickLoad)
+    holdDeadClickLoad(callback);
+  else callback();
+};
 const initializeLogs = vi.spyOn(
   (window as any).__PosthogExtensions__.logs,
   "initializeLogs"
@@ -227,7 +232,12 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(posthog.__loaded).toBeFalsy();
 
     const probes = document.createElement("section");
-    probes.innerHTML = `<pre class="sensitive" title="${LINK_TOKEN}"></pre><pre><span>oauthCode=</span><span>${OAUTH_CODE}</span></pre><section><p>oauthState=</p><p>${OAUTH_STATE}</p></section>`;
+    probes.innerHTML = `<pre class="sensitive" title="${LINK_TOKEN}"></pre><pre class="ph-mask"><span>oauthCode=</span><span>${OAUTH_CODE}</span></pre><section class="ph-mask"><div><p>oauthState=</p></div><div><p>${OAUTH_STATE}</p></div></section>`;
+    const longText = "An ordinary paragraph stays readable. ".repeat(20).trim();
+    const manyNodes = Array.from({ length: 80 }, (_, i) => `Ordinary item ${i}.`);
+    probes.insertAdjacentHTML("beforeend", `<p>${longText}</p><div>${
+      manyNodes.map((text) => `<span>${text}</span>`).join("")
+    }</div>`);
     document.body.append(probes);
 
     const release = setPosthogUserIdentity({ id: PREVIOUS_ACCOUNT });
@@ -290,8 +300,8 @@ describe("PostHog on the wire (real posthog-js)", () => {
     navigate("/notes?id=1", pathname);
     expectCollectors(true);
     probes.querySelector("pre")!.title = SESSION_TOKEN;
-    probes.querySelector("span:last-child")!.textContent = SESSION_TOKEN;
-    probes.querySelector("p:last-child")!.textContent = LINK_TOKEN;
+    probes.querySelector("pre.ph-mask span:last-child")!.textContent = SESSION_TOKEN;
+    probes.querySelector("section.ph-mask div:last-child p")!.textContent = LINK_TOKEN;
     const replayProbe = document.createElement("p");
     replayProbe.textContent = `replayed after the share page (oauthCode=${OAUTH_CODE})`;
     replayProbe.setAttribute("data-auth-token", SESSION_TOKEN);
@@ -309,6 +319,8 @@ describe("PostHog on the wire (real posthog-js)", () => {
         const replays = payloads.filter(({ url }) => url.includes("/s/"));
         const replay = replays.map(({ body }) => body).join();
         expect(replay).toContain("replayed after the share page");
+        expect(replay).toContain(longText);
+        for (const text of manyNodes) expect(replay).toContain(text);
         expect(replay).toContain('"type":2');
         expect(replay).toContain('"type":3');
       },
@@ -330,6 +342,65 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(flags?.body).toContain("$initial_current_url");
     expect(flags?.body).toContain(PROJECT_KEY);
     expect(payloads.some(({ url }) => url.includes("/i/v1/logs"))).toBe(false);
+  }, 20_000);
+
+  it("drops heatmap points and delayed dead clicks across a consent cycle", async () => {
+    const start = wire.requests.length;
+    const pendingLoads: Array<() => void> = [];
+    holdDeadClickLoad = (callback) => pendingLoads.push(callback);
+    const { consent, dispose } = installWireTelemetryAt("/notes?collector=wire");
+    const before = document.createElement("button");
+    const disabled = document.createElement("button");
+    const fresh = document.createElement("button");
+    before.textContent = "collector before revocation";
+    disabled.textContent = "collector while disabled";
+    fresh.textContent = "collector after reauthorization";
+    document.body.append(before, disabled, fresh);
+    const click = (target: HTMLElement, clientX: number) =>
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX, clientY: 7 }));
+    try {
+      posthog.deadClicksAutocapture?.onRemoteConfig({
+        ok: true,
+        config: {
+          captureDeadClicks: true,
+          supportedCompression: [],
+          toolbarParams: {},
+          toolbarVersion: "toolbar",
+          isAuthenticated: false,
+          siteApps: []
+        }
+      });
+      expect(pendingLoads.length).toBeGreaterThanOrEqual(2);
+      click(before, 101);
+      consent.set(false);
+      await import("posthog-js/dist/dead-clicks-autocapture.js");
+      for (const complete of pendingLoads) complete();
+      click(disabled, 202);
+      consent.set(true);
+      click(before, 101);
+      consent.set(false);
+      consent.set(true);
+      click(fresh, 303);
+
+      const events = await waitForSentEvents(start, (names) =>
+        expect(names).toEqual(expect.arrayContaining(["$$heatmap", "$dead_click"]))
+      );
+      const heatmaps = events.filter(({ event }) => event === "$$heatmap");
+      const points = heatmaps.flatMap(({ properties }) =>
+        Object.values(properties.$heatmap_data as Record<string, { x: number }[]>).flat()
+      );
+      expect([...new Set(points.map(({ x }) => x))]).toEqual([303]);
+      const deadClicks = JSON.stringify(events.filter(({ event }) => event === "$dead_click"));
+      expect(deadClicks).toContain(fresh.textContent);
+      expect(deadClicks).not.toContain(disabled.textContent);
+      expect(deadClicks).not.toContain(before.textContent);
+    } finally {
+      holdDeadClickLoad = undefined;
+      dispose();
+      before.remove();
+      disabled.remove();
+      fresh.remove();
+    }
   }, 20_000);
 
   it.each(["revoke", "dispose"] as const)(

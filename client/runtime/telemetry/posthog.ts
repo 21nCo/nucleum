@@ -1,4 +1,5 @@
 import posthog from "posthog-js";
+import type { AssignableWindow } from "posthog-js/lib/src/utils/globals";
 import type { Readable } from "svelte/store";
 import {
   SENSITIVE_URL_PARAMETERS,
@@ -22,13 +23,12 @@ const PERSISTED_URL_PROPERTIES = [
  */
 const filter = createPosthogCaptureFilter();
 const PRIVATE_REPLAY_TEXT = ".email, .sensitive, .userdata, .ph-mask";
-const REPLAY_TEXT_CONTAINER =
-  "div, p, pre, li, td, th, label, button, section, article, body";
 const captureGenerations = new WeakMap<object, number>();
 const capture = {
   activeInstall: 0,
   lastInstall: 0,
   consentGeneration: 0,
+  collectorGeneration: 0,
   isEnabled: false,
   isInitialized: false,
   isRecordingAllowed: true,
@@ -167,7 +167,10 @@ function syncSessionRecording() {
   const isAllowed = isCaptureAllowed();
   if (isAllowed === capture.isRecordingAllowed) return;
   capture.isRecordingAllowed = isAllowed;
-  if (!isAllowed) posthog.stopSessionRecording();
+  if (!isAllowed) {
+    capture.collectorGeneration++;
+    posthog.stopSessionRecording();
+  }
   capture.configureCollectors?.(isAllowed);
   if (isAllowed) posthog.startSessionRecording();
 }
@@ -245,7 +248,7 @@ function useLocalSdkConsent(sdk: typeof posthog) {
   };
 }
 
-/** Switch the SDK's DOM collectors together, keeping the configured enabled-state values. */
+/** Use the SDK's config lifecycle to remove listeners and clear the heatmap buffer. */
 function configureAutomaticCapture(sdk: typeof posthog) {
   const { autocapture, capture_heatmaps, capture_dead_clicks } = sdk.config;
   return (enabled: boolean) => {
@@ -257,8 +260,69 @@ function configureAutomaticCapture(sdk: typeof posthog) {
   };
 }
 
+/** Tie both dead-click collectors to the permission window that started them. */
+function guardDeadClickCollectors() {
+  const extensions = (window as AssignableWindow).__PosthogExtensions__;
+  if (!extensions) return;
+  const load = extensions.loadExternalDependency;
+  if (load) {
+    extensions.loadExternalDependency = (instance, kind, callback) => {
+      if (!Object.is(instance, posthog) || kind !== "dead-clicks-autocapture")
+        return load.call(extensions, instance, kind, callback);
+      if (!isCaptureAllowed()) return;
+      const generation = capture.collectorGeneration;
+      load.call(extensions, instance, kind, (...args) => {
+        if (generation === capture.collectorGeneration && isCaptureAllowed())
+          callback(...args);
+      });
+    };
+  }
+
+  let create = extensions.initDeadClicksAutocapture;
+  const createGuarded: NonNullable<typeof create> = (instance, config) => {
+    if (!Object.is(instance, posthog)) return create!(instance, config);
+    const generation = capture.collectorGeneration;
+    let active = false;
+    const isCurrent = () =>
+      active && generation === capture.collectorGeneration && isCaptureAllowed();
+    const guardedInstance: typeof instance = Object.create(instance, {
+      capture: {
+        value: (...args: Parameters<typeof instance.capture>) =>
+          isCurrent() ? instance.capture(...args) : undefined
+      }
+    });
+    const onCapture = config.__onCapture;
+    const collector = create!(guardedInstance, {
+      ...config,
+      __onCapture: onCapture &&
+        ((...args) => {
+          if (isCurrent()) onCapture(...args);
+        })
+    });
+    return {
+      start(target) {
+        active = generation === capture.collectorGeneration && isCaptureAllowed();
+        if (active) collector.start(target);
+      },
+      stop() {
+        active = false;
+        collector.stop();
+      }
+    };
+  };
+  Object.defineProperty(extensions, "initDeadClicksAutocapture", {
+    configurable: true,
+    enumerable: true,
+    get: () => create && createGuarded,
+    set: (factory: typeof create) => {
+      create = factory;
+    }
+  });
+}
+
 /** Discards Logs because the SDK appends the page URL after its callback. */
 function initializePosthog(projectKey: string) {
+  guardDeadClickCollectors();
   posthog.init(projectKey, {
     api_host: "https://us.i.posthog.com",
     disable_capture_url_hashes: true,
@@ -300,50 +364,11 @@ function initializePosthog(projectKey: string) {
   });
 }
 
-/** Check adjacent text spans whose combined content may contain a credential. */
+/** Mask private surfaces and redact self-identifying credentials in each text node. */
 function redactReplayText(text: string, element?: HTMLElement | null): string {
   if (!element || element.closest(PRIVATE_REPLAY_TEXT))
     return text.replace(/\S/g, "*");
-  const value = redactReplayField("text", text);
-  if (value !== text || !text.trim()) return value;
-  const container = element.closest(REPLAY_TEXT_CONTAINER) ?? element;
-  const context = readReplayTextContext([
-    container.previousElementSibling,
-    container,
-    container.nextElementSibling
-  ]);
-  if (context === null) return text.replace(/\S/g, "*");
-  const hasCredential = [" ", ""].some((separator) => {
-    const joined = context.join(separator);
-    return joined.split(text).length >
-      redactReplayField("text", joined).split(text).length;
-  });
-  return hasCredential
-    ? text.replace(/\S/g, "*")
-    : text;
-}
-
-/** Bounds each live DOM read by visited nodes and characters. */
-function readReplayTextContext(elements: (Element | null)[]): string[] | null {
-  const blocks: string[] = [];
-  let length = 0;
-  let count = 0;
-  for (const element of elements) {
-    if (!element) continue;
-    let text = "";
-    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ALL);
-    while (walker.nextNode()) {
-      if (++count > 64) return null;
-      const node = walker.currentNode;
-      if (node.nodeType !== Node.TEXT_NODE) continue;
-      const value = (node as Text).data;
-      length += value.length;
-      if (length > 512) return null;
-      text += value;
-    }
-    blocks.push(text);
-  }
-  return blocks;
+  return redactReplayField("text", text);
 }
 
 /** Redact rrweb fields before the recorder compresses full and incremental DOM. */
