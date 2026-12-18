@@ -52,7 +52,7 @@ if (missingStore) {
   console.warn(`Warning (dry run): Secrets Store ID is a placeholder: ${missingStore}`);
 }
 
-const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
+const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment, { target: dryRun ? 'bundle' : 'deploy' });
 
 if (!dryRun) {
   for (const region of regions) {

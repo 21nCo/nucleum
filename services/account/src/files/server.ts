@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createDefaultAuthorizer,
   createFileFn,
@@ -6,7 +7,8 @@ import {
   getSchema,
   type FileFn,
   type FileFnPrincipal,
-  type FileFnRuntime
+  type FileFnRuntime,
+  type Policy
 } from "@filefn/server";
 import {
   wrapWithSchema,
@@ -30,6 +32,16 @@ import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js
 export const ACCOUNT_FILES_BASE_PATH = "/files";
 
 const FILEFN_NAMESPACE = "filefn";
+
+const SVG_MEDIA_TYPE = "image/svg+xml";
+
+const UPLOAD_INIT_PATH = `${ACCOUNT_FILES_BASE_PATH}/upload/init`;
+
+/** FileFn's own cap on a JSON request body (`MAX_JSON_BODY_BYTES`). */
+const MAX_UPLOAD_INIT_BODY_BYTES = 64 * 1024;
+
+/** The SVG media type, with parameters, that the current upload init declares. */
+const declaredSvgMediaType = new AsyncLocalStorage<string>();
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -67,6 +79,7 @@ export interface CreateAccountFileFnInput {
  * delete, Nucleus policies cap uploads at 100 MB and the allowed types, and
  * the router serves under `/files`. The account mount serves SVG file bytes
  * as sandboxed attachments, so its policies explicitly allow SVG uploads.
+ * Serve its requests through {@link handleAccountFileRequest}.
  */
 export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
   return createFileFn({
@@ -79,10 +92,7 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
       namespace: FILEFN_NAMESPACE,
       adminRoles: []
     }),
-    policies: createNucleusPolicies().map((policy) => ({
-      ...policy,
-      contentTypes: policy.contentTypes?.concat("image/svg+xml")
-    })),
+    policies: createNucleusPolicies().map(admitSvgUploads),
     auth: {
       required: true,
       resolveSession: createAccountFileSessionResolver(input.auth)
@@ -91,6 +101,70 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
     runtime: input.runtime,
     processing: input.processing
   });
+}
+
+/**
+ * Handles one `/files` request with the account FileFn. FileFn matches an
+ * allowed type other than a wildcard against the whole declared media type,
+ * so an upload init declaring SVG with parameters (`image/svg+xml;
+ * charset=utf-8`) is admitted on its essence here, as FileFn 0.6 admitted it
+ * through `image/*`. The declared type reaches FileFn unchanged, so it is
+ * stored and fingerprinted for keyed replay as sent.
+ */
+export async function handleAccountFileRequest(fileFn: FileFn, request: Request): Promise<Response | null> {
+  const declared = await readDeclaredSvgMediaType(request);
+  if (!declared) return fileFn.router.handle(request);
+  return declaredSvgMediaType.run(declared, () => fileFn.router.handle(request));
+}
+
+/** A policy whose allowed types also name SVG, and the SVG type with parameters an upload init declares. */
+function admitSvgUploads(policy: Policy): Policy {
+  const contentTypes = policy.contentTypes?.concat(SVG_MEDIA_TYPE);
+  return {
+    ...policy,
+    get contentTypes() {
+      const declared = declaredSvgMediaType.getStore();
+      return declared && contentTypes ? contentTypes.concat(declared) : contentTypes;
+    }
+  };
+}
+
+/**
+ * Returns the `mimeType` of an upload init body when its essence is SVG and it
+ * carries parameters, read from a copy of the body within FileFn's JSON size
+ * cap. Any other request, or a body FileFn would refuse, returns null.
+ */
+async function readDeclaredSvgMediaType(request: Request): Promise<string | null> {
+  if (request.method.toUpperCase() !== "POST" || new URL(request.url).pathname !== UPLOAD_INIT_PATH) {
+    return null;
+  }
+  const text = await readTextWithin(request.clone().body, MAX_UPLOAD_INIT_BODY_BYTES);
+  let mimeType: unknown;
+  try {
+    mimeType = text === null ? null : (JSON.parse(text) as { mimeType?: unknown } | null)?.mimeType;
+  } catch {
+    return null;
+  }
+  if (typeof mimeType !== "string" || mimeType.trim().toLowerCase() === SVG_MEDIA_TYPE) return null;
+  return mimeType.split(";", 1)[0].trim().toLowerCase() === SVG_MEDIA_TYPE ? mimeType : null;
+}
+
+/** Reads a body as text, or returns null without reading further once it passes `maxBytes`. */
+async function readTextWithin(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string | null> {
+  const reader = body?.getReader();
+  if (!reader) return null;
+  const decoder = new TextDecoder();
+  let text = "";
+  let total = 0;
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    total += next.value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    text += decoder.decode(next.value, { stream: true });
+  }
+  return text + decoder.decode();
 }
 
 /**
