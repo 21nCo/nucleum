@@ -270,25 +270,28 @@ async function restoreInRuntime(
       fileQueue.files,
       { isOwnAccount, account: userId, view, authority }
     ));
-  if (staged && !isChanged()) {
-    await renewRestoredFiles(staged).catch(async (error: unknown) => {
-      await unstageRestoredFiles(staged);
-      throw error;
-    });
-  }
   let isImported = false;
-  let isChangedBeforeImport = false;
+  let isRolledBack = false;
+  const rollBack = async (error: unknown) => {
+    isRolledBack = true;
+    if (staged) await unstageRestoredFiles(staged);
+    throw error;
+  };
   try {
     await withRecordsLock(namespace, async () => {
+      if (staged && !isChanged()) {
+        await renewRestoredFiles(staged).catch(rollBack);
+      }
       if (isChanged()) {
-        isChangedBeforeImport = true;
-        return;
+        await rollBack(
+          new Error("The account changed while the backup was restored")
+        );
       }
       await importRecords(records, options.triggerCloneUp);
       isImported = true;
     });
   } finally {
-    if (staged && !isChangedBeforeImport) {
+    if (staged && !isRolledBack) {
       const isReferenced = (fileId: string) =>
         isReferencedIn(namespace, isSwitched, fileId);
       await settleRestoredFiles(
@@ -298,20 +301,17 @@ async function restoreInRuntime(
       );
     }
   }
-  if (isChangedBeforeImport) {
-    if (staged) await unstageRestoredFiles(staged);
-    throw new Error("The account changed while the backup was restored");
-  }
   if (isOwnAccount) await uploadQueuedFiles();
 }
 
 /**
- * Runs a restore's record import, in a guest namespace under the local
- * queue's lock, which the device file bytes migration commits its records
- * under (see device-file-queue): the migration checks that a record still
- * keeps the bytes it moved and then saves it without them, two separate
- * saves, so an import between them (from this tab or another) would lose
- * the bytes it restored.
+ * Runs a restore's record import, with the renewal of its staged files'
+ * holds and its last check of the account right before it, in a guest
+ * namespace under the local queue's lock, which the device file bytes
+ * migration commits its records under (see device-file-queue): the
+ * migration checks that a record still keeps the bytes it moved and then
+ * saves it without them, two separate saves, so an import between them
+ * (from this tab or another) would lose the bytes it restored.
  */
 async function withRecordsLock(
   namespace: ReturnType<typeof datafn.currentNamespace>,
