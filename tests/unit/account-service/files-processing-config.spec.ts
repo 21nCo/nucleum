@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { builtinModules } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -106,6 +108,59 @@ describe("account Worker config for file processing", () => {
       expect(fs.existsSync(path.join(repoRoot, copied[1])), copied[1]).toBe(true);
     }
   });
+});
+
+describe("account Worker launchers in both mode", () => {
+  it("renders remote-preview configs without queue or container bindings, while deployment rendering keeps them", () => {
+    for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
+      const preview = renderConfig(environmentsConfig, environment, { target: "remote-preview" });
+      const deployment = renderConfig(environmentsConfig, environment);
+      for (const { wranglerEnv } of Object.values<any>(envConfig.regions)) {
+        expect(processingSections(preview, wranglerEnv), `${environment} preview ${wranglerEnv}`).toBe(
+          ['FILEFN_PROCESSING_MODE = "local"', `[env.${wranglerEnv}.triggers]`, `crons = ["${FILE_CLEANUP_CRON}"]`].join("\n")
+        );
+        const deployed = processingSections(deployment, wranglerEnv);
+        for (const expected of [
+          'FILEFN_PROCESSING_MODE = "both"',
+          'binding = "FILEFN_PROCESSING_QUEUE"',
+          `[[env.${wranglerEnv}.queues.consumers]]`,
+          'dead_letter_queue = "',
+          `[[env.${wranglerEnv}.containers]]`,
+          'name = "FILEFN_PROCESSING_CONTAINER"',
+          'tag = "v1-file-processing-container"'
+        ]) {
+          expect(deployed, `${environment} deployment ${wranglerEnv}`).toContain(expected);
+        }
+      }
+      expect(preview).not.toContain("queues");
+      expect(preview).not.toContain("FileProcessingContainer");
+      expect(preview).not.toContain("FILEFN_PROCESSING_DATABASE_URL");
+    }
+  });
+
+  it("builds the Worker bundles with npm run worker:build when no Docker CLI or daemon is available", () => {
+    expect(environmentsConfig.environments.dev.fileProcessingMode).toBe("both");
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "account-no-docker-"));
+    const docker = path.join(bin, "docker");
+    fs.writeFileSync(docker, "#!/bin/sh\necho 'test: docker is unavailable' >&2\nexit 127\n", { mode: 0o755 });
+    try {
+      const build = spawnSync("npm", ["run", "worker:build"], {
+        cwd: serviceRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+          WRANGLER_DOCKER_BIN: docker,
+          WRANGLER_SEND_METRICS: "false"
+        }
+      });
+      const output = `${build.stdout}\n${build.stderr}`;
+      expect(build.status, output).toBe(0);
+      expect(output).not.toContain("test: docker is unavailable");
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  }, 300_000);
 });
 
 describe("account Worker bundle with file processing", () => {

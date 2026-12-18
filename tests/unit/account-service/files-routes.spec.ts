@@ -576,6 +576,30 @@ describe("account service /files", () => {
     expect(JSON.stringify(policies.body.data)).toContain("nucleus-durable-default");
   });
 
+  it("admits an SVG media type with parameters and keeps the declared type for keyed replay", async () => {
+    const user = await signUpBearer(testApp.app);
+    const declared = "image/svg+xml; charset=utf-8";
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const { fileId } = await uploadFile(testApp, user, { fileName: "charset.svg", mimeType: declared, bytes: svg });
+    const stored = await request(testApp.app, `/files/${fileId}`, { headers: user.headers });
+    expect(stored.body.data).toMatchObject({ fileId, mimeType: declared });
+
+    const keyedInit = (mimeType: string) =>
+      request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: { ...user.headers, "x-idempotency-key": "test-svg-charset-replay" },
+        body: { policy: "nucleus-durable-default", fileName: "keyed.svg", mimeType, size: svg.length }
+      });
+    const first = await keyedInit(declared);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const replay = await keyedInit(declared);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    expect(replay.body.data.uploadSessionId).toBe(first.body.data.uploadSessionId);
+    const essenceOnly = await keyedInit("image/svg+xml");
+    expect(essenceOnly.status).toBe(409);
+    expect(essenceOnly.body.error.code).toBe("FILEFN_IDEMPOTENCY_CONFLICT");
+  });
+
   it("allows FileFn preflights from product origins only", async () => {
     const preflight = (origin: string) =>
       testApp.app.request(`${AUTHORITY}/files/upload/init`, {
