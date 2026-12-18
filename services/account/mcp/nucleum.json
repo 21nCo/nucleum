@@ -1636,7 +1636,7 @@
     {
       "name": "update_collection",
       "title": "Update a collection",
-      "description": "Update a collection. Collections and types of the app's records. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a collection. Collections and types of the app's records. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1653,6 +1653,14 @@
           },
           "isStarred": {
             "type": "boolean"
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1681,7 +1689,7 @@
     {
       "name": "update_event",
       "title": "Update a event",
-      "description": "Update a event. Calendar events. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a event. Calendar events. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1700,6 +1708,14 @@
             "type": "number"
           },
           "value": {},
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
@@ -1727,7 +1743,7 @@
     {
       "name": "update_node",
       "title": "Update a node",
-      "description": "Update a node. Notes, links and other memory nodes. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a node. Notes, links and other memory nodes. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1753,7 +1769,16 @@
             "type": "boolean"
           },
           "isLocked": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Send false as the only member to unlock the record."
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1782,7 +1807,7 @@
     {
       "name": "update_objective",
       "title": "Update a objective",
-      "description": "Update a objective. Goals, projects and routines with optional parents. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a objective. Goals, projects and routines with optional parents. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1824,7 +1849,16 @@
             "type": "boolean"
           },
           "isLocked": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Send false as the only member to unlock the record."
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1853,7 +1887,7 @@
     {
       "name": "update_property",
       "title": "Update a property",
-      "description": "Update a property. Properties defined for the app's records. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a property. Properties defined for the app's records. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1879,6 +1913,14 @@
           },
           "order": {
             "type": "number"
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1907,7 +1949,7 @@
     {
       "name": "update_space",
       "title": "Update a space",
-      "description": "Update a space. Spaces that group items from the app. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a space. Spaces that group items from the app. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1924,6 +1966,14 @@
           },
           "isStarred": {
             "type": "boolean"
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -1952,7 +2002,7 @@
     {
       "name": "update_task",
       "title": "Update a task",
-      "description": "Update a task. Dated tasks, optionally under an objective. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a task. Dated tasks, optionally under an objective. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1978,6 +2028,14 @@
           },
           "isChecked": {
             "type": "boolean"
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
@@ -2007,5 +2065,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "e1f70624a989c3ba0b1d709ca492285a266170177f28b46a85465ac6f9ff560d"
+  "hash": "8229ba2b0d888afd329024a9cff7a3a89316ac01f0215a9a1f8274e6101b16d0"
 }
