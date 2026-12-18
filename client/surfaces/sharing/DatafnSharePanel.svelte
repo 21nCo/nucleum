@@ -219,7 +219,9 @@
   </div>
 
   {#if publicLinkUrl}
-    <CopyableText parentBackgroundIndex={1} text={publicLinkUrl} />
+    <div class="contents sensitive ph-no-capture ph-mask">
+      <CopyableText parentBackgroundIndex={1} text={publicLinkUrl} />
+    </div>
   {/if}
 
   {#if errorMessage}

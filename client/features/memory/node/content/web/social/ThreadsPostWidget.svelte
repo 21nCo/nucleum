@@ -92,7 +92,7 @@
   <script async src="https://www.threads.com/embed.js"></script>
 </svelte:head>
 
-<div {id} class="w-full flex my-auto justify-center overflow-y-auto" style="contain: paint;">
+<div {id} class="w-full flex my-auto justify-center overflow-y-auto userdata" style="contain: paint;">
   {#if embedHtml && dev_isUseOEmbedAPI}
     {@html embedHtml}
   {:else if dev_isUseOEmbedAPI}
