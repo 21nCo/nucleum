@@ -39,7 +39,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "required": [
@@ -82,7 +82,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "required": [
@@ -146,7 +146,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "required": [
@@ -197,7 +197,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "required": [
@@ -267,7 +267,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "required": [
@@ -307,7 +307,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later does not make a second record while the first one exists; once that record is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID."
           }
         },
         "additionalProperties": false
@@ -1018,7 +1018,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with `idempotency_in_progress`. After the 24 hours a repeat applies the update again."
           }
         },
         "required": [
@@ -1073,7 +1073,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with `idempotency_in_progress`. After the 24 hours a repeat applies the update again."
           }
         },
         "required": [
@@ -1127,7 +1127,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with `idempotency_in_progress`. After the 24 hours a repeat applies the update again."
           }
         },
         "required": [
@@ -1172,7 +1172,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with `idempotency_in_progress`. After the 24 hours a repeat applies the update again."
           }
         },
         "required": [
@@ -1197,5 +1197,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "c952857457eac74afd5e1d11d5122013df40aaab4ca2370bc9f5053d22d0e567"
+  "hash": "d98039d02142f833856994baab3a30996c1d46f332e6350753499d2c7ca1a513"
 }

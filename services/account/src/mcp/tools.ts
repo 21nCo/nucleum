@@ -22,6 +22,7 @@ import {
   IDEMPOTENCY_ARGUMENT,
   SCOPES_METADATA,
   idempotencySchema,
+  updateIdempotencySchema,
   readAnnotations,
   toolResult,
   type JsonSchema,
@@ -126,7 +127,9 @@ function routeTool(
   const properties: Record<string, JsonSchema> = {
     ...(item ? { id: idSchema } : {}),
     ...fields,
-    ...(route.method === 'GET' ? {} : { [IDEMPOTENCY_ARGUMENT]: idempotencySchema })
+    ...(route.method === 'GET' ? {} : {
+      [IDEMPOTENCY_ARGUMENT]: route.method === 'PATCH' ? updateIdempotencySchema : idempotencySchema
+    })
   };
   const required = [
     ...(item ? ['id'] : []),

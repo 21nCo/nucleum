@@ -36,14 +36,30 @@ export const SCOPES_METADATA = 'nucleum/requiredScopes';
 /** Problem members that become the tool error's code and message rather than details. */
 const PROBLEM_MEMBERS = new Set(['type', 'title', 'status', 'detail', 'code']);
 
+const IDEMPOTENCY_KEY_PATTERN = '^[\\x21-\\x7e]{1,255}$';
+const IDEMPOTENCY_KEY_FORMAT = 'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: ';
+
+/** The `idempotencyKey` argument of tools that create records, including the capture tools. */
 export const idempotencySchema: JsonSchema = {
   type: 'string',
-  pattern: '^[\\x21-\\x7e]{1,255}$',
+  pattern: IDEMPOTENCY_KEY_PATTERN,
   description:
-    'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with ' +
-    'the same key and arguments does not write again and returns the record\'s current state. A key is ' +
-    'remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create ' +
-    'key keeps deriving the same record ID after that, so repeating the create later never makes a second record.'
+    IDEMPOTENCY_KEY_FORMAT + 'repeating the call with the same key and arguments does not write again and ' +
+    'returns the record\'s current state. A key is remembered for 24 hours; reusing it with other arguments ' +
+    'fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so ' +
+    'repeating the create later does not make a second record while the first one exists; once that record ' +
+    'is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID.'
+};
+
+/** The `idempotencyKey` argument of tools that update a record. */
+export const updateIdempotencySchema: JsonSchema = {
+  type: 'string',
+  pattern: IDEMPOTENCY_KEY_PATTERN,
+  description:
+    IDEMPOTENCY_KEY_FORMAT + 'repeating the update with the same key and arguments does not write again and ' +
+    'returns the record\'s current state. A key is remembered for 24 hours; reusing it with other arguments ' +
+    'fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with ' +
+    '`idempotency_in_progress`. After the 24 hours a repeat applies the update again.'
 };
 
 export const readAnnotations: ToolAnnotations = {
