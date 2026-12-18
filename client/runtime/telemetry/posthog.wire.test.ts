@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 const wire = vi.hoisted(() => {
   const requests: Array<{ url: string; body: unknown }> = [];
   let heldCaptureResponse: Promise<Response> | undefined;
+  let heldPath = /\/e\/(?:\?|$)/;
   /** Remote config and flags that turn on session replay and console Logs. */
   const remoteConfig = JSON.stringify({
     autocapture_opt_out: false,
@@ -17,7 +18,7 @@ const wire = vi.hoisted(() => {
   const fetchMock = async (input: unknown, init?: { body?: unknown }) => {
     const url = String(input);
     requests.push({ url, body: init?.body });
-    if (heldCaptureResponse && /\/e\/(?:\?|$)/.test(url)) {
+    if (heldCaptureResponse && heldPath.test(url)) {
       const response = heldCaptureResponse;
       heldCaptureResponse = undefined;
       return response;
@@ -37,7 +38,8 @@ const wire = vi.hoisted(() => {
   });
   return {
     requests,
-    holdNextCapture() {
+    holdNextCapture(path = /\/e\/(?:\?|$)/) {
+      heldPath = path;
       let respond!: (response: Response) => void;
       heldCaptureResponse = new Promise((resolve) => {
         respond = resolve;
@@ -225,7 +227,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expect(posthog.__loaded).toBeFalsy();
 
     const probes = document.createElement("section");
-    probes.innerHTML = `<pre class="sensitive" title="${LINK_TOKEN}"></pre><pre><span>oauthCode=</span><span>${OAUTH_CODE}</span></pre>`;
+    probes.innerHTML = `<pre class="sensitive" title="${LINK_TOKEN}"></pre><pre><span>oauthCode=</span><span>${OAUTH_CODE}</span></pre><section><p>oauthState=</p><p>${OAUTH_STATE}</p></section>`;
     document.body.append(probes);
 
     const release = setPosthogUserIdentity({ id: PREVIOUS_ACCOUNT });
@@ -289,6 +291,7 @@ describe("PostHog on the wire (real posthog-js)", () => {
     expectCollectors(true);
     probes.querySelector("pre")!.title = SESSION_TOKEN;
     probes.querySelector("span:last-child")!.textContent = SESSION_TOKEN;
+    probes.querySelector("p:last-child")!.textContent = LINK_TOKEN;
     const replayProbe = document.createElement("p");
     replayProbe.textContent = `replayed after the share page (oauthCode=${OAUTH_CODE})`;
     replayProbe.setAttribute("data-auth-token", SESSION_TOKEN);
@@ -304,9 +307,10 @@ describe("PostHog on the wire (real posthog-js)", () => {
         expect(bodies).toContain("wire-probe");
         expect(bodies).toContain("$exception");
         const replays = payloads.filter(({ url }) => url.includes("/s/"));
-        expect(replays.map(({ body }) => body).join()).toContain(
-          "replayed after the share page"
-        );
+        const replay = replays.map(({ body }) => body).join();
+        expect(replay).toContain("replayed after the share page");
+        expect(replay).toContain('"type":2');
+        expect(replay).toContain('"type":3');
       },
       { timeout: 10_000, interval: 100 }
     );
@@ -337,9 +341,16 @@ describe("PostHog on the wire (real posthog-js)", () => {
       const fresh = `queued-after-${stop}`;
       const retry = `retry-before-${stop}`;
       const failPending = wire.holdNextCapture();
+      const flags = /\/flags\//;
+      const countFlags = () => wire.requests.filter(({ url }) => flags.test(url)).length;
+      const beforeFlags = countFlags();
+      let finishFlags: (() => void) | undefined;
       try {
         posthog.capture(retry, {}, { send_instantly: true });
         await waitForSentEvents(start, (names) => expect(names).toContain(retry));
+        finishFlags = wire.holdNextCapture(flags);
+        posthog.reloadFeatureFlags();
+        await vi.waitFor(() => expect(countFlags()).toBeGreaterThan(beforeFlags));
         expect(posthog.capture(queued)).toBeDefined();
         expect(posthog.capture("$snapshot", { $snapshot_data: [{ type: 5, data: { tag: queued } }] }, {
           _batchKey: "recordings", _url: "/s/"
@@ -363,11 +374,13 @@ describe("PostHog on the wire (real posthog-js)", () => {
       try {
         expect(posthog.capture(fresh)).toBeDefined();
         await waitForSentEvents(start, (names) => expect(names).toContain(fresh));
+        expect(countFlags()).toBeGreaterThan(beforeFlags + 1);
         window.dispatchEvent(new Event("pagehide"));
         const sent = await sentEventsSince(start);
         expect(JSON.stringify(sent)).not.toContain(queued);
         expect(sent.filter(({ event }) => event === retry)).toHaveLength(1);
       } finally {
+        finishFlags?.();
         remount.dispose();
       }
     },

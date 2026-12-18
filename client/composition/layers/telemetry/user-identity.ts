@@ -1,6 +1,7 @@
 import { get } from "svelte/store";
 
 import account from "@nucleum/client/runtime/account/account.store";
+import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 
 import context from "@nucleum/client/runtime/context.store";
 
@@ -16,8 +17,10 @@ export function initializeUserConfig(): () => void {
   console.time("initializeUserConfig");
   const isLiteMode = get(context).isSheet;
   const mode = get(nucleumDatafnStatus).nucleumMode;
-  const userInfo = get(account).userInfo;
-  const isCloudUser = mode === "sync" || mode === "sync-direct";
+  const { userInfo, dataMode } = get(account);
+  const isCloudUser =
+    mode === "sync" || mode === "sync-direct" ||
+    (mode === "local-only" && dataMode === UserDataMode.CLOUD);
   const release =
     isCloudUser && !isLiteMode && userInfo
       ? setPosthogUserIdentity({

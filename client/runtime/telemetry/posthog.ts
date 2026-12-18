@@ -32,7 +32,8 @@ const capture = {
   isEnabled: false,
   isInitialized: false,
   isRecordingAllowed: true,
-  configureCollectors: undefined as ((enabled: boolean) => void) | undefined
+  configureCollectors: undefined as ((enabled: boolean) => void) | undefined,
+  syncControls: undefined as ((enabled: boolean) => void) | undefined
 };
 
 /** The signed-in account to identify, and the id the SDK was last given. */
@@ -120,6 +121,7 @@ export function installPosthogTelemetry(
     }
     syncSessionRecording();
     applyUserIdentity();
+    capture.syncControls?.(isCaptureAllowed());
   }
 
   const handleError = (event: Event) => {
@@ -174,13 +176,35 @@ function syncSessionRecording() {
 function discardPendingCaptures() {
   if (!capture.isInitialized) return;
   capture.consentGeneration++;
+  capture.syncControls?.(false);
 }
 
 /** The SDK shares this transport entry point across batches, retries and unload beacons. */
 function guardTransport(sdk: typeof posthog) {
   const send = sdk._send_request.bind(sdk);
+  const controls = new Set<() => void>();
+  let interrupted = false;
+  if (sdk === posthog) capture.syncControls = (enabled) => {
+    if (!enabled) {
+      for (const cancel of controls) cancel();
+      controls.clear();
+    } else if (interrupted) {
+      interrupted = false;
+      sdk._remoteConfigLoader?.load();
+      sdk.reloadFeatureFlags();
+    }
+  };
   sdk._send_request = (request) => {
-    if (!isCaptureAllowed()) return;
+    const flags = request.url.includes("/flags/");
+    const control = flags || /\/array\/[^/?]+\/config(?:\?|$)/.test(request.url);
+    const cancel = () => {
+      interrupted = true;
+      if (flags) request.callback?.({ statusCode: 499 });
+    };
+    if (!isCaptureAllowed()) {
+      if (control) cancel();
+      return;
+    }
     const generation = capture.consentGeneration;
     let data = request.data;
     const isCurrent = (event: object) =>
@@ -193,10 +217,12 @@ function guardTransport(sdk: typeof posthog) {
       if (!captureGenerations.has(data)) captureGenerations.set(data, generation);
       if (!isCurrent(data)) return;
     }
+    if (control) controls.add(cancel);
     send({
       ...request,
       data,
       callback: (response) => {
+        if (control && !controls.delete(cancel)) return;
         if (generation === capture.consentGeneration)
           request.callback?.(response);
       }
@@ -281,28 +307,43 @@ function redactReplayText(text: string, element?: HTMLElement | null): string {
   const value = redactReplayField("text", text);
   if (value !== text || !text.trim()) return value;
   const container = element.closest(REPLAY_TEXT_CONTAINER) ?? element;
-  const context = readReplayTextContext(container);
+  const context = readReplayTextContext([
+    container.previousElementSibling,
+    container,
+    container.nextElementSibling
+  ]);
   if (context === null) return text.replace(/\S/g, "*");
-  const sanitized = redactReplayField("text", context);
-  return context.split(text).length > sanitized.split(text).length
+  const hasCredential = [" ", ""].some((separator) => {
+    const joined = context.join(separator);
+    return joined.split(text).length >
+      redactReplayField("text", joined).split(text).length;
+  });
+  return hasCredential
     ? text.replace(/\S/g, "*")
     : text;
 }
 
 /** Bounds each live DOM read by visited nodes and characters. */
-function readReplayTextContext(element: Element): string | null {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_ALL);
-  let text = "";
+function readReplayTextContext(elements: (Element | null)[]): string[] | null {
+  const blocks: string[] = [];
+  let length = 0;
   let count = 0;
-  while (walker.nextNode()) {
-    if (++count > 64) return null;
-    const node = walker.currentNode;
-    if (node.nodeType !== Node.TEXT_NODE) continue;
-    const value = (node as Text).data;
-    if (text.length + value.length > 512) return null;
-    text += value;
+  for (const element of elements) {
+    if (!element) continue;
+    let text = "";
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ALL);
+    while (walker.nextNode()) {
+      if (++count > 64) return null;
+      const node = walker.currentNode;
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      const value = (node as Text).data;
+      length += value.length;
+      if (length > 512) return null;
+      text += value;
+    }
+    blocks.push(text);
   }
-  return text;
+  return blocks;
 }
 
 /** Redact rrweb fields before the recorder compresses full and incremental DOM. */

@@ -11,6 +11,7 @@ const { stores, readable } = vi.hoisted(() => ({
 }));
 vi.mock("@nucleum/client/runtime/account/account.store", () => ({
   default: readable(() => ({
+    dataMode: stores.mode === "local-only" ? "CLOUD" : undefined,
     userInfo: { id: "00000000-0000-4000-8000-000000000001", region: "eu" }
   }))
 }));
@@ -30,6 +31,7 @@ describe("initializeUserConfig", () => {
   it.each([
     ["sync", false, true],
     ["sync-direct", false, true],
+    ["local-only", false, true],
     ["local", false, false],
     ["sync", true, false]
   ])(

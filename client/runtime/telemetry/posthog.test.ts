@@ -11,7 +11,6 @@ const posthogMock = vi.hoisted(() => {
     set_config: vi.fn(),
     consent: {},
     config: {},
-    __request_queue: [],
     _send_request: vi.fn(),
     get_distinct_id: vi.fn(),
     get_property: vi.fn(),
