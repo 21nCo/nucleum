@@ -40,8 +40,8 @@ const UPLOAD_INIT_PATH = `${ACCOUNT_FILES_BASE_PATH}/upload/init`;
 /** FileFn's own cap on a JSON request body (`MAX_JSON_BODY_BYTES`). */
 const MAX_UPLOAD_INIT_BODY_BYTES = 64 * 1024;
 
-/** The SVG media type, with parameters, that the current upload init declares. */
-const declaredSvgMediaType = new AsyncLocalStorage<string>();
+/** Holds the current upload init's SVG declaration once FileFn reads its body. */
+const svgUploadAdmission = new AsyncLocalStorage<{ declared?: string }>();
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -108,13 +108,20 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
  * allowed type other than a wildcard against the whole declared media type,
  * so an upload init declaring SVG with parameters (`image/svg+xml;
  * charset=utf-8`) is admitted on its essence here, as FileFn 0.6 admitted it
- * through `image/*`. The declared type reaches FileFn unchanged, so it is
- * stored and fingerprinted for keyed replay as sent.
+ * through `image/*`. Observe the body only as FileFn reads it after its
+ * session, replay scope and rate-limit checks. The original bytes reach
+ * FileFn unchanged, so it stores and fingerprints the declared type as sent.
  */
-export async function handleAccountFileRequest(fileFn: FileFn, request: Request): Promise<Response | null> {
-  const declared = await readDeclaredSvgMediaType(request);
-  if (!declared) return fileFn.router.handle(request);
-  return declaredSvgMediaType.run(declared, () => fileFn.router.handle(request));
+export function handleAccountFileRequest(fileFn: FileFn, request: Request): Promise<Response | null> {
+  if (!request.body || request.method !== "POST" || new URL(request.url).pathname !== UPLOAD_INIT_PATH) {
+    return fileFn.router.handle(request);
+  }
+  const admission: { declared?: string } = {};
+  const body = observeUploadInitBody(request.body, (text) => {
+    admission.declared = readDeclaredSvgMediaType(text);
+  });
+  const init = { body, duplex: "half" } as const;
+  return svgUploadAdmission.run(admission, () => fileFn.router.handle(new Request(request, init)));
 }
 
 /** A policy whose allowed types also name SVG, and the SVG type with parameters an upload init declares. */
@@ -123,53 +130,59 @@ function admitSvgUploads(policy: Policy): Policy {
   return {
     ...policy,
     get contentTypes() {
-      const declared = declaredSvgMediaType.getStore();
+      const declared = svgUploadAdmission.getStore()?.declared;
       return declared && contentTypes ? contentTypes.concat(declared) : contentTypes;
     }
   };
 }
 
 /**
- * Returns the `mimeType` of an upload init body when its essence is SVG and it
- * carries parameters, read from a copy of the body within FileFn's JSON size
- * cap. Any other request, or a body FileFn would refuse, returns null.
+ * Returns the exact declaration when an upload init names SVG with parameters.
+ * FileFn still validates the JSON and enforces the upload policy.
  */
-async function readDeclaredSvgMediaType(request: Request): Promise<string | null> {
-  if (request.method.toUpperCase() !== "POST" || new URL(request.url).pathname !== UPLOAD_INIT_PATH) {
-    return null;
-  }
-  const text = await readTextWithin(request.clone().body, MAX_UPLOAD_INIT_BODY_BYTES);
+function readDeclaredSvgMediaType(text: string): string | undefined {
   let mimeType: unknown;
   try {
-    mimeType = text === null ? null : (JSON.parse(text) as { mimeType?: unknown } | null)?.mimeType;
+    mimeType = (JSON.parse(text) as { mimeType?: unknown } | null)?.mimeType;
   } catch {
-    return null;
+    return undefined;
   }
-  if (typeof mimeType !== "string" || mimeType.trim().toLowerCase() === SVG_MEDIA_TYPE) return null;
-  return mimeType.split(";", 1)[0].trim().toLowerCase() === SVG_MEDIA_TYPE ? mimeType : null;
+  if (typeof mimeType !== "string" || mimeType.trim().toLowerCase() === SVG_MEDIA_TYPE) return undefined;
+  return mimeType.split(";", 1)[0].trim().toLowerCase() === SVG_MEDIA_TYPE ? mimeType : undefined;
 }
 
 /**
- * Reads a body as text, or returns null without reading further once it
- * passes `maxBytes`. The body is a tee branch of the request FileFn still has
- * to read, and cancelling one branch settles only once the other is also
- * cancelled or drained, so the cancellation is not awaited.
+ * Forwards one chunk per FileFn read without prefetching or teeing. Release
+ * the source reader after each pull so FileFn can stop at its size cap
+ * without leaving the incoming stream locked.
  */
-async function readTextWithin(body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<string | null> {
-  const reader = body?.getReader();
-  if (!reader) return null;
+function observeUploadInitBody(
+  body: ReadableStream<Uint8Array>,
+  onText: (text: string) => void
+): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
   let text = "";
   let total = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    total += next.value.byteLength;
-    if (total > maxBytes) {
-      reader.cancel().catch(() => undefined);
-      return null;
+  return new ReadableStream({
+    async pull(controller) {
+      const reader = body.getReader();
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          if (total <= MAX_UPLOAD_INIT_BODY_BYTES) onText(text + decoder.decode());
+          controller.close();
+          return;
+        }
+        total += value.byteLength;
+        text = total <= MAX_UPLOAD_INIT_BODY_BYTES
+          ? text + decoder.decode(value, { stream: true })
+          : "";
+        controller.enqueue(value);
+      } finally {
+        reader.releaseLock();
+      }
     }
-    text += decoder.decode(next.value, { stream: true });
-  }
-  return text + decoder.decode();
+  }, { highWaterMark: 0 });
 }
 
 /**

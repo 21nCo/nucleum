@@ -303,6 +303,51 @@ describe("account service /files", () => {
     expect(testApp.r2.buckets.size).toBe(0);
   });
 
+  it.each([
+    { gate: "session", status: 401, code: "FILEFN_AUTH_REQUIRED" },
+    { gate: "CSRF", status: 403, code: "FILEFN_FORBIDDEN" },
+    { gate: "replay scope", status: 409, code: "FILEFN_REPLAY_SCOPE_MISMATCH" }
+  ])("rejects upload init at the $gate gate before reading its body", async ({ gate, status, code }) => {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (gate === "CSRF") {
+      const { response } = await request(testApp.app, "/auth/sign-up/password", {
+        method: "POST",
+        body: { email: "test-files-csrf@example.com", password: PASSWORD }
+      });
+      expect(response.status).toBe(200);
+      headers.set("cookie", response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; "));
+    } else if (gate === "replay scope") {
+      const user = await signUpBearer(testApp.app);
+      headers.set("authorization", user.headers.authorization);
+      headers.set("x-filefn-replay-scope", "test-other-scope");
+    }
+
+    let bodyController!: ReadableStreamDefaultController<Uint8Array>;
+    const pull = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => { bodyController = controller; },
+      pull
+    }, { highWaterMark: 0 });
+    const init = { method: "POST", headers, body, duplex: "half" } as const;
+    const response = testApp.app.request(new Request(`${AUTHORITY}/files/upload/init`, init));
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        response,
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(() => reject(new Error("Upload init waited for its body")), 2_000);
+        })
+      ]);
+      expect(result.status).toBe(status);
+      expect(await result.json()).toMatchObject({ error: { code } });
+      expect(pull).not.toHaveBeenCalled();
+    } finally {
+      clearTimeout(deadline);
+      bodyController.close();
+      await response;
+    }
+  });
+
   it("returns 401 for a forged session cookie and a forged bearer token", async () => {
     const { sessionCookieName } = await testApp.services.auth.cookieNamesForRequest(
       new Request(`${AUTHORITY}/files`)
