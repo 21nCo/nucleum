@@ -264,6 +264,17 @@ function toBlobPart(value: unknown): ArrayBuffer {
   throw new TypeError("A file record's bytes are in an unknown form");
 }
 
+/** True when two stored byte values (or their absence) hold the same bytes. */
+function isSameBytes(a: unknown, b: unknown) {
+  if (!a || !b) return !a && !b;
+  const left = new Uint8Array(toBlobPart(a));
+  const right = new Uint8Array(toBlobPart(b));
+  return (
+    left.length === right.length &&
+    left.every((byte, index) => byte === right[index])
+  );
+}
+
 /**
  * Returns the storage the device file bytes migration moves a guest
  * namespace's `file` records with: their bytes go to the local queue with a
@@ -315,7 +326,13 @@ function createDeviceFileBytesHost(
     },
     async commit(record, fileId) {
       const current = await readFileRecord(namespace, { id: record.id });
-      if (!current?.data || current.fileId || current.url) {
+      if (
+        !current?.data ||
+        current.fileId ||
+        current.url ||
+        !isSameBytes(current.data, record.data) ||
+        !isSameBytes(current.thumbnailData, record.thumbnailData)
+      ) {
         throw new Error("The record changed while its bytes were staged");
       }
       assertNamespace(namespace);

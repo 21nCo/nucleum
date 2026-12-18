@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { configurePersistenceLogger } from "@nucleum/persistence/logging-host";
 import {
-  deriveDeviceFileId,
   migrateDeviceFileBytes,
+  newDeviceFileId,
   type DeviceFileBytesMigrationHost,
   type DeviceFileBytesRecord
 } from "@nucleum/persistence/migrations/device-file-bytes.migration";
@@ -86,7 +86,7 @@ describe("migrateDeviceFileBytes", () => {
       failed: 0
     });
     expect(device.table.get("file:a")).toMatchObject({
-      fileId: await deriveDeviceFileId(NAMESPACE, "file:a"),
+      fileId: expect.stringMatching(/^file_m[0-9a-f]{40}$/),
       data: null,
       thumbnailData: null
     });
@@ -102,13 +102,25 @@ describe("migrateDeviceFileBytes", () => {
       moved: 1,
       failed: 0
     });
-    expect(device.table.get("file:e")?.fileId).toBe(
-      await deriveDeviceFileId(NAMESPACE, "file:e")
+    expect(device.queue.has(device.table.get("file:e")?.fileId as string)).toBe(
+      true
     );
+
+    device.table.set("file:a", {
+      ...device.table.get("file:a")!,
+      fileId: null,
+      data: bytes("a")
+    });
+    const first = [...device.queue.keys()];
+    expect(await migrateDeviceFileBytes(device.host())).toEqual({
+      moved: 1,
+      failed: 0
+    });
+    expect(first).not.toContain(device.table.get("file:a")?.fileId);
   });
 
   it.each(["stage", "commit"] as const)(
-    "finishes a run interrupted at a record's %s without a duplicate file",
+    "finishes a run interrupted at a record's %s, every record referencing a staged file",
     async (step) => {
       const device = createDevice([
         { id: "file:a", data: bytes("a") },
@@ -127,15 +139,12 @@ describe("migrateDeviceFileBytes", () => {
         failed: 0
       });
 
-      const fileIds = await Promise.all(
-        ["file:a", "file:b", "file:c"].map((id) =>
-          deriveDeviceFileId(NAMESPACE, id)
-        )
+      const fileIds = [...device.table.values()].map(
+        (record) => record.fileId as string
       );
-      expect([...device.table.values()].map((record) => record.fileId)).toEqual(
-        fileIds
-      );
-      expect([...device.queue.keys()].sort()).toEqual([...fileIds].sort());
+      expect(new Set(fileIds).size).toBe(3);
+      for (const fileId of fileIds) expect(device.queue.has(fileId)).toBe(true);
+      expect(device.queue.size).toBe(step === "commit" ? 4 : 3);
       expect(await migrateDeviceFileBytes(device.host())).toEqual({
         moved: 0,
         failed: 0
@@ -161,11 +170,10 @@ describe("migrateDeviceFileBytes", () => {
     });
   });
 
-  it("derives one fileId per namespace and record that FileFn accepts", async () => {
-    const fileId = await deriveDeviceFileId(NAMESPACE, "file:a");
+  it("makes a new fileId FileFn accepts for every attempt", () => {
+    const fileId = newDeviceFileId();
 
     expect(fileId).toMatch(/^file_[A-Za-z0-9_-]{8,64}$/);
-    expect(await deriveDeviceFileId(NAMESPACE, "file:a")).toBe(fileId);
-    expect(await deriveDeviceFileId("user:u1", "file:a")).not.toBe(fileId);
+    expect(newDeviceFileId()).not.toBe(fileId);
   });
 });

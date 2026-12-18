@@ -20,13 +20,13 @@ export type DeviceFileBytesMigrationHost = {
   readRecord(id: string): Promise<DeviceFileBytesRecord | undefined>;
   /**
    * Keeps the record's bytes and thumbnail in the FileFn OPFS queue under
-   * `fileId`, replacing what an interrupted run kept there, and rejects,
-   * keeping nothing, when either cannot be kept.
+   * `fileId`, and rejects, keeping nothing, when either cannot be kept.
    */
   stage(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
   /**
    * Saves the record with `fileId` and without its bytes, and rejects,
-   * saving nothing, when the record is gone or no longer keeps its bytes.
+   * saving nothing, when the record is gone or no longer keeps the bytes
+   * that were staged.
    */
   commit(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
   /** Removes a file the migration kept but no record references. */
@@ -44,23 +44,18 @@ function hasBytes(record: DeviceFileBytesRecord) {
 }
 
 /**
- * Returns the FileFn `fileId` a record's bytes move under, derived from its
- * namespace and record ID, so a run resumed after an interruption, or another
- * tab or device migrating the same synced record, stages and uploads the
- * same file instead of another one.
+ * Returns a new FileFn `fileId` for a record's bytes, in the form FileFn
+ * accepts. Each attempt gets its own, so bytes put back on a record after an
+ * earlier move (a restored backup) never reuse the queue entry or FileFn
+ * file of that move; a file an interrupted attempt staged and no record
+ * references is removed by the queue's own pass once it is abandoned.
  */
-export async function deriveDeviceFileId(
-  namespace: string,
-  recordId: string
-): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${namespace}\n${recordId}`)
-  );
-  const hex = Array.from(new Uint8Array(digest), (byte) =>
+export function newDeviceFileId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  const hex = Array.from(bytes, (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");
-  return `file_m${hex.slice(0, 40)}`;
+  return `file_m${hex}`;
 }
 
 /**
@@ -69,7 +64,7 @@ export async function deriveDeviceFileId(
  into the queue. Each record is staged first and then saved with its
  * `fileId` and without bytes, so a run interrupted at any point leaves every
  * record either untouched or moved, and the next run stages an untouched
- * record again under the same `fileId`. A record whose save fails has its
+ * record again. A record whose save fails has its
  * staged file removed and stays as it was, for the next run. It runs at every
  * start, since a restored backup puts bytes back on records (a moved record
  * has a `fileId`, so it is passed over). Tabs run it one at a time through a
@@ -91,7 +86,7 @@ async function runMigration(host: DeviceFileBytesMigrationHost) {
   for (const id of await host.listRecordIds()) {
     const record = await host.readRecord(id);
     if (!record || record.fileId || !hasBytes(record)) continue;
-    const fileId = await deriveDeviceFileId(host.namespace, record.id);
+    const fileId = newDeviceFileId();
     try {
       await host.stage(record, fileId);
       await host.commit(record, fileId);
