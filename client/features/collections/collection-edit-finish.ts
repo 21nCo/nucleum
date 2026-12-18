@@ -1,17 +1,58 @@
 import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
+import type { TitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 
 /**
- * Registers a collection's edit mode finisher: while the collection is in
- * edit mode, leaving it (Done, or the edit mode shortcut) saves the typed
- * title first, and a failed save keeps edit mode open. Returns the release
- * function.
+ * Saves `next` as a collection's title through the collection's title save
+ * queue, after the saves already queued, and returns the save to wait for.
+ * An empty title saves nothing. A title the queued or stored title already
+ * matches is not saved again; the queued save of it is returned instead, so
+ * a caller still sees that save fail.
  */
-export function registerCollectionEditFinisher(
+export function submitCollectionTitle(
+  queue: TitleSaveQueue,
+  next: string,
+  storedLabel: string,
+  save: (label: string) => Promise<unknown>
+): Promise<unknown> {
+  if (!next) return Promise.resolve();
+  if (next === queue.resolveLatestLabel(storedLabel)) {
+    return queue.resolveLatestSave() ?? Promise.resolve();
+  }
+  return queue.submit(next, save).save;
+}
+
+/**
+ * Registers the edit mode finisher of a collection's body title, whose draft
+ * the editor keeps apart from the collection store so a failed save, which
+ * rolls the store back, cannot drop what the user typed. Leaving edit mode
+ * (Done, or the edit mode shortcut) saves the latest edited draft and waits
+ * for that save; text typed while it runs is saved too before edit mode
+ * closes. A failed save keeps edit mode open. Returns the release function.
+ */
+export function registerCollectionTitleFinisher(
   collectionId: string,
-  collection: { isInEditMode: () => boolean; saveTitle: () => Promise<void> }
+  editor: {
+    isInEditMode: () => boolean;
+    /** The edited title, or `undefined` when the draft is unedited. */
+    readEditedDraft: () => string | undefined;
+    /** Saves a title and returns the save to wait for. */
+    submit: (label: string) => Promise<unknown>;
+    onSaveFailed: (error: unknown) => void;
+  }
 ) {
   return registerEditModeFinisher(collectionId, async () => {
-    if (collection.isInEditMode()) await collection.saveTitle();
-    return true;
+    if (!editor.isInEditMode()) return true;
+    for (;;) {
+      const label = editor.readEditedDraft()?.trim();
+      if (label === undefined) return true;
+      try {
+        await editor.submit(label);
+      } catch (error) {
+        editor.onSaveFailed(error);
+        return false;
+      }
+      if (!editor.isInEditMode()) return false;
+      if (editor.readEditedDraft()?.trim() === label) return true;
+    }
   });
 }

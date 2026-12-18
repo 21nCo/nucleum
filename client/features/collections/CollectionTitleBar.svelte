@@ -38,7 +38,16 @@
   import BackButton from "@nucleum/shell/navigation/components/BackButton.svelte";
   import ResourceInlineCloseButton from "@nucleum/shell/navigation/components/ResourceInlineCloseButton.svelte";
   import type { ICollection } from "@nucleum/features/collections/collection.type";
-  import { tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { get } from "svelte/store";
+  import { logger } from "@nucleum/client/runtime/logging/logger";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
+  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import {
+    registerCollectionTitleFinisher,
+    submitCollectionTitle
+  } from "@nucleum/features/collections/collection-edit-finish";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -139,32 +148,57 @@
     !isConstrainedWidth && (!isMiniSearch || (isMiniSearch && !isSearchFocused))
   );
 
-  function onLabelChange(e: CustomEvent<string>) {
-    const label =
-      typeof e?.detail === "string" && e.detail.trim() !== ""
-        ? e.detail
-        : $collection.label;
-    if (!label) return;
-    console.log(
-      "[collection-rename]",
-      JSON.stringify({
-        at: "CollectionTitleBar.onLabelChange.start",
-        collectionId: collection.id,
-        label
-      })
-    );
-    collection.modify({ label }).then((result) => {
-      console.log(
-        "[collection-rename]",
-        JSON.stringify({
-          at: "CollectionTitleBar.onLabelChange.result",
-          collectionId: collection.id,
-          label,
-          result: result ?? null
-        })
-      );
+  /**
+   * The body title's draft, kept apart from the collection store: a failed
+   * save rolls the store back, which would otherwise drop what was typed.
+   * It follows the stored title until the user edits it in this edit session.
+   */
+  let titleDraft = $state("");
+  let isTitleEdited = false;
+  const titleQueue = untrack(() => resolveTitleSaveQueue(collection.id.toString()));
+
+  $effect(() => {
+    const isEditing = $collection.isInEditMode;
+    const stored = $collection.label ?? "";
+    untrack(() => {
+      if (!isEditing) isTitleEdited = false;
+      if (!isTitleEdited) titleDraft = stored;
     });
+  });
+
+  function submitTitle(label: string) {
+    return submitCollectionTitle(
+      titleQueue,
+      label,
+      get(collection).label ?? "",
+      (next) => collection.modify({ label: next })
+    );
   }
+
+  function reportTitleSaveFailure(error: unknown) {
+    logger.error({ at: "CollectionTitleBar.saveTitle", error });
+    if (error instanceof ReportedSaveError) return;
+    toasts.error("Could not save the title");
+  }
+
+  function onTitleInput() {
+    isTitleEdited = true;
+  }
+
+  /** Saves the edited title once typing pauses. */
+  function onLabelChange() {
+    if (!isTitleEdited || !get(collection).isInEditMode) return;
+    submitTitle(titleDraft.trim()).catch(reportTitleSaveFailure);
+  }
+
+  onMount(() =>
+    registerCollectionTitleFinisher(collection.id.toString(), {
+      isInEditMode: () => Boolean(get(collection).isInEditMode),
+      readEditedDraft: () => (isTitleEdited ? titleDraft : undefined),
+      submit: submitTitle,
+      onSaveFailed: reportTitleSaveFailure
+    })
+  );
 
   function onAvatarChange() {
     collection.modify({ avatar: $collection.avatar });
@@ -443,10 +477,11 @@
       {#if $collection.isInEditMode}
         <TextInput
           size={Size.md}
-          bind:value={$collection.label}
+          bind:value={titleDraft}
           placeholder="Collection title"
           style={InputStyle.PLAIN}
           width="w-full"
+          onInput={onTitleInput}
           onDebouncedChange={onLabelChange}
         />
       {:else}
