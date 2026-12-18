@@ -13,6 +13,22 @@ import {
   ContextZoneLayer
 } from "@nucleum/shell/topNav/contextZone/context-zone";
 
+/**
+ * Test key map: Option+Left / Option+Right resolve to the context view
+ * commands and V to Next view tab, as if the user bound it; any other key
+ * has no shortcut.
+ */
+function resolveTestShortcut(event: KeyboardEvent) {
+  const action = event.altKey
+    ? { ArrowLeft: "previous-context-view", ArrowRight: "next-context-view" }[
+        event.key
+      ]
+    : event.key === "v"
+      ? "cycle-context-view"
+      : undefined;
+  return action ? { action } : undefined;
+}
+
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({
     runAction: vi.fn(),
@@ -22,17 +38,8 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
 vi.mock("@nucleum/shared-state/shortcuts/shortcuts.store", () => ({
   keyboardShortcuts: {
     isChordPrefix: () => false,
-    // Option+Left / Option+Right resolve to the context view commands; any
-    // other key has no shortcut.
     resolveShortcut: (event: KeyboardEvent) => ({
-      shortcut:
-        event.altKey && event.key === "ArrowLeft"
-          ? { action: "previous-context-view" }
-          : event.altKey && event.key === "ArrowRight"
-            ? { action: "next-context-view" }
-            : event.key === "v"
-              ? { action: "cycle-context-view" }
-              : undefined,
+      shortcut: resolveTestShortcut(event),
       modifiers: []
     })
   }
@@ -126,13 +133,13 @@ describe("ShortcutRunner view keys on a visible page switcher", () => {
     document.body.innerHTML = "";
   });
 
-  it("steps the views with V", () => {
+  it("steps the views with a key bound to Next view tab", () => {
     const key = press("v");
     expect(select).toHaveBeenLastCalledWith("chat");
     expect(key.defaultPrevented).toBe(true);
   });
 
-  it("leaves V alone when another handler consumed it", () => {
+  it("leaves the Next view tab key alone when another handler consumed it", () => {
     const consumer = document.createElement("div");
     consumer.addEventListener("keydown", (event) => event.preventDefault());
     document.body.append(consumer);

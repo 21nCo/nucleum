@@ -58,8 +58,8 @@ export function isShown(element: HTMLElement) {
 }
 
 /**
- * Whether the context view keys (V, Option arrows and 1 to 9) and the page
- * keys must leave the shown page alone: a modal, dialog, popover or
+ * Whether the context view keys (Option arrows, 1 to 9 and a key bound to
+ * Next view tab) and the page keys must leave the shown page alone: a modal, dialog, popover or
  * `aria-modal` layer is in front. Escape keeps `isLayerOnFront`, so a sheet
  * still closes on Escape.
  */
