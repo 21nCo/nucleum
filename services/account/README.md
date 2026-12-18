@@ -192,7 +192,9 @@ to `local` needs a `deleted_classes` migration for `FileProcessingContainer`.
 
 Two launchers render less than a deploy. A `--dry-run` deploy (such as
 `worker:build`) only builds the Worker bundles, so its config leaves out the
-container image and needs no Docker. The `dev:worker:*` launchers run
+container image and needs no Docker. Each dry run compiles into, and bundles
+from, its own directory under `.wrangler/`, so concurrent dry runs never share
+`dist/`. The `dev:worker:*` launchers run
 `wrangler dev --remote`, which supports neither Queues nor Containers, so
 their Workers run in `local` mode with no queue, container or database URL
 binding.

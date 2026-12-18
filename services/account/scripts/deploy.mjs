@@ -52,7 +52,8 @@ if (missingStore) {
   console.warn(`Warning (dry run): Secrets Store ID is a placeholder: ${missingStore}`);
 }
 
-const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment, { target: dryRun ? 'bundle' : 'deploy' });
+const buildRoot = dryRun ? privateBuildRoot() : serviceRoot;
+const wranglerConfig = renderWranglerConfig(buildRoot, config, environment, { target: dryRun ? 'bundle' : 'deploy' });
 
 if (!dryRun) {
   for (const region of regions) {
@@ -61,11 +62,25 @@ if (!dryRun) {
   }
 }
 
-run('npm', ['run', 'build']);
+run('npm', ['run', 'build', ...(dryRun ? ['--', '--outDir', path.join(buildRoot, 'dist')] : [])]);
 deployWorker(envConfig.lookupWorkerEnv);
 
 for (const region of regions) {
   deployWorker(envConfig.regions[region].wranglerEnv);
+}
+
+/**
+ * Creates the directory a dry run builds into and bundles from, removed when
+ * the process exits. It sits under `.wrangler/` so the build still resolves
+ * this service's `node_modules`, and each dry run has its own, so concurrent
+ * dry runs never rewrite `dist/` while another one bundles it.
+ */
+function privateBuildRoot() {
+  const wranglerDir = path.join(serviceRoot, '.wrangler');
+  fs.mkdirSync(wranglerDir, { recursive: true });
+  const root = fs.mkdtempSync(path.join(wranglerDir, 'dry-run-'));
+  process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
 }
 
 /**

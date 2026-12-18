@@ -100,4 +100,34 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
     expect(result.calls.some((call) => call.includes(":migrate"))).toBe(false);
     expect(result.calls.some((call) => call.startsWith("wrangler deploy") && call.includes("--dry-run"))).toBe(true);
   });
+
+  it("builds each dry run into its own directory and bundles from it, never from the shared dist", () => {
+    fs.writeFileSync(
+      path.join(binDir, "wrangler"),
+      [
+        "#!/bin/sh",
+        'config=""; previous=""',
+        'for arg in "$@"; do [ "$previous" = "--config" ] && config="$arg"; previous="$arg"; done',
+        'echo "wrangler $* | $(grep "^main" "$config")" >> "$STUB_LOG"',
+        ""
+      ].join("\n")
+    );
+    for (let run = 0; run < 2; run += 1) {
+      expect(deploy(binDir, ["dev", "--regions=insouth", "--dry-run"], {}).status).toBe(0);
+    }
+    const calls = fs.readFileSync(path.join(binDir, "calls.log"), "utf8").trim().split("\n");
+    const outDirs = calls.flatMap((call) => call.match(/^npm run build -- --outDir (\S+) \|/)?.slice(1) ?? []);
+    expect(outDirs).toHaveLength(2);
+    expect(new Set(outDirs).size).toBe(2);
+    for (const outDir of outDirs) {
+      expect(path.dirname(path.dirname(outDir))).toBe(path.join(serviceRoot, ".wrangler"));
+      expect(path.basename(path.dirname(outDir))).toMatch(/^dry-run-/);
+      expect(fs.existsSync(path.dirname(outDir))).toBe(false);
+    }
+    const bundledMains = calls.flatMap((call) => {
+      const match = call.match(/^wrangler deploy --config (\S+) .*\| main = "([^"]+)"$/);
+      return match ? [path.resolve(path.dirname(match[1]), match[2])] : [];
+    });
+    expect(bundledMains).toEqual(outDirs.flatMap((outDir) => [outDir, outDir].map((dir) => path.join(dir, "worker.js"))));
+  });
 });
