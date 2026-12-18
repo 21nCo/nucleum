@@ -10,6 +10,7 @@ import {
   interfaceReadOnlyStates,
   interfaceResources,
   resolveInterfaceResources,
+  resolveInterfaceRowStates,
   resolveInterfaceSharedFilter,
   resolveInterfaceUpdatePolicy,
   resolveInterfaceVisibleTypes,
@@ -838,8 +839,9 @@ function updateOperation(update: InterfaceUpdatePolicyResult): 'merge' | 'unarch
  * The condition DataFn checks on the stored row inside an update's write: the
  * row must still exist (DataFn fails a guard on a missing row), must not be
  * trashed unless the update restores it, and must still hold a type this app
- * may see. A content update also needs the row still unlocked and unarchived
- * where the resource declares those states read-only. A delete, trash, lock,
+ * may see. A content update, and a clear of a row read in no read-only state,
+ * also need the row still unlocked and unarchived where the resource declares
+ * those states read-only. A delete, trash, lock,
  * archive or change of type that lands after the existence check fails the
  * guard, so the write neither recreates nor changes the row. The reference
  * fields the body leaves alone must still hold the values read before,
@@ -856,7 +858,7 @@ function updateGuard(
   const guard: Row = {};
   const restores = update.kind === 'clear' && update.state === 'trashed';
   if (hasCapability(resource, 'trash') && !restores) guard.trashedAt = { is_null: true };
-  if (update.kind === 'content') {
+  if (update.kind === 'content' || resolveInterfaceRowStates(contract, before).length === 0) {
     for (const state of ['locked', 'archived'] as const) {
       if (contract.readOnly.includes(state)) guard[interfaceReadOnlyStates[state].field] = { ne: true };
     }
@@ -1027,7 +1029,7 @@ async function createRecord(
  * before anything is stored, which frees the claim this request holds. The
  * write carries `updateGuard`, which DataFn checks on the stored row inside
  * it, so an update never recreates or changes a row deleted, hidden or made
- * read-only since that read. When the guard fails nothing was written: a
+ * read-only since that read. When the write fails nothing was written: a
  * record gone or hidden answers 404, one made read-only meanwhile 409
  * `read_only`, and one whose unchanged reference moved 409 `conflict`, so
  * the caller retries.
@@ -1085,9 +1087,9 @@ async function updateRecord(
     }
     const { result, row } = written;
     if (!result.ok) {
-      if (!isGuardFailure(result)) throw mutationProblem(result, caller);
       const after = await findUpdateTarget(app, contract, caller, id);
       if (!after) throw notVisible(contract, id);
+      if (!isGuardFailure(result)) throw mutationProblem(result, caller);
       const now = resolveInterfaceUpdatePolicy(contract, after, body);
       if (now.kind === 'refused') throw readOnlyProblem(contract, now.states);
       throw new ApiProblem(409, 'conflict', `The ${contract.resource} changed while this update ran; retry it.`);

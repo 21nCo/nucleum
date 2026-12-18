@@ -97,6 +97,20 @@ function mutation(resource: string, operation: string, id: string, extra: Body):
 const insert = (resource: string, id: string, record: Body) => mutation(resource, 'insert', id, { record });
 const relate = (resource: string, id: string, relations: Body) => mutation(resource, 'relate', id, { relations });
 
+/** Stores DataFn mutations as the account's own session. */
+async function seed(...mutations: Body[]): Promise<void> {
+  const response = await call('/datafn/mutation', actors.cookie, { body: mutations });
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
+/** The stored row, trashed or not, as the account's own session reads it. */
+async function stored(resource: string, id: string): Promise<Body | undefined> {
+  const body = await json(await call('/datafn/query', actors.cookie, {
+    body: { resource, version: 1, filters: { id: { eq: id } }, metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true } }
+  }), 200) as { result: { data: Body[] } };
+  return body.result.data.find((row) => row.id === id);
+}
+
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
   const cookie = await signUp();
@@ -770,19 +784,6 @@ describe('v1 writes on the real DataFn executor', () => {
       }));
   }
 
-  async function seed(...mutations: Body[]): Promise<void> {
-    const response = await call('/datafn/mutation', actors.cookie, { body: mutations });
-    expect(response.status, await response.clone().text()).toBe(200);
-  }
-
-  /** The stored row, trashed or not, as the account's own session reads it. */
-  async function stored(resource: string, id: string): Promise<Body | undefined> {
-    const body = await json(await call('/datafn/query', actors.cookie, {
-      body: { resource, version: 1, filters: { id: { eq: id } }, metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true } }
-    }), 200) as { result: { data: Body[] } };
-    return body.result.data.find((row) => row.id === id);
-  }
-
   it.each([
     { change: 'trashed', operation: 'trash', status: 409, code: 'read_only' },
     { change: 'archived', operation: 'archive', status: 409, code: 'read_only' },
@@ -1025,19 +1026,6 @@ describe('v1 writes on the real DataFn executor', () => {
 describe('v1 read-only rows', () => {
   let rows = 0;
 
-  async function seed(...mutations: Body[]): Promise<void> {
-    const response = await call('/datafn/mutation', actors.cookie, { body: mutations });
-    expect(response.status, await response.clone().text()).toBe(200);
-  }
-
-  /** The stored row, trashed or not, as the account's own session reads it. */
-  async function stored(resource: string, id: string): Promise<Body | undefined> {
-    const body = await json(await call('/datafn/query', actors.cookie, {
-      body: { resource, version: 1, filters: { id: { eq: id } }, metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true } }
-    }), 200) as { result: { data: Body[] } };
-    return body.result.data.find((row) => row.id === id);
-  }
-
   /** Seeds a note and puts it in the named read-only states. */
   async function readOnlyNote(states: readonly ('locked' | 'archived' | 'trashed')[]): Promise<string> {
     rows += 1;
@@ -1099,6 +1087,25 @@ describe('v1 read-only rows', () => {
     await problem(await patch(id, { trashedAt: 1 }), 422, 'validation_failed');
     await problem(await call('/v1/memotron/files/file:none', actors.memotronWrite, { method: 'PATCH', body: { isArchived: false } }),
       405, 'method_not_allowed');
+  });
+
+  it('lets an app token unarchive and restore a space that holds another app\'s items', async () => {
+    rows += 1;
+    const id = `space:read-only-${rows}`;
+    await seed(
+      insert('space', id, {
+        label: 'Mixed and archived',
+        view: 'sidenav',
+        items: [{ id: 'item-goal', type: 'resource', resourceType: 'objective', resourceId: 'objective:o1', label: 'Goal' }]
+      }),
+      mutation('space', 'archive', id, {}),
+      mutation('space', 'trash', id, {})
+    );
+    const send = (body: Body) => call(`/v1/memotron/spaces/${id}`, actors.memotronWrite, { method: 'PATCH', body });
+    await problem(await send({ label: 'Renamed' }), 409, 'read_only');
+    expect(await json(await send({ trashedAt: null }), 200)).toMatchObject({ id, isArchived: true });
+    expect(await json(await send({ isArchived: false }), 200)).toMatchObject({ id, isArchived: false });
+    expect(await stored('space', id)).toMatchObject({ isArchived: false, trashedAt: null });
   });
 
   it('applies the policy to tasks, which cannot be locked', async () => {
