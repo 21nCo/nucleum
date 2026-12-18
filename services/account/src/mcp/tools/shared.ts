@@ -47,8 +47,8 @@ export const idempotencySchema: JsonSchema = {
     IDEMPOTENCY_KEY_FORMAT + 'repeating the call with the same key and arguments does not write again and ' +
     'returns the record\'s current state. A key is remembered for 24 hours; reusing it with other arguments ' +
     'fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so ' +
-    'repeating the create later does not make a second record while the first one exists; once that record ' +
-    'is permanently deleted and the 24 hours have passed, a repeat creates it again under the same ID.'
+    'repeating the create later never makes a second record; a repeat after that record is gone can fail ' +
+    'with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record.'
 };
 
 /** The `idempotencyKey` argument of tools that update a record. */
@@ -57,9 +57,10 @@ export const updateIdempotencySchema: JsonSchema = {
   pattern: IDEMPOTENCY_KEY_PATTERN,
   description:
     IDEMPOTENCY_KEY_FORMAT + 'repeating the update with the same key and arguments does not write again and ' +
-    'returns the record\'s current state. A key is remembered for 24 hours; reusing it with other arguments ' +
-    'fails with `idempotency_key_reused`, and repeating it while the first update is still running fails with ' +
-    '`idempotency_in_progress`. After the 24 hours a repeat applies the update again.'
+    'returns the record\'s current state, even after a later change to the record, so use a new key to apply ' +
+    'the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails ' +
+    'with `idempotency_key_reused`, and a repeat while the first update is still running can fail with ' +
+    '`idempotency_in_progress`.'
 };
 
 export const readAnnotations: ToolAnnotations = {
