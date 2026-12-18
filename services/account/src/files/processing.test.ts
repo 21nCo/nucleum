@@ -498,6 +498,20 @@ describe.each(CONFIGURED_MODES)('SVG render sources in the configured %s mode', 
     await expectSvgRendersAsRaster(files, fileId);
   });
 
+  it('renders an SVG declared with media type parameters from PNG rasters as well', async () => {
+    const declared = 'image/svg+xml; charset=utf-8';
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode, queue }));
+
+    const { fileId } = await files.upload('logo.svg', declared, SVG_BYTES);
+    expect(queue.sent).toMatchObject([{ fileId }]);
+    await runQueuedJobs(files, queue);
+
+    await expectSvgRendersAsRaster(files, fileId);
+    const metadata = await files.get(`/files/${fileId}`);
+    expect(await metadata.json()).toMatchObject({ data: { mimeType: declared } });
+  });
+
   it('backfills PNG rasters for an SVG stored in local mode before the upgrade', async () => {
     const earlier = createFilesHarness(createQueuedFileProcessing({ mode: 'local', queue: undefined }));
     const { fileId } = await earlier.upload('logo.svg', 'image/svg+xml', SVG_BYTES);
