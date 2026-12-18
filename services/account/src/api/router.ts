@@ -7,13 +7,18 @@ import { createRequestIdempotency, type IdempotencyRecord, type IdempotencyStore
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import {
   interfaceContract,
+  interfaceReadOnlyStates,
   interfaceResources,
   resolveInterfaceResources,
+  resolveInterfaceRowStates,
   resolveInterfaceSharedFilter,
+  resolveInterfaceUpdatePolicy,
   resolveInterfaceVisibleTypes,
   type InterfaceApp,
   type InterfaceExposedResource,
-  type InterfaceResourceContract
+  type InterfaceReadOnlyState,
+  type InterfaceResourceContract,
+  type InterfaceUpdatePolicyResult
 } from '@nucleum/schema/interfaces';
 import type { SyncContext, SyncServer } from '../datafn/server.js';
 import {
@@ -326,10 +331,14 @@ const idempotencyNote =
   '`Retry-After`.';
 
 const updateRaceNote =
-  'The update applies only while the record still exists, is not trashed and is visible to this token: if it is ' +
-  'deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a ' +
-  'reference field the body leaves out changes before the write lands, the request gets a 409 problem with code ' +
-  '`conflict` and nothing changes.';
+  'A locked, archived or trashed record is read-only: the only update it takes is a body whose one member ' +
+  'unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash ' +
+  '(`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines ' +
+  'such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. ' +
+  'The update applies only while the record still exists and is visible to this token: if it is deleted or ' +
+  'hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 ' +
+  'problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes ' +
+  'before the write lands, the request gets a 409 problem with code `conflict` and nothing changes.';
 
 const locationHeader = { type: 'string', description: 'Path of the created record.' };
 
@@ -379,7 +388,7 @@ const ERROR_DESCRIPTIONS: Record<number, string> = {
   403: '403 token lacks the scope or may not reach the record',
   404: '404 no visible record with that id',
   405: '405 method not served for this path (with Allow)',
-  409: '409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted)',
+  409: '409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted)',
   413: '413 body larger than 64 KiB',
   422: '422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body',
   429: '429 rate limited'
@@ -766,15 +775,22 @@ async function getRecord(
   return project(contract, row);
 }
 
-async function findRecord(app: InterfaceApp, resource: string, caller: Caller, id: string): Promise<Row | null> {
+/** Reads one stored record by id as `getRecord` does, trashed records included with `trashed`. */
+async function findRecord(
+  app: InterfaceApp,
+  resource: string,
+  caller: Caller,
+  id: string,
+  trashed = false
+): Promise<Row | null> {
   if (!id.startsWith(`${resourceIdPrefix(resource)}:`)) return null;
-  const result = await run<QueryResult>(() => caller.executor.query(recordQuery(app, resource, id), caller.context),
+  const result = await run<QueryResult>(() => caller.executor.query(recordQuery(app, resource, id, trashed), caller.context),
     'read', caller.services);
   return result.data.find((entry) => entry.id === id) ?? null;
 }
 
 /** The DataFn query reading one record by id the way `findRecord` does. */
-function recordQuery(app: InterfaceApp, resource: string, id: string): Row {
+function recordQuery(app: InterfaceApp, resource: string, id: string, trashed = false): Row {
   const filters: Row = { id: { eq: id } };
   const shared = resolveInterfaceSharedFilter(app, resource as InterfaceExposedResource);
   const visible = resolveInterfaceVisibleTypes(app);
@@ -783,24 +799,74 @@ function recordQuery(app: InterfaceApp, resource: string, id: string): Row {
     resource,
     version: 1,
     filters,
-    metadata: INCLUDE_INACTIVE,
+    metadata: trashed ? { ...INCLUDE_INACTIVE, includeTrashed: true } : INCLUDE_INACTIVE,
     ...(shared?.paged !== false ? { limit: 1 } : {})
   };
 }
 
 /**
+ * Reads the record an update targets, trashed or not, since the read-only row
+ * policy answers an update of a trashed record. Null when it is missing or
+ * this token may not see it.
+ */
+function findUpdateTarget(app: InterfaceApp, contract: InterfaceResourceContract, caller: Caller, id: string): Promise<Row | null> {
+  return findRecord(app, contract.resource, caller, id, contract.readOnly.includes('trashed'));
+}
+
+/** The 409 problem for an update the read-only row policy refuses. */
+function readOnlyProblem(contract: InterfaceResourceContract, states: readonly InterfaceReadOnlyState[]): ApiProblem {
+  const clears = states.includes('trashed')
+    ? 'only a body of just `trashedAt: null` restores it'
+    : `only a body of just ${states.map((state) => READ_ONLY_CLEARS[state]).join(' or just ')} changes it`;
+  return new ApiProblem(409, 'read_only', `The ${contract.resource} is ${states.join(' and ')}; ${clears}.`);
+}
+
+const READ_ONLY_CLEARS: Record<InterfaceReadOnlyState, string> = {
+  locked: '`isLocked: false`',
+  archived: '`isArchived: false`',
+  trashed: '`trashedAt: null`'
+};
+
+/** The DataFn operation that applies an update the read-only row policy allows. */
+function updateOperation(update: InterfaceUpdatePolicyResult): 'merge' | 'unarchive' | 'restore' {
+  if (update.kind !== 'clear') return 'merge';
+  if (update.state === 'archived') return 'unarchive';
+  if (update.state === 'trashed') return 'restore';
+  return 'merge';
+}
+
+/**
  * The condition DataFn checks on the stored row inside an update's write: the
  * row must still exist (DataFn fails a guard on a missing row), must not be
- * trashed, and must still hold a type this app may see. A delete, trash or
- * change of type that lands after the existence check fails the guard, so
- * the merge neither recreates nor changes the row. The reference fields the
- * body leaves alone must still hold the values read before, because DataFn's
- * readback omits them and the answer takes them from that read.
+ * trashed unless the update restores it, and must still hold a type this app
+ * may see. Of the read-only states the resource declares, a state the row was
+ * read without must still be unset, and the state a clear clears must still
+ * be set, so the update still meets the read-only row policy on the row it
+ * writes. A delete, trash, lock, archive or change of type that lands after
+ * the existence check fails the guard, so the write neither recreates nor
+ * changes the row. The reference fields the body leaves alone must still
+ * hold the values read before, because DataFn's readback omits them and the
+ * answer takes them from that read.
  */
-function updateGuard(app: InterfaceApp, contract: InterfaceResourceContract, before: Row, body: Row): Row {
+function updateGuard(
+  app: InterfaceApp,
+  contract: InterfaceResourceContract,
+  before: Row,
+  body: Row,
+  update: InterfaceUpdatePolicyResult
+): Row {
   const resource = contract.resource;
   const guard: Row = {};
   if (hasCapability(resource, 'trash')) guard.trashedAt = { is_null: true };
+  const states = resolveInterfaceRowStates(contract, before);
+  for (const state of contract.readOnly) {
+    const { field } = interfaceReadOnlyStates[state];
+    const set = state === 'trashed' ? { is_not_null: true } : { eq: true };
+    const unset = state === 'trashed' ? { is_null: true } : { ne: true };
+    if (update.kind === 'clear' && update.state === state && states.includes(state)) guard[field] = set;
+    else if (states.includes(state)) delete guard[field];
+    else guard[field] = unset;
+  }
   const shared = resolveInterfaceSharedFilter(app, resource as InterfaceExposedResource);
   const visible = resolveInterfaceVisibleTypes(app);
   if (shared?.kind === 'field' && visible !== 'all') guard.resource = { in: [...visible] };
@@ -961,6 +1027,17 @@ async function createRecord(
   });
 }
 
+/**
+ * Applies a PATCH under the read-only row policy. A target gone or hidden
+ * answers 404, and one the policy keeps from this update 409 `read_only`,
+ * before anything is stored, which frees the claim this request holds. The
+ * write carries `updateGuard`, which DataFn checks on the stored row inside
+ * it, so an update never recreates or changes a row deleted, hidden or made
+ * read-only since that read. When the write fails nothing was written: a
+ * record gone or hidden answers 404, one made read-only meanwhile 409
+ * `read_only`, and one whose unchanged reference moved 409 `conflict`, so
+ * the caller retries.
+ */
 async function updateRecord(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
@@ -978,17 +1055,19 @@ async function updateRecord(
   });
   if (keyed.state === 'done') return respond(await getRecord(app, contract, caller, id), true);
   if (keyed.state === 'in_progress') {
-    await getRecord(app, contract, caller, id);
+    if (!await findUpdateTarget(app, contract, caller, id)) throw notVisible(contract, id);
     // Two overlapping updates would each derive fields such as a completion
     // time, so the later one waits for the first instead of writing.
     throw idempotencyInProgress();
   }
   return keyed.write(async (committed) => {
-    // A target gone or hidden answers 404 before anything is stored, which
-    // frees the claim this request holds.
-    const before = await getRecord(app, contract, caller, id);
+    const before = await findUpdateTarget(app, contract, caller, id);
+    if (!before) throw notVisible(contract, id);
+    const update = resolveInterfaceUpdatePolicy(contract, before, body);
+    if (update.kind === 'refused') throw readOnlyProblem(contract, update.states);
     // After a finished key replays, and before anything is stored.
     await refuseEncrypted(caller);
+    const operation = updateOperation(update);
     const record = { ...body };
     applyDerivedFields(contract, record);
     let written: Written;
@@ -996,13 +1075,10 @@ async function updateRecord(
       written = await mutateChecked(app, contract, caller, body, {
         resource: contract.resource,
         version: 1,
-        operation: 'merge',
+        operation,
         id,
-        record,
-        // DataFn checks this on the stored row inside the write, so an update
-        // never recreates or changes a row deleted, trashed or hidden since
-        // the existence check above.
-        if: updateGuard(app, contract, before, body),
+        ...(operation === 'merge' ? { record } : {}),
+        if: updateGuard(app, contract, before, body, update),
         ...keyed.mutation
       });
     } catch (error) {
@@ -1010,15 +1086,16 @@ async function updateRecord(
       // type left this app's view after the existence check: that is a record
       // this token no longer sees.
       if (error instanceof ApiProblem && error.status === 403 &&
-        !await findRecord(app, contract.resource, caller, id)) throw notVisible(contract, id);
+        !await findUpdateTarget(app, contract, caller, id)) throw notVisible(contract, id);
       throw error;
     }
     const { result, row } = written;
     if (!result.ok) {
+      const after = await findUpdateTarget(app, contract, caller, id);
+      if (!after) throw notVisible(contract, id);
       if (!isGuardFailure(result)) throw mutationProblem(result, caller);
-      // Nothing was written. A record gone or hidden answers 404; one whose
-      // unchanged reference moved meanwhile answers 409 so the caller retries.
-      if (!await findRecord(app, contract.resource, caller, id)) throw notVisible(contract, id);
+      const now = resolveInterfaceUpdatePolicy(contract, after, body);
+      if (now.kind === 'refused') throw readOnlyProblem(contract, now.states);
       throw new ApiProblem(409, 'conflict', `The ${contract.resource} changed while this update ran; retry it.`);
     }
     await committed();
