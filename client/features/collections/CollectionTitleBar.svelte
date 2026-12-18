@@ -43,10 +43,9 @@
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
-  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import {
     registerCollectionTitleFinisher,
-    submitCollectionTitle
+    resolveCollectionTitleDraft
   } from "@nucleum/features/collections/collection-edit-finish";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
@@ -151,44 +150,28 @@
   /**
    * The body title's draft, kept apart from the collection store: a failed
    * save rolls the store back, which would otherwise drop what was typed.
-   * It follows the stored title until the user edits it in this edit session.
    */
-  let titleDraft = $state("");
-  let isTitleEdited = false;
-  const titleQueue = untrack(() => resolveTitleSaveQueue(collection.id.toString()));
+  const titleDraftState = untrack(() =>
+    resolveCollectionTitleDraft(collection.id.toString(), {
+      readStoredLabel: () => get(collection).label ?? "",
+      isInEditMode: () => Boolean(get(collection).isInEditMode),
+      modify: (label) => collection.modify({ label }),
+      reportFailure: reportTitleSaveFailure
+    })
+  );
+  let titleDraft = $state(titleDraftState.value);
+  let wasEditing = false;
 
   $effect(() => {
-    const isEditing = $collection.isInEditMode;
+    const isEditing = Boolean($collection.isInEditMode);
     const stored = $collection.label ?? "";
     untrack(() => {
-      if (!isEditing) isTitleEdited = false;
-      if (!isTitleEdited) titleDraft = stored;
+      if (wasEditing && !isEditing) titleDraftState.endEditing();
+      else if (!isEditing) titleDraftState.reset();
+      wasEditing = isEditing;
+      titleDraft = titleDraftState.follow(stored);
     });
   });
-
-  /** Saves already given a failure toast, so callers sharing one save report it once. */
-  const reportedSaves = new WeakSet<Promise<unknown>>();
-
-  /**
-   * Saves a title through the shared queue. Once it saves and the draft
-   * still reads the same, the draft counts as unedited again, so it follows
-   * a title saved later from elsewhere, such as the top bar.
-   */
-  function submitTitle(label: string) {
-    const save = submitCollectionTitle(
-      titleQueue,
-      label,
-      get(collection).label ?? "",
-      (next) => collection.modify({ label: next })
-    );
-    if (!reportedSaves.has(save)) {
-      reportedSaves.add(save);
-      save.catch(reportTitleSaveFailure);
-    }
-    return save.then(() => {
-      if (titleDraft.trim() === label) isTitleEdited = false;
-    });
-  }
 
   function reportTitleSaveFailure(error: unknown) {
     logger.error({ at: "CollectionTitleBar.saveTitle", error });
@@ -196,31 +179,20 @@
     toasts.error("Could not save the title");
   }
 
-  function onTitleInput() {
-    isTitleEdited = true;
+  function onTitleInput(event: CustomEvent<{ value: unknown }>) {
+    const typed = event.detail?.value;
+    titleDraftState.edit(typeof typed === "string" ? typed : titleDraft);
   }
 
   /** Saves the edited title once typing pauses. */
   function onLabelChange() {
-    if (!isTitleEdited || !get(collection).isInEditMode) return;
-    submitTitle(titleDraft.trim()).catch(() => undefined);
+    if (!get(collection).isInEditMode) return;
+    void titleDraftState.save();
   }
 
-  onMount(() => {
-    const release = registerCollectionTitleFinisher(collection.id.toString(), {
-      isInEditMode: () => Boolean(get(collection).isInEditMode),
-      readEditedDraft: () => (isTitleEdited ? titleDraft : undefined),
-      settlePendingSaves: () =>
-        titleQueue.resolveLatestSave()?.catch(() => undefined),
-      submit: submitTitle
-    });
-    return () => {
-      release();
-      if (isTitleEdited && get(collection).isInEditMode) {
-        submitTitle(titleDraft.trim()).catch(() => undefined);
-      }
-    };
-  });
+  onMount(() =>
+    registerCollectionTitleFinisher(collection.id.toString(), titleDraftState)
+  );
 
   function onAvatarChange() {
     collection.modify({ avatar: $collection.avatar });

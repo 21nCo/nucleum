@@ -1,62 +1,177 @@
 import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
-import type { TitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+import {
+  resolveTitleSaveQueue,
+  type TitleSaveQueue
+} from "@nucleum/features/records/title-save-queue";
+
+/** What a collection body title draft needs from the open collection. */
+export type CollectionTitleDraftHost = {
+  readStoredLabel: () => string;
+  isInEditMode: () => boolean;
+  /** Saves a title; the collection store applies it first and rolls it back on failure. */
+  modify: (label: string) => Promise<unknown>;
+  /** Reports a failed save of this draft, once per save. */
+  reportFailure: (error: unknown) => void;
+};
 
 /**
- * Saves `next` as a collection's title through the collection's title save
- * queue, after the saves already queued, and returns the save to wait for.
- * An empty title saves nothing. A title the queued or stored title already
- * matches is not saved again; the queued save of it is returned instead, so
- * a caller still sees that save fail.
+ * A collection body title's draft in edit mode, kept apart from the
+ * collection store so a failed save, which rolls the store back, cannot drop
+ * what the user typed. It outlives the editor, so an editor that is removed
+ * and shown again, such as around the cover picker, keeps the draft.
  */
-export function submitCollectionTitle(
+export type CollectionTitleDraft = {
+  readonly value: string;
+  readonly isEdited: boolean;
+  /** Records what the user typed. */
+  edit(value: string): void;
+  /**
+   * Returns the text the editor shows for a stored title: the edited draft,
+   * or the stored title while the draft is unedited. A title submitted from
+   * another editor after the last edit, such as the top bar's, replaces the
+   * draft.
+   */
+  follow(storedLabel: string): string;
+  /** Saves the edited draft, as when typing pauses. */
+  save(): Promise<void>;
+  /**
+   * Saves the edited draft and waits for it before edit mode closes, along
+   * with text typed meanwhile. It first waits for title saves already queued,
+   * so text typed during another editor's save is seen. Resolves `false`,
+   * keeping edit mode open, when a save of this draft fails.
+   */
+  finish(): Promise<boolean>;
+  /** Edit mode ended: saves a draft still edited, then starts unedited. */
+  endEditing(): void;
+  /** Starts unedited, dropping any draft left from an earlier session. */
+  reset(): void;
+};
+
+function createCollectionTitleDraft(
   queue: TitleSaveQueue,
-  next: string,
-  storedLabel: string,
-  save: (label: string) => Promise<unknown>
-): Promise<unknown> {
-  if (!next) return Promise.resolve();
-  if (next === queue.resolveLatestLabel(storedLabel)) {
-    return queue.resolveLatestSave() ?? Promise.resolve();
+  readHost: () => CollectionTitleDraftHost
+): CollectionTitleDraft {
+  let value = "";
+  let isEdited = false;
+  let editedAt = 0;
+  const ownSequences = new Set<number>();
+  const ownSaves = new WeakSet<Promise<unknown>>();
+
+  function submit(label: string): Promise<unknown> {
+    const host = readHost();
+    if (!label) return Promise.resolve();
+    if (label === queue.resolveLatestLabel(host.readStoredLabel())) {
+      return queue.resolveLatestSave() ?? Promise.resolve();
+    }
+    const { save, sequence } = queue.submit(label, host.modify);
+    ownSequences.add(sequence);
+    ownSaves.add(save);
+    save.then(() => {
+      if (isEdited && value.trim() === label) isEdited = false;
+    }, host.reportFailure);
+    return save;
   }
-  return queue.submit(next, save).save;
+
+  function isSuperseded() {
+    const latest = queue.latestSequence;
+    return latest > editedAt && !ownSequences.has(latest);
+  }
+
+  return {
+    get value() {
+      return value;
+    },
+    get isEdited() {
+      return isEdited;
+    },
+    edit(next) {
+      value = next;
+      isEdited = true;
+      editedAt = queue.latestSequence;
+    },
+    follow(storedLabel) {
+      if (isEdited && isSuperseded()) isEdited = false;
+      if (!isEdited) value = storedLabel;
+      return value;
+    },
+    async save() {
+      if (!isEdited) return;
+      await submit(value.trim()).catch(() => undefined);
+    },
+    async finish() {
+      if (!readHost().isInEditMode()) return true;
+      const pending = queue.resolveLatestSave();
+      if (pending) {
+        try {
+          await pending;
+        } catch {
+          if (ownSaves.has(pending)) return false;
+        }
+      }
+      for (;;) {
+        if (!isEdited) return true;
+        const label = value.trim();
+        try {
+          await submit(label);
+        } catch {
+          return false;
+        }
+        if (!readHost().isInEditMode()) return false;
+        if (!isEdited || value.trim() === label) return true;
+      }
+    },
+    endEditing() {
+      if (!isEdited) return;
+      isEdited = false;
+      submit(value.trim()).catch(() => undefined);
+    },
+    reset() {
+      isEdited = false;
+    }
+  };
+}
+
+const drafts = new Map<
+  string,
+  { draft: CollectionTitleDraft; host: CollectionTitleDraftHost }
+>();
+
+/**
+ * Returns a collection's body title draft, shared by its body title editors
+ * and saved through the title save queue its top bar title uses. The latest
+ * host given is the one it saves through.
+ */
+export function resolveCollectionTitleDraft(
+  collectionId: string,
+  host: CollectionTitleDraftHost
+) {
+  const existing = drafts.get(collectionId);
+  if (existing) {
+    existing.host = host;
+    return existing.draft;
+  }
+  const entry = {
+    host,
+    draft: undefined as unknown as CollectionTitleDraft
+  };
+  entry.draft = createCollectionTitleDraft(
+    resolveTitleSaveQueue(collectionId),
+    () => entry.host
+  );
+  drafts.set(collectionId, entry);
+  return entry.draft;
 }
 
 /**
- * Registers the edit mode finisher of a collection's body title, whose draft
- * the editor keeps apart from the collection store so a failed save, which
- * rolls the store back, cannot drop what the user typed. Leaving edit mode
- * (Done, or the edit mode shortcut) first waits for title saves already
- * queued, such as the top bar title's, so text typed meanwhile is seen; it
- * then saves the latest edited draft and waits for that save, and text typed
- * while it runs is saved too before edit mode closes. A failed save keeps
- * edit mode open; the editor reports the failure itself. Returns the release
- * function.
+ * Registers a body title draft's edit mode finisher ahead of the others: the
+ * top bar title's finisher closes edit mode itself, so the body title saves
+ * first. Returns the release function.
  */
 export function registerCollectionTitleFinisher(
   collectionId: string,
-  editor: {
-    isInEditMode: () => boolean;
-    /** The edited title, or `undefined` when the draft is unedited. */
-    readEditedDraft: () => string | undefined;
-    /** Waits for title saves already queued; never rejects. */
-    settlePendingSaves: () => Promise<unknown> | undefined;
-    /** Saves a title and returns the save to wait for. */
-    submit: (label: string) => Promise<unknown>;
-  }
+  draft: CollectionTitleDraft
 ) {
-  return registerEditModeFinisher(collectionId, async () => {
-    if (!editor.isInEditMode()) return true;
-    await editor.settlePendingSaves();
-    for (;;) {
-      const label = editor.readEditedDraft()?.trim();
-      if (label === undefined) return true;
-      try {
-        await editor.submit(label);
-      } catch {
-        return false;
-      }
-      if (!editor.isInEditMode()) return false;
-      if (editor.readEditedDraft()?.trim() === label) return true;
-    }
+  return registerEditModeFinisher(collectionId, () => draft.finish(), {
+    isFirst: true
   });
 }

@@ -3,13 +3,10 @@ import {
   finishEditMode,
   registerEditModeFinisher
 } from "@nucleum/shared-state/resources/edit-mode-finish";
-import {
-  resolveTitleSaveQueue,
-  type TitleSaveQueue
-} from "@nucleum/features/records/title-save-queue";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   registerCollectionTitleFinisher,
-  submitCollectionTitle
+  resolveCollectionTitleDraft
 } from "./collection-edit-finish";
 
 function deferred() {
@@ -23,47 +20,32 @@ function deferred() {
 }
 
 let nextId = 0;
-function freshQueue(): { id: string; queue: TitleSaveQueue } {
-  const id = `collection:test-${++nextId}`;
-  return { id, queue: resolveTitleSaveQueue(id) };
+
+/** A draft over a fake collection whose saves settle when the test says. */
+function setup(stored = "Stored") {
+  const id = `collection:draft-${++nextId}`;
+  const state = { label: stored, isInEditMode: true };
+  const saves: {
+    label: string;
+    resolve: () => void;
+    reject: (error: unknown) => void;
+  }[] = [];
+  const reportFailure = vi.fn();
+  const draft = resolveCollectionTitleDraft(id, {
+    readStoredLabel: () => state.label,
+    isInEditMode: () => state.isInEditMode,
+    modify: (label) => {
+      const pending = deferred();
+      saves.push({ label, ...pending });
+      return pending.promise;
+    },
+    reportFailure
+  });
+  const queue = resolveTitleSaveQueue(id);
+  return { id, state, saves, reportFailure, draft, queue };
 }
 
-describe("submitCollectionTitle", () => {
-  it("saves a new title and skips an empty one", async () => {
-    const { queue } = freshQueue();
-    const save = vi.fn(async () => {});
-
-    await submitCollectionTitle(queue, "", "Stored", save);
-    await submitCollectionTitle(queue, "Renamed", "Stored", save);
-
-    expect(save).toHaveBeenCalledExactlyOnceWith("Renamed");
-  });
-
-  it("does not save the stored title again", async () => {
-    const { queue } = freshQueue();
-    const save = vi.fn(async () => {});
-
-    await submitCollectionTitle(queue, "Stored", "Stored", save);
-
-    expect(save).not.toHaveBeenCalled();
-  });
-
-  it("returns the queued save of the same title, including its failure", async () => {
-    const { queue } = freshQueue();
-    const pending = deferred();
-    const save = vi.fn(() => pending.promise);
-
-    const first = submitCollectionTitle(queue, "Renamed", "Stored", save);
-    const second = submitCollectionTitle(queue, "Renamed", "Stored", save);
-    pending.reject(new Error("offline"));
-
-    await expect(first).rejects.toThrow("offline");
-    await expect(second).rejects.toThrow("offline");
-    expect(save).toHaveBeenCalledOnce();
-  });
-});
-
-describe("collection body title finisher", () => {
+describe("collection body title draft", () => {
   let releases: (() => void)[] = [];
 
   afterEach(() => {
@@ -71,140 +53,168 @@ describe("collection body title finisher", () => {
     releases = [];
   });
 
-  function register(
-    id: string,
-    editor: Partial<Parameters<typeof registerCollectionTitleFinisher>[1]>
-  ) {
-    releases.push(
-      registerCollectionTitleFinisher(id, {
-        isInEditMode: () => true,
-        readEditedDraft: () => undefined,
-        settlePendingSaves: () => undefined,
-        submit: async () => {},
-        ...editor
-      })
-    );
+  function finish(id: string, onClose = vi.fn()) {
+    return { done: finishEditMode(id, onClose), onClose };
   }
 
+  it("follows the stored title until edited", () => {
+    const { draft } = setup();
+
+    expect(draft.follow("Stored")).toBe("Stored");
+    draft.edit("Typed");
+    expect(draft.follow("Elsewhere")).toBe("Typed");
+  });
+
   it("saves the edited title before edit mode closes", async () => {
-    const steps: string[] = [];
-    register("collection:1", {
-      readEditedDraft: () => " Renamed ",
-      submit: async (label) => void steps.push(`save ${label}`)
-    });
+    const { id, draft, saves } = setup();
+    releases.push(registerCollectionTitleFinisher(id, draft));
+    draft.edit(" Renamed ");
 
-    await finishEditMode("collection:1", () => steps.push("close"));
+    const { done, onClose } = finish(id);
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    saves[0].resolve();
+    await done;
 
-    expect(steps).toEqual(["save Renamed", "close"]);
+    expect(saves[0].label).toBe("Renamed");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(draft.isEdited).toBe(false);
   });
 
   it("closes without saving an unedited title or outside edit mode", async () => {
-    const submit = vi.fn(async () => {});
-    register("collection:1", { submit });
-    register("collection:2", {
-      isInEditMode: () => false,
-      readEditedDraft: () => "Renamed",
-      submit
-    });
-    const close = vi.fn();
+    const first = setup();
+    const second = setup();
+    second.state.isInEditMode = false;
+    second.draft.edit("Renamed");
+    releases.push(
+      registerCollectionTitleFinisher(first.id, first.draft),
+      registerCollectionTitleFinisher(second.id, second.draft)
+    );
 
-    await finishEditMode("collection:1", close);
-    await finishEditMode("collection:2", close);
+    const a = finish(first.id);
+    const b = finish(second.id);
+    await Promise.all([a.done, b.done]);
 
-    expect(submit).not.toHaveBeenCalled();
-    expect(close).toHaveBeenCalledTimes(2);
+    expect(first.saves).toHaveLength(0);
+    expect(second.saves).toHaveLength(0);
+    expect(a.onClose).toHaveBeenCalledOnce();
+    expect(b.onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps edit mode open when the save fails", async () => {
-    register("collection:1", {
-      readEditedDraft: () => "Renamed",
-      submit: async () => {
-        throw new Error("offline");
-      }
-    });
-    const close = vi.fn();
+  it("keeps edit mode open and the draft when the save fails, reporting it once", async () => {
+    const { id, draft, saves, reportFailure } = setup();
+    releases.push(registerCollectionTitleFinisher(id, draft));
+    draft.edit("Renamed");
+    void draft.save();
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
 
-    await finishEditMode("collection:1", close);
+    const { done, onClose } = finish(id);
+    saves[0].reject(new Error("offline"));
+    await done;
 
-    expect(close).not.toHaveBeenCalled();
-  });
-
-  it("reads the draft only after queued title saves settle", async () => {
-    let draft: string | undefined;
-    const pending = deferred();
-    const saved: string[] = [];
-    register("collection:1", {
-      readEditedDraft: () => draft,
-      settlePendingSaves: () => pending.promise,
-      submit: async (label) => void saved.push(label)
-    });
-    const close = vi.fn();
-
-    const finishing = finishEditMode("collection:1", close);
-    draft = "Typed while the top bar saved";
-    pending.resolve();
-    await finishing;
-
-    expect(saved).toEqual(["Typed while the top bar saved"]);
-    expect(close).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(saves).toHaveLength(1);
+    expect(reportFailure).toHaveBeenCalledOnce();
+    expect(draft.follow("Stored")).toBe("Renamed");
   });
 
   it("saves text typed while the exit save runs before closing", async () => {
-    let draft = "Renamed";
-    const first = deferred();
-    const saved: string[] = [];
-    register("collection:1", {
-      readEditedDraft: () => draft,
-      submit: (label) => {
-        saved.push(label);
-        return saved.length === 1 ? first.promise : Promise.resolve();
-      }
-    });
-    const close = vi.fn();
+    const { id, draft, saves } = setup();
+    releases.push(registerCollectionTitleFinisher(id, draft));
+    draft.edit("Renamed");
 
-    const finishing = finishEditMode("collection:1", close);
-    await vi.waitFor(() => expect(saved).toHaveLength(1));
-    draft = "Renamed again";
-    first.resolve();
-    await finishing;
+    const { done, onClose } = finish(id);
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    draft.edit("Renamed again");
+    saves[0].resolve();
+    await vi.waitFor(() => expect(saves).toHaveLength(2));
+    saves[1].resolve();
+    await done;
 
-    expect(saved).toEqual(["Renamed", "Renamed again"]);
-    expect(close).toHaveBeenCalledOnce();
+    expect(saves.map((save) => save.label)).toEqual([
+      "Renamed",
+      "Renamed again"
+    ]);
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("keeps the typed draft when the exit save fails after more typing", async () => {
-    let draft = "Renamed";
-    const first = deferred();
-    register("collection:1", {
-      readEditedDraft: () => draft,
-      submit: () => first.promise
-    });
-    const close = vi.fn();
+  it("reads the draft only after another editor's queued save settles", async () => {
+    const { id, draft, saves, queue } = setup();
+    releases.push(registerCollectionTitleFinisher(id, draft));
+    const topBar = deferred();
+    queue.submit("Top bar", () => topBar.promise);
 
-    const finishing = finishEditMode("collection:1", close);
-    await Promise.resolve();
-    draft = "Renamed again";
-    first.reject(new Error("offline"));
-    await finishing;
+    const { done, onClose } = finish(id);
+    draft.edit("Typed during the top bar save");
+    topBar.resolve();
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    saves[0].resolve();
+    await done;
 
-    expect(close).not.toHaveBeenCalled();
-    expect(draft).toBe("Renamed again");
+    expect(saves[0].label).toBe("Typed during the top bar save");
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("runs alongside the top bar title's editor", async () => {
+  it("gives way to a title submitted from another editor after the last edit", async () => {
+    const { id, draft, saves, queue } = setup();
+    releases.push(registerCollectionTitleFinisher(id, draft));
+    draft.edit("Body");
+    const failed = draft.save();
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    saves[0].reject(new Error("offline"));
+    await failed;
+    await queue.submit("Top bar", async () => {}).save;
+
+    expect(draft.follow("Top bar")).toBe("Top bar");
+    const { done, onClose } = finish(id);
+    await done;
+
+    expect(saves).toHaveLength(1);
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the draft for an editor shown again", () => {
+    const { id, draft } = setup();
+    draft.edit("Typed before the editor was removed");
+
+    const again = resolveCollectionTitleDraft(id, {
+      readStoredLabel: () => "Stored",
+      isInEditMode: () => true,
+      modify: async () => {},
+      reportFailure: () => {}
+    });
+
+    expect(again).toBe(draft);
+    expect(again.follow("Stored")).toBe("Typed before the editor was removed");
+  });
+
+  it("saves a draft still edited when edit mode ends, then starts unedited", async () => {
+    const { draft, saves } = setup();
+    draft.edit("Typed late");
+
+    draft.endEditing();
+
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].label).toBe("Typed late");
+    expect(draft.isEdited).toBe(false);
+  });
+
+  it("runs before finishers registered earlier, such as the top bar title's", async () => {
+    const { id, draft, saves } = setup();
     const steps: string[] = [];
-    register("collection:1", {
-      readEditedDraft: () => "Body",
-      submit: async () => void steps.push("body title")
-    });
     releases.push(
-      registerEditModeFinisher("collection:1", async () => {
+      registerEditModeFinisher(id, async () => {
         steps.push("top bar title");
         return true;
-      })
+      }),
+      registerCollectionTitleFinisher(id, draft)
     );
+    draft.edit("Body");
 
-    await finishEditMode("collection:1", () => steps.push("close"));
+    const { done } = finish(id, vi.fn(() => steps.push("close")));
+    await vi.waitFor(() => expect(saves).toHaveLength(1));
+    steps.push("body title");
+    saves[0].resolve();
+    await done;
 
     expect(steps).toEqual(["body title", "top bar title", "close"]);
   });

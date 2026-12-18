@@ -129,19 +129,19 @@ describe("collection body title in edit mode", () => {
     expect(get(state).isInEditMode).toBe(false);
   });
 
-  it("saves an edited draft when the editor is removed during edit mode", async () => {
+  it("keeps an edited draft when the editor is removed and shown again", async () => {
     const { saves, store } = fakeCollection("Old title");
     const { unmount } = renderTitleBar(store);
     await waitFor(() => expect(titleInput()).toBeTruthy());
 
     await type("Renamed before removal");
     unmount();
+    renderTitleBar(store);
 
     await waitFor(() =>
-      expect(saves.map((save) => save.label)).toEqual([
-        "Renamed before removal"
-      ])
+      expect(titleInput().value).toBe("Renamed before removal")
     );
+    expect(saves).toHaveLength(0);
   });
 
   it("saves text typed during the exit save before leaving edit mode", async () => {

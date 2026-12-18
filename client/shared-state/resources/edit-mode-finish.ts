@@ -8,18 +8,20 @@ const finishers = new Map<string, Set<EditModeFinisher>>();
  * title draft, so a Done control closes edit mode only after the save. A
  * resource can have several editors open at once, such as a collection's
  * top bar title and its body title; each registers its own finisher.
- * Returns the release function.
+ * `isFirst` runs it before the finishers already registered, for an editor
+ * that must save before another one closes edit mode itself. Returns the
+ * release function.
  */
 export function registerEditModeFinisher(
   resourceId: string,
-  finish: EditModeFinisher
+  finish: EditModeFinisher,
+  options: { isFirst?: boolean } = {}
 ) {
-  let registered = finishers.get(resourceId);
-  if (!registered) {
-    registered = new Set();
-    finishers.set(resourceId, registered);
-  }
-  registered.add(finish);
+  const current = finishers.get(resourceId) ?? new Set();
+  const registered = options.isFirst
+    ? new Set([finish, ...current])
+    : current.add(finish);
+  finishers.set(resourceId, registered);
   return () => {
     const current = finishers.get(resourceId);
     if (!current?.delete(finish)) return;
