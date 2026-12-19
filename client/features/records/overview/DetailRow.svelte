@@ -3,6 +3,9 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { formatDateRelativeToToday } from "@21n/shared-utils/datetime/date-formatting";
 
+  /** A full ISO date and time, such as 2026-11-02T10:00:00.000Z. */
+  const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
   /**
    * One detail of a record in a right panel card: a label and value pair in a
    * two-column list. A detail with an action draws its value as a link.
@@ -17,10 +20,14 @@
     onclick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
 
-  /** Dates read relative to today, counts and text as they are. */
+  /**
+   * Timestamps (ISO strings, as the details pass them) read relative to
+   * today; counts and text, such as a parent's name, show as they are.
+   */
   const text = $derived.by(() => {
     if (value === undefined) return "—";
     if (typeof value === "number") return String(value);
+    if (!ISO_TIMESTAMP.test(value)) return value;
     const date = new Date(value);
     return isNaN(date.getTime()) ? value : formatDateRelativeToToday(date);
   });

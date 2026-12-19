@@ -84,6 +84,10 @@
   const TRAILING_GAP_PX = 8;
   const EDIT_MODE_GAP_PX = 12;
   const hasActionsMenu = $derived(contextMenuResolver !== undefined);
+  /** With no view switcher drawn, the Actions button can't be in its More menu. */
+  $effect(() => {
+    if (panels.length <= 1 && isActionsInMore) isActionsInMore = false;
+  });
   $effect(() => {
     if (!hasActionsMenu) trailingWidth = 0;
     else if (measuredTrailingWidth > 0) trailingWidth = measuredTrailingWidth;

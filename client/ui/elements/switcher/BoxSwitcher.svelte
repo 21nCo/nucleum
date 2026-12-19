@@ -335,6 +335,18 @@
       }
     );
   }
+
+  /**
+   * Closes the closable view and moves focus to the tab selected after it,
+   * so focus stays in the switcher whether a key or a click closed it.
+   */
+  function closeAndRefocus(from: Element) {
+    const tablist = from.closest('[role="tablist"]');
+    closable?.onClose();
+    tick().then(() =>
+      tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    );
+  }
 </script>
 
 {#snippet moreContent(count: number)}
@@ -367,7 +379,7 @@
           testId={closable.testId}
           onclick={(event) => {
             event.stopPropagation();
-            closable.onClose();
+            closeAndRefocus(event.currentTarget);
           }}
         />
       </div>
@@ -397,13 +409,7 @@
     onkeydown={(event) => {
       if (isClosable && closable && (event.key === "Delete" || event.key === "Backspace")) {
         event.preventDefault();
-        const tablist = event.currentTarget.closest('[role="tablist"]');
-        closable.onClose();
-        tick().then(() =>
-          tablist
-            ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-            ?.focus()
-        );
+        closeAndRefocus(event.currentTarget);
       }
     }}
     class={isClosable

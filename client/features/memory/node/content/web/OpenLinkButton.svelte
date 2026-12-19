@@ -42,6 +42,7 @@
     size={Size.sm}
     {isPreventMinWidth}
     isBoxed={isBoxed ?? !$shape.isFramed}
+    isDisabled={!url}
     class={className}
     tooltip={url}
     onclick={() => {

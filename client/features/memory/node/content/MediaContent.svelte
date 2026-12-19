@@ -28,6 +28,7 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
+  import FileUploadFailedIndicator from "@nucleum/features/memory/node/content/FileUploadFailedIndicator.svelte";
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
@@ -275,6 +276,12 @@
         <span>{renderingDetails.originalWidth} × {renderingDetails.originalHeight}</span>
       {/if}
     </div>
+    {#if $node.contentType === NodeType.WEB_SCREENSHOT}
+      <FileUploadFailedIndicator
+        fileId={($node.body as { file?: string } | undefined)?.file}
+        class="w-fit"
+      />
+    {/if}
   </div>
 {/snippet}
 

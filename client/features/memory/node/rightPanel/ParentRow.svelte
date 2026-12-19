@@ -18,11 +18,14 @@
 
   let {
     parent,
-    look
+    look,
+    origin = undefined
   }: {
     /** The parent as the note store resolves it, or just its id and label. */
     parent: { id: string; label?: string; contentType?: any; url?: string; [key: string]: any };
     look: ParentRowLook;
+    /** The note this row sits on, recorded as where the visit came from. */
+    origin?: string | undefined;
   } = $props();
 
   const kind = $derived<string>(
@@ -34,7 +37,7 @@
   const title = $derived<string>(parent.label || kind || "Parent");
 
   function open(event: MouseEvent) {
-    navigation.resourceClickHandler(event, parent.id);
+    navigation.resourceClickHandler(event, parent.id, origin ? { origin } : undefined);
   }
 </script>
 

@@ -23,12 +23,17 @@
   let lastTime: number | undefined;
 
   onDestroy(() => {
-    if (lastTime !== undefined) onClose?.(lastTime);
+    const seconds = videoEl?.currentTime ?? lastTime;
+    if (seconds !== undefined) onClose?.(seconds);
   });
+
+  /** The viewer's video, kept outside bindings so its position stays readable as the viewer closes. */
+  let videoEl: HTMLVideoElement | undefined;
 
   /** Starts the video where the note's player left off. */
   function seekToStart(event: Event) {
     const video = event.currentTarget as HTMLVideoElement;
+    videoEl = video;
     if (startTime > 0) video.currentTime = startTime;
   }
 </script>

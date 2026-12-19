@@ -44,7 +44,12 @@
     metadata.favicon || metadata.faviconLink || undefined
   );
 
-  /** Pages known to load in a frame offer a live preview, as before. */
+  /**
+   * Pages known to load in a frame offer a live preview, as before. Only
+   * providers on that list load, in a sandbox that keeps the page from
+   * navigating the app; it keeps the provider's own origin so its embeds can
+   * sign in and store settings.
+   */
   const isLivePreviewable = $derived(
     !!node.url && !!resolveUrlData(node.url)?.isIframeable
   );
@@ -102,11 +107,14 @@
 {/snippet}
 
 <StageFrame class="relative flex flex-1 min-w-0 overflow-hidden bg-bgs3">
-  {#if isLive}
+  {#if isLive && isLivePreviewable}
     <iframe
       src={node.url}
       title="Live preview of {title}"
       class="absolute inset-0 w-full h-full border-0 bg-bgs1"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+      allowfullscreen
     ></iframe>
     <div class={cn("absolute right-3", isTopRightCovered ? "top-14" : "top-3")}>
       <Button

@@ -261,7 +261,7 @@
     data-testid="node-overview-panel"
   >
     {#if $design === "cards"}
-      {#if parentRef}<ParentRow parent={parentRef} look="row" />{/if}
+      {#if parentRef}<ParentRow parent={parentRef} look="row" origin={String($node.id)} />{/if}
       {#if url}
         <div class="w-full">
           {#if socialPostNodeTypeList.has($node.contentType)}
@@ -277,7 +277,7 @@
           "-mt-4 cw:-mt-3": isTitleInContextZone || isBesideContent
         })}
       >
-        {#if parentRef}<ParentRow parent={parentRef} look="boxed" />{/if}
+        {#if parentRef}<ParentRow parent={parentRef} look="boxed" origin={String($node.id)} />{/if}
         {#if url}
           {#if socialPostNodeTypeList.has($node.contentType)}
             <SocialPostActions node={$node} look="boxed" />

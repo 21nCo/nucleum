@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import {
+    isRightPanelView,
+    rightPanelCollapsed,
+    setRightPanelCollapsed
+  } from "@nucleum/features/records/right-panel-collapse";
   import {
     headingNodeTypes,
     mediaNodeTypeList,
@@ -160,6 +164,16 @@
         openPanelOutOfFullScreen(detail as ResourcePanelType);
         return;
       }
+      /** Choosing the open view while the panel is hidden shows it, rather than closing the view. */
+      const isHiddenOpenView =
+        $rightPanelCollapsed &&
+        !isConstrainedWidth &&
+        isRightPanelView(String(detail)) &&
+        $node.panel === detail;
+      if (isHiddenOpenView) {
+        setRightPanelCollapsed(false);
+        return;
+      }
       node.switchPanel(detail as ResourcePanelType);
     } else if (detail === ResourceActionType.STAR) {
       node.update((state) => ({
@@ -228,7 +242,7 @@
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}
-  hasRightPanel={!isConstrainedWidth && !isPanelViewHidden}
+  hasRightPanel={!isConstrainedWidth && !isPanelViewHidden && isContentView}
   {isFloatingHidden}
   {accessMode}
   contextMenuResolver={() =>

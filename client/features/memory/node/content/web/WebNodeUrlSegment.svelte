@@ -1,5 +1,6 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import IconActionButton from "@21n/ui/elements/button/IconActionButton.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -28,9 +29,14 @@
     navigation.openLink(url);
   }
 
-  function copyLink() {
+  async function copyLink() {
     if (!url) return;
-    navigator.clipboard.writeText(url);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      toasts.error("Couldn't copy the link");
+      return;
+    }
     copyLabel = "Copied!";
     if (copyTimeoutId !== null) {
       clearTimeout(copyTimeoutId);

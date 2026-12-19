@@ -43,8 +43,15 @@
   );
   const handle = $derived.by(() => {
     if (node.body?.username) return `@${node.body.username}`;
-    const match = String(node.url ?? "").match(/\/@?([^/?#]+)\/?$/);
-    return match ? `@${match[1].replace(/^@/, "")}` : "";
+    let segments: string[] = [];
+    try {
+      segments = new URL(String(node.url ?? "")).pathname.split("/").filter(Boolean);
+    } catch {
+      return "";
+    }
+    /** A YouTube channel's @handle comes before tabs such as /videos. */
+    const name = segments.find((segment) => segment.startsWith("@")) ?? segments.at(-1);
+    return name ? `@${name.replace(/^@/, "")}` : "";
   });
   const avatar = $derived<string | undefined>(
     node.body?.profileImageUrl || node.body?.avatarUrl || node.metadata?.thumbnailUrl
