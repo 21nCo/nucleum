@@ -1,11 +1,12 @@
 import { test, expect } from "@playwright/test";
 import { Product } from "@nucleum/client/config/product.type";
+import { test as seededTest } from "../../fixtures/e2e-test";
 import {
   browserShortcutModifier,
   ensureInAppOnHome
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
-import { resolveRepoFsImportPath } from "../../utils/repo-fs";
+import { openResourceRecord } from "../../utils/resource-matrix";
 import {
   assertSearchOrCommandBarInputVisible,
   assertSettingsShellVisible,
@@ -15,25 +16,6 @@ import {
   listEnabledSettingsPanels,
   openDeclaredSettingsPanel
 } from "../../utils/settings-contracts";
-
-const appStorePath = resolveRepoFsImportPath(
-  "client/shared-state/app-context/app.store.ts"
-);
-
-async function readGlobalEditMode(page: import("@playwright/test").Page) {
-  return page.evaluate(
-    async ({ modulePath }) => {
-      const { isInEditMode } = await import(modulePath);
-      let value = false;
-      const unsubscribe = isInEditMode.subscribe((next: boolean) => {
-        value = next;
-      });
-      unsubscribe();
-      return value;
-    },
-    { modulePath: appStorePath }
-  );
-}
 
 function isNucleumProject(projectName: string) {
   return projectName === Product.NUCLEUM;
@@ -896,7 +878,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await page.keyboard.press("g");
     await page.keyboard.press("c");
     await expect(
-      page.getByRole("button", { name: /^Today$/i }).first()
+      page.getByTestId(/^calendar-layout-(classic|bird)$/)
     ).toBeVisible({
       timeout: 10_000
     });
@@ -1017,7 +999,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await page.keyboard.press("g");
     await page.keyboard.press("c");
     await expect(
-      page.getByRole("button", { name: /^Today$/i }).first()
+      page.getByTestId(/^calendar-layout-(classic|bird)$/)
     ).toBeVisible({
       timeout: 8_000
     });
@@ -1277,8 +1259,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await resetShortcutAndClose(page, "Search", defaultCombo);
   });
 
-  test("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
-    page
+  seededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
+    page,
+    seed
   }, testInfo) => {
     test.skip(
       !isMemorySettingsProject(testInfo.project.name),
@@ -1294,20 +1277,24 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openShortcutSettings(page);
     await changeShortcutAndClose(page, panel, "Edit mode", newCombo);
 
+    const collection = await seed.collections.collection({
+      prefix: "E2E Edit mode shortcut"
+    });
+    await openResourceRecord(page, testInfo.project.name, "collection", {
+      id: collection.id
+    });
+    await expect(
+      page.getByRole("button", { name: "Enter edit mode", exact: true })
+    ).toBeVisible();
+    const titleEditor = page.getByPlaceholder("Collection title", {
+      exact: true
+    });
+    await expect(titleEditor).toBeHidden();
     await page.keyboard.press(newCombo);
-    await expect
-      .poll(() => readGlobalEditMode(page), {
-        message:
-          "Keyboard shortcuts: change Edit mode shortcut, verify it tri...: toBe true"
-      })
-      .toBe(true);
+    await expect(titleEditor).toBeVisible();
+    await expect(titleEditor).toHaveValue(collection.label);
     await page.keyboard.press(newCombo);
-    await expect
-      .poll(() => readGlobalEditMode(page), {
-        message:
-          "Keyboard shortcuts: change Edit mode shortcut, verify it tri...: toBe false"
-      })
-      .toBe(false);
+    await expect(titleEditor).toBeHidden();
 
     await resetShortcutAndClose(page, "Edit mode", defaultCombo);
   });
