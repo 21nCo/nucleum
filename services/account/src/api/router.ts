@@ -600,6 +600,16 @@ function sharedFieldConstraint(app: InterfaceApp, contract: InterfaceResourceCon
   return visible === 'all' ? null : [...visible];
 }
 
+/**
+ * The DataFn condition of a list filter. `isArchived=false` lists every record
+ * that is not archived, a record that never stored the field included, as
+ * DataFn's own archive check (`ne: true`) reads it; `eq: false` would leave
+ * such a record out.
+ */
+function filterCondition(name: string, value: unknown): unknown {
+  return name === 'isArchived' && value === false ? { ne: true } : value;
+}
+
 async function listRecords(
   app: InterfaceApp,
   contract: InterfaceResourceContract,
@@ -625,7 +635,7 @@ async function listRecords(
     if (raw === null) continue;
     const value = parseFilterValue(resolveApiField(contract.resource, name), raw);
     if (value === undefined) throw parameterProblem(name, `${name} has an invalid value.`);
-    filters[name] = value;
+    filters[name] = filterCondition(name, value);
   }
   const visible = sharedFieldConstraint(app, contract);
   if (visible) {

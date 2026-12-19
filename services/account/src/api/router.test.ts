@@ -1203,3 +1203,33 @@ describe('v1 read-only rows', () => {
     expect(await json(await send({ isChecked: true }), 200)).toMatchObject({ id, isChecked: true });
   });
 });
+
+describe('v1 lists filtered on isArchived', () => {
+  const lists = [
+    { resource: 'node', apps: ['memotron', 'nucleum'], segment: 'nodes', record: { contentType: 'SIMPLE_TEXT' } },
+    { resource: 'objective', apps: ['pointron', 'nucleum'], segment: 'objectives', record: { type: 'goal', status: 'active' } },
+    { resource: 'task', apps: ['pointron', 'nucleum'], segment: 'tasks', record: { dateUnix: 1_700_000_000_000 } }
+  ];
+  const actor = (app: string): Headers =>
+    app === 'memotron' ? actors.memotronRead : app === 'pointron' ? actors.pointronWrite : actors.nucleumWrite;
+
+  beforeAll(async () => {
+    await seed(...lists.flatMap(({ resource, record }) => [
+      insert(resource, `${resource}:archive-missing`, { label: 'No stored isArchived', ...record }),
+      insert(resource, `${resource}:archive-false`, { label: 'Stored isArchived false', ...record, isArchived: false }),
+      insert(resource, `${resource}:archive-true`, { label: 'Stored isArchived true', ...record, isArchived: true })
+    ]));
+  });
+
+  it.each(lists)('treats a $resource that never stored isArchived as not archived', async ({ resource, apps, segment }) => {
+    expect((await stored(resource, `${resource}:archive-missing`))?.isArchived ?? null).not.toBe(true);
+    for (const app of apps) {
+      const list = async (query: string) =>
+        (await ids(await call(`/v1/${app}/${segment}?${query}limit=100`, actor(app))))
+          .filter((id) => id.startsWith(`${resource}:archive-`));
+      expect(await list('isArchived=false&')).toEqual([`${resource}:archive-false`, `${resource}:archive-missing`]);
+      expect(await list('')).toEqual([`${resource}:archive-false`, `${resource}:archive-missing`]);
+      expect(await list('isArchived=true&')).toEqual([`${resource}:archive-true`]);
+    }
+  });
+});
