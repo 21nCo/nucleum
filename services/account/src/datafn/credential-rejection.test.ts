@@ -143,3 +143,48 @@ describe('DataFn context with an AuthFn provider error', () => {
     expect((await answer(new AuthFnError('AUTHFN_INTERNAL_ERROR', 'example', { status: 500 }))).status).toBe(500);
   });
 });
+
+describe('DataFn routes with a refused Api-Key credential', () => {
+  async function expectApiKeyChallenge(response: Response): Promise<void> {
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBe('Api-Key');
+    const text = await response.text();
+    expect(JSON.parse(text)).toEqual({
+      ok: false,
+      error: { code: 'FORBIDDEN', message: 'Authenticated session is required' }
+    });
+    expect(text).not.toMatch(/revoked|expired|api key|authfn|invalid_token/i);
+  }
+
+  async function createApiKeySchemeKey(): Promise<{ keyId: string; headers: Headers }> {
+    const key = await createKey(['nucleum:*']);
+    const headers = { authorization: key.headers.authorization.replace(/^Bearer /, 'Api-Key ') };
+    expect((await call('/datafn/query', headers, routes[0][1])).status).toBe(200);
+    return { keyId: key.keyId, headers };
+  }
+
+  it.each([
+    ['revoked', async (keyId: string) => {
+      const revoked = await call(`/auth/api-keys/${encodeURIComponent(keyId)}`, cookie, undefined, 'DELETE');
+      expect(revoked.ok).toBe(true);
+    }],
+    ['expired', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(Date.now() + 120 * DAY_MS);
+    }]
+  ] as const)('answer 401 with a plain Api-Key challenge when the key is %s', async (_state, refuse) => {
+    const key = await createApiKeySchemeKey();
+    await refuse(key.keyId);
+    for (const [path, body] of routes) {
+      await expectApiKeyChallenge(await call(path, key.headers, body));
+    }
+  });
+
+  it('answer 401 with a plain Api-Key challenge to a malformed key', async () => {
+    for (const authorization of ['Api-Key not-a-real-token', 'Api-Key']) {
+      for (const [path, body] of routes) {
+        await expectApiKeyChallenge(await call(path, { authorization }, body));
+      }
+    }
+  });
+});
