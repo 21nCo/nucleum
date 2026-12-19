@@ -397,7 +397,13 @@
     onkeydown={(event) => {
       if (isClosable && closable && (event.key === "Delete" || event.key === "Backspace")) {
         event.preventDefault();
+        const tablist = event.currentTarget.closest('[role="tablist"]');
         closable.onClose();
+        tick().then(() =>
+          tablist
+            ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+            ?.focus()
+        );
       }
     }}
     class={isClosable

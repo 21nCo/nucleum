@@ -16,6 +16,7 @@
   import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import {
+    hideHighlightColors,
     resolveClipHighlightColor,
     resolveKindlePlace
   } from "@nucleum/features/memory/node/content/web/clip-highlight";
@@ -34,8 +35,11 @@
   const text = $derived(
     node.text || node.body?.text || resolveContentPreview(node) || ""
   );
+  /** The highlight bar's colour; the accent colour while highlight colours are hidden. */
   const solidColor = $derived(
-    resolveClipHighlightColor(node, $highlightStore?.highlighters, 1)
+    $hideHighlightColors
+      ? undefined
+      : resolveClipHighlightColor(node, $highlightStore?.highlighters, 1)
   );
   /** The parent as the node store resolves it: a web page or a Kindle book. */
   const parent = $derived(

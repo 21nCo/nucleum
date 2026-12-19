@@ -3,19 +3,15 @@
   import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
   import { type INode } from "@nucleum/features/memory/node/node.type";
   import { cn } from "@21n/ui/environment/presentation";
-  import { resolveClipHighlightColor } from "@nucleum/features/memory/node/content/web/clip-highlight";
+  import {
+    hideHighlightColors,
+    resolveClipHighlightColor
+  } from "@nucleum/features/memory/node/content/web/clip-highlight";
   import { truncateString } from "@21n/shared-utils/text.utils";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { copyTextWithToast } from "@nucleum/features/memory/node/content/web/copy-text";
-  import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
-  import {
-    Preference,
-    PreferencesScope
-  } from "@nucleum/shared-state/preferences/preferences.type";
-  import { appStore } from "@nucleum/shared-state/app-context/app.store";
-  import { derived } from "svelte/store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   let {
     node,
@@ -31,13 +27,6 @@
     arrangement?: Arrangement;
   } = $props();
 
-  const hideHighlightColors = derived(
-    [preferences, appStore],
-    ([$preferences, $appStore]) => {
-      const key = `${$appStore.product}-${Preference.HIDE_HIGHLIGHT_COLORS}`;
-      return ($preferences[key] as boolean) ?? false;
-    }
-  );
 
   let textHightlightColor = $derived(
     $hideHighlightColors ? undefined : resolveTextHighlightColor(node)

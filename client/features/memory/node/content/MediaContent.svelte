@@ -77,9 +77,23 @@
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
   let mainEl = $state<HTMLElement | undefined>();
   /** Shows an image or video at full size in the app's modal layer. */
-  function openMediaViewer(src: string, kind: "image" | "video", startTime = 0) {
+  function openMediaViewer(
+    src: string,
+    kind: "image" | "video",
+    video?: HTMLVideoElement
+  ) {
     requireCommandHost().runAction(MemotronAction.MEDIA_VIEWER, {
-      componentParams: { src, kind, label: $node.label ?? "", startTime }
+      componentParams: {
+        src,
+        kind,
+        label: $node.label ?? "",
+        startTime: video?.currentTime ?? 0,
+        onClose: video
+          ? (seconds: number) => {
+              video.currentTime = seconds;
+            }
+          : undefined
+      }
     });
   }
 
@@ -105,7 +119,7 @@
     const video = mainEl?.querySelector("video");
     if (video?.currentSrc) {
       video.pause();
-      openMediaViewer(video.currentSrc, "video", video.currentTime);
+      openMediaViewer(video.currentSrc, "video", video);
       return;
     }
     const image = mainEl?.querySelector("img");

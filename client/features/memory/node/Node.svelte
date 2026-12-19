@@ -144,12 +144,14 @@
 
   /**
    * Opening a view that lives in the right panel, from the menu or the view
-   * keys, shows the panel again when it was hidden, so the view appears.
+   * keys, or widening the page while one is open, shows the panel again when
+   * it was hidden, so the view appears. Hiding it at the wide width stays.
    */
   $effect(() => {
     const panel = activePanel;
+    const isWide = !isConstrainedWidth;
     untrack(() => {
-      if (isRightPanelView(panel) && !isConstrainedWidth && $rightPanelCollapsed)
+      if (isWide && isRightPanelView(panel) && $rightPanelCollapsed)
         setRightPanelCollapsed(false);
     });
   });

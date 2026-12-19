@@ -9,6 +9,7 @@
   import OpenLinkButton from "@nucleum/features/memory/node/content/web/OpenLinkButton.svelte";
   import type { SavedItemsLookProps } from "@nucleum/features/memory/node/content/web/saved-items-look";
   import {
+    hideHighlightColors,
     resolveClipHighlightColor,
     resolveKindlePlace
   } from "@nucleum/features/memory/node/content/web/clip-highlight";
@@ -25,7 +26,9 @@
       id: item?.id ? String(item.id) : "",
       text: item?.text || item?.body?.text || "",
       sub: resolveKindlePlace(item),
-      accentColor: resolveClipHighlightColor(item, $highlightStore?.highlighters, 1)
+      accentColor: $hideHighlightColors
+        ? undefined
+        : resolveClipHighlightColor(item, $highlightStore?.highlighters, 1)
     }))
   );
   const lastAnnotated = $derived(formatShortDate(node.body?.lastAnnotatedDate));

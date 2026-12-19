@@ -37,10 +37,15 @@
   const sorted = $derived([...items].sort((a, b) => a.timestamp - b.timestamp));
   let trackEl = $state<HTMLElement | undefined>();
   let isPointerOver = $state(false);
+  /** Keyboard focus is on a bookmark, which keeps its place while the video plays. */
+  let isFocusWithin = $state(false);
 
-  /** Keeps the bookmark the video last passed in view while it plays. */
+  /**
+   * Keeps the bookmark the video last passed in view while it plays, unless
+   * the pointer or keyboard focus is on the filmstrip.
+   */
   $effect(() => {
-    if (!trackEl || isPointerOver || sorted.length === 0) return;
+    if (!trackEl || isPointerOver || isFocusWithin || sorted.length === 0) return;
     const next = sorted.findIndex((item) => item.timestamp > currentTime);
     const index = next === -1 ? sorted.length - 1 : Math.max(0, next - 1);
     const el = trackEl.querySelector<HTMLElement>(`[data-clip-index="${index}"]`);
@@ -66,6 +71,10 @@
     aria-label="Bookmarks"
     onpointerenter={() => (isPointerOver = true)}
     onpointerleave={() => (isPointerOver = false)}
+    onfocusin={() => (isFocusWithin = true)}
+    onfocusout={(event) => {
+      if (!trackEl?.contains(event.relatedTarget as Node | null)) isFocusWithin = false;
+    }}
   >
     {#each sorted as item, index (item.id)}
       <div role="listitem" data-clip-index={index} class="group relative flex shrink-0">

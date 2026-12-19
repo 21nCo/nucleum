@@ -1,4 +1,8 @@
+import { derived } from "svelte/store";
 import { convertToRGBA } from "@21n/ui/environment/colors";
+import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
+import { Preference } from "@nucleum/shared-state/preferences/preferences.type";
+import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 
 const KINDLE_COLORS: Record<string, string> = {
@@ -8,6 +12,15 @@ const KINDLE_COLORS: Record<string, string> = {
   orange: "255, 128, 0",
   pink: "255, 0, 255"
 };
+
+/** Whether the product's "Don't show text highlight colors" preference is on. */
+export const hideHighlightColors = derived(
+  [preferences, appStore],
+  ([$preferences, $appStore]) => {
+    const key = `${$appStore.product}-${Preference.HIDE_HIGHLIGHT_COLORS}`;
+    return ($preferences[key] as boolean) ?? false;
+  }
+);
 
 /**
  * The highlight colour of a web text clip (its highlighter's colour) or a
