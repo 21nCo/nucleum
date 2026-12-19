@@ -31,6 +31,7 @@
   import KindleBookLook from "@nucleum/features/memory/node/content/web/KindleBookLook.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   let {
     node,
     accessMode = undefined,
@@ -402,10 +403,11 @@
         <div class="absolute top-4 right-4">
           <Button
             icon="ph:arrows-out"
-            label="Full screen"
-            ariaLabel="Open video full screen"
+            style={ButtonStyle.OUTLINED}
             size={Size.sm}
-            isPreventMinWidth={true}
+            isSquare={true}
+            tooltip="Open full screen"
+            ariaLabel="Open video full screen"
             onclick={openVideoOverlay}
           />
         </div>
