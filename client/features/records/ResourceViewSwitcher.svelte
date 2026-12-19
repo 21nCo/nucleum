@@ -16,7 +16,7 @@
   import ResourcePanelHeader from "@nucleum/features/records/ResourcePanelHeader.svelte";
   import type { ISelectItem } from "@21n/ui/elements/select/select.type";
   import { properCase } from "@21n/shared-utils/text.utils";
-  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { isRightPanelView } from "@nucleum/features/records/right-panel-collapse";
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
@@ -120,15 +120,6 @@
     );
   }
 
-  /** Views a page shows as its first view, which are never extra views. */
-  const firstViewPanels: string[] = [
-    ResourcePanelType.DEFAULT,
-    ResourcePanelType.NONE,
-    ResourcePanelType.CONTENT,
-    ResourcePanelType.OVERVIEW,
-    ResourcePanelType.INFO
-  ];
-
   /**
    * An open view the switcher does not list, such as Side note or Properties
    * opened from the menu, named and drawn as the menu shows it.
@@ -136,8 +127,7 @@
   const extraView = $derived.by<ISelectItem | undefined>(() => {
     const active = $resourceStore.panel;
     if (
-      !active ||
-      firstViewPanels.includes(active) ||
+      !isRightPanelView(active) ||
       panels.some((panel) => String(panel.value) === active)
     )
       return undefined;

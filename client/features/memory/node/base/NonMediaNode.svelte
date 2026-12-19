@@ -36,6 +36,7 @@
     NodeView
   } from "@nucleum/features/memory/node/node.type";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { isRightPanelView } from "@nucleum/features/records/right-panel-collapse";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
   import NodeDefaultRightPane from "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte";
@@ -83,15 +84,6 @@
   const panelHeaderHost = getPanelHeaderHost();
   /** The view switcher on top of the right panel. */
   const panelHeader = $derived(panelHeaderHost?.header);
-  /** Views the right panel shows its overview for; the others have panes of their own. */
-  const overviewPanels: string[] = [
-    ResourcePanelType.CONTENT,
-    ResourcePanelType.DEFAULT,
-    ResourcePanelType.NONE,
-    ResourcePanelType.OVERVIEW,
-    ResourcePanelType.INFO
-  ];
-
   /** Pane this view of the note is open in; its top bar reads the body title. */
   const bodyTitlePane = getContextZonePane();
   let lastScrollTop = 0;
@@ -414,7 +406,7 @@
               header={panelHeader}
             >
               <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
-                {#if $node.panel && !overviewPanels.includes($node.panel)}
+                {#if isRightPanelView($node.panel)}
                   <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />
                 {:else}
                   <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">

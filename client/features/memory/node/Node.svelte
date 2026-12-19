@@ -1,6 +1,10 @@
 <script lang="ts">
   import { providePanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
-  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import {
+    isRightPanelView,
+    rightPanelCollapsed,
+    setRightPanelCollapsed
+  } from "@nucleum/features/records/right-panel-collapse";
   import ShowRightPanelButton from "@nucleum/features/records/ShowRightPanelButton.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import {
@@ -134,6 +138,21 @@
         [...mediaNodeTypeList, ...webNodeTypeList].includes($node.contentType)
       )
   );
+
+  /** The view open on the page, such as the overview or Links. */
+  const activePanel = $derived($node?.panel);
+
+  /**
+   * Opening a view that lives in the right panel, from the menu or the view
+   * keys, shows the panel again when it was hidden, so the view appears.
+   */
+  $effect(() => {
+    const panel = activePanel;
+    untrack(() => {
+      if (isRightPanelView(panel) && !isConstrainedWidth && $rightPanelCollapsed)
+        setRightPanelCollapsed(false);
+    });
+  });
 
   /** The right panel beside the content: wide enough, and not hidden. */
   let isOverviewPanelShown = $derived(

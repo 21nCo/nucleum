@@ -77,31 +77,49 @@
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
   let mainEl = $state<HTMLElement | undefined>();
   /** Shows an image or video at full size in the app's modal layer. */
-  function openMediaViewer(src: string, kind: "image" | "video") {
+  function openMediaViewer(src: string, kind: "image" | "video", startTime = 0) {
     requireCommandHost().runAction(MemotronAction.MEDIA_VIEWER, {
-      componentParams: { src, kind, label: $node.label ?? "" }
+      componentParams: { src, kind, label: $node.label ?? "", startTime }
     });
   }
 
+  /** An image or screenshot note, whose image opens at full size. */
+  const isImageNote = $derived(
+    $node.contentType === NodeType.IMAGE ||
+      $node.contentType === NodeType.WEB_SCREENSHOT
+  );
+
   /** Opens an image note's image over the app when it is clicked. */
   function onMainClick(event: MouseEvent) {
-    if (
-      $node.contentType !== NodeType.IMAGE &&
-      $node.contentType !== NodeType.WEB_SCREENSHOT
-    )
-      return;
+    if (!isImageNote) return;
     const target = event.target;
     if (!(target instanceof HTMLImageElement) || !target.currentSrc) return;
     openMediaViewer(target.currentSrc, "image");
   }
 
-  /** Opens a video note's video over the app; a click on the player plays it. */
-  function openVideoOverlay() {
+  /**
+   * Opens the note's image, or its video where the player is, over the app.
+   * A click on the player itself plays it.
+   */
+  function openFullSize() {
     const video = mainEl?.querySelector("video");
-    if (!video?.currentSrc) return;
-    video.pause();
-    openMediaViewer(video.currentSrc, "video");
+    if (video?.currentSrc) {
+      video.pause();
+      openMediaViewer(video.currentSrc, "video", video.currentTime);
+      return;
+    }
+    const image = mainEl?.querySelector("img");
+    if (image?.currentSrc) openMediaViewer(image.currentSrc, "image");
   }
+
+  /**
+   * At the wide width with the right panel hidden, the button that shows it
+   * again sits over the content's top-right corner, so buttons placed there
+   * move down below it.
+   */
+  const isTopRightCovered = $derived(
+    !isMaximized && !isConstrainedWidth && $rightPanelCollapsed
+  );
 
   /**
    * Links and Activity open wider than the overview; every other view keeps
@@ -259,11 +277,11 @@
 
 {#snippet stageMedia()}
   <StageFrame
-    class="flex flex-1 min-w-0 items-center justify-center p-8 bg-bgs2 overflow-hidden"
+    class="flex flex-1 min-w-0 justify-center p-8 bg-bgs2 overflow-auto"
   >
     <div
       class={cn(
-        "flex flex-col w-full max-w-5xl overflow-hidden bg-bgs1 shadow-sm",
+        "flex flex-col w-full max-w-5xl my-auto overflow-hidden bg-bgs1 shadow-sm",
         cardRadiusClass($shape),
         { "h-full": isFillMedia }
       )}
@@ -280,9 +298,7 @@
       bind:this={mainEl}
       onclick={onMainClick}
       class={cn("relative flex justify-center min-w-96 flex-1", {
-        "[&_img]:cursor-zoom-in":
-          $node.contentType === NodeType.IMAGE ||
-          $node.contentType === NodeType.WEB_SCREENSHOT,
+        "[&_img]:cursor-zoom-in": isImageNote,
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
@@ -302,7 +318,7 @@
       {:else if socialProfileNodeTypeList.has($node.contentType) || $node.contentType === NodeType.YOUTUBE_CHANNEL}
         <ProfileLook node={$node} clips={($node as any).clips} />
       {:else if $node.contentType === NodeType.WEB_PAGE}
-        <WebPageLook node={$node as any} />
+        <WebPageLook node={$node as any} {isTopRightCovered} />
       {:else if $node.contentType === NodeType.GIST}
         <GistLook node={$node} code={todayContent} />
       {:else if $node.contentType === NodeType.KINDLE_BOOK}
@@ -332,16 +348,16 @@
       {:else}
         {@render resolver("!object-contain")}
       {/if}
-      {#if $node.contentType === NodeType.VIDEO}
-        <div class="absolute top-4 right-4">
+      {#if $node.contentType === NodeType.VIDEO || isImageNote}
+        <div class={cn("absolute right-4", isTopRightCovered ? "top-14" : "top-4")}>
           <Button
             icon="ph:arrows-out"
             style={ButtonStyle.OUTLINED}
             size={Size.sm}
             isSquare={true}
-            tooltip="Open full screen"
-            ariaLabel="Open video full screen"
-            onclick={openVideoOverlay}
+            tooltip={isImageNote ? "Open full size" : "Open full screen"}
+            ariaLabel={isImageNote ? "Open image at full size" : "Open video full screen"}
+            onclick={openFullSize}
           />
         </div>
       {/if}

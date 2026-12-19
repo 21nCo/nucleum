@@ -360,6 +360,7 @@
           style={ButtonStyle.GHOST}
           size={Size.xs}
           isSquare={true}
+          isHiddenFromAssistiveTech={true}
           {parentBgIndex}
           tooltip={`Close ${closable.label}`}
           ariaLabel={`Close ${closable.label}`}
@@ -392,6 +393,13 @@
     aria-selected={isTablist ? isSelected : undefined}
     aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
     aria-label={option.label}
+    aria-keyshortcuts={isClosable ? "Delete" : undefined}
+    onkeydown={(event) => {
+      if (isClosable && closable && (event.key === "Delete" || event.key === "Backspace")) {
+        event.preventDefault();
+        closable.onClose();
+      }
+    }}
     class={isClosable
       ? cn("flex items-center gap-1 h-full text-b2", {
           "pl-3": size === Size.sm,

@@ -44,6 +44,7 @@
     ariaLabel = undefined,
     ariaExpanded = undefined,
     ariaHaspopup = undefined,
+    isHiddenFromAssistiveTech = false,
     testId = undefined,
     isHovering = $bindable(false),
     shortcut = undefined,
@@ -79,6 +80,11 @@
      * hides a section keeps its resting look.
      */
     ariaHaspopup?: "menu" | "listbox" | "dialog" | "tree" | "grid" | true | undefined;
+    /**
+     * Leaves the button out of the accessibility tree and the tab order, for
+     * a pointer shortcut whose action the keyboard reaches another way.
+     */
+    isHiddenFromAssistiveTech?: boolean;
     testId?: string | undefined;
     isHovering?: boolean;
     shortcut?: string | IKeyboardShortcut | undefined;
@@ -164,6 +170,8 @@
   aria-label={ariaLabel}
   aria-expanded={ariaExpanded}
   aria-haspopup={ariaHaspopup}
+  aria-hidden={isHiddenFromAssistiveTech ? "true" : undefined}
+  tabindex={isHiddenFromAssistiveTech ? -1 : undefined}
   data-testid={testId}
   use:hoverable={{
     onHover: (val) => {

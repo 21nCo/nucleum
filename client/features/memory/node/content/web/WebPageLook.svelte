@@ -19,7 +19,14 @@
    * title, description and domain over a dark fade at the bottom and a
    * Visit button.
    */
-  let { node }: { node: IWebPage } = $props();
+  let {
+    node,
+    isTopRightCovered = false
+  }: {
+    node: IWebPage;
+    /** Something sits over the page's top-right corner; the preview's close button moves below it. */
+    isTopRightCovered?: boolean;
+  } = $props();
 
   const metadata = $derived((node.metadata ?? {}) as Record<string, any>);
   const image = $derived<string | undefined>(
@@ -38,7 +45,9 @@
   );
 
   /** Pages known to load in a frame offer a live preview, as before. */
-  const isLivePreviewable = $derived(!!resolveUrlData(node.url)?.isIframeable);
+  const isLivePreviewable = $derived(
+    !!node.url && !!resolveUrlData(node.url)?.isIframeable
+  );
   let isLive = $state(false);
 </script>
 
@@ -99,7 +108,7 @@
       title="Live preview of {title}"
       class="absolute inset-0 w-full h-full border-0 bg-bgs1"
     ></iframe>
-    <div class="absolute top-3 right-3">
+    <div class={cn("absolute right-3", isTopRightCovered ? "top-14" : "top-3")}>
       <Button
         icon="cross"
         label="Close preview"

@@ -581,9 +581,13 @@ export class ActiveNodeStore extends CollectibleStore<
           return n;
         });
       }
-      /** A YouTube channel lists its saved videos, which are its children too. */
+      /**
+       * Bookmarks are a note's children: a video's for its filmstrip, and a
+       * YouTube channel's saved videos too.
+       */
       const hasSavedChildren =
         canHaveTraces.includes(node.contentType) ||
+        node.contentType === NodeType.VIDEO ||
         node.contentType === NodeType.YOUTUBE_CHANNEL;
       if (hasSavedChildren) {
         const result = await queryNodes({
@@ -1308,27 +1312,6 @@ export function resolveNodeContextMenu(
       },
       ...commonGroups
     ];
-  } else if (params?.isConstrainedWidth && isMediaNode) {
-    return buildResourceMenu({
-      state: [resourceActions.star()],
-      edit: [
-        resourceActions.edit(accessPoint),
-        resourceActions.addToCollection(),
-        resourceActions.link()
-      ],
-      view: [
-        ...(canHaveTraces.includes(node.contentType)
-          ? [nodeActions.tracesPane()]
-          : []),
-        nodeActions.linksPane(),
-        nodeActions.sideNotesPane(),
-        nodeStaticActions.propertiesPane,
-        nodeStaticActions.metadataPane
-      ],
-      share: mediaShareAndExportGroup.items,
-      open: openItems,
-      danger: dangerItems
-    });
   } else if (isMediaNode) {
     return buildResourceMenu({
       state: [resourceActions.star()],
