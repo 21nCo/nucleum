@@ -22,6 +22,9 @@
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { Variants } from "@iterbar/svelte";
+  import MediaOverlay from "@nucleum/features/memory/node/content/MediaOverlay.svelte";
+  import Icon from "@21n/ui/elements/Icon.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   let {
     node,
     accessMode = undefined,
@@ -57,6 +60,35 @@
     !isMaximized && isConstrainedWidth && isOtherPanelOpen
   );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
+  let mainEl = $state<HTMLElement | undefined>();
+  /** The image or video shown over the whole app, after a click on it. */
+  let overlay = $state<{ src: string; kind: "image" | "video" } | undefined>();
+
+  /** Opens an image note's image over the app when it is clicked. */
+  function onMainClick(event: MouseEvent) {
+    if ($node.contentType !== NodeType.IMAGE) return;
+    const target = event.target;
+    if (!(target instanceof HTMLImageElement) || !target.currentSrc) return;
+    overlay = { src: target.currentSrc, kind: "image" };
+  }
+
+  /** Opens a video note's video over the app; a click on the player plays it. */
+  function openVideoOverlay() {
+    const video = mainEl?.querySelector("video");
+    if (!video?.currentSrc) return;
+    video.pause();
+    overlay = { src: video.currentSrc, kind: "video" };
+  }
+
+  /**
+   * Links and Activity open wider than the overview; every other view keeps
+   * the overview's width. The surface holds the width, so a change of view
+   * slides between two fixed widths.
+   */
+  const isWidePanel = $derived(
+    $node.panel === ResourcePanelType.LINKS ||
+      $node.panel === ResourcePanelType.ACTIVITY
+  );
 
   /** What a framed media note is, for its caption; undefined for other notes. */
   const mediaKind = $derived.by(() => {
@@ -235,10 +267,23 @@
   {@render resolver("!object-contain")}
 {/snippet}
 
+{#if overlay}
+  <MediaOverlay
+    src={overlay.src}
+    kind={overlay.kind}
+    label={$node.label ?? ""}
+    onClose={() => (overlay = undefined)}
+  />
+{/if}
+
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
   {#if isMaximized || !(isConstrainedWidth && isOtherPanelOpen)}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
     <main
+      bind:this={mainEl}
+      onclick={onMainClick}
       class={cn("relative flex justify-center min-w-96 flex-1", {
+        "[&_img]:cursor-zoom-in": $node.contentType === NodeType.IMAGE,
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
@@ -269,11 +314,25 @@
       {:else}
         {@render resolver("!object-contain")}
       {/if}
+      {#if $node.contentType === NodeType.VIDEO}
+        <button
+          type="button"
+          aria-label="Open video full screen"
+          title="Open full screen"
+          class="absolute top-4 right-4 z-10 flex items-center justify-center w-9 h-9 rounded-full bg-black/50 hover:bg-black/70"
+          onclick={openVideoOverlay}
+        >
+          <Icon icon="ph:arrows-out" size={Size.sm} class="stroke-white text-white" />
+        </button>
+      {/if}
     </main>
   {/if}
   {#if isRightPanelShown}
     <RightPanelSurface
-      class="flex flex-col h-full shrink-0"
+      class={cn(
+        "flex flex-col h-full shrink-0 transition-[width] duration-300 ease-in-out",
+        isWidePanel ? "w-[40rem]" : "w-[28rem]"
+      )}
       testId="node-right-panel"
     >
       {#if panelHeader}

@@ -49,7 +49,7 @@
       tooltip={actionLabel}
       ariaLabel={actionLabel}
       size={Size.xs}
-      style={ButtonStyle.PLAIN}
+      style={ButtonStyle.GHOST}
       testId={actionTestId}
       onclick={() => onAction?.()}
     />
