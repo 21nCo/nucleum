@@ -1056,7 +1056,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (state === SessionState.PRE_FINISHED) return;
     const newFocus = { start: Date.now(), id };
     currentFocusItem.set(newFocus);
-    this.modify({ currentFocusItem: newFocus }, { isPersist: false });
+    void this.modify({ currentFocusItem: newFocus }, { isPersist: false });
     if (state === SessionState.BREAK_RUNNING) await this._resumeSession();
     else await this.persist();
   }
@@ -1378,8 +1378,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       !(await this.finishSession({ isQuickStartSwitch: true }))
     ) return;
     const n = this.reset();
-    this.modify(n, { isPersist: false });
-    focusItemsStore.reset();
+    void this.modify(n, { isPersist: false });
+    void focusItemsStore.reset();
     try {
       if (!(await focusItemsStore.addObjective(objectiveId))) {
         await this.persist();

@@ -141,7 +141,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   /** Runs an operation after pending item edits and before subsequent edits. */
-  async withStableItems<T>(work: () => T) {
+  async withStableItems<T>(work: () => T): Promise<Awaited<T>> {
     const pending = Promise.resolve(this.pendingEdit)
       .catch(() => undefined)
       .then(work);
