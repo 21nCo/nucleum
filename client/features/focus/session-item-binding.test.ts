@@ -499,6 +499,38 @@ describe("recovering focus item ownership", () => {
       await expectSavedItems(sessionId, [selected, added[0].id.toString()]);
     }
   );
+
+  it("keeps a failed task out of an overlapping objective save", async () => {
+    const { focusItemsStore } = stores;
+    const { selected, sessionId } = await startWithSelectedFocus();
+    const other = "objective:other";
+    failItemBind.mockReturnValueOnce(true);
+
+    const [task, saved] = await Promise.all([
+      focusItemsStore.addNewTask("Test task", selected),
+      focusItemsStore.addObjective(other)
+    ]);
+
+    expect(task).toEqual([]);
+    expect(saved).toBe(true);
+    await expectSavedItems(sessionId, [selected, other]);
+    expect((await readSavedFocusList()).items[0].tasks).toEqual([]);
+  });
+
+  it("keeps the timer idle when the quick-start objective write fails", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    rejectStartWrite.mockImplementationOnce(
+      (key) => key === Resource.sessionFocusItems
+    );
+
+    await activeSession.quickStart("objective:failed");
+
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(await datafn.kv.get(Resource.pointSessionSnapshotv2)).toMatchObject({
+      isSessionRunning: false
+    });
+  });
 });
 
 function loadStaleItemsInMemory() {
@@ -606,6 +638,36 @@ describe("stopping focus on the running session's own list", () => {
         { id: initial, blocks: [{ start: expect.any(Number), end: expect.any(Number) }] },
         { id: first, blocks: [{ start: expect.any(Number), end: expect.any(Number) }] },
         { id: second, blocks: [] }
+      ]
+    });
+  });
+
+  it("finishes after an earlier switch and skips a later switch", async () => {
+    const { activeSession } = stores;
+    const initial = "objective:initial";
+    const first = "objective:first";
+    const late = "objective:late";
+    const sessionId = await startWithObjectives(initial, first, late);
+    const before = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(before);
+    try {
+      const switching = activeSession.startTask(first);
+      const finishing = activeSession.finishSession();
+      const skipped = activeSession.startTask(late);
+      now.mockReturnValue(before + 100);
+      await Promise.all([switching, finishing, skipped]);
+    } finally {
+      now.mockRestore();
+    }
+
+    expect(finishFocus).toHaveBeenCalledExactlyOnceWith({ end: before + 100 });
+    expect(activeSession.get().state).toBe(SessionState.FINISHED);
+    expect(await readSavedFocusList()).toMatchObject({
+      sessionId,
+      items: [
+        { id: initial, blocks: [{ end: before + 100 }] },
+        { id: first, blocks: [{ start: before + 100, end: before + 100 }] },
+        { id: late, blocks: [] }
       ]
     });
   });

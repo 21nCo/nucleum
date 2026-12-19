@@ -49,7 +49,9 @@ export async function readCurrentFocusSession(
   const focusItems = kvValue(envelope.result[1]);
   if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
   const startedAt = new Date(typeof start === 'string' || typeof start === 'number' ? start : Number.NaN);
-  const duration = type === 'COUNTUP' ? null : plannedDuration;
+  const duration = type === 'COUNTUP' ? null : typeof plannedDuration === 'string' && plannedDuration.trim() !== ''
+    ? Number(plannedDuration)
+    : plannedDuration;
   if (!Number.isFinite(startedAt.getTime()) ||
     (type !== 'COUNTDOWN' && type !== 'COUNTUP' && type !== 'PREDEFINED_INTERVALS') ||
     (duration !== null && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) ||

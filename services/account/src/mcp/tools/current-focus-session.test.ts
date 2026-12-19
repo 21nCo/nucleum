@@ -330,6 +330,7 @@ describe(toolName, () => {
 
       it.each([
         { ...countdown, name: 'matching countdown', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
+        { ...countdown, name: 'a stored numeric duration', plannedDuration: '1500', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countup, name: 'matching open-ended timer', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'legacy items without a session ID', itemSessionId: undefined, expectedIds: null },
         { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null }

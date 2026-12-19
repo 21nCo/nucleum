@@ -61,6 +61,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   private pendingWrites = 0;
   private refreshAfterWrites = false;
   private binding?: Promise<void>;
+  private pendingEdit?: Promise<unknown>;
   private refresh?: Promise<boolean>;
   private refreshAgain = false;
   private signal = datafn.kv.signal<IFocusItemsStore>(
@@ -129,9 +130,28 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     this._set({ ...data });
   }
 
-  /** Recovers only the persisted list identified at start while the same timer runs. */
+  /** Gives each edit the list left by the preceding save or rollback. */
   private async editItems<T>(edit: (items: IFocusItemsStore) => T) {
     const runningSessionId = this.getRunningSessionId();
+    const pending = Promise.resolve(this.pendingEdit)
+      .catch(() => undefined)
+      .then(() => {
+        if (this.getRunningSessionId() !== runningSessionId) return;
+        return this.editVerifiedItems(edit, runningSessionId);
+      });
+    this.pendingEdit = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.pendingEdit === pending) this.pendingEdit = undefined;
+    }
+  }
+
+  /** Recovers only the persisted list identified at start while the same timer runs. */
+  private async editVerifiedItems<T>(
+    edit: (items: IFocusItemsStore) => T,
+    runningSessionId: string | undefined
+  ) {
     const hasPreviousOwner = (items: IFocusItemsStore) =>
       items.sessionId != null && items.sessionId !== runningSessionId;
     if (runningSessionId && hasPreviousOwner(this.get())) {

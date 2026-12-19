@@ -656,13 +656,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         intervals[currentBlockIndex + 1].start = new Date().getTime();
       }
     }
-    this.modify({
-      intervals,
-      currentBlockId,
-      timeElapsed: 0,
-      state: SessionState.FOCUS_RUNNING,
-      isBreakReminderNotified: false
-    }, { isPersist: false });
+    this.modify(
+      {
+        intervals,
+        currentBlockId,
+        timeElapsed: 0,
+        state: SessionState.FOCUS_RUNNING,
+        isBreakReminderNotified: false
+      },
+      { isPersist: false }
+    );
     this._resumeTimer({ isResetTimer: false });
     await this.persist();
     return true;
@@ -722,15 +725,20 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   private _stopCurrentFocusItem(
-    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {},
+    props: {
+      isPersist?: boolean;
+      isSessionFinish?: boolean;
+      resolveEnd?: () => number;
+    } = {},
     afterSave?: () => Promise<void>
   ) {
     return this.saveCurrentFocusEdit(
       async (focus) => {
+        const end = props.resolveEnd?.() ?? Date.now();
         if (!focus) return { clearFocus: false };
         const saved = await focusItemsStore.appendFocusBlock(focus.id, {
           start: focus.start,
-          end: props.end ?? Date.now()
+          end: Math.max(focus.start, end)
         });
         return saved ? { clearFocus: true } : false;
       },
@@ -977,13 +985,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   ) {
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
-    const end = this.resolveEffectiveFinishEnd(Date.now());
-    if (!(await this._stopCurrentFocusItem({
+    let finishedAt: Date | undefined;
+    const saved = await this._stopCurrentFocusItem({
       isSessionFinish: true,
-      end: end.getTime()
-    }))) {
-      return;
-    }
+      resolveEnd: () => {
+        finishedAt = this.resolveEffectiveFinishEnd(Date.now());
+        return finishedAt.getTime();
+      }
+    });
+    if (!saved || finishedAt === undefined) return;
+    const end = finishedAt;
     if (!session.isQuickStartOn)
       fullPageLoadingScreen.show("Finishing session...");
     try {
@@ -1017,14 +1028,20 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   /** Saves the old focus block and installs the new selection in one queued edit. */
   async startTask(id: IRecordId) {
-    await this._stopCurrentFocusItem({}, async () => {
-      const isBreaking = this.get().state === SessionState.BREAK_RUNNING;
-      const newFocus = { start: Date.now(), id };
-      currentFocusItem.set(newFocus);
-      this.modify({ currentFocusItem: newFocus }, { isPersist: false });
-      if (isBreaking) await this._resumeSession();
-      else await this.persist();
-    });
+    const pending = this.pendingFinish;
+    if (pending && pending.sessionId === this.get().currentSessionId) return;
+    await this._stopCurrentFocusItem(
+      { resolveEnd: () => this.resolveEffectiveFinishEnd(Date.now()).getTime() },
+      async () => {
+        const { state } = this.get();
+        if (state === SessionState.PRE_FINISHED) return;
+        const newFocus = { start: Date.now(), id };
+        currentFocusItem.set(newFocus);
+        this.modify({ currentFocusItem: newFocus }, { isPersist: false });
+        if (state === SessionState.BREAK_RUNNING) await this._resumeSession();
+        else await this.persist();
+      }
+    );
   }
 
   /** Stops the selection only after its active block is saved. */
@@ -1309,9 +1326,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) &&
       !(await this.finishSession({ isQuickStartSwitch: true }))
     ) return;
-    let n = this.reset();
+    const n = this.reset();
+    this.modify(n, { isPersist: false });
     focusItemsStore.reset();
     try {
+      if (!(await focusItemsStore.addObjective(objectiveId))) {
+        await this.persist();
+        return;
+      }
       let composition = {
         type: SessionCompositionType.COUNTUP,
         totalDuration: 0,
@@ -1336,7 +1358,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         },
         { isPersist: false }
       );
-      await focusItemsStore.addObjective(objectiveId);
       return this.startSession(true);
     } catch (err) {
       logger.error({ at: "quickStart", error: err });
