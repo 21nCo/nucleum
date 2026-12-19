@@ -12,6 +12,7 @@ export const config = {
   kit: "@21n/ui (client/ui)",
   kitDirs: ["client/ui/"],
   roots: ["client/", "apps/", "extensions/"],
+  excludeDirs: [],
   baseRef: "refs/remotes/origin/dev"
 };
 
@@ -29,7 +30,10 @@ const labelledTags = new Set([
   "link",
   "style"
 ]);
-const exemptMarker = /ui-kit-exempt:\s*(?!-->|\*\/)\S/;
+const exemptMarker =
+  /(?:<!--|\/\/|\/\*|^\s*\*)\s*ui-kit-exempt:\s*(?!-->|\*\/)\S/;
+const fixedToken = /(?<![\w-])fixed(?![\w-])/;
+const insetToken = /(?<![\w-])inset-0(?![\w-])/;
 
 /** Human-readable explanation for each rule. */
 export const rules = {
@@ -48,7 +52,8 @@ export function inScope(file) {
     sourceFile.test(file) &&
     !ignoredPath.test(file) &&
     config.roots.some((root) => file.startsWith(root)) &&
-    !config.kitDirs.some((dir) => file.startsWith(dir))
+    !config.kitDirs.some((dir) => file.startsWith(dir)) &&
+    !config.excludeDirs.some((dir) => file.startsWith(dir))
   );
 }
 
@@ -57,79 +62,121 @@ function blank(text) {
   return text.replace(/[^\r\n]/g, " ");
 }
 
-/** Hides Svelte script, style and comment blocks, leaving markup only. */
-function markupOnly(text) {
+/**
+ * Hides HTML comments, block comments and whole-line `//` comments, so text
+ * inside a comment never counts as a violation.
+ */
+function withoutComments(text) {
   return text.replace(
-    /<!--[\s\S]*?-->|<(script|style)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/g,
+    /<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm,
     blank
   );
 }
 
-/** Returns the end offset of a tag that starts at `start`, honoring quotes and braces. */
-function tagEnd(text, start) {
+/** Hides Svelte script and style blocks, leaving markup only. */
+function markupOnly(text) {
+  return text.replace(
+    /<(script|style)(?=[\s>])[^>]*>[\s\S]*?<\/\1\s*>/g,
+    blank
+  );
+}
+
+/** Returns the offset just past a braced expression that opens at `start`. */
+function expressionEnd(text, start) {
   let quote = "";
   let depth = 0;
   for (let i = start; i < text.length; i++) {
     const char = text[i];
     if (quote) {
-      if (char === quote) quote = "";
-    } else if (char === '"' || char === "'" || (depth > 0 && char === "`")) {
+      if (char === "\\") i++;
+      else if (char === quote) quote = "";
+    } else if (char === '"' || char === "'" || char === "`") {
       quote = char;
     } else if (char === "{") {
       depth++;
-    } else if (char === "}") {
-      depth = Math.max(0, depth - 1);
-    } else if (char === ">" && depth === 0) {
-      return i;
+    } else if (char === "}" && --depth === 0) {
+      return i + 1;
     }
   }
   return text.length;
 }
 
-/** Hides quoted values and braced expressions so only attribute names remain. */
-function attributeNames(attributes) {
-  let out = "";
+/**
+ * Reads an opening tag from `start` (just past its name) to its closing `>`.
+ * Returns the end offset and the attribute text with quoted values and braced
+ * expressions hidden, so only attribute names remain.
+ */
+function readTag(text, start) {
+  let names = "";
   let quote = "";
-  let depth = 0;
-  for (const char of attributes) {
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
     if (quote) {
       if (char === quote) quote = "";
-      out += char === "\n" ? "\n" : " ";
-    } else if (depth > 0) {
-      if (char === "{") depth++;
-      if (char === "}") depth--;
-      out += char === "\n" ? "\n" : " ";
+      names += char === "\n" ? "\n" : " ";
     } else if (char === '"' || char === "'") {
       quote = char;
-      out += " ";
+      names += " ";
     } else if (char === "{") {
-      depth++;
-      out += " ";
+      const end = expressionEnd(text, i);
+      names += blank(text.slice(i, end));
+      i = end - 1;
+    } else if (char === ">") {
+      return { end: i, names };
     } else {
-      out += char;
+      names += char;
     }
   }
-  return out;
+  return { end: text.length, names };
 }
 
-/** Finds raw controls and title attributes on plain elements in Svelte markup. */
-function markupViolations(markup, at) {
+/**
+ * Walks markup tag by tag. Text inside attribute values and, for Svelte,
+ * braced expressions in content is skipped, so `<input>` written as text is
+ * not a tag. Returns markup violations and the span of every tag.
+ */
+function scanMarkup(markup, svelte, at) {
   const found = [];
-  for (const match of markup.matchAll(/<([a-z][a-z0-9-]*)(?=[\s/>])/g)) {
-    const name = match[1];
-    const start = match.index + match[0].length;
-    const end = tagEnd(markup, start);
-    if (controlTags.has(name))
-      found.push(at("raw-control", match.index, `<${name}>`));
-    const names = attributeNames(markup.slice(start, end));
-    const title = /(?:^|\s)title\s*=/.exec(names);
-    if (title && !labelledTags.has(name))
-      found.push(at("title-tooltip", start + title.index, `<${name} title=>`));
+  const tags = [];
+  for (let i = 0; i < markup.length; i++) {
+    if (svelte && markup[i] === "{") {
+      i = expressionEnd(markup, i) - 1;
+      continue;
+    }
+    if (markup[i] !== "<") continue;
+    const name = /^<([A-Za-z][\w.-]*)(?=[\s/>])/.exec(
+      markup.slice(i, i + 64)
+    )?.[1];
+    if (!name) continue;
+    const start = i + name.length + 1;
+    const { end, names } = readTag(markup, start);
+    const raw = markup.slice(start, end);
+    tags.push([i, end]);
+    if (/^[a-z][a-z0-9-]*$/.test(name)) {
+      const hidden =
+        name === "input" &&
+        /(?:^|\s)type\s*=\s*["']?hidden["'\s/]/.test(`${raw} `);
+      if (controlTags.has(name) && !hidden)
+        found.push(at("raw-control", i, `<${name}>`));
+      const title = /(?:^|\s)title\s*=/.exec(names);
+      if (title && !labelledTags.has(name)) {
+        found.push(
+          at("title-tooltip", start + title.index, `<${name} title=>`)
+        );
+      }
+    }
+    if (fixedToken.test(raw) && insetToken.test(raw)) {
+      found.push({
+        ...at("hand-rolled-overlay", i, "fixed inset-0"),
+        endOffset: end
+      });
+    }
+    i = end;
   }
-  return found;
+  return { found, tags };
 }
 
-/** Finds class tokens, DOM calls and portals anywhere in the file text. */
+/** Finds class tokens, DOM calls and portals anywhere in comment-free text. */
 function textViolations(text, at) {
   const patterns = [
     [
@@ -144,11 +191,7 @@ function textViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /document\.body\.(?:append|appendChild|prepend|insertBefore)\(|target:\s*document\.body\b|\buse:portal\b/g
-    ],
-    [
-      "hand-rolled-overlay",
-      /(?<![\w-])fixed\s(?:[^"'`\n]*\s)?inset-0(?![\w-])|(?<![\w-])inset-0\s(?:[^"'`\n]*\s)?fixed(?![\w-])/g
+      /(?<![\w$.])document\.body\.(?:append|appendChild|prepend|insertBefore)\(|target:\s*document\.body\b|\buse:portal\b/g
     ]
   ];
   const found = [];
@@ -156,13 +199,27 @@ function textViolations(text, at) {
     for (const match of text.matchAll(pattern))
       found.push(at(rule, match.index, match[0]));
   }
+  let offset = 0;
+  for (const line of text.split("\n")) {
+    if (fixedToken.test(line) && insetToken.test(line)) {
+      found.push(
+        at(
+          "hand-rolled-overlay",
+          offset + line.search(fixedToken),
+          "fixed inset-0"
+        )
+      );
+    }
+    offset += line.length + 1;
+  }
   return found;
 }
 
 /**
- * Scans one file's text. Returns violations and the count of escaped ones.
- * A violation is escaped when its line, or the line above it, carries
- * `ui-kit-exempt: <reason>`.
+ * Scans one file's text. Returns violations and the number of escapes: the
+ * `ui-kit-exempt: <reason>` comments that exempt at least one violation. A
+ * comment exempts violations on its own line and the next line, and, when
+ * either of those lines is inside a tag, everything in that tag.
  */
 export function scanSource(file, text) {
   const lines = text.split("\n");
@@ -181,24 +238,52 @@ export function scanSource(file, text) {
   };
   const at = (rule, offset, match) => ({
     rule,
+    offset,
     line: lineOf(offset),
     match: match.trim()
   });
+  const code = withoutComments(text);
+  const svelte = file.endsWith(".svelte");
+  const markup = svelte || file.endsWith(".tsx");
+  const { found, tags } = markup
+    ? scanMarkup(svelte ? markupOnly(code) : code, svelte, at)
+    : { found: [], tags: [] };
+  const overlayTags = found
+    .filter(({ rule }) => rule === "hand-rolled-overlay")
+    .map(({ line, endOffset }) => [line, lineOf(endOffset)]);
   const candidates = [
-    ...(file.endsWith(".svelte") ? markupViolations(markupOnly(text), at) : []),
-    ...textViolations(text, at)
+    ...found,
+    ...textViolations(code, at).filter(
+      ({ rule, line }) =>
+        rule !== "hand-rolled-overlay" ||
+        !overlayTags.some(([from, to]) => line >= from && line <= to)
+    )
   ];
-  const exempt = (line) =>
-    exemptMarker.test(lines[line - 1] ?? "") ||
-    exemptMarker.test(lines[line - 2] ?? "");
+  const tagLines = tags.map(([start, end]) => [lineOf(start), lineOf(end)]);
+  const markers = new Set();
+  lines.forEach(
+    (line, index) => exemptMarker.test(line) && markers.add(index + 1)
+  );
+  const used = new Set();
   const violations = [];
-  let escapes = 0;
   for (const violation of candidates) {
-    if (exempt(violation.line)) escapes++;
-    else violations.push(violation);
+    const tag = tagLines.find(
+      ([from, to]) => violation.line >= from && violation.line <= to
+    );
+    const [from, to] = tag ?? [violation.line, violation.line];
+    let marker;
+    for (let line = from - 1; line <= to && !marker; line++)
+      if (markers.has(line)) marker = line;
+    if (marker) used.add(marker);
+    else
+      violations.push({
+        rule: violation.rule,
+        line: violation.line,
+        match: violation.match
+      });
   }
   violations.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
-  return { violations, escapes };
+  return { violations, escapes: used.size };
 }
 
 /** Runs git in `cwd` and returns stdout. */
@@ -251,6 +336,24 @@ function addedRanges(git, revision, pathspecs) {
 }
 
 /**
+ * Pairs an untracked file with the deleted base file it was most likely moved
+ * from before staging: one with identical content, else the only one with the
+ * same name.
+ */
+function renamedFrom(git, revision, cwd, file, deleted) {
+  if (!inScope(file) || !deleted.length) return undefined;
+  const hash = git("hash-object", "--", path.join(cwd, file)).trim();
+  const same = deleted.find(
+    (old) => git("rev-parse", `${revision}:${old}`).trim() === hash
+  );
+  if (same) return same;
+  const named = deleted.filter(
+    (old) => path.posix.basename(old) === path.posix.basename(file)
+  );
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/**
  * Compares each changed file with the base and reports violations a change
  * adds. Per file and rule, only the count above the base counts as new, so
  * moving or editing an existing violation does not fail the check.
@@ -277,13 +380,27 @@ export function checkNewViolations(cwd, base) {
       pathspecs: file === first ? [file] : [first, file]
     });
   }
+  const deleted = git(
+    "diff",
+    "--name-only",
+    "-z",
+    "--diff-filter=D",
+    revision,
+    "--"
+  )
+    .split("\0")
+    .filter((file) => file && inScope(file));
   for (const file of git(
     "ls-files",
     "--others",
     "--exclude-standard",
     "-z"
   ).split("\0")) {
-    if (file) changes.set(file, { pathspecs: [] });
+    if (file)
+      changes.set(file, {
+        oldFile: renamedFrom(git, revision, cwd, file, deleted),
+        pathspecs: []
+      });
   }
   const added = [];
   for (const [file, { oldFile, pathspecs }] of changes) {
@@ -421,7 +538,7 @@ if (
               `${file}:${line}: ${rule}: ${match} (${rules[rule]})`
           ),
           "",
-          "Use the kit's components. For a genuine exception, add `ui-kit-exempt: <reason>` on the line or the line above."
+          "Use the kit's components. For a genuine exception, add a `ui-kit-exempt: <reason>` comment on the line, on the line above, or inside the tag."
         ].join("\n")
       );
       process.exitCode = 1;

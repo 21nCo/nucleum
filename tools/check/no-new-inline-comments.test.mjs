@@ -149,7 +149,13 @@ test("checks additions against a Git base and ignores removed or existing commen
 
 test("reports a component exemption without a reason", () => {
   assert.deepEqual(
-    commentSpans("example.ts", "// ui-kit-exempt:\nconst value = 1;"),
-    [[1, 1]]
+    commentSpans(
+      "example.ts",
+      "// ui-kit-exempt:\n/* ui-kit-exempt: */\nconst value = 1;"
+    ),
+    [
+      [1, 1],
+      [2, 2]
+    ]
   );
 });

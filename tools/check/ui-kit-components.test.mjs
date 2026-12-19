@@ -1,15 +1,25 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
   checkNewViolations,
+  config,
   inScope,
   reportAll,
   scanSource
 } from "./ui-kit-components.mjs";
+
+const app = `${config.roots[0]}x/`;
+const kit = config.kitDirs[0];
 
 const violatingFixture = [
   '<script lang="ts">',
@@ -52,10 +62,7 @@ function write(cwd, file, text) {
 }
 
 test("flags every rule in a deliberately violating fixture", () => {
-  const { violations } = scanSource(
-    "client/features/x/Bad.svelte",
-    violatingFixture
-  );
+  const { violations } = scanSource(`${app}Bad.svelte`, violatingFixture);
   assert.deepEqual(
     violations.map(({ line, rule }) => `${line} ${rule}`),
     [
@@ -83,10 +90,98 @@ test("ignores colours, kit components and element names in scripts", () => {
     "<svelte:head><title>Page</title></svelte:head>",
     ""
   ].join("\n");
+  assert.deepEqual(scanSource(`${app}Ok.svelte`, source).violations, []);
+});
+
+test("flags raw controls and title tooltips in TSX markup", () => {
+  const source = [
+    "export const Bad = () => (",
+    '  <button title="Save" onClick={() => save(<Thing />)}>Save</button>',
+    ");",
+    ""
+  ].join("\n");
   assert.deepEqual(
-    scanSource("client/features/x/Ok.svelte", source).violations,
-    []
+    scanSource(`${app}Bad.tsx`, source).violations.map(
+      ({ line, rule }) => `${line} ${rule}`
+    ),
+    ["2 raw-control", "2 title-tooltip"]
   );
+});
+
+test("skips element names inside attribute values, expressions and comments", () => {
+  const source = [
+    '<Button title={"Use <input> for uploads"} label="<select>" />',
+    '<p>{"<button>"} {"<textarea>"}</p>',
+    '<!-- <div class="z-[1000] fixed inset-0"></div> -->',
+    "<script>",
+    "  /**",
+    '   * document.createElement("input") and text-[13px]',
+    "   */",
+    "  // document.body.appendChild(node)",
+    "  pipWindow.document.body.append(player);",
+    "</script>",
+    ""
+  ].join("\n");
+  assert.deepEqual(scanSource(`${app}Text.svelte`, source).violations, []);
+});
+
+test("reads attributes past quoted braces and finds overlays across lines", () => {
+  const source = [
+    "<span",
+    '  data-label={"}"}',
+    '  title="Help"',
+    ">x</span>",
+    '<div class={cn("fixed", "inset-0")}></div>',
+    "<div",
+    '  class="fixed',
+    "    bg-black/40",
+    '    inset-0"',
+    "></div>",
+    ""
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(`${app}Tags.svelte`, source).violations.map(
+      ({ line, rule }) => `${line} ${rule}`
+    ),
+    ["3 title-tooltip", "5 hand-rolled-overlay", "6 hand-rolled-overlay"]
+  );
+});
+
+test("an escape comment covers a whole tag and counts once", () => {
+  const source = [
+    "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
+    "<span",
+    '  class="truncate z-[5]"',
+    "  title={name}",
+    ">{name}</span>",
+    "<!-- ui-kit-exempt: native file picker -->",
+    '<input type="file" /><button>Send</button>',
+    "<script>",
+    '  const note = "ui-kit-exempt: not a comment"; document.createElement("button");',
+    "</script>",
+    ""
+  ].join("\n");
+  const result = scanSource(`${app}Escape.svelte`, source);
+  assert.equal(result.escapes, 2);
+  assert.deepEqual(
+    result.violations.map(({ line, rule }) => `${line} ${rule}`),
+    ["9 raw-control"]
+  );
+});
+
+test("an unstaged move keeps its existing violations", () => {
+  const { cwd, base } = repoWith({
+    [`${app}Before.svelte`]: "<button>a</button>\n<select></select>\n"
+  });
+  try {
+    renameSync(
+      path.join(cwd, `${app}Before.svelte`),
+      path.join(cwd, `${app}After.svelte`)
+    );
+    assert.deepEqual(checkNewViolations(cwd, base), []);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("an inline escape with a reason exempts its line and the next", () => {
@@ -96,7 +191,7 @@ test("an inline escape with a reason exempts its line and the next", () => {
     "<button>x</button> <!-- ui-kit-exempt: -->",
     ""
   ].join("\n");
-  const result = scanSource("client/features/x/File.svelte", source);
+  const result = scanSource(`${app}File.svelte`, source);
   assert.equal(result.escapes, 1);
   assert.deepEqual(
     result.violations.map(({ line }) => line),
@@ -105,41 +200,36 @@ test("an inline escape with a reason exempts its line and the next", () => {
 });
 
 test("scopes the check to app code outside the kit and tests", () => {
-  assert.equal(inScope("client/features/x/A.svelte"), true);
-  assert.equal(inScope("client/features/x/a.ts"), true);
-  assert.equal(inScope("client/ui/elements/button/Button.svelte"), false);
-  assert.equal(inScope("client/features/x/a.test.ts"), false);
-  assert.equal(inScope("tests/fixtures/A.svelte"), false);
-  assert.equal(inScope("server/a.ts"), false);
-  assert.equal(inScope("client/features/x/a.css"), false);
+  assert.equal(inScope(`${app}A.svelte`), true);
+  assert.equal(inScope(`${app}a.ts`), true);
+  assert.equal(inScope(`${kit}Button.svelte`), false);
+  assert.equal(inScope(`${app}a.test.ts`), false);
+  assert.equal(inScope(`${app}tests/A.svelte`), false);
+  assert.equal(inScope("not-an-app-root/a.ts"), false);
+  assert.equal(inScope(`${app}a.css`), false);
+  for (const dir of config.excludeDirs) {
+    assert.equal(inScope(`${dir}A.svelte`), false);
+  }
 });
 
 test("blocks only violations a change adds", () => {
   const existing = '<button>old</button>\n<span title="old">x</span>\n';
   const { cwd, git, base } = repoWith({
-    "client/features/x/Old.svelte": existing,
-    "client/features/x/Moved.svelte": "<button>a</button>\n"
+    [`${app}Old.svelte`]: existing,
+    [`${app}Moved.svelte`]: "<button>a</button>\n"
   });
   try {
     assert.deepEqual(checkNewViolations(cwd, base), []);
     write(
       cwd,
-      "client/features/x/Old.svelte",
+      `${app}Old.svelte`,
       `<p>intro</p>\n${existing.replace("old</button>", "older</button>")}`
     );
-    git(
-      "mv",
-      "client/features/x/Moved.svelte",
-      "client/features/x/Renamed.svelte"
-    );
+    git("mv", `${app}Moved.svelte`, `${app}Renamed.svelte`);
     assert.deepEqual(checkNewViolations(cwd, base), []);
-    write(
-      cwd,
-      "client/features/x/Old.svelte",
-      `${existing}<button>new</button>\n`
-    );
-    write(cwd, "client/features/x/New.svelte", violatingFixture);
-    write(cwd, "client/ui/elements/Button.svelte", "<button>kit</button>\n");
+    write(cwd, `${app}Old.svelte`, `${existing}<button>new</button>\n`);
+    write(cwd, `${app}New.svelte`, violatingFixture);
+    write(cwd, `${kit}Button.svelte`, "<button>kit</button>\n");
     const added = checkNewViolations(cwd, base);
     assert.deepEqual(
       added
@@ -152,7 +242,7 @@ test("blocks only violations a change adds", () => {
       11
     );
     assert.equal(
-      added.some(({ file }) => file.startsWith("client/ui/")),
+      added.some(({ file }) => file.startsWith(kit)),
       false
     );
   } finally {
@@ -162,9 +252,9 @@ test("blocks only violations a change adds", () => {
 
 test("reports existing violations and escapes across tracked files", () => {
   const { cwd } = repoWith({
-    "client/features/x/A.svelte":
+    [`${app}A.svelte`]:
       "<button>a</button>\n<!-- ui-kit-exempt: test -->\n<select></select>\n",
-    "client/ui/B.svelte": "<button>kit</button>\n"
+    [`${kit}B.svelte`]: "<button>kit</button>\n"
   });
   try {
     const report = reportAll(cwd);

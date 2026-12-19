@@ -11,12 +11,16 @@
   `<select>` and `<textarea>`, native `title=` tooltips, arbitrary `text-[..]`
   sizes and `z-[..]` values, and hand-rolled portals or `fixed inset-0` overlays
   that a change adds in Svelte and TS files under `client/`, `apps/` and
-  `extensions/`, outside `client/ui` and tests. Per file and rule it counts
-  only violations above the base, so existing ones and moved or edited lines
-  pass. A genuine exception carries `ui-kit-exempt: <reason>` on the line or the
-  line above (`<!-- ... -->` in markup, `//` in scripts). The base works as for
-  the inline-comment check. `npm run report:ui-kit-components` lists every
-  existing violation and counts the escapes (`--report --json` for JSON).
+  `extensions/`, outside `client/ui` and tests. Comments, attribute values and
+  braced expressions don't count. Per file and rule it counts only violations
+  above the base, so existing ones and moved (even unstaged) or edited lines
+  pass. A genuine exception carries a `ui-kit-exempt: <reason>` comment
+  (`<!-- ... -->` in markup, `//` in scripts and inside tags): it covers its own
+  line, the next line and, when either is inside a tag, the whole tag. The base
+  works as for the inline-comment check; CI runs it as the `ui-kit-components`
+  job of the UI kit components workflow. `npm run report:ui-kit-components`
+  lists every existing violation and counts the escape comments
+  (`--report --json` for JSON).
 - `node tools/check/architecture.mjs --graph`: observed resolved imports, including type-only and app-host edges.
 
 The owner matrix is acyclic; neither file-level cycles nor aggregate npm peer

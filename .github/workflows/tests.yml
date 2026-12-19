@@ -54,31 +54,6 @@ jobs:
           BASE_REF: ${{ github.base_ref || github.ref_name }}
         run: npm --workspace @21n/account-service run openapi:check -- --base "origin/${BASE_REF}"
 
-  ui-kit-components:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - name: Check new raw controls and styling outside @21n/ui
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
-            BASE_SHA=HEAD^
-          fi
-          node tools/check/ui-kit-components.mjs --base "$BASE_SHA"
-      - name: Report existing violations
-        if: always()
-        run: node tools/check/ui-kit-components.mjs --report >> "$GITHUB_STEP_SUMMARY"
-
   vitest:
     runs-on: ubuntu-latest
     permissions:
