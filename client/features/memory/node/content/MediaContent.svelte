@@ -29,6 +29,7 @@
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import FileUploadFailedIndicator from "@nucleum/features/memory/node/content/FileUploadFailedIndicator.svelte";
+  import { fileStore } from "@nucleum/shared-state/files/file.store";
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
@@ -97,6 +98,27 @@
       }
     });
   }
+
+  /** The screenshot's file record, as the note stores it. */
+  const screenshotSource = $derived(
+    $node.contentType === NodeType.WEB_SCREENSHOT
+      ? ($node.body as { file?: string } | undefined)?.file
+      : undefined
+  );
+  /** The screenshot's FileFn upload id, which its upload failure notice watches. */
+  let screenshotUploadId = $state<string | undefined>(undefined);
+  $effect(() => {
+    const source = screenshotSource;
+    screenshotUploadId = undefined;
+    if (!source) return;
+    let isCurrent = true;
+    void fileStore.refresh(source).then((file) => {
+      if (isCurrent) screenshotUploadId = file?.fileId ?? undefined;
+    });
+    return () => {
+      isCurrent = false;
+    };
+  });
 
   /** An image or screenshot note, whose image opens at full size. */
   const isImageNote = $derived(
@@ -278,7 +300,7 @@
     </div>
     {#if $node.contentType === NodeType.WEB_SCREENSHOT}
       <FileUploadFailedIndicator
-        fileId={($node.body as { file?: string } | undefined)?.file}
+        fileId={screenshotUploadId}
         class="w-fit"
       />
     {/if}
