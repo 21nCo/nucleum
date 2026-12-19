@@ -18,6 +18,8 @@ describe("resolveUrlData", () => {
     ["a listed host inside another host", "https://memotron.io.evil.com/"],
     ["a listed host given as the user name", "https://memotron.io@evil.com/"],
     ["user info in front of a pattern entry", "https://github.com@evil.com/x"],
+    ["a pattern host followed by another domain", "https://github.com.evil.com/"],
+    ["an encoded pattern host followed by another domain", "https://%67ithub.com.evil.com/"],
     ["plain text", "not a link"]
   ])("does not match %s", (_case, url) => {
     expect(resolveUrlData(url)).toBeUndefined();

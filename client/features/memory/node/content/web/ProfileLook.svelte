@@ -49,8 +49,14 @@
     } catch {
       return "";
     }
-    /** A YouTube channel's @handle comes before tabs such as /videos. */
-    const name = segments.find((segment) => segment.startsWith("@")) ?? segments.at(-1);
+    /**
+     * A YouTube channel's @handle comes before tabs such as /videos; a
+     * channel linked by its id has no handle to show.
+     */
+    const atSegment = segments.find((segment) => segment.startsWith("@"));
+    const name =
+      atSegment ??
+      (node.contentType === NodeType.YOUTUBE_CHANNEL ? undefined : segments.at(-1));
     return name ? `@${name.replace(/^@/, "")}` : "";
   });
   const avatar = $derived<string | undefined>(

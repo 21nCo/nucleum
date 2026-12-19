@@ -254,7 +254,7 @@ const urlMap = [
     isIframeable: true
   },
   {
-    domain: /^https?:\/\/(?:gist\.|)github\.com/,
+    domain: /^https?:\/\/(?:gist\.)?github\.com(?:[/?#:]|$)/,
     faviconUrl: "https://github.githubassets.com/favicons/favicon.svg",
     isIframeable: false
   },

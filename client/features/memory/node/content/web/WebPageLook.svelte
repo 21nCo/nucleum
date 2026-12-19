@@ -46,9 +46,8 @@
 
   /**
    * Pages known to load in a frame offer a live preview, as before. Only
-   * providers on that list load, in a sandbox that keeps the page from
-   * navigating the app; it keeps the provider's own origin so its embeds can
-   * sign in and store settings.
+   * providers on that list load, in a sandbox with an opaque origin, so the
+   * frame can never act as the app, even if it navigates elsewhere.
    */
   const isLivePreviewable = $derived(
     !!node.url &&
@@ -123,7 +122,7 @@
       src={node.url}
       title="Live preview of {title}"
       class="absolute inset-0 w-full h-full border-0 bg-bgs1"
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
+      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
       allowfullscreen
     ></iframe>
