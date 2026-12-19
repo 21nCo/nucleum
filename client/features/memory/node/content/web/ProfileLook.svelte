@@ -161,7 +161,7 @@
         {#if handle}<span class="text-base text-fgs2">{handle}</span>{/if}
         {#if bio}<p class="text-b2 text-fgs2 line-clamp-2 max-w-2xl">{bio}</p>{/if}
         {#if countLabel}<span class="text-b3 text-fgs3">{countLabel}</span>{/if}
-        <div class={cn("flex pt-1", $shape.isFramed ? "-ml-2" : "h-10 border border-brs2 w-fit")}>
+        <div class={cn("flex", $shape.isFramed ? "pt-1 -ml-2" : "mt-1 h-10 border border-brs2 w-fit")}>
           {@render openButton()}
         </div>
       </div>

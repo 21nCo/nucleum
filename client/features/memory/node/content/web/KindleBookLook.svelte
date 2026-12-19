@@ -146,7 +146,7 @@
         <h2 class="text-h1 font-medium text-fgs1 line-clamp-2">{node.label}</h2>
         {#if author}<span class="text-base text-fgs2">{author}</span>{/if}
         {#if meta}<span class="text-b3 text-fgs3">{meta}</span>{/if}
-        <div class={cn("flex pt-1", $shape.isFramed ? "-ml-2" : "h-10 border border-brs2 w-fit")}>
+        <div class={cn("flex", $shape.isFramed ? "pt-1 -ml-2" : "mt-1 h-10 border border-brs2 w-fit")}>
           {@render openButton()}
         </div>
       </div>
