@@ -24,6 +24,9 @@
   import { Variants } from "@iterbar/svelte";
   import MediaOverlay from "@nucleum/features/memory/node/content/MediaOverlay.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import FileView from "@21n/ui/compositions/files/FileView.svelte";
+  import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
+  import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   let {
     node,
@@ -66,7 +69,11 @@
 
   /** Opens an image note's image over the app when it is clicked. */
   function onMainClick(event: MouseEvent) {
-    if ($node.contentType !== NodeType.IMAGE) return;
+    if (
+      $node.contentType !== NodeType.IMAGE &&
+      $node.contentType !== NodeType.WEB_SCREENSHOT
+    )
+      return;
     const target = event.target;
     if (!(target instanceof HTMLImageElement) || !target.currentSrc) return;
     overlay = { src: target.currentSrc, kind: "image" };
@@ -99,18 +106,14 @@
       case NodeType.YOUTUBE_SHORT:
       case NodeType.YOUTUBE_BOOKMARK:
         return "YouTube";
-      case NodeType.AUDIO:
-        return "Audio";
       case NodeType.PDF:
         return "PDF";
       default:
         return undefined;
     }
   });
-  /** A PDF or audio note fills the frame's height; a video keeps its own. */
-  const isFillMedia = $derived(
-    $node.contentType === NodeType.PDF || $node.contentType === NodeType.AUDIO
-  );
+  /** A PDF fills the frame's height; a video keeps its own. */
+  const isFillMedia = $derived($node.contentType === NodeType.PDF);
 
   function contextEventListener(event: string, data: any) {
     if (event === "pdf-trace-click" || event === "yt-trace-click") {
@@ -182,6 +185,41 @@
     </div>
   </div>
 {/snippet}
+
+{#snippet printScreenshot()}
+  {@const file = ($node.body as { file?: string } | undefined)?.file}
+  <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
+    <div class="flex min-h-0 max-w-full items-center justify-center">
+      {#if file}
+        <FileView
+          id={file}
+          bind:renderingDetails
+          class={cn(
+            "max-w-full max-h-full !object-contain border border-brs2 shadow-md bg-bgs1 p-2",
+            $shape.isRounded ? "rounded-2xl" : "rounded-lg"
+          )}
+        />
+      {/if}
+    </div>
+    <div class="flex items-center gap-2 text-b3 text-fgs3 shrink-0">
+      <span class="text-fgs2 truncate max-w-80">{$node.label}</span>
+      {#if renderingDetails?.originalWidth}
+        <span>·</span>
+        <span>{@render sizeText()}</span>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet todayContent()}
+  {@render resolver("!object-contain")}
+{/snippet}
+{#snippet webCard()}<WebPageLook node={$node as any} look="card" />{/snippet}
+{#snippet webCover()}<WebPageLook node={$node as any} look="cover" />{/snippet}
+{#snippet webSplit()}<WebPageLook node={$node as any} look="split" />{/snippet}
+{#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
+{#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
+{#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}
 
 {#snippet mediaCaption(isOnDark: boolean)}
   <div
@@ -283,7 +321,9 @@
       bind:this={mainEl}
       onclick={onMainClick}
       class={cn("relative flex justify-center min-w-96 flex-1", {
-        "[&_img]:cursor-zoom-in": $node.contentType === NodeType.IMAGE,
+        "[&_img]:cursor-zoom-in":
+          $node.contentType === NodeType.IMAGE ||
+          ($node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed),
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
@@ -294,6 +334,65 @@
     >
       {#if $node.contentType === NodeType.IMAGE && $shape.isFramed}
         {@render printImage()}
+      {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
+        {@render printScreenshot()}
+      {:else if $node.contentType === NodeType.WEB_PAGE && $shape.isFramed}
+        <div class="flex w-full h-full items-center justify-center">
+          <Variants
+            slot="web-page-view"
+            variants={{
+              card: { snippet: webCard },
+              cover: { snippet: webCover },
+              split: { snippet: webSplit },
+              today: { snippet: todayContent }
+            }}
+            descriptions={{
+              card: "After Dub's link preview: a card with the page image, title, description, domain and a Visit button",
+              cover: "After Cosmos and Savee: the page image fills a rounded stage, title and domain over a dark fade",
+              split: "After Telescope: the image on the left, title, description, domain and Visit on the right",
+              today: "Today's preview, for comparison"
+            }}
+            default="card"
+          />
+        </div>
+      {:else if ($node.contentType === NodeType.WEB_TEXT_BOOKMARK || $node.contentType === NodeType.KINDLE_HIGHLIGHT) && $shape.isFramed}
+        <div class="flex w-full h-full items-center justify-center">
+          {#if $node.contentType === NodeType.WEB_TEXT_BOOKMARK}
+            <Variants
+              slot="text-clip-view"
+              variants={{
+                quote: { snippet: clipQuote },
+                context: { snippet: clipContext },
+                card: { snippet: clipCard },
+                today: { snippet: todayContent }
+              }}
+              descriptions={{
+                quote: "After Literal: the passage as a large serif quote with a bar in its highlight colour and a source chip",
+                context: "After mymind and Voicenotes: the passage highlighted inside the text around it, in a reading card",
+                card: "After Matter: a card with the source on top, the passage, and a footer with when it was saved and actions",
+                today: "Today's clip, for comparison"
+              }}
+              default="quote"
+            />
+          {:else}
+            <Variants
+              slot="kindle-highlight-view"
+              variants={{
+                quote: { snippet: clipQuote },
+                context: { snippet: clipContext },
+                card: { snippet: clipCard },
+                today: { snippet: todayContent }
+              }}
+              descriptions={{
+                quote: "After Literal: the passage as a large serif quote, with the book's cover, title, author and page below",
+                context: "After mymind: the passage in a reading card under the book title, author and location, with your note",
+                card: "After Matter: a card with the book cover and author on top, the passage, and its location and actions",
+                today: "Today's highlight, for comparison"
+              }}
+              default="quote"
+            />
+          {/if}
+        </div>
       {:else if mediaKind && $shape.isFramed}
         <Variants
           slot="media-frame"

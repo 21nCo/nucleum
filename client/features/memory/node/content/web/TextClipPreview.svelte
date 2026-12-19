@@ -2,9 +2,8 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
   import { type INode } from "@nucleum/features/memory/node/node.type";
-  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import { cn } from "@21n/ui/environment/presentation";
-  import { convertToRGBA } from "@21n/ui/environment/colors";
+  import { resolveClipHighlightColor } from "@nucleum/features/memory/node/content/web/clip-highlight";
   import { truncateString } from "@21n/shared-utils/text.utils";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
@@ -44,34 +43,8 @@
     $hideHighlightColors ? undefined : resolveTextHighlightColor(node)
   );
 
-  function getKindleHighlightRGBA(color: string, opacity: number) {
-    const colorMap: Record<string, string> = {
-      blue: "0, 0, 255",
-      green: "0, 255, 0",
-      yellow: "255, 255, 0",
-      orange: "255, 128, 0",
-      pink: "255, 0, 255"
-    };
-    return `rgba(${colorMap[color]}, ${opacity})`;
-  }
-
   function resolveTextHighlightColor(item: any) {
-    if (
-      item.contentType === NodeType.WEB_TEXT_BOOKMARK &&
-      item.body.highlighterId
-    ) {
-      const color = $highlightStore?.highlighters?.find(
-        (x) => x.id === item.body.highlighterId
-      )?.color;
-      return color ? convertToRGBA(color, 0.4) : undefined;
-    } else if (
-      item.contentType === NodeType.KINDLE_HIGHLIGHT &&
-      item.body.color
-    ) {
-      return getKindleHighlightRGBA(item.body.color, 0.3);
-    } else {
-      return undefined;
-    }
+    return resolveClipHighlightColor(item, $highlightStore?.highlighters);
   }
 
   async function copyTextContent() {
