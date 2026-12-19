@@ -8,6 +8,7 @@ import {
   runCommand
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
+import { ensureOfflineSessionId } from "../../utils/repo-fs";
 import { openResourceRecord } from "../../utils/resource-matrix";
 import {
   assertSearchOrCommandBarInputVisible,
@@ -18,6 +19,10 @@ import {
   listEnabledSettingsPanels,
   openDeclaredSettingsPanel
 } from "../../utils/settings-contracts";
+
+const offlineTest = test.extend({
+  storageState: { cookies: [], origins: [] }
+});
 
 function isNucleumProject(projectName: string) {
   return projectName === Product.NUCLEUM;
@@ -910,7 +915,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await page.keyboard.press("Escape");
   });
 
-  test("Keyboard shortcuts: See hot keys opens, verify each shortcut listed, then verify G C/G L/G F/G O/G P/[/Space trigger actions", async ({
+  offlineTest("Keyboard shortcuts: See hot keys opens, verify each shortcut listed, then verify G C/G L/G F/G O/G P/[/Space trigger actions", async ({
     page
   }, testInfo) => {
     test.skip(
@@ -918,7 +923,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared hot-key matrix is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await page.addInitScript(ensureOfflineSessionId);
+    await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+    await expectCurrentSurfaceVisible(page, "calendar.layout.classic");
     const appearanceDrawer = await openInterfaceSettings(page);
 
     const menuBarContainer = page.getByTestId("toggle-hide-menu-bar");
