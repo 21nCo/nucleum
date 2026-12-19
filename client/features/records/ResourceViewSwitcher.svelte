@@ -142,7 +142,7 @@
     )
       return undefined;
     const item = (contextMenuResolver?.() ?? [])
-      .flatMap((group) => group.items)
+      .flatMap((group) => group.items ?? [])
       .find((menuItem) => String(menuItem.value) === active);
     return {
       value: active,
