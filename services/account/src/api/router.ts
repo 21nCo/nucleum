@@ -300,11 +300,11 @@ function inactiveListNote(contract: InterfaceResourceContract): string {
   if (!contract.filters.includes('isArchived')) return '';
   const archived = ' Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves.';
   if (!inheritsInactive(contract.resource)) return archived;
-  return `${archived} A record under an archived parent that is not archived itself is left out unless ` +
+  return `${archived} A record under an archived or trashed parent that is not archived itself is left out unless ` +
     '`includeInactiveAncestors=true` is given.';
 }
 
-/** The list parameter that keeps records under an archived ancestor, on resources whose records inherit it. */
+/** The list parameter that keeps records under an archived or trashed ancestor, on resources whose records inherit it. */
 const INACTIVE_ANCESTORS_PARAMETER = 'includeInactiveAncestors';
 
 function offersInactiveAncestors(contract: InterfaceResourceContract): boolean {
@@ -385,8 +385,9 @@ function listParameters(
           [INACTIVE_ANCESTORS_PARAMETER]: {
             type: 'boolean',
             default: false,
-            description: 'Also list records under an archived parent. Archived records themselves still need ' +
-              '`isArchived=true`, which already lists them whatever their parent.'
+            description: 'Also list records under an inactive (archived or trashed) parent. Archived records ' +
+              'themselves still need `isArchived=true`, which already lists them whatever their parent; trashed ' +
+              'records are never listed.'
           }
         }
       : {}),
@@ -681,10 +682,11 @@ async function listRecords(
 }
 
 /**
- * DataFn leaves archived records, and records under an archived ancestor,
- * out of every read unless asked. A list filtered on isArchived=true asks for
- * archived records wherever they sit; includeInactiveAncestors adds the
- * records under an archived ancestor and keeps archived records out.
+ * DataFn leaves archived records, and records under an archived or trashed
+ * ancestor, out of every read unless asked. A list filtered on
+ * isArchived=true asks for archived records wherever they sit;
+ * includeInactiveAncestors adds the records under an inactive ancestor and
+ * keeps archived records out. Trashed records stay hidden either way.
  */
 function listMetadata(archived: boolean, includeAncestors: boolean): Row | undefined {
   if (archived) return INCLUDE_INACTIVE;

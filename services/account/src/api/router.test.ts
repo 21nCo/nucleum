@@ -668,14 +668,14 @@ describe('v1 archived records and references', () => {
     expect(again.headers.get('idempotent-replayed')).toBe('true');
   });
 
-  it('lists a record under an archived parent only with includeInactiveAncestors=true, as the list describes', async () => {
+  it('lists a record under an archived or trashed parent only with includeInactiveAncestors=true, as the list describes', async () => {
     const spec = JSON.parse(readFileSync(new URL('../../openapi/pointron.json', import.meta.url), 'utf8')) as {
       paths: Record<string, { get?: { description?: string; parameters?: { name: string; schema?: unknown }[] } }>;
     };
     const operation = spec.paths['/v1/pointron/tasks']?.get;
     expect(String(operation?.description)).toContain('lists the records that are archived themselves');
     expect(String(operation?.description))
-      .toContain('A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.');
+      .toContain('A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.');
     expect(operation?.parameters?.find((parameter) => parameter.name === 'includeInactiveAncestors')?.schema)
       .toMatchObject({ type: 'boolean', default: false });
     const child = await json(await call('/v1/pointron/tasks', actors.pointronWrite, {
@@ -703,6 +703,23 @@ describe('v1 archived records and references', () => {
     expect(withAncestors).not.toContain('task:archived-child');
     expect(await list('includeInactiveAncestors=true&isArchived=true&')).toEqual(archivedList);
     expect(await list('includeInactiveAncestors=true&', 'nucleum', actors.nucleumWrite)).toContain(childId);
+
+    const trashed = await call('/datafn/mutation', actors.cookie, {
+      body: [
+        insert('objective', 'objective:trashed', { label: 'Trashed goal', type: 'goal', status: 'active' }),
+        insert('task', 'task:trashed-parent', { label: 'Under a trashed goal', dateUnix: 1_700_000_000_000, objectiveId: 'objective:trashed' }),
+        insert('task', 'task:trashed-itself', {
+          label: 'Trashed under an archived goal', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived'
+        }),
+        mutation('objective', 'trash', 'objective:trashed', {}),
+        mutation('task', 'trash', 'task:trashed-itself', {})
+      ]
+    });
+    expect(trashed.status).toBe(200);
+    expect(await list('')).not.toContain('task:trashed-parent');
+    const inactive = await list('includeInactiveAncestors=true&');
+    expect(inactive).toContain('task:trashed-parent');
+    expect(inactive).not.toContain('task:trashed-itself');
 
     await problem(await call('/v1/memotron/tasks?includeInactiveAncestors=true', actors.memotronRead), 404, 'not_found');
     await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=true', actors.memotronRead), 403, 'insufficient_scope');

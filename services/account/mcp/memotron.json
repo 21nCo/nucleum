@@ -713,7 +713,7 @@
     {
       "name": "list_nodes",
       "title": "List nodes",
-      "description": "List nodes. Notes, links and other memory nodes. Requires memotron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
+      "description": "List nodes. Notes, links and other memory nodes. Requires memotron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -740,7 +740,7 @@
           "includeInactiveAncestors": {
             "type": "boolean",
             "default": false,
-            "description": "Also list records under an archived parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent."
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1235,5 +1235,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "23a9e6e3dada51b9fa014336bc89c08e75585183d0d8e87596b7a604176b9a94"
+  "hash": "bb46b17b19a49f5ddfd2d9b53fd712de2cc3f34b68d450d80dbe82811e26f39b"
 }

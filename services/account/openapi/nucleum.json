@@ -2671,7 +2671,7 @@
     },
     "/v1/nucleum/nodes": {
       "get": {
-        "description": "Notes, links and other memory nodes. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
+        "description": "Notes, links and other memory nodes. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
         "operationId": "listNodes",
         "parameters": [
           {
@@ -2698,7 +2698,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "description": "Also list records under an archived parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent.",
+              "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed.",
               "type": "boolean"
             }
           },
@@ -3662,7 +3662,7 @@
     },
     "/v1/nucleum/objectives": {
       "get": {
-        "description": "Goals, projects and routines with optional parents. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
+        "description": "Goals, projects and routines with optional parents. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
         "operationId": "listObjectives",
         "parameters": [
           {
@@ -3680,7 +3680,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "description": "Also list records under an archived parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent.",
+              "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed.",
               "type": "boolean"
             }
           },
@@ -7780,7 +7780,7 @@
     },
     "/v1/nucleum/tasks": {
       "get": {
-        "description": "Dated tasks, optionally under an objective. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
+        "description": "Dated tasks, optionally under an objective. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
         "operationId": "listTasks",
         "parameters": [
           {
@@ -7807,7 +7807,7 @@
             "required": false,
             "schema": {
               "default": false,
-              "description": "Also list records under an archived parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent.",
+              "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed.",
               "type": "boolean"
             }
           },
