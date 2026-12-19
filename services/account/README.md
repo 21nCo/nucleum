@@ -573,17 +573,19 @@ secrets. It does not need Workers Route edit permissions.
    web app. Tabs opened before the frontend rollout need a reload to pick up the
    SDK that sends the CSRF header required by AuthFn 0.10.0.
 
-On `dev`, [Account Service Deploy](../../.github/workflows/account-service-deploy.yml)
-runs the three frontend deployments at the same commit before activating the
-account Worker. It checks that each reported frontend Worker version is serving
-100% of traffic. Delayed, failed or mismatched frontend deployments hold account
-activation. Manual account deploys from `dev` use the same gate. Standalone
-manual dev frontend deploys share the rollout lock and verify the same client
-version. Use the current `dev` commit for retries and launch a fresh run if an
-older run was superseded or its deployment records expired. For the first
-coordinated rollout, let earlier dev deploys finish and retry from current
-`dev` if the gate reports another run. Use the coordinated workflow for dev
-deployments and retries.
+### Coordinated dev rollout
+
+On a push to `dev` or a manual dev run of [Account Service Deploy](../../.github/workflows/account-service-deploy.yml),
+the workflow applies the regional DataFn and AuthFn migrations, deploys the
+lookup and regional account Workers, then deploys Nucleum, Memotron, and
+Pointron from the same commit. Each stage starts after the previous one
+succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,
+and `euwest`. Account releases must serve the existing frontends during the rollout.
+
+The dev phases check the current `dev` commit before writing. Use the
+coordinated workflow for dev releases and start a fresh run if `dev` has moved.
+Standalone manual dev frontend deploys share the rollout lock and check the
+current dev commit and AuthFn client version.
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it
