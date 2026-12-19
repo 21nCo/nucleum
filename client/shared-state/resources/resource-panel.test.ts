@@ -26,8 +26,7 @@ beforeEach(() => {
     readPanel: mocks.read,
     writePanel: mocks.write,
     close: vi.fn(),
-    goBack: vi.fn(),
-    maximize: vi.fn()
+    goBack: vi.fn()
   });
 });
 

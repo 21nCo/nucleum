@@ -1,17 +1,23 @@
 import { getCapabilityFields, resolveCapabilities } from "@datafn/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { nucleumDatafnSchema } from "./datafn";
 import { resolveProductTableNames } from "./features";
 import {
   interfaceApps,
   interfaceContract,
   interfaceInternalResources,
+  interfaceReadOnlyStates,
   interfaceResources,
   isInterfaceOperationAllowed,
+  resolveInterfaceClearFields,
   resolveInterfaceResources,
+  resolveInterfaceRowStates,
   resolveInterfaceSharedFilter,
+  resolveInterfaceUpdatePolicy,
   resolveInterfaceVisibleTypes,
   type InterfaceExposedResource,
+  type InterfaceFieldName,
+  type InterfaceReadOnlyState,
   type InterfaceResourceContract
 } from "./interfaces";
 import { Product } from "./product.type";
@@ -420,5 +426,98 @@ describe("per-app interface contract", () => {
         [...interfaceContract[app].resources]
       );
     }
+  });
+});
+
+describe("read-only row policy", () => {
+  it.each(exposedNames)(
+    "declares for %s every read-only state its fields hold when it offers updates, and none otherwise",
+    (name) => {
+      const contract = contractOf(name);
+      const fields = schemaFields(name);
+      const supported = (Object.keys(interfaceReadOnlyStates) as InterfaceReadOnlyState[])
+        .filter((state) => fields.has(interfaceReadOnlyStates[state].field));
+      expect([...contract.readOnly]).toEqual(contract.update === false ? [] : supported);
+    }
+  );
+
+  it("names the row states a stored row is in", () => {
+    const node = interfaceResources.node;
+    expect(resolveInterfaceRowStates(node, { isLocked: false, isArchived: false, trashedAt: null })).toEqual([]);
+    expect(resolveInterfaceRowStates(node, {})).toEqual([]);
+    expect(resolveInterfaceRowStates(node, { isLocked: true, isArchived: true, trashedAt: 1 }))
+      .toEqual(["locked", "archived", "trashed"]);
+    expect(resolveInterfaceRowStates(interfaceResources.task, { isLocked: true })).toEqual([]);
+  });
+
+  it("allows any update of a row in no read-only state", () => {
+    const node = interfaceResources.node;
+    expect(resolveInterfaceUpdatePolicy(node, {}, { label: "x" })).toEqual({ kind: "content" });
+    expect(resolveInterfaceUpdatePolicy(node, {}, { label: "x", isLocked: false })).toEqual({ kind: "content" });
+    expect(resolveInterfaceUpdatePolicy(node, {}, { isLocked: true })).toEqual({ kind: "content" });
+    expect(resolveInterfaceUpdatePolicy(node, {}, { isArchived: false }))
+      .toEqual({ kind: "clear", state: "archived" });
+  });
+
+  it.each([
+    { row: { isLocked: true }, state: "locked", body: { isLocked: false } },
+    { row: { isArchived: true }, state: "archived", body: { isArchived: false } },
+    { row: { trashedAt: 1 }, state: "trashed", body: { trashedAt: null } }
+  ] as const)("allows only a pure clear of a $state row", ({ row, state, body }) => {
+    const node = interfaceResources.node;
+    expect(resolveInterfaceUpdatePolicy(node, row, body)).toEqual({ kind: "clear", state });
+    const refused = { kind: "refused", states: [state] };
+    expect(resolveInterfaceUpdatePolicy(node, row, { label: "x" })).toEqual(refused);
+    expect(resolveInterfaceUpdatePolicy(node, row, { ...body, label: "x" })).toEqual(refused);
+  });
+
+  it("refuses a clear of a state the row is not in, and everything but a restore on a trashed row", () => {
+    const node = interfaceResources.node;
+    expect(resolveInterfaceUpdatePolicy(node, { isArchived: true }, { isLocked: false }))
+      .toEqual({ kind: "refused", states: ["archived"] });
+    expect(resolveInterfaceUpdatePolicy(node, { isLocked: true }, { isLocked: true }))
+      .toEqual({ kind: "refused", states: ["locked"] });
+    expect(resolveInterfaceUpdatePolicy(node, { isLocked: true, isArchived: true }, { isLocked: false }))
+      .toEqual({ kind: "clear", state: "locked" });
+    expect(resolveInterfaceUpdatePolicy(node, { isLocked: true, isArchived: true }, { isLocked: false, isArchived: false }))
+      .toEqual({ kind: "refused", states: ["locked", "archived"] });
+    expect(resolveInterfaceUpdatePolicy(node, { isArchived: true, trashedAt: 1 }, { isArchived: false }))
+      .toEqual({ kind: "refused", states: ["archived", "trashed"] });
+    expect(resolveInterfaceUpdatePolicy(node, { isArchived: true, trashedAt: 1 }, { trashedAt: null }))
+      .toEqual({ kind: "clear", state: "trashed" });
+  });
+
+  it("lets an update body clear archived and trashed rows beyond the update allowlist", () => {
+    expect(resolveInterfaceClearFields(interfaceResources.node)).toEqual([
+      { state: "archived", field: "isArchived", cleared: false },
+      { state: "trashed", field: "trashedAt", cleared: null }
+    ]);
+    expect(resolveInterfaceClearFields(interfaceResources.file)).toEqual([]);
+  });
+});
+
+describe("contract types", () => {
+  it("types capability fields per resource", () => {
+    expectTypeOf<Extract<InterfaceFieldName<"accessLog">, "visibility">>().toBeNever();
+    expectTypeOf<Extract<InterfaceFieldName<"accessLog">, "isArchived">>().toBeNever();
+    expectTypeOf<Extract<InterfaceFieldName<"accessLog">, "createdAt">>().toEqualTypeOf<"createdAt">();
+    expectTypeOf<Extract<InterfaceFieldName<"node">, "visibility">>().toEqualTypeOf<"visibility">();
+    expectTypeOf<Extract<InterfaceFieldName<"node">, "trashedAt">>().toEqualTypeOf<"trashedAt">();
+    // @ts-expect-error accessLog has no visibility capability field.
+    const field: InterfaceFieldName<"accessLog"> = "visibility";
+    expect(field).toBe("visibility");
+  });
+
+  it("keeps each resource's literal field unions and disabled operations", () => {
+    expectTypeOf(interfaceResources.file.create).toEqualTypeOf<false>();
+    expectTypeOf(interfaceResources.view.update).toEqualTypeOf<false>();
+    expectTypeOf(interfaceResources.event.update)
+      .toEqualTypeOf<readonly ["label", "startUnix", "endUnix", "value"]>();
+    expectTypeOf<(typeof interfaceResources.space.fields)[number]>().toEqualTypeOf<
+      "id" | "label" | "description" | "view" | "items" | "isStarred" | "isArchived" | "createdAt" | "updatedAt"
+    >();
+    expectTypeOf(interfaceResources.node.readOnly)
+      .toEqualTypeOf<readonly ["locked", "archived", "trashed"]>();
+    expectTypeOf(interfaceResources.task.readOnly).toEqualTypeOf<readonly ["archived", "trashed"]>();
   });
 });

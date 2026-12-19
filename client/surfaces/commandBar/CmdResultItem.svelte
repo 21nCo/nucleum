@@ -28,7 +28,7 @@
   );
 </script>
 
-<ResultItem {isActive} {index} {onclick}>
+<ResultItem {isActive} {index} {onclick} testId="super-bar-command">
   <div class="flex min-w-0 flex-1">
     {#if action.type === ActionType.PAGE}
       Go to{#if search}&nbsp;{/if}

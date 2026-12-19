@@ -18,7 +18,7 @@ import {
 import { createAccountAuthPlugins } from "../auth/plugins";
 import * as authfnTables from "../db/generated/authfn-schema";
 import * as authfnV2Tables from "./fixtures/authfn-schema-v2";
-import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from "./disposable-postgres";
+import { onInterrupt, run, startDisposablePostgres, waitUntil, type DisposablePostgres } from "./disposable-postgres";
 
 /**
  * Verifies the AuthFn schema and migration history against AuthFn 0.10.0
@@ -49,7 +49,8 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  *   when the v2 store is in that schema, or in any schema but `public`, the
  *   run is refused naming it, before the advisory lock and any DDL, even
  *   when the role's `search_path` puts shadow `pg_class` and `pg_stat_ssl`
- *   views ahead of `pg_catalog`;
+ *   views and `=` operators ahead of `pg_catalog`, and a refused run adds no
+ *   v3 column to the store;
  * - a migration session that is not connected to the parsed database as the
  *   parsed user (or is unencrypted where TLS is expected) stops before the
  *   advisory lock and before any DDL.
@@ -57,7 +58,8 @@ import { run, startDisposablePostgres, waitUntil, type DisposablePostgres } from
  * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
  * `lock_held`, `stopped`, `concurrent`, `role_schema`, `role_schema_pushed`,
  * `role_search_path_shadow`, `session_target`) to
- * run only those cases.
+ * run only those cases. On SIGINT or SIGTERM the runner kills its
+ * `authfn:migrate` and psql children and removes the container before it exits.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const generatedFile = "src/db/generated/authfn-schema.ts";
@@ -202,33 +204,45 @@ for (const key of ["tables", "columns", "unique", "foreignKeys", "indexes"] as c
   assert.deepEqual(sorted(generated[key]), sorted(expected[key]), `${generatedFile} ${key} do not match getSchema()`);
 
 /**
- * One SQL token: whitespace, a lower-case quoted identifier, a single-quoted
- * string, a word, a number, `$$`, `::` or one punctuation mark. Anything else
- * (a comment, a backslash, a carriage return, a non-ASCII character, a `$tag$`
- * quote) is no token, so a statement holding it is refused.
+ * The SQL token classes, tried in order at each position: whitespace, a
+ * lower-case quoted identifier, a single-quoted string, a word, a number, or
+ * `$$`, `::` or one punctuation mark. Anything else (a comment, a backslash, a
+ * carriage return, a non-ASCII character, a `$tag$` quote) is no token, so a
+ * statement holding it is refused.
  */
-const SQL_TOKEN = /[ \t\n]+|"[a-z0-9_]+"|'[^']*'|[A-Za-z_]\w*|\d+|\$\$|::|[(),;.=]/y;
+const SQL_TOKENS = [/[ \t\n]+/y, /"[a-z0-9_]+"/y, /'[^']*'/y, /[A-Za-z_]\w*/y, /\d+/y, /\$\$|::|[(),;.=]/y];
+
+/** The token of the first class that matches `statement` at `position`, or undefined. */
+function tokenAt(statement: string, position: number): string | undefined {
+  for (const pattern of SQL_TOKENS) {
+    pattern.lastIndex = position;
+    const token = pattern.exec(statement)?.[0];
+    if (token !== undefined) return token;
+  }
+  return undefined;
+}
 
 /** `statement` as its tokens joined by one space, or null when a character belongs to no token. */
 function canonicalSql(statement: string): string | null {
   const tokens: string[] = [];
-  SQL_TOKEN.lastIndex = 0;
-  while (SQL_TOKEN.lastIndex < statement.length) {
-    const token = SQL_TOKEN.exec(statement)?.[0];
+  let position = 0;
+  while (position < statement.length) {
+    const token = tokenAt(statement, position);
     if (token === undefined) return null;
     if (token.trim() !== "") tokens.push(token);
+    position += token.length;
   }
   return tokens.join(" ");
 }
 
 const ID = /"[a-z0-9_]+"/.source;
 const TYPE = /(?:text|integer|boolean|json|timestamp with time zone)/.source;
-const BTREE = `ON ${ID} USING btree \\( ${ID}(?: , ${ID})* \\)`;
+const BTREE = String.raw`ON ${ID} USING btree \( ${ID}(?: , ${ID})* \)`;
 const GUARDED = (guard: string, body: string) =>
-  new RegExp(`^DO \\$\\$ BEGIN IF ${guard} THEN ${body} ; END IF ; END \\$\\$(?: ;)?$`);
+  new RegExp(String.raw`^DO \$\$ BEGIN IF ${guard} THEN ${body} ; END IF ; END \$\$(?: ;)?$`);
 const COLUMN = new RegExp(`^${ID} ${TYPE}(?: PRIMARY KEY)?(?: NOT NULL)?$`);
-const UNIQUE_CONSTRAINT = new RegExp(`^CONSTRAINT ${ID} UNIQUE \\( ${ID} \\)$`);
-const CREATE_TABLE = new RegExp(`^CREATE TABLE IF NOT EXISTS ${ID} \\( (.+) \\)(?: ;)?$`);
+const UNIQUE_CONSTRAINT = new RegExp(String.raw`^CONSTRAINT ${ID} UNIQUE \( ${ID} \)$`);
+const CREATE_TABLE = new RegExp(String.raw`^CREATE TABLE IF NOT EXISTS ${ID} \( (.+) \)(?: ;)?$`);
 
 /**
  * The additive statement forms the history may use, as canonical SQL: a
@@ -238,11 +252,11 @@ const CREATE_TABLE = new RegExp(`^CREATE TABLE IF NOT EXISTS ${ID} \\( (.+) \\)(
 const ADDITIVE_FORMS: [string, RegExp][] = [
   ["index", new RegExp(`^CREATE (?:UNIQUE )?INDEX IF NOT EXISTS ${ID} ${BTREE}(?: ;)?$`)],
   ["add column", new RegExp(`^ALTER TABLE ${ID} ADD COLUMN IF NOT EXISTS ${ID} ${TYPE}(?: ;)?$`)],
-  ["guarded index", GUARDED(`to_regclass \\( 'public\\.(${ID})' \\) IS NULL`,
-    `CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \\1 ${BTREE}`)],
+  ["guarded index", GUARDED(String.raw`to_regclass \( 'public\.(${ID})' \) IS NULL`,
+    String.raw`CREATE (?:UNIQUE )?INDEX IF NOT EXISTS \1 ${BTREE}`)],
   ["guarded foreign key", GUARDED(
-    `NOT EXISTS \\( SELECT 1 FROM pg_constraint WHERE conrelid = 'public\\.(${ID})' :: regclass AND conname = '([a-z0-9_]+)' \\)`,
-    `ALTER TABLE \\1 ADD CONSTRAINT "\\2" FOREIGN KEY \\( ${ID} \\) REFERENCES "public" \\. ${ID} \\( ${ID} \\) ON DELETE no action ON UPDATE no action`)]
+    String.raw`NOT EXISTS \( SELECT 1 FROM pg_constraint WHERE conrelid = 'public\.(${ID})' :: regclass AND conname = '([a-z0-9_]+)' \)`,
+    String.raw`ALTER TABLE \1 ADD CONSTRAINT "\2" FOREIGN KEY \( ${ID} \) REFERENCES "public" \. ${ID} \( ${ID} \) ON DELETE no action ON UPDATE no action`)]
 ];
 
 /**
@@ -358,19 +372,25 @@ function database(pg: DisposablePostgres, name: string): Database {
           detached: process.platform !== "win32"
         });
         let output = "";
-        const deadline = setTimeout(() => {
-          output += `\nauthfn:migrate was still running after ${migrateDeadlineMs} ms and was killed`;
+        const kill = () => {
           if (child.pid && process.platform !== "win32") process.kill(-child.pid, "SIGKILL");
           else child.kill("SIGKILL");
+        };
+        const unregister = onInterrupt(kill);
+        const deadline = setTimeout(() => {
+          output += `\nauthfn:migrate was still running after ${migrateDeadlineMs} ms and was killed`;
+          kill();
         }, migrateDeadlineMs);
         child.stdout.on("data", (chunk) => (output += chunk));
         child.stderr.on("data", (chunk) => (output += chunk));
         child.on("error", (error) => {
           clearTimeout(deadline);
+          unregister();
           reject(error);
         });
         child.on("close", (status) => {
           clearTimeout(deadline);
+          unregister();
           resolve({ status, output });
         });
       })
@@ -456,6 +476,15 @@ const v2Catalog = (db: Database, schema: string) =>
       WHERE n.nspname = ${schema} AND k.contype = 'f'`).filter((row) => row.split("|")[1].startsWith("nucleus_account_"));
 
 /**
+ * The v3 columns (`failed_attempt_count`, `locked_until`) of the two-factor
+ * enrollments table in any schema, as `schema.column` rows; a refused run
+ * must leave none on a v2 store.
+ */
+const v3Columns = (db: Database) =>
+  db.rows(`SELECT table_schema || '.' || column_name FROM information_schema.columns
+    WHERE table_name = 'nucleus_account_two_factor_enrollments' AND column_name IN ('failed_attempt_count', 'locked_until')`);
+
+/**
  * Builds the v2 schema in `public` with `drizzle-kit push`, as `db:push` did,
  * checks it is complete (push reports a failed statement without failing),
  * and stores sample rows.
@@ -527,6 +556,8 @@ interface LockHolder {
 /** Opens a psql session on `db`, runs `statement` (which takes a lock) and keeps the session open until released with `end`. */
 async function holdLock(pg: DisposablePostgres, db: Database, statement: string, end = "COMMIT"): Promise<LockHolder> {
   const holder = spawn(pg.docker, ["exec", "-i", pg.container, "psql", "-U", "postgres", "-d", db.name, "-v", "ON_ERROR_STOP=1", "-At"]);
+  const unregister = onInterrupt(() => holder.kill("SIGKILL"));
+  holder.on("close", unregister);
   let held = "";
   holder.stdout.on("data", (chunk) => (held += chunk));
   holder.stdin.write(`${statement}; SELECT 'lock-held|' || pg_backend_pid();\n`);
@@ -788,6 +819,7 @@ async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
     assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
       "role_schema_pushed: the refused run created the journal schema");
     assert.deepEqual(v2Catalog(db, `'${schema}'`), expectedV2Catalog, `role_schema_pushed: the refused run changed the v2 store in ${schema}`);
+    assert.deepEqual(v3Columns(db), [], `role_schema_pushed: the refused run added v3 columns to the v2 store in ${schema}`);
   };
   await refused("postgres");
   assert.deepEqual(sampleRows(db), rows, "role_schema_pushed: the sample rows changed");
@@ -806,9 +838,11 @@ async function roleSchemaPushedCase(pg: DisposablePostgres): Promise<void> {
  * A v2 store with rows in schema `account_runtime`, while the migration role's
  * `search_path` in this database is `shadow, pg_catalog, account_runtime,
  * public` and `shadow`
- * holds a `pg_class` view that lists nothing and a `pg_stat_ssl` view that
- * reports every session encrypted. The session target check still sees the
- * loopback session is unencrypted, the namespace check still finds the store,
+ * holds a `pg_class` view that lists nothing, a `pg_stat_ssl` view that
+ * reports every session encrypted, and `=` operators on `oid`, `integer` and
+ * `text` that are never true. With that path unpinned, the session target
+ * check still sees the loopback session is unencrypted, the namespace check
+ * still finds the store,
  * and `authfn:migrate` exits nonzero naming `account_runtime` with no table,
  * journal or change to the store (read back with `account_runtime` on the
  * role's `search_path` in place of the shadow views).
@@ -820,6 +854,11 @@ async function roleSearchPathShadowCase(pg: DisposablePostgres): Promise<void> {
     CREATE VIEW shadow.pg_class AS SELECT * FROM pg_catalog.pg_class WHERE false;
     CREATE VIEW shadow.pg_stat_ssl AS SELECT pg_catalog.pg_backend_pid() AS pid, true AS ssl;
     DO $$ DECLARE t text; BEGIN
+      FOREACH t IN ARRAY ARRAY['oid', 'integer', 'text'] LOOP
+        EXECUTE format('CREATE FUNCTION shadow.never_equal(%1$s, %1$s) RETURNS boolean LANGUAGE sql IMMUTABLE AS %2$L', t, 'SELECT false');
+        EXECUTE format('CREATE OPERATOR shadow.= (LEFTARG = %1$s, RIGHTARG = %1$s, FUNCTION = shadow.never_equal)', t);
+      END LOOP; END $$;
+    DO $$ DECLARE t text; BEGIN
       FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' LOOP
         EXECUTE format('ALTER TABLE public.%I SET SCHEMA account_runtime', t);
       END LOOP; END $$;
@@ -827,8 +866,9 @@ async function roleSearchPathShadowCase(pg: DisposablePostgres): Promise<void> {
   const target = parseAuthfnDatabaseUrl({ DATABASE_URL: pg.url(db.name) });
   let result: { status: number | null; output: string };
   try {
-    assert.equal(db.sql("SELECT (SELECT count(*) FROM pg_class) || '|' || (SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid())"),
-      "0|true", "role_search_path_shadow: the role's search_path does not resolve to the shadow views");
+    assert.equal(db.sql(`SELECT (SELECT count(*) FROM pg_class) || '|' || (SELECT ssl FROM pg_stat_ssl LIMIT 1)
+        || '|' || (1::oid = 1::oid) || '|' || (1 = 1) || '|' || ('a'::text = 'a'::text)`),
+      "0|true|false|false|false", "role_search_path_shadow: the role's search_path does not resolve to the shadow views and operators");
     const sql = openAuthfnMigrationClient(target, { max: 1, onnotice: () => undefined });
     try {
       await assert.rejects(assertAuthfnSessionTarget(sql, { ...target, tls: "verify-full" }), /an unencrypted session/,
@@ -850,8 +890,9 @@ async function roleSearchPathShadowCase(pg: DisposablePostgres): Promise<void> {
   assert.equal(db.sql("SELECT count(*) FROM pg_namespace WHERE nspname = 'drizzle'"), "0",
     "role_search_path_shadow: the refused run created the journal schema");
   assert.deepEqual(v2Catalog(db, "'account_runtime'"), expectedV2Catalog, "role_search_path_shadow: the refused run changed the v2 store");
+  assert.deepEqual(v3Columns(db), [], "role_search_path_shadow: the refused run added v3 columns to the v2 store");
   assert.deepEqual(sampleRows(db), rows, "role_search_path_shadow: the sample rows changed");
-  console.log("role_search_path_shadow: shadow pg_class and pg_stat_ssl views ahead of pg_catalog fool neither preflight check, " +
+  console.log("role_search_path_shadow: shadow pg_class and pg_stat_ssl views and = operators ahead of pg_catalog fool neither preflight check, " +
     "and the run stops before the lock and any DDL");
 }
 

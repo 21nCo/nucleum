@@ -343,9 +343,9 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
 
 /**
  * Authenticates a DataFn request without letting an AuthFn refusal escape as a
- * 500. A 401 AuthFnError (a revoked key) or a bearer token that resolves no
- * session (an expired or malformed one) leaves the request unauthenticated and
- * marks its credential rejected; a 403 AuthFnError leaves it unauthenticated,
+ * 500. A 401 AuthFnError (a revoked key) or a `Bearer` or `Api-Key`
+ * credential that resolves no session (an expired or malformed one) leaves the
+ * request unauthenticated and marks its credential rejected; a 403 AuthFnError leaves it unauthenticated,
  * so DataFn answers 403. Any other error propagates.
  *
  * Adoption debt: duplicates DataFn's own mapping (DATA-101); removed with the
@@ -359,7 +359,7 @@ async function authenticateSyncRequest(
     const session = await auth.authenticate(request);
     return {
       session,
-      credentialRejected: !session && hasBearerCredential(request)
+      credentialRejected: !session && readCredentialScheme(request) !== null
     };
   } catch (error) {
     if (!(error instanceof AuthFnError) || (error.status !== 401 && error.status !== 403)) {
@@ -369,14 +369,23 @@ async function authenticateSyncRequest(
   }
 }
 
-function hasBearerCredential(request: Request): boolean {
-  return /^bearer(\s|$)/i.test(request.headers.get('authorization')?.trim() ?? '');
+/**
+ * Names the AuthFn scheme of the request's `Authorization` credential, or null
+ * when it carries none AuthFn reads.
+ */
+function readCredentialScheme(request: Request): 'Bearer' | 'Api-Key' | null {
+  const authorization = request.headers.get('authorization')?.trim() ?? '';
+  if (/^bearer(\s|$)/i.test(authorization)) return 'Bearer';
+  if (/^api-key(\s|$)/i.test(authorization)) return 'Api-Key';
+  return null;
 }
 
 /**
  * Answers DataFn's denial of a request whose credential AuthFn refused with
  * 401 and the body DataFn's public-link routes give an unauthenticated
- * caller, never the AuthFn message.
+ * caller, never the AuthFn message. The challenge carries the RFC 6750
+ * `invalid_token` error only for a `Bearer` credential; any other scheme gets a
+ * plain challenge for that scheme.
  */
 function answerRejectedCredential(
   hook: DatafnRouteHookInput<SyncContext>
@@ -387,7 +396,8 @@ function answerRejectedCredential(
   const headers = new Headers(hook.response.headers);
   headers.delete('content-length');
   headers.set('content-type', 'application/json');
-  headers.set('www-authenticate', 'Bearer error="invalid_token"');
+  const scheme = readCredentialScheme(hook.request) ?? 'Bearer';
+  headers.set('www-authenticate', scheme === 'Bearer' ? 'Bearer error="invalid_token"' : scheme);
   return new Response(JSON.stringify({
     ok: false,
     error: { code: 'FORBIDDEN', message: 'Authenticated session is required' }

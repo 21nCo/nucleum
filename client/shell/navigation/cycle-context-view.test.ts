@@ -4,8 +4,6 @@ import {
   ContextZoneLayer
 } from "@nucleum/shell/topNav/contextZone/context-zone";
 
-// The command table imports page components the command under test never
-// renders.
 vi.mock("@nucleum/shell/notifications/ToastModalPortrait.svelte", () => ({
   default: {}
 }));
@@ -31,7 +29,6 @@ describe("V (cycle context view) with a page switcher behind a layer", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
     select = vi.fn();
-    // A resource on the base page registers its tabs as page views.
     release = contextZone.registerViews(
       { id: "base", layer: ContextZoneLayer.BASE },
       { views: { values: ["view", "chat"], active: "view", select } }

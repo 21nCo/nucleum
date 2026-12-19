@@ -143,7 +143,6 @@ describe("context menu keys in a shadow root or a frame", () => {
   const menuResolver = () => [
     {
       group: "view",
-      items: [],
       option: {
         label: "View",
         options: [
@@ -365,7 +364,7 @@ describe("context menu keys with option groups and popovers above the menu", () 
       target,
       props: {
         menuResolver: () => [
-          { group: "view", items: [], option },
+          { group: "view", option },
           { group: "main", items }
         ]
       }
@@ -385,7 +384,7 @@ describe("context menu keys with option groups and popovers above the menu", () 
     document.body.append(target);
     render(ContextMenu, {
       target,
-      props: { menuResolver: () => [{ group: "view", items: [], option }] }
+      props: { menuResolver: () => [{ group: "view", option }] }
     });
 
     trigger.focus();

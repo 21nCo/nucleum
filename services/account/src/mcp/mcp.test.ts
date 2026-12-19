@@ -267,6 +267,24 @@ describe.each(interfaceApps)('/mcp/%s', (app) => {
     });
   });
 
+  it('refuses a content update of an archived record with a read_only tool error and unarchives it alone', async () => {
+    const { resource, create } = roundTrips[app];
+    await withClient(app, await createKey([read, write]), async (client) => {
+      const created = await ok(client, `create_${resource}`, create);
+      const id = String(created.id);
+      const archived = await call('/datafn/mutation', cookie, {
+        body: [{ resource, version: 1, operation: 'archive', id, clientId: 'mcp-test', mutationId: `mcp-archive-${randomUUID()}` }]
+      });
+      expect(archived.status, await archived.clone().text()).toBe(200);
+      expect(await failure(client, `update_${resource}`, { id, label: 'Changed while archived' }))
+        .toMatchObject({ code: 'read_only', details: { status: 409 } });
+      expect(await failure(client, `update_${resource}`, { id, isArchived: false, label: 'Changed while archived' }))
+        .toMatchObject({ code: 'read_only', details: { status: 409 } });
+      expect(await ok(client, `update_${resource}`, { id, isArchived: false }))
+        .toMatchObject({ id, isArchived: false, label: create.label });
+    });
+  });
+
   it('answers not_found for an id that URL parsing would move off the record route, and writes nothing', async () => {
     const { resource, create, update } = roundTrips[app];
     await withClient(app, await createKey([read, write]), async (client) => {

@@ -484,7 +484,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -729,7 +729,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateCollection",
         "parameters": [
           {
@@ -762,11 +762,19 @@
                   "description": {
                     "type": "string"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "isStarred": {
                     "type": "boolean"
                   },
                   "label": {
                     "type": "string"
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   }
                 },
                 "title": "CollectionUpdate",
@@ -892,7 +900,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -1377,7 +1385,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -1614,7 +1622,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateEvent",
         "parameters": [
           {
@@ -1647,11 +1655,19 @@
                   "endUnix": {
                     "type": "number"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "label": {
                     "type": "string"
                   },
                   "startUnix": {
                     "type": "number"
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   },
                   "value": {}
                 },
@@ -1770,7 +1786,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -2222,7 +2238,7 @@
     },
     "/v1/pointron/objectives": {
       "get": {
-        "description": "Goals, projects and routines with optional parents. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+        "description": "Goals, projects and routines with optional parents. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
         "operationId": "listObjectives",
         "parameters": [
           {
@@ -2232,6 +2248,16 @@
             "schema": {
               "description": "The `nextCursor` of the previous page, with the same `sort`.",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeInactiveAncestors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed.",
+              "type": "boolean"
             }
           },
           {
@@ -2772,7 +2798,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -3045,7 +3071,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateObjective",
         "parameters": [
           {
@@ -3083,7 +3109,12 @@
                     "description": "Unix epoch milliseconds.",
                     "type": "integer"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "isLocked": {
+                    "description": "Send false as the only member to unlock the record.",
                     "type": "boolean"
                   },
                   "isPinnedForQuickFocus": {
@@ -3109,6 +3140,10 @@
                       "COMPLETED"
                     ],
                     "type": "string"
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   }
                 },
                 "title": "ObjectiveUpdate",
@@ -3262,7 +3297,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -3813,7 +3848,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -4064,7 +4099,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateProperty",
         "parameters": [
           {
@@ -4097,6 +4132,10 @@
                   "description": {
                     "type": "string"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "isMulti": {
                     "type": "boolean"
                   },
@@ -4111,6 +4150,10 @@
                   },
                   "order": {
                     "type": "number"
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   }
                 },
                 "title": "PropertyUpdate",
@@ -4242,7 +4285,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -5858,7 +5901,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -6097,7 +6140,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateSpace",
         "parameters": [
           {
@@ -6130,11 +6173,19 @@
                   "description": {
                     "type": "string"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "isStarred": {
                     "type": "boolean"
                   },
                   "label": {
                     "type": "string"
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   }
                 },
                 "title": "SpaceUpdate",
@@ -6254,7 +6305,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -6319,7 +6370,7 @@
     },
     "/v1/pointron/tasks": {
       "get": {
-        "description": "Dated tasks, optionally under an objective. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+        "description": "Dated tasks, optionally under an objective. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
         "operationId": "listTasks",
         "parameters": [
           {
@@ -6338,6 +6389,16 @@
             "schema": {
               "description": "Only records whose dateUnix equals this value.",
               "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "includeInactiveAncestors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed.",
+              "type": "boolean"
             }
           },
           {
@@ -6772,7 +6833,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {
@@ -7023,7 +7084,7 @@
         ]
       },
       "patch": {
-        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). The update applies only while the record still exists, is not trashed and is visible to this token: if it is deleted, trashed or hidden before the write lands, the request gets a 404 problem and nothing changes. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
+        "description": "Sets only the fields in the body. Requires pointron:write (or nucleum). A locked, archived or trashed record is read-only: the only update it takes is a body whose one member unlocks it (`isLocked: false`), unarchives it (`isArchived: false`) or restores it from the trash (`trashedAt: null`), and a trashed record takes only the restore. Any other update of it, one that combines such a member with other changes included, gets a 409 problem with code `read_only` and nothing changes. The update applies only while the record still exists and is visible to this token: if it is deleted or hidden before the write lands, the request gets a 404 problem, and if it becomes read-only first, a 409 problem with code `read_only`; nothing changes then. If a reference field the body leaves out changes before the write lands, the request gets a 409 problem with code `conflict` and nothing changes. Repeating the request with the same `Idempotency-Key` and body does not write again: it answers with the record's current state and `Idempotent-Replayed: true`. A key belongs to the token's account, this operation and the record it targets, and is remembered for 24 hours (a create key keeps naming the record it created). Sending it again with another body gets a 422 problem with code `idempotency_key_reused`; an update sent again while the first is still being processed gets a 409 problem with code `idempotency_in_progress` and `Retry-After`.",
         "operationId": "updateTask",
         "parameters": [
           {
@@ -7059,6 +7120,10 @@
                   "estimated": {
                     "type": "number"
                   },
+                  "isArchived": {
+                    "const": false,
+                    "description": "Send false as the only member to unarchive the record."
+                  },
                   "isChecked": {
                     "type": "boolean"
                   },
@@ -7070,6 +7135,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "trashedAt": {
+                    "const": null,
+                    "description": "Send null as the only member to restore the record from the trash."
                   }
                 },
                 "title": "TaskUpdate",
@@ -7201,7 +7270,7 @@
                 }
               }
             },
-            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
+            "description": "Problem details (application/problem+json): 400 invalid parameter, cursor, path or header; 401 missing, invalid, expired or revoked personal access token, or a session token (with WWW-Authenticate); 403 token lacks the scope or may not reach the record; 404 no visible record with that id; 405 method not served for this path (with Allow); 409 the record an Idempotency-Key created is no longer visible, a request with that key is still in progress (with Retry-After), the record changed while an update ran, the record is locked, archived or trashed and the update does more than unlock, unarchive or restore it (read_only), or the account uses end-to-end encryption (end_to_end_encrypted); 413 body larger than 64 KiB; 422 invalid body, a reference to a record that does not exist or is not visible, or an Idempotency-Key reused with another body; 429 rate limited."
           },
           "5XX": {
             "content": {

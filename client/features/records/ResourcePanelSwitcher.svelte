@@ -15,7 +15,10 @@
   import { requireResourcePanelHost } from "@nucleum/shared-state/resources/resource-panel-host";
   import view from "@21n/ui/environment/view.store";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
-  import type { IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
+  import type {
+    IContextMenu,
+    IContextMenuItem
+  } from "@21n/ui/elements/contextMenu/context-menu.type";
   import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import {
@@ -44,14 +47,7 @@
      * fit move into a More menu.
      */
     entryWidth?: number | undefined;
-    contextMenuResolver?:
-      | (() =>
-          | {
-              group: string;
-              items: IContextMenuItem[];
-            }[]
-          | undefined)
-      | undefined;
+    contextMenuResolver?: (() => IContextMenu | undefined) | undefined;
   }
 
   let {

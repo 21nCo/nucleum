@@ -12,6 +12,7 @@ import {
   stageRestoredFiles,
   toRecordsView,
   unstageRestoredFiles,
+  withQueueLock,
   type QueuedFileCopy
 } from "@nucleum/shared-state/files/file-queue";
 import { get } from "svelte/store";
@@ -206,7 +207,8 @@ function withLocalFileBytes(
  * whatever the restore does next (see restoreLocalQueuedFiles).
  * `triggerCloneUp` decides, right before the
  * records are imported into the account checked unchanged, whether DataFn
- * clones them up.
+ * clones them up. A guest restore imports its records under the local
+ * queue's lock (see withRecordsLock).
  */
 export async function restoreBackup(
   file: Blob,
@@ -268,22 +270,30 @@ async function restoreInRuntime(
       fileQueue.files,
       { isOwnAccount, account: userId, view, authority }
     ));
-  if (staged && !isChanged()) {
-    await renewRestoredFiles(staged).catch(async (error: unknown) => {
-      await unstageRestoredFiles(staged);
-      throw error;
-    });
-  }
-  if (isChanged()) {
-    if (staged) await unstageRestoredFiles(staged);
-    throw new Error("The account changed while the backup was restored");
-  }
   let isImported = false;
+  let isRolledBack = false;
+  const rollBack = async (error: unknown) => {
+    isRolledBack = true;
+    if (staged) await unstageRestoredFiles(staged);
+    throw error;
+  };
   try {
-    await importRecords(records, options.triggerCloneUp);
-    isImported = true;
+    await withRecordsLock(namespace, async (isLocked) => {
+      if (staged && !isChanged()) {
+        await renewRestoredFiles(staged, { isForced: isLocked }).catch(
+          rollBack
+        );
+      }
+      if (isChanged()) {
+        await rollBack(
+          new Error("The account changed while the backup was restored")
+        );
+      }
+      await importRecords(records, options.triggerCloneUp);
+      isImported = true;
+    });
   } finally {
-    if (staged) {
+    if (staged && !isRolledBack) {
       const isReferenced = (fileId: string) =>
         isReferencedIn(namespace, isSwitched, fileId);
       await settleRestoredFiles(
@@ -294,6 +304,27 @@ async function restoreInRuntime(
     }
   }
   if (isOwnAccount) await uploadQueuedFiles();
+}
+
+/**
+ * Runs a restore's record import, with the renewal of its staged files'
+ * holds and its last check of the account right before it, in a guest
+ * namespace under the local queue's lock, which the device file bytes
+ * migration commits its records under (see device-file-queue): the
+ * migration checks that a record still keeps the bytes it moved and then
+ * saves it without them, two separate saves, so an import between them
+ * (from this tab or another) would lose the bytes it restored. `run` is
+ * told whether it holds that lock, so it revalidates its staged files
+ * after the wait (see renewRestoredFiles).
+ */
+async function withRecordsLock(
+  namespace: ReturnType<typeof datafn.currentNamespace>,
+  run: (isLocked: boolean) => Promise<void>
+) {
+  if (!namespace?.startsWith("guest:")) return run(false);
+  await withQueueLock(LOCAL_FILE_QUEUE_DIR, new AbortController().signal, () =>
+    run(true)
+  );
 }
 
 /**

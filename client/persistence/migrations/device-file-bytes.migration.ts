@@ -1,0 +1,130 @@
+import { requirePersistenceLogger } from "@nucleum/persistence/logging-host";
+
+const MIGRATION_LOCK_PREFIX = "nucleum-device-file-bytes-migration";
+
+/** A `file` record as the migration reads it. */
+export type DeviceFileBytesRecord = {
+  id: string;
+  fileId?: string | null;
+  url?: string | null;
+  data?: unknown;
+  thumbnailData?: unknown;
+};
+
+/** Storage the migration moves a namespace's file bytes between. */
+export type DeviceFileBytesMigrationHost = {
+  /** DataFn namespace whose records move. */
+  namespace: string;
+  /** IDs of the namespace's `file` records. */
+  listRecordIds(): Promise<string[]>;
+  readRecord(id: string): Promise<DeviceFileBytesRecord | undefined>;
+  /**
+   * Keeps the record's bytes and thumbnail in the FileFn OPFS queue under
+   * `fileId`, and rejects, keeping nothing, when either cannot be kept.
+   */
+  stage(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
+  /**
+   * Saves the record with `fileId` and without its bytes, and rejects,
+   * saving nothing, when the record is gone or no longer keeps the bytes
+   * that were staged.
+   */
+  commit(record: DeviceFileBytesRecord, fileId: string): Promise<void>;
+  /** Removes a file the migration kept but no record references. */
+  unstage(fileId: string): Promise<void>;
+};
+
+/**
+ * True for a record that keeps its original's bytes and no stored URL. A
+ * record with only a thumbnail on the device, or with a stored URL, keeps
+ * reading that URL, and is left alone, so a URL and a FileFn ID are never
+ * both on one record.
+ */
+function hasBytes(record: DeviceFileBytesRecord) {
+  return Boolean(record.data) && !record.url;
+}
+
+/**
+ * Returns a new FileFn `fileId` for a record's bytes, in the form FileFn
+ * accepts. Each attempt gets its own, so bytes put back on a record after an
+ * earlier move (a restored backup) never reuse the queue entry or FileFn
+ * file of that move; a file an interrupted attempt staged and no record
+ * references is removed by the queue's own pass once it is abandoned.
+ */
+export function newDeviceFileId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(20));
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+  return `file_m${hex}`;
+}
+
+/**
+ * Moves the bytes of a namespace's `file` records (`data` and
+ * `thumbnailData`, written before files were kept in the FileFn OPFS queue)
+ into the queue. Each record is staged first and then saved with its
+ * `fileId` and without bytes, so a run interrupted at any point leaves every
+ * record either untouched or moved, and the next run stages an untouched
+ * record again. A record whose save fails has its
+ * staged file removed and stays as it was, for the next run. It runs at every
+ * start, since a restored backup puts bytes back on records (a moved record
+ * has a `fileId`, so it is passed over). Tabs run it one at a time through a
+ * Web Lock when the browser has one. Returns how many records moved and
+ * failed.
+ */
+export async function migrateDeviceFileBytes(
+  host: DeviceFileBytesMigrationHost
+): Promise<{ moved: number; failed: number }> {
+  const run = () => runMigration(host);
+  const locks: LockManager | undefined = globalThis.navigator?.locks;
+  if (!locks) return run();
+  return locks.request(`${MIGRATION_LOCK_PREFIX}:${host.namespace}`, run);
+}
+
+async function runMigration(host: DeviceFileBytesMigrationHost) {
+  const result = { moved: 0, failed: 0 };
+  const logger = requirePersistenceLogger();
+  for (const id of await host.listRecordIds()) {
+    const record = await host.readRecord(id);
+    if (!record || record.fileId || !hasBytes(record)) continue;
+    const fileId = newDeviceFileId();
+    try {
+      await host.stage(record, fileId);
+      await host.commit(record, fileId);
+      result.moved += 1;
+    } catch (error) {
+      result.failed += 1;
+      logger.error(
+        { at: "migrateDeviceFileBytes", id: record.id, fileId },
+        error
+      );
+      await unstageUnreferenced(host, record.id, fileId);
+    }
+  }
+  if (!result.moved && !result.failed) return result;
+  logger.info({
+    at: "migrateDeviceFileBytes",
+    namespace: host.namespace,
+    ...result
+  });
+  return result;
+}
+
+/**
+ * Removes a staged file after a failed move, unless the record turns out to
+ * reference it after all; a record that cannot be read keeps the file, so
+ * bytes are never removed while a record may point at them.
+ */
+async function unstageUnreferenced(
+  host: DeviceFileBytesMigrationHost,
+  recordId: string,
+  fileId: string
+) {
+  const logger = requirePersistenceLogger();
+  try {
+    const current = await host.readRecord(recordId);
+    if (current?.fileId === fileId) return;
+    await host.unstage(fileId);
+  } catch (error) {
+    logger.error({ at: "migrateDeviceFileBytes.unstage", fileId }, error);
+  }
+}

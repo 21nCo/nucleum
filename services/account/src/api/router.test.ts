@@ -97,6 +97,20 @@ function mutation(resource: string, operation: string, id: string, extra: Body):
 const insert = (resource: string, id: string, record: Body) => mutation(resource, 'insert', id, { record });
 const relate = (resource: string, id: string, relations: Body) => mutation(resource, 'relate', id, { relations });
 
+/** Stores DataFn mutations as the account's own session. */
+async function seed(...mutations: Body[]): Promise<void> {
+  const response = await call('/datafn/mutation', actors.cookie, { body: mutations });
+  expect(response.status, await response.clone().text()).toBe(200);
+}
+
+/** The stored row, trashed or not, as the account's own session reads it. */
+async function stored(resource: string, id: string): Promise<Body | undefined> {
+  const body = await json(await call('/datafn/query', actors.cookie, {
+    body: { resource, version: 1, filters: { id: { eq: id } }, metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true } }
+  }), 200) as { result: { data: Body[] } };
+  return body.result.data.find((row) => row.id === id);
+}
+
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
   const cookie = await signUp();
@@ -618,15 +632,17 @@ describe('v1 archived records and references', () => {
     expect(seeded.status).toBe(200);
   });
 
-  it('lists archived records only for isArchived=true and reads and updates them by id', async () => {
+  it('lists archived records only for isArchived=true, reads them by id and keeps them read-only', async () => {
     expect(await ids(await call('/v1/memotron/nodes?isArchived=true', actors.memotronRead))).toEqual(['node:archived']);
     expect(await ids(await call('/v1/memotron/nodes?limit=100', actors.memotronRead))).not.toContain('node:archived');
     expect(await json(await call('/v1/memotron/nodes/node:archived', actors.memotronRead), 200))
       .toMatchObject({ id: 'node:archived', isArchived: true });
-    expect(await json(await call('/v1/memotron/nodes/node:archived', actors.memotronWrite, {
+    await problem(await call('/v1/memotron/nodes/node:archived', actors.memotronWrite, {
       method: 'PATCH',
       body: { label: 'Archived note, renamed' }
-    }), 200)).toMatchObject({ id: 'node:archived', label: 'Archived note, renamed', isArchived: true });
+    }), 409, 'read_only');
+    expect(await json(await call('/v1/memotron/nodes/node:archived', actors.memotronRead), 200))
+      .toMatchObject({ id: 'node:archived', label: 'Archived note', isArchived: true });
   });
 
   it('answers a write under an archived parent with the record it wrote', async () => {
@@ -652,15 +668,18 @@ describe('v1 archived records and references', () => {
     expect(again.headers.get('idempotent-replayed')).toBe('true');
   });
 
-  it('lists a record under an archived parent only when it is archived itself, as the list description says', async () => {
+  it('lists a record under an archived or trashed parent only with includeInactiveAncestors=true, as the list describes', async () => {
     const spec = JSON.parse(readFileSync(new URL('../../openapi/pointron.json', import.meta.url), 'utf8')) as {
-      paths: Record<string, { get?: { description?: string } }>;
+      paths: Record<string, { get?: { description?: string; parameters?: { name: string; schema?: unknown }[] } }>;
     };
-    const description = String(spec.paths['/v1/pointron/tasks']?.get?.description);
-    expect(description).toContain('lists the records that are archived themselves');
-    expect(description).toContain('A record under an archived parent that is not archived itself is left out of every list; read it by id.');
+    const operation = spec.paths['/v1/pointron/tasks']?.get;
+    expect(String(operation?.description)).toContain('lists the records that are archived themselves');
+    expect(String(operation?.description))
+      .toContain('A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.');
+    expect(operation?.parameters?.find((parameter) => parameter.name === 'includeInactiveAncestors')?.schema)
+      .toMatchObject({ type: 'boolean', default: false });
     const child = await json(await call('/v1/pointron/tasks', actors.pointronWrite, {
-      body: { label: 'Listed nowhere', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived' }
+      body: { label: 'Under an archived goal, unarchived', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived' }
     }), 201);
     const seeded = await call('/datafn/mutation', actors.cookie, {
       body: [insert('task', 'task:archived-child', {
@@ -668,14 +687,53 @@ describe('v1 archived records and references', () => {
       })]
     });
     expect(seeded.status).toBe(200);
-    const archivedList = await ids(await call('/v1/pointron/tasks?isArchived=true&limit=100', actors.pointronWrite));
+    const childId = String(child.id);
+    const list = async (query: string, app = 'pointron', actor: Headers = actors.pointronWrite) =>
+      ids(await call(`/v1/${app}/tasks?${query}limit=100`, actor));
+
+    expect(await list('')).not.toContain(childId);
+    expect(await list('isArchived=false&')).not.toContain(childId);
+    const archivedList = await list('isArchived=true&');
     expect(archivedList).toContain('task:archived-child');
-    expect(archivedList).not.toContain(String(child.id));
-    expect(await ids(await call('/v1/pointron/tasks?limit=100', actors.pointronWrite))).not.toContain(String(child.id));
-    expect(await ids(await call('/v1/pointron/tasks?isArchived=false&limit=100', actors.pointronWrite)))
-      .not.toContain(String(child.id));
-    expect(await json(await call(`/v1/pointron/tasks/${String(child.id)}`, actors.pointronWrite), 200))
-      .toMatchObject({ id: child.id, label: 'Listed nowhere', objectiveId: 'objective:archived' });
+    expect(archivedList).not.toContain(childId);
+    expect(await list('includeInactiveAncestors=false&')).not.toContain(childId);
+
+    const withAncestors = await list('includeInactiveAncestors=true&');
+    expect(withAncestors).toContain(childId);
+    expect(withAncestors).not.toContain('task:archived-child');
+    expect(await list('includeInactiveAncestors=true&isArchived=true&')).toEqual(archivedList);
+    expect(await list('includeInactiveAncestors=true&', 'nucleum', actors.nucleumWrite)).toContain(childId);
+
+    const trashed = await call('/datafn/mutation', actors.cookie, {
+      body: [
+        insert('objective', 'objective:trashed', { label: 'Trashed goal', type: 'goal', status: 'active' }),
+        insert('task', 'task:trashed-parent', { label: 'Under a trashed goal', dateUnix: 1_700_000_000_000, objectiveId: 'objective:trashed' }),
+        insert('task', 'task:trashed-itself', {
+          label: 'Trashed under an archived goal', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived'
+        }),
+        mutation('objective', 'trash', 'objective:trashed', {}),
+        mutation('task', 'trash', 'task:trashed-itself', {})
+      ]
+    });
+    expect(trashed.status).toBe(200);
+    expect(await list('')).not.toContain('task:trashed-parent');
+    const inactive = await list('includeInactiveAncestors=true&');
+    expect(inactive).toContain('task:trashed-parent');
+    expect(inactive).not.toContain('task:trashed-itself');
+
+    await problem(await call('/v1/memotron/tasks?includeInactiveAncestors=true', actors.memotronRead), 404, 'not_found');
+    await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=true', actors.memotronRead), 403, 'insufficient_scope');
+
+    expect(await json(await call(`/v1/pointron/tasks/${childId}`, actors.pointronWrite), 200))
+      .toMatchObject({ id: child.id, objectiveId: 'objective:archived' });
+  });
+
+  it('validates includeInactiveAncestors and offers it only where a parent can archive a record', async () => {
+    const invalid = await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=yes', actors.pointronWrite), 400, 'invalid_parameter');
+    expect(invalid).toMatchObject({ parameter: 'includeInactiveAncestors' });
+    await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=true&includeInactiveAncestors=true', actors.pointronWrite),
+      400, 'invalid_parameter');
+    await problem(await call('/v1/pointron/events?includeInactiveAncestors=true', actors.pointronWrite), 400, 'invalid_parameter');
   });
 
   it('refuses a reference to a record that does not exist without writing', async () => {
@@ -768,23 +826,11 @@ describe('v1 writes on the real DataFn executor', () => {
       }));
   }
 
-  async function seed(...mutations: Body[]): Promise<void> {
-    const response = await call('/datafn/mutation', actors.cookie, { body: mutations });
-    expect(response.status, await response.clone().text()).toBe(200);
-  }
-
-  /** The stored row, trashed or not, as the account's own session reads it. */
-  async function stored(resource: string, id: string): Promise<Body | undefined> {
-    const body = await json(await call('/datafn/query', actors.cookie, {
-      body: { resource, version: 1, filters: { id: { eq: id } }, metadata: { includeTrashed: true, includeArchived: true, includeAncestorInactive: true } }
-    }), 200) as { result: { data: Body[] } };
-    return body.result.data.find((row) => row.id === id);
-  }
-
   it.each([
-    { change: 'trashed', operation: 'trash' },
-    { change: 'deleted', operation: 'delete' }
-  ])('answers 404 and leaves storage alone when the task is $change before the update lands', async ({ change, operation }) => {
+    { change: 'trashed', operation: 'trash', status: 409, code: 'read_only' },
+    { change: 'archived', operation: 'archive', status: 409, code: 'read_only' },
+    { change: 'deleted', operation: 'delete', status: 404, code: 'not_found' }
+  ])('answers $status and leaves storage alone when the task is $change before the update lands', async ({ change, operation, status, code }) => {
     const id = `task:race-${change}`;
     await seed(insert('task', id, { label: 'Before the race', dateUnix: 1_700_000_000_000 }));
     let raced: Body | undefined;
@@ -796,15 +842,34 @@ describe('v1 writes on the real DataFn executor', () => {
     });
     await problem(await send(`/v1/pointron/tasks/${id}`, actors.pointronWrite, {
       method: 'PATCH', body: { label: 'Renamed in the race' }
-    }), 404, 'not_found');
+    }), status, code);
     const after = await stored('task', id);
     // A merge would have recreated the deleted row or renamed the trashed one.
     expect(after).toEqual(raced);
     if (operation === 'delete') {
       expect(after).toBeUndefined();
-    } else {
+    } else if (operation === 'trash') {
       expect(after).toMatchObject({ label: 'Before the race', trashedAt: expect.any(Number) });
+    } else {
+      expect(after).toMatchObject({ label: 'Before the race', isArchived: true });
     }
+  });
+
+  it('answers 409 read_only and leaves storage alone when an archived note is unarchived and locked before its unarchive lands', async () => {
+    const id = 'node:race-unarchive';
+    await seed(insert('node', id, { label: 'Archived in a race', contentType: 'SIMPLE_TEXT' }), mutation('node', 'archive', id, {}));
+    let raced: Body | undefined;
+    const send = routerAround('memotron', {
+      beforeWrite: async () => {
+        await seed(mutation('node', 'unarchive', id, {}), mutation('node', 'merge', id, { record: { isLocked: true } }));
+        raced = await stored('node', id);
+      }
+    });
+    await problem(await send(`/v1/memotron/nodes/${id}`, actors.memotronWrite, {
+      method: 'PATCH', body: { isArchived: false }
+    }), 409, 'read_only');
+    expect(raced).toMatchObject({ isArchived: false, isLocked: true });
+    expect(await stored('node', id)).toEqual(raced);
   });
 
   it('answers 404 when a shared record stops being visible to the app before the update lands', async () => {
@@ -950,6 +1015,28 @@ describe('v1 writes on the real DataFn executor', () => {
     expect(record).toMatchObject({ label: `Replayed ${write}` });
   });
 
+  it('replays a keyed update from its receipt without a claim store once the row is read-only, and refuses a fresh one', async () => {
+    const id = 'node:replayed-after-lock';
+    await seed(insert('node', id, { label: 'Lock me', contentType: 'SIMPLE_TEXT' }));
+    const send = routerAround('memotron', {});
+    const path = `/v1/memotron/nodes/${id}`;
+    const lock = { method: 'PATCH', body: { isLocked: true } };
+    const headers = { ...actors.memotronWrite, 'idempotency-key': `lock-${randomUUID()}` };
+    expect(await json(await send(path, headers, lock), 200)).toMatchObject({ id, isLocked: true });
+    const locked = await stored('node', id);
+    const retry = await send(path, headers, lock);
+    expect(await json(retry, 200)).toMatchObject({ id, isLocked: true });
+    expect(retry.headers.get('idempotent-replayed')).toBe('true');
+
+    const fresh = { method: 'PATCH', body: { label: 'Changed while locked' } };
+    const freshKey = { ...actors.memotronWrite, 'idempotency-key': `fresh-${randomUUID()}` };
+    await problem(await send(path, freshKey, fresh), 409, 'read_only');
+    await problem(await send(path, actors.memotronWrite, fresh), 409, 'read_only');
+    expect(await stored('node', id)).toEqual(locked);
+    await json(await send(path, actors.memotronWrite, { method: 'PATCH', body: { isLocked: false } }), 200);
+    expect(await json(await send(path, freshKey, fresh), 200)).toMatchObject({ id, label: 'Changed while locked' });
+  });
+
   it('answers a space update with the items of the revision it committed, filtered to the app', async () => {
     const id = 'space:race-items';
     const items = (...ids: string[]) => ids.map((item) => item === 'goal'
@@ -1014,5 +1101,105 @@ describe('v1 writes on the real DataFn executor', () => {
     expect(own).toMatchObject({ id, label: 'Namespaced' });
     expect(own).not.toHaveProperty('__ns');
     expect(await harness.services.readSyncRecord('task', id, resolveAccountUserNamespace('another-account'))).toBeNull();
+  });
+});
+
+describe('v1 read-only rows', () => {
+  let rows = 0;
+
+  /** Seeds a note and puts it in the named read-only states. */
+  async function readOnlyNote(states: readonly ('locked' | 'archived' | 'trashed')[]): Promise<string> {
+    rows += 1;
+    const id = `node:read-only-${rows}`;
+    await seed(
+      insert('node', id, { label: 'Read-only note', contentType: 'SIMPLE_TEXT', isLocked: states.includes('locked') }),
+      ...(states.includes('archived') ? [mutation('node', 'archive', id, {})] : []),
+      ...(states.includes('trashed') ? [mutation('node', 'trash', id, {})] : [])
+    );
+    return id;
+  }
+
+  const patch = (id: string, body: Body) => call(`/v1/memotron/nodes/${id}`, actors.memotronWrite, { method: 'PATCH', body });
+
+  it.each([
+    { state: 'locked', clear: { isLocked: false }, cleared: { isLocked: false } },
+    { state: 'archived', clear: { isArchived: false }, cleared: { isArchived: false } },
+    { state: 'trashed', clear: { trashedAt: null }, cleared: { trashedAt: null } }
+  ] as const)('refuses content and combined updates of a $state note with 409 and applies a pure clear', async ({ state, clear, cleared }) => {
+    const id = await readOnlyNote([state]);
+    const before = await stored('node', id);
+    const refused = await problem(await patch(id, { label: 'Changed' }), 409, 'read_only');
+    expect(String(refused.detail)).toContain(state);
+    await problem(await patch(id, { ...clear, label: 'Changed' }), 409, 'read_only');
+    expect(await stored('node', id)).toEqual(before);
+
+    const updated = await json(await patch(id, clear), 200);
+    expect(updated).toMatchObject({ id, label: 'Read-only note' });
+    const after = await stored('node', id);
+    expect(after).toMatchObject({ label: 'Read-only note' });
+    expect({ ...after, trashedAt: after?.trashedAt ?? null }).toMatchObject(cleared);
+    expect(await json(await patch(id, { label: 'Changed after the clear' }), 200))
+      .toMatchObject({ id, label: 'Changed after the clear' });
+  });
+
+  it('accepts a restore alone on a trashed note and keeps every other state it is in', async () => {
+    const id = await readOnlyNote(['locked', 'archived', 'trashed']);
+    await problem(await patch(id, { isArchived: false }), 409, 'read_only');
+    await problem(await patch(id, { isLocked: false }), 409, 'read_only');
+    expect(await json(await patch(id, { trashedAt: null }), 200)).toMatchObject({ id, isLocked: true, isArchived: true });
+    expect(await json(await patch(id, { isArchived: false }), 200)).toMatchObject({ id, isLocked: true, isArchived: false });
+    await problem(await patch(id, { isArchived: false, isLocked: false }), 409, 'read_only');
+    expect(await json(await patch(id, { isLocked: false }), 200)).toMatchObject({ id, isLocked: false });
+  });
+
+  it('refuses a clear of a state the note is not in while it is read-only, and treats one on a writable note as a no-op', async () => {
+    const archived = await readOnlyNote(['archived']);
+    await problem(await patch(archived, { isLocked: false }), 409, 'read_only');
+    await problem(await patch(archived, { trashedAt: null }), 409, 'read_only');
+    const writable = await readOnlyNote([]);
+    expect(await json(await patch(writable, { isArchived: false }), 200)).toMatchObject({ id: writable, isArchived: false });
+    expect(await json(await patch(writable, { trashedAt: null }), 200)).toMatchObject({ id: writable, label: 'Read-only note' });
+  });
+
+  it('takes only the cleared value of a state field outside the update allowlist', async () => {
+    const id = await readOnlyNote([]);
+    const invalid = await problem(await patch(id, { isArchived: true }), 422, 'validation_failed');
+    expect(invalid.errors).toEqual([{ pointer: '/isArchived', detail: 'isArchived can only be set to false.' }]);
+    await problem(await patch(id, { trashedAt: 1 }), 422, 'validation_failed');
+    await problem(await call('/v1/memotron/files/file:none', actors.memotronWrite, { method: 'PATCH', body: { isArchived: false } }),
+      405, 'method_not_allowed');
+  });
+
+  it('lets an app token unarchive and restore a space that holds another app\'s items', async () => {
+    rows += 1;
+    const id = `space:read-only-${rows}`;
+    await seed(
+      insert('space', id, {
+        label: 'Mixed and archived',
+        view: 'sidenav',
+        items: [{ id: 'item-goal', type: 'resource', resourceType: 'objective', resourceId: 'objective:o1', label: 'Goal' }]
+      }),
+      mutation('space', 'archive', id, {}),
+      mutation('space', 'trash', id, {})
+    );
+    const send = (body: Body) => call(`/v1/memotron/spaces/${id}`, actors.memotronWrite, { method: 'PATCH', body });
+    await problem(await send({ label: 'Renamed' }), 409, 'read_only');
+    expect(await json(await send({ trashedAt: null }), 200)).toMatchObject({ id, isArchived: true });
+    expect(await json(await send({ isArchived: false }), 200)).toMatchObject({ id, isArchived: false });
+    expect(await stored('space', id)).toMatchObject({ isArchived: false, trashedAt: null });
+  });
+
+  it('applies the policy to tasks, which cannot be locked', async () => {
+    rows += 1;
+    const id = `task:read-only-${rows}`;
+    await seed(
+      insert('task', id, { label: 'Archived task', dateUnix: 1_700_000_000_000 }),
+      mutation('task', 'archive', id, {})
+    );
+    const send = (body: Body) => call(`/v1/pointron/tasks/${id}`, actors.pointronWrite, { method: 'PATCH', body });
+    await problem(await send({ isChecked: true }), 409, 'read_only');
+    await problem(await send({ isLocked: false }), 422, 'validation_failed');
+    expect(await json(await send({ isArchived: false }), 200)).toMatchObject({ id, isArchived: false });
+    expect(await json(await send({ isChecked: true }), 200)).toMatchObject({ id, isChecked: true });
   });
 });

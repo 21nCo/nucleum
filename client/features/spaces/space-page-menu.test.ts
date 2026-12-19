@@ -40,7 +40,7 @@ describe("space page menu", () => {
       onTogglePin: vi.fn(),
       onChanged
     });
-    const items = menu.flatMap((group) => group.items);
+    const items = menu.flatMap((group) => group.items ?? []);
     for (const value of ["star", "archive", "delete"]) {
       await items.find((item) => item.value === value)?.callback?.();
     }
@@ -64,10 +64,10 @@ describe("space page menu", () => {
       onTogglePin,
       onChanged
     });
-    const items = menu.flatMap((group) => group.items);
+    const items = menu.flatMap((group) => group.items ?? []);
     await items.find((item) => item.value === "rename")?.callback?.();
     expect(onRename).toHaveBeenCalled();
-    await menu[0].items.find((item) => item.value === "pin")?.callback?.();
+    await menu[0].items?.find((item) => item.value === "pin")?.callback?.();
     expect(onTogglePin).toHaveBeenCalledTimes(1);
     expect(onChanged).not.toHaveBeenCalled();
     expect(items.find((item) => item.value === "pin")?.label).toBe(
@@ -87,7 +87,7 @@ describe("space page menu", () => {
         ...params,
         isKeyed
       })
-        .flatMap((group) => group.items)
+        .flatMap((group) => group.items ?? [])
         .map((item) => [item.value, item.hotKey]);
     expect(hints(true)).toEqual([
       ["star", "s"],
@@ -124,7 +124,7 @@ describe("space page menu", () => {
       onChanged: vi.fn()
     });
     expect(
-      menu.flatMap((group) => group.items).map((item) => item.value)
+      menu.flatMap((group) => group.items ?? []).map((item) => item.value)
     ).toEqual(["pin", "rename"]);
   });
 
@@ -141,7 +141,6 @@ describe("space page menu", () => {
       onChanged: vi.fn(),
       viewGroup: {
         group: "view",
-        items: [],
         option: { label: "View", options: [], value: "wall", onChange: vi.fn() }
       },
       isMaximizeShown: true

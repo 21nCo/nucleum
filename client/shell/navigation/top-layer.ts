@@ -164,22 +164,12 @@ const layerParams: Partial<Record<TopLayer, AccessMode>> = {
 };
 
 /**
- * Minimizes a full screen page: a page opened straight into full screen
- * closes and returns to where it was opened from, such as a space with its
- * side nav; a page that was already open only leaves full screen.
- */
-export function minimizeFullScreen() {
-  if (isPageOpenedInFullScreen(new URLSearchParams(window.location.search))) {
-    navigation.minimizeFullScreen();
-    return;
-  }
-  navigation.exitFullScreen();
-}
-
-/**
  * Closes the topmost layer. The top bar close button skips the right panel,
  * which has its own toggle, and closes a full screen page instead of only
- * leaving full screen; Esc includes both. Returns the closed layer.
+ * leaving full screen; Esc includes both. Full screen minimizes: a page opened
+ * straight into it returns to the view it was opened from, and portrait,
+ * which shows such a page as a plain page, closes it the same way. Returns
+ * the closed layer.
  */
 export function closeTopLayer(options?: {
   isIncludePanel?: boolean;
@@ -199,11 +189,9 @@ export function closeTopLayer(options?: {
     return layer;
   }
   if (layer === "full-screen") {
-    minimizeFullScreen();
+    navigation.minimizeFullScreen();
     return layer;
   }
-  // Portrait shows a page opened straight into full screen as a plain page,
-  // so closing it minimizes: it returns to the view it was opened from.
   if (
     layer === "page" &&
     view.get().isPortrait &&

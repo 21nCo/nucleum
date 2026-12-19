@@ -91,7 +91,6 @@
     return [
       {
         group: "scale",
-        items: [],
         option: {
           label: "Scale",
           options: switchOptions,

@@ -97,9 +97,7 @@ describe.each(maximizedPages)("top bar control over a page %s", (_, max) => {
     at(`?page=node:a${max}`);
     expect(control()).toBe("minimize");
     expect(closeTopBarLayer()).toBe("full-screen");
-    if (max.includes("maxOpened"))
-      expect(mocks.navigation.minimizeFullScreen).toHaveBeenCalledTimes(1);
-    else expect(mocks.navigation.exitFullScreen).toHaveBeenCalledTimes(1);
+    expect(mocks.navigation.minimizeFullScreen).toHaveBeenCalledTimes(1);
     expect(mocks.navigation.closeResource).not.toHaveBeenCalled();
   });
 });

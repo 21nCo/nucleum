@@ -11,15 +11,47 @@ export const shareable: CapabilityEntry = {
   }
 };
 
-export const shareableCapabilities: CapabilityEntry[] = [
+/** Fields DataFn's `timestamps` and `audit` capabilities add to a resource. */
+export type SystemCapabilityField =
+  | "createdAt"
+  | "updatedAt"
+  | "createdBy"
+  | "updatedBy";
+
+/** Fields the shareable capability list adds to a resource. */
+export type ShareableCapabilityField =
+  | SystemCapabilityField
+  | "trashedAt"
+  | "trashedBy"
+  | "isArchived"
+  | "visibility";
+
+declare const capabilityFields: unique symbol;
+
+/**
+ * A capability list whose type records the fields it adds, so contracts can
+ * name a resource's capability fields without widening to every capability.
+ */
+export type CapabilityList<Field extends string> = CapabilityEntry[] & {
+  readonly [capabilityFields]?: Field;
+};
+
+/** The fields a capability list adds; none for a list without a recorded type. */
+export type CapabilityFieldsOf<List> =
+  List extends CapabilityList<infer Field> ? Field : never;
+
+export const shareableCapabilities = [
   "timestamps",
   "audit",
   "trash",
   "archivable",
   shareable
-] as CapabilityEntry[];
+] as CapabilityEntry[] as CapabilityList<ShareableCapabilityField>;
 
-export const systemCapabilities: CapabilityEntry[] = ["timestamps", "audit"];
+export const systemCapabilities: CapabilityList<SystemCapabilityField> = [
+  "timestamps",
+  "audit"
+];
 
 export const idField = {
   name: "id",

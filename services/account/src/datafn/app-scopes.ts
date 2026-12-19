@@ -185,6 +185,13 @@ export async function authorizeAppScopes(
 }
 
 const RELATION_OPERATIONS = new Set(['relate', 'unrelate', 'modifyRelation']);
+
+/**
+ * Operations that only clear a row's archived or trashed state and write no
+ * field, so an items-policy row (a space) takes them as it takes a merge that
+ * leaves its items alone.
+ */
+const STATE_CLEAR_OPERATIONS: ReadonlySet<string> = new Set(['unarchive', 'restore']);
 const LOGICAL_FILTER_KEYS = new Set(['and', 'or', 'not']);
 const SPACE_ITEM_TYPES = { section: 'section', resource: 'resource', page: 'page' };
 const DERIVED_QUERY_DENIED_KEYS = [
@@ -858,7 +865,7 @@ function createScopeView(
     }
     const field = policy.field;
     const writesItems = record !== undefined && field in record;
-    if (operation === 'merge' && !writesItems) return true;
+    if ((operation === 'merge' && !writesItems) || STATE_CLEAR_OPERATIONS.has(operation)) return true;
     const existing = await shared.readRecord(resource, id);
     return itemsWritable([
       ...(writesItems ? [record[field]] : []),

@@ -124,6 +124,8 @@ export type QueuedFileInput = {
   contentType: string;
   blob: Blob;
   thumbnailBlob?: Blob;
+  /** Fails the staging, removing the entry, when the thumbnail is not kept. */
+  isThumbnailRequired?: boolean;
   isTemp?: boolean;
   /** The local-only record of a file in the local queue (see enqueueFile). */
   record?: QueuedFileRecord;
@@ -313,7 +315,8 @@ function toEntryName(fileId: string) {
 /**
  * Keeps a file and its thumbnail in a queue until it uploads. Staging the
  * same `fileId` again replaces the entry. A thumbnail that cannot be kept is
- * logged and left out; the original is what the file needs. The record
+ * logged and left out (the original is what the file needs), unless
+ * `isThumbnailRequired`: then the entry is removed and the staging rejects. The record
  * metadata a local file is published with, or the authority an account's
  * file is captured at, is written after the original, and a failure to write
  * it removes the entry and rejects, so an entry the replay reads has both.
@@ -373,6 +376,10 @@ async function writeQueuedEntry(dir: string, input: QueuedFileInput) {
       await input.thumbnailBlob.arrayBuffer()
     );
   } catch (error) {
+    if (input.isThumbnailRequired) {
+      await store.deletePendingUpload(entryName).catch(() => undefined);
+      throw error;
+    }
     logger.warn({
       at: "fileQueue.enqueue.thumbnail",
       fileId: input.fileId,
@@ -2214,11 +2221,18 @@ export async function stageRestoredFiles(
  * import that resumes once its holds expired commits only while its files
  * are protected again; a file replaced or removed meanwhile rejects, for
  * the restore to roll back without importing (see unstageRestoredFiles),
- * unless its delivery is confirmed (see isDelivered).
+ * unless its delivery is confirmed (see isDelivered). `isForced`
+ * revalidates them whatever their holds' lifetime left, for a restore that
+ * waited for another lock since staging, during which the device clock may
+ * have moved.
  */
-export async function renewRestoredFiles(staged: RestoredQueuedFiles) {
+export async function renewRestoredFiles(
+  staged: RestoredQueuedFiles,
+  { isForced = false }: { isForced?: boolean } = {}
+) {
   if (!staged.written.length && !staged.kept.length) return;
-  if (Date.now() + RESTORE_HOLD_LIFETIME_MS / 2 < staged.heldUntil) return;
+  if (!isForced && Date.now() + RESTORE_HOLD_LIFETIME_MS / 2 < staged.heldUntil)
+    return;
   const heldUntil = Date.now() + RESTORE_HOLD_LIFETIME_MS;
   const signal = new AbortController().signal;
   await withQueueLock(staged.dir, signal, async () => {

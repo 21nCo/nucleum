@@ -28,4 +28,6 @@
   }
 </script>
 
-<PageError message={resolveErrorParam()} actions={resolveActions()} />
+<div class="contents ph-mask">
+  <PageError message={resolveErrorParam()} actions={resolveActions()} />
+</div>
