@@ -391,7 +391,7 @@
         </div>
       {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
         {@render printScreenshot()}
-      {:else if $node.contentType === NodeType.WEB_PAGE}
+      {:else if $node.contentType === NodeType.WEB_PAGE || $node.contentType === NodeType.YOUTUBE_CHANNEL}
         <WebPageLook node={$node as any} />
       {:else if $node.contentType === NodeType.GIST}
         <GistLook node={$node} code={todayContent} />

@@ -24,7 +24,9 @@
   );
   const screenshot = $derived(metadata.screenshotFile);
   const title = $derived<string>(metadata.ogTitle || node.label || node.url);
-  const description = $derived<string>(metadata.ogDescription ?? "");
+  const description = $derived<string>(
+    metadata.ogDescription || (node.body as { description?: string } | undefined)?.description || ""
+  );
   const domain = $derived.by(() => {
     try {
       return new URL(node.url).hostname.replace(/^www\./, "");
