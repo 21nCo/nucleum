@@ -14,17 +14,11 @@
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
 
   /**
-   * How a web text clip or Kindle highlight page draws its passage:
-   * - quote: the passage as a large serif quote with a bar in its highlight
-   *   colour, and its source as a chip below;
-   * - context: a reading card that shows the passage highlighted between the
-   *   text around it, under its source;
-   * - card: a compact card with the source on top, the passage, and a footer
-   *   of when or where it was saved with copy and open actions.
+   * A web text clip or Kindle highlight page: a card with the source on top
+   * (page or book), the passage marked in its highlight colour, and a footer
+   * of when or where it was saved with copy and open actions.
    */
-  type ClipLookName = "quote" | "context" | "card";
-
-  let { node, look }: { node: any; look: ClipLookName } = $props();
+  let { node }: { node: any } = $props();
 
   const isKindle = $derived(node.contentType === NodeType.KINDLE_HIGHLIGHT);
   const text = $derived(
@@ -131,67 +125,6 @@
   />
 {/snippet}
 
-{#if look === "quote"}
-  <figure class="flex flex-col gap-6 w-full max-w-2xl px-10">
-    <blockquote
-      class={cn(
-        "pl-6 border-l-4 text-h3 leading-relaxed text-fgs1 userdata selectable",
-        { "border-aps1": !solidColor }
-      )}
-      style:border-color={solidColor}
-    >
-      {text}
-    </blockquote>
-    <figcaption class="flex items-center justify-between gap-3 pl-7">
-      <span class="flex items-center gap-3 min-w-0">
-        {@render sourceMark(isKindle ? "w-6 h-8" : "w-6 h-6")}
-        <span class="flex flex-col min-w-0">
-          <span class="text-b3 text-fgs1 truncate">{sourceTitle}</span>
-          {#if sourceSub || place}
-            <span class="text-b4 text-fgs3 truncate">
-              {[sourceSub, place].filter(Boolean).join(" · ")}
-            </span>
-          {/if}
-        </span>
-      </span>
-      <span class="flex items-center">
-        {@render iconAction("copy", "Copy text", copyText)}
-        {#if sourceUrl}
-          {@render iconAction("ph:arrow-up-right", "Open source", openSource, true)}
-        {/if}
-      </span>
-    </figcaption>
-  </figure>
-{:else if look === "context"}
-  <article
-    class={cn(
-      "flex flex-col gap-4 w-full max-w-2xl mx-8 p-8 bg-bgs1 border border-brs2 shadow-sm",
-      $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-    )}
-  >
-    <header class="flex items-center gap-2 text-b3 text-fgs3 min-w-0">
-      {@render sourceMark("w-4 h-4")}
-      <span class="truncate text-fgs2">{sourceTitle}</span>
-      {#if sourceSub}<span>·</span><span class="truncate">{sourceSub}</span>{/if}
-      {#if place}<span>·</span><span class="shrink-0">{place}</span>{/if}
-    </header>
-    <p class="text-base leading-relaxed text-fgs1 userdata selectable">
-      {#if node.body?.pre}
-        <span class="text-fgs3">…{node.body.pre} </span>
-      {/if}
-      <mark
-        class={cn("rounded-sm px-0.5 text-fgs1", color ? "bg-transparent" : "bg-aps2")}
-        style:background-color={color}>{text}</mark
-      >
-      {#if node.body?.post}
-        <span class="text-fgs3"> {node.body.post}…</span>
-      {/if}
-    </p>
-    {#if node.body?.note}
-      <p class="pl-3 border-l-2 border-brs3 text-b2 text-fgs2">{node.body.note}</p>
-    {/if}
-  </article>
-{:else}
   <article
     class={cn(
       "flex flex-col w-full max-w-xl mx-8 bg-bgs1 border border-brs2 shadow-sm overflow-hidden",
@@ -226,4 +159,3 @@
       </span>
     </footer>
   </article>
-{/if}

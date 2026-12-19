@@ -277,9 +277,7 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
-{#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
-{#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}
+{#snippet clipCard()}<ClipLook node={$node} />{/snippet}
 
 {#snippet mediaCaption(isOnDark: boolean)}
   <div
@@ -397,24 +395,9 @@
         <GistLook node={$node} code={todayContent} />
       {:else if $node.contentType === NodeType.KINDLE_BOOK}
         <KindleBookLook node={$node} clips={($node as any).clips} />
-      {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT && $shape.isFramed}
+      {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT}
         <div class="flex w-full h-full items-center justify-center">
-            <Variants
-              slot="kindle-highlight-view"
-              variants={{
-                quote: { snippet: clipQuote },
-                context: { snippet: clipContext },
-                card: { snippet: clipCard },
-                today: { snippet: todayContent }
-              }}
-              descriptions={{
-                quote: "After Literal: the passage as a large serif quote, with the book's cover, title, author and page below",
-                context: "After mymind: the passage in a reading card under the book title, author and location, with your note",
-                card: "After Matter: a card with the book cover and author on top, the passage, and its location and actions",
-                today: "Today's highlight, for comparison"
-              }}
-              default="quote"
-            />
+          {@render clipCard()}
         </div>
       {:else if isVideoNote}
         <div class="flex flex-col w-full h-full">
