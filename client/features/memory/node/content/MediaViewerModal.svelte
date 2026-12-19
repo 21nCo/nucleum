@@ -19,7 +19,7 @@
     /** Hands the video's last position back to the note's player as the viewer closes. */
     onClose?: ((seconds: number) => void) | undefined;
   } = $props();
-  /** The video's position as it last played, kept for when the viewer closes. */
+  /** The video's position as it last played or was sought to, kept for when the viewer closes. */
   let lastTime: number | undefined;
 
   onDestroy(() => {
@@ -48,6 +48,7 @@
       class="w-full max-h-full"
       onloadedmetadata={seekToStart}
       ontimeupdate={(event) => (lastTime = event.currentTarget.currentTime)}
+      onseeking={(event) => (lastTime = event.currentTarget.currentTime)}
     ></video>
   {/if}
 </div>

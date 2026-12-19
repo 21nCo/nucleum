@@ -71,7 +71,10 @@
     aria-label="Bookmarks"
     onpointerenter={() => (isPointerOver = true)}
     onpointerleave={() => (isPointerOver = false)}
-    onfocusin={() => (isFocusWithin = true)}
+    onfocusin={() => {
+      isFocusWithin = true;
+      trackEl?.scrollTo({ left: trackEl.scrollLeft, behavior: "instant" });
+    }}
     onfocusout={(event) => {
       if (!trackEl?.contains(event.relatedTarget as Node | null)) isFocusWithin = false;
     }}
