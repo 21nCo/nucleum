@@ -107,18 +107,21 @@
 {:else if look === "field"}
   <div
     class={cn(
-      "flex items-center w-full h-10 pl-3 pr-1 gap-1 bg-bgs3 text-b2",
+      "flex items-center w-full h-10 pl-1 pr-1 gap-1 border border-brs2 text-b2",
       $shape.isRounded ? "rounded-full" : "rounded-md"
     )}
   >
-    <Icon icon="link" size={Size.sm} class="text-fgs3 shrink-0" />
     <button
       type="button"
-      class="flex-1 min-w-0 text-left truncate text-fgs2 hover:text-fgs1 px-1"
+      class={cn(
+        "flex flex-1 min-w-0 items-center gap-2 h-8 px-2 text-left text-fgs2 hover:text-fgs1 hover:bg-bgs3-striped",
+        $shape.isRounded ? "rounded-full" : "rounded"
+      )}
       title="Open link"
       onclick={openLink}
     >
-      {shownUrl}
+      <Icon icon="link" size={Size.sm} class="stroke-fgs3 shrink-0" />
+      <span class="truncate">{shownUrl}</span>
     </button>
     {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
     {@render iconAction("ph:arrow-up-right", "Open link", openLink)}
@@ -161,10 +164,10 @@
   </div>
 {:else}
   <div
-    class="flex items-center max-w-full w-full border-t cw:border-y border-brs2 text-fgs3 text-b2 truncate cw:mb-10"
+    class="flex items-stretch h-10 max-w-full w-full border-b cw:border-y border-brs2 text-fgs3 text-b2 truncate cw:mb-10"
   >
     <button
-      class="flex border-r border-brs2 px-3 py-1.5 hover:bg-aps2-striped hover:text-aps1 truncate min-w-0 flex-1"
+      class="flex items-center border-r border-brs2 px-3 hover:bg-aps2-striped hover:text-aps1 truncate min-w-0 flex-1"
       title="Open link"
       onclick={openLink}
     >
@@ -172,7 +175,10 @@
         {shownUrl}
       </span>
     </button>
-    <button class="flex px-3 py-1.5 hover:bg-bgs2-striped" onclick={copyLink}>
+    <button
+      class="flex items-center px-3 hover:bg-bgs2-striped"
+      onclick={copyLink}
+    >
       {copyLabel}
     </button>
   </div>

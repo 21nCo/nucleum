@@ -320,24 +320,16 @@
         {#snippet cardLink()}{@render link("card")}{/snippet}
         {#snippet fieldLink()}{@render link("field")}{/snippet}
         {#snippet pillLink()}{@render link("pills")}{/snippet}
-        <Variants
-          slot="panel-link-row"
-          variants={{
-            row: { snippet: rowLink },
-            card: { snippet: cardLink },
-            field: { snippet: fieldLink },
-            pills: { snippet: pillLink }
-          }}
-          descriptions={{
-            row: "Today's divider row, the boxed look, for comparison",
-            card: "After Telescope: a rounded card with the domain over the path, a copy icon and an Open button",
-            field: "After Frame.io: the link in a filled field with copy and open icons inside it",
-            pills: "After Cosmos: the domain as a text line over Visit site and Copy link pills"
-          }}
-          default="card"
-        />
+        {@render fieldLink()}
       {:else}
-        <div class="w-full"><WebNodeUrlSegment {url} /></div>
+        <div
+          class={cn("w-auto -mx-3 cw:-mx-2", {
+            "-mt-4 cw:-mt-3":
+              $design === "current" && (isTitleInContextZone || isBesideContent)
+          })}
+        >
+          <WebNodeUrlSegment {url} />
+        </div>
       {/if}
     {/if}
     <PropertiesPane
