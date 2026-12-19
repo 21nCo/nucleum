@@ -20,6 +20,8 @@
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
+  import { Variants } from "@iterbar/svelte";
   let {
     node,
     accessMode = undefined,
@@ -90,6 +92,85 @@
   }
 </script>
 
+{#snippet resolver(imageClass: string)}
+  <MediaContentResolver
+    node={$node}
+    bind:this={contentRef}
+    bind:renderingDetails
+    {imageClass}
+    {onAnnotation}
+    {onConfigUpdate}
+  />
+{/snippet}
+
+{#snippet sizeText()}
+  {#if renderingDetails?.originalWidth}
+    {renderingDetails.originalWidth} × {renderingDetails.originalHeight}
+  {/if}
+{/snippet}
+
+{#snippet stageImage()}
+  <div class="flex w-full h-full p-4">
+    <div
+      class={cn(
+        "flex flex-1 min-w-0 items-center justify-center p-8 bg-bgs2 overflow-hidden",
+        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
+      )}
+    >
+      {@render resolver(
+        cn(
+          "max-w-full max-h-full !object-contain shadow-sm",
+          $shape.isRounded ? "rounded-2xl" : "rounded-lg"
+        )
+      )}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet darkImage()}
+  <div class="flex w-full h-full p-4">
+    <div
+      class={cn(
+        "relative flex flex-1 min-w-0 items-center justify-center px-10 pt-10 pb-16 bg-[#141518] overflow-hidden",
+        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
+      )}
+    >
+      {@render resolver("max-w-full max-h-full !object-contain")}
+      {#if renderingDetails?.originalWidth}
+        <span
+          class="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 h-7 flex items-center rounded-full bg-white/10 text-white/80 text-b3 whitespace-nowrap"
+        >
+          {@render sizeText()}
+        </span>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet printImage()}
+  <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
+    <div class="flex min-h-0 max-w-full items-center justify-center">
+      {@render resolver(
+        cn(
+          "max-w-full max-h-full !object-contain border border-brs2 shadow-md bg-bgs1 p-2",
+          $shape.isRounded ? "rounded-2xl" : "rounded-lg"
+        )
+      )}
+    </div>
+    <div class="flex items-center gap-2 text-b3 text-fgs3 shrink-0">
+      <span class="text-fgs2 truncate max-w-80">{$node.label}</span>
+      {#if renderingDetails?.originalWidth}
+        <span>·</span>
+        <span>{@render sizeText()}</span>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet edgeImage()}
+  {@render resolver("!object-contain")}
+{/snippet}
+
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
   {#if isMaximized || !(isConstrainedWidth && isOtherPanelOpen)}
     <main
@@ -102,13 +183,26 @@
         "mb-16": $node.panel === ResourcePanelType.CONTENT
       })}
     >
-      <MediaContentResolver
-        node={$node}
-        bind:this={contentRef}
-        bind:renderingDetails
-        {onAnnotation}
-        {onConfigUpdate}
-      />
+      {#if $node.contentType === NodeType.IMAGE && $shape.isFramed}
+        <Variants
+          slot="media-image"
+          variants={{
+            stage: { snippet: stageImage },
+            dark: { snippet: darkImage },
+            print: { snippet: printImage },
+            edge: { snippet: edgeImage }
+          }}
+          descriptions={{
+            stage: "After Cosmos and Runway: the image fitted inside a soft rounded stage with room around it, corners rounded",
+            dark: "After Air and Savee: a dark rounded stage that makes the image the focus, with its size in a pill below",
+            print: "After Runway's detail page: the image as a bordered print on the page with a caption of name and size",
+            edge: "Today's image, edge to edge, for comparison"
+          }}
+          default="stage"
+        />
+      {:else}
+        {@render resolver("!object-contain")}
+      {/if}
     </main>
   {/if}
   {#if isRightPanelShown}

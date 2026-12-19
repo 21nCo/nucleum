@@ -18,6 +18,7 @@
     node,
     accessPoint = ResourceAccessPoint.SELF,
     isHidePreview = false,
+    imageClass = "!object-contain",
     renderingDetails = $bindable(),
     onAnnotation = undefined,
     onConfigUpdate = undefined,
@@ -26,6 +27,8 @@
     node: INode;
     accessPoint?: ResourceAccessPoint;
     isHidePreview?: boolean;
+    /** Classes of an image or video, which the surrounding layout may size. */
+    imageClass?: string;
     renderingDetails?: any;
     onAnnotation?: ((annotations: any[]) => void) | undefined;
     onConfigUpdate?: ((detail: any) => void) | undefined;
@@ -134,7 +137,7 @@
       {accessPoint}
     />
   {:else if (node.contentType === NodeType.IMAGE || node.contentType === NodeType.VIDEO) && _file}
-    <FileView file={_file} bind:renderingDetails class="!object-contain" />
+    <FileView file={_file} bind:renderingDetails class={imageClass} />
   {:else if webNodeTypeList.includes(node.contentType)}
     <WebNodeContent
       node={resolveWebNode(node)}

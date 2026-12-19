@@ -32,6 +32,7 @@
   import view from "@21n/ui/environment/view.store";
   import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
+  import { Variants } from "@iterbar/svelte";
   let {
     node,
     accessMode = undefined,
@@ -275,13 +276,69 @@
     data-testid="node-overview-panel"
   >
     {#if "url" in $node && $node.url}
-      <div class="w-full">
-        {#if socialPostNodeTypeList.has($node.contentType)}
-          <SocialPostActions node={$node} />
+      {@const url = $node.url}
+      {#if socialPostNodeTypeList.has($node.contentType)}
+        {#if $design === "cards"}
+          {#snippet actions(look: "outlined" | "soft" | "primary" | "chips")}
+            <div class="w-full"><SocialPostActions node={$node} {look} /></div>
+          {/snippet}
+          {#snippet outlinedActions()}{@render actions("outlined")}{/snippet}
+          {#snippet softActions()}{@render actions("soft")}{/snippet}
+          {#snippet primaryActions()}{@render actions("primary")}{/snippet}
+          {#snippet chipActions()}{@render actions("chips")}{/snippet}
+          <Variants
+            slot="panel-post-actions"
+            variants={{
+              outlined: { snippet: outlinedActions },
+              soft: { snippet: softActions },
+              primary: { snippet: primaryActions },
+              chips: { snippet: chipActions }
+            }}
+            descriptions={{
+              outlined: "Today's two outlined buttons, for comparison",
+              soft: "After fal: equal filled buttons with no border, icon and label",
+              primary: "After Frame.io and Aboard: Open on X as one filled button, copy as an icon button beside it",
+              chips: "After fal's request page: small icon and label chips, left aligned, no box"
+            }}
+            default="soft"
+          />
         {:else}
-          <WebNodeUrlSegment url={$node.url} />
+          <div
+            class={cn("w-auto -mx-3 cw:-mx-2", {
+              "-mt-4 cw:-mt-3":
+                $design === "current" && (isTitleInContextZone || isBesideContent)
+            })}
+          >
+            <SocialPostActions node={$node} look="boxed" />
+          </div>
         {/if}
-      </div>
+      {:else if $design === "cards"}
+        {#snippet link(look: "row" | "card" | "field" | "pills")}
+          <div class="w-full"><WebNodeUrlSegment {url} {look} /></div>
+        {/snippet}
+        {#snippet rowLink()}{@render link("row")}{/snippet}
+        {#snippet cardLink()}{@render link("card")}{/snippet}
+        {#snippet fieldLink()}{@render link("field")}{/snippet}
+        {#snippet pillLink()}{@render link("pills")}{/snippet}
+        <Variants
+          slot="panel-link-row"
+          variants={{
+            row: { snippet: rowLink },
+            card: { snippet: cardLink },
+            field: { snippet: fieldLink },
+            pills: { snippet: pillLink }
+          }}
+          descriptions={{
+            row: "Today's divider row, the boxed look, for comparison",
+            card: "After Telescope: a rounded card with the domain over the path, a copy icon and an Open button",
+            field: "After Frame.io: the link in a filled field with copy and open icons inside it",
+            pills: "After Cosmos: the domain as a text line over Visit site and Copy link pills"
+          }}
+          default="card"
+        />
+      {:else}
+        <div class="w-full"><WebNodeUrlSegment {url} /></div>
+      {/if}
     {/if}
     <PropertiesPane
       item={node}
