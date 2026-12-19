@@ -12,17 +12,11 @@
   import type { IWebPage } from "@nucleum/features/memory/node/node.type";
 
   /**
-   * How a web page's page draws the page it saved:
-   * - card: a link preview card with the page's image, title, description
-   *   and domain, and a Visit button;
-   * - cover: the page's image filling a rounded stage, with its title and
-   *   domain over a dark fade at the bottom;
-   * - split: the image on one side and the title, description, domain and
-   *   Visit button on the other.
+   * A web page's page: the page's image fills a rounded stage, with its
+   * title, description and domain over a dark fade at the bottom and a
+   * Visit button.
    */
-  type WebPageLookName = "card" | "cover" | "split";
-
-  let { node, look }: { node: IWebPage; look: WebPageLookName } = $props();
+  let { node }: { node: IWebPage } = $props();
 
   const metadata = $derived((node.metadata ?? {}) as Record<string, any>);
   const image = $derived<string | undefined>(
@@ -38,6 +32,8 @@
       return node.url ?? "";
     }
   });
+  /** The site's name from its domain, such as wikipedia for en.wikipedia.org. */
+  const siteName = $derived(domain.split(".").slice(-2)[0] ?? domain);
   const favicon = $derived<string | undefined>(
     metadata.favicon || metadata.faviconLink || undefined
   );
@@ -60,7 +56,7 @@
       )}
     >
       <span class="text-h1 font-medium text-fgs3 lowercase">
-        {domain.split(".")[0]}
+        {siteName}
       </span>
     </div>
   {/if}
@@ -94,26 +90,7 @@
   />
 {/snippet}
 
-{#if look === "card"}
-  <article
-    class={cn(
-      "flex flex-col w-full max-w-xl mx-8 overflow-hidden bg-bgs1 border border-brs2 shadow-md",
-      $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-    )}
-  >
-    {@render visual("w-full aspect-video")}
-    <div class="flex flex-col gap-2 p-5">
-      <h2 class="text-h5 font-medium text-fgs1 line-clamp-2">{title}</h2>
-      {#if description}
-        <p class="text-b2 text-fgs2 line-clamp-3">{description}</p>
-      {/if}
-      <div class="flex items-center justify-between gap-3 pt-2">
-        {@render siteRow(false)}
-        {@render visitButton()}
-      </div>
-    </div>
-  </article>
-{:else if look === "cover"}
+
   <div class="flex w-full h-full p-4">
     <div
       class={cn(
@@ -141,25 +118,4 @@
       </div>
     </div>
   </div>
-{:else}
-  <div class="flex items-center gap-10 w-full max-w-5xl px-10">
-    <div
-      class={cn(
-        "flex-1 min-w-0 overflow-hidden border border-brs2 shadow-sm",
-        $shape.isRounded ? "rounded-2xl" : "rounded-lg"
-      )}
-    >
-      {@render visual("w-full aspect-video")}
-    </div>
-    <div class="flex flex-col gap-4 w-80 shrink-0">
-      {@render siteRow(false)}
-      <h2 class="text-h2 leading-tight font-medium text-fgs1 line-clamp-3">
-        {title}
-      </h2>
-      {#if description}
-        <p class="text-b2 text-fgs2 line-clamp-5">{description}</p>
-      {/if}
-      <div class="flex pt-2">{@render visitButton()}</div>
-    </div>
-  </div>
-{/if}
+

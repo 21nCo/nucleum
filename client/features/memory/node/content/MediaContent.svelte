@@ -220,9 +220,6 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet webCard()}<WebPageLook node={$node as any} look="card" />{/snippet}
-{#snippet webCover()}<WebPageLook node={$node as any} look="cover" />{/snippet}
-{#snippet webSplit()}<WebPageLook node={$node as any} look="split" />{/snippet}
 {#snippet gistWindow()}<GistLook node={$node} look="window" code={todayContent} />{/snippet}
 {#snippet gistIntro()}<GistLook node={$node} look="intro" code={todayContent} />{/snippet}
 {#snippet gistDark()}<GistLook node={$node} look="dark" code={todayContent} />{/snippet}
@@ -340,25 +337,8 @@
         </div>
       {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
         {@render printScreenshot()}
-      {:else if $node.contentType === NodeType.WEB_PAGE && $shape.isFramed}
-        <div class="flex w-full h-full items-center justify-center">
-          <Variants
-            slot="web-page-view"
-            variants={{
-              card: { snippet: webCard },
-              cover: { snippet: webCover },
-              split: { snippet: webSplit },
-              today: { snippet: todayContent }
-            }}
-            descriptions={{
-              card: "After Dub's link preview: a card with the page image, title, description, domain and a Visit button",
-              cover: "After Cosmos and Savee: the page image fills a rounded stage, title and domain over a dark fade",
-              split: "After Telescope: the image on the left, title, description, domain and Visit on the right",
-              today: "Today's preview, for comparison"
-            }}
-            default="card"
-          />
-        </div>
+      {:else if $node.contentType === NodeType.WEB_PAGE}
+        <WebPageLook node={$node as any} />
       {:else if $node.contentType === NodeType.GIST && $shape.isFramed}
         <Variants
           slot="gist-view"
