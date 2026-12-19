@@ -21,7 +21,6 @@
   import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
-  import { Variants } from "@iterbar/svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
@@ -145,9 +144,7 @@
         label: [clip.label, clip.text, clip.notes]
           .map((value) => (typeof value === "string" ? value.trim() : ""))
           .find(Boolean),
-        thumbnailFileId: clip.body.thumbnail || undefined,
-        hasNotes: !!clip.notes,
-        linkCount: Array.isArray(clip.links) ? clip.links.length : 0
+        thumbnailFileId: clip.body.thumbnail || undefined
       }))
   );
   /** Seconds the video is at, read once a second while the note is open. */
@@ -279,57 +276,7 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet timelineOf(look: "strip" | "filmstrip" | "cards" | "chapters")}
-  <ClipsTimeline
-    {look}
-    items={videoClips}
-    currentTime={videoTime}
-    onSeek={seekVideo}
-    onOpen={(item, event) => navigation.resourceClickHandler(event, item.id)}
-  />
-{/snippet}
-{#snippet timelineStrip()}{@render timelineOf("strip")}{/snippet}
-{#snippet timelineFilmstrip()}{@render timelineOf("filmstrip")}{/snippet}
-{#snippet timelineCards()}{@render timelineOf("cards")}{/snippet}
-{#snippet timelineChapters()}{@render timelineOf("chapters")}{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} />{/snippet}
-
-{#snippet mediaCaption(isOnDark: boolean)}
-  <div
-    class={cn("flex items-center gap-2 text-b3 shrink-0 min-w-0", {
-      "text-fgs3": !isOnDark,
-      "text-bgs4": isOnDark
-    })}
-  >
-    <span
-      class={cn("truncate max-w-96", {
-        "text-fgs2": !isOnDark,
-        "text-bgs1": isOnDark
-      })}
-    >
-      {$node.label}
-    </span>
-    <span>·</span>
-    <span>{mediaKind}</span>
-  </div>
-{/snippet}
-
-{#snippet printMedia()}
-  <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
-    <div
-      class={cn(
-        "flex flex-col w-full max-w-5xl overflow-hidden border border-brs2 shadow-md bg-bgs1 p-2",
-        $shape.isRounded ? "rounded-2xl" : "rounded-lg",
-        { "flex-1 min-h-0": isFillMedia }
-      )}
-    >
-      {@render resolver(
-        cn("w-full !object-contain", $shape.isRounded ? "rounded-xl" : "rounded")
-      )}
-    </div>
-    {@render mediaCaption(false)}
-  </div>
-{/snippet}
 
 {#snippet stageMedia()}
   <div class="flex w-full h-full p-4">
@@ -350,32 +297,6 @@
       </div>
     </div>
   </div>
-{/snippet}
-
-{#snippet theaterMedia()}
-  <div class="flex w-full h-full p-4">
-    <div
-      class={cn(
-        "flex flex-col flex-1 min-w-0 items-center justify-center gap-4 px-10 pt-10 pb-6 bg-fgs1 overflow-hidden",
-        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-      )}
-    >
-      <div
-        class={cn(
-          "flex flex-col w-full max-w-5xl overflow-hidden",
-          $shape.isRounded ? "rounded-2xl" : "rounded-lg",
-          { "flex-1 min-h-0 bg-bgs1": isFillMedia }
-        )}
-      >
-        {@render resolver("w-full !object-contain")}
-      </div>
-      {@render mediaCaption(true)}
-    </div>
-  </div>
-{/snippet}
-
-{#snippet edgeMedia()}
-  {@render resolver("!object-contain")}
 {/snippet}
 
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
@@ -427,42 +348,17 @@
           </div>
           {#if $node.contentType !== NodeType.YOUTUBE_BOOKMARK}
           <div class={cn("shrink-0", { "px-4 pb-4": $shape.isFramed })}>
-            <Variants
-              slot="clips-timeline-view"
-              variants={{
-                filmstrip: { snippet: timelineFilmstrip },
-                cards: { snippet: timelineCards },
-                chapters: { snippet: timelineChapters },
-                strip: { snippet: timelineStrip }
-              }}
-              descriptions={{
-                filmstrip: "After Arcade: large frames edge to edge like a film reel, frames ahead of playback dimmed, time on each",
-                cards: "After Vimeo's thumbnails: frames as cards in a grid, time and text under each",
-                chapters: "After YouTube's In this video: a vertical list of frames beside their time and text, the current one marked",
-                strip: "Today's clipper strip, for comparison"
-              }}
-              default="filmstrip"
+            <ClipsTimeline
+              items={videoClips}
+              currentTime={videoTime}
+              onSeek={seekVideo}
+              onOpen={(item, event) => navigation.resourceClickHandler(event, item.id)}
             />
           </div>
           {/if}
         </div>
       {:else if mediaKind && $shape.isFramed}
-        <Variants
-          slot="media-frame"
-          variants={{
-            print: { snippet: printMedia },
-            stage: { snippet: stageMedia },
-            theater: { snippet: theaterMedia },
-            edge: { snippet: edgeMedia }
-          }}
-          descriptions={{
-            print: "Like the image pick, after ClickUp: the player or document as a bordered card on the page, with a name and kind caption",
-            stage: "After Evernote and Dropbox's PDF canvas: the media inside a soft rounded stage with room around it",
-            theater: "After Riverside and MasterClass: a dark rounded stage around the media, with the caption below in light text",
-            edge: "Today's media, edge to edge, for comparison"
-          }}
-          default="print"
-        />
+        {@render stageMedia()}
       {:else}
         {@render resolver("!object-contain")}
       {/if}
