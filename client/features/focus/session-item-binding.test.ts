@@ -743,6 +743,38 @@ describe("stopping focus on the running session's own list", () => {
     });
   });
 
+  it("starts once and ignores a preset requested from the old draft", async () => {
+    const { activeSession, currentFocusItem, focusItemsStore } = stores;
+    const objective = "objective:staged";
+    await focusItemsStore.addObjective(objective);
+    const bind = vi.spyOn(focusItemsStore, "bindSession");
+    let releaseWrite!: () => void;
+    const pending = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    const waiting = focusItemsStore.withStableItems(() => pending);
+    try {
+      const initialStart = activeSession.startSession();
+      const repeatedStart = activeSession.startSession();
+      const preset = activeSession.onPresetSelection({
+        ...activeSession.get().composition,
+        id: "test-other-preset",
+        objectives: ["objective:unexpected"]
+      });
+      releaseWrite();
+      await waiting;
+
+      expect(await Promise.all([initialStart, repeatedStart, preset])).toEqual([
+        true, true, false
+      ]);
+      expect(bind).toHaveBeenCalledTimes(1);
+      expect(activeSession.get().composition.id).not.toBe("test-other-preset");
+      expect(get(currentFocusItem)?.id).toBe(objective);
+      await expectSavedItems(await readRunningSessionId(), [objective]);
+    } finally {
+      releaseWrite();
+      bind.mockRestore();
+    }
+  });
+
   it.each([
     { first: "finish", second: "finish" },
     { first: "finish", second: "stop" },

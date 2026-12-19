@@ -156,6 +156,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     sessionId: IActiveSessionStore["currentSessionId"];
     completion: Promise<IActiveSessionStore | undefined>;
   };
+  private pendingStart?: Promise<boolean>;
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -1206,7 +1207,18 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   /** Starts the timer with the items left by all preceding list writes. */
   startSession(isQuickStart: boolean = false) {
-    return focusItemsStore.withStableItems(() => this.startSessionWithItems(isQuickStart));
+    if (this.pendingStart) return this.pendingStart;
+    const { currentSessionId } = this.get();
+    this.pendingStart = focusItemsStore
+      .withStableItems(() => {
+        const session = this.get();
+        if (session.isSessionRunning || session.currentSessionId !== currentSessionId) return false;
+        return this.startSessionWithItems(isQuickStart);
+      })
+      .finally(() => {
+        this.pendingStart = undefined;
+      });
+    return this.pendingStart;
   }
 
   /** Binds the item list and adds a buffer for the first predefined-interval tally. */
@@ -1329,6 +1341,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
+    if (this.pendingStart) await this.pendingStart;
     const session = this.get();
     if (
       (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) &&
@@ -1374,15 +1387,22 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
 
   /** Selects the composition only after successfully staging the preset's items. */
   onPresetSelection(preset: SessionComposition) {
+    const requested = this.get();
+    const canApply = () => {
+      const current = this.get();
+      return current.currentSessionId === requested.currentSessionId &&
+        current.isSessionRunning === requested.isSessionRunning;
+    };
     const applyPreset = () => {
       this.modify({ composition: deepCopy(preset) }, { isPersist: false });
       this.onComposeComplete();
       advancedCompositionDraft.set(deepCopy(preset));
     };
     if (preset.objectives?.length) {
-      return focusItemsStore.resetToPresetObjectives(preset.objectives, applyPreset);
+      return focusItemsStore.resetToPresetObjectives(preset.objectives, canApply, applyPreset);
     }
     return focusItemsStore.withStableItems(() => {
+      if (!canApply()) return false;
       applyPreset();
       return true;
     });

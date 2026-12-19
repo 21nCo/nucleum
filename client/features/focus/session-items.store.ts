@@ -415,8 +415,13 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     });
   }
   /** Applies the preset in the same queue entry as its objective list. */
-  resetToPresetObjectives(ids: IRecordId[], applyPreset: () => void) {
+  resetToPresetObjectives(
+    ids: IRecordId[],
+    canApply: () => boolean,
+    applyPreset: () => void
+  ) {
     return this.saveItemEdit(() => {
+      if (!canApply()) return { result: false };
       const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
       return {
         patch: { items },
