@@ -28,6 +28,7 @@
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
+  import KindleBookLook from "@nucleum/features/memory/node/content/web/KindleBookLook.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
   let {
@@ -220,6 +221,9 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
+{#snippet bookBanner()}<KindleBookLook node={$node} look="banner" />{/snippet}
+{#snippet bookCentered()}<KindleBookLook node={$node} look="centered" />{/snippet}
+{#snippet bookHighlights()}<KindleBookLook node={$node} look="highlights" />{/snippet}
 {#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
 {#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}
@@ -338,6 +342,23 @@
         <WebPageLook node={$node as any} />
       {:else if $node.contentType === NodeType.GIST}
         <GistLook node={$node} code={todayContent} />
+      {:else if $node.contentType === NodeType.KINDLE_BOOK && $shape.isFramed}
+        <Variants
+          slot="kindle-book-view"
+          variants={{
+            banner: { snippet: bookBanner },
+            centered: { snippet: bookCentered },
+            highlights: { snippet: bookHighlights },
+            today: { snippet: todayContent }
+          }}
+          descriptions={{
+            banner: "After Spotify's audiobook page: a header band with cover, title, author and dates, highlights listed below",
+            centered: "After Literal's book page: a large centred cover with the title, author and dates under it",
+            highlights: "After Literal and Amazon highlight cards: a compact header, then the book's highlights as cards",
+            today: "Today's book card, for comparison"
+          }}
+          default="banner"
+        />
       {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT && $shape.isFramed}
         <div class="flex w-full h-full items-center justify-center">
             <Variants
