@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { runCli } from '@apifn/cli';
 import { createAccountTestHarness } from './harness.js';
@@ -19,6 +20,7 @@ try {
   const exitCode = await runCli([
     'test',
     '.apifn/rate-limit',
+    '--allow-scripts',
     '--env',
     'memory',
     '--env-var',
@@ -28,7 +30,7 @@ try {
     '--output',
     process.env.APIFN_OUTPUT ?? '.apifn/results/ratelimit.json'
   ], {
-    cwd: process.cwd()
+    cwd: fileURLToPath(new URL('../../', import.meta.url))
   });
   process.exitCode = exitCode;
 } finally {
