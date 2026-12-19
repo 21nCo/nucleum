@@ -29,6 +29,9 @@
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
   import KindleBookLook from "@nucleum/features/memory/node/content/web/KindleBookLook.svelte";
+  import ClipsTimeline from "@21n/ui/compositions/video/ClipsTimeline.svelte";
+  import type { ClipsTimelineItem } from "@21n/ui/compositions/video/clips-timeline.type";
+  import { onMount } from "svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
@@ -120,6 +123,56 @@
         return undefined;
     }
   });
+  /** A video or YouTube note: its body shows the stage look and its bookmarks. */
+  const isVideoNote = $derived(mediaKind === "Video" || mediaKind === "YouTube");
+  /** The video's bookmarks, for the clips timeline under it. */
+  const videoClips = $derived<ClipsTimelineItem[]>(
+    (Array.isArray(($node as any).clips) ? ($node as any).clips : [])
+      .filter(
+        (clip: any) =>
+          [
+            NodeType.YOUTUBE_BOOKMARK,
+            NodeType.WEB_VIDEO_BOOKMARK,
+            NodeType.VIDEO_BOOKMARK
+          ].includes(clip?.contentType) &&
+          typeof clip?.body?.timestamp === "number"
+      )
+      .map((clip: any) => ({
+        id: String(clip.id),
+        timestamp: clip.body.timestamp,
+        label: clip.label,
+        thumbnailFileId: clip.body.thumbnail || undefined,
+        hasNotes: !!clip.notes,
+        linkCount: Array.isArray(clip.links) ? clip.links.length : 0
+      }))
+  );
+  /** Seconds the video is at, read once a second while the note is open. */
+  let videoTime = $state(0);
+
+  function readVideoTime() {
+    const video = mainEl?.querySelector("video");
+    videoTime = video ? video.currentTime : (contentRef?.getCurrentTime() ?? 0);
+  }
+
+  onMount(() => {
+    const timer = setInterval(() => {
+      if (isVideoNote) readVideoTime();
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  /** Seeks the note's own video, or its YouTube player, to `timestamp`. */
+  function seekVideo(timestamp: number) {
+    const video = mainEl?.querySelector("video");
+    if (video) {
+      video.currentTime = timestamp;
+      void video.play();
+    } else {
+      contentRef?.onTraceClick({ id: $node.id, timestamp: Math.max(timestamp, 0.01) });
+    }
+    videoTime = timestamp;
+  }
+
   /** A PDF fills the frame's height; a video keeps its own. */
   const isFillMedia = $derived($node.contentType === NodeType.PDF);
 
@@ -378,6 +431,25 @@
               }}
               default="quote"
             />
+        </div>
+      {:else if isVideoNote}
+        <div class="flex flex-col w-full h-full">
+          <div class="flex flex-1 min-h-0">
+            {#if $shape.isFramed}
+              {@render stageMedia()}
+            {:else}
+              {@render resolver("!object-contain")}
+            {/if}
+          </div>
+          <div class={cn("shrink-0", { "px-4 pb-4": $shape.isFramed })}>
+            <ClipsTimeline
+              items={videoClips}
+              currentTime={videoTime}
+              onSeek={seekVideo}
+              onOpen={(item, event) =>
+                navigation.resourceClickHandler(event, item.id)}
+            />
+          </div>
         </div>
       {:else if mediaKind && $shape.isFramed}
         <Variants

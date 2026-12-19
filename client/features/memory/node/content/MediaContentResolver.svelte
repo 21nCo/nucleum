@@ -48,6 +48,11 @@
     );
   }
 
+  /** Seconds a YouTube note's player is at; 0 for other notes. */
+  export function getCurrentTime(): number {
+    return webContentRef?.getCurrentTime?.() ?? 0;
+  }
+
   export function onTraceClick(details: any) {
     if (node.contentType === NodeType.PDF) {
       pdfContent?.scrollToAnnot(details.id, details.pageNumber);

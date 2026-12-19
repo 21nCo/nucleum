@@ -108,6 +108,13 @@
     }
   }
 
+  /** Seconds the player is at, or 0 before it is ready. */
+  export function getCurrentTime(): number {
+    return playerReady && typeof player?.getCurrentTime === "function"
+      ? player.getCurrentTime()
+      : 0;
+  }
+
   export function onTrace(e: any) {
     if (e.id && e.timestamp && player) {
       timestamp = e.timestamp;
