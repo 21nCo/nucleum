@@ -870,6 +870,16 @@ const READ_ONLY_CLEARS: Record<InterfaceReadOnlyState, string> = {
   trashed: '`trashedAt: null`'
 };
 
+/** The row as it reads with none of the read-only states its resource declares. */
+function withoutReadOnlyStates(contract: InterfaceResourceContract, row: Row): Row {
+  const cleared: Row = { ...row };
+  for (const state of contract.readOnly) {
+    const { field, cleared: value } = interfaceReadOnlyStates[state];
+    cleared[field] = value;
+  }
+  return cleared;
+}
+
 /** The DataFn operation that applies an update the read-only row policy allows. */
 function updateOperation(update: InterfaceUpdatePolicyResult): 'merge' | 'unarchive' | 'restore' {
   if (update.kind !== 'clear') return 'merge';
@@ -1080,6 +1090,15 @@ async function createRecord(
  * record gone or hidden answers 404, one made read-only meanwhile 409
  * `read_only`, and one whose unchanged reference moved 409 `conflict`, so
  * the caller retries.
+ *
+ * A keyed update the policy refuses may repeat one that committed before the
+ * row became read-only, whose claim is gone while DataFn's receipt remains.
+ * DataFn replays a receipt before it checks the guard, so such an update goes
+ * on as it would on the row without its read-only states, with the guard that
+ * row would get: every read-only state must be unset. A fresh write then
+ * fails the guard and rolls back, receipt included, while the row stays
+ * read-only, and a failed reference or encryption check still answers 409
+ * `read_only`, as the refusal did before the write.
  */
 async function updateRecord(
   app: InterfaceApp,
@@ -1104,26 +1123,36 @@ async function updateRecord(
     throw idempotencyInProgress();
   }
   return keyed.write(async (committed) => {
-    const before = await findUpdateTarget(app, contract, caller, id);
-    if (!before) throw notVisible(contract, id);
-    const update = resolveInterfaceUpdatePolicy(contract, before, body);
+    const found = await findUpdateTarget(app, contract, caller, id);
+    if (!found) throw notVisible(contract, id);
+    const refused = resolveInterfaceUpdatePolicy(contract, found, body);
+    if (refused.kind === 'refused' && !keyed.enabled) throw readOnlyProblem(contract, refused.states);
+    const before = refused.kind === 'refused' ? withoutReadOnlyStates(contract, found) : found;
+    const update = refused.kind === 'refused' ? resolveInterfaceUpdatePolicy(contract, before, body) : refused;
     if (update.kind === 'refused') throw readOnlyProblem(contract, update.states);
+    const stillRefused = (error: unknown): unknown =>
+      refused.kind === 'refused' && error instanceof ApiProblem &&
+      (error.code === 'end_to_end_encrypted' || error.code === 'validation_failed')
+        ? readOnlyProblem(contract, refused.states)
+        : error;
     // After a finished key replays, and before anything is stored.
-    await refuseEncrypted(caller);
+    await refuseEncrypted(caller).catch((error: unknown) => { throw stillRefused(error); });
     const operation = updateOperation(update);
     const record = { ...body };
     applyDerivedFields(contract, record);
     let written: Written;
+    const payload = {
+      resource: contract.resource,
+      version: 1,
+      operation,
+      id,
+      ...(operation === 'merge' ? { record } : {}),
+      if: updateGuard(app, contract, before, body, update),
+      ...keyed.mutation
+    };
     try {
-      written = await mutateChecked(app, contract, caller, body, {
-        resource: contract.resource,
-        version: 1,
-        operation,
-        id,
-        ...(operation === 'merge' ? { record } : {}),
-        if: updateGuard(app, contract, before, body, update),
-        ...keyed.mutation
-      });
+      written = await mutateChecked(app, contract, caller, body, payload)
+        .catch((error: unknown) => { throw stillRefused(error); });
     } catch (error) {
       // App-scope authorization in the same DataFn call refuses a record whose
       // type left this app's view after the existence check: that is a record

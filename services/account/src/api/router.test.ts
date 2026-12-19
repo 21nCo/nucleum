@@ -1015,6 +1015,28 @@ describe('v1 writes on the real DataFn executor', () => {
     expect(record).toMatchObject({ label: `Replayed ${write}` });
   });
 
+  it('replays a keyed update from its receipt without a claim store once the row is read-only, and refuses a fresh one', async () => {
+    const id = 'node:replayed-after-lock';
+    await seed(insert('node', id, { label: 'Lock me', contentType: 'SIMPLE_TEXT' }));
+    const send = routerAround('memotron', {});
+    const path = `/v1/memotron/nodes/${id}`;
+    const lock = { method: 'PATCH', body: { isLocked: true } };
+    const headers = { ...actors.memotronWrite, 'idempotency-key': `lock-${randomUUID()}` };
+    expect(await json(await send(path, headers, lock), 200)).toMatchObject({ id, isLocked: true });
+    const locked = await stored('node', id);
+    const retry = await send(path, headers, lock);
+    expect(await json(retry, 200)).toMatchObject({ id, isLocked: true });
+    expect(retry.headers.get('idempotent-replayed')).toBe('true');
+
+    const fresh = { method: 'PATCH', body: { label: 'Changed while locked' } };
+    const freshKey = { ...actors.memotronWrite, 'idempotency-key': `fresh-${randomUUID()}` };
+    await problem(await send(path, freshKey, fresh), 409, 'read_only');
+    await problem(await send(path, actors.memotronWrite, fresh), 409, 'read_only');
+    expect(await stored('node', id)).toEqual(locked);
+    await json(await send(path, actors.memotronWrite, { method: 'PATCH', body: { isLocked: false } }), 200);
+    expect(await json(await send(path, freshKey, fresh), 200)).toMatchObject({ id, label: 'Changed while locked' });
+  });
+
   it('answers a space update with the items of the revision it committed, filtered to the app', async () => {
     const id = 'space:race-items';
     const items = (...ids: string[]) => ids.map((item) => item === 'goal'
