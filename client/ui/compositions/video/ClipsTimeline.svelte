@@ -61,7 +61,7 @@
 >
   <div
     bind:this={trackEl}
-    class="flex items-stretch overflow-x-auto bg-fgs1"
+    class="flex items-stretch overflow-x-auto bg-bgs3"
     role="list"
     aria-label="Bookmarks"
     onpointerenter={() => (isPointerOver = true)}
@@ -91,7 +91,7 @@
             {/if}
           </span>
           <span
-            class="absolute left-1 bottom-1 px-1.5 rounded bg-fgs1 text-b4 text-bgs1 tabular-nums"
+            class="absolute left-1 bottom-1 px-1.5 rounded bg-bgs1 text-b4 text-fgs1 tabular-nums"
           >
             {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
           </span>
@@ -114,7 +114,7 @@
         {/if}
       </div>
     {:else}
-      <p class="flex items-center justify-center w-full h-20 text-b2 text-bgs4">
+      <p class="flex items-center justify-center w-full h-20 text-b2 text-fgs3">
         No bookmarks in this video yet.
       </p>
     {/each}
