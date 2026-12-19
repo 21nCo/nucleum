@@ -3,7 +3,8 @@ import { Product } from "@nucleum/client/config/product.type";
 import { test as seededTest } from "../../fixtures/e2e-test";
 import {
   browserShortcutModifier,
-  ensureInAppOnHome
+  ensureInAppOnHome,
+  expectCurrentSurfaceVisible
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
 import { openResourceRecord } from "../../utils/resource-matrix";
@@ -43,6 +44,19 @@ async function expectLibrarySurfaceVisible(
       timeout
     }
   );
+}
+
+/** Verifies that the Calendar chord opens Calendar from a different page. */
+async function expectCalendarChordOpensFromLibrary(
+  page: import("@playwright/test").Page
+) {
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await expectCurrentSurfaceVisible(page, "library");
+  const calendar = page.getByTestId(/^calendar-layout-(classic|bird)$/);
+  await expect(calendar).toBeHidden();
+  await page.keyboard.press("g");
+  await page.keyboard.press("c");
+  await expect(calendar).toBeVisible();
 }
 
 async function closeSettings(page: import("@playwright/test").Page) {
@@ -873,15 +887,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await page.locator("body").click({ position: { x: 100, y: 300 } });
-
-    await page.keyboard.press("g");
-    await page.keyboard.press("c");
-    await expect(
-      page.getByTestId(/^calendar-layout-(classic|bird)$/)
-    ).toBeVisible({
-      timeout: 10_000
-    });
+    await expectCalendarChordOpensFromLibrary(page);
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
@@ -987,50 +993,35 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .locator("#cp")
       .getByTestId("modal-close")
       .click({ timeout: 5_000 });
-    await expect(page.getByText("Settings", { exact: true }).first())
-      .toBeHidden({
-        timeout: 5_000
-      })
-      .catch(() => null);
-
-    await page.keyboard.press("Escape");
-    await page.locator("body").click({ position: { x: 10, y: 10 } });
-
-    await page.keyboard.press("g");
-    await page.keyboard.press("c");
-    await expect(
-      page.getByTestId(/^calendar-layout-(classic|bird)$/)
-    ).toBeVisible({
-      timeout: 8_000
-    });
+    await expect(page.getByTestId("settings-sidebar")).toBeHidden();
+    await expectCalendarChordOpensFromLibrary(page);
 
     if (isFocusProject(testInfo.project.name)) {
       await page.keyboard.press("g");
       await page.keyboard.press("f");
-      await expect(
-        page.getByText(/Focus|Quick focus|Focus session/i).first()
-      ).toBeVisible({ timeout: 8_000 });
+      await expectCurrentSurfaceVisible(page, "focus.quickFocus");
+      await page.getByPlaceholder("Search an objective to quick focus").blur();
     }
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
-    await expectLibrarySurfaceVisible(page, 8_000);
+    await expectCurrentSurfaceVisible(page, "library");
 
     await page.keyboard.press("g");
     await page.keyboard.press("o");
-    await expect(page.getByText(/Overview|Focus|Memory/i).first()).toBeVisible({
-      timeout: 8_000
-    });
+    await expect(page.getByTestId("overview-tabs")).toBeVisible();
 
     await page.keyboard.press("g");
     await page.keyboard.press("p");
-    await expect(page.getByTestId("capture-editor")).toBeVisible({
-      timeout: 8_000
+    const captureEditor = page.getByTestId("capture-editor");
+    await expect(captureEditor).toBeVisible();
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     });
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("capture-editor")).toBeHidden({
-      timeout: 8_000
-    });
+    await expect(captureEditor).toBeHidden();
 
     await page.locator("body").click({ position: { x: 100, y: 200 } });
     await page.keyboard.press("[");
@@ -1051,7 +1042,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
-    await expectLibrarySurfaceVisible(page, 8_000);
+    await expectCurrentSurfaceVisible(page, "library");
 
     await page.locator("body").click({ position: { x: 120, y: 240 } });
     await page.keyboard.press("Space");
