@@ -109,6 +109,7 @@
 <div class="flex w-full h-full">
   {#if !isCollapsed}
     <div
+      data-side-panel
       class={cn(
         "relative flex flex-col h-full",
         {
