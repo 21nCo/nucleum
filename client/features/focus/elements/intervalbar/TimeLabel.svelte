@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { activeSession } from "@nucleum/features/focus/session.store";
@@ -84,7 +85,7 @@
       </div>
     {/if}
     {#if $activeSession.state === SessionState.NOT_STARTED}
-      <button
+      <UnstyledButton
         class=" rounded-md underline-dotted border- border--dotted border--brs3 {resolvedComposition?.type ===
         SessionCompositionType.COUNTUP
           ? 'text--base px--2'
@@ -104,7 +105,7 @@
             new Date($currentTime.getTime() + resolvedPlannedDuration * 1000)
           )}
         {/if}
-      </button>
+      </UnstyledButton>
     {:else}
       <div class={timeClassList}>
         {#if resolvedSessionType === SessionType.COUNTUP && $activeSession.state != SessionState.FINISHED}
