@@ -1344,6 +1344,9 @@ export function resolveNodeContextMenu(
       view: params?.isPanelViewHidden
         ? []
         : [
+            ...(canHaveTraces.includes(node.contentType)
+              ? [nodeActions.tracesPane()]
+              : []),
             nodeActions.linksPane(),
             nodeActions.sideNotesPane(),
             nodeStaticActions.propertiesPane,
