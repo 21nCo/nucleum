@@ -9,7 +9,10 @@
     type IPopoverRenderBaseParams,
     PopoverTriggerMethod
   } from "@21n/ui/actions/popover.type";
-  import type { IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
+  import type {
+    IContextMenu,
+    IContextMenuItem
+  } from "@21n/ui/elements/contextMenu/context-menu.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import Toggle from "@21n/ui/elements/toggle/Toggle.svelte";
   import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
@@ -42,7 +45,7 @@
     children = undefined
   }: {
     id: string;
-    menuResolver: () => { group: string; items: IContextMenuItem[] }[];
+    menuResolver: () => IContextMenu;
     size?: Size.sm | Size.md | Size.lg;
     actionSize?: Size.sm | Size.md | Size.lg;
     actionBgSize?: Size.sm | Size.md | Size.lg | undefined;

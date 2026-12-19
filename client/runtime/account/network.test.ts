@@ -104,12 +104,25 @@ describe("client/application/network account URL resolution", () => {
     expect(resolveAccountBaseUrl("euwest")).toBe("https://account-euwest-local.nucleum.app");
   });
 
-  function setWindowHost(hostname: string) {
+  it("preserves a non-default local HTTPS port when deriving local account URLs", () => {
+    setWindowHost("local.nucleum.app", "8443");
+    expect(resolveAccountBaseUrl("insouth")).toBe("https://account-insouth-local.nucleum.app:8443");
+    expect(resolveAccountBaseUrl("useast")).toBe("https://account-useast-local.nucleum.app:8443");
+
+    setWindowHost("local.memotron.app", "8443");
+    expect(resolveAccountBaseUrl("euwest")).toBe("https://account-euwest-local.memotron.app:8443");
+
+    setWindowHost("dev.nucleum.app", "8443");
+    expect(resolveAccountBaseUrl("insouth")).toBe("https://account-insouth-dev.nucleum.app");
+  });
+
+  function setWindowHost(hostname: string, port = "") {
     Object.defineProperty(globalThis, "window", {
       value: {
         location: {
           protocol: "https:",
-          hostname
+          hostname,
+          port
         }
       },
       writable: true,

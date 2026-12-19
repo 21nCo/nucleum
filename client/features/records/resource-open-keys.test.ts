@@ -130,7 +130,7 @@ const IDS = {
 };
 
 function keyedItems(menu: IContextMenu) {
-  return withResourceActionKeys(menu).flatMap((group) => group.items);
+  return withResourceActionKeys(menu).flatMap((group) => group.items ?? []);
 }
 
 function findItem(menu: IContextMenu, value: string) {
@@ -140,7 +140,7 @@ function findItem(menu: IContextMenu, value: string) {
 function openGroupValues(menu: IContextMenu) {
   return menu
     .find((group) => group.group === "open")
-    ?.items.map((item) => item.value);
+    ?.items?.map((item) => item.value);
 }
 
 const initialContext = get(context);
@@ -587,8 +587,7 @@ describe("E on a note whose editor an editable state hides without a navigation"
       readPanel: (_id, url) => url.searchParams.get(URL_PANEL_PARAM),
       writePanel: vi.fn(),
       close: vi.fn(),
-      goBack: vi.fn(),
-      maximize: vi.fn()
+      goBack: vi.fn()
     });
   });
 

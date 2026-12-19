@@ -249,7 +249,7 @@
           </div>
         </div>
         <div
-          class={cn("flex-1 text-b2 px-1", {
+          class={cn("flex-1 text-b2 px-1 userdata", {
             "text-aps1": isActive,
             "text-fgs2": !isActive,
             "leading-relaxed":

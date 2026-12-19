@@ -5,12 +5,28 @@ import type {
 
 export type IContextMenu = IContextMenuGroup[];
 
-export type IContextMenuGroup = {
+/**
+ * A group of a context menu. It holds either a list of items or one option
+ * setting, never both: a group with `option` renders only that setting.
+ */
+export type IContextMenuGroup =
+  IContextMenuItemGroup | IContextMenuSettingGroup;
+
+type IContextMenuGroupBase = {
   group: string;
-  items: IContextMenuItem[];
   isToggleGroup?: boolean;
-  /** Renders the group as one setting with mutually exclusive options. */
-  option?: IContextMenuOptionGroup;
+};
+
+/** A group that renders a list of items. */
+export type IContextMenuItemGroup = IContextMenuGroupBase & {
+  items: IContextMenuItem[];
+  option?: never;
+};
+
+/** A group that renders as one setting with mutually exclusive options. */
+export type IContextMenuSettingGroup = IContextMenuGroupBase & {
+  option: IContextMenuOptionGroup;
+  items?: never;
 };
 
 /**

@@ -89,10 +89,13 @@ export function createSendFnDeliveryProvider(input: {
 export function createAccountOtpDeliveryMessage(
   request: AuthFnDeliveryRequest
 ): AuthFnDeliveryMessage {
+  const subject = subjectForPurpose(request.purpose);
+  const verificationCodeLabel =
+    request.purpose === 'sign-in' ? subject : 'Your Nucleus verification code';
   return {
-    subject: subjectForPurpose(request.purpose),
-    text: `Your Nucleus verification code is ${request.code}. It expires shortly.`,
-    html: `<p>Your Nucleus verification code is <strong>${escapeHtml(request.code)}</strong>.</p><p>It expires shortly.</p>`,
+    subject,
+    text: `${verificationCodeLabel} is ${request.code}. It expires shortly.`,
+    html: `<p>${verificationCodeLabel} is <strong>${escapeHtml(request.code)}</strong>.</p><p>It expires shortly.</p>`,
     metadata: {
       purpose: request.purpose,
       challengeId: request.challengeId
@@ -112,7 +115,7 @@ function subjectForPurpose(purpose: AuthFnDeliveryRequest['purpose']): string {
     case 'reset-password':
       return 'Reset your Nucleus password';
     case 'sign-in':
-      return 'Your Nucleus sign-in code';
+      return 'Your Nucleum verification code';
     case 'sign-up':
       return 'Your Nucleus sign-up code';
     case 'verify-email':

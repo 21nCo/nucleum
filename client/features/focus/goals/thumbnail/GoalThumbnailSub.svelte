@@ -19,7 +19,7 @@
 
 <div class="flex justify-between items-center gap-1">
   {#if isCurrentlyFocusing || (item.type === ObjectiveType.DEFINITE && (item.startDate || item.endDate)) || (item.description && item.description?.blocks?.[0]?.body)}
-    <div class="text-b3 text-fgs3 truncate text-left max-h-5">
+    <div class="text-b3 text-fgs3 truncate text-left max-h-5 userdata">
       {#if isCurrentlyFocusing}
         <span class="text-ccs1"> Currently focusing... </span>
       {:else if item.type === ObjectiveType.DEFINITE && (item.startDate || item.endDate)}

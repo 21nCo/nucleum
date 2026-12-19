@@ -88,11 +88,11 @@ export function resolveContextMenuOptionKeyTarget(
   );
   if (enabled.length === 0) return -1;
   if (key === "Home") return enabled[0];
-  if (key === "End") return enabled[enabled.length - 1];
+  if (key === "End") return enabled.at(-1) ?? -1;
   const step = KEY_STEPS[key];
   if (!step) return -1;
   const position = enabled.indexOf(fromIndex);
-  if (position < 0) return step > 0 ? enabled[0] : enabled[enabled.length - 1];
+  if (position < 0) return step > 0 ? enabled[0] : (enabled.at(-1) ?? -1);
   return enabled[(position + step + enabled.length) % enabled.length];
 }
 

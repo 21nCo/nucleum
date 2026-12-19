@@ -34,7 +34,7 @@ describe("resource action keys", () => {
     const keyed = withResourceActionKeys([
       { group: "g", items: [{ value: "toString" }, { value: "star" }] }
     ] as any);
-    expect(keyed[0].items.map((item) => item.hotKey)).toEqual([undefined, "s"]);
+    expect(keyed[0].items?.map((item) => item.hotKey)).toEqual([undefined, "s"]);
   });
 
   it("asks for confirmation only before moving to trash", () => {
@@ -48,8 +48,8 @@ describe("resource action keys", () => {
       { group: "g", items: [{ value: "star" }, { value: "lock" }] }
     ] as any;
     const keyed = withResourceActionKeys(menu);
-    expect(keyed[0].items[0].hotKey).toBe("s");
-    expect(keyed[0].items[1].hotKey).toBeUndefined();
+    expect(keyed[0].items?.[0].hotKey).toBe("s");
+    expect(keyed[0].items?.[1].hotKey).toBeUndefined();
     expect(menu[0].items[0].hotKey).toBeUndefined();
   });
 });
@@ -67,7 +67,9 @@ describe("letters on an open note's menu", () => {
   function offeredKeys(menu: IContextMenu) {
     return new Set(
       withResourceActionKeys(menu).flatMap((group) =>
-        group.items.flatMap((item) => (item.hotKey ? [item.hotKey] : []))
+        (group.items ?? []).flatMap((item) =>
+          item.hotKey ? [item.hotKey] : []
+        )
       )
     );
   }
@@ -81,7 +83,7 @@ describe("letters on an open note's menu", () => {
       )
     );
     const focus = menu
-      .flatMap((group) => group.items)
+      .flatMap((group) => group.items ?? [])
       .find((item) => item.hotKey === "f");
     expect(focus?.label).toBe("Focus");
   });

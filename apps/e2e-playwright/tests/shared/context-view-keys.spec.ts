@@ -79,9 +79,8 @@ test.describe("context view keys", () => {
     await openNodeRecordFromLibraryById(page, node.id);
 
     const tabs = recordViewTabs(page).locator('[role="tab"]');
-    await expect(tabs.first()).toBeVisible({ timeout: 15_000 });
+    await expect(tabs.nth(1)).toBeVisible({ timeout: 15_000 });
     const count = await tabs.count();
-    test.skip(count < 2, "The node shows fewer than two view tabs");
     await expect(selectedTab(page)).toHaveCount(1);
     const editor = page
       .getByTestId("resource-record-surface")

@@ -3,7 +3,10 @@
   import type { Snippet } from "svelte";
   import type { Readable } from "svelte/store";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
-  import type { IContextMenuItem } from "@21n/ui/elements/contextMenu/context-menu.type";
+  import type {
+    IContextMenu,
+    IContextMenuItem
+  } from "@21n/ui/elements/contextMenu/context-menu.type";
   import type {
     AccessMode,
     IResourcePageWithPanels
@@ -57,14 +60,7 @@
     onAction?: ((detail: IContextMenuItem["value"]) => void) | undefined;
     /** Hides the floating bar, such as while the content scrolls down. */
     isFloatingHidden?: boolean;
-    contextMenuResolver?:
-      | (() =>
-          | {
-              group: string;
-              items: IContextMenuItem[];
-            }[]
-          | undefined)
-      | undefined;
+    contextMenuResolver?: (() => IContextMenu | undefined) | undefined;
     /** Replaces the context zone title while the tabs show there. */
     title?: Snippet;
     /** Hides the context zone title, such as while the body shows it. */

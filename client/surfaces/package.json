@@ -27,5 +27,9 @@
     "@21n/theme": "*",
     "@nucleum/client": "*",
     "@nucleum/persistence": "*"
+  },
+  "devDependencies": {
+    "@filefn/client": "0.3.0",
+    "@testing-library/svelte": "5.4.2"
   }
 }

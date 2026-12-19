@@ -1,5 +1,6 @@
 import { isRecordId } from "@nucleum/datafn/resource.utils";
 import {
+  isCoveredByFullScreenOverlay,
   isPageFullScreenOwner,
   isPageOpenedInFullScreen
 } from "@nucleum/shell/navigation/full-screen-origin";
@@ -184,14 +185,8 @@ export function readAccessTrailHistoryState(
 let currentEntry:
   { pageId: string; state?: AccessTrailHistoryState } | undefined;
 
-/**
- * Whether the overlay in `searchParams` is the one shown in full screen. A
- * page opened over it inherits its `max`, which stays with the overlay.
- */
-function isFullScreenOverlayOpen(searchParams: URLSearchParams) {
-  const overlay = searchParams.get(AccessMode.OVERLAY);
-  return !!overlay && overlay === fullScreen.get().path;
-}
+/** Search params to set, where `null` removes the param. */
+type SearchParamChanges = Record<string, string | boolean | number | null>;
 
 /**
  * Search params of a page opened in full screen, after the open applies its
@@ -200,7 +195,7 @@ function isFullScreenOverlayOpen(searchParams: URLSearchParams) {
 function resolveOpenedPageParams(
   url: URL,
   id: IRecordId,
-  searchParams?: Record<string, string | boolean | number | null>
+  searchParams?: SearchParamChanges
 ) {
   const next = new URLSearchParams(url.search);
   next.set(AccessMode.PAGE, id.toString());
@@ -583,14 +578,14 @@ export const navigation = {
   toggleSearchParamRecordSpecific: (
     id: IRecordId,
     params:
-      Record<string, string | boolean | number | null> | (string | RegExp)[],
+      SearchParamChanges | (string | RegExp)[],
     additional?: {
       isPreventRefresh?: boolean;
       url?: URL;
     }
   ) => {
     const prefix = navigation.resolveRecordSpecificSearchParamPrefix(id);
-    let modified: Record<string, string | boolean | number | null> | string[] =
+    let modified: SearchParamChanges | string[] =
       {};
     if (Array.isArray(params)) {
       modified = params.map((p) => `${prefix}-${p}`);
@@ -614,7 +609,7 @@ export const navigation = {
    */
   toggleSearchParam: (
     params:
-      Record<string, string | boolean | number | null> | (string | RegExp)[],
+      SearchParamChanges | (string | RegExp)[],
     additional?: {
       isPreventRefresh?: boolean;
       url?: URL;
@@ -702,13 +697,18 @@ export const navigation = {
   /** Whether a click asks for the page to open in full screen. */
   isFullScreenClick: (event: MouseEvent | KeyboardEvent | undefined) =>
     !!event?.shiftKey && !event.metaKey && !event.ctrlKey,
+  /**
+   * Opens a resource in `accessMode`, or selects it when no mode is given.
+   * Reopening the open page in its own history entry, such as selecting it in
+   * the navigator, keeps the record of where a full screen open came from.
+   */
   openResource: (
     id: IRecordId,
     accessMode?: AccessMode,
     params?: {
       origin?: Action | IRecordId;
       replaceId?: IRecordId;
-      searchParams?: Record<string, string | boolean | number | null>;
+      searchParams?: SearchParamChanges;
       /** Turns full screen on for a page. */
       isFullScreen?: boolean;
       trail?: AccessTrailIntent;
@@ -873,8 +873,6 @@ export const navigation = {
         ...(accessMode === AccessMode.PAGE && params?.isFullScreen
           ? { [AppSearchParam.MAX]: true }
           : {}),
-        // Reopening the open page in its own history entry, such as selecting
-        // it in the navigator, keeps where a full screen open came from.
         ...(accessMode === AccessMode.PAGE &&
         !(isSamePageOpen && !isPushHistory)
           ? {
@@ -967,7 +965,7 @@ export const navigation = {
       defaultTo?: AccessMode;
       isInPlace?: boolean;
       replaceId?: IRecordId;
-      searchParams?: Record<string, string | boolean | number | null>;
+      searchParams?: SearchParamChanges;
     }
   ) => {
     if (!id) return;
@@ -1051,7 +1049,7 @@ export const navigation = {
             AccessMode.BESIDE_PAGE,
             `${AccessMode.BESIDE_PAGE}At`,
             AppSearchParam.MAX_OPENED,
-            ...(isFullScreenOverlayOpen(url.searchParams)
+            ...(isCoveredByFullScreenOverlay(url.searchParams)
               ? []
               : [AppSearchParam.MAX])
           ]
@@ -1167,7 +1165,7 @@ export const navigation = {
    * overlay, that overlay leaves full screen too and hands over to its player.
    */
   exitFullScreen: () => {
-    if (isFullScreenOverlayOpen(new URLSearchParams(window.location.search))) {
+    if (isCoveredByFullScreenOverlay(new URLSearchParams(window.location.search))) {
       fullScreen.hide();
       return;
     }

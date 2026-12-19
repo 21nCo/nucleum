@@ -39,7 +39,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -82,7 +82,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -134,7 +134,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -179,7 +179,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -229,7 +229,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -300,7 +300,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -359,7 +359,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "additionalProperties": false
@@ -396,7 +396,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "additionalProperties": false
@@ -442,7 +442,7 @@
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
           }
         },
         "required": [
@@ -1064,7 +1064,7 @@
     {
       "name": "list_nodes",
       "title": "List nodes",
-      "description": "List nodes. Notes, links and other memory nodes. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+      "description": "List nodes. Notes, links and other memory nodes. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1087,6 +1087,11 @@
           "isArchived": {
             "type": "boolean",
             "description": "Only records whose isArchived equals this value."
+          },
+          "includeInactiveAncestors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1131,7 +1136,7 @@
     {
       "name": "list_objectives",
       "title": "List objectives",
-      "description": "List objectives. Goals, projects and routines with optional parents. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+      "description": "List objectives. Goals, projects and routines with optional parents. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1168,6 +1173,11 @@
           "isArchived": {
             "type": "boolean",
             "description": "Only records whose isArchived equals this value."
+          },
+          "includeInactiveAncestors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1464,7 +1474,7 @@
     {
       "name": "list_tasks",
       "title": "List tasks",
-      "description": "List tasks. Dated tasks, optionally under an objective. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+      "description": "List tasks. Dated tasks, optionally under an objective. Requires nucleum:read. Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1483,6 +1493,11 @@
           "isArchived": {
             "type": "boolean",
             "description": "Only records whose isArchived equals this value."
+          },
+          "includeInactiveAncestors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1636,7 +1651,7 @@
     {
       "name": "update_collection",
       "title": "Update a collection",
-      "description": "Update a collection. Collections and types of the app's records. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a collection. Collections and types of the app's records. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1654,10 +1669,18 @@
           "isStarred": {
             "type": "boolean"
           },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1681,7 +1704,7 @@
     {
       "name": "update_event",
       "title": "Update a event",
-      "description": "Update a event. Calendar events. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a event. Calendar events. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1700,10 +1723,18 @@
             "type": "number"
           },
           "value": {},
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1727,7 +1758,7 @@
     {
       "name": "update_node",
       "title": "Update a node",
-      "description": "Update a node. Notes, links and other memory nodes. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a node. Notes, links and other memory nodes. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1753,12 +1784,21 @@
             "type": "boolean"
           },
           "isLocked": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Send false as the only member to unlock the record."
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1782,7 +1822,7 @@
     {
       "name": "update_objective",
       "title": "Update a objective",
-      "description": "Update a objective. Goals, projects and routines with optional parents. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a objective. Goals, projects and routines with optional parents. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1824,12 +1864,21 @@
             "type": "boolean"
           },
           "isLocked": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Send false as the only member to unlock the record."
+          },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
           },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1853,7 +1902,7 @@
     {
       "name": "update_property",
       "title": "Update a property",
-      "description": "Update a property. Properties defined for the app's records. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a property. Properties defined for the app's records. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1880,10 +1929,18 @@
           "order": {
             "type": "number"
           },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1907,7 +1964,7 @@
     {
       "name": "update_space",
       "title": "Update a space",
-      "description": "Update a space. Spaces that group items from the app. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a space. Spaces that group items from the app. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1925,10 +1982,18 @@
           "isStarred": {
             "type": "boolean"
           },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -1952,7 +2017,7 @@
     {
       "name": "update_task",
       "title": "Update a task",
-      "description": "Update a task. Dated tasks, optionally under an objective. Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
+      "description": "Update a task. Dated tasks, optionally under an objective. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires nucleum:write. Pass `idempotencyKey` to make retries safe.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1979,10 +2044,18 @@
           "isChecked": {
             "type": "boolean"
           },
+          "isArchived": {
+            "const": false,
+            "description": "Send false as the only member to unarchive the record."
+          },
+          "trashedAt": {
+            "const": null,
+            "description": "Send null as the only member to restore the record from the trash."
+          },
           "idempotencyKey": {
             "type": "string",
             "pattern": "^[\\x21-\\x7e]{1,255}$",
-            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record."
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the update with the same key and arguments does not write again and returns the record's current state, even after a later change to the record (or `not_found` once it is trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails with `idempotency_key_reused`, and a repeat while the first update is still running can fail with `idempotency_in_progress`."
           }
         },
         "required": [
@@ -2007,5 +2080,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "e1f70624a989c3ba0b1d709ca492285a266170177f28b46a85465ac6f9ff560d"
+  "hash": "a27c388b8b7624ac100988d05792fbe5bcbe7d7582f49755ee2e62a749e0956e"
 }

@@ -1,27 +1,48 @@
 import type { ComposedDefinition } from "./features";
 import { resolveProductTableNames } from "./features";
+import type { CapabilityFieldsOf, ShareableCapabilityField } from "./fields";
 import { Product } from "./product.type";
 
 type SchemaResource = ComposedDefinition["resources"][number];
 
+type SchemaResourceNamed<Name> = Extract<SchemaResource, { name: Name }>;
+
 /** Resource names declared by the DataFn schema features. */
 export type InterfaceSchemaResource = SchemaResource["name"];
 
-/** Fields DataFn adds to every shareable resource through its capabilities. */
-export type InterfaceCapabilityField =
-  | "createdAt"
-  | "updatedAt"
-  | "createdBy"
-  | "updatedBy"
-  | "trashedAt"
-  | "trashedBy"
-  | "isArchived"
-  | "visibility";
+/** Every field DataFn's capabilities can add to a resource. */
+export type InterfaceCapabilityField = ShareableCapabilityField;
 
-/** Declared and capability field names of one DataFn resource. */
+/**
+ * Declared field names of one DataFn resource and the capability fields its
+ * own capability list adds, so `visibility` belongs to shareable resources
+ * only and never to a system resource such as `accessLog`.
+ */
 export type InterfaceFieldName<Name extends InterfaceSchemaResource> =
-  | Extract<SchemaResource, { name: Name }>["fields"][number]["name"]
-  | InterfaceCapabilityField;
+  | SchemaResourceNamed<Name>["fields"][number]["name"]
+  | CapabilityFieldsOf<SchemaResourceNamed<Name>["capabilities"]>;
+
+/**
+ * Row states that make a row read-only to interface updates, each with the
+ * field that holds it and the value that clears it: an unlock sets
+ * `isLocked` to false, an unarchive sets `isArchived` to false and a restore
+ * sets `trashedAt` to null.
+ */
+export const interfaceReadOnlyStates = {
+  locked: { field: "isLocked", cleared: false },
+  archived: { field: "isArchived", cleared: false },
+  trashed: { field: "trashedAt", cleared: null }
+} as const;
+
+/** A row state that makes a row read-only to interface updates. */
+export type InterfaceReadOnlyState = keyof typeof interfaceReadOnlyStates;
+
+/** The read-only states a resource's fields can hold. */
+type InterfaceReadOnlyStateOf<Name extends InterfaceSchemaResource> = {
+  [State in InterfaceReadOnlyState]: (typeof interfaceReadOnlyStates)[State]["field"] extends InterfaceFieldName<Name>
+    ? State
+    : never;
+}[InterfaceReadOnlyState];
 
 /** Apps that expose an MCP server, a versioned REST API, an SDK and a CLI. */
 export const interfaceApps = ["memotron", "pointron", "nucleum"] as const;
@@ -80,6 +101,12 @@ export type InterfaceDerivedRule =
  * field allowlists, or `false` when the operation is not offered. `derived`
  * lists the fields written together with or derived from others. `shared` is
  * the filter app-scoped tokens see the resource through.
+ *
+ * `readOnly` is the update policy for locked, archived and trashed rows: the
+ * states in which a row of the resource refuses updates. An update of a row
+ * in one of them is refused unless its body only clears one state the row is
+ * in (a pure unlock, unarchive or restore) and changes nothing else; a
+ * trashed row accepts only a restore. It is empty when `update` is false.
  */
 export interface InterfaceResourceContract {
   resource: InterfaceSchemaResource;
@@ -89,6 +116,7 @@ export interface InterfaceResourceContract {
   sorts: readonly string[];
   create: false | readonly string[];
   update: false | readonly string[];
+  readOnly: readonly InterfaceReadOnlyState[];
   derived?: readonly InterfaceDerivedRule[];
   shared?: InterfaceSharedFilter;
 }
@@ -109,7 +137,7 @@ type InterfaceDerivedRuleDefinition<Name extends InterfaceSchemaResource> =
 /** A resource contract whose field names are checked against the schema. */
 type InterfaceResourceDefinition<Name extends InterfaceSchemaResource> = Omit<
   InterfaceResourceContract,
-  "resource" | "fields" | "filters" | "sorts" | "create" | "update" | "derived"
+  "resource" | "fields" | "filters" | "sorts" | "create" | "update" | "readOnly" | "derived"
 > & {
   resource: Name;
   fields: readonly InterfaceFieldName<Name>[];
@@ -117,6 +145,7 @@ type InterfaceResourceDefinition<Name extends InterfaceSchemaResource> = Omit<
   sorts: readonly InterfaceFieldName<Name>[];
   create: false | readonly InterfaceFieldName<Name>[];
   update: false | readonly InterfaceFieldName<Name>[];
+  readOnly: readonly InterfaceReadOnlyStateOf<Name>[];
   derived?: readonly InterfaceDerivedRuleDefinition<Name>[];
 };
 
@@ -133,9 +162,15 @@ export interface InterfaceAppContract {
 const recordMeta = ["isArchived", "createdAt", "updatedAt"] as const;
 const recordSorts = ["createdAt", "updatedAt"] as const;
 
-function defineResource<const Name extends InterfaceSchemaResource>(
-  definition: InterfaceResourceDefinition<Name>
-): InterfaceResourceContract & { resource: Name } {
+/**
+ * Checks a resource contract's field names against the schema and returns it
+ * with its literal types, so field allowlists stay literal unions and an
+ * operation that is not offered stays `false`.
+ */
+function defineResource<
+  const Name extends InterfaceSchemaResource,
+  const Definition extends InterfaceResourceDefinition<Name>
+>(definition: Definition & { resource: Name }): Definition {
   return definition;
 }
 
@@ -162,6 +197,7 @@ export const interfaceResources = {
     sorts: ["label", "date", ...recordSorts],
     create: ["label", "contentType", "url", "notes", "date", "isStarred"],
     update: ["label", "url", "notes", "date", "isStarred", "isLocked"],
+    readOnly: ["locked", "archived", "trashed"],
     derived: [{ kind: "hierarchy", parent: "parent", derived: ["parentPath", "mdParent"] }]
   }),
   file: defineResource({
@@ -182,7 +218,8 @@ export const interfaceResources = {
     filters: ["type", "isArchived"],
     sorts: ["label", "size", ...recordSorts],
     create: false,
-    update: false
+    update: false,
+    readOnly: []
   }),
   objective: defineResource({
     resource: "objective",
@@ -236,6 +273,7 @@ export const interfaceResources = {
       "isStarred",
       "isLocked"
     ],
+    readOnly: ["locked", "archived", "trashed"],
     derived: [{ kind: "hierarchy", parent: "parentId", derived: ["parentPath"] }]
   }),
   task: defineResource({
@@ -256,6 +294,7 @@ export const interfaceResources = {
     sorts: ["label", "dateUnix", "completedAtUnix", ...recordSorts],
     create: ["label", "dateUnix", "estimated", "objectiveId", "isChecked"],
     update: ["label", "dateUnix", "estimated", "objectiveId", "isChecked"],
+    readOnly: ["archived", "trashed"],
     derived: [{ kind: "completion", checked: "isChecked", completedAt: "completedAtUnix" }]
   }),
   session: defineResource({
@@ -277,7 +316,8 @@ export const interfaceResources = {
     filters: ["type", "startUnix", "endUnix"],
     sorts: ["startUnix", "endUnix", ...recordSorts],
     create: false,
-    update: false
+    update: false,
+    readOnly: []
   }),
   sessionLog: defineResource({
     resource: "sessionLog",
@@ -301,7 +341,8 @@ export const interfaceResources = {
     filters: ["sessionId", "objectiveId", "taskId", "startUnix", "endUnix"],
     sorts: ["startUnix", "endUnix", ...recordSorts],
     create: false,
-    update: false
+    update: false,
+    readOnly: []
   }),
   event: defineResource({
     resource: "event",
@@ -310,7 +351,8 @@ export const interfaceResources = {
     filters: ["event", "startUnix", "endUnix", "isArchived"],
     sorts: ["label", "startUnix", "endUnix", ...recordSorts],
     create: ["label", "event", "startUnix", "endUnix", "value"],
-    update: ["label", "startUnix", "endUnix", "value"]
+    update: ["label", "startUnix", "endUnix", "value"],
+    readOnly: ["archived", "trashed"]
   }),
   collection: defineResource({
     resource: "collection",
@@ -329,6 +371,7 @@ export const interfaceResources = {
     sorts: ["label", ...recordSorts],
     create: ["label", "type", "resource", "typeToExtend", "description", "isStarred"],
     update: ["label", "description", "isStarred"],
+    readOnly: ["archived", "trashed"],
     shared: { kind: "field", field: "resource", paged: true }
   }),
   property: defineResource({
@@ -361,6 +404,7 @@ export const interfaceResources = {
       "order"
     ],
     update: ["label", "options", "isRequired", "isMulti", "description", "order"],
+    readOnly: ["archived", "trashed"],
     shared: { kind: "field", field: "resource", paged: true }
   }),
   view: defineResource({
@@ -371,6 +415,7 @@ export const interfaceResources = {
     sorts: ["label", ...recordSorts],
     create: false,
     update: false,
+    readOnly: [],
     shared: { kind: "collections", relation: "views", paged: false }
   }),
   linkTag: defineResource({
@@ -381,6 +426,7 @@ export const interfaceResources = {
     sorts: ["label", ...recordSorts],
     create: false,
     update: false,
+    readOnly: [],
     shared: {
       kind: "links",
       joinTable: "record_links",
@@ -396,6 +442,7 @@ export const interfaceResources = {
     sorts: ["label", ...recordSorts],
     create: ["label", "description", "isStarred"],
     update: ["label", "description", "isStarred"],
+    readOnly: ["archived", "trashed"],
     shared: { kind: "items", field: "items", paged: true }
   })
 } as const;
@@ -492,7 +539,8 @@ export function resolveInterfaceSharedFilter(
     throw new Error(`The ${app} interface does not expose ${resource}`);
   }
   if (app === "nucleum") return null;
-  return interfaceResources[resource].shared ?? null;
+  const contract: InterfaceResourceContract = interfaceResources[resource];
+  return contract.shared ?? null;
 }
 
 /** True when an app may run an operation on a resource. Never true for deletes. */
@@ -504,9 +552,75 @@ export function isInterfaceOperationAllowed(
   if (!(interfaceContract[app].resources as readonly string[]).includes(resource)) {
     return false;
   }
-  const contract = interfaceResources[resource as InterfaceExposedResource];
+  const contract: InterfaceResourceContract = interfaceResources[resource as InterfaceExposedResource];
   if (operation === "list" || operation === "get") return true;
   if (operation === "create") return contract.create !== false;
   if (operation === "update") return contract.update !== false;
   return false;
+}
+
+/**
+ * How an update body meets a resource's read-only row policy for the row it
+ * targets: `content` changes the row and needs it in no read-only state,
+ * `clear` only clears one state (a pure unlock, unarchive or restore), and
+ * `refused` is any other update of a row in a read-only state.
+ */
+export type InterfaceUpdatePolicyResult =
+  | { kind: "content" }
+  | { kind: "clear"; state: InterfaceReadOnlyState }
+  | { kind: "refused"; states: readonly InterfaceReadOnlyState[] };
+
+/** The read-only states, among those a resource declares, that a stored row is in. */
+export function resolveInterfaceRowStates(
+  contract: InterfaceResourceContract,
+  row: Readonly<Record<string, unknown>>
+): InterfaceReadOnlyState[] {
+  return contract.readOnly.filter((state) => {
+    const value = row[interfaceReadOnlyStates[state].field];
+    return state === "trashed" ? value !== null && value !== undefined : value === true;
+  });
+}
+
+/**
+ * Applies a resource's read-only row policy to an update body and the stored
+ * row it targets. A body whose only member sets a declared state's field to
+ * its cleared value is a `clear`; it is allowed on a row in no read-only
+ * state, and on a row in one when it clears one of the row's states and
+ * either the row is not trashed or the clear is the restore. Any other body
+ * is `content`, allowed only on a row in no read-only state. Everything else
+ * is `refused`, combined updates such as an unlock with a content change
+ * included.
+ */
+export function resolveInterfaceUpdatePolicy(
+  contract: InterfaceResourceContract,
+  row: Readonly<Record<string, unknown>>,
+  body: Readonly<Record<string, unknown>>
+): InterfaceUpdatePolicyResult {
+  const states = resolveInterfaceRowStates(contract, row);
+  const names = Object.keys(body);
+  const clear = names.length === 1
+    ? contract.readOnly.find((state) =>
+        interfaceReadOnlyStates[state].field === names[0] &&
+        body[names[0]] === interfaceReadOnlyStates[state].cleared)
+    : undefined;
+  if (states.length === 0) return clear ? { kind: "clear", state: clear } : { kind: "content" };
+  if (clear && states.includes(clear) && (clear === "trashed" || !states.includes("trashed"))) {
+    return { kind: "clear", state: clear };
+  }
+  return { kind: "refused", states };
+}
+
+/**
+ * The state fields an update body may hold beyond the `update` allowlist,
+ * each only with its cleared value: `isArchived: false` to unarchive and
+ * `trashedAt: null` to restore, for the states the resource declares.
+ */
+export function resolveInterfaceClearFields(
+  contract: InterfaceResourceContract
+): { state: InterfaceReadOnlyState; field: string; cleared: boolean | null }[] {
+  if (contract.update === false) return [];
+  const update: readonly string[] = contract.update;
+  return contract.readOnly
+    .map((state) => ({ state, ...interfaceReadOnlyStates[state] }))
+    .filter((entry) => !update.includes(entry.field));
 }

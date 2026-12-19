@@ -54,10 +54,24 @@ if (missingStore) {
 
 const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
 
+const migrationTargets = regions.flatMap((region) => [
+  { region, prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' },
+  { region, prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' }
+]);
+
 if (!dryRun) {
-  for (const region of regions) {
-    migrateRegionalDatabase(region, { prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' });
-    migrateRegionalDatabase(region, { prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' });
+  const missingUrls = migrationTargets
+    .map(({ region, prefix }) => regionVariable(prefix, region, 'DATABASE_URL'))
+    .filter((variable) => !process.env[variable]?.trim());
+  if (missingUrls.length > 0) {
+    console.error(`Cannot deploy ${environment}; set these database URL secrets first (no region was migrated):`);
+    for (const variable of missingUrls) {
+      console.error(`- ${variable}`);
+    }
+    process.exit(1);
+  }
+  for (const { region, ...target } of migrationTargets) {
+    migrateRegionalDatabase(region, target);
   }
 }
 
@@ -84,16 +98,12 @@ function deployWorker(wranglerEnv) {
  * Applies one migration history to one region's database before any worker
  * deploys. The URL comes from `<prefix>_<REGION>_DATABASE_URL` and is passed to
  * the npm script as `urlEnv`; dev deploys may pin that database's root CA with
- * `<prefix>_<REGION>_ROOT_CA_PEM`. A missing URL or a failed migration stops
- * the deploy.
+ * `<prefix>_<REGION>_ROOT_CA_PEM`. Every selected region's URLs are checked
+ * before the first region migrates; a failed migration stops the deploy.
  */
 function migrateRegionalDatabase(region, { prefix, script, urlEnv }) {
   const variable = regionVariable(prefix, region, 'DATABASE_URL');
-  const databaseUrl = process.env[variable]?.trim();
-  if (!databaseUrl) {
-    console.error(`Cannot deploy ${environment}/${region}; set the ${variable} secret.`);
-    process.exit(1);
-  }
+  const databaseUrl = process.env[variable].trim();
   const rootCaVariable = regionVariable(prefix, region, 'ROOT_CA_PEM');
   run('npm', ['run', script], {
     [urlEnv]: databaseUrl,

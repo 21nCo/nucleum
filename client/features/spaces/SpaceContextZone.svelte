@@ -36,7 +36,6 @@
   function resolveMenu(): IContextMenu {
     const viewGroup = {
       group: "view",
-      items: [],
       option: {
         label: "View",
         options: SPACE_VIEW_OPTIONS,

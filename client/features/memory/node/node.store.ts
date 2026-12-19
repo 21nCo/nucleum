@@ -1062,7 +1062,6 @@ class NodeActions {
   readingWidthOption() {
     return {
       group: "width",
-      items: [],
       option: {
         label: "Width",
         options: READING_WIDTH_OPTIONS,

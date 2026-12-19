@@ -191,6 +191,9 @@
     "@nucleum/shell": "*"
   },
   "devDependencies": {
-    "@iterbar/svelte": "^0.6.0"
+    "@datafn/core": "0.1.3",
+    "@iterbar/svelte": "^0.6.0",
+    "@storybook/svelte": "10.6.10",
+    "@testing-library/svelte": "5.4.2"
   }
 }

@@ -3745,3 +3745,84 @@ describe("guest changes a page reload interrupts", () => {
     }
   );
 });
+
+describe("local-only records with bytes kept before the local queue", () => {
+  it("moves a guest record's bytes to the local queue once and uploads them at the first cloud sign-in", async () => {
+    await bootData(localAccount);
+    const id = "file:legacy";
+    await datafn.file.mutate({
+      operation: "insert",
+      id,
+      record: {
+        id,
+        label: "note.png",
+        name: "note.png",
+        type: "image/png",
+        size: 3,
+        data: new Uint8Array([1, 2, 3]),
+        thumbnailData: new Uint8Array([4, 5])
+      }
+    } as never);
+
+    uninstall = installDeviceFileQueue();
+    await settleTasks();
+
+    const moved = await savedRecord(id);
+    expect(moved?.fileId).toMatch(/^file_m[0-9a-f]{40}$/);
+    expect(moved?.data ?? null).toBeNull();
+    expect(moved?.thumbnailData ?? null).toBeNull();
+    const fileId = moved?.fileId as string;
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([`queued_${fileId}`]);
+    expect(
+      opfs.read(LOCAL_QUEUE, `queued_${fileId}`, "committed")
+    ).toBeDefined();
+    expect(readLocalCopy(fileId)).toEqual(
+      expect.objectContaining({ id, fileId, name: "note.png" })
+    );
+
+    await signInToCloud("user-a");
+    await vi.waitFor(() =>
+      expect(sdk.uploads).toEqual([
+        expect.objectContaining({ fileId, fileName: "note.png" })
+      ])
+    );
+    await vi.waitFor(async () =>
+      expect(await savedRecord(id)).toEqual(
+        expect.objectContaining({ fileId, name: "note.png" })
+      )
+    );
+  });
+
+  it("moves bytes a restored guest backup put back on a record, in the object form JSON gives them, at the next start", async () => {
+    await bootData(localAccount);
+    uninstall = installDeviceFileQueue();
+    await settleTasks();
+    uninstall();
+    const id = "file:restored";
+    await datafn.file.mutate({
+      operation: "insert",
+      id,
+      record: {
+        id,
+        label: "scan.png",
+        name: "scan.png",
+        type: "image/png",
+        size: 3,
+        data: JSON.parse(JSON.stringify(new Uint8Array([7, 8, 9]))),
+        thumbnailData: JSON.parse(JSON.stringify(new Uint8Array([6])))
+      }
+    } as never);
+
+    uninstall = installDeviceFileQueue();
+    await settleTasks();
+
+    const moved = await savedRecord(id);
+    const fileId = moved?.fileId as string;
+    expect(fileId).toMatch(/^file_m[0-9a-f]{40}$/);
+    expect(moved?.data ?? null).toBeNull();
+    expect(
+      opfs.read(LOCAL_QUEUE, `queued_${fileId}`, "committed")
+    ).toBeDefined();
+    expect(opfs.list(LOCAL_QUEUE)).toEqual([`queued_${fileId}`]);
+  });
+});

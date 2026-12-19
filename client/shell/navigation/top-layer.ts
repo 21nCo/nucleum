@@ -164,22 +164,51 @@ const layerParams: Partial<Record<TopLayer, AccessMode>> = {
 };
 
 /**
- * Minimizes a full screen page: a page opened straight into full screen
- * closes and returns to where it was opened from, such as a space with its
- * side nav; a page that was already open only leaves full screen.
+ * Whether closing `layer` goes through `navigation.minimizeFullScreen()`: the
+ * full screen layer, or, in portrait, a page opened straight into full screen,
+ * which portrait shows as a plain page.
  */
-export function minimizeFullScreen() {
-  if (isPageOpenedInFullScreen(new URLSearchParams(window.location.search))) {
-    navigation.minimizeFullScreen();
-    return;
+function isFullScreenExit(layer: TopLayer, searchParams: URLSearchParams) {
+  if (layer === "full-screen") return true;
+  return (
+    layer === "page" &&
+    view.get().isPortrait &&
+    !!searchParams.get(AppSearchParam.MAX) &&
+    isPageOpenedInFullScreen(searchParams)
+  );
+}
+
+/**
+ * Closes an overlay layer that has its own way out: an overlay drawn above the
+ * page closes alone, and an overlay shown in full screen leaves full screen.
+ * Returns whether it closed anything; otherwise the overlay closes as usual.
+ */
+function closeOverlayInPlace(searchParams: URLSearchParams): boolean {
+  const overlay = searchParams.get(AccessMode.OVERLAY);
+  if (searchParams.get(AccessMode.PAGE) && isOverlayAbovePage(overlay)) {
+    navigation.toggleSearchParam([AccessMode.OVERLAY]);
+    return true;
   }
-  navigation.exitFullScreen();
+  const fullScreenPath = fullScreen.get().path;
+  const isMax = !!searchParams.get(AppSearchParam.MAX);
+  if (fullScreenPath && (isMax || fullScreenPath === overlay)) {
+    fullScreen.hide();
+    return true;
+  }
+  if (isMax) {
+    navigation.toggleSearchParam([AccessMode.OVERLAY, AppSearchParam.MAX]);
+    return true;
+  }
+  return false;
 }
 
 /**
  * Closes the topmost layer. The top bar close button skips the right panel,
  * which has its own toggle, and closes a full screen page instead of only
- * leaving full screen; Esc includes both. Returns the closed layer.
+ * leaving full screen; Esc includes both. Full screen minimizes: a page opened
+ * straight into it returns to the view it was opened from, and portrait,
+ * which shows such a page as a plain page, closes it the same way. Returns
+ * the closed layer.
  */
 export function closeTopLayer(options?: {
   isIncludePanel?: boolean;
@@ -198,44 +227,11 @@ export function closeTopLayer(options?: {
     bulkEditStore.reset();
     return layer;
   }
-  if (layer === "full-screen") {
-    minimizeFullScreen();
-    return layer;
-  }
-  // Portrait shows a page opened straight into full screen as a plain page,
-  // so closing it minimizes: it returns to the view it was opened from.
-  if (
-    layer === "page" &&
-    view.get().isPortrait &&
-    searchParams.get(AppSearchParam.MAX) &&
-    isPageOpenedInFullScreen(searchParams)
-  ) {
+  if (isFullScreenExit(layer, searchParams)) {
     navigation.minimizeFullScreen();
     return layer;
   }
-  if (
-    layer === "overlay" &&
-    searchParams.get(AccessMode.PAGE) &&
-    isOverlayAbovePage(searchParams.get(AccessMode.OVERLAY))
-  ) {
-    navigation.toggleSearchParam([AccessMode.OVERLAY]);
-    return layer;
-  }
-  if (layer === "overlay") {
-    const fullScreenPath = fullScreen.get().path;
-    const isMax = !!searchParams.get(AppSearchParam.MAX);
-    if (
-      fullScreenPath &&
-      (isMax || fullScreenPath === searchParams.get(AccessMode.OVERLAY))
-    ) {
-      fullScreen.hide();
-      return layer;
-    }
-    if (isMax) {
-      navigation.toggleSearchParam([AccessMode.OVERLAY, AppSearchParam.MAX]);
-      return layer;
-    }
-  }
+  if (layer === "overlay" && closeOverlayInPlace(searchParams)) return layer;
   const param = layerParams[layer];
   if (!param) return undefined;
   if (layer === "overlay" || layer === "panel") {

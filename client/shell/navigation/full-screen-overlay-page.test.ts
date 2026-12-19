@@ -21,6 +21,7 @@ vi.mock("@nucleum/shell/overlays/modal.store", () => ({
 }));
 
 const { navigation } = await import("./navigation");
+const { closeTopLayer } = await import("./top-layer");
 
 let gotoPath: MockInstance<typeof navigation.gotoPath>;
 
@@ -73,6 +74,22 @@ describe("a page opened over a full screen overlay", () => {
     expect(mocks.fullScreen.hide).toHaveBeenCalledTimes(1);
     expect(gotoPath).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["Minimize", () => navigation.minimizeFullScreen()],
+    ["Escape", () => closeTopLayer({ isIncludePanel: true })]
+  ])(
+    "hands a flagged page's full screen overlay to its player on %s",
+    (_, minimize) => {
+      mocks.fullScreen.path = "focus";
+      visit("?overlay=focus&max=true&page=node%3Aa&maxOpened=true");
+      const back = vi.spyOn(window.history, "back");
+      minimize();
+      expect(mocks.fullScreen.hide).toHaveBeenCalledTimes(1);
+      expect(gotoPath).not.toHaveBeenCalled();
+      expect(back).not.toHaveBeenCalled();
+    }
+  );
 
   it("only drops max when the page leaves full screen on its own", () => {
     visit("?page=node%3Aa&max=true");

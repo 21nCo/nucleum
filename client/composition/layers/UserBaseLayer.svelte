@@ -14,6 +14,7 @@
   import { parseNativeMessage } from "@nucleum/client/runtime/embed/native-message";
   import { handleNativeFileMessage } from "@nucleum/shared-state/files/native-file-messages";
   import { initializeUserConfig } from "@nucleum/composition/layers/telemetry/user-identity";
+  import { analyticsAccountNamespace } from "@nucleum/composition/layers/telemetry/analytics-consent";
   import { migratePinnedSpace } from "@nucleum/features/spaces/pinned-space-migration";
   import { resolveLibraryPinPage } from "@nucleum/surfaces/library/library-route";
 
@@ -107,6 +108,9 @@
   let error = $state<string | null>(null);
   let dev_isDisableSyncOnAppear = false;
   let isStartupCompleted = false;
+  let isDestroyed = false;
+  let analyticsNamespace: string | null = null;
+  let releaseAnalyticsIdentity = () => {};
   const recovery = createLegacyDataRecovery({
     initializeDatabase,
     completeApplicationStartup,
@@ -161,13 +165,12 @@
   }
 
   async function completeApplicationStartup() {
-    if (isStartupCompleted) return;
-    await Promise.all([
-      initializeUserConfig(),
-      recentsStore.refresh(
-        resolveProductResources($appStore.product, "search") ?? []
-      )
-    ]);
+    if (isStartupCompleted || isDestroyed) return;
+    releaseAnalyticsIdentity = initializeUserConfig();
+    analyticsAccountNamespace.set(analyticsNamespace);
+    await recentsStore.refresh(
+      resolveProductResources($appStore.product, "search") ?? []
+    );
     $appLoadingState.isBaseLoaded = true;
     isStartupCompleted = true;
     if (typeof onReady === "function") {
@@ -249,6 +252,7 @@
         embed: $context.embed,
         userAgent: navigator.userAgent
       });
+      analyticsNamespace = runtime.namespace;
       return runtime;
     } catch (e) {
       error = "Unable to initialize local data. Please try again later.";
@@ -359,6 +363,9 @@
     }
   }
   onDestroy(() => {
+    isDestroyed = true;
+    analyticsAccountNamespace.set(null);
+    releaseAnalyticsIdentity();
     removeWindowEventListeners();
   });
 </script>

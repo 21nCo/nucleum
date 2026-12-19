@@ -550,7 +550,6 @@ describe("CalendarLayout full controls after their content changes", () => {
       const scaleMenu = vi.fn(() => [
         {
           group: "scale",
-          items: [],
           option: {
             label: "Scale",
             options: [{ value: "MONTH", label: "Month" }],

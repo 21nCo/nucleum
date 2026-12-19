@@ -35,6 +35,14 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
+      - name: Check new inline comments
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA=HEAD^
+          fi
+          npm run check:no-new-inline-comments -- --base "$BASE_SHA"
       - name: Check architecture boundaries
         run: npm run check:architecture
       - name: Check type ownership, retired runtime and fixed test waits
@@ -96,6 +104,8 @@ jobs:
         run: npm ci --legacy-peer-deps --ignore-scripts
       - name: AuthFn migration history (disposable Docker PostgreSQL)
         run: npm --workspace @21n/account-service run test:authfn:migrations
+      - name: BillFn migration history (disposable Docker PostgreSQL)
+        run: npm --workspace @21n/account-service run test:billfn:migrations
 
   playwright-smoke:
     runs-on: ubuntu-latest

@@ -39,7 +39,9 @@ interface LineShortcut {
 /**
  * The line shortcuts `performEscShortcuts` recognises in a note
  * (`NodeType.NODULAR_MARKDOWN`), in its order: the last one a line matches
- * wins. A line matching none, or a divider, becomes a `SIMPLE_TEXT` block.
+ * wins. A line matching none becomes a `SIMPLE_TEXT` block; a line that is
+ * exactly `---` or `===` becomes a `DIVIDER` or `DOUBLE_DIVIDER` block with
+ * an empty body (see `performEscShortcuts`).
  */
 const LINE_SHORTCUTS: readonly LineShortcut[] = [
   { shortcut: '# ', type: 'HEADING1' },
@@ -95,7 +97,8 @@ export function noteTreeSize(text: string): number {
  * `ids[0]` for the `NODULAR_MARKDOWN` root and `ids[i + 1]` for the block of
  * line `i`. The root comes first and every block after its parent. The root
  * gets no collections: the app's current-view collections have no server
- * equivalent.
+ * equivalent. Each block's `parent` and `parentPath` are what
+ * `insertCapturedNodes` derives from its `mdParent`.
  */
 export function buildNoteTree(text: string, title: string | undefined, ids: readonly string[]): Row[] {
   const lines = text.split('\n');
@@ -132,7 +135,6 @@ export function buildNoteTree(text: string, title: string | undefined, ids: read
       mdChildOrder: item.children,
       mdParent,
       metaType: '',
-      // What `insertCapturedNodes` derives from `mdParent`.
       parent: mdParent[mdParent.length - 1],
       parentPath: mdParent.join('-')
     });
@@ -158,7 +160,10 @@ function wellFormed(value: unknown): unknown {
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-/** `performEscShortcuts(NodeType.NODULAR_MARKDOWN, text)`. */
+/**
+ * `performEscShortcuts(NodeType.NODULAR_MARKDOWN, text)`. A line that
+ * matches no shortcut is a divider only when it holds nothing else.
+ */
 function performEscShortcuts(text: string): LineMatch | null {
   const indentLevel = indentationLevel(text);
   const trimmed = text.trimStart();
@@ -180,7 +185,6 @@ function performEscShortcuts(text: string): LineMatch | null {
     }
   }
   if (found?.shortcut) return found;
-  // A divider only when the line holds nothing else.
   if (text === '---') return { shortcut: text, type: DIVIDER, isFullReplace: true };
   if (text === '===') return { shortcut: text, type: DOUBLE_DIVIDER, isFullReplace: true };
   return null;
@@ -193,7 +197,11 @@ function indentationLevel(text: string): number {
   return tabs + Math.floor(leading.replace(/\t/g, '').length / 4);
 }
 
-/** One line's block, as `textToMdBlocks` builds it. */
+/**
+ * One line's block, as `textToMdBlocks` builds it. An indented, numbered or
+ * checked item spreads those fields over the default body as the app does;
+ * the ones left undefined are dropped, as JSON would drop them.
+ */
 function lineBlock(id: string, line: string): Block {
   const found = performEscShortcuts(line);
   if (!found) return { id, contentType: SIMPLE_TEXT, body: line };
@@ -203,7 +211,6 @@ function lineBlock(id: string, line: string): Block {
   if (HEADINGS.includes(type)) return createBlock(id, type, rest, rest);
   if (type === SIMPLE_TEXT || type === QUOTE) return createBlock(id, type, rest);
   if (indentLevel || listOrder || isChecked) {
-    // The app spreads these over the default body; JSON drops the ones left undefined.
     const body: Row = { ...defaultBody(type, rest.trimStart()) as Row, indent: indentLevel, order: listOrder, checked: isChecked };
     return createBlock(id, type, Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)));
   }
@@ -287,7 +294,7 @@ function generateMarkdownText(blocks: readonly Block[]): string {
   return blocks.filter((block) => block.contentType !== CODE).map(markdownLine).join('\n');
 }
 
-/** `getMarkdownSymbolPrepended`. */
+/** `getMarkdownSymbolPrepended`. Like the app, it writes each divider as the other's shortcut. */
 function markdownLine(block: Block): string {
   const text = (block.body as { text?: unknown } | null)?.text;
   switch (block.contentType) {
@@ -300,7 +307,6 @@ function markdownLine(block: Block): string {
     case 'HEADING4':
     case 'HEADING5':
       return `${'#'.repeat(headingFactor(block.contentType))} ${block.label ?? String(block.body)}`;
-    // The app writes each divider as the other's shortcut.
     case DOUBLE_DIVIDER:
       return '---';
     case DIVIDER:
@@ -318,13 +324,15 @@ function markdownLine(block: Block): string {
   }
 }
 
-/** The app's rewrite of editor HTML in a simple text block to markdown. */
+/**
+ * The app's rewrite of editor HTML in a simple text block to markdown: its
+ * `.replace(/<open>(.*?)<\/close>/g, ...)` steps, in its order.
+ */
 function simpleTextMarkdown(body: string): string {
   let markdown = body
     .replace(/\n/g, '  \n')
     .replace(/<div><br><\/div>/g, '  \n')
     .replace(/<br>/g, '  \n');
-  // The app's `.replace(/<open>(.*?)<\/close>/g, ...)` steps, in its order.
   markdown = replaceEnclosed(markdown, /<span class="bg-aps2 px-0.5 text-b2 font-mono">/, '</span>', (inner) => `\`${inner}\``);
   markdown = replaceEnclosed(markdown, /<i>/, '</i>', (inner) => `*${inner}*`);
   markdown = replaceEnclosed(markdown, /<b>/, '</b>', (inner) => `**${inner}**`);
@@ -342,6 +350,8 @@ const LINE_TERMINATOR = /[\n\r\u2028\u2029]/g;
  * rest of the line for every opening tag it cannot close, which is quadratic.
  * As there, each opening tag pairs with the first `close` after it unless a
  * line ends between them, and the search resumes after the replaced pair.
+ * When an opening tag has no `close` after it, no later one has either, so
+ * the scan stops.
  */
 function replaceEnclosed(text: string, open: RegExp, close: string, wrap: (inner: string) => string): string {
   const opens = new RegExp(open.source, 'g');
@@ -355,7 +365,6 @@ function replaceEnclosed(text: string, open: RegExp, close: string, wrap: (inner
   for (let match = opens.exec(text); match !== null; match = opens.exec(text)) {
     const innerStart = match.index + match[0].length;
     const end = nextClose(innerStart);
-    // No later opening tag has a `close` after it either.
     if (end === -1) break;
     const lineBreak = nextBreak(innerStart);
     if (lineBreak !== -1 && lineBreak < end) {

@@ -53,10 +53,20 @@ export async function captureNote(write: RecordSetWriter, input: CaptureNoteInpu
   });
 }
 
+/** The NUL character, which the sync database cannot store in text. */
+const NUL = '\u0000';
+
+/**
+ * The field errors of `captureNote`'s input, checked before anything is
+ * written: text or a title the note could not be stored with answers 422
+ * here rather than failing inside the write.
+ */
 function inputErrors({ text, title }: CaptureNoteInput): ApiFieldError[] {
   const errors: ApiFieldError[] = [];
   if (typeof text !== 'string' || text.trim() === '') {
     errors.push({ pointer: '/text', detail: 'text must hold some text.' });
+  } else if (text.includes(NUL)) {
+    errors.push({ pointer: '/text', detail: 'text may not hold the NUL character (U+0000).' });
   } else if ([...text].length > MAX_TEXT_LENGTH) {
     errors.push({ pointer: '/text', detail: `text may hold at most ${MAX_TEXT_LENGTH} characters.` });
   } else if (noteTreeSize(text) - 1 > MAX_LINES) {
@@ -64,6 +74,8 @@ function inputErrors({ text, title }: CaptureNoteInput): ApiFieldError[] {
   }
   if (title !== undefined && (typeof title !== 'string' || title.length === 0 || title.length > MAX_TITLE_LENGTH)) {
     errors.push({ pointer: '/title', detail: `title must hold 1 to ${MAX_TITLE_LENGTH} characters.` });
+  } else if (title?.includes(NUL)) {
+    errors.push({ pointer: '/title', detail: 'title may not hold the NUL character (U+0000).' });
   }
   return errors;
 }
@@ -87,7 +99,7 @@ export function captureNoteTool(app: InterfaceApp): McpFnToolDefinition<McpCalle
       'a space list items; `+`, `[ ]`, `[]` or `[x]` and a space, or `- [ ]` or `- [x]` and two spaces, checklist ' +
       'items; `1.` and a space numbered items; a line of only `---` or `===` a divider; any other line text. ' +
       `\`text\` may hold ${MAX_LINES} lines. The whole JSON-RPC request, including the envelope and all arguments, must fit in ${MAX_BODY_BYTES} UTF-8 bytes. ` +
-      '\`title\` defaults to the first line, cut to 100 characters. ' +
+      '`title` defaults to the first line, cut to 100 characters. ' +
       'Returns `{ note, blocks }`: the note node and its block nodes in line order. ' +
       `Requires ${scopes.write}${app === 'nucleum' ? '' : ' (or nucleum)'}. ` +
       `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`,

@@ -4,8 +4,14 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
 import {
+  migrateDeviceFileBytes,
+  type DeviceFileBytesMigrationHost,
+  type DeviceFileBytesRecord
+} from "@nucleum/persistence/migrations/device-file-bytes.migration";
+import {
   clearQueuedFileStale,
   dequeueFile,
+  enqueueFile,
   isAppOffline,
   isFileQueueSupported,
   listQueuedFiles,
@@ -233,6 +239,138 @@ function isAbandoned(entry: QueuedFileEntry) {
 }
 
 /**
+ * Copies a record's stored bytes, whatever form storage kept them in: binary,
+ * an array of byte values, or the object of byte values a typed array becomes
+ * through a JSON backup and its restore.
+ */
+function toBlobPart(value: unknown): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value.slice(0);
+  if (ArrayBuffer.isView(value)) {
+    return Uint8Array.from(
+      new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
+    ).buffer;
+  }
+  const values = Array.isArray(value)
+    ? value
+    : value && typeof value === "object"
+      ? Object.entries(value).map(([key, byte], index) =>
+          key === String(index) ? byte : NaN
+        )
+      : undefined;
+  if (
+    values?.every((byte) => Number.isInteger(byte) && byte >= 0 && byte < 256)
+  )
+    return Uint8Array.from(values as number[]).buffer;
+  throw new TypeError("A file record's bytes are in an unknown form");
+}
+
+/** True when two stored byte values (or their absence) hold the same bytes. */
+function isSameBytes(a: unknown, b: unknown) {
+  if (!a || !b) return !a && !b;
+  const left = new Uint8Array(toBlobPart(a));
+  const right = new Uint8Array(toBlobPart(b));
+  return (
+    left.length === right.length &&
+    left.every((byte, index) => byte === right[index])
+  );
+}
+
+/**
+ * Returns the storage the device file bytes migration moves a guest
+ * namespace's `file` records with: their bytes go to the local queue with a
+ * copy of the record under `fileId`, uncommitted, and each record is then
+ * saved with `fileId` and without bytes, if it still keeps them, which
+ * commits its file; the pass
+ * that follows copies the saved record to its file (see reconcileLocalFile).
+ * Every read and save throws once DataFn left the namespace.
+ */
+function createDeviceFileBytesHost(
+  namespace: string
+): DeviceFileBytesMigrationHost {
+  return {
+    namespace,
+    async listRecordIds() {
+      assertNamespace(namespace);
+      const result = await datafn.file.query({
+        select: ["id", "fileId"],
+        metadata: ALL_RECORDS
+      });
+      assertNamespace(namespace);
+      if (!Array.isArray(result.data)) throw new Error("Records unknown");
+      return (result.data as Record<string, unknown>[])
+        .filter((record) => !record.fileId)
+        .map((record) => String(record.id));
+    },
+    async readRecord(id) {
+      const record = await readFileRecord(namespace, { id });
+      return record as DeviceFileBytesRecord | undefined;
+    },
+    async stage(record, fileId) {
+      const fields = record as Record<string, unknown>;
+      const contentType =
+        typeof fields.type === "string" && fields.type
+          ? fields.type
+          : "application/octet-stream";
+      const name = fields.name ?? fields.label;
+      await enqueueFile(LOCAL_FILE_QUEUE_DIR, {
+        fileId,
+        fileName: typeof name === "string" && name ? name : fileId,
+        contentType,
+        blob: new Blob([toBlobPart(record.data)], { type: contentType }),
+        thumbnailBlob: record.thumbnailData
+          ? new Blob([toBlobPart(record.thumbnailData)])
+          : undefined,
+        isThumbnailRequired: true,
+        record: toQueuedFileRecord({ ...fields, fileId }, namespace)
+      });
+    },
+    async commit(record, fileId) {
+      const current = await readFileRecord(namespace, { id: record.id });
+      if (
+        !current?.data ||
+        current.fileId ||
+        current.url ||
+        !isSameBytes(current.data, record.data) ||
+        !isSameBytes(current.thumbnailData, record.thumbnailData)
+      ) {
+        throw new Error("The record changed while its bytes were staged");
+      }
+      assertNamespace(namespace);
+      assertSaved(
+        await datafn.file.mutate({
+          operation: "merge",
+          id: record.id,
+          record: { fileId, data: null, thumbnailData: null }
+        } as never)
+      );
+      await markQueuedFileCommitted(LOCAL_FILE_QUEUE_DIR, fileId).catch(
+        (error: unknown) => {
+          logger.warn({ at: "deviceFileQueue.migrate.commit", fileId, error });
+        }
+      );
+    },
+    async unstage(fileId) {
+      await dequeueFile(LOCAL_FILE_QUEUE_DIR, fileId);
+    }
+  };
+}
+
+/**
+ * Moves the bytes a guest namespace's `file` records keep (from before files
+ * were kept in the local queue, or put back by a restored backup) to that
+ * queue (see migrateDeviceFileBytes). Without Web Locks the local queue never uploads,
+ * so the bytes stay on their records there.
+ */
+async function migrateLocalFileBytes(namespace: string) {
+  if (!globalThis.navigator?.locks) return;
+  await migrateDeviceFileBytes(createDeviceFileBytesHost(namespace)).catch(
+    (error: unknown) => {
+      logger.error({ at: "deviceFileQueue.migrate", namespace, error });
+    }
+  );
+}
+
+/**
  * Brings a local file in line with the local-only record that references it,
  * read in the guest namespace it was captured in: the file keeps a copy of
  * the record as it is now (another record that took over its `fileId` when
@@ -426,7 +564,9 @@ function retryChangePass(namespace: string, isFull: boolean) {
 /**
  * Copies a guest namespace's pending changes to their local files, under the
  * queue's lock, and removes those it copied; a full pass (as the namespace
- * starts) reconciles all its files and releases retired namespaces'. A pass
+ * starts) first moves the bytes its records still keep to the queue (see
+ * migrateLocalFileBytes), then reconciles all its files and releases retired
+ * namespaces'. A pass
  * keeps pending what it could not copy, marked stale, and runs again (see
  * retryChangePass).
  */
@@ -436,6 +576,7 @@ function scheduleChangePass(namespace: string, isFull = false) {
   const work = localRecordWork.then(async () => {
     await fences;
     await withQueueLock(LOCAL_FILE_QUEUE_DIR, signal, async () => {
+      if (isFull) await migrateLocalFileBytes(namespace);
       const pending = readPendingChanges(namespace);
       const failed = await reconcileLocalFiles(namespace, pending, isFull);
       if (isFull) await releaseRetiredNamespaces().catch(logReleaseError);

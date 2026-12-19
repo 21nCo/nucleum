@@ -106,7 +106,7 @@
             <p class="text-h4 font-semibold">{snippetMetadata.title}</p>
           {/if}
           {#if snippetMetadata?.description}
-            <p class="text-fgs2 text-left">
+            <p class="text-fgs2 text-left userdata">
               {@html renderMdAsHtml(snippetMetadata.description)}
             </p>
           {/if}
