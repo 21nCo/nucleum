@@ -281,6 +281,19 @@
 {#snippet profileBanner()}<ProfileLook node={$node} clips={($node as any).clips} look="banner" />{/snippet}
 {#snippet profileCentered()}<ProfileLook node={$node} clips={($node as any).clips} look="centered" />{/snippet}
 {#snippet profileFeed()}<ProfileLook node={$node} clips={($node as any).clips} look="feed" />{/snippet}
+{#snippet timelineOf(look: "strip" | "filmstrip" | "cards" | "chapters")}
+  <ClipsTimeline
+    {look}
+    items={videoClips}
+    currentTime={videoTime}
+    onSeek={seekVideo}
+    onOpen={(item, event) => navigation.resourceClickHandler(event, item.id)}
+  />
+{/snippet}
+{#snippet timelineStrip()}{@render timelineOf("strip")}{/snippet}
+{#snippet timelineFilmstrip()}{@render timelineOf("filmstrip")}{/snippet}
+{#snippet timelineCards()}{@render timelineOf("cards")}{/snippet}
+{#snippet timelineChapters()}{@render timelineOf("chapters")}{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} />{/snippet}
 
 {#snippet mediaCaption(isOnDark: boolean)}
@@ -430,12 +443,21 @@
             {/if}
           </div>
           <div class={cn("shrink-0", { "px-4 pb-4": $shape.isFramed })}>
-            <ClipsTimeline
-              items={videoClips}
-              currentTime={videoTime}
-              onSeek={seekVideo}
-              onOpen={(item, event) =>
-                navigation.resourceClickHandler(event, item.id)}
+            <Variants
+              slot="clips-timeline-view"
+              variants={{
+                filmstrip: { snippet: timelineFilmstrip },
+                cards: { snippet: timelineCards },
+                chapters: { snippet: timelineChapters },
+                strip: { snippet: timelineStrip }
+              }}
+              descriptions={{
+                filmstrip: "After Arcade: large frames edge to edge like a film reel, frames ahead of playback dimmed, time on each",
+                cards: "After Vimeo's thumbnails: frames as cards in a grid, time and text under each",
+                chapters: "After YouTube's In this video: a vertical list of frames beside their time and text, the current one marked",
+                strip: "Today's clipper strip, for comparison"
+              }}
+              default="filmstrip"
             />
           </div>
         </div>

@@ -22,7 +22,8 @@
     currentTime = 0,
     onSeek,
     onOpen = undefined,
-    footerLabel = undefined
+    footerLabel = undefined,
+    look = "strip"
   }: {
     items: ClipsTimelineItem[];
     /** Seconds the video is at, which marks bookmarks as passed. */
@@ -32,6 +33,15 @@
     onOpen?: ((item: ClipsTimelineItem, event: MouseEvent) => void) | undefined;
     /** Names the host in the footer, such as Memotron in the extension. */
     footerLabel?: string | undefined;
+    /**
+     * How the bookmarks draw:
+     * - strip: the clipper's row of small frames with labels;
+     * - filmstrip: large frames edge to edge like a film reel, the passed
+     *   ones in full colour and those ahead dimmed;
+     * - cards: frames as cards in a grid, the time and text under each;
+     * - chapters: a vertical list of frames beside their time and text.
+     */
+    look?: "strip" | "filmstrip" | "cards" | "chapters";
   } = $props();
 
   const sorted = $derived([...items].sort((a, b) => a.timestamp - b.timestamp));
@@ -59,6 +69,110 @@
   })}
   data-testid="clips-timeline"
 >
+  {#snippet frame(item: ClipsTimelineItem, sizeClass: string, isDimmed = false)}
+    <span
+      class={cn("relative flex shrink-0 overflow-hidden bg-bgs2", sizeClass, {
+        "opacity-50": isDimmed
+      })}
+    >
+      {#if item.thumbnailFileId}
+        <FileView
+          id={item.thumbnailFileId}
+          isUseThumbnailIfAvailable={true}
+          isLazyLoad={true}
+          class="w-full h-full object-cover"
+        />
+      {/if}
+    </span>
+  {/snippet}
+
+  {#if look === "filmstrip"}
+    <div bind:this={trackEl} class="flex items-stretch overflow-x-auto bg-fgs1" role="list" aria-label="Bookmarks"
+      onpointerenter={() => (isPointerOver = true)}
+      onpointerleave={() => (isPointerOver = false)}>
+      {#each sorted as item, index (item.id)}
+        <div role="listitem" data-clip-index={index} class="flex shrink-0">
+          <Button
+            style={ButtonStyle.GHOST}
+            isBoxed={true}
+            tooltip={item.label || `Seek to ${formatSeconds(item.timestamp, TimeFormat.CLOCK)}`}
+            class="!p-0 !h-auto"
+            onclick={() => onSeek(item.timestamp)}
+          >
+            <span class="relative flex flex-col">
+              {@render frame(item, "w-36 h-20", currentTime < item.timestamp)}
+              <span class="absolute left-1 bottom-1 px-1.5 rounded bg-fgs1 text-b4 text-bgs1 tabular-nums">
+                {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
+              </span>
+            </span>
+          </Button>
+        </div>
+      {:else}
+        <p class="flex items-center justify-center w-full h-20 text-b2 text-bgs4">No bookmarks in this video yet.</p>
+      {/each}
+    </div>
+  {:else if look === "cards"}
+    <div class="grid grid-cols-4 gap-3 p-3 max-h-80 overflow-y-auto" role="list" aria-label="Bookmarks">
+      {#each sorted as item (item.id)}
+        <div role="listitem" class="flex flex-col">
+          <Button
+            style={ButtonStyle.GHOST}
+            isExpandToFullWidth={true}
+            tooltip={`Seek to ${formatSeconds(item.timestamp, TimeFormat.CLOCK)}`}
+            class="!h-auto !p-1 flex-col !items-start gap-1.5"
+            onclick={() => onSeek(item.timestamp)}
+          >
+            {#if item.thumbnailFileId}
+              {@render frame(item, "w-full aspect-video rounded")}
+            {/if}
+            <span class="text-b3 text-fgs2 tabular-nums">{formatSeconds(item.timestamp, TimeFormat.CLOCK)}</span>
+            {#if item.label}<span class="text-b2 text-fgs1 line-clamp-2 text-left">{item.label}</span>{/if}
+          </Button>
+        </div>
+      {:else}
+        <p class="col-span-4 text-b2 text-fgs3">No bookmarks in this video yet.</p>
+      {/each}
+    </div>
+  {:else if look === "chapters"}
+    <div class="flex flex-col max-h-80 overflow-y-auto py-1" role="list" aria-label="Bookmarks">
+      {#each sorted as item (item.id)}
+        {@const isCurrent = currentTime >= item.timestamp &&
+          !sorted.some((other) => other.timestamp > item.timestamp && other.timestamp <= currentTime)}
+        <div role="listitem" class="flex items-center pr-2">
+          <Button
+            style={ButtonStyle.GHOST}
+            isExpandToFullWidth={true}
+            tooltip={`Seek to ${formatSeconds(item.timestamp, TimeFormat.CLOCK)}`}
+            class={cn("!h-auto !justify-start gap-3 py-2 px-3", { "bg-bgs2": isCurrent })}
+            onclick={() => onSeek(item.timestamp)}
+          >
+            {#if item.thumbnailFileId}
+              {@render frame(item, "w-24 h-14 rounded")}
+            {/if}
+            <span class="flex flex-col gap-0.5 min-w-0 text-left">
+              <span class="text-b3 tabular-nums {isCurrent ? 'text-aps1' : 'text-fgs3'}">
+                {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
+              </span>
+              {#if item.label}<span class="text-b2 text-fgs1 line-clamp-2">{item.label}</span>{/if}
+            </span>
+          </Button>
+          {#if onOpen}
+            <Button
+              icon="ph:arrow-up-right"
+              style={ButtonStyle.GHOST}
+              size={Size.sm}
+              isSquare={true}
+              tooltip="Open bookmark"
+              ariaLabel="Open bookmark"
+              onclick={(event) => onOpen?.(item, event)}
+            />
+          {/if}
+        </div>
+      {:else}
+        <p class="px-3 py-4 text-b2 text-fgs3">No bookmarks in this video yet.</p>
+      {/each}
+    </div>
+  {:else}
   <div
     bind:this={trackEl}
     class="flex items-stretch h-20 overflow-x-auto"
@@ -142,6 +256,7 @@
       </p>
     {/each}
   </div>
+  {/if}
   <div
     class="flex items-center justify-between gap-2 px-3 py-1 border-t border-brs2 bg-bgs2 text-b3 text-fgs3 tabular-nums"
   >
