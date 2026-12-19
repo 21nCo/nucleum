@@ -1,5 +1,6 @@
 import { isDatafnE2eeEnvelope, kvId } from '@datafn/core';
 import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
+import { resolveSessionDate } from '@nucleum/schema/focus-session';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { Resource } from '@nucleum/schema/resource.enum';
 import type { InterfaceApiServices } from '../../api/router.js';
@@ -48,11 +49,11 @@ export async function readCurrentFocusSession(
   if (isSessionRunning !== true || id == null || id.length === 0) return null;
   const focusItems = kvValue(envelope.result[1]);
   if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
-  const startedAt = new Date(typeof start === 'string' || typeof start === 'number' ? start : Number.NaN);
+  const startedAt = resolveSessionDate(start);
   const duration = type === 'COUNTUP' ? null : typeof plannedDuration === 'string' && plannedDuration.trim() !== ''
     ? Number(plannedDuration)
     : plannedDuration;
-  if (!Number.isFinite(startedAt.getTime()) ||
+  if (!startedAt ||
     (type !== 'COUNTDOWN' && type !== 'COUNTUP' && type !== 'PREDEFINED_INTERVALS') ||
     (duration !== null && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) ||
     (type !== 'COUNTUP' && duration === null)) {

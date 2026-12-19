@@ -1,40 +1,5 @@
 import { type IActiveSessionStore } from "@nucleum/features/focus/session.type";
-import { toDateValue } from "@21n/shared-utils/datetime/date-arithmetic";
-
-/** Normalizes supported persisted session date representations. */
-export function resolveSessionDate(value: unknown): Date | undefined {
-  if (value instanceof Date) {
-    return Number.isFinite(value.getTime()) ? value : undefined;
-  }
-  const fromKnown = toDateValue(
-    value as Date | string | number | undefined | null
-  );
-  if (fromKnown) return fromKnown;
-  if (value && typeof value === "object") {
-    if (typeof (value as { getTime?: unknown }).getTime === "function") {
-      const timestamp = (value as Date).getTime();
-      if (Number.isFinite(timestamp)) return new Date(timestamp);
-    }
-    const record = value as Record<string, unknown>;
-    for (const key of [
-      "value",
-      "date",
-      "iso",
-      "datetime",
-      "$date",
-      "epochMs",
-      "ms"
-    ]) {
-      const nested = toDateValue(
-        record[key] as Date | string | number | undefined | null
-      );
-      if (nested) return nested;
-    }
-    const parsed = new Date(String(value));
-    if (Number.isFinite(parsed.getTime())) return parsed;
-  }
-  return undefined;
-}
+import { resolveSessionDate } from "@nucleum/schema/focus-session";
 
 /** Normalizes hydrated session timestamps and numeric counters. */
 export function normalizeSavedSessionStore(

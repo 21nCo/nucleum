@@ -131,14 +131,20 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   /** Gives each edit the list left by the preceding save or rollback. */
-  private async editItems<T>(edit: (items: IFocusItemsStore) => T) {
+  private editItems<T>(edit: (items: IFocusItemsStore) => T) {
     const runningSessionId = this.getRunningSessionId();
+    return this.withStableItems(() => {
+      const currentSessionId = this.getRunningSessionId();
+      if (runningSessionId && currentSessionId !== runningSessionId) return;
+      return this.editVerifiedItems(edit, currentSessionId);
+    });
+  }
+
+  /** Runs an operation after pending item edits and before subsequent edits. */
+  async withStableItems<T>(work: () => T) {
     const pending = Promise.resolve(this.pendingEdit)
       .catch(() => undefined)
-      .then(() => {
-        if (this.getRunningSessionId() !== runningSessionId) return;
-        return this.editVerifiedItems(edit, runningSessionId);
-      });
+      .then(work);
     this.pendingEdit = pending;
     try {
       return await pending;
@@ -182,15 +188,15 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     edit: (items: IFocusItemsStore) => {
       patch?: Partial<IFocusItemsStore>;
       result: T;
+      afterSave?: () => void;
     }
   ): Promise<T | false> {
     try {
       const result = await this.editItems(async (current) => {
         const change = edit(current);
-        if (!change.patch) return change.result;
-        return (await this.saveItemPatch(current, change.patch))
-          ? change.result
-          : false;
+        if (change.patch && !(await this.saveItemPatch(current, change.patch))) return false;
+        change.afterSave?.();
+        return change.result;
       });
       if (result !== undefined) return result;
     } catch (error) {
@@ -408,13 +414,25 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       return saved;
     });
   }
-  async resetToPresetObjectives(ids: IRecordId[]) {
-    return this.editItems(async (n) => {
+  /** Applies the preset in the same queue entry as its objective list. */
+  resetToPresetObjectives(ids: IRecordId[], applyPreset: () => void) {
+    return this.saveItemEdit(() => {
       const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-      if (!(await this.saveItemPatch(n, { items }))) return;
-      this.onObjectiveSelected(ids[0]);
-      appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+      return {
+        patch: { items },
+        result: true,
+        afterSave: () => {
+          this.onObjectiveSelected(ids[0]);
+          applyPreset();
+          appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
+        }
+      };
     });
+  }
+
+  /** Checks the verified list before the timer starts tracking an item. */
+  canSelect(id: IRecordId) {
+    return this.saveItemEdit((items) => ({ result: items.items.some(resourceInList(id)) }));
   }
 
   /** Saves a completed block unless the verified list no longer contains the item. */

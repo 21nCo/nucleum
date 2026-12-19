@@ -531,6 +531,55 @@ describe("recovering focus item ownership", () => {
       isSessionRunning: false
     });
   });
+
+  it("binds the saved draft and applies pending additions when a session starts", async () => {
+    const { activeSession, focusItemsStore } = stores;
+    const writes = focusItemsStore as unknown as {
+      persistItems(patch: Partial<IFocusItemsStore>): ReturnType<typeof datafn.kv.merge>;
+    };
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const write = vi.spyOn(writes, "persistItems").mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return { ok: false, error: new Error("test item write failed") };
+    });
+    try {
+      const failedTask = focusItemsStore.addNewTask("Test task");
+      await entered.promise;
+      const start = activeSession.startSession();
+      const objective = "objective:queued";
+      const added = focusItemsStore.addObjective(objective);
+      release.resolve();
+
+      expect(await failedTask).toEqual([]);
+      expect(await start).toBe(true);
+      expect(await added).toBe(true);
+      const sessionId = await readRunningSessionId();
+      await expectSavedItems(sessionId, [objective]);
+      expect(activeSession.get().currentFocusItem).toBeUndefined();
+    } finally {
+      release.resolve();
+      write.mockRestore();
+    }
+  });
+
+  it("keeps the prior composition when writing preset objectives fails", async () => {
+    const { activeSession } = stores;
+    const { selected, sessionId } = await startWithSelectedFocus();
+    const prior = activeSession.get().composition;
+    failItemBind.mockReturnValueOnce(true);
+
+    const saved = await activeSession.onPresetSelection({
+      ...prior,
+      id: "test-preset",
+      objectives: ["objective:preset"]
+    });
+
+    expect(saved).toBe(false);
+    expect(activeSession.get().composition).toEqual(prior);
+    await expectSavedItems(sessionId, [selected]);
+  });
 });
 
 function loadStaleItemsInMemory() {
@@ -669,6 +718,26 @@ describe("stopping focus on the running session's own list", () => {
         { id: first, blocks: [{ start: before + 100, end: before + 100 }] },
         { id: late, blocks: [] }
       ]
+    });
+  });
+
+  it("keeps the current selection when the queued target was removed", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const current = "objective:current";
+    const removed = "objective:removed";
+    const sessionId = await startWithObjectives(current, removed);
+    const selection = get(currentFocusItem);
+
+    await Promise.all([
+      activeSession.removeFocusItem(removed),
+      activeSession.startTask(removed)
+    ]);
+
+    expect(get(currentFocusItem)).toEqual(selection);
+    expect(await readSavedFocusList()).toMatchObject({
+      sessionId,
+      items: [{ id: current, blocks: [] }],
+      removedItems: [{ id: removed }]
     });
   });
 

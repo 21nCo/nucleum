@@ -8,7 +8,7 @@ Diagrams and the direct-import matrix live in [client dependency map](client-dep
 
 | Owner | Owns |
 | --- | --- |
-| `schema` | Resource definitions, cross-layer product identity (`schema/product.type.ts`), and billing wire contracts (`schema/account`). |
+| `schema` | Resource definitions, cross-layer product identity (`schema/product.type.ts`), billing wire contracts (`schema/account`), and persisted Focus timestamp encoding (`schema/focus-session.ts`). |
 | `client/config` | Client product identity, action identifiers, and declarative navigation metadata. |
 | `client/datafn` | DataFn record storage, local search storage, record migration, the sync runtime, visibility sync, and the live DataFn client in `datafn.store.ts`. |
 | `client/runtime` | Account transport and session state, network authority, connectivity, logging, browser and embed context, service-worker registration, native messages, inference, telemetry SDK mechanics, media codecs, file transport, device and geolocation mechanics, and navigation request transport. |

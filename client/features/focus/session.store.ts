@@ -67,8 +67,8 @@ import {
 import { removeDuplicatesFilter } from "@nucleum/datafn/resource.utils";
 import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
+import { resolveSessionDate } from "@nucleum/schema/focus-session";
 import {
-  resolveSessionDate,
   resolveSessionNumber,
   normalizeSavedSessionStore
 } from "@nucleum/features/focus/session-snapshot";
@@ -675,9 +675,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   private async saveCurrentFocusEdit(
     edit: (
       focus: ICurrentFocusItem | undefined
-    ) => Promise<{ clearFocus: boolean } | false>,
-    props: { isPersist?: boolean; isSessionFinish?: boolean },
-    afterSave?: () => Promise<void>
+    ) => Promise<{ clearFocus: boolean; afterSave?: () => Promise<void> } | false>,
+    props: { isPersist?: boolean; isSessionFinish?: boolean } = {}
   ) {
     const sessionId = this.get().currentSessionId;
     const previous = this.pendingFocusEdit;
@@ -711,7 +710,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         );
       }
       if (this.get().currentSessionId !== sessionId) return false;
-      if (afterSave) await afterSave();
+      if (result.afterSave) await result.afterSave();
       return this.get().currentSessionId === sessionId;
     });
     this.pendingFocusEdit = { sessionId, result: pending };
@@ -729,22 +728,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       isPersist?: boolean;
       isSessionFinish?: boolean;
       resolveEnd?: () => number;
-    } = {},
-    afterSave?: () => Promise<void>
+    } = {}
   ) {
     return this.saveCurrentFocusEdit(
-      async (focus) => {
-        const end = props.resolveEnd?.() ?? Date.now();
-        if (!focus) return { clearFocus: false };
-        const saved = await focusItemsStore.appendFocusBlock(focus.id, {
-          start: focus.start,
-          end: Math.max(focus.start, end)
-        });
-        return saved ? { clearFocus: true } : false;
-      },
-      props,
-      afterSave
+      (focus) => this.saveFocusBlock(focus, props.resolveEnd?.() ?? Date.now()),
+      props
     );
+  }
+
+  /** Saves the selection's elapsed block before the timer clears it. */
+  private async saveFocusBlock(
+    focus: ICurrentFocusItem | undefined,
+    end: number
+  ): Promise<{ clearFocus: boolean } | false> {
+    if (!focus) return { clearFocus: false };
+    const saved = await focusItemsStore.appendFocusBlock(focus.id, {
+      start: focus.start,
+      end: Math.max(focus.start, end)
+    });
+    return saved ? { clearFocus: true } : false;
   }
 
   /**
@@ -1030,18 +1032,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   async startTask(id: IRecordId) {
     const pending = this.pendingFinish;
     if (pending && pending.sessionId === this.get().currentSessionId) return;
-    await this._stopCurrentFocusItem(
-      { resolveEnd: () => this.resolveEffectiveFinishEnd(Date.now()).getTime() },
-      async () => {
-        const { state } = this.get();
-        if (state === SessionState.PRE_FINISHED) return;
-        const newFocus = { start: Date.now(), id };
-        currentFocusItem.set(newFocus);
-        this.modify({ currentFocusItem: newFocus }, { isPersist: false });
-        if (state === SessionState.BREAK_RUNNING) await this._resumeSession();
-        else await this.persist();
-      }
-    );
+    await this.saveCurrentFocusEdit(async (focus) => {
+      const sessionId = this.get().currentSessionId;
+      if (!(await focusItemsStore.canSelect(id))) return { clearFocus: false };
+      if (this.get().currentSessionId !== sessionId) return false;
+      const end = this.resolveEffectiveFinishEnd(Date.now()).getTime();
+      const saved = await this.saveFocusBlock(focus, end);
+      return saved && { ...saved, afterSave: () => this.selectFocusItem(id) };
+    });
+  }
+
+  /** Persists the new selection before the next focus edit can begin. */
+  private async selectFocusItem(id: IRecordId) {
+    const { state } = this.get();
+    if (state === SessionState.PRE_FINISHED) return;
+    const newFocus = { start: Date.now(), id };
+    currentFocusItem.set(newFocus);
+    this.modify({ currentFocusItem: newFocus }, { isPersist: false });
+    if (state === SessionState.BREAK_RUNNING) await this._resumeSession();
+    else await this.persist();
   }
 
   /** Stops the selection only after its active block is saved. */
@@ -1195,14 +1204,13 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   }
 
-  /**
-   *
-   * 1 ms buffer is added to currentFocus start to avoid task time calculation issue for predefined interval sessions. (The first item is not being shown with time incremented)
-   *
-   * @param isQuickStart
-   * @returns
-   */
-  async startSession(isQuickStart: boolean = false) {
+  /** Starts the timer with the items left by all preceding list writes. */
+  startSession(isQuickStart: boolean = false) {
+    return focusItemsStore.withStableItems(() => this.startSessionWithItems(isQuickStart));
+  }
+
+  /** Binds the item list and adds a buffer for the first predefined-interval tally. */
+  private async startSessionWithItems(isQuickStart: boolean) {
     const sessionId = generateResourceId(Resource.session);
     let focusItems: IFocusItemsStore;
     let focusItemsRecoveryFingerprint: string | null;
@@ -1364,12 +1372,20 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   }
 
-  async onPresetSelection(preset: SessionComposition) {
-    this.modify({ composition: deepCopy(preset) }, { isPersist: false });
-    this.onComposeComplete();
+  /** Selects the composition only after successfully staging the preset's items. */
+  onPresetSelection(preset: SessionComposition) {
+    const applyPreset = () => {
+      this.modify({ composition: deepCopy(preset) }, { isPersist: false });
+      this.onComposeComplete();
+      advancedCompositionDraft.set(deepCopy(preset));
+    };
     if (preset.objectives?.length) {
-      await focusItemsStore.resetToPresetObjectives(preset.objectives);
+      return focusItemsStore.resetToPresetObjectives(preset.objectives, applyPreset);
     }
+    return focusItemsStore.withStableItems(() => {
+      applyPreset();
+      return true;
+    });
   }
 
   async resetComposition() {
