@@ -695,24 +695,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       const focus = get(currentFocusItem);
       const result = await edit(focus);
       if (!result || this.get().currentSessionId !== sessionId) return false;
-      if (result.clearFocus) {
-        const current = get(currentFocusItem);
-        if (
-          !focus ||
-          !current ||
-          current.start !== focus.start ||
-          !isSameResource(current.id, focus.id)
-        ) return false;
-        currentFocusItem.set(undefined);
-        await this.modify(
-          {
-            currentFocusItem: undefined,
-            isQuickStartOn: props.isSessionFinish
-              ? (this.get().isQuickStartOn ?? false)
-              : false
-          },
-          { isPersist: props.isPersist }
-        );
+      if (result.clearFocus && !(await this.clearEditedFocus(focus, sessionId, props))) {
+        return false;
       }
       if (this.get().currentSessionId !== sessionId) return false;
       if (result.afterSave) await result.afterSave();
@@ -726,6 +710,36 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         this.pendingFocusEdit = undefined;
       }
     }
+  }
+
+  /** Clears the selection after its snapshot write so an earlier snapshot cannot restore it mid-save. */
+  private async clearEditedFocus(
+    focus: ICurrentFocusItem | undefined,
+    sessionId: IActiveSessionStore["currentSessionId"],
+    props: { isPersist?: boolean; isSessionFinish?: boolean }
+  ) {
+    if (!focus) return false;
+    const matchesFocus = (item: ICurrentFocusItem) =>
+      item.start === focus.start && isSameResource(item.id, focus.id);
+    const current = get(currentFocusItem);
+    if (!current || !matchesFocus(current)) return false;
+    const patch = {
+      currentFocusItem: undefined,
+      isQuickStartOn: props.isSessionFinish ? (this.get().isQuickStartOn ?? false) : false
+    };
+    if (props.isPersist) {
+      await this.persist(patch);
+      const savedFocus = get(currentFocusItem);
+      if (
+        this.get().currentSessionId !== sessionId ||
+        (savedFocus && !matchesFocus(savedFocus))
+      ) {
+        return false;
+      }
+    }
+    currentFocusItem.set(undefined);
+    await this.modify(patch, { isPersist: false });
+    return true;
   }
 
   private _stopCurrentFocusItem(

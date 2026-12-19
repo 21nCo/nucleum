@@ -688,6 +688,33 @@ describe("stopping focus on the running session's own list", () => {
     expectNoErrorToast();
   });
 
+  it("keeps a removed selection cleared when its old snapshot arrives during the save", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const { selected } = await startWithAlreadyRemovedFocus();
+    const stale = await datafn.kv.get<IActiveSessionStore>(
+      Resource.pointSessionSnapshotv2
+    );
+    if (!stale) throw new Error("No saved focus session");
+    const session = activeSession as unknown as {
+      persist(patch?: Partial<IActiveSessionStore>): ReturnType<typeof datafn.kv.merge>;
+    };
+    const persist = session.persist.bind(session);
+    const save = vi.spyOn(session, "persist").mockImplementationOnce(async (patch) => {
+      await activeSession.loader(stale);
+      return persist(patch);
+    });
+
+    try {
+      expect(await activeSession.removeFocusItem(selected)).toBe(true);
+      expect(get(currentFocusItem)).toBeUndefined();
+      expect(activeSession.get().currentFocusItem).toBeUndefined();
+      expect(await datafn.kv.get<IActiveSessionStore>(Resource.pointSessionSnapshotv2))
+        .toMatchObject({ currentFocusItem: undefined });
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it("saves each intervening focus block when two selections overlap", async () => {
     const { activeSession, currentFocusItem } = stores;
     const initial = "objective:initial";
