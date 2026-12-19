@@ -147,6 +147,67 @@ test("reads attributes past quoted braces and finds overlays across lines", () =
   );
 });
 
+test("string literals never open comments or carry escapes", () => {
+  const svelte = [
+    '<input accept="image/*" type="file" />',
+    "<button>x</button>",
+    '<div title="t" class="z-[5] text-[13px] fixed inset-0">y</div>',
+    "<style>",
+    "  /* layout */",
+    "</style>",
+    ""
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(`${app}Accept.svelte`, svelte).violations.map(
+      ({ line, rule }) => `${line} ${rule}`
+    ),
+    [
+      "1 raw-control",
+      "2 raw-control",
+      "3 arbitrary-text-size",
+      "3 arbitrary-z-index",
+      "3 hand-rolled-overlay",
+      "3 title-tooltip"
+    ]
+  );
+  const script = [
+    'const glob = "**/*.png";',
+    'const sample = "// ui-kit-exempt: example";',
+    'const node = document.createElement("button");',
+    "window.document.body.appendChild(node);",
+    "document.body",
+    "  .append(node);",
+    "/** Doc. */",
+    ""
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(`${app}glob.ts`, script).violations.map(
+      ({ line, rule }) => `${line} ${rule}`
+    ),
+    ["3 raw-control", "4 hand-rolled-overlay", "5 hand-rolled-overlay"]
+  );
+});
+
+test("reads class and type values per attribute and tags by offset", () => {
+  const source = [
+    '<Button title="Keep sidebar fixed" data-example="inset-0" />',
+    '<div class="fixed"></div><div class="inset-0"></div>',
+    '<input aria-label="type=hidden" type="text" />',
+    '<input type={"hidden"} name="state" />',
+    "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
+    "<span",
+    "  title={name}",
+    "><button>Go</button></span>",
+    ""
+  ].join("\n");
+  const result = scanSource(`${app}Values.svelte`, source);
+  assert.equal(result.escapes, 1);
+  assert.deepEqual(
+    result.violations.map(({ line, rule }) => `${line} ${rule}`),
+    ["3 raw-control", "8 raw-control"]
+  );
+});
+
 test("an escape comment covers a whole tag and counts once", () => {
   const source = [
     "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
