@@ -184,22 +184,7 @@
       })}
     >
       {#if $node.contentType === NodeType.IMAGE && $shape.isFramed}
-        <Variants
-          slot="media-image"
-          variants={{
-            stage: { snippet: stageImage },
-            dark: { snippet: darkImage },
-            print: { snippet: printImage },
-            edge: { snippet: edgeImage }
-          }}
-          descriptions={{
-            stage: "After Cosmos and Runway: the image fitted inside a soft rounded stage with room around it, corners rounded",
-            dark: "After Air and Savee: a dark rounded stage that makes the image the focus, with its size in a pill below",
-            print: "After Runway's detail page: the image as a bordered print on the page with a caption of name and size",
-            edge: "Today's image, edge to edge, for comparison"
-          }}
-          default="stage"
-        />
+        {@render printImage()}
       {:else}
         {@render resolver("!object-contain")}
       {/if}
