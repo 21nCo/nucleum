@@ -1,0 +1,136 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { setImmediate } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { loadConfigFromFile, transformWithEsbuild } from "vite";
+import { afterEach, expect, test, vi } from "vitest";
+import { registerIterbarDevControls } from "../../apps/nucleus/src/iterbar-dev-controls";
+
+const nucleus = fileURLToPath(new URL("../../apps/nucleus/", import.meta.url));
+
+afterEach(() => vi.unstubAllEnvs());
+
+test.each([
+  { command: "serve", mode: "development", isPreview: false, optIn: "1", enabled: true },
+  { command: "serve", mode: "development", isPreview: false, optIn: undefined, enabled: false },
+  { command: "serve", mode: "development", isPreview: false, optIn: "0", enabled: false },
+  { command: "serve", mode: "production", isPreview: true, optIn: "1", enabled: false },
+  { command: "build", mode: "production", isPreview: false, optIn: "1", enabled: false }
+] as const)(
+  "Vite $command in $mode mode with preview=$isPreview and ITERBAR=$optIn sets Iterbar to $enabled",
+  async ({ command, mode, isPreview, optIn, enabled }) => {
+    vi.stubEnv("ITERBAR", optIn);
+    vi.stubEnv("VITE_PRODUCT", process.env.VITE_PRODUCT);
+    const cwd = process.cwd();
+    process.chdir(nucleus);
+    try {
+      const loaded = await loadConfigFromFile(
+        { command, mode, isPreview },
+        path.join(nucleus, "vite.config.ts"),
+        nucleus
+      );
+      const plugins = loaded?.config.plugins?.flat().filter(
+        (plugin) => plugin && "name" in plugin && plugin.name === "iterbar"
+      );
+      expect(plugins).toHaveLength(enabled ? 1 : 0);
+      expect(loaded?.config.define?.__ITERBAR_DEV_CONTROLS__).toBe(JSON.stringify(enabled));
+    } finally {
+      process.chdir(cwd);
+    }
+  }
+);
+
+/** Compiles the real hook for synchronous evaluation with test doubles for HMR and imports. */
+async function compileClientHook(enabled: boolean) {
+  const filename = path.join(nucleus, "src/hooks.client.ts");
+  const source = await readFile(filename, "utf8");
+  const { code } = await transformWithEsbuild(source, filename, {
+    tsconfigRaw: "{}",
+    format: "cjs",
+    define: {
+      __ITERBAR_DEV_CONTROLS__: JSON.stringify(enabled),
+      "import.meta.hot": "hot"
+    },
+    supported: { "dynamic-import": false }
+  });
+  return { code, filename };
+}
+
+/** Evaluates the hook and returns the HMR callback before its asynchronous imports settle. */
+function runClientHook({ code, filename }: Awaited<ReturnType<typeof compileClientHook>>) {
+  const unsubscribe = vi.fn();
+  const subscribe = vi.fn(() => unsubscribe);
+  const unregister = vi.fn();
+  const register = vi.fn((
+    definition: { kind: string },
+    startValue: (emit: (value: boolean) => void) => (() => void) | undefined
+  ) => {
+    const stop = definition.kind === "value" ? startValue(vi.fn()) : undefined;
+    return () => {
+      unregister();
+      stop?.();
+    };
+  });
+  const modules = new Map<string, object>([
+    ["@iterbar/vite/client", {}],
+    ["@iterbar/controls", { registerDevControl: register }],
+    [
+      "@nucleum/shared-state/app-context/app.store",
+      { appStore: { subscribe, toggleMenuVisibility: vi.fn() } }
+    ],
+    ["./iterbar-dev-controls", { registerIterbarDevControls }]
+  ]);
+  const imports: string[] = [];
+  let dispose: (() => void) | undefined;
+
+  runInNewContext(code, {
+    hot: {
+      dispose(callback: () => void) {
+        dispose = callback;
+      }
+    },
+    require(specifier: string) {
+      const module = modules.get(specifier);
+      if (!module) throw new Error(`Unexpected hook import ${specifier}`);
+      imports.push(specifier);
+      return module;
+    }
+  }, filename);
+
+  return { dispose, imports, register, subscribe, unregister, unsubscribe };
+}
+
+test("the disabled client hook loads only the Iterbar client entry point", async () => {
+  const { dispose, imports, register, subscribe } = runClientHook(await compileClientHook(false));
+  await setImmediate();
+
+  expect(imports).toEqual(["@iterbar/vite/client"]);
+  expect(dispose).toBeUndefined();
+  expect(register).not.toHaveBeenCalled();
+  expect(subscribe).not.toHaveBeenCalled();
+});
+
+test("the enabled client hook unregisters the controls and store subscription on HMR disposal", async () => {
+  const { dispose, register, subscribe, unregister, unsubscribe } = runClientHook(
+    await compileClientHook(true)
+  );
+  await setImmediate();
+
+  expect(register).toHaveBeenCalledTimes(3);
+  expect(subscribe).toHaveBeenCalledOnce();
+  dispose?.();
+  expect(unregister).toHaveBeenCalledTimes(3);
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+test("the client hook ignores imports that resolve after HMR disposal", async () => {
+  const { dispose, imports, register, subscribe } = runClientHook(await compileClientHook(true));
+  expect(dispose, "HMR disposal is registered synchronously").toBeTypeOf("function");
+  dispose?.();
+  await setImmediate();
+
+  expect(imports).toContain("@nucleum/shared-state/app-context/app.store");
+  expect(register).not.toHaveBeenCalled();
+  expect(subscribe).not.toHaveBeenCalled();
+});
