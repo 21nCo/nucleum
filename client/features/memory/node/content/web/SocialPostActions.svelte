@@ -10,6 +10,7 @@
   import { properCase } from "@21n/shared-utils/text.utils";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
@@ -105,12 +106,12 @@
       <button
         type="button"
         aria-label={button.label}
-        title={button.label}
         class={cn(
           "flex items-center justify-center w-9 h-9 shrink-0 border border-brs2 text-fgs2 hover:text-fgs1 hover:bg-bgs2-striped",
           $shape.isRounded ? "rounded-full" : "rounded-md"
         )}
         onclick={(e) => button.callback?.(e)}
+        use:tooltip={{ text: button.label ?? "", delay: 300 }}
       >
         <Icon icon={button.icon ?? ""} size={Size.sm} />
       </button>
