@@ -219,7 +219,9 @@
     {:else if isPanelTabsHidden}
       {@render actionsMenu(1)}
     {:else}
-      {@render panelSwitcher(Size.md, $shape.isFramed && isConstrainedWidth)}
+      {#if panels.length > 1}
+        {@render panelSwitcher(Size.md, $shape.isFramed && isConstrainedWidth)}
+      {/if}
       <div
         class={cn("flex items-center h-full ml-2 shrink-0", {
           hidden: isActionsInMore
