@@ -85,27 +85,32 @@
     variant={ButtonVariant.PRIMARY}
     size={Size.sm}
     isPreventMinWidth={true}
+    isBoxed={!$shape.isFramed}
+    class={$shape.isFramed ? "" : "px-6"}
     tooltip={node.url}
     onclick={visit}
   />
 {/snippet}
 
 
-  <div class="flex w-full h-full p-4">
+  <div class={cn("flex w-full h-full", { "p-4": $shape.isFramed })}>
     <div
-      class={cn(
-        "relative flex flex-1 min-w-0 overflow-hidden bg-bgs3",
-        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-      )}
+      class={cn("relative flex flex-1 min-w-0 overflow-hidden bg-bgs3", {
+        "rounded-3xl": $shape.isRounded,
+        "rounded-xl": $shape.isFramed && !$shape.isRounded
+      })}
     >
       {@render visual("absolute inset-0 w-full h-full")}
       <div
         class="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-fgs1 to-transparent opacity-90"
       ></div>
       <div
-        class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 px-8 pt-24 pb-7"
+        class={cn("absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 pl-8 pt-24", {
+          "pr-8 pb-7": $shape.isFramed,
+          "pb-0 pr-0": !$shape.isFramed
+        })}
       >
-        <div class="flex flex-col gap-2 min-w-0">
+        <div class={cn("flex flex-col gap-2 min-w-0", { "pb-7": !$shape.isFramed })}>
           {@render siteRow(true)}
           <h2 class="text-h2 leading-tight font-medium text-bgs1 line-clamp-2">
             {title}
@@ -114,7 +119,9 @@
             <p class="text-b2 text-bgs4 line-clamp-2 max-w-2xl">{description}</p>
           {/if}
         </div>
-        {@render visitButton()}
+        <div class={cn("flex shrink-0", { "h-12": !$shape.isFramed })}>
+          {@render visitButton()}
+        </div>
       </div>
     </div>
   </div>
