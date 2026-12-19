@@ -98,17 +98,12 @@
   }, 1000);
   /** The right panel design the info column follows at a wide width. */
   const design = useRightPanelDesign();
-  const detailLook = $derived(
-    $design === "canvas" ? "icon" : $design === "sheet" ? "form" : "pair"
-  );
 </script>
 
 <div
   class={cn("relative flex flex-col", {
     "gap-6": $design === "current",
-    "gap-7 px-1": $design === "canvas",
     "gap-3": $design === "cards",
-    "gap-8 px-2 h-full": $design === "sheet",
     "rounded-md p-3": isConstrainedWidth,
     "pt-3": $objective.isInEditMode
   })}
@@ -207,23 +202,14 @@
       </div>
     {:else}
       <OverviewSection title="Details" testId="objective-info-details">
-        <div
-          class={cn("w-full userdata", {
-            "flex flex-col": detailLook !== "pair",
-            "grid grid-cols-[auto_1fr] gap-x-6": detailLook === "pair"
-          })}
-        >
+        <div class="w-full userdata grid grid-cols-[auto_1fr] gap-x-6">
           <DetailRow
             label="Created"
-            icon="ph:calendar-blank-light"
-            look={detailLook}
             value={new Date($objective.createdAt).toISOString()}
           />
           {#if $objective.updatedAt}
             <DetailRow
               label="Updated"
-              icon="ph:clock-clockwise-light"
-              look={detailLook}
               value={new Date($objective.updatedAt).toISOString()}
             />
           {/if}

@@ -1,28 +1,19 @@
 import { getContext, setContext } from "svelte";
-import { derived, writable, type Readable } from "svelte/store";
+import { derived, type Readable } from "svelte/store";
 import { elementControlShape } from "@21n/ui/environment/control-shape";
 
 /**
- * Designs of a resource page's right panel in the framed app styles, tried
- * out through the resource-panel-design Iterbar slot:
- * - current: the panel as it was, with dividers and tiles;
- * - canvas: the body reads as a raised sheet and the panel sits on the app
- *   background, with text tabs, small uppercase labels and icon lists;
- * - cards: every section is its own rounded card with a header row, under
- *   pill tabs;
- * - sheet: one elevated sheet with a full-width segmented switcher, read as
- *   a form of label and value rows, with the side note as a composer.
- * The boxed style always draws the current design.
+ * Designs of a resource page's right panel:
+ * - current: the boxed style's panel, with dividers and tiles;
+ * - cards: the framed styles' panel, where every section is its own rounded
+ *   card with a header row, under pill tabs.
  */
-export type RightPanelDesign = "current" | "canvas" | "cards" | "sheet";
+export type RightPanelDesign = "current" | "cards";
 
-/** The design the resource-panel-design slot picked for the open page. */
-export const rightPanelDesign = writable<RightPanelDesign>("current");
-
-/** The design in effect for the app style: framed styles only. */
+/** The design in effect for the app style: cards in the framed styles. */
 export const framedRightPanelDesign: Readable<RightPanelDesign> = derived(
-  [rightPanelDesign, elementControlShape],
-  ([design, shape]) => (shape.isFramed ? design : "current")
+  elementControlShape,
+  (shape) => (shape.isFramed ? "cards" : "current")
 );
 
 const scopeKey = Symbol("right-panel-design-scope");

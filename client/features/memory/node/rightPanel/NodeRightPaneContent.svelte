@@ -39,16 +39,13 @@
 <div
   class={cn("flex flex-col h-full w-full overflow-y-auto items-start", {
     "gap-3 cw:py-4 cw:px-0 p-4": $design === "current",
-    "gap-3 px-5 pt-3 pb-4": $design === "canvas",
-    "px-3 pt-1 pb-3": $design === "cards",
-    "gap-4 px-6 pt-3 pb-4": $design === "sheet"
+    "px-3 pt-1 pb-3": $design === "cards"
   })}
   data-right-panel-view={$node.panel}
 >
   <div
     class={cn("flex flex-col w-full items-start", {
       contents: $design === "current",
-      "flex-1 min-h-0 gap-3": $design === "canvas" || $design === "sheet",
       "flex-1 min-h-0 gap-3 p-3 border border-brs2 bg-bgs1 shadow-sm overflow-y-auto":
         $design === "cards",
       "rounded-2xl": $design === "cards" && $shape.isRounded,

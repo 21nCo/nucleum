@@ -6,12 +6,8 @@
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
   import type { ContextZoneViews } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
-  import RightPanelDesignMark from "@nucleum/features/records/RightPanelDesignMark.svelte";
-  import PanelViewTabs from "@nucleum/features/records/PanelViewTabs.svelte";
-  import type { RightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
-  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
+  import { framedRightPanelDesign as design } from "@nucleum/features/records/right-panel-design.svelte";
   import { cn } from "@21n/ui/environment/presentation";
-  import { Variants } from "@iterbar/svelte";
 
   let {
     panels,
@@ -43,6 +39,9 @@
     })),
     ...(extraView ? [extraView] : [])
   ]);
+  const selected = $derived(
+    extraView ? String(extraView.value) : views.active
+  );
 </script>
 
 {#snippet closeButton()}
@@ -79,86 +78,26 @@
   {/if}
 {/snippet}
 
-{#snippet header(design: RightPanelDesign)}
-  {@const selected = extraView ? String(extraView.value) : views.active}
-  <nav
-    class={cn("flex w-full items-center justify-between gap-2 shrink-0", {
-      "pl-2 h-10 min-h-10 border-b border-brs2 app-framed:h-16 app-framed:min-h-16 app-framed:px-2":
-        design === "current",
-      "h-14 min-h-14 px-5 pt-2": design === "canvas",
-      "h-16 min-h-16 px-3": design === "cards",
-      "h-16 min-h-16 px-4 gap-3": design === "sheet"
-    })}
-    aria-label="Resource views"
-    data-testid="resource-panel-header"
-  >
-    <div
-      class={cn("flex items-center gap-1 min-w-0 h-full", {
-        "flex-1": design === "sheet"
-      })}
-    >
-      {#if design === "canvas" || design === "sheet"}
-        <PanelViewTabs
-          options={items}
-          {selected}
-          look={design === "canvas" ? "text" : "segmented"}
-          onSelect={(value) => views.select(value)}
-        />
-      {:else}
-        <BoxSwitcher
-          options={items}
-          {selected}
-          onSelect={(event) => {
-            if (event.detail !== undefined) views.select(String(event.detail));
-          }}
-          isExpandOnActiveForIcon={true}
-          isTablist={true}
-          ariaLabel="Views"
-        />
-      {/if}
-      {@render closeButton()}
-    </div>
-    {@render collapseButton()}
-  </nav>
-{/snippet}
-
-{#snippet currentDesign()}
-  <RightPanelDesignMark design="current" />
-  {@render header("current")}
-{/snippet}
-
-{#snippet canvasDesign()}
-  <RightPanelDesignMark design="canvas" />
-  {@render header("canvas")}
-{/snippet}
-
-{#snippet cardsDesign()}
-  <RightPanelDesignMark design="cards" />
-  {@render header("cards")}
-{/snippet}
-
-{#snippet sheetDesign()}
-  <RightPanelDesignMark design="sheet" />
-  {@render header("sheet")}
-{/snippet}
-
-{#if $shape.isFramed}
-  <Variants
-    slot="resource-panel-design"
-    variants={{
-      cards: { snippet: cardsDesign },
-      canvas: { snippet: canvasDesign },
-      sheet: { snippet: sheetDesign },
-      current: { snippet: currentDesign }
-    }}
-    descriptions={{
-      cards: "After Linear: pill tabs, each section its own rounded card with a header row and a label and value list",
-      canvas: "After Craft: panel on the app background beside a raised body, text tabs, uppercase labels, icon lists",
-      sheet: "After Airtable and Asana: one elevated sheet, full-width segmented tabs, form rows, side note as a composer",
-      current: "Today's panel, for comparison"
-    }}
-    default="cards"
-  />
-{:else}
-  {@render header("current")}
-{/if}
+<nav
+  class={cn("flex w-full items-center justify-between gap-2 shrink-0", {
+    "pl-2 h-10 min-h-10 border-b border-brs2": $design === "current",
+    "h-16 min-h-16 px-3": $design === "cards"
+  })}
+  aria-label="Resource views"
+  data-testid="resource-panel-header"
+>
+  <div class="flex items-center gap-1 min-w-0 h-full">
+    <BoxSwitcher
+      options={items}
+      {selected}
+      onSelect={(event) => {
+        if (event.detail !== undefined) views.select(String(event.detail));
+      }}
+      isExpandOnActiveForIcon={true}
+      isTablist={true}
+      ariaLabel="Views"
+    />
+    {@render closeButton()}
+  </div>
+  {@render collapseButton()}
+</nav>

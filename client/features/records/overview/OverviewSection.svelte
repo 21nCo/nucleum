@@ -91,34 +91,6 @@
       </div>
     {/if}
   </section>
-{:else if $design === "canvas"}
-  <section class="flex flex-col gap-2 w-full" data-testid={testId}>
-    <div class="flex items-center justify-between gap-2 min-h-6">
-      <span
-        class="flex items-center gap-1.5 min-w-0 text-[0.6875rem] leading-4 font-semibold uppercase tracking-[0.08em] text-fgs3"
-      >
-        {title}
-        {#if count !== undefined}
-          <span class="font-normal">· {count}</span>
-        {/if}
-      </span>
-      {@render action()}
-    </div>
-    {@render children()}
-  </section>
-{:else if $design === "sheet"}
-  <section class="flex flex-col gap-1 w-full" data-testid={testId}>
-    <div class="flex items-center justify-between gap-2 min-h-8">
-      <span class="flex items-center gap-1.5 min-w-0 text-b1 font-semibold text-fgs1">
-        {title}
-        {#if count !== undefined}
-          <span class="text-b2 font-normal text-fgs3">{count}</span>
-        {/if}
-      </span>
-      {@render action()}
-    </div>
-    {@render children()}
-  </section>
 {:else}
   <section class="flex flex-col gap-2 w-full" data-testid={testId}>
     <div class="flex items-center justify-between gap-2 min-h-7">
