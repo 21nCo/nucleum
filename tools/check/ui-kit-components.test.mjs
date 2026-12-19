@@ -359,18 +359,24 @@ test("reads Svelte shorthands, dynamic elements and class directives", () => {
     "<!-- ui-kit-exempt: left over after a migration -->",
     "<script>",
     "  mount(Menu, { target: window.document.body });",
+    '  const icon = "\u{1F3A8}"; const cls = `',
+    "text-[13px]`; document.createElement('BUTTON');",
     "</script>",
+    '<span aria-label="Edit {title}">x</span>',
+    "<!-- ui-kit-exempt: one --><!-- ui-kit-exempt: two -->",
     ""
   ].join("\n");
   const result = scanSource(`${app}Shorthand.svelte`, source);
-  assert.equal(result.escapes, 1);
+  assert.equal(result.escapes, 3);
   assert.deepEqual(
     result.violations.map(({ line, rule }) => `${line} ${rule}`),
     [
       "1 title-tooltip",
       "2 raw-control",
       "4 hand-rolled-overlay",
-      "9 hand-rolled-overlay"
+      "9 hand-rolled-overlay",
+      "11 arbitrary-text-size",
+      "11 raw-control"
     ]
   );
 });
