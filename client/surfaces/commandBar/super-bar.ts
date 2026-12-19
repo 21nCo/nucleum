@@ -194,8 +194,8 @@ function uniqueByKey(entries: SuperBarEntry[]): SuperBarEntry[] {
 /**
  * Orders the super bar rows: the open resource's actions, then commands, then
  * search results, without duplicate rows. While typing, commands are capped
- * so results stay reachable. In commands-only mode it lists every given
- * command, uncapped, and nothing else.
+ * so results stay reachable. In commands-only mode it lists one row per
+ * command action and variant, uncapped, and nothing else.
  */
 export function buildSuperBarEntries(params: {
   query: string;
@@ -203,7 +203,7 @@ export function buildSuperBarEntries(params: {
   contextActions: ContextActionItem[];
   commands: ICommandAction[];
   results: ResourceSearchHit[];
-  /** Lists every given command, uncapped, and no other kind of row. */
+  /** Lists one row per command action and variant, uncapped, and no other kind of row. */
   isCommandsOnly?: boolean;
 }): SuperBarEntry[] {
   const isTyping = params.query.trim().length > 0;
