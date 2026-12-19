@@ -275,9 +275,9 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet bookBanner()}<KindleBookLook node={$node} look="banner" />{/snippet}
-{#snippet bookCentered()}<KindleBookLook node={$node} look="centered" />{/snippet}
-{#snippet bookHighlights()}<KindleBookLook node={$node} look="highlights" />{/snippet}
+{#snippet bookBanner()}<KindleBookLook node={$node} clips={($node as any).clips} look="banner" />{/snippet}
+{#snippet bookCentered()}<KindleBookLook node={$node} clips={($node as any).clips} look="centered" />{/snippet}
+{#snippet bookHighlights()}<KindleBookLook node={$node} clips={($node as any).clips} look="highlights" />{/snippet}
 {#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
 {#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}

@@ -19,13 +19,23 @@
    */
   type KindleBookLookName = "banner" | "centered" | "highlights";
 
-  let { node, look }: { node: any; look: KindleBookLookName } = $props();
+  let {
+    node,
+    clips = undefined,
+    look
+  }: {
+    node: any;
+    /**
+     * The book's highlights. Passed apart from `node` because the note's
+     * store fills them in after the page opens, on the same node object.
+     */
+    clips?: any[] | undefined;
+    look: KindleBookLookName;
+  } = $props();
 
   const author = $derived<string>(node.body?.author ?? "");
   const cover = $derived<string | undefined>(node.body?.imageUrl || undefined);
-  const highlights = $derived<any[]>(
-    Array.isArray(node.clips) ? node.clips : []
-  );
+  const highlights = $derived<any[]>(Array.isArray(clips) ? clips : []);
   const lastAnnotated = $derived(
     node.body?.lastAnnotatedDate
       ? new Date(node.body.lastAnnotatedDate).toLocaleDateString(undefined, {
