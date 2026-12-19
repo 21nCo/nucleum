@@ -355,7 +355,9 @@ not received yet (for example new two-factor columns), queries against the
 older schema fail. Apply the additive history to a dev region first with
 `DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> npm --workspace
 @21n/account-service run authfn:migrate`, or deploy dev, before running
-`dev:worker:*`.
+`dev:worker:*`. When that dev database is reached through a pinned CA, also
+set `AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the
+region's `AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does.
 
 Those resources live in the 21n-dev account, so the local Workers need
 `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID`. The script

@@ -5,6 +5,9 @@ import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+/** How long one run() command may take before it is killed, so a hung command cannot hold off interrupt cleanup for long. */
+const RUN_TIMEOUT_MS = 300_000;
+
 /** A run() option: values to mask in its error, on top of URL passwords and `*PASSWORD=` assignments. */
 export interface RunOptions extends SpawnSyncOptions {
   secrets?: string[];
@@ -22,9 +25,13 @@ export function redactCredentials(text: string, secrets: string[] = []): string 
     .replace(/(PASSWORD=)\S+/gi, "$1***");
 }
 
-/** Runs a command to completion and returns its trimmed stdout, or throws with its arguments and output, credentials masked. */
+/**
+ * Runs a command to completion (killed after `RUN_TIMEOUT_MS` unless `timeout`
+ * is given) and returns its trimmed stdout, or throws with its arguments and
+ * output, credentials masked.
+ */
 export function run(command: string, args: string[], { secrets = [], ...options }: RunOptions = {}): string {
-  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  const result = spawnSync(command, args, { encoding: "utf8", timeout: RUN_TIMEOUT_MS, killSignal: "SIGKILL", ...options });
   if (result.status !== 0) {
     const output = String(result.stderr || result.stdout || result.error?.message || "");
     throw new Error(redactCredentials(`${command} ${args.join(" ")} failed with status ${result.status}:\n${output}`, secrets));
@@ -74,14 +81,17 @@ let interruptHandled = false;
  * Registers `cleanup` to run if the process receives SIGINT or SIGTERM before
  * the returned function unregisters it. On the first such signal every
  * registered cleanup runs, newest first (so child sessions stop before the
- * container they use), and the process exits 130 or 143; a second signal
- * takes the default action.
+ * container they use), and the process exits 130 or 143. Both listeners are
+ * removed before the cleanups start, so a second signal takes the default
+ * action. A signal that arrives while a synchronous `run()` command is going
+ * is handled once that command returns, which `RUN_TIMEOUT_MS` bounds.
  */
 export function onInterrupt(cleanup: () => void): () => void {
   if (!interruptHandled) {
     interruptHandled = true;
-    for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
-      process.once(signal, () => {
+    const listeners = ([["SIGINT", 130], ["SIGTERM", 143]] as const).map(([signal, code]) => {
+      const listener = () => {
+        for (const [other, registered] of listeners) process.removeListener(other, registered);
         for (const step of [...interruptCleanups].reverse()) {
           try {
             step();
@@ -90,8 +100,10 @@ export function onInterrupt(cleanup: () => void): () => void {
           }
         }
         process.exit(code);
-      });
-    }
+      };
+      return [signal, listener] as const;
+    });
+    for (const [signal, listener] of listeners) process.on(signal, listener);
   }
   interruptCleanups.add(cleanup);
   return () => interruptCleanups.delete(cleanup);
@@ -114,23 +126,25 @@ export interface DisposablePostgres {
 /**
  * Starts `postgres:17-alpine` on an ephemeral loopback port with a per-run
  * random password and waits until it accepts connections. The container is
- * removed if the process is interrupted before `stop()`.
+ * named before it is created and registered for interrupt cleanup first, so
+ * it is removed if the process is interrupted at any point before `stop()`.
  */
 export async function startDisposablePostgres(): Promise<DisposablePostgres> {
   const docker = findDocker();
   assert(docker, "Docker was not found on PATH or in a standard install location");
   const password = randomBytes(18).toString("hex");
-  const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"],
-    { secrets: [password] });
+  const container = `disposable-postgres-${randomBytes(6).toString("hex")}`;
   let stopped = false;
-  const unregister = onInterrupt(() => stop());
   const stop = () => {
     if (stopped) return;
     stopped = true;
     unregister();
     run(docker, ["rm", "-f", container]);
   };
+  const unregister = onInterrupt(stop);
   try {
+    run(docker, ["run", "--rm", "-d", "--name", container, "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"],
+      { secrets: [password] });
     const port = run(docker, ["port", container, "5432/tcp"]).split("\n")[0].split(":").pop();
     const ready = await waitUntil(
       () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore" }).status === 0,
