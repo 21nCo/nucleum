@@ -33,8 +33,9 @@ export const SUPER_BAR_COMMAND_LIMIT = 5;
 export const SUPER_BAR_COMMANDS_PREFIX = ">";
 
 /**
- * Reads a typed `>` prefix: returns the query without it when the input
- * starts with the prefix, otherwise undefined.
+ * Reads a typed `>` prefix: returns the query without the prefix and the
+ * whitespace that follows it when the input starts with the prefix, otherwise
+ * undefined.
  */
 export function resolveCommandsPrefix(value: string): string | undefined {
   if (!value.startsWith(SUPER_BAR_COMMANDS_PREFIX)) return undefined;
@@ -193,7 +194,8 @@ function uniqueByKey(entries: SuperBarEntry[]): SuperBarEntry[] {
 /**
  * Orders the super bar rows: the open resource's actions, then commands, then
  * search results, without duplicate rows. While typing, commands are capped
- * so results stay reachable.
+ * so results stay reachable. In commands-only mode it lists one row per
+ * command action and variant, uncapped, and nothing else.
  */
 export function buildSuperBarEntries(params: {
   query: string;
@@ -201,7 +203,7 @@ export function buildSuperBarEntries(params: {
   contextActions: ContextActionItem[];
   commands: ICommandAction[];
   results: ResourceSearchHit[];
-  /** Lists every matching command and nothing else. */
+  /** Lists one row per command action and variant, uncapped, and no other kind of row. */
   isCommandsOnly?: boolean;
 }): SuperBarEntry[] {
   const isTyping = params.query.trim().length > 0;

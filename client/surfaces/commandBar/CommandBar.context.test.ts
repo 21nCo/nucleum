@@ -79,7 +79,7 @@ describe("CommandBar context and modes", () => {
     records.clear();
   });
 
-  it("shows the resource context as a pill with its icon and name", async () => {
+  it("shows the resource context as a pill with its icon, name and remove button", async () => {
     records.set("node:1", { label: "Launch plan" });
     registerNodeContext();
     const { getByTestId, queryByTestId } = render(CommandBar);
@@ -89,7 +89,15 @@ describe("CommandBar context and modes", () => {
       "Launch plan"
     );
     expect(pill.title).toBe("Node: Launch plan");
-    // The resource icon before the name, then the remove cross.
+    const [resourceIcon, removeIcon] = pill.querySelectorAll("svg");
+    expect(
+      resourceIcon.compareDocumentPosition(
+        getByTestId("super-bar-context-name")
+      )
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(removeIcon.closest("button")?.getAttribute("aria-label")).toBe(
+      "Remove context"
+    );
     expect(pill.querySelectorAll("svg")).toHaveLength(2);
     expect(queryByTestId("super-bar-group-context")).toBeTruthy();
   });

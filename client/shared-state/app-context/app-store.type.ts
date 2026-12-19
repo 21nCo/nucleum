@@ -106,7 +106,10 @@ export enum AppSearchParam {
   BACK = "back",
   EDIT = "edit",
   TYPE = "type",
-  /** Page launched in the agent command mode page, as `page:<action>`. */
+  /**
+   * Panel a resource record shows: its content, a side panel, or none in
+   * focus mode. Keyed per record.
+   */
   PANEL = "panel",
   VIEW = "view",
   LINK = "link",
