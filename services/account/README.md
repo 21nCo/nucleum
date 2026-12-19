@@ -166,7 +166,10 @@ entries are provisioned; remove them there, then run `secrets:sync:<env>`.
 `fileProcessingMode` in `config/environments.json` (rendered as the
 `FILEFN_PROCESSING_MODE` var) selects where uploads are processed: `local`
 (the default, on the device only), `remote` (the region's queue and
-processing container) or `both`. Every environment is `local` today.
+processing container) or `both`. Every environment is `both`: devices keep
+making their thumbnails, and the container also rasters SVGs to the PNG
+thumbnails and full render FileFn shows in their place. Existing SVGs get
+those rasters from `backfillMissingRenders`.
 
 In `remote` and `both` modes each regional Worker gets:
 
@@ -187,6 +190,15 @@ Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base
 image (`npm --workspace @21n/file-processing run image:base`). Switching back
 to `local` needs a `deleted_classes` migration for `FileProcessingContainer`.
+
+Two launchers render less than a deploy. A `--dry-run` deploy (such as
+`worker:build`) only builds the Worker bundles, so its config leaves out the
+container image and needs no Docker. Each dry run compiles into, and bundles
+from, its own directory under `.wrangler/`, so concurrent dry runs never share
+`dist/`. The `dev:worker:*` launchers run
+`wrangler dev --remote`, which supports neither Queues nor Containers, so
+their Workers run in `local` mode with no queue, container or database URL
+binding.
 
 On Node (`npm run dev`), `FILEFN_PROCESSING_MODE=remote` or `both` runs the
 same processors in the service process after each upload responds, limited
@@ -397,7 +409,9 @@ regional account-service infrastructure config:
 - CORS/OAuth return origins
 
 `wrangler.toml` is intentionally minimal. Deploy and local Worker scripts
-generate `.wrangler/wrangler.<env>.deploy.toml` from `environments.json`.
+generate `.wrangler/wrangler.<env>.<target>.toml` from `environments.json`:
+`deploy` for a deploy, `bundle` for a `--dry-run` and `remote-preview` for
+`dev:worker:*`.
 Generated deploy configs do not contain routes.
 Run the route sync scripts when adding a product domain so Cloudflare maps the
 product account hostnames to the existing regional Workers.

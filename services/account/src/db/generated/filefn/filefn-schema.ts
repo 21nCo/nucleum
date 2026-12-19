@@ -18,6 +18,7 @@ export const files = pgTable(
   metadata: json('metadata'),
   mimeType: text('mimeType').notNull(),
   name: text('name').notNull(),
+  originVersionId: text('originVersionId'),
   ownerId: text('ownerId').notNull(),
   policy: text('policy').notNull(),
   size: integer('size').notNull(),
@@ -27,7 +28,9 @@ export const files = pgTable(
   },
   (table) => ({
     filefn_files_owner_idx: index('filefn_files_owner_idx').on(table.ownerId),
-    filefn_files_tenant_idx: index('filefn_files_tenant_idx').on(table.tenantId)
+    filefn_files_owner_list_idx: index('filefn_files_owner_list_idx').on(table.ownerId, table.tenantId, table.updatedAt, table.fileId),
+    filefn_files_tenant_idx: index('filefn_files_tenant_idx').on(table.tenantId),
+    filefn_files_tenant_list_idx: index('filefn_files_tenant_list_idx').on(table.tenantId, table.visibility, table.updatedAt, table.fileId)
   })
 );
 
@@ -54,13 +57,16 @@ export const fileVersions = pgTable(
 export const uploadSessions = pgTable(
   'filefn_upload_sessions',
   {
+  admission: text('admission'),
   chunkSizeBytes: integer('chunkSizeBytes').notNull(),
+  completionClaim: text('completionClaim'),
+  completionPublication: json('completionPublication'),
   completionVersionId: text('completionVersionId'),
   createdAt: text('createdAt').notNull(),
   expiresAt: text('expiresAt').notNull(),
   fileId: text('fileId'),
   fileName: text('fileName').notNull(),
-  idempotencyKey: text('idempotencyKey'),
+  idempotencyKey: text('idempotencyKey').unique(),
   idempotencyPayloadHash: text('idempotencyPayloadHash'),
   metadata: json('metadata'),
   mimeType: text('mimeType').notNull(),

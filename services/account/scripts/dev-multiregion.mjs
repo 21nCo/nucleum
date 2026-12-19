@@ -48,7 +48,7 @@ if (credentialsEnv && !applyCloudflareCredentialAliases(credentialsEnv)) {
   console.error(`Cannot run ${environment} multi-region Worker dev; set ${credentialsEnv.accountId} (and optionally ${credentialsEnv.token}).`);
   process.exit(1);
 }
-const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
+const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment, { target: 'remote-preview' });
 const wrangler = createRequire(import.meta.url).resolve('wrangler/bin/wrangler.js');
 const children = [];
 

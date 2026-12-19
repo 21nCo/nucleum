@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { crc32, deflateSync } from 'node:zlib';
 import { createNucleumProcessors, detectNucleumCodecs, NUCLEUM_PROCESSOR_NAMES } from '@21n/file-processing';
-import { createFileFn, createProcessingJobHandler, type FileFnRuntime, type Processor } from '@filefn/server';
+import { createFileFn, createProcessingJobHandler, getSchema, type FileFnRuntime, type Processor } from '@filefn/server';
+import { wrapWithSchema } from '@superfunctions/db';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { Hono } from 'hono';
 import postgres from 'postgres';
@@ -148,15 +150,47 @@ function logger() {
   return { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 }
 
-/** The account `/files` app over one region's bucket and FileFn database. */
-function createFilesHarness(processing?: AccountFileProcessing, runtime?: FileFnRuntime) {
-  const bucket = createR2Bucket();
+/**
+ * The region's processing container: FileFn's job handler over the account
+ * harness's bucket and database with Nucleum's processors, answering the
+ * consumer's `POST /jobs` as `services/file-processing` does.
+ */
+function createContainer(
+  files: Pick<FilesHarness, 'database' | 'storage'>,
+  ocrProvider = { recognize: async () => ({ text: 'text', confidence: 90 }) }
+) {
+  const containerFileFn = createFileFn({
+    database: files.database,
+    storage: files.storage,
+    namespace: 'filefn',
+    processing: { enabled: true, processors: createNucleumProcessors({ ocrProvider }) as Processor[] }
+  });
+  const handler = createProcessingJobHandler(containerFileFn, { maxRetries: FILE_PROCESSING_MAX_RETRIES });
+  return {
+    fetch: vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { job: unknown; attempts: number };
+      return Response.json({ outcome: await handler.handle(body.job, { attempts: body.attempts }) });
+    })
+  };
+}
+
+/**
+ * The account `/files` app over one region's bucket and FileFn database, or
+ * over those of an `earlier` harness, as a redeployed service sees them.
+ */
+function createFilesHarness(
+  processing?: AccountFileProcessing,
+  runtime?: FileFnRuntime,
+  earlier?: { bucket: ReturnType<typeof createR2Bucket>; database: ReturnType<typeof memoryAdapter> }
+) {
+  const bucket = earlier?.bucket ?? createR2Bucket();
   vi.stubGlobal('fetch', bucket.fetch);
   const storage = createAccountFileStorage(R2_ENV, 'insouth', { endpoint: R2_ENDPOINT, fetch: bucket.fetch })!;
-  const database = memoryAdapter({ debug: false });
+  const database = earlier?.database ?? memoryAdapter({ debug: false });
   const fileFn = createAccountFileFn({ auth: headerAuth(), database, storage, processing, runtime });
   const app = new Hono();
   registerAccountFileRoutes({ app, getFileFn: async () => fileFn });
+  const get = (path: string) => app.fetch(new Request(`${ORIGIN}${path}`, { headers: { [ACTOR_HEADER]: OWNER } }));
 
   const postJson = async (path: string, body: unknown) => {
     const response = await app.fetch(
@@ -204,15 +238,23 @@ function createFilesHarness(processing?: AccountFileProcessing, runtime?: FileFn
       });
       return (await postJson(`/files/upload/${uploadSessionId}/complete`, {})) as { fileId: string; versionId: string };
     },
+    get,
     async artifacts(fileId: string) {
-      const response = await app.fetch(
-        new Request(`${ORIGIN}/files/${fileId}/artifacts`, { headers: { [ACTOR_HEADER]: OWNER } })
-      );
+      const response = await get(`/files/${fileId}/artifacts`);
       const json = (await response.json()) as { data?: { artifacts: any[] }; artifacts?: any[] };
       return (json.data?.artifacts ?? json.artifacts ?? []) as Array<{ kind: string; mimeType: string; source?: string }>;
+    },
+    /** The `/files/:fileId/render` descriptor `OWNER` gets for `intent`. */
+    async render(fileId: string, intent: 'thumbnail' | 'preview' | 'full') {
+      const response = await get(`/files/${fileId}/render?intent=${intent}`);
+      expect(response.status, intent).toBe(200);
+      const json = (await response.json()) as { data?: any };
+      return json.data ?? json;
     }
   };
 }
+
+type FilesHarness = ReturnType<typeof createFilesHarness>;
 
 /** A 1024x768 solid PNG, encoded here so the account tests need no image library. */
 async function pngBytes(): Promise<Uint8Array<ArrayBuffer>> {
@@ -349,7 +391,7 @@ describe('account Node processing (local development)', () => {
     const log = logger();
     const prebuilt = { pdf: { input: { buffer: false } }, heif: { input: { buffer: true, fileSuffix: ['.avif'] } } };
     const processors = await loadInlineNucleumProcessors(log, prebuilt);
-    expect(processors.map((processor) => processor.name)).toEqual(['thumbnail', 'ocr']);
+    expect(processors.map((processor) => processor.name)).toEqual(['thumbnail', 'svg-raster', 'ocr']);
     expect(processors.find((processor) => processor.name === 'ocr')?.supportedMimeTypes).not.toContain(
       'application/pdf'
     );
@@ -389,39 +431,132 @@ describe('account Node processing (local development)', () => {
   );
 });
 
+/** An SVG with a script: FileFn never renders the original, only its PNG rasters. */
+const SVG_BYTES = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><script>alert(1)</script>' +
+    '<rect width="64" height="32" fill="#36c"/></svg>'
+);
+
+/**
+ * The processing modes the checked-in environments run
+ * (`config/environments.json`): SVG rendering is proven in these.
+ */
+const CONFIGURED_MODES = [
+  ...new Set(
+    Object.values(
+      (
+        JSON.parse(readFileSync(new URL('../../config/environments.json', import.meta.url), 'utf8')) as {
+          environments: Record<string, { fileProcessingMode?: unknown }>;
+        }
+      ).environments
+    ).map((environment) => readFileProcessingMode(environment.fileProcessingMode))
+  )
+];
+
+/** Delivers every job the Worker enqueued to the region's container and expects each acknowledged. */
+async function runQueuedJobs(files: FilesHarness, queue: ReturnType<typeof createQueue>) {
+  const delivered = queue.sent.map((body) => message(body));
+  await createFileProcessingConsumer({ container: () => createContainer(files), logger: logger() }).queue({
+    messages: delivered
+  });
+  for (const job of delivered) expect(job.ack).toHaveBeenCalledTimes(1);
+}
+
+/**
+ * Expects PNG raster sources for the thumbnail, preview and full views, and
+ * the original SVG only as an isolated attachment with its exact bytes.
+ */
+async function expectSvgRendersAsRaster(files: FilesHarness, fileId: string) {
+  for (const intent of ['thumbnail', 'preview', 'full'] as const) {
+    const render = await files.render(fileId, intent);
+    expect(render, intent).toMatchObject({ state: 'ready', mimeType: 'image/png', source: { mode: 'artifact' } });
+    const raster = await files.bucket.fetch(render.source.url, { headers: render.source.headers });
+    expect(Buffer.from(await raster.arrayBuffer()).subarray(0, 8).toString('hex'), intent).toBe('89504e470d0a1a0a');
+  }
+  const download = await files.get(`/files/proxy/files/${fileId}/download`);
+  expect(download.status).toBe(200);
+  const isolation = {
+    'content-type': 'application/octet-stream',
+    'content-disposition': `attachment; filename="logo.svg"; filename*=UTF-8''logo.svg`,
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "sandbox; default-src 'none'"
+  };
+  const sent = Object.keys(isolation).map((name) => [name, download.headers.get(name)]);
+  expect(Object.fromEntries(sent)).toEqual(isolation);
+  expect(new Uint8Array(await download.arrayBuffer())).toEqual(SVG_BYTES);
+}
+
+describe.each(CONFIGURED_MODES)('SVG render sources in the configured %s mode', (mode) => {
+  it('renders a new SVG upload from PNG rasters the container makes and downloads it only as an attachment', async () => {
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode, queue }));
+
+    const { fileId } = await files.upload('logo.svg', 'image/svg+xml', SVG_BYTES);
+    expect(queue.sent).toHaveLength(1);
+    await runQueuedJobs(files, queue);
+
+    await expectSvgRendersAsRaster(files, fileId);
+  });
+
+  it('renders an SVG declared with media type parameters from PNG rasters as well', async () => {
+    const declared = 'image/svg+xml; charset=utf-8';
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode, queue }));
+
+    const { fileId } = await files.upload('logo.svg', declared, SVG_BYTES);
+    expect(queue.sent).toMatchObject([{ fileId }]);
+    await runQueuedJobs(files, queue);
+
+    await expectSvgRendersAsRaster(files, fileId);
+    const metadata = await files.get(`/files/${fileId}`);
+    expect(await metadata.json()).toMatchObject({ data: { mimeType: declared } });
+  });
+
+  it('backfills PNG rasters for an SVG stored in local mode before the upgrade', async () => {
+    const earlier = createFilesHarness(createQueuedFileProcessing({ mode: 'local', queue: undefined }));
+    const { fileId } = await earlier.upload('logo.svg', 'image/svg+xml', SVG_BYTES);
+    expect(await earlier.render(fileId, 'thumbnail')).toMatchObject({ state: 'unsupported' });
+    /** A file stored before FileFn 0.7 has no origin version. */
+    const fileQuery = {
+      model: 'files',
+      namespace: 'filefn',
+      where: [{ field: 'fileId', operator: 'eq' as const, value: fileId }]
+    };
+    const db = wrapWithSchema(earlier.database, getSchema({ namespace: 'filefn' }));
+    await db.update({ ...fileQuery, data: { originVersionId: null } });
+    expect(await db.findOne(fileQuery)).toMatchObject({ originVersionId: null });
+
+    const queue = createQueue();
+    const files = createFilesHarness(createQueuedFileProcessing({ mode, queue }), undefined, earlier);
+    const backfill = await files.fileFn.services.processing.backfillMissingRenders();
+    expect(backfill).toEqual({ triggered: 1, skipped: 0, failed: 0, next: null });
+    expect(queue.sent).toMatchObject([{ fileId, mimeType: 'image/svg+xml' }]);
+    await runQueuedJobs(files, queue);
+
+    await expectSvgRendersAsRaster(files, fileId);
+    expect(await files.fileFn.services.processing.backfillMissingRenders()).toMatchObject({ triggered: 0, skipped: 1 });
+    expect(queue.sent).toHaveLength(1);
+  });
+});
+
 describe('processing queue consumer', () => {
   it('forwards a queued upload job to the container, which records the artifacts, and acknowledges it', async () => {
     const queue = createQueue();
     const files = createFilesHarness(createQueuedFileProcessing({ mode: 'remote', queue }));
     const { fileId } = await files.upload('photo.png', 'image/png', await pngBytes());
 
-    const containerFileFn = createFileFn({
-      database: files.database,
-      storage: files.storage,
-      namespace: 'filefn',
-      processing: {
-        enabled: true,
-        processors: createNucleumProcessors({
-          ocrProvider: { recognize: async () => ({ text: 'text', confidence: 90 }) }
-        }) as Processor[]
-      }
-    });
-    const handler = createProcessingJobHandler(containerFileFn, { maxRetries: 3 });
-    const requests: Array<{ url: string; method?: string; body: unknown }> = [];
-    const container = {
-      fetch: vi.fn(async (url: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body)) as { job: unknown; attempts: number };
-        requests.push({ url, method: init.method, body });
-        const outcome = await handler.handle(body.job, { attempts: body.attempts });
-        return Response.json({ outcome });
-      })
-    };
+    const container = createContainer(files);
     const delivered = message(queue.sent[0], 1);
 
     await createFileProcessingConsumer({ container: () => container, logger: logger() }).queue({
       messages: [delivered]
     });
 
+    const requests = container.fetch.mock.calls.map(([url, init]) => ({
+      url,
+      method: init.method,
+      body: JSON.parse(String(init.body))
+    }));
     expect(requests).toEqual([
       { url: expect.stringMatching(/\/jobs$/), method: 'POST', body: { job: queue.sent[0], attempts: 1 } }
     ]);
@@ -471,28 +606,11 @@ describe('processing queue consumer', () => {
     const queue = createQueue();
     const files = createFilesHarness(createQueuedFileProcessing({ mode: 'remote', queue }));
     await files.upload('photo.png', 'image/png', await pngBytes());
-    const containerFileFn = createFileFn({
-      database: files.database,
-      storage: files.storage,
-      namespace: 'filefn',
-      processing: {
-        enabled: true,
-        processors: createNucleumProcessors({
-          ocrProvider: {
-            recognize: async () => {
-              throw new Error('ocr engine down');
-            }
-          }
-        }) as Processor[]
+    const container = createContainer(files, {
+      recognize: async () => {
+        throw new Error('ocr engine down');
       }
     });
-    const handler = createProcessingJobHandler(containerFileFn, { maxRetries: FILE_PROCESSING_MAX_RETRIES });
-    const container = {
-      fetch: async (_url: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body)) as { job: unknown; attempts: number };
-        return Response.json({ outcome: await handler.handle(body.job, { attempts: body.attempts }) });
-      }
-    };
     const log = logger();
     const consumer = createFileProcessingConsumer({ container: () => container, logger: log });
 
