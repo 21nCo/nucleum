@@ -435,6 +435,26 @@ describe('createRecordSet', () => {
     expect(indexed).toEqual([]);
   });
 
+  it('answers 500, not idempotency_conflict, when a fresh keyed set reads back altered in its transaction', async () => {
+    let last = '';
+    const claims = new Map<string, string>();
+    const { send, transacts, indexed } = servicesAround({
+      idempotencyStore: claimStore(claims),
+      rewrite: (steps) => { last = steps[steps.length - 1].mutation.id; },
+      transactionReads: (transaction) => ({
+        ...transaction,
+        read: async (resource, id, namespace) => {
+          const row = await transaction.read(resource, id, namespace);
+          return id === last && row !== null ? { ...row, label: 'Altered' } : row;
+        }
+      })
+    });
+    await problem(await send({ text, idempotencyKey: `record-set-${randomUUID()}` }), 500, 'internal');
+    expect(await storedNodes(transacts[0].map((step) => step.mutation.id))).toEqual([]);
+    expect(indexed).toEqual([]);
+    expect([...claims.values()].map((value) => (JSON.parse(value) as { state: string }).state)).toEqual(['released']);
+  });
+
   it('answers 500 and stores nothing when an unkeyed set reads back incomplete in its transaction', async () => {
     let last = '';
     const { send, transacts, indexed } = servicesAround({
@@ -1040,6 +1060,28 @@ describe('createRecordSet', () => {
   });
 
   it.each([
+    ['DataFn reports the clash as a conflict', {}],
+    ['DataFn reports the clash as PostgreSQL does', { failsAsPostgres: true }]
+  ])('refuses the key when another body stores its set while this write is on its way and %s', async (_, hooks) => {
+    const idempotencyKey = `record-set-${randomUUID()}`;
+    let other: Body[] = [];
+    const claims = new Map<string, string>();
+    const retry = servicesAround({
+      idempotencyStore: claimStore(claims),
+      ...hooks,
+      beforeWrite: async () => {
+        other = await created(await servicesAround().send({ text: 'Plain line', idempotencyKey }));
+      }
+    });
+    await problem(await retry.send({ text: 'Plain line', title: 'Plain line', idempotencyKey }), 422, 'idempotency_key_reused');
+    expect(retry.transacts).toHaveLength(1);
+    expect(other).toHaveLength(2);
+    expect(await storedNodes(other.map((row) => String(row.id)))).toHaveLength(2);
+    expect(await storedNodes(retry.transacts[0].slice(1).map((step) => step.mutation.id))).toEqual([]);
+    expect(retry.indexed).toEqual([]);
+  });
+
+  it.each([
     ['trashed', (id: string) => seed({ resource: 'node', operation: 'trash', id })],
     ['deleted', (id: string) => seed({ resource: 'node', operation: 'delete', id })]
   ])('refuses the key with another body when the only block that differs was %s', async (_, remove) => {
@@ -1199,6 +1241,21 @@ describe('createRecordSet', () => {
     } finally {
       await seed(encryption(false));
     }
+  });
+
+  it('refuses text or a title holding the NUL character before writing', async () => {
+    const { send, transacts } = servicesAround();
+    const textResponse = await send({ text: 'Plain\u0000line' });
+    await problem(textResponse.clone(), 422, 'validation_failed');
+    expect(await textResponse.json()).toMatchObject({
+      errors: [{ pointer: '/text', detail: 'text may not hold the NUL character (U+0000).' }]
+    });
+    const titleResponse = await send({ text: 'Plain line', title: 'Ti\u0000tle' });
+    await problem(titleResponse.clone(), 422, 'validation_failed');
+    expect(await titleResponse.json()).toMatchObject({
+      errors: [{ pointer: '/title', detail: 'title may not hold the NUL character (U+0000).' }]
+    });
+    expect(transacts).toEqual([]);
   });
 
   it('refuses input it cannot store before writing', async () => {
