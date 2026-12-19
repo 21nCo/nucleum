@@ -23,7 +23,7 @@ RUN apt-get update \
 # is removed and replaced by a link. Both use the base image's sharp built
 # against the system libvips.
 RUN npm install --prefix /app/nucleum --omit=dev --no-save --no-package-lock --ignore-scripts \
-    @filefn/server@0.8.2 @filefn/processing@0.4.3 \
+    @filefn/server@0.8.4 @filefn/processing@0.4.3 \
     @superfunctions/db@0.2.0 drizzle-orm@0.45.2 postgres@3.4.9 \
   && rm -rf /app/node_modules/@filefn/server /app/node_modules/@filefn/processing \
   && mkdir -p /app/node_modules/@filefn \

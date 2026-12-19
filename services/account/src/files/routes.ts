@@ -2,7 +2,7 @@ import type { FileFn } from "@filefn/server";
 import type { Hono, MiddlewareHandler } from "hono";
 import { AuthFnError } from "authfn";
 import { jsonError } from "authfn/http/envelopes";
-import { ACCOUNT_FILES_BASE_PATH, handleAccountFileRequest } from "./server.js";
+import { ACCOUNT_FILES_BASE_PATH } from "./server.js";
 
 /** Inputs for mounting FileFn on the account app. */
 export interface RegisterAccountFileRoutesInput {
@@ -53,7 +53,7 @@ export function registerAccountFileRoutes(
     }
     let response: Response | null;
     try {
-      response = await handleAccountFileRequest(fileFn, request);
+      response = await fileFn.router.handle(request);
     } catch (error) {
       if (!(error instanceof AuthFnError)) {
         throw error;
