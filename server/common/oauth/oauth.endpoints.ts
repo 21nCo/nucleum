@@ -6,8 +6,7 @@ export async function handleOauth(body: any) {
 }
 
 /**
- * OAuth redirect handler to process the auth code received from the OAuth provider if the response type of the provider is `form_post` in cases like Apple.
- * The caller is only signed in and sent back with a token when `state` names an allowlisted client host (see `oauth-redirect.ts`).
+ * Rejects the retired Apple callback and handles redirects for other legacy providers.
  * @param body
  * @param provider
  * @param endpoint the API host that received the callback
@@ -18,6 +17,13 @@ export async function handleOAuthRedirection(
   provider: string,
   endpoint: string
 ) {
+  if (provider === "apple") {
+    return {
+      statusCode: 410,
+      headers: { "Content-Type": "text/plain" },
+      body: "Apple OAuth callback has been retired"
+    };
+  }
   return buildOAuthRedirectResponse(
     body,
     provider,
