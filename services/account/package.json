@@ -23,6 +23,9 @@
     "filefn:generate": "superfunctions generate-schema --config ./superfunctions.config.mjs --library filefn --adapter drizzle --output ./src/db/generated/filefn --force",
     "filefn:migration:generate": "drizzle-kit generate --dialect postgresql --schema ./src/db/generated/filefn/filefn-schema.ts --out ./drizzle/filefn",
     "filefn:migrate": "drizzle-kit migrate --config ./drizzle.filefn.config.ts",
+    "billfn:generate": "superfunctions generate-schema --config ./superfunctions.config.mjs --library billfn --adapter drizzle --output ./src/db/generated/billfn --force",
+    "billfn:migration:generate": "drizzle-kit generate --dialect postgresql --schema ./src/db/generated/billfn/billfn-schema.ts --out ./drizzle/billfn",
+    "billfn:migrate": "tsx scripts/billfn-migrate.ts",
     "worker:build": "node scripts/deploy.mjs dev --regions=insouth --dry-run",
     "dev:worker:insouth": "node scripts/dev-multiregion.mjs local --regions=insouth",
     "dev:worker:useast": "node scripts/dev-multiregion.mjs local --regions=useast",
@@ -53,6 +56,7 @@
     "test:e2e:apifn:dynamodb": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/dynamodb.json",
     "test:datafn:migrations": "tsx src/testing/run-datafn-migrations.ts",
     "test:filefn:migrations": "tsx src/testing/run-filefn-migrations.ts",
+    "test:billfn:migrations": "tsx src/testing/run-billfn-migrations.ts",
     "test:authfn:migrations": "tsx src/testing/run-authfn-migrations.ts"
   },
   "dependencies": {
@@ -69,6 +73,7 @@
     "@authfn/two-factor": "0.2.1",
     "@aws-sdk/client-dynamodb": "^3.1037.0",
     "@aws-sdk/lib-dynamodb": "^3.1037.0",
+    "@billfn/core": "0.7.1",
     "@cloudflare/containers": "0.3.7",
     "@datafn/client": "0.1.10",
     "@datafn/core": "0.1.3",
