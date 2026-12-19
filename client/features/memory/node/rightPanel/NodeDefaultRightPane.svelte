@@ -26,7 +26,6 @@
   import WebNodeUrlSegment from "../content/web/WebNodeUrlSegment.svelte";
   import SocialPostActions from "../content/web/SocialPostActions.svelte";
   import ParentRow from "./ParentRow.svelte";
-  import { Variants } from "@iterbar/svelte";
   import {
     contextZone,
     isResourceInContextZone
@@ -286,26 +285,7 @@
     data-testid="node-overview-panel"
   >
     {#if parentRef && $design === "cards"}
-      {#snippet parentChip()}<ParentRow parent={parentRef} look="chip" />{/snippet}
-      {#snippet parentRowLook()}<ParentRow parent={parentRef} look="row" />{/snippet}
-      {#snippet parentCard()}<ParentRow parent={parentRef} look="card" />{/snippet}
-      {#snippet parentNone()}{/snippet}
-      <Variants
-        slot="parent-row"
-        variants={{
-          row: { snippet: parentRowLook },
-          chip: { snippet: parentChip },
-          card: { snippet: parentCard },
-          today: { snippet: parentNone }
-        }}
-        descriptions={{
-          row: "After Squarespace's navigation rows: a full-width row with the parent's icon, kind, title and a chevron",
-          chip: "After Airtable's linked records: From and the parent as a small bordered chip",
-          card: "After Telescope's connections: a card with the parent's preview image, kind and title",
-          today: "Today: no row, the parent only in Details"
-        }}
-        default="row"
-      />
+      <ParentRow parent={parentRef} look="row" />
     {:else if parentRef && !("url" in $node && $node.url)}
       <div
         class={cn("w-auto -mx-3 cw:-mx-2", {
