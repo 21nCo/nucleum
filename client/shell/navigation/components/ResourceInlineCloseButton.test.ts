@@ -23,6 +23,6 @@ describe("ResourceInlineCloseButton inside a host page", () => {
     const { queryByRole } = render(ResourceInlineCloseButton, {
       props: { id: "collection:a" }
     });
-    expect(queryByRole("button", { name: "Close" })).toBe(null);
+    expect(queryByRole("button", { name: "Close" })).toBeNull();
   });
 });

@@ -16,6 +16,8 @@ export type TitleSaveQueue = {
   ): { save: Promise<unknown>; sequence: number };
   /** Whether the save at `sequence` is the last one submitted. */
   isLatest(sequence: number): boolean;
+  /** Position of the last submitted save, or 0 before any. */
+  readonly latestSequence: number;
   /**
    * Title the saves leave behind: the last submitted one while saves are
    * queued, since the store shows an earlier one until they finish, and
@@ -62,6 +64,9 @@ function createTitleSaveQueue(): TitleSaveQueue {
     },
     isLatest(position) {
       return position === sequence;
+    },
+    get latestSequence() {
+      return sequence;
     },
     resolveLatestLabel(storedLabel) {
       return queued > 0 ? submitted : storedLabel;

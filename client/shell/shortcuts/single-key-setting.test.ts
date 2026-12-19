@@ -131,7 +131,9 @@ const RESOURCE_MENU: IContextMenu = [
 ];
 
 function hintsOf(menu: IContextMenu) {
-  return menu.flatMap((group) => group.items.map((item) => item.hotKey));
+  return menu.flatMap((group) =>
+    (group.items ?? []).map((item) => item.hotKey)
+  );
 }
 
 afterEach(() => {

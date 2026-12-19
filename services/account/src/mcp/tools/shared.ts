@@ -36,14 +36,31 @@ export const SCOPES_METADATA = 'nucleum/requiredScopes';
 /** Problem members that become the tool error's code and message rather than details. */
 const PROBLEM_MEMBERS = new Set(['type', 'title', 'status', 'detail', 'code']);
 
+const IDEMPOTENCY_KEY_PATTERN = '^[\\x21-\\x7e]{1,255}$';
+const IDEMPOTENCY_KEY_FORMAT = 'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: ';
+
+/** The `idempotencyKey` argument of tools that create records, including the capture tools. */
 export const idempotencySchema: JsonSchema = {
   type: 'string',
-  pattern: '^[\\x21-\\x7e]{1,255}$',
+  pattern: IDEMPOTENCY_KEY_PATTERN,
   description:
-    'Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with ' +
-    'the same key and arguments does not write again and returns the record\'s current state. A key is ' +
-    'remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create ' +
-    'key keeps deriving the same record ID after that, so repeating the create later never makes a second record.'
+    IDEMPOTENCY_KEY_FORMAT + 'repeating the call with the same key and arguments does not write again and ' +
+    'returns the record\'s current state. A key is remembered for 24 hours; reusing it with other arguments ' +
+    'fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so ' +
+    'repeating the create later never makes a second record; a repeat after that record is gone can fail ' +
+    'with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record.'
+};
+
+/** The `idempotencyKey` argument of tools that update a record. */
+export const updateIdempotencySchema: JsonSchema = {
+  type: 'string',
+  pattern: IDEMPOTENCY_KEY_PATTERN,
+  description:
+    IDEMPOTENCY_KEY_FORMAT + 'repeating the update with the same key and arguments does not write again and ' +
+    'returns the record\'s current state, even after a later change to the record (or `not_found` once it is ' +
+    'trashed, deleted or hidden), so use a new key to apply the update again. A key is remembered for 24 hours; reusing it with other arguments in that time fails ' +
+    'with `idempotency_key_reused`, and a repeat while the first update is still running can fail with ' +
+    '`idempotency_in_progress`.'
 };
 
 export const readAnnotations: ToolAnnotations = {

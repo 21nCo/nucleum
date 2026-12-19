@@ -8,6 +8,13 @@ import {
 
 import view from "@21n/ui/environment/view.store";
 
+/** Returns to home after a layout flip, reporting a failed navigation. */
+function resetToHome() {
+  navigation
+    .gotoPath("/")
+    .catch((error) => logger.error({ at: "browserLayout.resetToHome" }, error));
+}
+
 /** Owns browser platform classes and viewport-driven shell navigation for one application mount. */
 export function createBrowserLayout() {
   let lastOrientation: "portrait" | "landscape" | null = null;
@@ -69,19 +76,14 @@ export function createBrowserLayout() {
       document.documentElement.style.removeProperty("--viewport-height");
     }
   }
-  /** Returns to home after a layout flip, reporting a failed navigation. */
-  function resetToHome() {
-    navigation
-      .gotoPath("/")
-      .catch((error) =>
-        logger.error({ at: "browserLayout.resetToHome" }, error)
-      );
-  }
+  /**
+   * Refreshes the view on a window resize. The shell layout can flip on a
+   * width-only resize (PORTRAIT_WIDTH_FLOOR), so a change of `view.isPortrait`
+   * returns to home like a device orientation flip.
+   */
   function resize() {
     const wasPortrait = view.get().isPortrait;
     view.refresh(window.innerWidth, window.innerHeight);
-    // The shell layout can flip on a width-only resize (PORTRAIT_WIDTH_FLOOR),
-    // so a change of view.isPortrait resets to home like an orientation flip.
     const orientationChanged = updateOrientationClasses();
     if (orientationChanged || view.get().isPortrait !== wasPortrait)
       resetToHome();

@@ -84,12 +84,14 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
     expect(result.calls.some((call) => call.startsWith("wrangler"))).toBe(false);
   });
 
-  it("refuses to deploy when a region's AuthFn database variable is missing", () => {
+  it("refuses to deploy before migrating any region when a region's AuthFn database variable is missing", () => {
     const { AUTHFN_USEAST_DATABASE_URL: _missing, ...env } = databaseEnv;
     const result = deploy(binDir, ["dev", "--regions=insouth,useast"], env);
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("set the AUTHFN_USEAST_DATABASE_URL secret");
+    expect(result.stderr).toContain("set these database URL secrets first (no region was migrated)");
+    expect(result.stderr).toContain("- AUTHFN_USEAST_DATABASE_URL");
+    expect(result.calls.some((call) => call.includes(":migrate"))).toBe(false);
     expect(result.calls.some((call) => call.startsWith("wrangler"))).toBe(false);
   });
 

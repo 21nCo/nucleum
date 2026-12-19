@@ -1,5 +1,10 @@
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
-import type { InterfaceResourceContract } from '@nucleum/schema/interfaces';
+import {
+  interfaceReadOnlyStates,
+  resolveInterfaceClearFields,
+  type InterfaceReadOnlyState,
+  type InterfaceResourceContract
+} from '@nucleum/schema/interfaces';
 import { validationProblem, type ApiFieldError } from './problem.js';
 
 /** JSON Schema object as the OpenAPI documents carry it. */
@@ -97,6 +102,29 @@ export function resourceTitle(resource: string): string {
   return resource.charAt(0).toUpperCase() + resource.slice(1);
 }
 
+/** What sending a state field's cleared value alone does to a record. */
+const CLEAR_ACTIONS: Record<InterfaceReadOnlyState, string> = {
+  locked: 'unlock the record',
+  archived: 'unarchive the record',
+  trashed: 'restore the record from the trash'
+};
+
+/**
+ * The update body members that clear a read-only state, by field: a state
+ * field outside the `update` allowlist takes only its cleared value.
+ */
+function updateClearSchemas(contract: InterfaceResourceContract): Record<string, JsonSchema> {
+  const clears = new Set(resolveInterfaceClearFields(contract).map((entry) => entry.field));
+  return Object.fromEntries(contract.readOnly.map((state) => {
+    const { field, cleared } = interfaceReadOnlyStates[state];
+    const description = `Send ${JSON.stringify(cleared)} as the only member to ${CLEAR_ACTIONS[state]}.`;
+    const schema: JsonSchema = clears.has(field)
+      ? { const: cleared, description }
+      : { ...fieldSchema(resolveApiField(contract.resource, field)), description };
+    return [field, schema];
+  }));
+}
+
 /** JSON Schema of a record as the API returns it. */
 export function recordSchema(contract: InterfaceResourceContract): JsonSchema {
   return {
@@ -113,6 +141,8 @@ export function recordSchema(contract: InterfaceResourceContract): JsonSchema {
 /**
  * JSON Schema of a create or update body. `resourceTypes` lists the
  * `resource` values an app-scoped create may use; it makes `resource` required.
+ * An update body also takes the members that clear the resource's read-only
+ * row states (`isLocked: false`, `isArchived: false`, `trashedAt: null`).
  */
 export function writeSchema(
   contract: InterfaceResourceContract,
@@ -130,12 +160,15 @@ export function writeSchema(
     additionalProperties: false,
     ...(operation === 'update' ? { minProperties: 1 } : {}),
     ...(operation === 'create' ? { required } : {}),
-    properties: Object.fromEntries(fields.map((field) => [
-      field.name,
-      constrained && field.name === 'resource'
-        ? { ...fieldSchema(field), type: 'string', enum: [...resourceTypes] }
-        : fieldSchema(field)
-    ]))
+    properties: {
+      ...Object.fromEntries(fields.map((field) => [
+        field.name,
+        constrained && field.name === 'resource'
+          ? { ...fieldSchema(field), type: 'string', enum: [...resourceTypes] }
+          : fieldSchema(field)
+      ])),
+      ...(operation === 'update' ? updateClearSchemas(contract) : {})
+    }
   };
 }
 
@@ -161,7 +194,9 @@ function valueMatches(field: ApiField, value: unknown): boolean {
 
 /**
  * Checks a create or update body against the operation's writable fields and
- * returns it as a record, or throws a 422 listing every invalid member.
+ * returns it as a record, or throws a 422 listing every invalid member. An
+ * update may also set a read-only state field outside the allowlist to its
+ * cleared value, which the read-only row policy then checks.
  */
 export function validateWriteBody(
   contract: InterfaceResourceContract,
@@ -174,11 +209,18 @@ export function validateWriteBody(
   const allowed = new Map(
     (contract[operation] || []).map((name) => [name, resolveApiField(contract.resource, name)])
   );
+  const clears = new Map(operation === 'update'
+    ? resolveInterfaceClearFields(contract).map((entry) => [entry.field, entry.cleared])
+    : []);
   const errors: ApiFieldError[] = [];
   const record = body as Record<string, unknown>;
   for (const [name, value] of Object.entries(record)) {
     const field = allowed.get(name);
-    if (!field) {
+    if (clears.has(name)) {
+      if (value !== clears.get(name)) {
+        errors.push({ pointer: `/${name}`, detail: `${name} can only be set to ${JSON.stringify(clears.get(name))}.` });
+      }
+    } else if (!field) {
       errors.push({ pointer: `/${name}`, detail: `${name} cannot be written by ${operation}.` });
     } else if (!valueMatches(field, value)) {
       const shape = field.enum ? `one of ${field.enum.join(', ')}` : field.kind;

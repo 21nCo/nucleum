@@ -1,11 +1,7 @@
-import {
-  fetchOAuthUserData,
-  parseOAuthUserDataForApple
-} from "$lib/server/common/oauth/oauth.utils";
+import { fetchOAuthUserData } from "$lib/server/common/oauth/oauth.utils";
 import { OAuthUserData } from "$lib/server/common/oauth/oauth.type";
 import { signup } from "$lib/server/common/account";
 import { retrieveAppConfig } from "$lib/server/utils";
-import { parse } from "$lib/shared/utils/json.utils";
 
 async function signinOauthUser(oAuthUserData: OAuthUserData, context: any) {
   return signup(
@@ -63,6 +59,7 @@ export async function oauth(body: any) {
   }
 }
 
+/** Exchanges the authorization code from a legacy OAuth redirect. */
 export async function processOAuthRedirection(
   body: any,
   provider: string,
@@ -87,18 +84,7 @@ export async function processOAuthRedirection(
     guest: guestPart,
     app
   };
-  if (provider === "apple" && (body.id_token || body.user)) {
-    if (body.user && typeof body.user === "string")
-      body.user = parse(body.user);
-    const oAuthUserData = parseOAuthUserDataForApple(body);
-    if (!oAuthUserData?.email)
-      return {
-        provider,
-        status: "error",
-        error: "Unable to parse Apple user data"
-      };
-    return await signinOauthUser(oAuthUserData, context);
-  } else if (body.code) {
+  if (body.code) {
     return oauth({
       code: body.code,
       app,

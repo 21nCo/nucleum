@@ -8,13 +8,16 @@
     isActive = false,
     isSearchAction = false,
     children,
-    onclick = void 0
+    onclick = void 0,
+    testId = undefined
   }: {
     index?: number;
     isActive?: boolean;
     isSearchAction?: boolean;
     children?: Snippet;
     onclick?: (event: MouseEvent) => void;
+    /** Test id of the row, so tests can find rows of one kind. */
+    testId?: string;
   } = $props();
   let ref = $state<HTMLElement | undefined>();
   $effect(() => {
@@ -26,6 +29,7 @@
 
 <button
   bind:this={ref}
+  data-testid={testId}
   onclick={(event) => onclick?.(event)}
   class={cn("w-full flex items-center px-3 py-2 truncate border-l-[3px]", {
     "bg-bgs2 border-fgs1": isActive,

@@ -246,13 +246,14 @@ export function openAuthfnMigrationClient(
  * Proves on the session itself that it reached `target`: the server's
  * `current_database()` and `session_user` must equal the parsed database and
  * user, and a non-loopback session must be encrypted (`pg_stat_ssl`). Every
- * catalog object is named in `pg_catalog`, so no schema on the role's
- * `search_path` can stand in for it. Throws on any mismatch.
+ * catalog object and operator is named in `pg_catalog`, so no schema on the
+ * role's `search_path` can stand in for it, whether or not the path is
+ * pinned. Throws on any mismatch.
  */
 export async function assertAuthfnSessionTarget(sql: Sql, target: AuthfnMigrationTarget): Promise<void> {
   const [row] = await sql<{ database: string; user: string; ssl: boolean | null }[]>`
     SELECT pg_catalog.current_database() AS database, session_user AS user,
-      (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()) AS ssl`;
+      (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid()) AS ssl`;
   const mismatches = [
     row.database !== target.database && `database ${row.database}, expected ${target.database}`,
     row.user !== target.user && `user ${row.user}, expected ${target.user}`,
@@ -268,15 +269,20 @@ export async function assertAuthfnSessionTarget(sql: Sql, target: AuthfnMigratio
  * resolves AuthFn tables by unqualified name through its own role's
  * `search_path`, which this session cannot see, while `authfn:migrate`
  * migrates `public` alone; migrating would build and journal a second, empty
- * store while the runtime may still read the other one. The catalogs are
- * named in `pg_catalog`, so no schema on the role's `search_path` can hide a
- * table. Throws naming each such schema.
+ * store while the runtime may still read the other one. The catalogs, types,
+ * functions and operators are named in `pg_catalog`, so no schema on the
+ * role's `search_path` can hide a table, whether or not the path is pinned;
+ * the table names travel as one text parameter, so the check does not rely on
+ * postgres.js's array types, which it reads through the role's operators.
+ * Throws naming each such schema.
  */
 export async function assertAuthfnTablesOnlyInPublic(sql: Sql): Promise<void> {
   const rows = await sql<{ schema: string }[]>`
-    SELECT DISTINCT n.nspname AS schema FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relname::text = ANY(${sql.array(AUTHFN_TABLE_NAMES)}::text[]) AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-      AND c.relpersistence <> 't' AND n.nspname <> 'public'
+    SELECT DISTINCT n.nspname AS schema FROM pg_catalog.pg_class c
+      JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace
+    WHERE c.relname::pg_catalog.text OPERATOR(pg_catalog.=) ANY(pg_catalog.string_to_array(${AUTHFN_TABLE_NAMES.join(",")}, ','))
+      AND c.relkind OPERATOR(pg_catalog.=) ANY('{r,p,v,m,f}'::pg_catalog."char"[])
+      AND c.relpersistence OPERATOR(pg_catalog.<>) 't' AND n.nspname OPERATOR(pg_catalog.<>) 'public'
     ORDER BY 1`;
   if (rows.length > 0) {
     const schemas = rows.map((row) => `"${row.schema}"`).join(", ");
@@ -297,7 +303,9 @@ export async function assertAuthfnTablesOnlyInPublic(sql: Sql): Promise<void> {
  * its target (`assertAuthfnSessionTarget`), no AuthFn table exists outside
  * `public` (`assertAuthfnTablesOnlyInPublic`), and only then does it take the
  * advisory lock that serializes runs. A mismatch or conflict throws before
- * any lock or DDL.
+ * any lock or DDL. The namespace check runs again once the lock is held, so
+ * an AuthFn table created outside `public` while the run waited still stops
+ * it before any DDL; the caller ends the session, which releases the lock.
  */
 export async function prepareAuthfnMigrationSession(sql: Sql, target: AuthfnMigrationTarget): Promise<void> {
   await sql.unsafe(`SET lock_timeout = '${AUTHFN_MIGRATION_LOCK_TIMEOUT}'`);
@@ -306,6 +314,7 @@ export async function prepareAuthfnMigrationSession(sql: Sql, target: AuthfnMigr
   await assertAuthfnSessionTarget(sql, target);
   await assertAuthfnTablesOnlyInPublic(sql);
   await sql`SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtext(${AUTHFN_MIGRATION_LOCK_KEY}))`;
+  await assertAuthfnTablesOnlyInPublic(sql);
 }
 
 function decode(value: string): string {

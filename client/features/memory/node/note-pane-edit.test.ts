@@ -44,7 +44,7 @@ function editItemIn(node: INode, contentState: NoteContentState | undefined) {
       contentState
     })
   )
-    .flatMap((group) => group.items)
+    .flatMap((group) => group.items ?? [])
     .find((item) => item.value === "edit");
 }
 

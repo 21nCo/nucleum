@@ -1,5 +1,4 @@
 import jwt from "jsonwebtoken";
-import { OAuthUserData } from "./oauth.type";
 
 async function retrieveAccessToken(config, code, redirectUri) {
   // console.log("retrieveAccessToken", { config, code });
@@ -109,43 +108,4 @@ export async function fetchOAuthUserData(
     userDetails = await userDetailsResponse.json();
   }
   return userDetails;
-}
-
-/**
- * Parse the OAuth user data for Apple
- *
- * Note: For Apple private relay users, email will not be present in user object - used parsed email from id_token.
- *
- * @param authResponse - The response from the OAuth provider
- * @returns The parsed user data
- */
-export function parseOAuthUserDataForApple(authResponse: {
-  user?: {
-    email: string;
-    name?: {
-      firstName?: string;
-      lastName?: string;
-    };
-  };
-  id_token?: string;
-}): OAuthUserData {
-  const { id_token, user } = authResponse;
-  if (id_token && user) {
-    let decoded = jwt.decode(id_token, { complete: true });
-    return {
-      ...decoded.payload,
-      firstName: user.name?.firstName,
-      lastName: user.name?.lastName,
-      email: user.email ?? decoded.payload.email
-    };
-  } else if (id_token) {
-    let decoded = jwt.decode(id_token, { complete: true });
-    return decoded.payload;
-  } else if (user) {
-    return {
-      firstName: user?.name?.firstName,
-      lastName: user?.name?.lastName,
-      email: user.email
-    };
-  }
 }
