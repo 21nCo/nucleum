@@ -29,6 +29,34 @@ function validatePath(inputPath, cwd = process.cwd()) {
 }
 
 /**
+ * Classifies the JSON import modes this plugin owns, ignoring Vite's internal
+ * import and cache-busting parameters.
+ * @param {string} id
+ */
+function importMode(id) {
+  const query = id.indexOf("?");
+  if (query === -1) return "json";
+  const mode = id
+    .slice(query + 1)
+    .split("&")
+    .filter((part) => part && !/^(?:import=?|t=\d{13}|v=[\da-f]+)$/i.test(part))
+    .sort()
+    .join("&");
+  switch (mode) {
+    case "": return "json";
+    case "raw": return "raw";
+    case "url": return "url";
+    case "inline&url": return "url&inline";
+    default: return undefined;
+  }
+}
+
+/** @param {string} value */
+function jsString(value) {
+  return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/**
  * Vite plugin that fetches JSON data during build and serves each Vite server's
  * own fetched JSON through a virtual module so concurrent app dev servers do
  * not overwrite each other's metadata.
@@ -36,9 +64,11 @@ function validatePath(inputPath, cwd = process.cwd()) {
  * @returns {import('vite').Plugin}
  */
 export default function fetchJsonPlugin(outputPath) {
-  // Initialize variables outside the plugin scope but within the function closure
   let url = "";
   let fullOutputPath = validatePath(outputPath);
+  let isBuild = false;
+  let devAssetPath = "";
+  let devAssetUrl = "";
   /** @type {string | null} */
   let serializedData = null;
   /** @type {Promise<string> | null} */
@@ -77,7 +107,8 @@ export default function fetchJsonPlugin(outputPath) {
     }
   }
 
-  return {
+  /** @type {import('vite').Plugin} */
+  const plugin = {
     name: "vite-plugin-fetch-json",
     enforce: "pre",
     /**
@@ -92,6 +123,9 @@ export default function fetchJsonPlugin(outputPath) {
       const envMode = env.VITE_ENV || "live";
       const product = env.VITE_PRODUCT || "nucleum";
       url = `${baseUrl}/${product}/${envMode}.json`;
+      isBuild = config.command === "build";
+      devAssetPath = `${config.base}@fetch-json-data/${encodeURIComponent(normalizedOutput)}`;
+      devAssetUrl = `${config.server.origin ?? ""}${devAssetPath}`;
       serializedData = null;
       fetchPromise = null;
 
@@ -99,6 +133,19 @@ export default function fetchJsonPlugin(outputPath) {
         at: "fetchJsonPlugin",
         url,
         mode: config.mode
+      });
+    },
+    configureServer(server) {
+      server.middlewares.use((request, response, next) => {
+        const pathname = request.url?.split("?", 1)[0];
+        if (pathname !== devAssetPath || !["GET", "HEAD"].includes(request.method ?? "")) {
+          return next();
+        }
+        void ensureFetched().then((serialized) => {
+          response.setHeader("content-type", "application/json; charset=utf-8");
+          response.setHeader("cache-control", "no-cache");
+          response.end(request.method === "HEAD" ? undefined : serialized);
+        }, next);
       });
     },
     async buildStart() {
@@ -123,32 +170,41 @@ export default function fetchJsonPlugin(outputPath) {
       }
     },
     resolveId(source, importer) {
-      const cleanSource = source.split("?")[0];
-      if (cleanSource === `$lib/${normalizedOutput}`) {
-        return virtualId;
-      }
+      const mode = importMode(source);
+      if (mode === undefined) return null;
+      const cleanSource = source.split("?", 1)[0];
       if (
-        path.isAbsolute(cleanSource) &&
-        path.resolve(cleanSource) === fullOutputPath
+        cleanSource === `$lib/${normalizedOutput}` ||
+        (path.isAbsolute(cleanSource) && path.resolve(cleanSource) === fullOutputPath) ||
+        (importer !== undefined &&
+          (cleanSource.startsWith("./") || cleanSource.startsWith("../")) &&
+          path.resolve(path.dirname(importer.split("?", 1)[0]), cleanSource) === fullOutputPath)
       ) {
-        return virtualId;
-      }
-      if (
-        importer &&
-        (cleanSource.startsWith("./") || cleanSource.startsWith("../")) &&
-        path.resolve(path.dirname(importer.split("?")[0]), cleanSource) ===
-          fullOutputPath
-      ) {
-        return virtualId;
+        return mode === "json" ? virtualId : `${virtualId}?${mode}`;
       }
       return null;
     },
     async load(id) {
-      if (id !== virtualId) {
-        return null;
-      }
+      if (id.split("?", 1)[0] !== virtualId) return null;
+      const mode = importMode(id);
+      if (mode === undefined) return null;
+      if (mode === "url" && !isBuild) return `export default ${jsString(devAssetUrl)};`;
       const serialized = await ensureFetched();
-      return `export default ${serialized};`;
+      if (mode === "raw") return `export default ${jsString(serialized)};`;
+      if (mode === "url&inline") {
+        const dataUrl = `data:application/json;base64,${Buffer.from(serialized).toString("base64")}`;
+        return `export default ${jsString(dataUrl)};`;
+      }
+      if (mode === "url") {
+        const reference = this.emitFile({
+          type: "asset",
+          name: path.basename(outputPath),
+          source: serialized
+        });
+        return `export default import.meta.ROLLUP_FILE_URL_${reference};`;
+      }
+      return `export default JSON.parse(${jsString(serialized)});`;
     }
   };
+  return plugin;
 }

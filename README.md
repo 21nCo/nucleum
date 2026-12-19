@@ -79,7 +79,7 @@ Local HTTPS routing for Nucleum product apps, local account backends, and the de
 
 ### Pre-cut-over verification alongside the legacy `Caddyfile`
 
-The checked-in [`Caddyfile`](Caddyfile) remains functional until parity cut-over is completed; DevFn never stops, reconfigures, or adopts a Caddy instance it did not start. Note that DevFn 0.2.0 renders standard `reverse_proxy` routes without the legacy `Caddyfile`'s custom `vite_dev` transport directives (`max_conns_per_host` / `lb_try_duration`).
+The checked-in [`Caddyfile`](Caddyfile) remains functional until parity cut-over is completed. DevFn never stops, reconfigures, or adopts a Caddy instance it did not start. DevFn 0.2.3 adds the legacy `vite_dev` connection cap and dial retry window to local worktree and exact-domain routes ([DEV-119](https://linear.app/21n/issue/DEV-119)).
 
 If the legacy repository Caddy is already running on default admin port `2019` (or listener ports `80`/`443`), run DevFn against free proxy ports and a dedicated state directory. Because domain registrations live inside the state directory, trust the manifest, register the 15 domains, and run `doctor` / `up` with the same `--state-dir` and `DEVFN_PROXY_*` values:
 
@@ -87,6 +87,7 @@ If the legacy repository Caddy is already running on default admin port `2019` (
 export DEVFN_PROXY_ADMIN_PORT=12019
 export DEVFN_PROXY_HTTP_PORT=18080
 export DEVFN_PROXY_HTTPS_PORT=18443
+export DEBUG_SINK_LOCAL_HTTPS_PORT="$DEVFN_PROXY_HTTPS_PORT"
 export DEVFN_STATE_DIR=/tmp/devfn-verify
 
 npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" doctor --trust --profile worktree-nucleum
@@ -102,7 +103,7 @@ npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" doctor
 ACCOUNT_LOCAL_HTTPS_PORT=18443 npx @devfn/cli --state-dir "$DEVFN_STATE_DIR" up --profile local-memory
 ```
 
-For `local-node` on `:18443`, also add the matching `:18443` origins and authorities to `services/account/.env.local`; run `caddy trust --address "127.0.0.1:12019"` once DevFn's Caddy is running if verifying in a browser. Note that `debug-sink` browser CORS is configured for port `443` and `:8443`, so verify `/debug-sink/*` via `curl` or backend requests when using a custom pre-cut-over port such as `:18443`.
+For `local-node` on `:18443`, also add the matching `:18443` origins and authorities to `services/account/.env.local`. Run `caddy trust --address "127.0.0.1:12019"` once DevFn's Caddy is running if verifying in a browser. DevFn reserves `DEVFN_*` settings for its own process, so pass the same port to the debug-sink launcher as `DEBUG_SINK_LOCAL_HTTPS_PORT`. The launcher adds that port for the three local product origins alongside ports `443` and `8443`. Wrangler still loads the debug-sink credentials from `services/debug-sink/.dev.vars`.
 
 ### Profile prerequisites
 
