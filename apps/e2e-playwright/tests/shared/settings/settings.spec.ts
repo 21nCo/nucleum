@@ -1025,21 +1025,12 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await expect(captureEditor).toBeHidden();
 
     await page.locator("body").click({ position: { x: 100, y: 200 } });
+    const appMenu = page.getByTestId("leftnav-sidebar-toggle");
+    await expect(appMenu).toBeVisible();
     await page.keyboard.press("[");
-    const leftNavExists =
-      (await page.getByTestId("leftnav-settings").count()) > 0;
-    if (leftNavExists) {
-      await expect(page.getByTestId("leftnav-settings")).toBeHidden({
-        timeout: 8_000
-      });
-    }
-
+    await expect(appMenu).toBeHidden();
     await page.keyboard.press("[");
-    if (leftNavExists) {
-      await expect(page.getByTestId("leftnav-settings")).toBeVisible({
-        timeout: 8_000
-      });
-    }
+    await expect(appMenu).toBeVisible();
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
