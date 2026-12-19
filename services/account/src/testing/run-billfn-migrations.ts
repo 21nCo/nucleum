@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getSchema } from "@billfn/core";
@@ -9,6 +7,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import * as authfnTables from "../db/generated/authfn-schema";
 import * as billfnTables from "../db/generated/billfn/billfn-schema";
 import { run, startDisposablePostgres } from "./disposable-postgres";
+import { assertGeneratedSchemaCurrent } from "./generated-schema";
 
 /**
  * Verifies the BillFn schema and migration history against the pinned
@@ -53,18 +52,7 @@ for (const { modelName, fields, indexes = [], constraints = [] } of billfnSchema
     expected.indexes.add(`${table}|${index.name}|${index.unique ? "unique" : "plain"}|${index.fields.join(",")}`);
 }
 
-const output = mkdtempSync(path.join(tmpdir(), "billfn-schema-"));
-try {
-  run("npx", ["superfunctions", "generate-schema", "--config", "./superfunctions.config.mjs", "--library", "billfn",
-    "--adapter", "drizzle", "--output", output, "--force"], { cwd: serviceDir });
-  assert.equal(
-    readFileSync(path.join(output, "billfn-schema.ts"), "utf8"),
-    readFileSync(path.join(serviceDir, generatedFile), "utf8"),
-    `${generatedFile} is stale; run npm run billfn:generate`
-  );
-} finally {
-  rmSync(output, { recursive: true, force: true });
-}
+assertGeneratedSchemaCurrent(serviceDir, "billfn", generatedFile);
 assert.deepEqual(
   Object.values(billfnTables).map((table) => getTableName(table as Table)).sort(byName),
   billfnSchema.schemas.map((table) => tableName(table.modelName)).sort(byName),
