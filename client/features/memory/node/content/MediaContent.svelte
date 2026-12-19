@@ -220,9 +220,6 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet gistWindow()}<GistLook node={$node} look="window" code={todayContent} />{/snippet}
-{#snippet gistIntro()}<GistLook node={$node} look="intro" code={todayContent} />{/snippet}
-{#snippet gistDark()}<GistLook node={$node} look="dark" code={todayContent} />{/snippet}
 {#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
 {#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}
@@ -339,23 +336,8 @@
         {@render printScreenshot()}
       {:else if $node.contentType === NodeType.WEB_PAGE}
         <WebPageLook node={$node as any} />
-      {:else if $node.contentType === NodeType.GIST && $shape.isFramed}
-        <Variants
-          slot="gist-view"
-          variants={{
-            window: { snippet: gistWindow },
-            intro: { snippet: gistIntro },
-            dark: { snippet: gistDark },
-            today: { snippet: todayContent }
-          }}
-          descriptions={{
-            window: "After Base44 and LangChain: the code in a card under a header bar with the title, host and Open on GitHub",
-            intro: "After Apollo: the title, description and host as a heading above the code card",
-            dark: "After Relume and Modal: the code card inside a dark stage, title and host above in light text",
-            today: "Today's gist, for comparison"
-          }}
-          default="window"
-        />
+      {:else if $node.contentType === NodeType.GIST}
+        <GistLook node={$node} code={todayContent} />
       {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT && $shape.isFramed}
         <div class="flex w-full h-full items-center justify-center">
             <Variants
