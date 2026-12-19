@@ -9,7 +9,7 @@ const sourceFile = /\.(?:tsx?|[mc]?js|svelte)$/;
 const ignoredPath =
   /(?:^|\/)(?:node_modules|dist|build|\.svelte-kit|coverage|__generated__|generated|vendor|vendored)\/|\.(?:gen|generated|min)\.[^/]+$/;
 const allowedComment =
-  /^(?:\/\/\s*(?:@ts-(?:expect-error|ignore|nocheck)|eslint-disable(?:-next-line|-line)?|prettier-ignore|svelte-ignore)\b(?!-)|\/\/\/\s*<reference(?=\s)|\/\*\s*(?:eslint-disable(?:-next-line|-line)?|(?:istanbul|c8|v8)\s+ignore|@vite-ignore)\b(?!-)|\/\*\s*webpackChunkName:)/;
+  /^(?:\/\/\s*(?:@ts-(?:expect-error|ignore|nocheck)|eslint-disable(?:-next-line|-line)?|prettier-ignore|svelte-ignore)\b(?!-)|\/\/\/\s*<reference(?=\s)|\/\*\s*(?:eslint-disable(?:-next-line|-line)?|(?:istanbul|c8|v8)\s+ignore|@vite-ignore)\b(?!-)|\/\*\s*webpackChunkName:|\/[/*]\s*ui-kit-exempt:\s*\S)/;
 
 /** Scans trivia between parsed tokens so literal contents keep their parser context. */
 function scriptComments(file, text) {

@@ -51,6 +51,8 @@ test("allows JSDoc, shebangs and supported directives", () => {
     "/* v8 ignore next */",
     "/* @vite-ignore */",
     '/* webpackChunkName: "fixture" */',
+    "// ui-kit-exempt: native file picker",
+    "/* ui-kit-exempt: browser extension page */",
     "/** Example. */",
     "const value = 1;"
   ].join("\n");
@@ -143,4 +145,11 @@ test("checks additions against a Git base and ignores removed or existing commen
   git("add", "-A");
   git("commit", "--quiet", "-m", "Record existing comments");
   assert.deepEqual(checkInlineComments(cwd), []);
+});
+
+test("reports a component exemption without a reason", () => {
+  assert.deepEqual(
+    commentSpans("example.ts", "// ui-kit-exempt:\nconst value = 1;"),
+    [[1, 1]]
+  );
 });
