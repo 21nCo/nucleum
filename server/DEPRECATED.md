@@ -6,5 +6,5 @@ The remaining code is kept until it is migrated to `services`:
 
 - `common/plan`: subscriptions, billing, Apple and Dodo payment verification, restore and cancellation.
 - `common/account`, `common/user`, `common/auth`, `common/oauth`: legacy account, user and OAuth handlers.
-- `embed/widget`, `s3.ts`, `s3v2.ts`, `utils`: widget, file storage and shared helpers.
+- `embed/widget`, `utils`: widget and shared helpers.
 - `database/providers`, `surrealHelpers.ts`, and the `common/sync` providers and helpers that the code above still imports.
