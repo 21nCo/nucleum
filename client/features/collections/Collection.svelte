@@ -883,7 +883,11 @@
               </PanelSwitcher>
             {/if}
             {#if activeView && ($collection.isInEditMode || !isNoneResource(activeView.tabBy))}
-              <div class="px-4 pb-4 flex flex-col gap-6">
+              <div
+                class={cn("px-4 pb-4 flex flex-col gap-6", {
+                  "pt-4": isSingleViewMode && !$collection.isInEditMode && !isStickied
+                })}
+              >
                 {#if $collection.isInEditMode}
                   {#if isConstrainedWidth}
                     <span class="text-fgs3 text-b3">
