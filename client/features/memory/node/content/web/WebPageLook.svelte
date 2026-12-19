@@ -68,13 +68,13 @@
   <span
     class={cn("flex items-center gap-2 min-w-0 text-b3", {
       "text-fgs3": !isOnDark,
-      "text-white/75": isOnDark
+      "text-bgs4": isOnDark
     })}
   >
     {#if favicon}
       <ImagePreview src={favicon} class="w-4 h-4 rounded-sm shrink-0" />
     {:else}
-      <Icon icon="link" size={Size.xs} class={isOnDark ? "stroke-white" : ""} />
+      <Icon icon="link" size={Size.xs} class={isOnDark ? "stroke-bgs4" : ""} />
     {/if}
     <span class="truncate">{domain}</span>
   </span>
@@ -86,7 +86,7 @@
     class={cn(
       "flex items-center gap-1 h-8 px-4 shrink-0 text-b3",
       $shape.isRounded ? "rounded-full" : "rounded-md",
-      isOnDark ? "bg-white text-black hover:bg-white/90" : "bg-fgs1 text-bgs1 hover:opacity-90"
+      isOnDark ? "bg-bgs1 text-fgs1 hover:opacity-90" : "bg-fgs1 text-bgs1 hover:opacity-90"
     )}
     onclick={visit}
   >
@@ -94,7 +94,7 @@
     <Icon
       icon="ph:arrow-up-right"
       size={Size.xs}
-      class={isOnDark ? "stroke-black text-black" : "stroke-bgs1 text-bgs1"}
+      class={isOnDark ? "stroke-fgs1 text-fgs1" : "stroke-bgs1 text-bgs1"}
     />
   </button>
 {/snippet}
@@ -128,15 +128,18 @@
     >
       {@render visual("absolute inset-0 w-full h-full")}
       <div
-        class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 px-8 pt-24 pb-7 bg-gradient-to-t from-black/80 via-black/40 to-transparent"
+        class="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-fgs1 to-transparent opacity-90"
+      ></div>
+      <div
+        class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-4 px-8 pt-24 pb-7"
       >
         <div class="flex flex-col gap-2 min-w-0">
           {@render siteRow(true)}
-          <h2 class="text-[1.625rem] leading-tight font-medium text-white line-clamp-2">
+          <h2 class="text-[1.625rem] leading-tight font-medium text-bgs1 line-clamp-2">
             {title}
           </h2>
           {#if description}
-            <p class="text-b2 text-white/75 line-clamp-2 max-w-2xl">{description}</p>
+            <p class="text-b2 text-bgs4 line-clamp-2 max-w-2xl">{description}</p>
           {/if}
         </div>
         {@render visitButton(true)}

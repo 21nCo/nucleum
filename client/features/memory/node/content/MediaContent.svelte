@@ -225,13 +225,13 @@
   <div
     class={cn("flex items-center gap-2 text-b3 shrink-0 min-w-0", {
       "text-fgs3": !isOnDark,
-      "text-white/60": isOnDark
+      "text-bgs4": isOnDark
     })}
   >
     <span
       class={cn("truncate max-w-96", {
         "text-fgs2": !isOnDark,
-        "text-white/90": isOnDark
+        "text-bgs1": isOnDark
       })}
     >
       {$node.label}
@@ -283,7 +283,7 @@
   <div class="flex w-full h-full p-4">
     <div
       class={cn(
-        "flex flex-col flex-1 min-w-0 items-center justify-center gap-4 px-10 pt-10 pb-6 bg-[#141518] overflow-hidden",
+        "flex flex-col flex-1 min-w-0 items-center justify-center gap-4 px-10 pt-10 pb-6 bg-fgs1 overflow-hidden",
         $shape.isRounded ? "rounded-3xl" : "rounded-xl"
       )}
     >
@@ -418,10 +418,10 @@
           type="button"
           aria-label="Open video full screen"
           title="Open full screen"
-          class="absolute top-4 right-4 z-10 flex items-center justify-center w-9 h-9 rounded-full bg-black/50 hover:bg-black/70"
+          class="absolute top-4 right-4 z-10 flex items-center justify-center w-9 h-9 rounded-full bg-fgs1 hover:bg-fgs2"
           onclick={openVideoOverlay}
         >
-          <Icon icon="ph:arrows-out" size={Size.sm} class="stroke-white text-white" />
+          <Icon icon="ph:arrows-out" size={Size.sm} class="stroke-bgs1 text-bgs1" />
         </button>
       {/if}
     </main>

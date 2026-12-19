@@ -130,8 +130,11 @@
 {#if look === "quote"}
   <figure class="flex flex-col gap-6 w-full max-w-2xl px-10">
     <blockquote
-      class="pl-6 border-l-4 font-serif text-[1.375rem] leading-relaxed text-fgs1 userdata selectable"
-      style:border-color={solidColor ?? "var(--color-brs3, currentColor)"}
+      class={cn(
+        "pl-6 border-l-4 font-serif text-[1.375rem] leading-relaxed text-fgs1 userdata selectable",
+        { "border-aps1": !solidColor }
+      )}
+      style:border-color={solidColor}
     >
       {text}
     </blockquote>
@@ -176,8 +179,8 @@
         <span class="text-fgs3">…{node.body.pre} </span>
       {/if}
       <mark
-        class="rounded-sm px-0.5 text-fgs1"
-        style:background-color={color ?? "rgba(255, 214, 0, 0.35)"}>{text}</mark
+        class={cn("rounded-sm px-0.5 text-fgs1", color ? "bg-transparent" : "bg-aps2")}
+        style:background-color={color}>{text}</mark
       >
       {#if node.body?.post}
         <span class="text-fgs3"> {node.body.post}…</span>
@@ -205,8 +208,8 @@
     </header>
     <div class="flex gap-3 px-4 py-4">
       <span
-        class="w-1 shrink-0 rounded-full"
-        style:background-color={solidColor ?? "var(--color-brs3, #ccc)"}
+        class={cn("w-1 shrink-0 rounded-full", { "bg-aps1": !solidColor })}
+        style:background-color={solidColor}
       ></span>
       <p class="text-b2 leading-relaxed text-fgs1 userdata selectable">{text}</p>
     </div>

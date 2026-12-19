@@ -47,26 +47,27 @@
   aria-modal="true"
   aria-label={label || (kind === "image" ? "Image" : "Video")}
   tabindex="-1"
-  class="fixed inset-0 z-[1000] outline-none flex items-center justify-center px-20 py-16 bg-black/85"
+  class="fixed inset-0 z-[1000] outline-none flex items-center justify-center px-20 py-16"
   data-testid="media-overlay"
   onclick={(event) => {
     if (event.target === event.currentTarget) onClose();
   }}
   onkeydown={() => {}}
 >
+  <div class="absolute inset-0 bg-fgs1 opacity-90 pointer-events-none"></div>
   <button
     type="button"
     aria-label="Close"
-    class="absolute top-4 right-4 flex items-center justify-center w-10 h-10 rounded-full bg-[#2a2b2f] hover:bg-[#3a3b40] outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+    class="absolute top-4 right-4 flex items-center justify-center w-10 h-10 rounded-full bg-fgs2 hover:bg-fgs3 outline-none focus-visible:ring-2 focus-visible:ring-bgs4"
     onclick={onClose}
   >
-    <Icon icon="cross" size={Size.sm} class="stroke-white text-white" />
+    <Icon icon="cross" size={Size.sm} class="stroke-bgs1 text-bgs1" />
   </button>
   {#if kind === "image"}
     <img
       {src}
       alt={label}
-      class="max-w-full max-h-full object-contain rounded-lg shadow-2xl"
+      class="relative max-w-full max-h-full object-contain rounded-lg shadow-2xl"
     />
   {:else}
     <!-- svelte-ignore a11y_media_has_caption -->
@@ -74,12 +75,12 @@
       {src}
       controls
       autoplay
-      class="w-full max-w-6xl max-h-full rounded-lg shadow-2xl bg-black"
+      class="relative w-full max-w-6xl max-h-full rounded-lg shadow-2xl bg-fgs1"
     ></video>
   {/if}
   {#if label}
     <span
-      class="absolute bottom-4 left-1/2 -translate-x-1/2 max-w-[80%] truncate text-b3 text-white/70"
+      class="absolute bottom-4 left-1/2 -translate-x-1/2 max-w-[80%] truncate text-b3 text-bgs4"
     >
       {label}
     </span>
