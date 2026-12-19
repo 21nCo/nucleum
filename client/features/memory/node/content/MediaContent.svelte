@@ -319,7 +319,7 @@
       class={cn("relative flex justify-center min-w-96 flex-1", {
         "[&_img]:cursor-zoom-in":
           $node.contentType === NodeType.IMAGE ||
-          ($node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed),
+          $node.contentType === NodeType.WEB_SCREENSHOT,
         grow: $node.accessMode === AccessMode.PAGE || !$node.accessMode,
         "mt-16":
           $context.isEmbed &&
