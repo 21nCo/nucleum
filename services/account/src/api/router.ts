@@ -1546,9 +1546,10 @@ class WriteRolledBack extends Error {
 class RecordSetRejected extends Error {
   /**
    * @param used Whether the check saw that the set's ids were written before
-   * this write: a row another write left (stored before this write, trashed,
-   * or holding another record), or no row at all, which only a replayed
-   * (deduped) step leaves.
+   * this write: a row another write left (stored before this write, or
+   * trashed), or no row at all, which only a replayed (deduped) step leaves.
+   * A visible row this write stored that does not hold its record is this
+   * write's own failed readback, not a sign of an earlier write.
    */
   constructor(readonly used: boolean) {
     super('v1 record set rolled back by its in-transaction check');
@@ -1618,7 +1619,7 @@ async function mutateAll(
         if (holds && !accepted.every(Boolean)) {
           inTransaction.rejected = true;
           inTransaction.used = stored.every((row) => row === null) ||
-            stored.some((row, index) => row !== null && !accepted[index]);
+            stored.some((row, index) => row !== null && (rows[index] === null || !writtenSince(row, started)));
         } else {
           inTransaction.rows = rows;
           inTransaction.checked = true;
