@@ -581,11 +581,11 @@ export class ActiveNodeStore extends CollectibleStore<
           return n;
         });
       }
-      // A YouTube channel lists its saved videos, which are its children too.
-      if (
+      /** A YouTube channel lists its saved videos, which are its children too. */
+      const hasSavedChildren =
         canHaveTraces.includes(node.contentType) ||
-        node.contentType === NodeType.YOUTUBE_CHANNEL
-      ) {
+        node.contentType === NodeType.YOUTUBE_CHANNEL;
+      if (hasSavedChildren) {
         const result = await queryNodes({
           filters: {
             parent: this.id.toString()
