@@ -260,6 +260,25 @@ describe("closing a session synchronously", () => {
     });
   });
 
+  it("waits for the reset snapshot before reporting the session closed", async () => {
+    let releaseSave!: () => void;
+    const saving = new Promise<void>((resolve) => { releaseSave = resolve; });
+    vi.spyOn(activeSession as any, "persist").mockReturnValueOnce(saving);
+    const onClosed = vi.fn();
+    const closing = activeSession.close().then(onClosed);
+
+    try {
+      await Promise.resolve();
+      expect(onClosed).not.toHaveBeenCalled();
+    } finally {
+      releaseSave();
+      await closing;
+    }
+    expect(onClosed).toHaveBeenCalledWith(
+      expect.objectContaining({ state: SessionState.NOT_STARTED })
+    );
+  });
+
   it("records and closes a pre-finished session once its log is saved", async () => {
     const { sessionStore } = await import("./session.store");
     vi.spyOn(sessionStore, "finishFocus").mockResolvedValue(undefined);

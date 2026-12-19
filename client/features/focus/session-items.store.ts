@@ -302,7 +302,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
 
   reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
-    this.modify(
+    return this.modify(
       { sessionId: null, items: [], removedItems: [] },
       {
         isPersist

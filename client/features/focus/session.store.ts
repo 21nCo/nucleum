@@ -757,21 +757,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /**
    * Closes the active session. A finished session's id is recorded on this
    * device before the reset snapshot is written, so a reload or another window
-   * that still reads the finished snapshot does not reopen it.
+   * that still reads the finished snapshot does not reopen it. Resolves after
+   * the reset writes for the snapshot and item list settle.
    */
   close(): Promise<IActiveSessionStore> {
-    return new Promise((resolve) =>
-      resolve(this.closeSession({ isMarkClosed: true }))
-    );
+    return this.closeSession({ isMarkClosed: true });
   }
 
   /**
-   * Runs synchronously, so the modal is dismissed and the closed id is
-   * recorded before the caller continues. Pass `isMarkClosed: false` when the
-   * session log was not saved, so this device does not suppress the finished
-   * modal for that session.
+   * Dismisses the modal and records the closed id before awaiting the reset
+   * writes. Pass `isMarkClosed: false` when the session log was not saved, so
+   * this device does not suppress the finished modal for that session.
    */
-  private closeSession(params: { isMarkClosed: boolean }) {
+  private async closeSession(params: { isMarkClosed: boolean }) {
     logger.log({ context: "session store close" });
     const current = this.get();
     if (
@@ -780,11 +778,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         current.state === SessionState.PRE_FINISHED)
     )
       this.markSessionClosed(current.currentSessionId);
-    focusItemsStore.reset(true);
-    let session = this.reset();
-    this.modify(session);
+    const itemReset = focusItemsStore.reset(true);
+    const session = this.reset();
+    const sessionReset = this.modify(session);
 
     appEvents.publish(PointronEvent.SESSION_CLOSED);
+    for (const result of await Promise.allSettled([itemReset, sessionReset])) {
+      if (result.status === "rejected") {
+        logger.error({ at: "closeSession", error: result.reason });
+      }
+    }
     return session;
   }
 
@@ -1013,7 +1016,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       logger.error({ at: "finishSession", error: err });
     } finally {
       if (params?.isClose) {
-        this.closeSession({ isMarkClosed: isLogged });
+        await this.closeSession({ isMarkClosed: isLogged });
       } else if (!params?.isQuickStartSwitch) {
         this.shallowReset();
 
