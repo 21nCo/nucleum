@@ -169,29 +169,4 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ needs.detect.outputs.environment == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || needs.detect.outputs.environment != 'dev' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
           DEPLOY_ENVIRONMENT: ${{ needs.detect.outputs.environment }}
           PRODUCT: ${{ matrix.product }}
-        run: |
-          set -euo pipefail
-          npm --workspace @21n/frontend-deploy run "deploy:$DEPLOY_ENVIRONMENT" -- "--products=$PRODUCT" \
-            | tee "$RUNNER_TEMP/frontend-deploy.log"
-
-      - name: Capture deployed frontend version
-        if: inputs.account_rollout
-        env:
-          PRODUCT: ${{ matrix.product }}
-        run: |
-          set -euo pipefail
-          version=$(awk '/^Current Version ID:/ { print $4 }' "$RUNNER_TEMP/frontend-deploy.log")
-          if ! [[ "$version" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
-            echo "Expected a single deployed Worker version for $PRODUCT" >&2
-            exit 1
-          fi
-          printf '%s\t%s\n' "$GITHUB_SHA" "$version" > "$RUNNER_TEMP/$PRODUCT.tsv"
-
-      - name: Upload deployed frontend version
-        if: inputs.account_rollout
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: dev-frontend-${{ matrix.product }}
-          path: ${{ runner.temp }}/${{ matrix.product }}.tsv
-          overwrite: true
-          if-no-files-found: error
+        run: npm --workspace @21n/frontend-deploy run "deploy:$DEPLOY_ENVIRONMENT" -- "--products=$PRODUCT"
