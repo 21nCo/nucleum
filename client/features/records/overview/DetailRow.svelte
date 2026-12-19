@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { formatDateRelativeToToday } from "@21n/shared-utils/datetime/date-formatting";
 
   /**
@@ -26,13 +28,14 @@
 
 <span class="text-b2 text-fgs3 py-1">{label}</span>
 {#if onclick}
-  <button
-    type="button"
-    class="text-b2 text-fgs1 text-left py-1 truncate hover:underline underline-offset-2"
+  <Button
+    style={ButtonStyle.PLAIN}
+    isPreventMinWidth={true}
+    class="!justify-start min-w-0 py-1 !text-b2 text-fgs1"
     {onclick}
   >
-    {text}
-  </button>
+    <span class="truncate text-left">{text}</span>
+  </Button>
 {:else}
   <span class="text-b2 text-fgs1 py-1 truncate">{text}</span>
 {/if}

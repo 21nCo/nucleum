@@ -65,10 +65,10 @@
     data-testid={testId}
   >
     <div class="flex items-center justify-between gap-2 h-11 pl-2 pr-2">
-      <button
-        type="button"
-        class="flex items-center gap-1.5 min-w-0 h-8 px-1.5 rounded-md hover:bg-bgs2 text-fgs1 text-b2 font-medium"
-        aria-expanded={!isCollapsed}
+      <Button
+        style={ButtonStyle.GHOST}
+        size={Size.sm}
+        class="!justify-start gap-1.5 min-w-0 !px-1.5 text-b2 font-medium"
         onclick={() => (isCollapsed = !isCollapsed)}
       >
         <span
@@ -82,7 +82,7 @@
         {#if count !== undefined}
           <span class="text-fgs3 font-normal">{count}</span>
         {/if}
-      </button>
+      </Button>
       {@render action()}
     </div>
     {#if !isCollapsed}
