@@ -581,7 +581,11 @@ export class ActiveNodeStore extends CollectibleStore<
           return n;
         });
       }
-      if (canHaveTraces.includes(node.contentType)) {
+      // A YouTube channel lists its saved videos, which are its children too.
+      if (
+        canHaveTraces.includes(node.contentType) ||
+        node.contentType === NodeType.YOUTUBE_CHANNEL
+      ) {
         const result = await queryNodes({
           filters: {
             parent: this.id.toString()
