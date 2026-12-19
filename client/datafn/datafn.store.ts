@@ -93,6 +93,7 @@ const initialStatus: NucleumDatafnStatus = {
   phase: null,
   online: typeof navigator === "undefined" ? true : navigator.onLine,
   pendingChanges: 0,
+  needsReview: 0,
   lastSyncAt: null,
   lastError: null,
   namespace: null,
@@ -145,12 +146,25 @@ function resolveNucleumDatafnStatus(
 
 function bindNucleumDatafnStatus(runtime: NucleumDatafnRuntime) {
   datafnStatusUnsubscribe?.();
-  datafnStatusUnsubscribe = datafn.sync.statusSignal().subscribe((status) => {
+  const sync = datafn.sync;
+  let resendingHeldEdits = false;
+  const publish = (status: DatafnSyncStatus) => {
+    if (get(runtimeStore) !== runtime) return;
     nucleumDatafnStatus.set(resolveNucleumDatafnStatus(status, runtime));
-  });
-  nucleumDatafnStatus.set(
-    resolveNucleumDatafnStatus(datafn.sync.getStatus(), runtime)
-  );
+    if (
+      runtime.mode !== "sync" || !status.online || !status.needsReview || resendingHeldEdits
+    ) return;
+    resendingHeldEdits = true;
+    void sync.resolveHeldEdits("send")
+      .catch((error) => {
+        logger.error({ at: "datafn.runtime.resolveHeldEdits", error });
+      })
+      .finally(() => {
+        resendingHeldEdits = false;
+      });
+  };
+  datafnStatusUnsubscribe = sync.statusSignal().subscribe(publish);
+  publish(sync.getStatus());
 }
 
 function clearNucleumDatafnStatusBinding() {

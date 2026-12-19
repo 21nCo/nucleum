@@ -1,6 +1,61 @@
+import { index, integer, pgTable, text } from "drizzle-orm/pg-core";
+
 /**
  * Drizzle schema of the regional sync database: the generated DataFn mapping
  * and the account-owned tables beside it. Migrations are generated from it.
  */
 export * from "./generated/datafn/datafn-schema.drizzle.js";
 export * from "../datafn/file-deletions.schema.js";
+
+/**
+ * DataFn uses revision storage that the 0.1.6 generator omits.
+ * Remove these definitions once the DataFn CLI generates this table and both
+ * nullable revision columns on the change log.
+ */
+export const __datafn_revisions = pgTable("__datafn_revisions", {
+  id: text("id").primaryKey(),
+  namespace: text("namespace"),
+  resource: text("resource"),
+  record_id: text("record_id"),
+  rev: integer("rev"),
+  deleted: integer("deleted"),
+  updated_at: text("updated_at")
+});
+
+/** The deployed change log includes nullable revision fields for older writers. */
+export const __datafn_changes = pgTable("__datafn_changes", {
+  id: text("id").primaryKey(),
+  namespace: text("namespace"),
+  server_seq: integer("server_seq"),
+  resource: text("resource"),
+  record_id: text("record_id"),
+  op: text("op"),
+  record: text("record"),
+  created_at: text("created_at"),
+  rev: integer("rev"),
+  rev_certified: integer("rev_certified")
+}, (table) => [
+  index("__datafn_changes_namespace_server_seq_idx").on(table.namespace, table.server_seq)
+]);
+
+/** DataFn 0.9 includes this table in namespace erasure even without event capture. */
+export const __datafn_commit_events = pgTable("__datafn_commit_events", {
+  id: text("id").primaryKey(),
+  namespace: text("namespace"),
+  namespace_key: text("namespace_key"),
+  type: text("type"),
+  resource: text("resource"),
+  record_id: text("record_id"),
+  payload: text("payload"),
+  event_seal: text("event_seal"),
+  state: text("state"),
+  decision: text("decision"),
+  decision_seal: text("decision_seal"),
+  generation: integer("generation"),
+  fence_token: text("fence_token"),
+  attempts: integer("attempts"),
+  next_attempt_at: text("next_attempt_at"),
+  last_error: text("last_error"),
+  created_at: text("created_at"),
+  updated_at: text("updated_at")
+});

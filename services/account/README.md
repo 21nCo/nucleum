@@ -132,6 +132,12 @@ DATAFN_DB_POOL_SIZE=5
 DATAFN_MAX_PAYLOAD_BYTES=5242880
 ```
 
+The account service attributes legacy DataFn 0.2.x receipts until
+`2027-01-15T00:00:00Z`. Set `DATAFN_LEGACY_RECEIPT_TRANSITION_UNTIL` to an
+exclusive ISO date or timestamp to configure the cutoff. Existing legacy
+receipts still prevent reapplying the mutation after the cutoff. Keep
+the transition configured while legacy receipts remain.
+
 ## Files
 
 The account service hosts FileFn under `/files/*`. AuthFn sessions resolve the

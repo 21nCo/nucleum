@@ -1,56 +1,23 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig } from "drizzle-orm/pg-core";
-import { schema } from "../db/generated/datafn/datafn-schema.drizzle";
-import { accountFileDeletions } from "../datafn/file-deletions.schema";
-
-const dockerExecutable = [
-  "/usr/bin/docker",
-  "/usr/local/bin/docker",
-  "/opt/homebrew/bin/docker",
-  "/Applications/Docker.app/Contents/Resources/bin/docker",
-  "C:/Program Files/Docker/Docker/resources/bin/docker.exe"
-].find((candidate) => {
-  try {
-    accessSync(candidate, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-});
-assert(dockerExecutable, "Install Docker in a standard system location");
-
-/** Runs SQL only against a disposable PostgreSQL container created by this process. */
-function docker(args: string[], input?: string) {
-  const result = spawnSync(dockerExecutable!, args, {
-    input,
-    encoding: "utf8"
-  });
-  if (result.status !== 0)
-    throw new Error(
-      result.stderr || result.error?.message || "Docker command failed"
-    );
-  return result.stdout.trim();
-}
+import { createNodeSyncDatabase } from "../db/datafn-node.js";
+import { schema } from "../db/generated/datafn/datafn-schema.drizzle.js";
+import {
+  __datafn_changes,
+  __datafn_commit_events,
+  __datafn_revisions,
+  accountFileDeletions
+} from "../db/sync-schema.js";
+import { insertDatafnTestTag, listDatafnTestTags, startDatafnStorageServer } from "./datafn-storage.js";
+import { run, startDisposablePostgres } from "./disposable-postgres.js";
 
 const migrations = readMigrationFiles({
   migrationsFolder: fileURLToPath(
     new URL("../../drizzle/datafn", import.meta.url)
   )
 });
-const container = docker([
-  "run",
-  "--rm",
-  "-d",
-  "--network",
-  "none",
-  "-e",
-  "POSTGRES_PASSWORD=migration-test-fixture",
-  "postgres:17-alpine"
-]);
 const initialData = `
 INSERT INTO "publicLink" (__ns, id, created_at, updated_at, level, principal_id, resource, scope, token_hash)
 VALUES ('fixture', 'link', 0, 0, 'viewer', 'principal', 'node', 'resource', 'fixture-hash');
@@ -81,57 +48,52 @@ DO $$ BEGIN
 END $$;
 `;
 
+const namespace = "user:test-storage-migration";
+const legacyTag = "linkTag:test-migration-legacy";
+const newTag = "linkTag:test-migration-new";
+const legacyStorage = `
+INSERT INTO "linkTag" (__ns, id, label, created_at, updated_at)
+VALUES ('${namespace}', '${legacyTag}', 'A legacy tag', 0, 0);
+INSERT INTO __datafn_changes (id, namespace, server_seq, resource, record_id, op, record, created_at)
+VALUES ('test-legacy-change', '${namespace}', 1, 'linkTag', '${legacyTag}', 'upsert',
+        '{"id":"${legacyTag}","label":"A legacy tag"}', '1970-01-01T00:00:00Z');
+INSERT INTO __datafn_meta (id, namespace, next_server_seq)
+VALUES ('meta:${namespace}', '${namespace}', 2);
+INSERT INTO __datafn_permissions_global
+  (id, __ns, resource_type, resource_ns, resource_id, principal_id, level, grant_kind, granted_by, granted_at)
+VALUES ('test-legacy-grant', '${namespace}', 'linkTag', '${namespace}', '${legacyTag}',
+        'user:test-migration-recipient', 'viewer', 'record', '${namespace}', 0);
+`;
+
+const postgres = await startDisposablePostgres();
 try {
-  let ready = false;
-  for (let attempt = 0; attempt < 120; attempt++) {
-    if (
-      spawnSync(
-        dockerExecutable,
-        ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
-        { stdio: "ignore" }
-      ).status === 0
-    ) {
-      ready = true;
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
-  assert(ready, "Disposable PostgreSQL did not become ready");
   for (const mode of ["fresh", "upgrade"]) {
-    docker(["exec", container, "createdb", "-U", "postgres", mode]);
-    const sql = (input: string) =>
-      docker(
-        [
-          "exec",
-          "-i",
-          container,
-          "psql",
-          "-U",
-          "postgres",
-          "-d",
-          mode,
-          "-v",
-          "ON_ERROR_STOP=1",
-          "-At"
-        ],
-        input
-      );
+    const database = `tidy_757_${mode}`;
+    run(postgres.docker, ["exec", postgres.container, "createdb", "-U", "postgres", database]);
+    const sql = (input: string) => postgres.sql(database, input);
+    const apply = (migration: (typeof migrations)[number]) => sql(migration.sql.join(";\n"));
+
     if (mode === "upgrade") {
-      sql(migrations[0].sql.join(";\n"));
+      apply(migrations[0]);
       sql(initialData);
-      for (const migration of migrations.slice(1))
-        sql(migration.sql.join(";\n"));
+      for (const migration of migrations.slice(1, 6)) apply(migration);
+      sql(legacyStorage);
+      for (const migration of migrations.slice(6)) apply(migration);
+      assert.equal(sql("SELECT count(*) FROM __datafn_changes WHERE id = 'test-legacy-change' AND rev IS NULL AND rev_certified IS NULL;"), "1");
+      assert.equal(sql("SELECT count(*) FROM __datafn_permissions_global WHERE id = 'test-legacy-grant' AND grant_identity IS NULL AND grant_incarnation IS NULL;"), "1");
     } else {
-      for (const migration of migrations) sql(migration.sql.join(";\n"));
+      for (const migration of migrations) apply(migration);
       sql(initialData);
     }
+
     const actual = new Set(
       sql(
         "SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public';"
       ).split("\n")
     );
     let columns = 0;
-    for (const table of [...Object.values(schema), accountFileDeletions]) {
+    const tables = { ...schema, __datafn_changes, __datafn_commit_events, __datafn_revisions, accountFileDeletions };
+    for (const table of Object.values(tables)) {
       const config = getTableConfig(table);
       for (const column of config.columns) {
         assert(
@@ -142,10 +104,26 @@ try {
       }
     }
     sql(verification);
+
+    const storage = createNodeSyncDatabase(postgres.url(database));
+    try {
+      const server = await startDatafnStorageServer(storage.adapter);
+      try {
+        const priorTags = mode === "upgrade" ? [legacyTag] : [];
+        assert.deepEqual(await listDatafnTestTags(server.executor, namespace), priorTags);
+        assert.equal((await insertDatafnTestTag(server.executor, namespace, newTag, "Z new tag")).ok, true);
+        assert.deepEqual(await listDatafnTestTags(server.executor, namespace), [...priorTags, newTag]);
+        assert.equal(sql(`SELECT count(*) FROM __datafn_changes WHERE record_id = '${newTag}';`), "1");
+      } finally {
+        await server.close();
+      }
+    } finally {
+      await storage.close();
+    }
     console.log(
-      `${mode}: ${migrations.length} migrations, ${columns} mapped columns, public links, capture defaults, and session cascades passed`
+      `${mode}: ${migrations.length} migrations, ${columns} mapped columns, public links, capture defaults, session cascades, and DataFn reads/writes passed`
     );
   }
 } finally {
-  docker(["rm", "-f", container]);
+  postgres.stop();
 }
