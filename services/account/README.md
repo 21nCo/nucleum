@@ -91,8 +91,9 @@ as a slow index build; a failed run rolls back, exits nonzero and can be rerun.
 On a database `db:push` built at v2, the baseline skips every existing index
 and foreign key without locking its table, and the v3 step locks only
 `otp_challenges` (writes wait while its new index builds) and, briefly before
-commit, `two_factor_enrollments`. Deploys refuse a region whose variable is
-missing or whose migration fails. `authfn:migrate` reads the URL once and
+commit, `two_factor_enrollments`. Deploys check every selected region's
+DataFn and AuthFn database URL variables before migrating any region, and
+stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
 string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
 (the user may be followed by a colon and a password) with exactly one host, a
@@ -346,6 +347,15 @@ The local Worker setup uses local account-service code with Cloudflare Worker
 runtime behavior. It is configured to use the dev Hyperdrive IDs, dev KV cache,
 and dev Durable Object lookup store so local multi-region behavior matches the
 deployed dev topology closely.
+
+Because the local Workers read the dev regional databases, those databases
+must already carry the AuthFn schema of your checkout. A deploy to dev applies
+the committed history; when your branch adds AuthFn migrations that dev has
+not received yet (for example new two-factor columns), queries against the
+older schema fail. Apply the additive history to a dev region first with
+`DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> npm --workspace
+@21n/account-service run authfn:migrate`, or deploy dev, before running
+`dev:worker:*`.
 
 Those resources live in the 21n-dev account, so the local Workers need
 `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID`. The script

@@ -67,6 +67,36 @@ export async function waitUntil(isReady: () => boolean, attempts: number): Promi
   return waitUntil(isReady, attempts - 1);
 }
 
+const interruptCleanups = new Set<() => void>();
+let interruptHandled = false;
+
+/**
+ * Registers `cleanup` to run if the process receives SIGINT or SIGTERM before
+ * the returned function unregisters it. On the first such signal every
+ * registered cleanup runs, newest first (so child sessions stop before the
+ * container they use), and the process exits 130 or 143; a second signal
+ * takes the default action.
+ */
+export function onInterrupt(cleanup: () => void): () => void {
+  if (!interruptHandled) {
+    interruptHandled = true;
+    for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+      process.once(signal, () => {
+        for (const step of [...interruptCleanups].reverse()) {
+          try {
+            step();
+          } catch (error) {
+            console.error(`cleanup after ${signal} failed: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        process.exit(code);
+      });
+    }
+  }
+  interruptCleanups.add(cleanup);
+  return () => interruptCleanups.delete(cleanup);
+}
+
 /** A disposable PostgreSQL container published only on loopback. */
 export interface DisposablePostgres {
   docker: string;
@@ -77,12 +107,14 @@ export interface DisposablePostgres {
   password: string;
   /** Runs `input` with psql against `database` and returns its unaligned output. */
   sql(database: string, input: string): string;
+  /** Removes the container; later calls do nothing. Also runs on SIGINT or SIGTERM (`onInterrupt`). */
   stop(): void;
 }
 
 /**
  * Starts `postgres:17-alpine` on an ephemeral loopback port with a per-run
- * random password and waits until it accepts connections.
+ * random password and waits until it accepts connections. The container is
+ * removed if the process is interrupted before `stop()`.
  */
 export async function startDisposablePostgres(): Promise<DisposablePostgres> {
   const docker = findDocker();
@@ -90,7 +122,12 @@ export async function startDisposablePostgres(): Promise<DisposablePostgres> {
   const password = randomBytes(18).toString("hex");
   const container = run(docker, ["run", "--rm", "-d", "-p", "127.0.0.1::5432", "-e", `POSTGRES_PASSWORD=${password}`, "postgres:17-alpine"],
     { secrets: [password] });
+  let stopped = false;
+  const unregister = onInterrupt(() => stop());
   const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    unregister();
     run(docker, ["rm", "-f", container]);
   };
   try {
