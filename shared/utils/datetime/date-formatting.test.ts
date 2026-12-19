@@ -127,10 +127,11 @@ describe("shared/utils/datetime/date-formatting", () => {
 
 describe("formatShortDate", () => {
   it("formats a date with its day, short month and year", () => {
-    const result = formatShortDate(new Date(2026, 9, 5, 12));
-    expect(result).toMatch(/Oct/);
-    expect(result).toMatch(/5/);
-    expect(result).toMatch(/2026/);
+    const date = new Date(2026, 9, 5, 12);
+    expect(formatShortDate(date)).toBe(
+      date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    );
+    expect(formatShortDate(date.toISOString())).toBe(formatShortDate(date));
   });
 
   it("returns an empty string for a missing or invalid date", () => {

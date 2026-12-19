@@ -113,7 +113,7 @@
   </header>
   <section class="flex flex-col gap-1 px-8 py-6">
     <h3 class="text-h5 font-medium text-fgs1 px-2 pb-2">{listHeading}</h3>
-    {#each items as item (item.id)}
+    {#each items as item, index (item.id || `#${index}`)}
       <BannerItemRow
         text={item.text}
         sub={item.sub}
