@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -27,6 +27,13 @@ beforeEach(() => {
   for (const command of ["git", "npm", "wrangler"]) {
     writeFileSync(join(directory, command), rolloutStub, { mode: 0o755 });
   }
+  writeFileSync(join(directory, "deploy-spawn.cjs"), `
+const childProcess = require("node:child_process");
+const { spawnSync } = childProcess;
+childProcess.spawnSync = (command, args, options) =>
+  spawnSync("bash", ["../../" + command, ...args], { ...options, shell: false });
+require("node:module").syncBuiltinESMExports();
+`);
 });
 
 afterEach(() => {
@@ -40,7 +47,7 @@ function runOffline(script: string, env: Record<string, string>) {
     timeout: 5_000,
     env: {
       ...process.env,
-      PATH: `${directory}:${process.env.PATH}`,
+      PATH: `${directory}${delimiter}${process.env.PATH}`,
       GITHUB_SHA: build,
       DEV_TIP: build,
       ROLLOUT_LOG: join(directory, "rollout.log"),
@@ -113,7 +120,7 @@ case "$(basename "$0"):$1:$2" in
     ;;
   npm:--workspace:@21n/account-service)
     shift 5
-    exec node "$(dirname "$0")/services/account/scripts/deploy.mjs" dev "$@"
+    exec node --require "$(dirname "$0")/deploy-spawn.cjs" "$(dirname "$0")/services/account/scripts/deploy.mjs" dev "$@"
     ;;
   npm:run:datafn:migrate) call="$2 $(basename "$DATAFN_DATABASE_URL")" ;;
   npm:run:authfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
