@@ -924,7 +924,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     );
     test.setTimeout(90_000);
     await page.addInitScript(ensureOfflineSessionId);
-    await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+    await expect(async () => {
+      await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+    }).toPass({ intervals: [250, 500, 1_000], timeout: 30_000 });
     await expect(
       page.getByTestId(/^calendar-layout-(classic|bird)$/)
     ).toBeVisible({ timeout: 45_000 });
