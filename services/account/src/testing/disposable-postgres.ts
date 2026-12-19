@@ -147,7 +147,7 @@ export async function startDisposablePostgres(): Promise<DisposablePostgres> {
       { secrets: [password] });
     const port = run(docker, ["port", container, "5432/tcp"]).split("\n")[0].split(":").pop();
     const ready = await waitUntil(
-      () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore" }).status === 0,
+      () => spawnSync(docker, ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], { stdio: "ignore", timeout: 10_000, killSignal: "SIGKILL" }).status === 0,
       119
     );
     assert(ready, "Disposable PostgreSQL did not become ready");
@@ -161,7 +161,11 @@ export async function startDisposablePostgres(): Promise<DisposablePostgres> {
       stop
     };
   } catch (error) {
-    stop();
+    try {
+      stop();
+    } catch (cleanupError) {
+      console.error(`removing the disposable PostgreSQL container failed: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+    }
     throw error;
   }
 }
