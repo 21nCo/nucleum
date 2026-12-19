@@ -1097,8 +1097,8 @@ async function createRecord(
  * on as it would on the row without its read-only states, with the guard that
  * row would get: every read-only state must be unset. A fresh write then
  * fails the guard and rolls back, receipt included, while the row stays
- * read-only, and a failed reference or encryption check still answers 409
- * `read_only`, as the refusal did before the write.
+ * read-only, and a failed reference or encryption check or a rate-limited
+ * write still answers 409 `read_only`, as the refusal did before the write.
  */
 async function updateRecord(
   app: InterfaceApp,
@@ -1132,7 +1132,7 @@ async function updateRecord(
     if (update.kind === 'refused') throw readOnlyProblem(contract, update.states);
     const stillRefused = (error: unknown): unknown =>
       refused.kind === 'refused' && error instanceof ApiProblem &&
-      (error.code === 'end_to_end_encrypted' || error.code === 'validation_failed')
+      ['end_to_end_encrypted', 'validation_failed', 'rate_limited'].includes(error.code)
         ? readOnlyProblem(contract, refused.states)
         : error;
     // After a finished key replays, and before anything is stored.
