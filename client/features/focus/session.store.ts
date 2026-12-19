@@ -1210,11 +1210,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   /** Starts the timer with the items left by all preceding list writes. */
-  startSession(isQuickStart: boolean = false) {
-    if (this.pendingStart) return this.pendingStart;
+  startSession(isQuickStart: boolean = false): Promise<boolean> {
     if (!isQuickStart && this.pendingQuickStart) {
-      return this.pendingQuickStart.result.then(() => false);
+      return this.pendingQuickStart.result.catch(() => undefined).then(() => {
+        if (this.pendingQuickStart || this.get().state === SessionState.NOT_STARTED) {
+          return this.startSession();
+        }
+        return false;
+      });
     }
+    if (this.pendingStart) return this.pendingStart;
     const { currentSessionId } = this.get();
     this.pendingStart = focusItemsStore
       .withStableItems(() => {

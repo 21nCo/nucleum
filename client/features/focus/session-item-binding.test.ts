@@ -532,6 +532,30 @@ describe("recovering focus item ownership", () => {
     });
   });
 
+  it.each([
+    { outcome: "fails", saveFails: true },
+    { outcome: "succeeds", saveFails: false }
+  ])("handles regular Start while the Quick Focus save $outcome", async ({ saveFails }) => {
+    const { activeSession } = stores;
+    const objective = "objective:quick";
+    if (saveFails) {
+      rejectStartWrite.mockImplementationOnce(
+        (key) => key === Resource.sessionFocusItems
+      );
+    }
+
+    const quickStart = activeSession.quickStart(objective);
+    const regularStart = activeSession.startSession();
+
+    expect(await quickStart).toBe(saveFails ? undefined : true);
+    expect(await regularStart).toBe(saveFails);
+    const sessionId = await readRunningSessionId();
+    expect(await datafn.kv.get(Resource.pointSessionSnapshotv2)).toMatchObject({
+      isQuickStartOn: !saveFails
+    });
+    await expectSavedItems(sessionId, saveFails ? [] : [objective]);
+  });
+
   it("binds the saved draft and applies pending additions when a session starts", async () => {
     const { activeSession, focusItemsStore } = stores;
     const writes = focusItemsStore as unknown as {
