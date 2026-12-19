@@ -72,9 +72,7 @@
       <div
         role="listitem"
         data-clip-index={index}
-        class={cn("flex shrink-0 border-b", {
-          "w-64": !!item.label,
-          "w-auto": !item.label,
+        class={cn("flex items-center shrink-0 max-w-72 pr-1 border-b border-r border-r-brs2", {
           "border-solid border-fgs4": isPassed,
           "border-dashed border-brs3": !isPassed
         })}
@@ -82,14 +80,18 @@
         <Button
           style={ButtonStyle.GHOST}
           isBoxed={true}
-          isExpandToFullWidth={true}
           tooltip={`Seek to ${formatSeconds(item.timestamp, TimeFormat.CLOCK)}`}
-          class="!justify-start gap-3 px-3"
+          class="!justify-start gap-3 min-w-0 pl-3 pr-2"
           onclick={() => onSeek(item.timestamp)}
         >
           {#if item.thumbnailFileId}
             <span class="relative flex shrink-0 w-20 h-12 overflow-hidden rounded bg-bgs2">
-              <FileView id={item.thumbnailFileId} class="w-full h-full object-cover" />
+              <FileView
+                id={item.thumbnailFileId}
+                isUseThumbnailIfAvailable={true}
+                isLazyLoad={true}
+                class="w-full h-full object-cover"
+              />
               <span
                 class="absolute bottom-0 inset-x-0 px-1 bg-bgs2 text-b4 text-fgs2 tabular-nums text-center"
               >
@@ -123,8 +125,7 @@
           </span>
         </Button>
         {#if onOpen}
-          <div class="flex items-center pr-2">
-            <Button
+          <Button
               icon="ph:arrow-up-right"
               style={ButtonStyle.GHOST}
               size={Size.sm}
@@ -133,7 +134,6 @@
               ariaLabel="Open bookmark"
               onclick={(event) => onOpen?.(item, event)}
             />
-          </div>
         {/if}
       </div>
     {:else}
