@@ -18,6 +18,7 @@
   import view from "@21n/ui/environment/view.store";
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import OAuthOptions from "@nucleum/surfaces/account/OAuthOptions.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import {
@@ -427,7 +428,7 @@
           type={showPassword ? "text" : "password"}
           placeholder="********"
         >
-          <button
+          <UnstyledButton
             type="button"
             onclick={() => (showPassword = !showPassword)}
             class="flex items-center justify-center"
@@ -437,7 +438,7 @@
               size={Size.sm}
               class="stroke-fgs3 hover:stroke-fgs2"
             />
-          </button>
+          </UnstyledButton>
         </TextInput>
       {:else if passwordMode === "otp"}
         <TextInput
