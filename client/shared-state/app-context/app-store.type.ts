@@ -106,7 +106,7 @@ export enum AppSearchParam {
   BACK = "back",
   EDIT = "edit",
   TYPE = "type",
-  /** Page launched in the agent command mode page, as `page:<action>`. */
+  /** Panel open beside a resource record, keyed per record. */
   PANEL = "panel",
   VIEW = "view",
   LINK = "link",

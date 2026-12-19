@@ -39,7 +39,10 @@ async function openSeededRecordPage(page: Page, projectName: string) {
         new URL(page.url()).searchParams
           .get("page")
           ?.startsWith("collection:") ?? false,
-      { timeout: 10_000 }
+      {
+        message: `expected the ${label} collection page to open (page=collection:<id>)`,
+        timeout: 10_000
+      }
     )
     .toBe(true);
   return label;
@@ -74,6 +77,7 @@ test.describe("super bar context and modes", () => {
     await expect(page.getByTestId("super-bar-context-pill")).toHaveCount(0);
     await expect(page.getByTestId("super-bar-group-context")).toHaveCount(0);
     await expect(input).toBeVisible();
+    await expect(page.getByTestId("super-bar-command").first()).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath("super-bar-global.png")
     });

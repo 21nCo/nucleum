@@ -20,7 +20,7 @@ describe("resolveCommandsPrefix", () => {
 });
 
 describe("buildSuperBarEntries in commands mode", () => {
-  it("lists every matching command and nothing else", () => {
+  it("passes every given command through uncapped and leaves out context actions and results", () => {
     const commands = ["a", "b", "c", "d", "e", "f", "g"].map(command);
     const entries = buildSuperBarEntries({
       query: "x",
