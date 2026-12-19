@@ -31,7 +31,9 @@
     isResourceInContextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import view from "@21n/ui/environment/view.store";
-  import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
+  import DetailList, {
+    type DetailItem
+  } from "@nucleum/features/records/overview/DetailList.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   let {
     node,
@@ -104,6 +106,10 @@
   /** Background level the panel's cards sit on. */
   const bgIndex = $derived(isBesideContent ? 1 : 2);
   let _label = $derived(resolveNodeLabel($node));
+  /** The note's source link, for notes saved from the web. */
+  const url = $derived<string | undefined>(
+    "url" in $node && $node.url ? $node.url : undefined
+  );
   /** The note this one came from, as stored or as the label resolves it. */
   const parentRef = $derived.by(() => {
     const stored = ($node as any).parent;
@@ -113,6 +119,36 @@
       return { id: String(_label.parent.id), label: _label.parent.label };
     return undefined;
   });
+  /** The note's details, as tiles in the current design and a list in cards. */
+  const details = $derived.by<DetailItem[]>(() => {
+    const items: DetailItem[] = [];
+    if (_label && typeof _label === "object" && "parent" in _label)
+      items.push({ label: "Parent", value: _label.parent.label, onclick: openParent });
+    items.push({
+      label: "Saved",
+      value: new Date($node.createdAt).toISOString(),
+      onclick: () => node.switchPanel(ResourcePanelType.METADATA)
+    });
+    if ($node.updatedAt)
+      items.push({
+        label: "Updated",
+        value: new Date($node.updatedAt).toISOString(),
+        onclick: () => node.switchPanel(ResourcePanelType.METADATA)
+      });
+    items.push({
+      label: "Links",
+      value: $node.links?.length || 0,
+      onclick: () => node.switchPanel(ResourcePanelType.LINKS)
+    });
+    if (canHaveTraces.includes($node.contentType))
+      items.push({
+        label: "Bookmarks",
+        value: $node.clips?.length || 0,
+        onclick: () => node.switchPanel(ResourcePanelType.BOOKMARKS)
+      });
+    return items;
+  });
+
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
   const isInPlaceView = isInPlaceResource();
@@ -139,78 +175,18 @@
   >
     {#if $design === "current"}
       <div class="w-full grid grid-cols-2 gap-2">
-        {#if _label && typeof _label === "object" && "parent" in _label}
+        {#each details as detail (detail.label)}
           <InfoCard
-            label="Parent"
-            value={_label.parent.label}
+            label={detail.label}
+            value={detail.value}
             parentBgIndex={bgIndex}
-            span="col-span-2"
-            onclick={openParent}
+            span={detail.label === "Parent" ? "col-span-2" : undefined}
+            onclick={detail.onclick}
           />
-        {/if}
-        <InfoCard
-          label="Saved"
-          value={new Date($node.createdAt).toISOString()}
-          parentBgIndex={bgIndex}
-          onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-        />
-        {#if $node.updatedAt}
-          <InfoCard
-            label="Updated"
-            value={new Date($node.updatedAt).toISOString()}
-            parentBgIndex={bgIndex}
-            onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-          />
-        {/if}
-        <InfoCard
-          label="Links"
-          value={$node.links?.length || 0}
-          parentBgIndex={bgIndex}
-          onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
-        />
-        {#if canHaveTraces.includes($node.contentType)}
-          <InfoCard
-            label="Bookmarks"
-            value={$node.clips?.length || 0}
-            parentBgIndex={bgIndex}
-            onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
-          />
-        {/if}
+        {/each}
       </div>
     {:else}
-      <div class="w-full grid grid-cols-[auto_1fr] gap-x-6">
-        {#if _label && typeof _label === "object" && "parent" in _label}
-          <DetailRow
-            label="Parent"
-            value={_label.parent.label}
-            onclick={openParent}
-          />
-        {/if}
-        <DetailRow
-          label="Saved"
-          value={new Date($node.createdAt).toISOString()}
-          onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-        />
-        {#if $node.updatedAt}
-          <DetailRow
-            label="Updated"
-            value={new Date($node.updatedAt).toISOString()}
-            onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-          />
-        {/if}
-        <DetailRow
-          label="Links"
-          value={$node.links?.length || 0}
-          onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
-        />
-        {#if canHaveTraces.includes($node.contentType)}
-          <DetailRow
-            label="Bookmarks"
-            value={$node.clips?.length || 0}
-            onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
-          />
-        {/if}
-      </div>
+      <DetailList {details} />
     {/if}
   </OverviewSection>
 {/snippet}
@@ -284,48 +260,32 @@
     })}
     data-testid="node-overview-panel"
   >
-    {#if parentRef && $design === "cards"}
-      <ParentRow parent={parentRef} look="row" />
-    {:else if parentRef && !("url" in $node && $node.url)}
+    {#if $design === "cards"}
+      {#if parentRef}<ParentRow parent={parentRef} look="row" />{/if}
+      {#if url}
+        <div class="w-full">
+          {#if socialPostNodeTypeList.has($node.contentType)}
+            <SocialPostActions node={$node} look="primary" />
+          {:else}
+            <WebNodeUrlSegment {url} look="field" />
+          {/if}
+        </div>
+      {/if}
+    {:else if parentRef || url}
       <div
         class={cn("w-auto -mx-3 cw:-mx-2", {
           "-mt-4 cw:-mt-3": isTitleInContextZone || isBesideContent
         })}
       >
-        <ParentRow parent={parentRef} look="boxed" />
-      </div>
-    {/if}
-    {#if "url" in $node && $node.url}
-      {@const url = $node.url}
-      {#if socialPostNodeTypeList.has($node.contentType)}
-        {#if $design === "cards"}
-          <div class="w-full">
-            <SocialPostActions node={$node} look="primary" />
-          </div>
-        {:else}
-          <div
-            class={cn("w-auto -mx-3 cw:-mx-2", {
-              "-mt-4 cw:-mt-3":
-                $design === "current" && (isTitleInContextZone || isBesideContent)
-            })}
-          >
-            {#if parentRef}<ParentRow parent={parentRef} look="boxed" />{/if}
+        {#if parentRef}<ParentRow parent={parentRef} look="boxed" />{/if}
+        {#if url}
+          {#if socialPostNodeTypeList.has($node.contentType)}
             <SocialPostActions node={$node} look="boxed" />
-          </div>
+          {:else}
+            <WebNodeUrlSegment {url} />
+          {/if}
         {/if}
-      {:else if $design === "cards"}
-        <div class="w-full"><WebNodeUrlSegment {url} look="field" /></div>
-      {:else}
-        <div
-          class={cn("w-auto -mx-3 cw:-mx-2", {
-            "-mt-4 cw:-mt-3":
-              $design === "current" && (isTitleInContextZone || isBesideContent)
-          })}
-        >
-          {#if parentRef}<ParentRow parent={parentRef} look="boxed" />{/if}
-          <WebNodeUrlSegment {url} />
-        </div>
-      {/if}
+      </div>
     {/if}
     <PropertiesPane
       item={node}

@@ -1,12 +1,9 @@
 <script lang="ts">
-  import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { socialSubNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import type { INode } from "@nucleum/features/memory/node/node.type";
-  import Button from "@21n/ui/elements/button/Button.svelte";
-  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
-  import { Size } from "@21n/ui/elements/size.enum";
+  import OpenLinkButton from "@nucleum/features/memory/node/content/web/OpenLinkButton.svelte";
 
   let { node }: { node: INode } = $props();
 
@@ -79,16 +76,6 @@
       <div class="text-center text-b3 text-fgs2 max-w-xs">{getBio()}</div>
     {/if}
 
-    {#if node.url}
-      <Button
-        label={`Open ${platformDisplay}`}
-        icon="ph:arrow-up-right"
-        style={ButtonStyle.GHOST}
-        variant={ButtonVariant.PRIMARY}
-        size={Size.sm}
-        tooltip={node.url}
-        onclick={() => node.url && navigation.openLink(node.url)}
-      />
-    {/if}
+    <OpenLinkButton url={node.url} label={`Open ${platformDisplay}`} isBoxed={false} />
   </div>
 </div>

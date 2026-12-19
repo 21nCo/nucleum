@@ -10,7 +10,10 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Badge from "@21n/ui/elements/text/Badge.svelte";
   import { cn } from "@21n/ui/environment/presentation";
-  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
+  import {
+    elementControlShape as shape,
+    cardRadiusClass
+  } from "@21n/ui/environment/control-shape";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
 
   let {
@@ -60,7 +63,7 @@
   <section
     class={cn(
       "flex flex-col w-full border border-brs2 bg-bgs1 shadow-sm",
-      $shape.isRounded ? "rounded-2xl" : "rounded-lg"
+      cardRadiusClass($shape)
     )}
     data-testid={testId}
   >

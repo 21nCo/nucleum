@@ -411,10 +411,8 @@
               class="flex flex-col h-full shrink-0"
               currentClass="border-l border-l-brs2"
               testId="node-right-panel"
+              header={panelHeader}
             >
-              {#if panelHeader}
-                {@render panelHeader()}
-              {/if}
               <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
                 {#if $node.panel && !overviewPanels.includes($node.panel)}
                   <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import IconActionButton from "@21n/ui/elements/button/IconActionButton.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -41,24 +42,6 @@
   }
 </script>
 
-{#snippet iconAction(
-  icon: string,
-  label: string,
-  onclick: () => void,
-  isExternal = false
-)}
-  <Button
-    {icon}
-    style={ButtonStyle.GHOST}
-    variant={isExternal ? ButtonVariant.PRIMARY : ButtonVariant.SECONDARY}
-    size={Size.sm}
-    isSquare={true}
-    tooltip={label}
-    ariaLabel={label}
-    {onclick}
-  />
-{/snippet}
-
 {#snippet urlText()}
   <span class="truncate">{shownUrl}</span>
 {/snippet}
@@ -80,8 +63,8 @@
       onclick={openLink}
       children={urlText}
     />
-    {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
-    {@render iconAction("ph:arrow-up-right", "Open link", openLink, true)}
+    <IconActionButton icon={isCopied ? "check" : "copy"} label={copyLabel} onclick={copyLink} />
+    <IconActionButton icon="ph:arrow-up-right" label="Open link" onclick={openLink} isAccent={true} />
   </div>
 {:else}
   <div

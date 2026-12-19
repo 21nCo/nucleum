@@ -13,7 +13,7 @@
   } from "@nucleum/features/focus/goals/goal.type";
   import { cn } from "@21n/ui/environment/presentation";
   import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
-  import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
+  import DetailList from "@nucleum/features/records/overview/DetailList.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   import TimelineCard from "@nucleum/features/focus/goals/info/TimelineCard.svelte";
   import {
@@ -202,18 +202,15 @@
       </div>
     {:else}
       <OverviewSection title="Details" testId="objective-info-details">
-        <div class="w-full userdata grid grid-cols-[auto_1fr] gap-x-6">
-          <DetailRow
-            label="Created"
-            value={new Date($objective.createdAt).toISOString()}
-          />
-          {#if $objective.updatedAt}
-            <DetailRow
-              label="Updated"
-              value={new Date($objective.updatedAt).toISOString()}
-            />
-          {/if}
-        </div>
+        <DetailList
+          class="userdata"
+          details={[
+            { label: "Created", value: new Date($objective.createdAt).toISOString() },
+            ...($objective.updatedAt
+              ? [{ label: "Updated", value: new Date($objective.updatedAt).toISOString() }]
+              : [])
+          ]}
+        />
       </OverviewSection>
     {/if}
   {/if}

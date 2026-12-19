@@ -29,3 +29,13 @@ export function resolveClipHighlightColor(
   }
   return undefined;
 }
+
+/** Where a Kindle passage sits in its book, such as Page 42 · Location 610. */
+export function resolveKindlePlace(item: any): string {
+  return [
+    item?.body?.page ? `Page ${item.body.page}` : "",
+    item?.body?.location ? `Location ${item.body.location}` : ""
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}

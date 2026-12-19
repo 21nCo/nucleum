@@ -13,7 +13,7 @@
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import { resolveCopyablePostText } from "@nucleum/features/memory/node/content/web/social/social-widgets";
   import { properCase } from "@21n/shared-utils/text.utils";
-  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { copyTextWithToast } from "@nucleum/features/memory/node/content/web/copy-text";
 
   /**
    * How the actions row draws:
@@ -39,13 +39,6 @@
     return `Open on ${suffix}`;
   }
 
-  async function copyTextContent() {
-    const text = resolveCopyablePostText(node);
-    if (text) {
-      await navigator.clipboard.writeText(text);
-      toasts.success("Text copied to clipboard");
-    }
-  }
 
   let buttons = $derived([
     ...(hasPermanentCopy
@@ -56,7 +49,7 @@
             size: Size.sm,
             callback: async (e: MouseEvent) => {
               e.stopPropagation();
-              await copyTextContent();
+              await copyTextWithToast(resolveCopyablePostText(node));
             }
           } as IButtonParams
         ]

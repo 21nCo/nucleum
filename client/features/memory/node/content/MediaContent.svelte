@@ -7,7 +7,7 @@
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { cn } from "@21n/ui/environment/presentation";
   import MediaNodeRightPane from "@nucleum/features/memory/node/rightPanel/MediaNodeRightPane.svelte";
-  import { setContext } from "svelte";
+  import { setContext, type Snippet } from "svelte";
   import view from "@21n/ui/environment/view.store";
   import MediaContentResolver from "@nucleum/features/memory/node/content/MediaContentResolver.svelte";
 
@@ -20,7 +20,11 @@
   import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
-  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
+  import {
+    elementControlShape as shape,
+    cardRadiusClass
+  } from "@21n/ui/environment/control-shape";
+  import StageFrame from "@21n/ui/compositions/media/StageFrame.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
@@ -222,19 +226,13 @@
   />
 {/snippet}
 
-{#snippet sizeText()}
-  {#if renderingDetails?.originalWidth}
-    {renderingDetails.originalWidth} × {renderingDetails.originalHeight}
-  {/if}
-{/snippet}
-
-{#snippet printImage()}
+{#snippet printFrame(media: Snippet<[string]>)}
   <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
     <div class="flex min-h-0 max-w-full items-center justify-center">
-      {@render resolver(
+      {@render media(
         cn(
           "max-w-full max-h-full !object-contain border border-brs2 shadow-md bg-bgs1 p-2",
-          $shape.isRounded ? "rounded-2xl" : "rounded-lg"
+          cardRadiusClass($shape)
         )
       )}
     </div>
@@ -242,61 +240,37 @@
       <span class="text-fgs2 truncate max-w-80">{$node.label}</span>
       {#if renderingDetails?.originalWidth}
         <span>·</span>
-        <span>{@render sizeText()}</span>
+        <span>{renderingDetails.originalWidth} × {renderingDetails.originalHeight}</span>
       {/if}
     </div>
   </div>
 {/snippet}
 
-{#snippet printScreenshot()}
+{#snippet printedScreenshot(className: string)}
   {@const file = ($node.body as { file?: string } | undefined)?.file}
-  <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
-    <div class="flex min-h-0 max-w-full items-center justify-center">
-      {#if file}
-        <FileView
-          id={file}
-          bind:renderingDetails
-          class={cn(
-            "max-w-full max-h-full !object-contain border border-brs2 shadow-md bg-bgs1 p-2",
-            $shape.isRounded ? "rounded-2xl" : "rounded-lg"
-          )}
-        />
-      {/if}
-    </div>
-    <div class="flex items-center gap-2 text-b3 text-fgs3 shrink-0">
-      <span class="text-fgs2 truncate max-w-80">{$node.label}</span>
-      {#if renderingDetails?.originalWidth}
-        <span>·</span>
-        <span>{@render sizeText()}</span>
-      {/if}
-    </div>
-  </div>
+  {#if file}
+    <FileView id={file} bind:renderingDetails class={className} />
+  {/if}
 {/snippet}
 
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
-{#snippet clipCard()}<ClipLook node={$node} />{/snippet}
 
 {#snippet stageMedia()}
-  <div class="flex w-full h-full p-4">
+  <StageFrame
+    class="flex flex-1 min-w-0 items-center justify-center p-8 bg-bgs2 overflow-hidden"
+  >
     <div
       class={cn(
-        "flex flex-1 min-w-0 items-center justify-center p-8 bg-bgs2 overflow-hidden",
-        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
+        "flex flex-col w-full max-w-5xl overflow-hidden bg-bgs1 shadow-sm",
+        cardRadiusClass($shape),
+        { "h-full": isFillMedia }
       )}
     >
-      <div
-        class={cn(
-          "flex flex-col w-full max-w-5xl overflow-hidden bg-bgs1 shadow-sm",
-          $shape.isRounded ? "rounded-2xl" : "rounded-lg",
-          { "h-full": isFillMedia }
-        )}
-      >
-        {@render resolver("w-full !object-contain")}
-      </div>
+      {@render resolver("w-full !object-contain")}
     </div>
-  </div>
+  </StageFrame>
 {/snippet}
 
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
@@ -318,13 +292,13 @@
       })}
     >
       {#if $node.contentType === NodeType.IMAGE && $shape.isFramed}
-        {@render printImage()}
-      {:else if $node.contentType === NodeType.WEB_TEXT_BOOKMARK}
+        {@render printFrame(resolver)}
+      {:else if $node.contentType === NodeType.WEB_TEXT_BOOKMARK || $node.contentType === NodeType.KINDLE_HIGHLIGHT}
         <div class="flex w-full h-full items-center justify-center">
-          {@render clipCard()}
+          <ClipLook node={$node} />
         </div>
       {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
-        {@render printScreenshot()}
+        {@render printFrame(printedScreenshot)}
       {:else if socialProfileNodeTypeList.has($node.contentType) || $node.contentType === NodeType.YOUTUBE_CHANNEL}
         <ProfileLook node={$node} clips={($node as any).clips} />
       {:else if $node.contentType === NodeType.WEB_PAGE}
@@ -333,10 +307,6 @@
         <GistLook node={$node} code={todayContent} />
       {:else if $node.contentType === NodeType.KINDLE_BOOK}
         <KindleBookLook node={$node} clips={($node as any).clips} />
-      {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT}
-        <div class="flex w-full h-full items-center justify-center">
-          {@render clipCard()}
-        </div>
       {:else if isVideoNote}
         <div class="flex flex-col w-full h-full">
           <div class="flex flex-1 min-h-0">
@@ -384,10 +354,8 @@
         isWidePanel ? "w-[40rem]" : "w-[28rem]"
       )}
       testId="node-right-panel"
+      header={panelHeader}
     >
-      {#if panelHeader}
-        {@render panelHeader()}
-      {/if}
       <div class="flex flex-1 min-h-0">
         <MediaNodeRightPane
           {node}

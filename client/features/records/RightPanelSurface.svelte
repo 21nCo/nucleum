@@ -14,6 +14,7 @@
     class: className = "",
     currentClass = "border-l border-brs2",
     testId = undefined,
+    header = undefined,
     children
   }: {
     /** Layout classes the panel keeps in every design. */
@@ -21,6 +22,8 @@
     /** Surface classes of the current design, such as its divider and fill. */
     currentClass?: string;
     testId?: string;
+    /** The panel's view switcher, drawn above its content. */
+    header?: Snippet | undefined;
     children: Snippet;
   } = $props();
 
@@ -35,5 +38,8 @@
   data-right-panel-design={$design}
   data-testid={testId}
 >
+  {#if header}
+    {@render header()}
+  {/if}
   {@render children()}
 </div>

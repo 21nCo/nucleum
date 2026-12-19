@@ -8,7 +8,7 @@
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { copyTextWithToast } from "@nucleum/features/memory/node/content/web/copy-text";
   import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
   import {
     Preference,
@@ -46,14 +46,6 @@
   function resolveTextHighlightColor(item: any) {
     return resolveClipHighlightColor(item, $highlightStore?.highlighters);
   }
-
-  async function copyTextContent() {
-    const text = node.text || node.mdText || contentPreview || "";
-    if (text) {
-      await navigator.clipboard.writeText(text);
-      toasts.success("Text copied to clipboard");
-    }
-  }
 </script>
 
 <div class="flex flex-col gap-2">
@@ -89,7 +81,7 @@
         label="Copy text content"
         isUnderlined={true}
         size={Size.sm}
-        onclick={copyTextContent}
+        onclick={() => copyTextWithToast(node.text || node.mdText || contentPreview)}
       />
     </div>
   {/if}
