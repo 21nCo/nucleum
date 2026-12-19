@@ -79,6 +79,15 @@
     toasts.success("Text copied to clipboard");
   }
 
+  /** The page or book this passage came from, as a note in the library. */
+  const parentId = $derived<string | undefined>(
+    parent?.id ? String(parent.id) : typeof node.parent === "string" ? node.parent : undefined
+  );
+
+  function openParent(event: MouseEvent) {
+    if (parentId) navigation.resourceClickHandler(event, parentId);
+  }
+
   function openSource() {
     if (sourceUrl) navigation.openLink(sourceUrl);
   }
@@ -131,7 +140,16 @@
       $shape.isRounded ? "rounded-2xl" : "rounded-lg"
     )}
   >
-    <header class="flex items-center gap-3 px-4 py-3 border-b border-brs2 min-w-0">
+    <div class="flex border-b border-brs2">
+      <Button
+        style={ButtonStyle.GHOST}
+        isExpandToFullWidth={true}
+        isDisabled={!parentId}
+        tooltip={parentId ? `Open ${sourceTitle}` : undefined}
+        class="!h-auto !justify-start gap-3 px-4 py-3 min-w-0"
+        onclick={openParent}
+      >
+        <span class="flex items-center gap-3 min-w-0 text-left">
       {@render sourceMark(isKindle ? "w-7 h-9" : "w-7 h-7")}
       <span class="flex flex-col min-w-0">
         <span class="text-b2 text-fgs1 truncate">{sourceTitle}</span>
@@ -139,7 +157,9 @@
           <span class="text-b3 text-fgs3 truncate">{sourceSub}</span>
         {/if}
       </span>
-    </header>
+    </span>
+      </Button>
+    </div>
     <div class="flex gap-3 px-4 py-4">
       <span
         class={cn("w-1 shrink-0 rounded-full", { "bg-aps1": !solidColor })}

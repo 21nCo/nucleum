@@ -442,6 +442,7 @@
               {@render resolver("!object-contain")}
             {/if}
           </div>
+          {#if $node.contentType !== NodeType.YOUTUBE_BOOKMARK}
           <div class={cn("shrink-0", { "px-4 pb-4": $shape.isFramed })}>
             <Variants
               slot="clips-timeline-view"
@@ -460,6 +461,7 @@
               default="filmstrip"
             />
           </div>
+          {/if}
         </div>
       {:else if mediaKind && $shape.isFramed}
         <Variants
