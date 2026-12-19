@@ -65,7 +65,6 @@ function scaleMenuGroup(onChange: (value: unknown) => void) {
   return (): IContextMenuGroup[] => [
     {
       group: "scale",
-      items: [],
       option: {
         label: "Scale",
         options: SCALES.map((value) => ({ value, label: value })),

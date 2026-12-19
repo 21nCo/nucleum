@@ -47,7 +47,7 @@ describe("resolvePanelOptions", () => {
     const values = (isPanelViewHidden: boolean) =>
       resolveNodeContextMenu(note(NodeType.PDF), ResourceAccessPoint.SELF, {
         isPanelViewHidden
-      }).flatMap((group) => group.items.map((item) => item.value));
+      }).flatMap((group) => (group.items ?? []).map((item) => item.value));
     expect(values(false)).toContain(ResourcePanelType.LINKS);
     expect(values(true)).not.toContain(ResourcePanelType.LINKS);
     expect(values(true)).not.toContain(ResourcePanelType.SIDENOTES);

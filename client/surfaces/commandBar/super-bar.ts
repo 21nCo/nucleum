@@ -63,7 +63,7 @@ export function flattenContextActions(
 ): ContextActionItem[] {
   const seen = new Set<string>();
   return menu.flatMap((group) =>
-    group.items
+    (group.items ?? [])
       .filter((item) => !item.isDisabled && !item.secondStepComponent)
       .filter(
         (item) =>

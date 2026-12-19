@@ -58,5 +58,5 @@ export function buildResourceMenu(
     { group: "open", items: sections.open ?? [] },
     { group: "more", items: sections.danger ?? [] }
   ];
-  return groups.filter((group) => group.items.length > 0 || group.option);
+  return groups.filter((group) => group.option || group.items.length > 0);
 }
