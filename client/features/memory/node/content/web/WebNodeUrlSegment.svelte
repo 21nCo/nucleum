@@ -41,10 +41,16 @@
   }
 </script>
 
-{#snippet iconAction(icon: string, label: string, onclick: () => void)}
+{#snippet iconAction(
+  icon: string,
+  label: string,
+  onclick: () => void,
+  isExternal = false
+)}
   <Button
     {icon}
     style={ButtonStyle.GHOST}
+    variant={isExternal ? ButtonVariant.PRIMARY : ButtonVariant.SECONDARY}
     size={Size.sm}
     isSquare={true}
     tooltip={label}
@@ -75,7 +81,7 @@
       children={urlText}
     />
     {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
-    {@render iconAction("ph:arrow-up-right", "Open link", openLink)}
+    {@render iconAction("ph:arrow-up-right", "Open link", openLink, true)}
   </div>
 {:else}
   <div

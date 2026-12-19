@@ -75,11 +75,14 @@
 
 {#if look === "boxed"}
   <div class="flex w-full h-10 border-b border-brs2 divide-x divide-brs2">
-    {#each buttons as button (button.label)}
+    {#each buttons as button, index (button.label)}
       <Button
         label={button.label}
         icon={button.icon}
         style={ButtonStyle.GHOST}
+        variant={index === buttons.length - 1
+          ? ButtonVariant.PRIMARY
+          : ButtonVariant.SECONDARY}
         isBoxed={true}
         isExpandToFullWidth={true}
         class="flex-1 min-w-0"

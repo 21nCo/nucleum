@@ -103,7 +103,10 @@
       (style === ButtonStyle.OUTLINED && type === ButtonVariant.PRIMARY) ||
       (isHovering &&
         style === ButtonStyle.PLAIN &&
-        type === ButtonVariant.SECONDARY),
+        type === ButtonVariant.SECONDARY) ||
+      (isHovering &&
+        style === ButtonStyle.GHOST &&
+        type === ButtonVariant.PRIMARY),
     "text-ars1":
       (style === ButtonStyle.OUTLINED ||
         style === ButtonStyle.PLAIN ||

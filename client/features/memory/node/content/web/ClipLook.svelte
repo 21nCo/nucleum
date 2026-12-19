@@ -4,7 +4,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import Button from "@21n/ui/elements/button/Button.svelte";
-  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
@@ -113,10 +113,16 @@
   {/if}
 {/snippet}
 
-{#snippet iconAction(icon: string, label: string, onclick: () => void)}
+{#snippet iconAction(
+  icon: string,
+  label: string,
+  onclick: () => void,
+  isExternal = false
+)}
   <Button
     {icon}
     style={ButtonStyle.GHOST}
+    variant={isExternal ? ButtonVariant.PRIMARY : ButtonVariant.SECONDARY}
     size={Size.sm}
     isSquare={true}
     tooltip={label}
@@ -151,7 +157,7 @@
       <span class="flex items-center">
         {@render iconAction("copy", "Copy text", copyText)}
         {#if sourceUrl}
-          {@render iconAction("ph:arrow-up-right", "Open source", openSource)}
+          {@render iconAction("ph:arrow-up-right", "Open source", openSource, true)}
         {/if}
       </span>
     </figcaption>
@@ -215,7 +221,7 @@
       <span class="flex items-center">
         {@render iconAction("copy", "Copy text", copyText)}
         {#if sourceUrl}
-          {@render iconAction("ph:arrow-up-right", "Open source", openSource)}
+          {@render iconAction("ph:arrow-up-right", "Open source", openSource, true)}
         {/if}
       </span>
     </footer>
