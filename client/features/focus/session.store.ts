@@ -659,19 +659,22 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     this.modify({
       intervals,
       currentBlockId,
+      timeElapsed: 0,
       state: SessionState.FOCUS_RUNNING,
       isBreakReminderNotified: false
-    });
-    this._resumeTimer();
+    }, { isPersist: false });
+    this._resumeTimer({ isResetTimer: false });
+    await this.persist();
     return true;
   }
 
-  /** Waits for the preceding edit before deciding which block to close. */
+  /** Queues the block save and any follow-on selection for the same session. */
   private async saveCurrentFocusEdit(
     edit: (
       focus: ICurrentFocusItem | undefined
     ) => Promise<{ clearFocus: boolean } | false>,
-    props: { isPersist?: boolean; isSessionFinish?: boolean }
+    props: { isPersist?: boolean; isSessionFinish?: boolean },
+    afterSave?: () => Promise<void>
   ) {
     const sessionId = this.get().currentSessionId;
     const previous = this.pendingFocusEdit;
@@ -704,6 +707,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           { isPersist: props.isPersist }
         );
       }
+      if (this.get().currentSessionId !== sessionId) return false;
+      if (afterSave) await afterSave();
       return this.get().currentSessionId === sessionId;
     });
     this.pendingFocusEdit = { sessionId, result: pending };
@@ -717,7 +722,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   private _stopCurrentFocusItem(
-    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {}
+    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {},
+    afterSave?: () => Promise<void>
   ) {
     return this.saveCurrentFocusEdit(
       async (focus) => {
@@ -728,7 +734,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         });
         return saved ? { clearFocus: true } : false;
       },
-      props
+      props,
+      afterSave
     );
   }
 
@@ -1008,18 +1015,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return finishedSession ?? session;
   }
 
+  /** Saves the old focus block and installs the new selection in one queued edit. */
   async startTask(id: IRecordId) {
-    let session = this.get();
-    if (!(await this._stopCurrentFocusItem())) return;
-    const newFocus = { start: new Date().getTime(), id };
-    currentFocusItem.set(newFocus);
-    this.modify(
-      { currentFocusItem: newFocus },
-      { isPersist: session.state != SessionState.BREAK_RUNNING }
-    );
-    if (session.state === SessionState.BREAK_RUNNING) {
-      await this._resumeSession();
-    }
+    await this._stopCurrentFocusItem({}, async () => {
+      const isBreaking = this.get().state === SessionState.BREAK_RUNNING;
+      const newFocus = { start: Date.now(), id };
+      currentFocusItem.set(newFocus);
+      this.modify({ currentFocusItem: newFocus }, { isPersist: false });
+      if (isBreaking) await this._resumeSession();
+      else await this.persist();
+    });
   }
 
   /** Stops the selection only after its active block is saved. */

@@ -474,6 +474,31 @@ describe("recovering focus item ownership", () => {
       ]
     });
   });
+
+  it.each(["failed", "rejected"] as const)(
+    "keeps an added item out of the list when its write %s",
+    async (failure) => {
+      const { activeSession, focusItemsStore } = stores;
+      const { selected, sessionId } = await startWithSelectedFocus();
+      const before = await readSavedFocusList();
+      if (failure === "failed") failItemBind.mockReturnValueOnce(true);
+      else rejectStartWrite.mockImplementationOnce(
+        (key) => key === Resource.sessionFocusItems
+      );
+
+      expect(await focusItemsStore.addNewTask("Test task", selected)).toEqual([]);
+      expect(focusItemsStore.get().items).toEqual(before.items);
+      expect(await readItems()).toEqual(before);
+      expect(activeSession.get().currentFocusItem?.id).toBe(selected);
+      expect(get(toasts)).toEqual(
+        expect.arrayContaining([expect.objectContaining({ type: AlertType.ERROR })])
+      );
+
+      const added = await focusItemsStore.addNewTask("Test task", selected);
+      expect(added).toHaveLength(1);
+      await expectSavedItems(sessionId, [selected, added[0].id.toString()]);
+    }
+  );
 });
 
 function loadStaleItemsInMemory() {
@@ -554,6 +579,35 @@ describe("stopping focus on the running session's own list", () => {
     expect(activeSession.get().currentFocusItem).toBeUndefined();
     await expectSavedItems(sessionId, []);
     expectNoErrorToast();
+  });
+
+  it("saves each intervening focus block when two selections overlap", async () => {
+    const { activeSession, currentFocusItem } = stores;
+    const initial = "objective:initial";
+    const first = "objective:first";
+    const second = "objective:second";
+    const sessionId = await startWithObjectives(initial, first, second);
+
+    await Promise.all([
+      activeSession.startTask(first),
+      activeSession.startTask(second)
+    ]);
+
+    const selection = get(currentFocusItem);
+    expect(selection?.id).toBe(second);
+    expect(activeSession.get().currentFocusItem).toEqual(selection);
+    expect(await datafn.kv.get(Resource.pointSessionSnapshotv2)).toMatchObject({
+      currentSessionId: sessionId,
+      currentFocusItem: selection
+    });
+    expect(await readSavedFocusList()).toMatchObject({
+      sessionId,
+      items: [
+        { id: initial, blocks: [{ start: expect.any(Number), end: expect.any(Number) }] },
+        { id: first, blocks: [{ start: expect.any(Number), end: expect.any(Number) }] },
+        { id: second, blocks: [] }
+      ]
+    });
   });
 
   it.each([

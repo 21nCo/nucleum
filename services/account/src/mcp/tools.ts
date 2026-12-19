@@ -46,7 +46,7 @@ export interface InterfaceMcpServer {
  * authenticated DataFn route for its key-scoped read.
  */
 const contractOnlyExecutor: DatafnExecutor<never> = {
-  schema: nucleumDatafnSchema as unknown as DatafnExecutor['schema'],
+  schema: nucleumDatafnSchema,
   query: refuseDirectDatafn,
   mutate: refuseDirectDatafn,
   transact: refuseDirectDatafn,

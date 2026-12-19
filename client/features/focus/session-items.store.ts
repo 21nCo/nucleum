@@ -157,7 +157,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     return edit(this.get());
   }
 
-  /** Reports a refused edit and restores a failed optimistic edit if it is still current. */
+  /** Saves an edit after verifying the current session's list. */
   private async saveItemEdit<T>(
     edit: (items: IFocusItemsStore) => {
       patch?: Partial<IFocusItemsStore>;
@@ -168,20 +168,31 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       const result = await this.editItems(async (current) => {
         const change = edit(current);
         if (!change.patch) return change.result;
-        const write = this.modify(change.patch);
-        const optimistic = this.get();
-        let saved = false;
-        try {
-          saved = (await write)?.ok === true;
-          if (saved) return change.result;
-        } finally {
-          if (!saved && this.get() === optimistic) this._set(current);
-        }
+        return (await this.saveItemPatch(current, change.patch))
+          ? change.result
+          : false;
       });
       if (result !== undefined) return result;
     } catch (error) {
       logger.error({ at: "saveFocusItemEdit", error });
     }
+    toasts.error("Couldn't save the focus item change. Try again.");
+    return false;
+  }
+
+  /** Restores the previous list if a failed write still owns the optimistic state. */
+  private async saveItemPatch(
+    current: IFocusItemsStore,
+    patch: Partial<IFocusItemsStore>
+  ) {
+    const write = this.modify(patch);
+    const optimistic = this.get();
+    try {
+      if ((await write)?.ok) return true;
+    } catch (error) {
+      logger.error({ at: "saveFocusItemEdit", error });
+    }
+    if (this.get() === optimistic) this._set(current);
     toasts.error("Couldn't save the focus item change. Try again.");
     return false;
   }
@@ -326,78 +337,61 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async addTask(id: IRecordId, objectiveId?: IRecordId) {
-    const added = await this.editItems((n) => {
+    const added = await this.editItems(async (n) => {
       if (n.items.some(resourceInList(id)))
         throw new Error("Task already exists");
-      let blocks:
-        | {
-            start: number;
-            end: number;
-          }[]
-        | undefined = undefined;
-      const removedTask = n.removedItems?.find(resourceInList(id));
-      if (removedTask) {
-        n.removedItems =
-          n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
-        blocks = removedTask.blocks ?? [];
-      }
+      const items = [...n.items];
+      let removedItems = (n.removedItems ?? []).filter(
+        (item) => !isSameResource(item, id)
+      );
+      const blocks = n.removedItems?.find(resourceInList(id))?.blocks ?? [];
 
-      if (objectiveId && !n.items.some(resourceInList(objectiveId))) {
-        const removedObjective = n.removedItems?.find(
+      if (objectiveId && !items.some(resourceInList(objectiveId))) {
+        const removedObjective = removedItems.find(
           resourceInList(objectiveId)
         );
-        if (removedObjective) {
-          n.removedItems =
-            n.removedItems?.filter(
-              (item) => !isSameResource(item, objectiveId)
-            ) ?? [];
-          n.items.push({ ...removedObjective, tasks: [] });
-        } else {
-          n.items.push({ id: objectiveId, tasks: [], blocks: [] });
-        }
+        removedItems = removedItems.filter(
+          (item) => !isSameResource(item, objectiveId)
+        );
+        items.push(removedObjective
+          ? { ...removedObjective, tasks: [] }
+          : { id: objectiveId, tasks: [], blocks: [] });
       }
 
-      this.modify({
+      const saved = await this.saveItemPatch(n, {
         items: [
-          ...(n.items.map((x: IFocusItem) => {
-            if (objectiveId && isSameResource(x.id, objectiveId))
-              x.tasks = [...(x.tasks ?? []), id];
-            return x;
-          }) ?? []),
-          {
-            id,
-            tasks: [],
-            blocks: [...(blocks ?? [])]
-          }
-        ]
+          ...items.map((item) =>
+            objectiveId && isSameResource(item.id, objectiveId)
+              ? { ...item, tasks: [...(item.tasks ?? []), id] }
+              : item
+          ),
+          { id, tasks: [], blocks: [...blocks] }
+        ],
+        removedItems
       });
-      if (objectiveId) this.onObjectiveSelected(objectiveId);
-      return true;
+      if (saved && objectiveId) this.onObjectiveSelected(objectiveId);
+      return saved;
     });
     return added ?? false;
   }
 
   async addObjective(id: IRecordId) {
-    return this.editItems((n) => {
+    return this.editItems(async (n) => {
       if (n.items.some(resourceInList(id))) return true;
 
       const removedObjective = n.removedItems?.find(resourceInList(id));
-      if (removedObjective) {
-        n.removedItems =
-          n.removedItems?.filter((item) => !isSameResource(item, id)) ?? [];
-        n.items.push(removedObjective);
-      } else {
-        n.items.push({ id, tasks: [], blocks: [] });
-      }
-      this.modify({ items: n.items, removedItems: n.removedItems });
-      this.onObjectiveSelected(id);
-      return true;
+      const saved = await this.saveItemPatch(n, {
+        items: [...n.items, removedObjective ?? { id, tasks: [], blocks: [] }],
+        removedItems: n.removedItems?.filter((item) => !isSameResource(item, id))
+      });
+      if (saved) this.onObjectiveSelected(id);
+      return saved;
     });
   }
   async resetToPresetObjectives(ids: IRecordId[]) {
-    return this.editItems(() => {
+    return this.editItems(async (n) => {
       const items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-      this.modify({ items });
+      if (!(await this.saveItemPatch(n, { items }))) return;
       this.onObjectiveSelected(ids[0]);
       appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
     });
