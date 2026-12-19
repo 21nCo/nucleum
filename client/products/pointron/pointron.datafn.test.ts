@@ -96,8 +96,12 @@ describe("Pointron DataFn resources", () => {
       label: "Alpha launch objective"
     });
 
-    const startUnix = new Date().getTime() - 30 * 60 * 1000;
-    const endUnix = new Date().getTime();
+    // The day aggregate below only counts sessions that start today, so the session must not start before
+    // local midnight: a run in the first 30 minutes of the day would otherwise count nothing.
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const startUnix = Math.max(Date.now() - 30 * 60 * 1000, startOfToday.getTime());
+    const endUnix = startUnix + 30 * 60 * 1000;
     const sessionId = "session:alpha";
     const sessionLogId = "sessionLog:alpha";
     await datafn.session.mutate([
