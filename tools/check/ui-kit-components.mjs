@@ -147,6 +147,8 @@ function readTag(text, start) {
   const expressions = [];
   let names = "";
   let quote = "";
+  let value = false;
+  let bare = false;
   for (let i = start; i < text.length; i++) {
     const char = text[i];
     if (quote && char === "{") {
@@ -158,15 +160,24 @@ function readTag(text, start) {
       names += char === "\n" ? "\n" : " ";
     } else if (char === '"' || char === "'") {
       quote = char;
+      value = false;
       names += " ";
     } else if (char === "{") {
       const end = expressionEnd(text, i);
-      if (!names.trimEnd().endsWith("=")) expressions.push(text.slice(i, end));
+      if (!value && !bare)
+        expressions.push({ text: text.slice(i, end), offset: i - start });
+      value = false;
       names += blank(text.slice(i, end));
       i = end - 1;
     } else if (char === ">") {
       return { end: i, names, expressions };
     } else {
+      if (/\s/.test(char)) bare = false;
+      else if (char === "=" && !bare) value = true;
+      else if (value) {
+        value = false;
+        bare = true;
+      }
       names += char;
     }
   }
@@ -253,9 +264,12 @@ function scanMarkup(markup, svelte, at) {
         found.push(at("raw-control", i, `<${element}>`));
       const title =
         /(?:^|\s)title\s*=/.exec(names) ??
-        (expressions.some((expression) =>
-          /^\{\s*title\s*\}$/.test(expression)
-        ) && { index: 0 });
+        expressions
+          .map(
+            ({ text, offset }) =>
+              /^\{\s*title\s*\}$/.test(text) && { index: offset }
+          )
+          .find(Boolean);
       if (title && !labelledTags.has(element)) {
         found.push(
           at("title-tooltip", start + title.index, `<${element} title=>`)
@@ -308,12 +322,12 @@ function domViolations(text, at) {
   const patterns = [
     [
       "raw-control",
-      /createElement\(\s*["'`](?:button|input|select|textarea)["'`]/gi
+      /(?<![\w$])createElement\(\s*["'`](?:[Bb][Uu][Tt][Tt][Oo][Nn]|[Ii][Nn][Pp][Uu][Tt]|[Ss][Ee][Ll][Ee][Cc][Tt]|[Tt][Ee][Xx][Tt][Aa][Rr][Ee][Aa])["'`]/g
     ],
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b|\buse:portal\b/g
+      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g
     ]
   ];
   return matchAll(patterns, text, at);

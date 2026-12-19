@@ -13,8 +13,8 @@
   that a change adds in Svelte and TS files under `client/`, `apps/` and
   `extensions/`, outside `client/ui` and tests. Comments don't count, and
   neither do element names written inside attribute values or braced
-  expressions, Svelte text content, or style tokens inside prose attributes
-  (`title`, `alt`, `placeholder`, `label`, `aria-*`). Per file and rule it counts only violations
+  expressions; style tokens are also skipped in Svelte text content and in
+  prose attributes (`title`, `alt`, `placeholder`, `label`, `aria-*`). Per file and rule it counts only violations
   above the base, so existing ones and moved (even unstaged) or edited lines
   pass. A genuine exception carries a `ui-kit-exempt: <reason>` comment
   (`<!-- ... -->` in markup, `//` in scripts and inside tags): it covers its own
