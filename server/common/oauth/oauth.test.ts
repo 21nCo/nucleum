@@ -2,31 +2,22 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import { handleOAuthRedirection } from "./oauth.endpoints";
 
 describe("oauthRedirect", () => {
-  it("should handle Apple OAuth redirect", async () => {
+  it("returns Gone before reading the retired Apple callback body", async () => {
     const response = await handleOAuthRedirection(
       {
-        state: "guestsix:localredirect.web.memotron.app",
-        user: {
-          email: "testrun6@bla.ink",
-          name: {
-            firstName: "testrun first name",
-            lastName: "testrun last name"
-          }
+        get state() {
+          throw new Error("Apple callback body should be ignored");
         }
       },
       "apple",
       "api.memotron.app"
     );
-    expect(response).toEqual({
-      statusCode: 302,
-      headers: {
-        Location: expect.stringMatching(
-          /^tauri:\/\/localhost\/index\.html(\?token=.*|\/error\?error=.*)$/
-        )
-      },
-      body: ""
+    expect(response).toStrictEqual({
+      statusCode: 410,
+      headers: { "Content-Type": "text/plain" },
+      body: "Apple OAuth callback has been retired"
     });
-  }, 10000);
+  });
 
   it("should handle Google OAuth redirect", async () => {
     const response = await handleOAuthRedirection(
