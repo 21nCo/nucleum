@@ -72,7 +72,9 @@
       <div
         role="listitem"
         data-clip-index={index}
-        class={cn("flex shrink-0 w-64 border-b", {
+        class={cn("flex shrink-0 border-b", {
+          "w-64": !!item.label,
+          "w-auto": !item.label,
           "border-solid border-fgs4": isPassed,
           "border-dashed border-brs3": !isPassed
         })}
@@ -85,26 +87,39 @@
           class="!justify-start gap-3 px-3"
           onclick={() => onSeek(item.timestamp)}
         >
-          <span class="relative flex shrink-0 w-16 h-12 overflow-hidden rounded bg-bgs2">
-            {#if item.thumbnailFileId}
+          {#if item.thumbnailFileId}
+            <span class="relative flex shrink-0 w-20 h-12 overflow-hidden rounded bg-bgs2">
               <FileView id={item.thumbnailFileId} class="w-full h-full object-cover" />
-            {/if}
-            <span
-              class="absolute bottom-0 inset-x-0 px-1 bg-bgs2 text-b4 text-fgs2 tabular-nums text-center"
-            >
-              {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
+              <span
+                class="absolute bottom-0 inset-x-0 px-1 bg-bgs2 text-b4 text-fgs2 tabular-nums text-center"
+              >
+                {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
+              </span>
             </span>
-          </span>
+          {/if}
           <span class="flex flex-col gap-1 min-w-0 text-left">
-            <span class={cn("text-b2 truncate", item.label ? "text-fgs1" : "text-fgs3")}>
-              {item.label || "Untitled"}
-            </span>
-            <span class="flex items-center gap-1.5 text-b3 text-fgs3">
-              {#if item.hasNotes}<Icon icon="note" size={Size.xs} />{/if}
-              {#if item.linkCount}
-                <Icon icon="link" size={Size.xs} />{item.linkCount}
-              {/if}
-            </span>
+            {#if !item.thumbnailFileId}
+              <span
+                class={cn("tabular-nums", item.label ? "text-b3 text-fgs3" : "text-b2 text-fgs1")}
+              >
+                {formatSeconds(item.timestamp, TimeFormat.CLOCK)}
+              </span>
+            {/if}
+            {#if item.label}
+              <span
+                class={cn("text-b2 text-fgs1", item.thumbnailFileId ? "line-clamp-2" : "line-clamp-1")}
+              >
+                {item.label}
+              </span>
+            {/if}
+            {#if item.hasNotes || item.linkCount}
+              <span class="flex items-center gap-1.5 text-b3 text-fgs3">
+                {#if item.hasNotes}<Icon icon="note" size={Size.xs} />{/if}
+                {#if item.linkCount}
+                  <Icon icon="link" size={Size.xs} />{item.linkCount}
+                {/if}
+              </span>
+            {/if}
           </span>
         </Button>
         {#if onOpen}

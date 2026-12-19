@@ -140,7 +140,9 @@
       .map((clip: any) => ({
         id: String(clip.id),
         timestamp: clip.body.timestamp,
-        label: clip.label,
+        label: [clip.label, clip.text, clip.notes]
+          .map((value) => (typeof value === "string" ? value.trim() : ""))
+          .find(Boolean),
         thumbnailFileId: clip.body.thumbnail || undefined,
         hasNotes: !!clip.notes,
         linkCount: Array.isArray(clip.links) ? clip.links.length : 0
