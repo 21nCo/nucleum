@@ -42,6 +42,8 @@
     isUnderlined = false,
     id = "",
     ariaLabel = undefined,
+    ariaExpanded = undefined,
+    ariaHaspopup = undefined,
     testId = undefined,
     isHovering = $bindable(false),
     shortcut = undefined,
@@ -69,6 +71,14 @@
     isUnderlined?: boolean;
     id?: string;
     ariaLabel?: string | undefined;
+    /** Whether the section or popup this button controls is open. */
+    ariaExpanded?: boolean | undefined;
+    /**
+     * The kind of popup this button opens. Only a popup trigger shows the
+     * ghost style's open fill while `ariaExpanded`; a button that shows or
+     * hides a section keeps its resting look.
+     */
+    ariaHaspopup?: "menu" | "listbox" | "dialog" | "tree" | "grid" | true | undefined;
     testId?: string | undefined;
     isHovering?: boolean;
     shortcut?: string | IKeyboardShortcut | undefined;
@@ -128,14 +138,15 @@
    *
    * Striped hover and open state of the ghost style: the stripes `bg()`
    * gives for `index`, as a toggle's hover does, written out so the
-   * stylesheet keeps each class.
+   * stylesheet keeps each class. The open state needs both `aria-haspopup`
+   * and `aria-expanded`, so only an open popup trigger takes it.
    */
   function ghostHoverClass(index: number) {
     if (index <= 0)
-      return "hover:bg-bgs1-striped aria-expanded:bg-bgs1-striped";
+      return "hover:bg-bgs1-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs1-striped";
     if (index === 1)
-      return "hover:bg-bgs2-striped aria-expanded:bg-bgs2-striped";
-    return "hover:bg-bgs3-striped aria-expanded:bg-bgs3-striped";
+      return "hover:bg-bgs2-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs2-striped";
+    return "hover:bg-bgs3-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs3-striped";
   }
 
   function invokeMouseHandler(
@@ -151,6 +162,8 @@
 <button
   {id}
   aria-label={ariaLabel}
+  aria-expanded={ariaExpanded}
+  aria-haspopup={ariaHaspopup}
   data-testid={testId}
   use:hoverable={{
     onHover: (val) => {
@@ -192,7 +205,7 @@
     style === ButtonStyle.GHOST && {
       "text-fgs1": type !== ButtonVariant.PRIMARY,
       [ghostHoverClass(parentBgIndex + 1)]: type !== ButtonVariant.PRIMARY,
-      "text-fgs2 hover:text-aps1 hover:bg-aps2-striped aria-expanded:bg-aps2-striped":
+      "text-fgs2 hover:text-aps1 hover:bg-aps2-striped [&[aria-haspopup][aria-expanded=true]]:bg-aps2-striped":
         type === ButtonVariant.PRIMARY,
       "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
       "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,

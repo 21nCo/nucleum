@@ -68,6 +68,7 @@
       <Button
         style={ButtonStyle.GHOST}
         size={Size.sm}
+        ariaExpanded={!isCollapsed}
         class="!justify-start gap-1.5 min-w-0 !px-1.5 text-b2 font-medium"
         onclick={() => (isCollapsed = !isCollapsed)}
       >
