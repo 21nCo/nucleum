@@ -52,7 +52,6 @@ describe("context menu option submenu", () => {
     const menu: IContextMenuGroup[] = [
       {
         group: "scale",
-        items: [],
         option: {
           label: "Scale",
           options: scaleOptions,
@@ -102,7 +101,6 @@ describe("context menu option submenu", () => {
     const menu: IContextMenuGroup[] = [
       {
         group: "scale",
-        items: [],
         option: {
           label: "Scale",
           options: scaleOptions.map((item) => ({
@@ -141,7 +139,6 @@ describe("context menu option submenu", () => {
     const menu: IContextMenuGroup[] = [
       {
         group: "scale",
-        items: [],
         option: {
           label: "Scale",
           options: scaleOptions,

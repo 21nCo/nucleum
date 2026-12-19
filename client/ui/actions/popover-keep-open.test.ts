@@ -62,4 +62,31 @@ describe("popover outside clicks", () => {
     expect(document.querySelector("#popovers .popover")).toBeNull();
     action.destroy();
   });
+
+  it("stays open on a click on an icon outside it", async () => {
+    const action = await openPopover();
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    svg.append(path);
+    document.body.append(svg);
+
+    path.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    svg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(document.querySelector("#popovers .popover")).toBeTruthy();
+    action.destroy();
+  });
+
+  it("closes on a click on text outside it", async () => {
+    const action = await openPopover();
+    const label = document.createElement("span");
+    const text = document.createTextNode("outside");
+    label.append(text);
+    document.body.append(label);
+
+    text.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(document.querySelector("#popovers .popover")).toBeNull();
+    action.destroy();
+  });
 });

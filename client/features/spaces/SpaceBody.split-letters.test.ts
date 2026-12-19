@@ -174,7 +174,7 @@ describe("page letters on a space open in a split", () => {
     const active = get(contextActions.active);
     expect(active?.id).toBe("space:split");
     expect(active?.pane.id).toBe(SPLIT_PANE.id);
-    expect(active?.resolve()[0].items[0].hotKey).toBe("s");
+    expect(active?.resolve()[0].items?.[0].hotKey).toBe("s");
 
     await pressS();
     expect(mocks.starred).toEqual(["space:split"]);

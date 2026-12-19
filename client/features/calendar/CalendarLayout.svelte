@@ -398,7 +398,6 @@
         ? [
             {
               group: "layout",
-              items: [],
               option: {
                 label: "Layout",
                 options: panelOptions,
