@@ -28,9 +28,13 @@
   import { ResourceActions } from "@nucleum/features/records/resource.actions";
   import { derived, writable } from "svelte/store";
   import { page } from "$app/stores";
-  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
+  import {
+    isFullScreenPage,
+    navigation
+  } from "@nucleum/shell/navigation/navigation";
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
   import type { ISelectValue } from "@21n/ui/elements/select/select.type";
   import type { NoteContentState } from "@nucleum/features/memory/markdown/note-editor-focus";
@@ -89,8 +93,9 @@
     narrowOverview.set(isNarrowOverviewShown);
   });
   /**
-   * A maximized web or media note shows only its content, so it offers no
-   * side panels: only its own tab, and no panels in its menu.
+   * A maximized web or media note shows only its content: the top bar shows
+   * no view tabs, and choosing a view from its menu leaves full screen to
+   * open that view in the right panel.
    */
   const isPanelViewHidden = $derived(
     isMaximized &&
@@ -132,8 +137,27 @@
     })
   );
 
+  /**
+   * Leaves full screen and opens `panel` in the right panel, in one URL
+   * change: two changes in a row would each start from the URL before the
+   * other and undo it.
+   */
+  function openPanelOutOfFullScreen(panel: ResourcePanelType) {
+    navigation.toggleSearchParam({
+      [navigation.resolveRecordSpecificSearchParam($node.id, AppSearchParam.PANEL)]:
+        panel,
+      [AppSearchParam.MAX]: null,
+      [AppSearchParam.MAX_OPENED]: null
+    });
+    node.update((state) => ({ ...state, panel, isInFocusMode: false }));
+  }
+
   function onContextMenuAction(detail: ISelectValue) {
     if (panelTypes.has(detail as ResourcePanelType)) {
+      if (isPanelViewHidden) {
+        openPanelOutOfFullScreen(detail as ResourcePanelType);
+        return;
+      }
       node.switchPanel(detail as ResourcePanelType);
     } else if (detail === ResourceActionType.STAR) {
       node.update((state) => ({
@@ -151,7 +175,7 @@
     resolvePanelOptions($node, {
       isConstrainedWidth: isNarrowOverviewShown,
       isOverviewViewShown: !$view.isPortrait
-    }).slice(0, isPanelViewHidden ? 1 : undefined)
+    }).slice(0, isPanelViewHidden ? 0 : undefined)
   );
 
   /** A markdown or heading note's top bar always shows its title and avatar. */
@@ -208,7 +232,6 @@
   contextMenuResolver={() =>
     resolveNodeContextMenu($node, ResourceAccessPoint.SELF, {
       accessMode,
-      isPanelViewHidden,
       isConstrainedWidth,
       isContentView,
       contentState,

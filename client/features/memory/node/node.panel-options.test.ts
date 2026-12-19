@@ -84,14 +84,4 @@ describe("resolvePanelOptions", () => {
       ResourcePanelType.INFO
     );
   });
-
-  it("offers no side panels in a maximized media note's menu", () => {
-    const values = (isPanelViewHidden: boolean) =>
-      resolveNodeContextMenu(note(NodeType.PDF), ResourceAccessPoint.SELF, {
-        isPanelViewHidden
-      }).flatMap((group) => group.items.map((item) => item.value));
-    expect(values(false)).toContain(ResourcePanelType.LINKS);
-    expect(values(true)).not.toContain(ResourcePanelType.LINKS);
-    expect(values(true)).not.toContain(ResourcePanelType.SIDENOTES);
-  });
 });
