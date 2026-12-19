@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { popover } from "@21n/ui/actions/popover.action";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import type { ICapture } from "@nucleum/features/memory/capture/capture.type";
@@ -64,7 +65,7 @@
 
 {#if drafts.length > 0}
   <div class="flex justify-center items-center">
-    <button
+    <UnstyledButton
       class={cn(
         "flex items-center gap-1 notouch:hover:bg-ass2/10 active:bg-ass2/10 rounded-md border border-dashed border-ass1 text-ass1",
         {
@@ -89,6 +90,6 @@
       <Icon icon="file" size={Size.sm} class="text-ass1" />
       {drafts.length}
       {drafts.length === 1 ? "draft" : "drafts"} available
-    </button>
+    </UnstyledButton>
   </div>
 {/if}
