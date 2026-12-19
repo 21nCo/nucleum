@@ -196,7 +196,9 @@ function attributeValues(raw, names, name) {
         ? expressionEnd(raw, start)
         : open === '"' || open === "'"
           ? quotedEnd(raw, start)
-          : start + (/^[^\s>]*/.exec(raw.slice(start))?.[0].length ?? 0);
+          : start +
+            (/^[^\s>]*?(?=\/?$|\s)|^[^\s>]*/.exec(raw.slice(start))?.[0]
+              .length ?? 0);
     values.push({ text: raw.slice(start, end), start });
   }
   return values;
@@ -234,7 +236,7 @@ function scanMarkup(markup, svelte, at) {
     tags.push([i, end]);
     const element =
       name === "svelte:element"
-        ? /^(?:["']([a-z][a-z0-9-]*)["']|\{\s*(["'`])([a-z][a-z0-9-]*)\2\s*\})$/
+        ? /^(?:["']([a-z][a-z0-9-]*)["']|\{\s*(["'`])([a-z][a-z0-9-]*)\2\s*\}|([a-z][a-z0-9-]*))$/
             .exec(attributeValues(raw, names, "this")[0]?.text.trim() ?? "")
             ?.filter(Boolean)
             .pop()
