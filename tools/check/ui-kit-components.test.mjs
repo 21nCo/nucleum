@@ -208,7 +208,7 @@ test("reads class and type values per attribute and tags by offset", () => {
   );
 });
 
-test("checks style tokens only in classes and scripts, and portals after keywords", () => {
+test("checks style tokens outside prose attributes, and portals after keywords", () => {
   const source = [
     '<Button title="Use text-[13px] for this example" />',
     '<div class="fixed {open ? "inset-0" : "bottom-0"} z-[5]"></div>',
@@ -220,6 +220,10 @@ test("checks style tokens only in classes and scripts, and portals after keyword
     "  await document.body.append(el);",
     "  other.document.body.append(el);",
     "</script>",
+    '<Popover contentClass="z-[60]" />',
+    '<svelte:element this={"div"} class="text-[13px]" />',
+    '<div class="fixed {label === "a > b" ? "inset-0" : "x"}" title="Hint"></div>',
+    "<style>.a { @apply z-[60]; }</style>",
     ""
   ].join("\n");
   assert.deepEqual(
@@ -231,7 +235,12 @@ test("checks style tokens only in classes and scripts, and portals after keyword
       "2 hand-rolled-overlay",
       "3 arbitrary-text-size",
       "6 hand-rolled-overlay",
-      "8 hand-rolled-overlay"
+      "8 hand-rolled-overlay",
+      "11 arbitrary-z-index",
+      "12 arbitrary-text-size",
+      "13 hand-rolled-overlay",
+      "13 title-tooltip",
+      "14 arbitrary-z-index"
     ]
   );
 });

@@ -148,7 +148,11 @@ function readTag(text, start) {
   let quote = "";
   for (let i = start; i < text.length; i++) {
     const char = text[i];
-    if (quote) {
+    if (quote && char === "{") {
+      const end = expressionEnd(text, i);
+      names += blank(text.slice(i, end));
+      i = end - 1;
+    } else if (quote) {
       if (char === quote) quote = "";
       names += char === "\n" ? "\n" : " ";
     } else if (char === '"' || char === "'") {
@@ -204,14 +208,14 @@ function attributeValues(raw, names, name) {
 function scanMarkup(markup, svelte, at) {
   const found = [];
   const tags = [];
-  const classRanges = [];
+  const proseRanges = [];
   for (let i = 0; i < markup.length; i++) {
     if (svelte && markup[i] === "{") {
       i = expressionEnd(markup, i) - 1;
       continue;
     }
     if (markup[i] !== "<") continue;
-    const name = /^<([A-Za-z][\w.-]*)(?=[\s/>])/.exec(
+    const name = /^<([A-Za-z][\w.:-]*)(?=[\s/>])/.exec(
       markup.slice(i, i + 64)
     )?.[1];
     if (!name) continue;
@@ -237,13 +241,12 @@ function scanMarkup(markup, svelte, at) {
       }
     }
     const classes = attributeValues(raw, names, "class|className");
-    for (const { text, start: offset } of classes)
-      classRanges.push([start + offset, start + offset + text.length]);
-    for (const match of names.matchAll(/(?<=^|\s)class:[^\s=/>]+/g)) {
-      classRanges.push([
-        start + match.index,
-        start + match.index + match[0].length
-      ]);
+    for (const { text, start: offset } of attributeValues(
+      raw,
+      names,
+      proseAttributes
+    )) {
+      proseRanges.push([start + offset, start + offset + text.length]);
     }
     if (
       classes.some(({ text }) => fixedToken.test(text) && insetToken.test(text))
@@ -252,9 +255,10 @@ function scanMarkup(markup, svelte, at) {
     }
     i = end;
   }
-  return { found, tags, classRanges };
+  return { found, tags, proseRanges };
 }
 
+const proseAttributes = "title|alt|placeholder|label|aria-[\\w-]+";
 const stylePatterns = [
   [
     "arbitrary-text-size",
@@ -346,10 +350,10 @@ export function scanSource(file, text) {
   }
   const svelte = file.endsWith(".svelte");
   const tsx = file.endsWith(".tsx");
-  const { found, tags, classRanges } =
+  const { found, tags, proseRanges } =
     svelte || tsx
       ? scanMarkup(svelte ? markupOnly(code) : code, svelte, at)
-      : { found: [], tags: [], classRanges: [] };
+      : { found: [], tags: [], proseRanges: [] };
   let script = svelte ? scriptsOnly(code) : code;
   for (const [start, end] of tsx ? tags : []) {
     script =
@@ -357,10 +361,12 @@ export function scanSource(file, text) {
       blank(script.slice(start, end)) +
       script.slice(end);
   }
-  let styled = script;
-  for (const [start, end] of classRanges) {
+  let styled = code;
+  for (const [start, end] of proseRanges) {
     styled =
-      styled.slice(0, start) + code.slice(start, end) + styled.slice(end);
+      styled.slice(0, start) +
+      blank(styled.slice(start, end)) +
+      styled.slice(end);
   }
   const candidates = [
     ...found,
