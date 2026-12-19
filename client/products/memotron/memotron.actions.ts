@@ -221,7 +221,8 @@ export const memotronActions: IAction[] = [
       layout: {
         size: Size.xxl,
         orientation: Orientation.Horizontal,
-        isShowClose: true
+        ignoreSafeArea: true,
+        isShowCantileverClose: true
       }
     }
   },
