@@ -699,6 +699,7 @@ export const navigation = {
     !!event?.shiftKey && !event.metaKey && !event.ctrlKey,
   /**
    * Opens a resource in `accessMode`, or selects it when no mode is given.
+   * Beside modes open as a page in portrait layout.
    * Reopening the open page in its own history entry, such as selecting it in
    * the navigator, keeps the record of where a full screen open came from.
    */
