@@ -482,3 +482,36 @@ describe('/mcp shared resources and tokens across apps', () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe('/mcp lists filtered on isArchived', () => {
+  const lists = [
+    { app: 'memotron', resource: 'node', record: { contentType: 'SIMPLE_TEXT' } },
+    { app: 'pointron', resource: 'objective', record: { type: 'goal', status: 'active' } },
+    { app: 'pointron', resource: 'task', record: { dateUnix: 1_700_000_000_000 } }
+  ] as const;
+
+  it.each(lists)('lists a $resource that never stored isArchived as not archived', async ({ app, resource, record }) => {
+    const prefix = `${resource}:mcp-archive-`;
+    const seeded = await call('/datafn/mutation', cookie, {
+      body: [['missing', {}], ['false', { isArchived: false }], ['true', { isArchived: true }]].map(([state, extra], index) => ({
+        resource,
+        version: 1,
+        operation: 'insert',
+        id: `${prefix}${String(state)}`,
+        record: { label: `isArchived ${String(state)}`, ...record, ...(extra as Body) },
+        clientId: 'mcp-archive-test',
+        mutationId: `mcp-archive-${resource}-${index}`
+      }))
+    });
+    expect(seeded.status, await seeded.clone().text()).toBe(200);
+    await withClient(app, await createKey([`${app}:read`]), async (client) => {
+      const list = async (args: Body) => ((await ok(client, `list_${plural(resource)}`, { ...args, limit: 100 })).data as Body[])
+        .map((row) => String(row.id))
+        .filter((id) => id.startsWith(prefix))
+        .sort();
+      expect(await list({ isArchived: false })).toEqual([`${prefix}false`, `${prefix}missing`]);
+      expect(await list({})).toEqual([`${prefix}false`, `${prefix}missing`]);
+      expect(await list({ isArchived: true })).toEqual([`${prefix}true`]);
+    });
+  });
+});
