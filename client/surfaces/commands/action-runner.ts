@@ -45,8 +45,10 @@ export const actionRunner = {
   },
   /**
    * Runs the registered command for `slug` and opens the not-found page if it
-   * is unavailable. `isReturnIfComponent` returns the action instead of
-   * opening its surface. Search parameter values are strings, booleans, or numbers.
+   * is unavailable. Link, function, search-command, event, and configured
+   * confirmation handlers run before `isReturnIfComponent` is checked. For
+   * other actions the flag returns the action before it is opened. Search
+   * parameter values are strings, booleans, or numbers.
    */
   runAction: (
     slug: string,
