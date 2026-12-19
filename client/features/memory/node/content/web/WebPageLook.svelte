@@ -59,7 +59,7 @@
         "flex items-center justify-center bg-gradient-to-br from-bgs2 to-bgs3"
       )}
     >
-      <span class="text-[2.5rem] font-medium text-fgs3 lowercase">
+      <span class="text-h1 font-medium text-fgs3 lowercase">
         {domain.split(".")[0]}
       </span>
     </div>
@@ -101,9 +101,9 @@
       $shape.isRounded ? "rounded-3xl" : "rounded-xl"
     )}
   >
-    {@render visual("w-full aspect-[1.91/1]")}
+    {@render visual("w-full aspect-video")}
     <div class="flex flex-col gap-2 p-5">
-      <h2 class="text-b1 font-medium text-fgs1 line-clamp-2">{title}</h2>
+      <h2 class="text-h5 font-medium text-fgs1 line-clamp-2">{title}</h2>
       {#if description}
         <p class="text-b2 text-fgs2 line-clamp-3">{description}</p>
       {/if}
@@ -130,7 +130,7 @@
       >
         <div class="flex flex-col gap-2 min-w-0">
           {@render siteRow(true)}
-          <h2 class="text-[1.625rem] leading-tight font-medium text-bgs1 line-clamp-2">
+          <h2 class="text-h2 leading-tight font-medium text-bgs1 line-clamp-2">
             {title}
           </h2>
           {#if description}
@@ -149,11 +149,11 @@
         $shape.isRounded ? "rounded-2xl" : "rounded-lg"
       )}
     >
-      {@render visual("w-full aspect-[4/3]")}
+      {@render visual("w-full aspect-video")}
     </div>
     <div class="flex flex-col gap-4 w-80 shrink-0">
       {@render siteRow(false)}
-      <h2 class="text-[1.5rem] leading-tight font-medium text-fgs1 line-clamp-3">
+      <h2 class="text-h2 leading-tight font-medium text-fgs1 line-clamp-3">
         {title}
       </h2>
       {#if description}

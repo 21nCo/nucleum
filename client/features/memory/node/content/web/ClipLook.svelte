@@ -129,7 +129,7 @@
   <figure class="flex flex-col gap-6 w-full max-w-2xl px-10">
     <blockquote
       class={cn(
-        "pl-6 border-l-4 font-serif text-[1.375rem] leading-relaxed text-fgs1 userdata selectable",
+        "pl-6 border-l-4 text-h3 leading-relaxed text-fgs1 userdata selectable",
         { "border-aps1": !solidColor }
       )}
       style:border-color={solidColor}
@@ -169,7 +169,7 @@
       {#if sourceSub}<span>·</span><span class="truncate">{sourceSub}</span>{/if}
       {#if place}<span>·</span><span class="shrink-0">{place}</span>{/if}
     </header>
-    <p class="text-b1 leading-relaxed text-fgs1 userdata selectable">
+    <p class="text-base leading-relaxed text-fgs1 userdata selectable">
       {#if node.body?.pre}
         <span class="text-fgs3">…{node.body.pre} </span>
       {/if}

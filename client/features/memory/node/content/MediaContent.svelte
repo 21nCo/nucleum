@@ -22,7 +22,8 @@
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { Variants } from "@iterbar/svelte";
-  import MediaOverlay from "@nucleum/features/memory/node/content/MediaOverlay.svelte";
+  import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+  import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
@@ -64,8 +65,12 @@
   );
   let contentRef = $state<MediaContentResolver | undefined>(undefined);
   let mainEl = $state<HTMLElement | undefined>();
-  /** The image or video shown over the whole app, after a click on it. */
-  let overlay = $state<{ src: string; kind: "image" | "video" } | undefined>();
+  /** Shows an image or video at full size in the app's modal layer. */
+  function openMediaViewer(src: string, kind: "image" | "video") {
+    requireCommandHost().runAction(MemotronAction.MEDIA_VIEWER, {
+      componentParams: { src, kind, label: $node.label ?? "" }
+    });
+  }
 
   /** Opens an image note's image over the app when it is clicked. */
   function onMainClick(event: MouseEvent) {
@@ -76,7 +81,7 @@
       return;
     const target = event.target;
     if (!(target instanceof HTMLImageElement) || !target.currentSrc) return;
-    overlay = { src: target.currentSrc, kind: "image" };
+    openMediaViewer(target.currentSrc, "image");
   }
 
   /** Opens a video note's video over the app; a click on the player plays it. */
@@ -84,7 +89,7 @@
     const video = mainEl?.querySelector("video");
     if (!video?.currentSrc) return;
     video.pause();
-    overlay = { src: video.currentSrc, kind: "video" };
+    openMediaViewer(video.currentSrc, "video");
   }
 
   /**
@@ -305,15 +310,6 @@
   {@render resolver("!object-contain")}
 {/snippet}
 
-{#if overlay}
-  <MediaOverlay
-    src={overlay.src}
-    kind={overlay.kind}
-    label={$node.label ?? ""}
-    onClose={() => (overlay = undefined)}
-  />
-{/if}
-
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
   {#if isMaximized || !(isConstrainedWidth && isOtherPanelOpen)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -414,7 +410,7 @@
         {@render resolver("!object-contain")}
       {/if}
       {#if $node.contentType === NodeType.VIDEO}
-        <div class="absolute top-4 right-4 z-10">
+        <div class="absolute top-4 right-4">
           <Button
             icon="ph:arrows-out"
             label="Full screen"
