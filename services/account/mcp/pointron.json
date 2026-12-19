@@ -838,7 +838,7 @@
     {
       "name": "list_objectives",
       "title": "List objectives",
-      "description": "List objectives. Goals, projects and routines with optional parents. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+      "description": "List objectives. Goals, projects and routines with optional parents. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -875,6 +875,11 @@
           "isArchived": {
             "type": "boolean",
             "description": "Only records whose isArchived equals this value."
+          },
+          "includeInactiveAncestors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1184,7 +1189,7 @@
     {
       "name": "list_tasks",
       "title": "List tasks",
-      "description": "List tasks. Dated tasks, optionally under an objective. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived parent that is not archived itself is left out of every list; read it by id.",
+      "description": "List tasks. Dated tasks, optionally under an objective. Requires pointron:read (or nucleum). Pages are ordered by `sort` and continue with `cursor`. Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves. A record under an archived or trashed parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1203,6 +1208,11 @@
           "isArchived": {
             "type": "boolean",
             "description": "Only records whose isArchived equals this value."
+          },
+          "includeInactiveAncestors": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also list records under an inactive (archived or trashed) parent. Archived records themselves still need `isArchived=true`, which already lists them whatever their parent; trashed records are never listed."
           },
           "sort": {
             "type": "string",
@@ -1704,5 +1714,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "f722a8dd977e28840ea9deb97e33667404d0edce8e940e5237aabbd4ee48dee9"
+  "hash": "5b8a24c9c05278e3cbbf55bc84f13f00eeeeebb81647ddce050e002fd9791a85"
 }
