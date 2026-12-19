@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -113,7 +113,7 @@ case "$(basename "$0"):$1:$2" in
     ;;
   npm:--workspace:@21n/account-service)
     shift 5
-    exec node services/account/scripts/deploy.mjs dev "$@"
+    exec node "$(dirname "$0")/services/account/scripts/deploy.mjs" dev "$@"
     ;;
   npm:run:datafn:migrate) call="$2 $(basename "$DATAFN_DATABASE_URL")" ;;
   npm:run:authfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
@@ -168,6 +168,16 @@ describe("coordinated dev rollout order", () => {
     ["a regional account deploy fails", workers[3], "", `Stopped at ${workers[3]}`, [...migrations, ...workers.slice(0, 4)]],
     ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]]
   ] as const)("runs the offline rollout when %s", (_scenario, failOn, nextDevTip, failure, calls) => {
+    for (const file of [
+      "services/account/scripts/deploy.mjs",
+      "services/account/scripts/wrangler-config.mjs",
+      "services/account/config/environments.json",
+      "tools/cloudflare/credential-aliases.mjs"
+    ]) {
+      const target = join(directory, file);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(join(root, file), target);
+    }
     const deployFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Deploy frontend Worker assets")!.run!;
     const verifyFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Verify dev frontend source and CSRF client")!.run!;
     const phases = [
@@ -184,6 +194,7 @@ describe("coordinated dev rollout order", () => {
       CI: "true", GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/dev",
       ACCOUNT_DEV_SECRETS_STORE_ID: "test-secrets-store-id",
       CLOUDFLARE_API_TOKEN: "test-api-token", CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+      CLOUDFLARE_DEV_API_TOKEN: "", CLOUDFLARE_DEV_ACCOUNT_ID: "",
       DEPLOY_ENVIRONMENT: "dev", DEPLOY_REGIONS: regions.join(","),
       FAIL_ON: failOn, NEXT_DEV_TIP: nextDevTip
     });
