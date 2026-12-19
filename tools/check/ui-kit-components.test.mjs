@@ -208,6 +208,34 @@ test("reads class and type values per attribute and tags by offset", () => {
   );
 });
 
+test("checks style tokens only in classes and scripts, and portals after keywords", () => {
+  const source = [
+    '<Button title="Use text-[13px] for this example" />',
+    '<div class="fixed {open ? "inset-0" : "bottom-0"} z-[5]"></div>',
+    "<p class:text-[11px]={small}>x</p>",
+    "<script>",
+    "  function show(el) {",
+    "    return document.body.appendChild(el);",
+    "  }",
+    "  await document.body.append(el);",
+    "  other.document.body.append(el);",
+    "</script>",
+    ""
+  ].join("\n");
+  assert.deepEqual(
+    scanSource(`${app}Keywords.svelte`, source).violations.map(
+      ({ line, rule }) => `${line} ${rule}`
+    ),
+    [
+      "2 arbitrary-z-index",
+      "2 hand-rolled-overlay",
+      "3 arbitrary-text-size",
+      "6 hand-rolled-overlay",
+      "8 hand-rolled-overlay"
+    ]
+  );
+});
+
 test("an escape comment covers a whole tag and counts once", () => {
   const source = [
     "<!-- ui-kit-exempt: native tooltip on a truncated name -->",

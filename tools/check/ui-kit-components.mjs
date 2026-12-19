@@ -167,7 +167,16 @@ function readTag(text, start) {
   return { end: text.length, names };
 }
 
-/** Returns the raw values of the attributes whose names match `name`. */
+/** Returns the offset just past a quoted attribute value, skipping braced expressions inside it. */
+function quotedEnd(raw, start) {
+  for (let i = start + 1; i < raw.length; i++) {
+    if (raw[i] === "{") i = expressionEnd(raw, i) - 1;
+    else if (raw[i] === raw[start]) return i + 1;
+  }
+  return raw.length;
+}
+
+/** Returns the raw values of the attributes whose names match `name`, with their offsets in `raw`. */
 function attributeValues(raw, names, name) {
   const values = [];
   for (const match of names.matchAll(
@@ -180,9 +189,9 @@ function attributeValues(raw, names, name) {
       open === "{"
         ? expressionEnd(raw, start)
         : open === '"' || open === "'"
-          ? raw.indexOf(open, start + 1) + 1 || raw.length
+          ? quotedEnd(raw, start)
           : start + (/^[^\s>]*/.exec(raw.slice(start))?.[0].length ?? 0);
-    values.push(raw.slice(start, end));
+    values.push({ text: raw.slice(start, end), start });
   }
   return values;
 }
@@ -195,6 +204,7 @@ function attributeValues(raw, names, name) {
 function scanMarkup(markup, svelte, at) {
   const found = [];
   const tags = [];
+  const classRanges = [];
   for (let i = 0; i < markup.length; i++) {
     if (svelte && markup[i] === "{") {
       i = expressionEnd(markup, i) - 1;
@@ -214,7 +224,7 @@ function scanMarkup(markup, svelte, at) {
         name === "input" &&
         attributeValues(raw, names, "type").some((value) =>
           /^(?:["']hidden["']|\{\s*(["'`])hidden\1\s*\}|hidden)$/.test(
-            value.trim()
+            value.text.trim()
           )
         );
       if (controlTags.has(name) && !hidden)
@@ -226,26 +236,46 @@ function scanMarkup(markup, svelte, at) {
         );
       }
     }
+    const classes = attributeValues(raw, names, "class|className");
+    for (const { text, start: offset } of classes)
+      classRanges.push([start + offset, start + offset + text.length]);
+    for (const match of names.matchAll(/(?<=^|\s)class:[^\s=/>]+/g)) {
+      classRanges.push([
+        start + match.index,
+        start + match.index + match[0].length
+      ]);
+    }
     if (
-      attributeValues(raw, names, "class|className").some(
-        (v) => fixedToken.test(v) && insetToken.test(v)
-      )
+      classes.some(({ text }) => fixedToken.test(text) && insetToken.test(text))
     ) {
       found.push(at("hand-rolled-overlay", i, "fixed inset-0"));
     }
     i = end;
   }
-  return { found, tags };
+  return { found, tags, classRanges };
 }
 
-/** Finds class tokens, DOM calls and portals in comment-free text. */
-function textViolations(text, at) {
+const stylePatterns = [
+  [
+    "arbitrary-text-size",
+    /(?<![\w-])text-\[(?:length:|\d|\.\d|calc\(|clamp\(|min\(|max\()[^\]\s]*\]/g
+  ],
+  ["arbitrary-z-index", /(?<![\w-])-?z-\[[^\]\s]+\]/g]
+];
+
+/** Returns the violations that `patterns` match in `text`. */
+function matchAll(patterns, text, at) {
+  const found = [];
+  for (const [rule, pattern] of patterns) {
+    for (const match of text.matchAll(pattern))
+      found.push(at(rule, match.index, match[0]));
+  }
+  return found;
+}
+
+/** Finds DOM calls that create raw controls, title tooltips or portals in comment-free text. */
+function domViolations(text, at) {
   const patterns = [
-    [
-      "arbitrary-text-size",
-      /(?<![\w-])text-\[(?:length:|\d|\.\d|calc\(|clamp\(|min\(|max\()[^\]\s]*\]/g
-    ],
-    ["arbitrary-z-index", /(?<![\w-])-?z-\[[^\]\s]+\]/g],
     [
       "raw-control",
       /createElement\(\s*["'`](?:button|input|select|textarea)["'`]/g
@@ -253,15 +283,10 @@ function textViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$.]\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*document\.body\b|\buse:portal\b/g
+      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*document\.body\b|\buse:portal\b/g
     ]
   ];
-  const found = [];
-  for (const [rule, pattern] of patterns) {
-    for (const match of text.matchAll(pattern))
-      found.push(at(rule, match.index, match[0]));
-  }
-  return found;
+  return matchAll(patterns, text, at);
 }
 
 /** Flags script lines that build a `fixed inset-0` class outside markup. */
@@ -321,10 +346,10 @@ export function scanSource(file, text) {
   }
   const svelte = file.endsWith(".svelte");
   const tsx = file.endsWith(".tsx");
-  const { found, tags } =
+  const { found, tags, classRanges } =
     svelte || tsx
       ? scanMarkup(svelte ? markupOnly(code) : code, svelte, at)
-      : { found: [], tags: [] };
+      : { found: [], tags: [], classRanges: [] };
   let script = svelte ? scriptsOnly(code) : code;
   for (const [start, end] of tsx ? tags : []) {
     script =
@@ -332,9 +357,15 @@ export function scanSource(file, text) {
       blank(script.slice(start, end)) +
       script.slice(end);
   }
+  let styled = script;
+  for (const [start, end] of classRanges) {
+    styled =
+      styled.slice(0, start) + code.slice(start, end) + styled.slice(end);
+  }
   const candidates = [
     ...found,
-    ...textViolations(code, at),
+    ...matchAll(stylePatterns, styled, at),
+    ...domViolations(code, at),
     ...scriptOverlays(script, at)
   ];
   const used = new Set();
