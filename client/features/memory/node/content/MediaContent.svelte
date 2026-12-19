@@ -29,6 +29,7 @@
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
   import KindleBookLook from "@nucleum/features/memory/node/content/web/KindleBookLook.svelte";
+  import ProfileLook from "@nucleum/features/memory/node/content/web/ProfileLook.svelte";
   import ClipsTimeline from "@21n/ui/compositions/video/ClipsTimeline.svelte";
   import type { ClipsTimelineItem } from "@21n/ui/compositions/video/clips-timeline.type";
   import { onMount } from "svelte";
@@ -277,6 +278,9 @@
 {#snippet todayContent()}
   {@render resolver("!object-contain")}
 {/snippet}
+{#snippet profileBanner()}<ProfileLook node={$node} clips={($node as any).clips} look="banner" />{/snippet}
+{#snippet profileCentered()}<ProfileLook node={$node} clips={($node as any).clips} look="centered" />{/snippet}
+{#snippet profileFeed()}<ProfileLook node={$node} clips={($node as any).clips} look="feed" />{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} />{/snippet}
 
 {#snippet mediaCaption(isOnDark: boolean)}
@@ -389,6 +393,23 @@
         </div>
       {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
         {@render printScreenshot()}
+      {:else if ($node.contentType === NodeType.TWITTER_PROFILE || $node.contentType === NodeType.YOUTUBE_CHANNEL) && $shape.isFramed}
+        <Variants
+          slot="profile-view"
+          variants={{
+            banner: { snippet: profileBanner },
+            centered: { snippet: profileCentered },
+            feed: { snippet: profileFeed },
+            today: { snippet: todayContent }
+          }}
+          descriptions={{
+            banner: "Like the Kindle book banner, after Substack: a header band with avatar, name, handle, bio and counts, saved items listed below",
+            centered: "After Savee: a large centred avatar with name, handle and counts, saved items as a grid of cards",
+            feed: "After Threads: a compact header with the avatar on the right, then saved items as a feed of post cards",
+            today: "Today's look, for comparison"
+          }}
+          default="banner"
+        />
       {:else if $node.contentType === NodeType.WEB_PAGE || $node.contentType === NodeType.YOUTUBE_CHANNEL}
         <WebPageLook node={$node as any} />
       {:else if $node.contentType === NodeType.GIST}
