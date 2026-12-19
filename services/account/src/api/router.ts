@@ -300,7 +300,15 @@ function inactiveListNote(contract: InterfaceResourceContract): string {
   if (!contract.filters.includes('isArchived')) return '';
   const archived = ' Archived records are left out unless `isArchived=true` is given, which lists the records that are archived themselves.';
   if (!inheritsInactive(contract.resource)) return archived;
-  return `${archived} A record under an archived parent that is not archived itself is left out of every list; read it by id.`;
+  return `${archived} A record under an archived parent that is not archived itself is left out unless ` +
+    '`includeInactiveAncestors=true` is given.';
+}
+
+/** The list parameter that keeps records under an archived ancestor, on resources whose records inherit it. */
+const INACTIVE_ANCESTORS_PARAMETER = 'includeInactiveAncestors';
+
+function offersInactiveAncestors(contract: InterfaceResourceContract): boolean {
+  return contract.filters.includes('isArchived') && inheritsInactive(contract.resource);
 }
 
 /** Whether a resource's records turn inactive with an archived ancestor. */
@@ -372,6 +380,16 @@ function listParameters(
       if (visible && name === 'resource') schema.enum = visible;
       return [name, { ...schema, description: `Only records whose ${name} equals this value.` }];
     })),
+    ...(offersInactiveAncestors(contract)
+      ? {
+          [INACTIVE_ANCESTORS_PARAMETER]: {
+            type: 'boolean',
+            default: false,
+            description: 'Also list records under an archived parent. Archived records themselves still need ' +
+              '`isArchived=true`, which already lists them whatever their parent.'
+          }
+        }
+      : {}),
     sort: { type: 'string', enum: sorts, default: '-createdAt', description: 'Sort field; a leading `-` sorts descending.' },
     ...(paged
       ? {
@@ -589,7 +607,13 @@ async function listRecords(
 ): Promise<Response> {
   const paged = resolveInterfaceSharedFilter(app, contract.resource as InterfaceExposedResource)?.paged !== false;
   const params = ctx.query;
-  const known = new Set<string>([...contract.filters, 'sort', ...(paged ? ['limit', 'cursor'] : [])]);
+  const ancestors = offersInactiveAncestors(contract);
+  const known = new Set<string>([
+    ...contract.filters,
+    'sort',
+    ...(paged ? ['limit', 'cursor'] : []),
+    ...(ancestors ? [INACTIVE_ANCESTORS_PARAMETER] : [])
+  ]);
   for (const name of new Set(params.keys())) {
     if (!known.has(name)) throw parameterProblem(name, `Unknown query parameter ${name}.`);
     if (params.getAll(name).length > 1) throw parameterProblem(name, `${name} may be given once.`);
@@ -614,9 +638,15 @@ async function listRecords(
   if (!contract.sorts.includes(sort.replace(/^-/, ''))) {
     throw parameterProblem('sort', `sort must be one of ${contract.sorts.join(', ')}, optionally prefixed with -.`);
   }
-  // DataFn leaves archived records out of every read unless asked; a list
-  // filtered on isArchived=true asks for exactly those.
-  const metadata = filters.isArchived === true ? INCLUDE_INACTIVE : undefined;
+  let includeAncestors = false;
+  const rawAncestors = ancestors ? params.get(INACTIVE_ANCESTORS_PARAMETER) : null;
+  if (rawAncestors !== null) {
+    if (rawAncestors !== 'true' && rawAncestors !== 'false') {
+      throw parameterProblem(INACTIVE_ANCESTORS_PARAMETER, `${INACTIVE_ANCESTORS_PARAMETER} must be true or false.`);
+    }
+    includeAncestors = rawAncestors === 'true';
+  }
+  const metadata = listMetadata(filters.isArchived === true, includeAncestors);
   if (!paged) {
     const result = await run<QueryResult>(() => caller.executor.query({
       resource: contract.resource,
@@ -648,6 +678,17 @@ async function listRecords(
     data: page.map((row) => project(contract, row)),
     nextCursor: more && after ? encodeCursor(after) : null
   });
+}
+
+/**
+ * DataFn leaves archived records, and records under an archived ancestor,
+ * out of every read unless asked. A list filtered on isArchived=true asks for
+ * archived records wherever they sit; includeInactiveAncestors adds the
+ * records under an archived ancestor and keeps archived records out.
+ */
+function listMetadata(archived: boolean, includeAncestors: boolean): Row | undefined {
+  if (archived) return INCLUDE_INACTIVE;
+  return includeAncestors ? { includeAncestorInactive: true } : undefined;
 }
 
 interface Cursor {

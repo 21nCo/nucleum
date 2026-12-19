@@ -668,15 +668,18 @@ describe('v1 archived records and references', () => {
     expect(again.headers.get('idempotent-replayed')).toBe('true');
   });
 
-  it('lists a record under an archived parent only when it is archived itself, as the list description says', async () => {
+  it('lists a record under an archived parent only with includeInactiveAncestors=true, as the list describes', async () => {
     const spec = JSON.parse(readFileSync(new URL('../../openapi/pointron.json', import.meta.url), 'utf8')) as {
-      paths: Record<string, { get?: { description?: string } }>;
+      paths: Record<string, { get?: { description?: string; parameters?: { name: string; schema?: unknown }[] } }>;
     };
-    const description = String(spec.paths['/v1/pointron/tasks']?.get?.description);
-    expect(description).toContain('lists the records that are archived themselves');
-    expect(description).toContain('A record under an archived parent that is not archived itself is left out of every list; read it by id.');
+    const operation = spec.paths['/v1/pointron/tasks']?.get;
+    expect(String(operation?.description)).toContain('lists the records that are archived themselves');
+    expect(String(operation?.description))
+      .toContain('A record under an archived parent that is not archived itself is left out unless `includeInactiveAncestors=true` is given.');
+    expect(operation?.parameters?.find((parameter) => parameter.name === 'includeInactiveAncestors')?.schema)
+      .toMatchObject({ type: 'boolean', default: false });
     const child = await json(await call('/v1/pointron/tasks', actors.pointronWrite, {
-      body: { label: 'Listed nowhere', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived' }
+      body: { label: 'Under an archived goal, unarchived', dateUnix: 1_700_000_000_000, objectiveId: 'objective:archived' }
     }), 201);
     const seeded = await call('/datafn/mutation', actors.cookie, {
       body: [insert('task', 'task:archived-child', {
@@ -684,14 +687,36 @@ describe('v1 archived records and references', () => {
       })]
     });
     expect(seeded.status).toBe(200);
-    const archivedList = await ids(await call('/v1/pointron/tasks?isArchived=true&limit=100', actors.pointronWrite));
+    const childId = String(child.id);
+    const list = async (query: string, app = 'pointron', actor: Headers = actors.pointronWrite) =>
+      ids(await call(`/v1/${app}/tasks?${query}limit=100`, actor));
+
+    expect(await list('')).not.toContain(childId);
+    expect(await list('isArchived=false&')).not.toContain(childId);
+    const archivedList = await list('isArchived=true&');
     expect(archivedList).toContain('task:archived-child');
-    expect(archivedList).not.toContain(String(child.id));
-    expect(await ids(await call('/v1/pointron/tasks?limit=100', actors.pointronWrite))).not.toContain(String(child.id));
-    expect(await ids(await call('/v1/pointron/tasks?isArchived=false&limit=100', actors.pointronWrite)))
-      .not.toContain(String(child.id));
-    expect(await json(await call(`/v1/pointron/tasks/${String(child.id)}`, actors.pointronWrite), 200))
-      .toMatchObject({ id: child.id, label: 'Listed nowhere', objectiveId: 'objective:archived' });
+    expect(archivedList).not.toContain(childId);
+    expect(await list('includeInactiveAncestors=false&')).not.toContain(childId);
+
+    const withAncestors = await list('includeInactiveAncestors=true&');
+    expect(withAncestors).toContain(childId);
+    expect(withAncestors).not.toContain('task:archived-child');
+    expect(await list('includeInactiveAncestors=true&isArchived=true&')).toEqual(archivedList);
+    expect(await list('includeInactiveAncestors=true&', 'nucleum', actors.nucleumWrite)).toContain(childId);
+
+    await problem(await call('/v1/memotron/tasks?includeInactiveAncestors=true', actors.memotronRead), 404, 'not_found');
+    await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=true', actors.memotronRead), 403, 'insufficient_scope');
+
+    expect(await json(await call(`/v1/pointron/tasks/${childId}`, actors.pointronWrite), 200))
+      .toMatchObject({ id: child.id, objectiveId: 'objective:archived' });
+  });
+
+  it('validates includeInactiveAncestors and offers it only where a parent can archive a record', async () => {
+    const invalid = await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=yes', actors.pointronWrite), 400, 'invalid_parameter');
+    expect(invalid).toMatchObject({ parameter: 'includeInactiveAncestors' });
+    await problem(await call('/v1/pointron/tasks?includeInactiveAncestors=true&includeInactiveAncestors=true', actors.pointronWrite),
+      400, 'invalid_parameter');
+    await problem(await call('/v1/pointron/events?includeInactiveAncestors=true', actors.pointronWrite), 400, 'invalid_parameter');
   });
 
   it('refuses a reference to a record that does not exist without writing', async () => {
