@@ -21,7 +21,6 @@
   import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
-  import { Variants } from "@iterbar/svelte";
   let {
     node,
     accessMode = undefined,
@@ -109,44 +108,6 @@
   {/if}
 {/snippet}
 
-{#snippet stageImage()}
-  <div class="flex w-full h-full p-4">
-    <div
-      class={cn(
-        "flex flex-1 min-w-0 items-center justify-center p-8 bg-bgs2 overflow-hidden",
-        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-      )}
-    >
-      {@render resolver(
-        cn(
-          "max-w-full max-h-full !object-contain shadow-sm",
-          $shape.isRounded ? "rounded-2xl" : "rounded-lg"
-        )
-      )}
-    </div>
-  </div>
-{/snippet}
-
-{#snippet darkImage()}
-  <div class="flex w-full h-full p-4">
-    <div
-      class={cn(
-        "relative flex flex-1 min-w-0 items-center justify-center px-10 pt-10 pb-16 bg-[#141518] overflow-hidden",
-        $shape.isRounded ? "rounded-3xl" : "rounded-xl"
-      )}
-    >
-      {@render resolver("max-w-full max-h-full !object-contain")}
-      {#if renderingDetails?.originalWidth}
-        <span
-          class="absolute bottom-4 left-1/2 -translate-x-1/2 px-3 h-7 flex items-center rounded-full bg-white/10 text-white/80 text-b3 whitespace-nowrap"
-        >
-          {@render sizeText()}
-        </span>
-      {/if}
-    </div>
-  </div>
-{/snippet}
-
 {#snippet printImage()}
   <div class="flex flex-col w-full h-full items-center justify-center gap-3 p-10">
     <div class="flex min-h-0 max-w-full items-center justify-center">
@@ -165,10 +126,6 @@
       {/if}
     </div>
   </div>
-{/snippet}
-
-{#snippet edgeImage()}
-  {@render resolver("!object-contain")}
 {/snippet}
 
 <div class="flex w-full h-full cw:mb-8 tp:otop:pt-12">
