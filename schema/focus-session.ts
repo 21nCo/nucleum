@@ -12,7 +12,7 @@ export function resolveSessionDate(value: unknown): Date | undefined {
     const nested = parseDateValue(record[key]);
     if (nested) return nested;
   }
-  if (typeof record.toString === "function") return parseDateValue(String(value));
+  return typeof record.toString === "function" ? parseDateValue(String(value)) : undefined;
 }
 
 function parseDateValue(value: unknown): Date | undefined {

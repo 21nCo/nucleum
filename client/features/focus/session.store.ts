@@ -157,6 +157,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     completion: Promise<IActiveSessionStore | undefined>;
   };
   private pendingStart?: Promise<boolean>;
+  private pendingQuickStart?: {
+    objectiveId: IRecordId;
+    result: Promise<boolean | undefined>;
+  };
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -1208,6 +1212,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   /** Starts the timer with the items left by all preceding list writes. */
   startSession(isQuickStart: boolean = false) {
     if (this.pendingStart) return this.pendingStart;
+    if (!isQuickStart && this.pendingQuickStart) {
+      return this.pendingQuickStart.result.then(() => false);
+    }
     const { currentSessionId } = this.get();
     this.pendingStart = focusItemsStore
       .withStableItems(() => {
@@ -1336,11 +1343,26 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     await this.startTask(taskId);
   }
 
-  /**
-   * Starts a quick start session for a given objective.
-   * @param objectiveId
-   */
-  async quickStart(objectiveId: IRecordId) {
+  /** Queues the full Quick Focus switch and shares consecutive requests for the same objective. */
+  quickStart(objectiveId: IRecordId) {
+    const previous = this.pendingQuickStart;
+    if (previous && isSameResource(previous.objectiveId, objectiveId)) {
+      return previous.result;
+    }
+    const result = Promise.resolve(previous?.result)
+      .catch(() => undefined)
+      .then(() => this.switchQuickFocus(objectiveId))
+      .finally(() => {
+        if (this.pendingQuickStart?.result === result) {
+          this.pendingQuickStart = undefined;
+        }
+      });
+    this.pendingQuickStart = { objectiveId, result };
+    return result;
+  }
+
+  /** Finishes the previous session, stages the objective and saves the new session. */
+  private async switchQuickFocus(objectiveId: IRecordId) {
     if (this.pendingStart) await this.pendingStart;
     const session = this.get();
     if (

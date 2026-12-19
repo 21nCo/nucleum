@@ -775,6 +775,50 @@ describe("stopping focus on the running session's own list", () => {
     }
   });
 
+  it("saves each overlapping Quick Focus start with its own objective", async () => {
+    const { activeSession, currentFocusItem, focusItemsStore } = stores;
+    const first = "objective:first";
+    const second = "objective:second";
+    const readSnapshot = () =>
+      datafn.kv.get<IActiveSessionStore>(Resource.pointSessionSnapshotv2);
+    const savedFirst: {
+      snapshot?: Awaited<ReturnType<typeof readSnapshot>>;
+      list?: IFocusItemsStore;
+    } = {};
+    finishFocus.mockImplementationOnce(async () => {
+      savedFirst.snapshot = await readSnapshot();
+      savedFirst.list = await readSavedFocusList();
+    });
+
+    let releaseSave!: () => void;
+    const held = new Promise<void>((resolve) => { releaseSave = resolve; });
+    const pending = focusItemsStore.withStableItems(() => held);
+    const firstStart = activeSession.quickStart(first);
+    const repeatedStart = activeSession.quickStart(first);
+    const secondStart = activeSession.quickStart(second);
+    releaseSave();
+    await pending;
+
+    expect(await Promise.all([firstStart, repeatedStart, secondStart])).toEqual([
+      true, true, true
+    ]);
+    expect(finishFocus).toHaveBeenCalledTimes(1);
+    expect(savedFirst.snapshot).toMatchObject({
+      isSessionRunning: true,
+      currentSessionId: expect.any(String),
+      currentFocusItem: { id: first }
+    });
+    expect(savedFirst.list).toMatchObject({
+      sessionId: savedFirst.snapshot?.currentSessionId,
+      items: [{ id: first }]
+    });
+    const secondSessionId = await readRunningSessionId();
+    expect(secondSessionId).not.toBe(savedFirst.snapshot?.currentSessionId);
+    expect(get(currentFocusItem)?.id).toBe(second);
+    expect(await readSnapshot()).toMatchObject({ currentFocusItem: { id: second } });
+    await expectSavedItems(secondSessionId, [second]);
+  });
+
   it.each([
     { first: "finish", second: "finish" },
     { first: "finish", second: "stop" },
