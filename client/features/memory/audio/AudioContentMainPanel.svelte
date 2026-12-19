@@ -263,7 +263,7 @@
       {/if}
     {:else if selectedView === AudioView.TRANSCRIPTION}
       {#if body?.transcription !== undefined && body?.initTranscription !== true}
-        <div class="cw:px-2 px-3 w-full h-full">
+        <div class="cw:px-2 px-3 w-full h-full userdata">
           {#if body.transcription && hasTimestamps(body.transcription)}
             <TranscriptionWithTimestamps
               transcription={searchQuery && searchQuery.length > 1

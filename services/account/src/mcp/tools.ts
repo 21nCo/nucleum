@@ -22,6 +22,7 @@ import {
   IDEMPOTENCY_ARGUMENT,
   SCOPES_METADATA,
   idempotencySchema,
+  updateIdempotencySchema,
   readAnnotations,
   toolResult,
   type JsonSchema,
@@ -126,7 +127,9 @@ function routeTool(
   const properties: Record<string, JsonSchema> = {
     ...(item ? { id: idSchema } : {}),
     ...fields,
-    ...(route.method === 'GET' ? {} : { [IDEMPOTENCY_ARGUMENT]: idempotencySchema })
+    ...(route.method === 'GET' ? {} : {
+      [IDEMPOTENCY_ARGUMENT]: route.method === 'PATCH' ? updateIdempotencySchema : idempotencySchema
+    })
   };
   const required = [
     ...(item ? ['id'] : []),
@@ -190,8 +193,11 @@ function toolDescription(route: Route, meta: RouteMeta, resourceDescription: str
   if (route.method === 'GET') return `${meta.summary}. ${meta.description}`;
   const scope = meta.description.match(/Requires [^.]+\./)?.[0] ?? '';
   const update = route.method === 'PATCH'
-    ? ' Sets only the fields given. Fails with `not_found` if the record is deleted, trashed or hidden before ' +
-      'the write lands, and with `conflict` if a reference field left out changes meanwhile; nothing changes then.'
+    ? ' Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, ' +
+      '`isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other ' +
+      'update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the ' +
+      'write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left ' +
+      'out changes meanwhile; nothing changes then.'
     : '';
   return `${meta.summary}. ${resourceDescription}${update} ${scope} Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe.`.replace(/\s+/g, ' ');
 }

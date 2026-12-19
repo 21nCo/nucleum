@@ -49,6 +49,7 @@ function matches(field: string, value: unknown, condition: unknown): boolean {
       case 'eq': return present && compare(field, value, operand) === 0;
       case 'gt': return present && compare(field, value, operand) > 0;
       case 'lt': return present && compare(field, value, operand) < 0;
+      case 'ne': return value !== operand;
       case 'in': return (operand as unknown[]).includes(value);
       case 'is_null': return present !== operand;
       case 'is_not_null': return present === operand;
@@ -446,9 +447,10 @@ describe('v1 routes on PostgreSQL-like storage', () => {
   });
 
   it.each([
-    { change: 'deleted', apply: (rows: Row[]) => rows.splice(rows.findIndex((row) => row.id === 'task:a'), 1) },
-    { change: 'trashed', apply: (rows: Row[]) => { rows[0].trashedAt = 1_700_000_000_000; } }
-  ])('answers 404 and changes nothing when the task is $change between the visibility check and the merge', async ({ change, apply }) => {
+    { change: 'deleted', status: 404, code: 'not_found', apply: (rows: Row[]) => rows.splice(rows.findIndex((row) => row.id === 'task:a'), 1) },
+    { change: 'trashed', status: 409, code: 'read_only', apply: (rows: Row[]) => { rows[0].trashedAt = 1_700_000_000_000; } },
+    { change: 'archived', status: 409, code: 'read_only', apply: (rows: Row[]) => { rows[0].isArchived = true; } }
+  ])('answers $status and changes nothing when the task is $change between the visibility check and the merge', async ({ change, status, code, apply }) => {
     const rows = [task('task:a', null)];
     const { services, mutations, hold } = createPostgresLikeServices(rows, {
       idempotencyStore: createMemoryRuntimeStores().atomicKv
@@ -461,10 +463,13 @@ describe('v1 routes on PostgreSQL-like storage', () => {
     const response = await send(services, '/v1/pointron/tasks/task:a', {
       method: 'PATCH', headers, body: JSON.stringify({ label: 'Renamed' })
     });
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(status);
     expect(response.headers.get('content-type')).toContain('application/problem+json');
-    expect(await response.json()).toMatchObject({ code: 'not_found' });
-    expect(mutations).toEqual([expect.objectContaining({ operation: 'merge', if: expect.objectContaining({ trashedAt: { is_null: true } }) })]);
+    expect(await response.json()).toMatchObject({ code });
+    expect(mutations).toEqual([expect.objectContaining({
+      operation: 'merge',
+      if: expect.objectContaining({ trashedAt: { is_null: true }, isArchived: { ne: true } })
+    })]);
     expect(rows.filter((row) => row.label === 'Renamed')).toEqual([]);
     expect(rows).toHaveLength(change === 'deleted' ? 0 : 1);
   });

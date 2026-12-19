@@ -4,11 +4,7 @@ import view from "@21n/ui/environment/view.store";
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
 import { accessTrail } from "@nucleum/shell/navigator/access-trail.store";
 import { navigation } from "./navigation";
-import {
-  closeTopBarLayer,
-  closeTopLayer,
-  minimizeFullScreen
-} from "./top-layer";
+import { closeTopBarLayer, closeTopLayer } from "./top-layer";
 import { createTestHistory } from "./navigation-history.test.setup";
 
 vi.mock("@nucleum/shared-state/preferences/ui-state/uiState.store", async () =>
@@ -169,13 +165,13 @@ describe("reopening a page opened straight into full screen", () => {
     expect(index).toBeGreaterThanOrEqual(0);
     const length = history.entries.length;
     navigation.openTrailNode(index);
-    expect(history.entries.length).toBe(length);
+    expect(history.entries).toHaveLength(length);
     expect(params().get(AccessMode.PAGE)).toBe("node:item");
   }
 
   it.each([
     ["the top-left button", () => closeTopBarLayer()],
-    ["the actions menu", () => minimizeFullScreen()],
+    ["the actions menu", () => navigation.minimizeFullScreen()],
     ["Escape", () => closeTopLayer({ isIncludePanel: true })]
   ])("keeps where it came from, so %s returns there", (_, minimize) => {
     const origin = maximizeSpaceItem();

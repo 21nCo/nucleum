@@ -18,6 +18,7 @@
   import { installApplicationHosts } from "@nucleum/composition/configure-hosts";
   import type { Snippet } from "svelte";
   import { onMount, onDestroy, setContext } from "svelte";
+  import { derived, get } from "svelte/store";
   import { PRODUCT_NAV_CONTEXT } from "@nucleum/shell/navigation/product-nav-context";
   import { page } from "$app/stores";
 
@@ -47,6 +48,13 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { cn } from "@21n/ui/environment/presentation";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+  import {
+    analyticsAccountNamespace,
+    createAnalyticsConsent,
+    createDatafnAnalyticsPreferenceReader
+  } from "@nucleum/composition/layers/telemetry/analytics-consent";
+  import { Resource } from "@nucleum/datafn/resource.enum";
   import MetadataLayer from "@nucleum/shell/layers/MetadataLayer.svelte";
   import { installPosthogTelemetry } from "@nucleum/client/runtime/telemetry/posthog";
   import dynamicProductData from "$lib/product.json";
@@ -56,7 +64,12 @@
     resolveGlobalViewActions
   } from "@nucleum/composition/global-commands";
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
-  import { updateNucleumDatafnConnectivity } from "@nucleum/datafn/datafn.store";
+  import {
+    datafn,
+    datafnRuntime,
+    nucleumDatafnStatus,
+    updateNucleumDatafnConnectivity
+  } from "@nucleum/datafn/datafn.store";
 
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import {
@@ -82,9 +95,25 @@
   const productConfig = resolveProductConfig();
   setContext(PRODUCT_NAV_CONTEXT, productConfig);
 
+  const isAnalyticsEnabled = createAnalyticsConsent({
+    app: appStore,
+    preferences: userPreferences,
+    status: nucleumDatafnStatus,
+    readPreference: createDatafnAnalyticsPreferenceReader({
+      getRuntime: () => get(datafnRuntime),
+      currentNamespace: () => datafn.currentNamespace(),
+      readStoredPreferences: () => datafn.kv.get(Resource.globalPreferences)
+    })
+  });
+  const pathname = derived(page, ($page) => $page.url.pathname);
+  const authorizedAnalytics = derived(
+    [isAnalyticsEnabled, analyticsAccountNamespace, nucleumDatafnStatus],
+    ([enabled, namespace, status]) =>
+      enabled && namespace !== null && namespace === status.namespace
+  );
   onMount(() => {
     if (import.meta.env.VITE_NATIVE_EMBED !== "true")
-      return installPosthogTelemetry();
+      return installPosthogTelemetry(authorizedAnalytics, pathname);
   });
 
   onMount(async () => {

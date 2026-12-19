@@ -7,6 +7,23 @@
 - `npm run check:no-new-inline-comments -- --base <ref>`: added script comments.
   Without a base override, the check uses the merge base with `origin/dev`
   if that ref exists and `HEAD` otherwise.
+- `npm run check:ui-kit-components -- --base <ref>`: raw `<button>`, `<input>`,
+  `<select>` and `<textarea>`, native `title=` tooltips, arbitrary `text-[..]`
+  sizes and `z-[..]` values, and hand-rolled portals or `fixed inset-0` overlays
+  that a change adds in Svelte and TS files under `client/`, `apps/` and
+  `extensions/`, outside `client/ui` and tests. Comments don't count, and
+  neither do element names written inside attribute values or braced
+  expressions; style tokens are also skipped in Svelte text content and in
+  prose attributes (`title`, `alt`, `placeholder`, `label`, `aria-*`). Per file and rule it counts only violations
+  above the base, so existing ones and moved (even unstaged) or edited lines
+  pass. A genuine exception carries a `ui-kit-exempt: <reason>` comment
+  (`<!-- ... -->` in markup, `//` in scripts and inside tags): it covers its own
+  line, the next line and, when either is inside a tag, the whole tag. Without
+  `--base` it compares with the merge base with `origin/dev`, and skips with
+  a warning when that ref is missing; CI runs it as the `ui-kit-components`
+  job of the UI kit components workflow. `npm run report:ui-kit-components`
+  lists every existing violation and counts every valid escape comment,
+  used or not (`--report --json` for JSON).
 - `node tools/check/architecture.mjs --graph`: observed resolved imports, including type-only and app-host edges.
 
 The owner matrix is acyclic; neither file-level cycles nor aggregate npm peer

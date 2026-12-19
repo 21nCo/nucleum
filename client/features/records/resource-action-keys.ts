@@ -56,13 +56,17 @@ export function resolveResourceActionKey(
  */
 export function withResourceActionKeys(menu: IContextMenu): IContextMenu {
   if (!areSingleKeyShortcutsEnabled()) return menu;
-  return menu.map((group) => ({
-    ...group,
-    items: group.items.map((item) => {
-      const hotKey = resolveResourceActionKey(item.value);
-      return hotKey ? { ...item, hotKey } : item;
-    })
-  }));
+  return menu.map((group) =>
+    group.option
+      ? group
+      : {
+          ...group,
+          items: group.items.map((item) => {
+            const hotKey = resolveResourceActionKey(item.value);
+            return hotKey ? { ...item, hotKey } : item;
+          })
+        }
+  );
 }
 
 /**

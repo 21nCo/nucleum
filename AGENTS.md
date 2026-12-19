@@ -72,22 +72,23 @@ Agents MUST prevent exposure of credentials or sensitive data. Environment confi
 
 ### Local Debugging & Observability
 
-- Use Caddy HTTPS product hosts for browser debugging, not raw localhost, unless the task explicitly targets localhost behavior:
-  - Nucleum: `https://local.nucleum.app` -> `localhost:5050`.
-  - Pointron: `https://local.pointron.app` -> `localhost:5001`.
-  - Memotron: `https://local.memotron.app` -> `localhost:5002`.
-- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through Caddy. For Nucleum local single-region debugging, start the account service with:
+- Use local HTTPS product hosts through DevFn's shared Caddy (`devfn.config.json`, `@devfn/cli >=0.2.0`) — or the legacy repository `Caddyfile` until cut-over — rather than raw localhost, unless the task explicitly targets localhost behavior:
+  - Nucleum: `https://local.nucleum.app` -> leased port (preferred `127.0.0.1:5050`).
+  - Pointron: `https://local.pointron.app` -> leased port (preferred `127.0.0.1:5001`).
+  - Memotron: `https://local.memotron.app` -> leased port (preferred `127.0.0.1:5002`).
+  - On macOS without `devfn forward-443` installed, DevFn's loopback-only Caddy serves on `:8443` (`DEVFN_PROXY_HTTPS_PORT=8443`); once `devfn forward-443` is installed after cut-over, the same hosts answer on port 443 without a port suffix. All 15 local names resolve to `127.0.0.1` and `::1` via public DNS (never edit `/etc/hosts`). Trust DevFn's shared Caddy internal CA once for browser and Chrome-extension QA; DevFn never stops or adopts a Caddy it did not start.
+- Before diagnosing a local app screen as a frontend bug, verify the account backend is reachable through the local HTTPS proxy. Start the stack with DevFn (`npx @devfn/cli up --profile local-node`) or run the account service directly:
   ```bash
   npm --workspace @21n/account-service run dev:local
   ```
-- For cloud-user, login, local-sync, or DataFn failures, check the Caddy-fronted account endpoints first:
+- For cloud-user, login, local-sync, or DataFn failures, check the proxied account endpoints first (append `:8443` to both URLs and the `Origin` header on macOS before `devfn forward-443` is installed):
   ```bash
   curl -k -i https://account-insouth-local.nucleum.app/auth/session
   curl -k -i -X OPTIONS https://account-insouth-local.nucleum.app/datafn/query \
     -H 'Origin: https://local.nucleum.app' \
     -H 'Access-Control-Request-Method: POST'
   ```
-  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin: https://local.nucleum.app`.
+  Healthy local signals include `/auth/session` returning an HTTP response from the account service, DataFn preflights returning `204`, and `access-control-allow-origin` matching the active local origin (`https://local.nucleum.app` or `https://local.nucleum.app:8443`).
 - Do not confuse the local account API upstream with the debug-sink upstream:
   - `https://account-insouth-local.<product-domain>/debug-sink/*` routes to `localhost:8790`.
   - Normal `/auth/*` and `/datafn/*` account-service traffic routes to `localhost:8787` for `insouth`, `localhost:8788` for `useast`, and `localhost:8789` for `euwest`.
@@ -109,6 +110,7 @@ For more developer specific information, overrides -> check `local-context.md`
 - Run `npm run check:no-new-inline-comments` to check changed script lines for inline comments.
 - Add concise JSDoc comments for exported symbols, public APIs, and functions whose purpose or constraints are not immediately obvious from the implementation.
 - Honor accessibility and UX patterns by reusing primitives from `@21n/ui/elements` and domain-neutral compositions from `@21n/ui/compositions`. Connect them to preferences, app state, and workflows only from the owning application, shell, or feature layer.
+- Build every control from `@21n/ui`: no raw `<button>`, `<input>`, `<select>` or `<textarea>`, native `title=` tooltips, arbitrary `text-[..]` sizes or `z-[..]` values, or hand-rolled portals and overlays outside `client/ui`. `npm run check:ui-kit-components` (part of `check:static` and the `ui-kit-components` job in the UI kit components workflow) blocks new ones; mark a genuine exception with a `ui-kit-exempt: <reason>` comment on the line, on the line above, or inside the tag.
 - Follow naming conventions (`camelCase` for functions, `PascalCase` for components, enums colocated with their owning feature, primitive, runtime, or schema).
 
 ### Frontend Guidelines
@@ -181,7 +183,7 @@ For more developer specific information, overrides -> check `local-context.md`
 - Any agent fixing issues or bugs, or working on new features, MUST NOT modify existing Playwright or unit tests unless the master explicitly permits each modification.
 - Exception (master decision 2026-12-02): an agent MAY change existing Playwright or unit tests only to remove duplication, by moving repeated setup into `beforeEach`, a file-local factory or a shared helper, or by folding copies into a table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright), when every existing case and assertion still runs with the same inputs and expectations. Dropping, skipping or weakening a test, or changing what it checks, still needs the master's permission.
 - Agents MUST NOT modify user-facing UI or functionality unless the master explicitly confirms the change.
-- Agents MAY add new Playwright or unit tests when working on new features, including a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright) that leaves the existing rows and the shared test body unchanged.
+- Agents MAY add new Playwright or unit tests without asking, in new test files or as new cases in existing ones: new tests, new `it`/`test` blocks, new assertions inside new cases, and a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright) that leaves the existing rows and the shared test body unchanged (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception above, changing or removing an existing assertion, fixture, expectation or check in an existing test still needs the master's explicit permission.
 
 ## Workflow Expectations
 
@@ -196,6 +198,12 @@ For more developer specific information, overrides -> check `local-context.md`
 The Nucleum constitution supersedes conflicting process documents for automated agents. Amendments require maintainer approval, an updated Sync Impact Report, and simultaneous updates to dependent templates. Versioning follows semantic rules: MAJOR for principle removals or redefinitions, MINOR for added principles or material scope expansions, PATCH for clarifications. Compliance is reviewed during major feature plans and code reviews; violations must be remediated before merge.
 
 ### Sync Impact Report
+
+- Version change: 1.13.2 to 1.14.0.
+- Widened the rule on adding tests: any task, not only new-feature work, may add new test cases to existing test files without master permission (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception, changing or removing an existing assertion, fixture, expectation or check still needs it. No user-facing behavior authorization rules changed.
+
+- Version change: 1.13.1 to 1.13.2.
+- Clarified the Local Debugging & Observability guidance to document DevFn 0.2.0 shared local HTTPS Caddy routing (`devfn.config.json`), `:8443` macOS fallback URLs prior to `devfn forward-443`, and coexistence with the retained legacy `Caddyfile` until cut-over (TIDY-482). No principle, test, or user-facing behavior authorization rules changed.
 
 - Version change: 1.13.0 to 1.13.1.
 - Enforced the inline-comment rule on changed TypeScript, JavaScript, and Svelte script lines through the static checks. The JSDoc requirement remains in Principle IV.
@@ -255,7 +263,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.13.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-16
+**Version**: 1.14.0 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-19
 
 ## Agent hooks (Entire)
 

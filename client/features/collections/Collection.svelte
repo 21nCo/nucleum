@@ -74,7 +74,7 @@
   import { Action } from "@nucleum/client/config/action.enum";
   import InlineSearchBar from "@21n/ui/elements/InlineSearchBar.svelte";
   import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
-  import { registerCollectionEditFinisher } from "@nucleum/features/collections/collection-edit-finish";
+  import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import ComponentEmbedLayer from "@nucleum/shell/layers/ComponentEmbedLayer.svelte";
   import { Product } from "@nucleum/client/config/product.type";
@@ -412,31 +412,15 @@
   }
 
   /**
-   * Saves the title typed in edit mode. Done awaits it before leaving edit
-   * mode, and it is registered as the collection's edit mode finisher so
-   * other ways out, such as the edit mode shortcut, save it first too.
+   * Leaves edit mode once the collection's title editors have saved their
+   * drafts; a failed save keeps edit mode open.
    */
-  async function saveEditedLabel() {
-    const label = $collection.label?.trim();
-    if (label) {
-      await collection.modify({ label });
-    }
+  function closeEditMode() {
+    const id = $collection.id?.toString();
+    const close = () => collection.toggleEditMode(false);
+    if (id) void finishEditMode(id, close);
+    else close();
   }
-
-  async function closeEditMode() {
-    await saveEditedLabel();
-    collection.toggleEditMode(false);
-  }
-
-  const collectionId = $derived($collection.id?.toString());
-
-  $effect(() => {
-    if (!collectionId) return;
-    return registerCollectionEditFinisher(collectionId, {
-      isInEditMode: () => Boolean($collection.isInEditMode),
-      saveTitle: saveEditedLabel
-    });
-  });
 
   async function onViewSwitch() {
     logger.log({ at: "onViewSwitch", selectedViewId });

@@ -11,7 +11,6 @@ import {
   PopoverTriggerMethod
 } from "@21n/ui/actions/popover.type";
 import { detectTouchDevice } from "@21n/shared-utils/browser-platform";
-import { getEventPath } from "@21n/ui/actions/interaction-dom";
 import { renderMdAsHtml } from "@21n/ui/elements/markdown/markdown.utils";
 
 interface TooltipReturn {
@@ -893,57 +892,22 @@ export function popover(node: HTMLElement, params: PopoverParams) {
   }
 
   /**
-   *
-   *
-   * Temp disabling svg and path click handling - unable to reliably detect for svg elements
-   *
-   * @param event
-   * @returns
+   * Hides the popover on a click outside it and its trigger. Clicks on an
+   * element marked to keep popovers open, such as a submenu opened from this
+   * one, leave it open. Clicks on `svg` and `path` elements are ignored for
+   * now, since they can't be placed reliably inside or outside.
    */
   function handleOutsideClickv2(event: MouseEvent): void {
-    const targetNode = event.target;
-    if (
-      !popoverElement ||
-      !node ||
-      !(targetNode instanceof Node) ||
-      targetNode.nodeName === "PLASMO-CSUI"
-    )
-      return;
-
-    const target =
-      targetNode instanceof Element ? targetNode : targetNode.parentElement;
-    if (!target) return;
+    const target = resolveClickTarget(event);
+    if (!target || !popoverElement || !node) return;
     if (target.closest(`[${POPOVER_KEEP_OPEN_ATTRIBUTE}]`)) return;
-    const path = event.composedPath?.() ?? getEventPath(event);
-    if (target.tagName.toLowerCase() === "path") {
-      const svgParent = target.closest("svg");
-      // console.log("svgParent", path, svgParent);
-      if (svgParent) {
-        if (node.contains(svgParent) || popoverElement.contains(svgParent)) {
-          return;
-        }
-      } else if (path) {
-        const isInsideNodeOrPopover = path.some(
-          (element) =>
-            element instanceof SVGElement ||
-            (element instanceof Node &&
-              (node.contains(element) ||
-                popoverElement?.contains(element)))
-        );
-        if (isInsideNodeOrPopover) {
-          return;
-        }
-      }
-    }
-
+    const tagName = target.tagName.toLowerCase();
+    if (tagName === "path" || tagName === "svg") return;
     if (
       !popoverElement.contains(target) &&
       !node.contains(target) &&
-      !target.getAttribute("data-popover-id") &&
-      target.tagName.toLowerCase() !== "path" &&
-      target.tagName.toLowerCase() !== "svg"
+      !target.getAttribute("data-popover-id")
     ) {
-      // console.log("hidePopover - outside click", target);
       hidePopover("outside click");
     }
   }
@@ -1107,3 +1071,18 @@ export function popover(node: HTMLElement, params: PopoverParams) {
 }
 
 export { PopoverTriggerMethod as TriggerMethod };
+
+/**
+ * The element a document click landed on, or its parent for a text node.
+ * Undefined for clicks inside a browser extension's overlay, which are never
+ * outside clicks.
+ */
+function resolveClickTarget(event: MouseEvent): Element | undefined {
+  const targetNode = event.target;
+  if (!(targetNode instanceof Node) || targetNode.nodeName === "PLASMO-CSUI") {
+    return undefined;
+  }
+  return targetNode instanceof Element
+    ? targetNode
+    : (targetNode.parentElement ?? undefined);
+}

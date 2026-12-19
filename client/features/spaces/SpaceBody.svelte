@@ -183,7 +183,12 @@
     $letterTarget?.id === spaceId && $letterTarget.pane.id === pane.id
   );
 
+  /**
+   * Switches the space layout. Edit mode belongs to the layout it was opened
+   * in, so switching to another layout leaves it.
+   */
   function changeView(next: SpaceView) {
+    if (next !== view && $store?.isInEditMode) store.setEditMode(false);
     viewStore.updateView(next);
   }
 
@@ -327,14 +332,16 @@
 {:else if view === SpaceView.WALL}
   <SpaceWall {spaceId} focusChain={ancestors} {header} {onFocusSpace} />
 {:else}
-  <SpaceSideNav
-    bind:this={sideNav}
-    {spaceId}
-    focusChain={ancestors}
-    {isEmbedded}
-    {header}
-    {onFocusSpace}
-  />
+  {#key `${spaceId}/${isEmbedded}`}
+    <SpaceSideNav
+      bind:this={sideNav}
+      {spaceId}
+      focusChain={ancestors}
+      {isEmbedded}
+      {header}
+      {onFocusSpace}
+    />
+  {/key}
 {/if}
 
 {#if isLoaded && $store?.isInEditMode}

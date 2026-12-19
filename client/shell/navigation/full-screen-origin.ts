@@ -3,6 +3,19 @@ import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
 
 /**
+ * Whether the overlay in `searchParams` is the one shown in full screen, so a
+ * page opened over it is covered by that overlay's full screen: the page
+ * inherits its `max`, which stays with the overlay.
+ */
+export function isCoveredByFullScreenOverlay(
+  searchParams: URLSearchParams,
+  fullScreenPath: string | undefined = fullScreen.get().path
+) {
+  const overlay = searchParams.get(AccessMode.OVERLAY);
+  return !!overlay && overlay === fullScreenPath;
+}
+
+/**
  * Whether the open page owns full screen: `max` is on with a page open, and
  * it is not the full screen of an overlay the page was opened over. A page
  * over a full screen overlay closes back to that overlay, still in full
@@ -12,11 +25,10 @@ export function isPageFullScreenOwner(
   searchParams: URLSearchParams,
   fullScreenPath: string | undefined = fullScreen.get().path
 ) {
-  const overlay = searchParams.get(AccessMode.OVERLAY);
   return (
     !!searchParams.get(AccessMode.PAGE) &&
     !!searchParams.get(AppSearchParam.MAX) &&
-    !(!!overlay && overlay === fullScreenPath)
+    !isCoveredByFullScreenOverlay(searchParams, fullScreenPath)
   );
 }
 
@@ -29,10 +41,9 @@ export function isPageOpenedInFullScreen(
   searchParams: URLSearchParams,
   fullScreenPath: string | undefined = fullScreen.get().path
 ) {
-  const overlay = searchParams.get(AccessMode.OVERLAY);
   return (
     !!searchParams.get(AppSearchParam.MAX_OPENED) &&
     !!searchParams.get(AccessMode.PAGE) &&
-    !(!!overlay && overlay === fullScreenPath)
+    !isCoveredByFullScreenOverlay(searchParams, fullScreenPath)
   );
 }

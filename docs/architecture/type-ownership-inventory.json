@@ -9695,9 +9695,7 @@
         "CustomNestedStackProps",
         "CustomLambdaNestedStackProps",
         "CustomLambdaNestedStackPropsV2",
-        "CustomDatabaseNestedStackProps",
-        "CustomFilesNestedStackProps",
-        "CustomFilesLambdaNestedStackProps"
+        "CustomDatabaseNestedStackProps"
       ],
       "consumers": [
         "deployment/cdk/backend.ts",
@@ -9705,9 +9703,6 @@
         "deployment/cdk/database/databaseStack.ts",
         "deployment/cdk/database/masterDbStack.ts",
         "deployment/cdk/server/accountLambdaFunctions.ts",
-        "deployment/cdk/server/fileRegionalStack.ts",
-        "deployment/cdk/server/filesLambdaFunctions.ts",
-        "deployment/cdk/server/lessFilesRegionalStack.ts",
         "deployment/cdk/server/lessRegionalStack.ts",
         "deployment/cdk/server/memotronLambdaFunctions.ts",
         "deployment/cdk/server/pointronLambdaFunctions.ts",
@@ -9731,8 +9726,7 @@
         "IEnvironment",
         "ILambdaEnvironmentVariables",
         "IDatabaseEnvironmentVariables",
-        "IBaseEnvironmentVariables",
-        "IFilesEnvironmentVariables"
+        "IBaseEnvironmentVariables"
       ],
       "consumers": [
         "deployment/cdk/backend.ts",
@@ -9740,8 +9734,6 @@
         "deployment/cdk/database/databaseRegionalStack.ts",
         "deployment/cdk/database/databaseStack.ts",
         "deployment/cdk/database/masterDbStack.ts",
-        "deployment/cdk/server/fileRegionalStack.ts",
-        "deployment/cdk/server/lessFilesRegionalStack.ts",
         "deployment/cdk/server/lessRegionalStack.ts",
         "deployment/cdk/server/memotronLambdaFunctions.ts",
         "deployment/cdk/types/customNestedStackProps.type.ts"

@@ -9,7 +9,10 @@ export function renderWranglerConfig(serviceRoot, config, environment, options =
     ...config,
     main: toPosixPath(path.relative(outputDir, path.join(serviceRoot, config.main ?? 'dist/worker.js')))
   };
-  const source = renderConfig(generatedConfig, environment, { includeRoutes });
+  const source = renderConfig(generatedConfig, environment, {
+    includeRoutes,
+    localHttpsPort: options.localHttpsPort
+  });
   const suffix = includeRoutes ? 'with-routes' : 'deploy';
   const outputPath = path.join(outputDir, `wrangler.${environment}.${suffix}.toml`);
   fs.writeFileSync(outputPath, source);
@@ -37,7 +40,13 @@ export function renderConfig(config, environment, options = {}) {
 
   for (const regionId of Object.keys(config.regions)) {
     if (!envConfig.regions[regionId]) continue;
-    lines.push(...renderRegionalEnvironment(config, environment, regionId, { includeRoutes }), '');
+    lines.push(
+      ...renderRegionalEnvironment(config, environment, regionId, {
+        includeRoutes,
+        localHttpsPort: options.localHttpsPort
+      }),
+      ''
+    );
   }
 
   return `${lines.join('\n').trimEnd()}\n`;
@@ -128,20 +137,20 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   const regionRecords = Object.keys(config.regions).flatMap((id) =>
     productDomains(config).map((domain) => ({
       regionId: id,
-      authority: accountAuthority(config, environment, id, domain),
+      authority: accountAuthority(config, environment, id, domain, options),
       hosts: [accountHost(config, environment, id, domain)],
       domain: cookieDomain(envConfig, domain),
       cookie: { domain: cookieDomain(envConfig, domain) }
     }))
   );
-  const corsOrigins = webOrigins(config, environment, envConfig);
+  const corsOrigins = webOrigins(config, environment, envConfig, options);
   const oauthReturnTo = [...corsOrigins, ...(config.nativeOAuthSchemes ?? [])];
   const oauthRedirectUris = ['google', 'apple'].map((provider) => [
     provider,
     Object.keys(config.regions)
       .flatMap((id) =>
         productDomains(config).map((domain) =>
-          `${accountAuthority(config, environment, id, domain)}/auth/social/callback/${provider}`
+          `${accountAuthority(config, environment, id, domain, options)}/auth/social/callback/${provider}`
         )
       )
       .join(',')
@@ -164,7 +173,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
     kv('DATAFN_OPENSEARCH_INDEX_PREFIX', `nucleum_${environment}_${regionId}`),
-    kv('ACCOUNT_AUTHORITY', accountAuthority(config, environment, regionId)),
+    kv('ACCOUNT_AUTHORITY', accountAuthority(config, environment, regionId, config.accountDomain, options)),
     kv('ACCOUNT_COOKIE_DOMAIN', cookieDomain(envConfig, config.accountDomain)),
     kv('ACCOUNT_CORS_ORIGINS', corsOrigins.join(',')),
     kv('ACCOUNT_REGIONS_JSON', JSON.stringify(regionRecords)),
@@ -415,10 +424,38 @@ function lookupEnvironments(config, selectedEnvironment) {
   return [...entries.values()];
 }
 
-function webOrigins(config, environment, envConfig) {
+function resolveLocalHttpsPort(environment, options = {}) {
+  if (environment !== 'local') {
+    return undefined;
+  }
+  const raw = options?.localHttpsPort ?? process.env.ACCOUNT_LOCAL_HTTPS_PORT;
+  const trimmed = raw === undefined || raw === null ? '' : String(raw).trim();
+  if (!trimmed || trimmed === '443') {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    return undefined;
+  }
+  return String(parsed);
+}
+
+function webOrigins(config, environment, envConfig, options = {}) {
   const origins = productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
+  const localHttpsPort = resolveLocalHttpsPort(environment, options);
+  if (environment === 'local') {
+    const localPorts = new Set(['8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
+    for (const port of localPorts) {
+      origins.push(...productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}:${port}`));
+    }
+  }
   if (envConfig.includeLocalWebOrigins && environment !== 'local') {
-    origins.push(...productDomains(config).map((domain) => `https://local.${domain}`));
+    origins.push(
+      ...productDomains(config).flatMap((domain) => [
+        `https://local.${domain}`,
+        `https://local.${domain}:8443`
+      ])
+    );
   }
   origins.push('tauri://localhost');
   return origins;
@@ -452,8 +489,10 @@ function productDomains(config) {
   return Array.from(new Set(Object.values(config.productDomains ?? { default: config.accountDomain }).filter(Boolean)));
 }
 
-function accountAuthority(config, environment, regionId, domain = config.accountDomain) {
-  return `https://${accountHost(config, environment, regionId, domain)}`;
+function accountAuthority(config, environment, regionId, domain = config.accountDomain, options = {}) {
+  const localHttpsPort = resolveLocalHttpsPort(environment, options);
+  const portSuffix = localHttpsPort ? `:${localHttpsPort}` : '';
+  return `https://${accountHost(config, environment, regionId, domain)}${portSuffix}`;
 }
 
 function accountHost(config, environment, regionId, domain = config.accountDomain) {

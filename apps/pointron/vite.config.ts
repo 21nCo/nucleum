@@ -20,7 +20,12 @@ process.env.VITE_PRODUCT ||= "pointron";
 export default defineConfig({
   define: { __HIGHLIGHT_GRAMMAR_ALIASES__: highlightGrammarAliases },
   server: {
-    allowedHosts: ["local.pointron.app", "pointron.21n.dev"],
+    allowedHosts: [
+      "local.pointron.app",
+      "debug-pre.pointron.app",
+      "pointron.21n.dev",
+      ".localhost"
+    ],
     fs: {
       deny: devServerFsDeny
     }

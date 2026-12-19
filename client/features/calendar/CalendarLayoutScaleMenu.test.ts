@@ -65,7 +65,6 @@ function scaleMenuGroup(onChange: (value: unknown) => void) {
   return (): IContextMenuGroup[] => [
     {
       group: "scale",
-      items: [],
       option: {
         label: "Scale",
         options: SCALES.map((value) => ({ value, label: value })),
@@ -210,6 +209,30 @@ describe("CalendarLayout scale in the overflow menu", () => {
     await fireEvent.click(day);
 
     expect(onChange).toHaveBeenCalledWith("DAY");
+  });
+
+  it("offers and keys only the scales the classic calendar renders", async () => {
+    expect(import.meta.env.DEV).toBe(true);
+    view.refresh(760, 900);
+    const onScaleSelection = vi.fn();
+    const { component } = render(ClassicCalendarHeaderLeftOptions, {
+      props: { isScaleInMenu: true, isScopeHidden: true, onScaleSelection }
+    });
+    const values = (
+      component as unknown as {
+        resolveScaleMenuGroup: () => IContextMenuGroup[];
+      }
+    )
+      .resolveScaleMenuGroup()[0]
+      .option?.options.map((option) => option.value);
+
+    expect(values).toEqual(["DAY", "WEEK", "MONTH", "YEAR"]);
+    await fireEvent.keyDown(window, { key: "e" });
+    expect(onScaleSelection).not.toHaveBeenCalled();
+    await fireEvent.keyDown(window, { key: "y" });
+    expect(onScaleSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ detail: "YEAR" })
+    );
   });
 
   it("shows no inline scale while the scale is in the menu", () => {
