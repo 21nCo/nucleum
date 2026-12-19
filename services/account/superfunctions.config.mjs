@@ -1,4 +1,5 @@
 import { defineConfig } from '@superfunctions/cli';
+import { getSchema as getBillFnSchema } from '@billfn/core';
 import { getSchema as getFileFnSchema } from '@filefn/server';
 import { authfn, authFnPlugins } from 'authfn';
 import { authFnApiKeyPlugin } from '@authfn/api-keys';
@@ -59,6 +60,21 @@ export const filefnSchemaSource = {
   },
   config: { namespace: 'filefn' },
   getSchema: () => getFileFnSchema({ namespace: 'filefn' })
+};
+
+/**
+ * BillFn schema source for `superfunctions generate-schema --library billfn`.
+ * BillFn tables live in the regional account Postgres (`DATABASE_URL`) beside
+ * AuthFn, with the `billfn` table prefix that `createBillFn({ namespace:
+ * 'billfn' })` reads and writes.
+ */
+export const billfnSchemaSource = {
+  [Symbol.for('superfunctions.app')]: {
+    libraryName: 'billfn',
+    packageName: '@billfn/core'
+  },
+  config: { namespace: 'billfn' },
+  getSchema: () => getBillFnSchema({ namespace: 'billfn' })
 };
 
 export default defineConfig({

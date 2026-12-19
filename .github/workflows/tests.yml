@@ -104,6 +104,8 @@ jobs:
         run: npm ci --legacy-peer-deps --ignore-scripts
       - name: AuthFn migration history (disposable Docker PostgreSQL)
         run: npm --workspace @21n/account-service run test:authfn:migrations
+      - name: BillFn migration history (disposable Docker PostgreSQL)
+        run: npm --workspace @21n/account-service run test:billfn:migrations
       - name: DataFn focus KV isolation and migration (disposable Docker PostgreSQL)
         run: npm --workspace @21n/account-service run test:datafn:postgres
 
