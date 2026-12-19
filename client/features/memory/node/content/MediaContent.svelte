@@ -330,6 +330,10 @@
     >
       {#if $node.contentType === NodeType.IMAGE && $shape.isFramed}
         {@render printImage()}
+      {:else if $node.contentType === NodeType.WEB_TEXT_BOOKMARK}
+        <div class="flex w-full h-full items-center justify-center">
+          {@render clipCard()}
+        </div>
       {:else if $node.contentType === NodeType.WEB_SCREENSHOT && $shape.isFramed}
         {@render printScreenshot()}
       {:else if $node.contentType === NodeType.WEB_PAGE && $shape.isFramed}
@@ -351,26 +355,8 @@
             default="card"
           />
         </div>
-      {:else if ($node.contentType === NodeType.WEB_TEXT_BOOKMARK || $node.contentType === NodeType.KINDLE_HIGHLIGHT) && $shape.isFramed}
+      {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT && $shape.isFramed}
         <div class="flex w-full h-full items-center justify-center">
-          {#if $node.contentType === NodeType.WEB_TEXT_BOOKMARK}
-            <Variants
-              slot="text-clip-view"
-              variants={{
-                quote: { snippet: clipQuote },
-                context: { snippet: clipContext },
-                card: { snippet: clipCard },
-                today: { snippet: todayContent }
-              }}
-              descriptions={{
-                quote: "After Literal: the passage as a large serif quote with a bar in its highlight colour and a source chip",
-                context: "After mymind and Voicenotes: the passage highlighted inside the text around it, in a reading card",
-                card: "After Matter: a card with the source on top, the passage, and a footer with when it was saved and actions",
-                today: "Today's clip, for comparison"
-              }}
-              default="quote"
-            />
-          {:else}
             <Variants
               slot="kindle-highlight-view"
               variants={{
@@ -387,7 +373,6 @@
               }}
               default="quote"
             />
-          {/if}
         </div>
       {:else if mediaKind && $shape.isFramed}
         <Variants
