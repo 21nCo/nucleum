@@ -209,9 +209,15 @@ function scanMarkup(markup, svelte, at) {
   const found = [];
   const tags = [];
   const proseRanges = [];
+  let text = 0;
+  const endText = (at) => {
+    if (svelte && at > text) proseRanges.push([text, at]);
+  };
   for (let i = 0; i < markup.length; i++) {
     if (svelte && markup[i] === "{") {
+      endText(i);
       i = expressionEnd(markup, i) - 1;
+      text = i + 1;
       continue;
     }
     if (markup[i] !== "<") continue;
@@ -219,24 +225,33 @@ function scanMarkup(markup, svelte, at) {
       markup.slice(i, i + 64)
     )?.[1];
     if (!name) continue;
+    endText(i);
     const start = i + name.length + 1;
     const { end, names } = readTag(markup, start);
     const raw = markup.slice(start, end);
     tags.push([i, end]);
-    if (/^[a-z][a-z0-9-]*$/.test(name)) {
+    const element =
+      name === "svelte:element"
+        ? /^(?:["']([a-z][a-z0-9-]*)["']|\{\s*(["'`])([a-z][a-z0-9-]*)\2\s*\})$/
+            .exec(attributeValues(raw, names, "this")[0]?.text.trim() ?? "")
+            ?.filter(Boolean)
+            .pop()
+        : /^[a-z][a-z0-9-]*$/.test(name) && name;
+    if (element) {
       const hidden =
-        name === "input" &&
+        element === "input" &&
         attributeValues(raw, names, "type").some((value) =>
-          /^(?:["']hidden["']|\{\s*(["'`])hidden\1\s*\}|hidden)$/.test(
+          /^(?:["']hidden["']|\{\s*(["'`])hidden\1\s*\}|hidden)$/i.test(
             value.text.trim()
           )
         );
-      if (controlTags.has(name) && !hidden)
-        found.push(at("raw-control", i, `<${name}>`));
-      const title = /(?:^|\s)title\s*=/.exec(names);
-      if (title && !labelledTags.has(name)) {
+      if (controlTags.has(element) && !hidden)
+        found.push(at("raw-control", i, `<${element}>`));
+      const title =
+        /(?:^|\s)title\s*=/.exec(names) ?? /(?:^|\s)\{\s*title\s*\}/.exec(raw);
+      if (title && !labelledTags.has(element)) {
         found.push(
-          at("title-tooltip", start + title.index, `<${name} title=>`)
+          at("title-tooltip", start + title.index, `<${element} title=>`)
         );
       }
     }
@@ -248,13 +263,17 @@ function scanMarkup(markup, svelte, at) {
     )) {
       proseRanges.push([start + offset, start + offset + text.length]);
     }
-    if (
-      classes.some(({ text }) => fixedToken.test(text) && insetToken.test(text))
-    ) {
+    const directives = [...names.matchAll(/(?<=^|\s)class:([^\s=/>]+)/g)]
+      .map((match) => match[1])
+      .join(" ");
+    const applied = [...classes.map(({ text }) => text), directives].join(" ");
+    if (fixedToken.test(applied) && insetToken.test(applied)) {
       found.push(at("hand-rolled-overlay", i, "fixed inset-0"));
     }
     i = end;
+    text = end + 1;
   }
+  endText(markup.length);
   return { found, tags, proseRanges };
 }
 
@@ -287,7 +306,7 @@ function domViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*document\.body\b|\buse:portal\b/g
+      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b|\buse:portal\b/g
     ]
   ];
   return matchAll(patterns, text, at);
@@ -314,9 +333,10 @@ function scriptOverlays(script, at) {
 
 /**
  * Scans one file's text. Returns violations and the number of escapes: the
- * `ui-kit-exempt: <reason>` comments that exempt at least one violation. A
- * comment exempts violations on its own line and the next line and, when
- * either of those lines belongs to a tag, every violation in that tag.
+ * valid `ui-kit-exempt: <reason>` comments in the file, used or not, so stale
+ * ones stay visible in the report. A comment exempts violations on its own
+ * line and the next line and, when either of those lines belongs to a tag,
+ * every violation in that tag.
  */
 export function scanSource(file, text) {
   const lines = text.split("\n");
@@ -350,9 +370,10 @@ export function scanSource(file, text) {
   }
   const svelte = file.endsWith(".svelte");
   const tsx = file.endsWith(".tsx");
+  const markupText = svelte ? markupOnly(code) : code;
   const { found, tags, proseRanges } =
     svelte || tsx
-      ? scanMarkup(svelte ? markupOnly(code) : code, svelte, at)
+      ? scanMarkup(markupText, svelte, at)
       : { found: [], tags: [], proseRanges: [] };
   let script = svelte ? scriptsOnly(code) : code;
   for (const [start, end] of tsx ? tags : []) {
@@ -363,10 +384,10 @@ export function scanSource(file, text) {
   }
   let styled = code;
   for (const [start, end] of proseRanges) {
-    styled =
-      styled.slice(0, start) +
-      blank(styled.slice(start, end)) +
-      styled.slice(end);
+    const kept = [...styled.slice(start, end)].map((char, k) =>
+      markupText[start + k] === " " ? char : blank(char)
+    );
+    styled = styled.slice(0, start) + kept.join("") + styled.slice(end);
   }
   const candidates = [
     ...found,
@@ -374,7 +395,6 @@ export function scanSource(file, text) {
     ...domViolations(code, at),
     ...scriptOverlays(script, at)
   ];
-  const used = new Set();
   const violations = [];
   for (const violation of candidates) {
     const tag = tags.find(
@@ -388,8 +408,7 @@ export function scanSource(file, text) {
       if (!marker && markers.has(line)) marker = line;
     for (let line = from - 1; line <= to && !marker; line++)
       if (markers.has(line)) marker = line;
-    if (marker) used.add(marker);
-    else
+    if (!marker)
       violations.push({
         rule: violation.rule,
         line: violation.line,
@@ -397,7 +416,7 @@ export function scanSource(file, text) {
       });
   }
   violations.sort((a, b) => a.line - b.line || a.rule.localeCompare(b.rule));
-  return { violations, escapes: used.size };
+  return { violations, escapes: markers.size };
 }
 
 /** Runs git in `cwd` and returns stdout. */
@@ -418,9 +437,8 @@ function resolveBase(git, base) {
       "--format=%(refname)",
       config.baseRef
     ).split("\n");
-    base = refs.includes(config.baseRef)
-      ? git("merge-base", config.baseRef, "HEAD").trim()
-      : "HEAD";
+    if (!refs.includes(config.baseRef)) return undefined;
+    base = git("merge-base", config.baseRef, "HEAD").trim();
   }
   return git(
     "rev-parse",
@@ -470,6 +488,7 @@ function renamedFrom(git, revision, cwd, file, deleted) {
 export function checkNewViolations(cwd, base) {
   const git = gitIn(cwd);
   const revision = resolveBase(git, base);
+  if (!revision) return undefined;
   const entries = git(
     "diff",
     "--name-status",
@@ -638,7 +657,11 @@ if (
       process.cwd(),
       args[1] ?? process.env.UI_KIT_BASE
     );
-    if (violations.length) {
+    if (!violations) {
+      console.warn(
+        `Skipped the UI kit component check: ${config.baseRef} is not available. Fetch it or pass --base <ref>.`
+      );
+    } else if (violations.length) {
       console.error(
         [
           `New UI controls or styling outside ${config.kit}:`,

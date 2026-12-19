@@ -348,6 +348,73 @@ test("blocks only violations a change adds", () => {
   }
 });
 
+test("reads Svelte shorthands, dynamic elements and class directives", () => {
+  const source = [
+    "<span {title}>Help</span>",
+    '<svelte:element this={"button"}>Save</svelte:element>',
+    '<svelte:element this="section">ok</svelte:element>',
+    '<div class="fixed" class:inset-0={open}></div>',
+    '<input type="HIDDEN" name="id" />',
+    "<p>Use text-[13px] or z-[5] as an example</p>",
+    "<!-- ui-kit-exempt: left over after a migration -->",
+    "<script>",
+    "  mount(Menu, { target: window.document.body });",
+    "</script>",
+    ""
+  ].join("\n");
+  const result = scanSource(`${app}Shorthand.svelte`, source);
+  assert.equal(result.escapes, 1);
+  assert.deepEqual(
+    result.violations.map(({ line, rule }) => `${line} ${rule}`),
+    [
+      "1 title-tooltip",
+      "2 raw-control",
+      "4 hand-rolled-overlay",
+      "9 hand-rolled-overlay"
+    ]
+  );
+});
+
+test("skips with a warning when the default base is missing", () => {
+  const { cwd } = repoWith({ [`${app}A.svelte`]: "<p>a</p>\n" });
+  try {
+    write(cwd, `${app}B.svelte`, "<button>b</button>\n");
+    assert.equal(checkNewViolations(cwd), undefined);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a proposal style built inside the kit passes when features use it through the component", () => {
+  const { cwd, base } = repoWith({
+    [`${kit}Button.svelte`]: '<button class="btn">{label}</button>\n',
+    [`${app}Toolbar.svelte`]: '<Button label="Save" />\n'
+  });
+  try {
+    write(
+      cwd,
+      `${kit}Button.svelte`,
+      [
+        "<script>",
+        '  let { label, style = "standard" } = $props();',
+        "</script>",
+        '<button class={style === "proposal-soft" ? "btn btn-proposal-soft text-[13px] z-[1]" : "btn"} title={label}>',
+        "  {label}",
+        "</button>",
+        ""
+      ].join("\n")
+    );
+    write(
+      cwd,
+      `${app}Toolbar.svelte`,
+      '<Button label="Save" style="proposal-soft" />\n'
+    );
+    assert.deepEqual(checkNewViolations(cwd, base), []);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("reports existing violations and escapes across tracked files", () => {
   const { cwd } = repoWith({
     [`${app}A.svelte`]:
