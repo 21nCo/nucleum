@@ -27,6 +27,7 @@
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
+  import GistLook from "@nucleum/features/memory/node/content/web/GistLook.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
   let {
@@ -222,6 +223,9 @@
 {#snippet webCard()}<WebPageLook node={$node as any} look="card" />{/snippet}
 {#snippet webCover()}<WebPageLook node={$node as any} look="cover" />{/snippet}
 {#snippet webSplit()}<WebPageLook node={$node as any} look="split" />{/snippet}
+{#snippet gistWindow()}<GistLook node={$node} look="window" code={todayContent} />{/snippet}
+{#snippet gistIntro()}<GistLook node={$node} look="intro" code={todayContent} />{/snippet}
+{#snippet gistDark()}<GistLook node={$node} look="dark" code={todayContent} />{/snippet}
 {#snippet clipQuote()}<ClipLook node={$node} look="quote" />{/snippet}
 {#snippet clipContext()}<ClipLook node={$node} look="context" />{/snippet}
 {#snippet clipCard()}<ClipLook node={$node} look="card" />{/snippet}
@@ -355,6 +359,23 @@
             default="card"
           />
         </div>
+      {:else if $node.contentType === NodeType.GIST && $shape.isFramed}
+        <Variants
+          slot="gist-view"
+          variants={{
+            window: { snippet: gistWindow },
+            intro: { snippet: gistIntro },
+            dark: { snippet: gistDark },
+            today: { snippet: todayContent }
+          }}
+          descriptions={{
+            window: "After Base44 and LangChain: the code in a card under a header bar with the title, host and Open on GitHub",
+            intro: "After Apollo: the title, description and host as a heading above the code card",
+            dark: "After Relume and Modal: the code card inside a dark stage, title and host above in light text",
+            today: "Today's gist, for comparison"
+          }}
+          default="window"
+        />
       {:else if $node.contentType === NodeType.KINDLE_HIGHLIGHT && $shape.isFramed}
         <div class="flex w-full h-full items-center justify-center">
             <Variants
