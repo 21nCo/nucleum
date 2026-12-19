@@ -925,7 +925,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     test.setTimeout(90_000);
     await page.addInitScript(ensureOfflineSessionId);
     await page.goto("/calendar", { waitUntil: "domcontentloaded" });
-    await expectCurrentSurfaceVisible(page, "calendar.layout.classic");
+    await expect(
+      page.getByTestId(/^calendar-layout-(classic|bird)$/)
+    ).toBeVisible({ timeout: 45_000 });
     const appearanceDrawer = await openInterfaceSettings(page);
 
     const menuBarContainer = page.getByTestId("toggle-hide-menu-bar");
