@@ -2,7 +2,6 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { type IButtonParams } from "@21n/ui/elements/button/button.type";
-  import ButtonGroup from "@21n/ui/elements/button/ButtonGroup.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
 
   import { type INode } from "@nucleum/features/memory/node/node.type";
@@ -18,12 +17,10 @@
    * How the actions row draws:
    * - boxed: the boxed style's row, full width under the panel tabs, cells
    *   split by dividers;
-   * - outlined: two outlined buttons side by side;
-   * - soft: equal filled buttons without borders;
-   * - primary: the open action as a filled button, copy as an icon beside it;
-   * - chips: small icon and label chips, left aligned.
+   * - primary: the framed styles' row, the open action as a filled button
+   *   with copy as an icon beside it.
    */
-  type ActionsLook = "boxed" | "outlined" | "soft" | "primary" | "chips";
+  type ActionsLook = "boxed" | "primary";
 
   let { node, look = "boxed" }: { node: INode; look?: ActionsLook } = $props();
   let hasPermanentCopy = $derived(!!resolveCopyablePostText(node));
@@ -89,22 +86,6 @@
       </button>
     {/each}
   </div>
-{:else if look === "soft"}
-  <div class="grid grid-cols-[repeat(auto-fit,minmax(0,1fr))] gap-2 w-full">
-    {#each buttons as button (button.label)}
-      <button
-        type="button"
-        class={cn(
-          "flex items-center justify-center gap-1.5 h-9 px-3 min-w-0 text-b2 bg-bgs3 text-fgs1 hover:bg-bgs3-striped",
-          $shape.isRounded ? "rounded-full" : "rounded-md"
-        )}
-        onclick={(e) => button.callback?.(e)}
-      >
-        <Icon icon={button.icon ?? ""} size={Size.sm} />
-        <span class="truncate">{button.label}</span>
-      </button>
-    {/each}
-  </div>
 {:else if look === "primary"}
   {@const open = buttons[buttons.length - 1]}
   {@const others = buttons.slice(0, -1)}
@@ -135,22 +116,4 @@
       </button>
     {/each}
   </div>
-{:else if look === "chips"}
-  <div class="flex flex-wrap items-center gap-1 w-full -ml-2">
-    {#each buttons as button (button.label)}
-      <button
-        type="button"
-        class={cn(
-          "flex items-center gap-1.5 h-8 px-2 text-b3 text-fgs2 hover:text-fgs1 hover:bg-bgs3-striped",
-          $shape.isRounded ? "rounded-full" : "rounded-md"
-        )}
-        onclick={(e) => button.callback?.(e)}
-      >
-        <Icon icon={button.icon ?? ""} size={Size.xs} />
-        {button.label}
-      </button>
-    {/each}
-  </div>
-{:else}
-  <ButtonGroup size={Size.xs} {buttons} isFooter={true} />
 {/if}

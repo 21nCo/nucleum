@@ -278,14 +278,9 @@
       {@const url = $node.url}
       {#if socialPostNodeTypeList.has($node.contentType)}
         {#if $design === "cards"}
-          {#snippet actions(look: "outlined" | "soft" | "primary" | "chips")}
-            <div class="w-full"><SocialPostActions node={$node} {look} /></div>
-          {/snippet}
-          {#snippet outlinedActions()}{@render actions("outlined")}{/snippet}
-          {#snippet softActions()}{@render actions("soft")}{/snippet}
-          {#snippet primaryActions()}{@render actions("primary")}{/snippet}
-          {#snippet chipActions()}{@render actions("chips")}{/snippet}
-          {@render primaryActions()}
+          <div class="w-full">
+            <SocialPostActions node={$node} look="primary" />
+          </div>
         {:else}
           <div
             class={cn("w-auto -mx-3 cw:-mx-2", {
@@ -297,14 +292,7 @@
           </div>
         {/if}
       {:else if $design === "cards"}
-        {#snippet link(look: "row" | "card" | "field" | "pills")}
-          <div class="w-full"><WebNodeUrlSegment {url} {look} /></div>
-        {/snippet}
-        {#snippet rowLink()}{@render link("row")}{/snippet}
-        {#snippet cardLink()}{@render link("card")}{/snippet}
-        {#snippet fieldLink()}{@render link("field")}{/snippet}
-        {#snippet pillLink()}{@render link("pills")}{/snippet}
-        {@render fieldLink()}
+        <div class="w-full"><WebNodeUrlSegment {url} look="field" /></div>
       {:else}
         <div
           class={cn("w-auto -mx-3 cw:-mx-2", {

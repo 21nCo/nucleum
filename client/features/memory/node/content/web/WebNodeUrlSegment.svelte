@@ -9,13 +9,10 @@
   /**
    * How the link row draws:
    * - row: the boxed style's row, the link and Copy link between dividers;
-   * - card: a rounded card with the site's domain over the path, an Open
-   *   button and a copy icon;
-   * - field: the link in a filled field with open and copy icons inside it;
-   * - pills: the domain as a line of text over a Visit site pill and a Copy
-   *   link pill.
+   * - field: the framed styles' bordered field, the link with copy and open
+   *   icons inside it.
    */
-  type UrlLook = "row" | "card" | "field" | "pills";
+  type UrlLook = "row" | "field";
 
   let { url, look = "row" }: { url: string; look?: UrlLook } = $props();
   let copyLabel = $state("Copy link");
@@ -23,17 +20,6 @@
 
   /** The link without its query string or fragment. */
   const shownUrl = $derived(url?.split("?")?.[0]?.split("#")?.[0] ?? "");
-  const parsed = $derived.by(() => {
-    try {
-      const value = new URL(shownUrl);
-      return {
-        domain: value.hostname.replace(/^www\./, ""),
-        path: `${value.pathname}`.replace(/\/$/, "")
-      };
-    } catch {
-      return { domain: shownUrl, path: "" };
-    }
-  });
   const isCopied = $derived(copyLabel !== "Copy link");
 
   function openLink() {
@@ -70,41 +56,7 @@
   </button>
 {/snippet}
 
-{#if look === "card"}
-  <div
-    class={cn(
-      "flex items-center gap-3 w-full p-3 border border-brs2 bg-bgs1",
-      $shape.isRounded ? "rounded-2xl" : "rounded-lg"
-    )}
-  >
-    <span
-      class={cn(
-        "flex items-center justify-center w-9 h-9 shrink-0 bg-bgs3 text-fgs2",
-        $shape.isRounded ? "rounded-full" : "rounded-md"
-      )}
-    >
-      <Icon icon="link" size={Size.sm} />
-    </span>
-    <span class="flex flex-col min-w-0 flex-1">
-      <span class="text-b2 text-fgs1 truncate">{parsed.domain}</span>
-      {#if parsed.path}
-        <span class="text-b3 text-fgs3 truncate">{parsed.path}</span>
-      {/if}
-    </span>
-    {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
-    <button
-      type="button"
-      class={cn(
-        "flex items-center gap-1 h-8 px-3 shrink-0 text-b3 bg-fgs1 text-bgs1 hover:opacity-90",
-        $shape.isRounded ? "rounded-full" : "rounded-md"
-      )}
-      onclick={openLink}
-    >
-      Open
-      <Icon icon="ph:arrow-up-right" size={Size.xs} class="stroke-bgs1 text-bgs1" />
-    </button>
-  </div>
-{:else if look === "field"}
+{#if look === "field"}
   <div
     class={cn(
       "flex items-center w-full h-10 pl-1 pr-1 gap-1 border border-brs2 text-b2",
@@ -125,42 +77,6 @@
     </button>
     {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
     {@render iconAction("ph:arrow-up-right", "Open link", openLink)}
-  </div>
-{:else if look === "pills"}
-  <div class="flex flex-col gap-2 w-full">
-    <button
-      type="button"
-      class="flex items-center gap-1.5 min-w-0 text-b2 text-fgs3 hover:text-fgs1 w-fit max-w-full"
-      title="Open link"
-      onclick={openLink}
-    >
-      <Icon icon="link" size={Size.xs} class="shrink-0" />
-      <span class="truncate">{parsed.domain}{parsed.path}</span>
-    </button>
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        class={cn(
-          "flex items-center gap-1 h-8 px-4 text-b3 bg-bgs3 text-fgs1 hover:bg-bgs3-striped",
-          $shape.isRounded ? "rounded-full" : "rounded-md"
-        )}
-        onclick={openLink}
-      >
-        Visit site
-        <Icon icon="ph:arrow-up-right" size={Size.xs} />
-      </button>
-      <button
-        type="button"
-        class={cn(
-          "flex items-center gap-1 h-8 px-4 text-b3 text-fgs2 border border-brs2 hover:text-fgs1 hover:bg-bgs2-striped",
-          $shape.isRounded ? "rounded-full" : "rounded-md"
-        )}
-        onclick={copyLink}
-      >
-        <Icon icon={isCopied ? "check" : "copy"} size={Size.xs} />
-        {copyLabel}
-      </button>
-    </div>
   </div>
 {:else}
   <div
