@@ -4,6 +4,7 @@
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import type { ICapture } from "@nucleum/features/memory/capture/capture.type";
   import { onMount } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import DraftsPopover from "@nucleum/features/memory/capture/draftSelector/DraftsPopover.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -22,7 +23,7 @@
     onSelect?: ((draft: ICapture) => void) | undefined;
   } = $props();
   let drafts = $state<ICapture[]>([]);
-  let ref: HTMLButtonElement;
+  let ref: HTMLButtonElement | undefined;
   onMount(() => {
     refresh();
   });
@@ -53,7 +54,7 @@
     drafts = [...filteredDrafts];
   }
   function hidePopover() {
-    ref.dispatchEvent(new Event("hide"));
+    ref?.dispatchEvent(new Event("hide"));
     appEvents.nav("capture-drafts-popover");
   }
 
@@ -73,8 +74,13 @@
           "text-b2 px-3 py-1.5": size === Size.md
         }
       )}
-      bind:this={ref}
-      use:popover={{
+      {@attach (node: HTMLButtonElement) => {
+        ref = node;
+        return () => {
+          ref = undefined;
+        };
+      }}
+      {@attach fromAction(popover, () => ({
         content: DraftsPopover,
         placement: Placement.TopCenter,
         isRenderAsModalForCW: true,
@@ -85,7 +91,7 @@
           onSelect: onSelectDraft,
           onDelete
         }
-      }}
+      }))}
     >
       <Icon icon="file" size={Size.sm} class="text-ass1" />
       {drafts.length}
