@@ -537,20 +537,22 @@ describe("recovering focus item ownership", () => {
     const writes = focusItemsStore as unknown as {
       persistItems(patch: Partial<IFocusItemsStore>): ReturnType<typeof datafn.kv.merge>;
     };
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    let reportEntered!: () => void;
+    const entered = new Promise<void>((resolve) => { reportEntered = resolve; });
+    let releaseWrite!: () => void;
+    const released = new Promise<void>((resolve) => { releaseWrite = resolve; });
     const write = vi.spyOn(writes, "persistItems").mockImplementationOnce(async () => {
-      entered.resolve();
-      await release.promise;
+      reportEntered();
+      await released;
       return { ok: false, error: new Error("test item write failed") };
     });
     try {
       const failedTask = focusItemsStore.addNewTask("Test task");
-      await entered.promise;
+      await entered;
       const start = activeSession.startSession();
       const objective = "objective:queued";
       const added = focusItemsStore.addObjective(objective);
-      release.resolve();
+      releaseWrite();
 
       expect(await failedTask).toEqual([]);
       expect(await start).toBe(true);
@@ -559,7 +561,7 @@ describe("recovering focus item ownership", () => {
       await expectSavedItems(sessionId, [objective]);
       expect(activeSession.get().currentFocusItem).toBeUndefined();
     } finally {
-      release.resolve();
+      releaseWrite();
       write.mockRestore();
     }
   });
