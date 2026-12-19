@@ -120,6 +120,9 @@
   });
 
   /**
+   * The ghost style hovers with the accent, as links do, when its variant is
+   * primary; otherwise with the neutral stripes below.
+   *
    * Striped hover and open state of the ghost style: the stripes `bg()`
    * gives for `index`, as a toggle's hover does, written out so the
    * stylesheet keeps each class.
@@ -184,8 +187,10 @@
         style === ButtonStyle.PLAIN && isUnderlined
     },
     style === ButtonStyle.GHOST && {
-      "text-fgs1": true,
-      [ghostHoverClass(parentBgIndex + 1)]: true,
+      "text-fgs1": type !== ButtonVariant.PRIMARY,
+      [ghostHoverClass(parentBgIndex + 1)]: type !== ButtonVariant.PRIMARY,
+      "text-fgs2 hover:text-aps1 hover:bg-aps2-striped aria-expanded:bg-aps2-striped":
+        type === ButtonVariant.PRIMARY,
       "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
       "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,
       "h-10 px-3": !isCell && !isSquare && !isIconOnlyButton && size === Size.md,

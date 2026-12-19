@@ -1,7 +1,7 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import Button from "@21n/ui/elements/button/Button.svelte";
-  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
@@ -68,6 +68,7 @@
       icon="link"
       style={ButtonStyle.GHOST}
       size={Size.sm}
+      variant={ButtonVariant.PRIMARY}
       tooltip="Open link"
       class="flex-1 min-w-0 !justify-start"
       onclick={openLink}
@@ -83,6 +84,7 @@
     <Button
       style={ButtonStyle.GHOST}
       isBoxed={true}
+      variant={ButtonVariant.PRIMARY}
       tooltip="Open link"
       class="flex-1 min-w-0 !justify-start"
       onclick={openLink}
