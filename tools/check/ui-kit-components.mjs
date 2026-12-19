@@ -161,7 +161,7 @@ function readTag(text, start) {
       names += " ";
     } else if (char === "{") {
       const end = expressionEnd(text, i);
-      expressions.push(text.slice(i, end));
+      if (!names.trimEnd().endsWith("=")) expressions.push(text.slice(i, end));
       names += blank(text.slice(i, end));
       i = end - 1;
     } else if (char === ">") {

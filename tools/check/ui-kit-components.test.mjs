@@ -362,7 +362,7 @@ test("reads Svelte shorthands, dynamic elements and class directives", () => {
     '  const icon = "\u{1F3A8}"; const cls = `',
     "text-[13px]`; document.createElement('BUTTON');",
     "</script>",
-    '<span aria-label="Edit {title}">x</span><img alt="Cover of {title}" src="/a.png" />',
+    '<span aria-label="Edit {title}">x</span><img alt="Cover of {title}" src="/a.png" /><i aria-label={title}></i>',
     "<!-- ui-kit-exempt: one --><!-- ui-kit-exempt: two -->",
     ""
   ].join("\n");
