@@ -4,7 +4,8 @@ import { test as seededTest } from "../../fixtures/e2e-test";
 import {
   browserShortcutModifier,
   ensureInAppOnHome,
-  expectCurrentSurfaceVisible
+  expectCurrentSurfaceVisible,
+  runCommand
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
 import { openResourceRecord } from "../../utils/resource-matrix";
@@ -50,7 +51,7 @@ async function expectLibrarySurfaceVisible(
 async function expectCalendarChordOpensFromLibrary(
   page: import("@playwright/test").Page
 ) {
-  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await runCommand(page, "Library", "click");
   await expectCurrentSurfaceVisible(page, "library");
   const calendar = page.getByTestId(/^calendar-layout-(classic|bird)$/);
   await expect(calendar).toBeHidden();
