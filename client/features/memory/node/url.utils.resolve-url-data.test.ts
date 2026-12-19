@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+
+describe("resolveUrlData", () => {
+  it.each([
+    ["a site's own host", "https://memotron.io/notes/1"],
+    ["a subdomain of a listed host", "https://app.memotron.io/notes/1"],
+    ["a pattern entry", "https://embed.figma.com/file/abc"],
+    ["a bare host, as the web clipper passes it", "www.youtube.com"]
+  ])("matches %s", (_case, url) => {
+    expect(resolveUrlData(url)).toBeDefined();
+  });
+
+  it.each([
+    ["a javascript: link that ends with a listed host", "javascript:alert(1)//x.memotron.io"],
+    ["a data: link", "data:text/html,<p>x</p>//x.memotron.io"],
+    ["a look-alike host", "https://evilmemotron.io/"],
+    ["a listed host inside another host", "https://memotron.io.evil.com/"],
+    ["a listed host given as the user name", "https://memotron.io@evil.com/"],
+    ["user info in front of a pattern entry", "https://github.com@evil.com/x"],
+    ["plain text", "not a link"]
+  ])("does not match %s", (_case, url) => {
+    expect(resolveUrlData(url)).toBeUndefined();
+  });
+
+  it("offers a live preview only for allowlisted http and https links", () => {
+    expect(resolveUrlData("https://embed.figma.com/file/abc")?.isIframeable).toBe(true);
+    expect(resolveUrlData("javascript:alert(1)//embed.figma.com/file/abc")).toBeUndefined();
+  });
+});

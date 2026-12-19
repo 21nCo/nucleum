@@ -51,8 +51,19 @@
    * sign in and store settings.
    */
   const isLivePreviewable = $derived(
-    !!node.url && !!resolveUrlData(node.url)?.isIframeable
+    !!node.url &&
+      !!resolveUrlData(node.url)?.isIframeable &&
+      !isAppOrigin(node.url)
   );
+
+  /** Whether a link is on the app's own origin, which never loads in the preview. */
+  function isAppOrigin(url: string) {
+    try {
+      return new URL(url).origin === window.location.origin;
+    } catch {
+      return true;
+    }
+  }
   let isLive = $state(false);
 </script>
 

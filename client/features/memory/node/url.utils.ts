@@ -299,13 +299,42 @@ const urlMap = [
   }
 ];
 
+/**
+ * The hostname a link or a bare host (such as `x.com`, as the web clipper
+ * passes it) points at, lowercased; undefined for any other scheme, such as
+ * `javascript:` or `data:`, and for links that carry a user name or
+ * password, which can make a link read as another host.
+ */
+function resolveSafeHost(url: string): { host: string; href?: string } | undefined {
+  const value = url.trim();
+  if (/^[a-z0-9.-]+(?::\d+)?$/i.test(value)) {
+    return { host: value.toLowerCase().replace(/:\d+$/, "") };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  if (parsed.username || parsed.password) return undefined;
+  return { host: parsed.hostname.toLowerCase(), href: parsed.href };
+}
+
+/**
+ * What the app knows about a site, such as whether it loads in a live
+ * preview. A domain entry matches its host or any subdomain of it; a pattern
+ * entry matches the full link. Only http and https links without
+ * credentials match at all.
+ */
 export function resolveUrlData(url: string) {
-  const item = urlMap.find((x) =>
+  const safe = resolveSafeHost(url);
+  if (!safe) return undefined;
+  return urlMap.find((x) =>
     x.domain instanceof RegExp
-      ? x.domain.test(url)
-      : x.domain === url || url.includes("." + x.domain)
+      ? !!safe.href && x.domain.test(safe.href)
+      : safe.host === x.domain || safe.host.endsWith("." + x.domain)
   );
-  return item;
 }
 
 export function resolveWebpageLabel(url: string) {
