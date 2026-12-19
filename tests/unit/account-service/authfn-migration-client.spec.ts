@@ -79,8 +79,12 @@ function postgresJsOwnParse(url: string) {
   return sql.options as unknown as ParsedOptions;
 }
 
+/**
+ * Opens a migration client for `target` and returns postgres.js's parsed
+ * options. `session` may carry keys outside AuthfnSessionOptions on purpose
+ * (see "ignores session settings").
+ */
 function open(target: AuthfnMigrationTarget, session: object = { max: 1 }) {
-  // `session` may carry keys outside AuthfnSessionOptions on purpose (see "ignores session settings").
   const sql = openAuthfnMigrationClient(target, session as never);
   clients.push(sql);
   return sql.options as unknown as ParsedOptions;

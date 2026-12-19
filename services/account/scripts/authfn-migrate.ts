@@ -16,8 +16,8 @@ import config from "../drizzle.authfn.config";
  * bounds each lock wait and statement, proves it reached the parsed database
  * as the parsed user (and over TLS when remote), refuses AuthFn tables in any
  * schema but `public`, pins `search_path`, and only then takes the
- * advisory lock that serializes runs
- * (prepareAuthfnMigrationSession). The lock, the journal read and the
+ * advisory lock that serializes runs, checking the schemas again once it
+ * holds it (prepareAuthfnMigrationSession). The lock, the journal read and the
  * migration transaction share that session, and losing the session aborts
  * the run instead of reconnecting without the lock. The table locks the
  * history takes are held until its transaction commits.

@@ -3,6 +3,10 @@
  * the AuthFn migration history (AuthFn schema v2). run-authfn-migrations.ts
  * builds a database from it with `drizzle-kit push`, the way `db:push` built
  * the account databases, to prove the history applies on top of one.
+ *
+ * Frozen: never regenerate or edit it. The block below is the generator header
+ * it was produced with; `npx superfunctions generate-schema` now emits schema
+ * v3, and a v3 fixture would make the pushed_v2 case prove nothing.
  */
 
 /**
@@ -11,7 +15,7 @@
  * 
  * DO NOT EDIT MANUALLY
  * 
- * To regenerate: npx superfunctions generate-schema
+ * Produced by: npx superfunctions generate-schema (AuthFn schema v2)
  */
 
 import { boolean, index, integer, json, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
