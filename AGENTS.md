@@ -110,6 +110,7 @@ For more developer specific information, overrides -> check `local-context.md`
 - Run `npm run check:no-new-inline-comments` to check changed script lines for inline comments.
 - Add concise JSDoc comments for exported symbols, public APIs, and functions whose purpose or constraints are not immediately obvious from the implementation.
 - Honor accessibility and UX patterns by reusing primitives from `@21n/ui/elements` and domain-neutral compositions from `@21n/ui/compositions`. Connect them to preferences, app state, and workflows only from the owning application, shell, or feature layer.
+- Build every control from `@21n/ui`: no raw `<button>`, `<input>`, `<select>` or `<textarea>`, native `title=` tooltips, arbitrary `text-[..]` sizes or `z-[..]` values, or hand-rolled portals and overlays outside `client/ui`. `npm run check:ui-kit-components` (part of `check:static` and the `ui-kit-components` job in the UI kit components workflow) blocks new ones; mark a genuine exception with a `ui-kit-exempt: <reason>` comment on the line, on the line above, or inside the tag.
 - Follow naming conventions (`camelCase` for functions, `PascalCase` for components, enums colocated with their owning feature, primitive, runtime, or schema).
 
 ### Frontend Guidelines
