@@ -10,6 +10,7 @@
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import type { IWebPage } from "@nucleum/features/memory/node/node.type";
+  import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
 
   /**
    * A web page's page: the page's image fills a rounded stage, with its
@@ -39,6 +40,10 @@
   const favicon = $derived<string | undefined>(
     metadata.favicon || metadata.faviconLink || undefined
   );
+
+  /** Pages known to load in a frame offer a live preview, as before. */
+  const isLivePreviewable = $derived(!!resolveUrlData(node.url)?.isIframeable);
+  let isLive = $state(false);
 
   function visit() {
     if (node.url) navigation.openLink(node.url);
@@ -80,6 +85,21 @@
   </span>
 {/snippet}
 
+{#snippet livePreviewButton()}
+  {#if isLivePreviewable}
+    <Button
+      label="Live preview"
+      icon="play"
+      size={Size.sm}
+      isPreventMinWidth={true}
+      isBoxed={!$shape.isFramed}
+      class={$shape.isFramed ? "" : "px-6"}
+      tooltip="Load the page here"
+      onclick={() => (isLive = true)}
+    />
+  {/if}
+{/snippet}
+
 {#snippet visitButton()}
   <Button
     label="Visit"
@@ -102,6 +122,22 @@
         "rounded-xl": $shape.isFramed && !$shape.isRounded
       })}
     >
+      {#if isLive}
+        <iframe
+          src={node.url}
+          title="Live preview of {title}"
+          class="absolute inset-0 w-full h-full border-0 bg-bgs1"
+        ></iframe>
+        <div class="absolute top-3 right-3">
+          <Button
+            icon="cross"
+            label="Close preview"
+            size={Size.sm}
+            isPreventMinWidth={true}
+            onclick={() => (isLive = false)}
+          />
+        </div>
+      {:else}
       {@render visual("absolute inset-0 w-full h-full")}
       <div
         class="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-fgs1 to-transparent opacity-90"
@@ -121,10 +157,12 @@
             <p class="text-b2 text-bgs4 line-clamp-2 max-w-2xl">{description}</p>
           {/if}
         </div>
-        <div class={cn("flex shrink-0", { "h-12": !$shape.isFramed })}>
+        <div class={cn("flex shrink-0 gap-2", { "h-12 gap-0": !$shape.isFramed })}>
+          {@render livePreviewButton()}
           {@render visitButton()}
         </div>
       </div>
+      {/if}
     </div>
   </div>
 
