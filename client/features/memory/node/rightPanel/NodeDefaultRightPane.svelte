@@ -32,7 +32,6 @@
   import view from "@21n/ui/environment/view.store";
   import DetailRow from "@nucleum/features/records/overview/DetailRow.svelte";
   import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
-  import { Variants } from "@iterbar/svelte";
   let {
     node,
     accessMode = undefined,
@@ -286,22 +285,7 @@
           {#snippet softActions()}{@render actions("soft")}{/snippet}
           {#snippet primaryActions()}{@render actions("primary")}{/snippet}
           {#snippet chipActions()}{@render actions("chips")}{/snippet}
-          <Variants
-            slot="panel-post-actions"
-            variants={{
-              outlined: { snippet: outlinedActions },
-              soft: { snippet: softActions },
-              primary: { snippet: primaryActions },
-              chips: { snippet: chipActions }
-            }}
-            descriptions={{
-              outlined: "Today's two outlined buttons, for comparison",
-              soft: "After fal: equal filled buttons with no border, icon and label",
-              primary: "After Frame.io and Aboard: Open on X as one filled button, copy as an icon button beside it",
-              chips: "After fal's request page: small icon and label chips, left aligned, no box"
-            }}
-            default="soft"
-          />
+          {@render primaryActions()}
         {:else}
           <div
             class={cn("w-auto -mx-3 cw:-mx-2", {
