@@ -1163,7 +1163,8 @@ async function updateRecord(
     }
     const { result, row } = written;
     if (!result.ok) {
-      const after = await findUpdateTarget(app, contract, caller, id);
+      const after = await findUpdateTarget(app, contract, caller, id)
+        .catch((error: unknown) => { throw stillRefused(error); });
       if (!after) throw notVisible(contract, id);
       if (!isGuardFailure(result)) throw mutationProblem(result, caller);
       const now = resolveInterfaceUpdatePolicy(contract, after, body);
