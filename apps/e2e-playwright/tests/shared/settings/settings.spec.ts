@@ -1,11 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { Product } from "@nucleum/client/config/product.type";
+import { test as seededTest } from "../../fixtures/e2e-test";
 import {
   browserShortcutModifier,
-  ensureInAppOnHome
+  ensureInAppOnHome,
+  expectCurrentSurfaceVisible,
+  runCommand
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
-import { resolveRepoFsImportPath } from "../../utils/repo-fs";
+import { ensureOfflineSessionId } from "../../utils/repo-fs";
+import { openResourceRecord } from "../../utils/resource-matrix";
 import {
   assertSearchOrCommandBarInputVisible,
   assertSettingsShellVisible,
@@ -16,24 +20,9 @@ import {
   openDeclaredSettingsPanel
 } from "../../utils/settings-contracts";
 
-const appStorePath = resolveRepoFsImportPath(
-  "client/shared-state/app-context/app.store.ts"
-);
-
-async function readGlobalEditMode(page: import("@playwright/test").Page) {
-  return page.evaluate(
-    async ({ modulePath }) => {
-      const { isInEditMode } = await import(modulePath);
-      let value = false;
-      const unsubscribe = isInEditMode.subscribe((next: boolean) => {
-        value = next;
-      });
-      unsubscribe();
-      return value;
-    },
-    { modulePath: appStorePath }
-  );
-}
+const offlineTest = test.extend({
+  storageState: { cookies: [], origins: [] }
+});
 
 function isNucleumProject(projectName: string) {
   return projectName === Product.NUCLEUM;
@@ -61,6 +50,19 @@ async function expectLibrarySurfaceVisible(
       timeout
     }
   );
+}
+
+/** Verifies that the Calendar chord opens Calendar from a different page. */
+async function expectCalendarChordOpensFromLibrary(
+  page: import("@playwright/test").Page
+) {
+  await runCommand(page, "Library", "click");
+  await expectCurrentSurfaceVisible(page, "library");
+  const calendar = page.getByTestId(/^calendar-layout-(classic|bird)$/);
+  await expect(calendar).toBeHidden();
+  await page.keyboard.press("g");
+  await page.keyboard.press("c");
+  await expect(calendar).toBeVisible();
 }
 
 async function closeSettings(page: import("@playwright/test").Page) {
@@ -891,15 +893,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     });
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await page.locator("body").click({ position: { x: 100, y: 300 } });
-
-    await page.keyboard.press("g");
-    await page.keyboard.press("c");
-    await expect(
-      page.getByRole("button", { name: /^Today$/i }).first()
-    ).toBeVisible({
-      timeout: 10_000
-    });
+    await expectCalendarChordOpensFromLibrary(page);
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
@@ -921,7 +915,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await page.keyboard.press("Escape");
   });
 
-  test("Keyboard shortcuts: See hot keys opens, verify each shortcut listed, then verify G C/G L/G F/G O/G P/[/Space trigger actions", async ({
+  offlineTest("Keyboard shortcuts: See hot keys opens, verify each shortcut listed, then verify G C/G L/G F/G O/G P/[/Space trigger actions", async ({
     page
   }, testInfo) => {
     test.skip(
@@ -929,7 +923,13 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared hot-key matrix is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await page.addInitScript(ensureOfflineSessionId);
+    await expect(async () => {
+      await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+    }).toPass({ intervals: [250, 500, 1_000], timeout: 30_000 });
+    await expect(
+      page.getByTestId(/^calendar-layout-(classic|bird)$/)
+    ).toBeVisible({ timeout: 45_000 });
     const appearanceDrawer = await openInterfaceSettings(page);
 
     const menuBarContainer = page.getByTestId("toggle-hide-menu-bar");
@@ -1005,71 +1005,47 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .locator("#cp")
       .getByTestId("modal-close")
       .click({ timeout: 5_000 });
-    await expect(page.getByText("Settings", { exact: true }).first())
-      .toBeHidden({
-        timeout: 5_000
-      })
-      .catch(() => null);
-
-    await page.keyboard.press("Escape");
-    await page.locator("body").click({ position: { x: 10, y: 10 } });
-
-    await page.keyboard.press("g");
-    await page.keyboard.press("c");
-    await expect(
-      page.getByRole("button", { name: /^Today$/i }).first()
-    ).toBeVisible({
-      timeout: 8_000
-    });
+    await expect(page.getByTestId("settings-sidebar")).toBeHidden();
+    await expectCalendarChordOpensFromLibrary(page);
 
     if (isFocusProject(testInfo.project.name)) {
       await page.keyboard.press("g");
       await page.keyboard.press("f");
-      await expect(
-        page.getByText(/Focus|Quick focus|Focus session/i).first()
-      ).toBeVisible({ timeout: 8_000 });
+      await expectCurrentSurfaceVisible(page, "focus.quickFocus");
+      await page.getByPlaceholder("Search an objective to quick focus").blur();
     }
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
-    await expectLibrarySurfaceVisible(page, 8_000);
+    await expectCurrentSurfaceVisible(page, "library");
 
     await page.keyboard.press("g");
     await page.keyboard.press("o");
-    await expect(page.getByText(/Overview|Focus|Memory/i).first()).toBeVisible({
-      timeout: 8_000
-    });
+    await expect(page.getByTestId("overview-tabs")).toBeVisible();
 
     await page.keyboard.press("g");
     await page.keyboard.press("p");
-    await expect(page.getByTestId("capture-editor")).toBeVisible({
-      timeout: 8_000
+    const captureEditor = page.getByTestId("capture-editor");
+    await expect(captureEditor).toBeVisible();
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     });
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("capture-editor")).toBeHidden({
-      timeout: 8_000
-    });
+    await expect(captureEditor).toBeHidden();
 
     await page.locator("body").click({ position: { x: 100, y: 200 } });
+    const appMenu = page.getByTestId("leftnav-sidebar-toggle");
+    await expect(appMenu).toBeVisible();
     await page.keyboard.press("[");
-    const leftNavExists =
-      (await page.getByTestId("leftnav-settings").count()) > 0;
-    if (leftNavExists) {
-      await expect(page.getByTestId("leftnav-settings")).toBeHidden({
-        timeout: 8_000
-      });
-    }
-
+    await expect(appMenu).toBeHidden();
     await page.keyboard.press("[");
-    if (leftNavExists) {
-      await expect(page.getByTestId("leftnav-settings")).toBeVisible({
-        timeout: 8_000
-      });
-    }
+    await expect(appMenu).toBeVisible();
 
     await page.keyboard.press("g");
     await page.keyboard.press("l");
-    await expectLibrarySurfaceVisible(page, 8_000);
+    await expectCurrentSurfaceVisible(page, "library");
 
     await page.locator("body").click({ position: { x: 120, y: 240 } });
     await page.keyboard.press("Space");
@@ -1277,8 +1253,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await resetShortcutAndClose(page, "Search", defaultCombo);
   });
 
-  test("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
-    page
+  seededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
+    page,
+    seed
   }, testInfo) => {
     test.skip(
       !isMemorySettingsProject(testInfo.project.name),
@@ -1294,20 +1271,24 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openShortcutSettings(page);
     await changeShortcutAndClose(page, panel, "Edit mode", newCombo);
 
+    const collection = await seed.collections.collection({
+      prefix: "E2E Edit mode shortcut"
+    });
+    await openResourceRecord(page, testInfo.project.name, "collection", {
+      id: collection.id
+    });
+    await expect(
+      page.getByRole("button", { name: "Enter edit mode", exact: true })
+    ).toBeVisible();
+    const titleEditor = page.getByPlaceholder("Collection title", {
+      exact: true
+    });
+    await expect(titleEditor).toBeHidden();
     await page.keyboard.press(newCombo);
-    await expect
-      .poll(() => readGlobalEditMode(page), {
-        message:
-          "Keyboard shortcuts: change Edit mode shortcut, verify it tri...: toBe true"
-      })
-      .toBe(true);
+    await expect(titleEditor).toBeVisible();
+    await expect(titleEditor).toHaveValue(collection.label);
     await page.keyboard.press(newCombo);
-    await expect
-      .poll(() => readGlobalEditMode(page), {
-        message:
-          "Keyboard shortcuts: change Edit mode shortcut, verify it tri...: toBe false"
-      })
-      .toBe(false);
+    await expect(titleEditor).toBeHidden();
 
     await resetShortcutAndClose(page, "Edit mode", defaultCombo);
   });
