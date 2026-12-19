@@ -22,7 +22,7 @@
     /**
      * An open view that the switcher does not list, such as Side note or
      * Properties from the menu. It shows as the selected item, with a button
-     * beside it that closes it.
+     * inside its cell, after the label, that closes it.
      */
     extraView?: ISelectItem;
     /** Closes the extra view, back to the panel's first view. */
@@ -43,23 +43,6 @@
     extraView ? String(extraView.value) : views.active
   );
 </script>
-
-{#snippet closeButton()}
-  {#if extraView && onCloseExtraView}
-    <div
-      class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
-    >
-      <BoxButton
-        icon="cross"
-        tooltip={`Close ${extraView.label ?? ""}`.trim()}
-        ariaLabel={`Close ${extraView.label ?? ""}`.trim()}
-        size={Size.sm}
-        testId="resource-panel-close-view"
-        onclick={onCloseExtraView}
-      />
-    </div>
-  {/if}
-{/snippet}
 
 {#snippet collapseButton()}
   {#if isCollapsible}
@@ -96,8 +79,15 @@
       isExpandOnActiveForIcon={true}
       isTablist={true}
       ariaLabel="Views"
+      closable={extraView && onCloseExtraView
+        ? {
+            value: String(extraView.value),
+            label: extraView.label ?? "view",
+            testId: "resource-panel-close-view",
+            onClose: onCloseExtraView
+          }
+        : undefined}
     />
-    {@render closeButton()}
   </div>
   {@render collapseButton()}
 </nav>

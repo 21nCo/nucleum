@@ -34,6 +34,7 @@
     trackSize = Size.md,
     isSegmented = false,
     ariaLabel = undefined,
+    closable = undefined,
     onSelect = undefined
   }: {
     options: ISelectItem[];
@@ -89,6 +90,19 @@
      * settings rows; otherwise boxed styles draw a full-height bar cell.
      */
     isSegmented?: boolean;
+    /**
+     * Draws a close button inside one option's cell, after its label, such
+     * as for a view opened from a menu that the switcher shows only while it
+     * is open.
+     */
+    closable?:
+      | {
+          value: ISelectValue;
+          label: string;
+          testId?: string;
+          onClose: () => void;
+        }
+      | undefined;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
   /** Whether the options sit in a track: framed styles, or a segmented control. */
@@ -98,6 +112,8 @@
   });
 
   let containerWidth = $state(0);
+  /** Width the close button adds to its option's cell: 24px and its gap. */
+  const CLOSE_WIDTH = 28;
   const framedTrackWidth = $derived(
     isTrack ? 8 + 4 * Math.max(options.length - 1, 0) : 0
   );
@@ -278,9 +294,45 @@
 
     containerWidth =
       inactiveCount * iconOnlyWidth +
-      (iconWidth + maxLabelWidth + padding + 4);
+      (iconWidth + maxLabelWidth + padding + 4) +
+      (closable ? CLOSE_WIDTH : 0);
     document.body.removeChild(tempDiv);
   });
+  /**
+   * Classes of an option's cell: the option button, or the box holding it
+   * and its close button.
+   */
+  function cellClass(isSelected: boolean, isClosable: boolean) {
+    return cn(
+      "flex items-center text-b2 transition-all duration-300",
+      isClosable
+        ? "justify-between"
+        : {
+            "justify-center gap-1": true,
+            "px-3": size === Size.sm,
+            "px-4": size === Size.md
+          },
+      !isTrack && {
+        "h-full": true,
+        "border-t": isActiveIndicatorOnTop,
+        "border-b": !isActiveIndicatorOnTop,
+        "border-transparent hover:border-brs3 text-fgs3": !isSelected,
+        "border-fgs2": isSelected && !isAccentColor,
+        "border-aps1 text-aps1": isSelected && isAccentColor,
+        [`${bg(parentBgIndex)}`]: isSelected,
+        [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
+      },
+      isTrack && {
+        [$shape.radiusClass]: true,
+        "h-7": trackSize === Size.sm,
+        "h-8": trackSize === Size.md,
+        "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
+        "bg-bgs1 shadow-sm": isSelected,
+        "text-fgs1": isSelected && !isAccentColor,
+        "text-aps1": isSelected && isAccentColor
+      }
+    );
+  }
 </script>
 
 {#snippet moreContent(count: number)}
@@ -297,69 +349,85 @@
 )}
   {#each items as option (option.value)}
     {@const isSelected = selected === option.value}
-    <button
-      type="button"
-      tabindex={isMeasure ? -1 : undefined}
-      data-switcher-option={isMeasure && !isCompactMeasure ? "" : undefined}
-      data-switcher-compact={isCompactMeasure ? "" : undefined}
-      role={isTablist && !isMeasure ? "tab" : undefined}
-      aria-selected={isTablist ? isSelected : undefined}
-      aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
-      aria-label={option.label}
-      class={cn(
-        "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
-        {
-          "px-3": size === Size.sm,
-          "px-4": size === Size.md
-        },
-        !isTrack && {
-          "h-full": true,
-          "border-t": isActiveIndicatorOnTop,
-          "border-b": !isActiveIndicatorOnTop,
-          "border-transparent hover:border-brs3 text-fgs3": !isSelected,
-          "border-fgs2": isSelected && !isAccentColor,
-          "border-aps1 text-aps1": isSelected && isAccentColor,
-          [`${bg(parentBgIndex)}`]: isSelected,
-          [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
-        },
-        isTrack && {
-          [$shape.radiusClass]: true,
-          "h-7": trackSize === Size.sm,
-          "h-8": trackSize === Size.md,
-          "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
-          "bg-bgs1 shadow-sm": isSelected,
+    {@const isClosable = !isMeasure && closable?.value === option.value}
+    {#if isClosable && closable}
+      <div class={cn(cellClass(isSelected, true), "gap-1 pr-1")}>
+        {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, true)}
+        <button
+          type="button"
+          data-testid={closable.testId}
+          aria-label={`Close ${closable.label}`}
+          class={cn(
+            "flex items-center justify-center w-6 h-6 shrink-0 text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped",
+            $shape.isRounded ? "rounded-full" : "rounded"
+          )}
+          onclick={(event) => {
+            event.stopPropagation();
+            closable.onClose();
+          }}
+          use:tooltip={{ text: `Close ${closable.label}`, delay: 500 }}
+        >
+          <Icon icon="cross" size={Size.xs} />
+        </button>
+      </div>
+    {:else}
+      {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, false)}
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet optionButton(
+  option: ISelectItem,
+  isSelected: boolean,
+  isMeasure: boolean,
+  isCompactMeasure: boolean,
+  isClosable: boolean
+)}
+  <button
+    type="button"
+    tabindex={isMeasure ? -1 : undefined}
+    data-switcher-option={isMeasure && !isCompactMeasure ? "" : undefined}
+    data-switcher-compact={isCompactMeasure ? "" : undefined}
+    role={isTablist && !isMeasure ? "tab" : undefined}
+    aria-selected={isTablist ? isSelected : undefined}
+    aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
+    aria-label={option.label}
+    class={isClosable
+      ? cn("flex items-center gap-1 h-full text-b2", {
+          "pl-3": size === Size.sm,
+          "pl-4": size === Size.md,
+          "text-fgs3": !isSelected,
           "text-fgs1": isSelected && !isAccentColor,
           "text-aps1": isSelected && isAccentColor
-        }
-      )}
-      onclick={() => {
-        selected = option.value;
-        emitSelect(option.value);
-      }}
-      use:tooltip={{
-        text: option.label,
-        delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
-      }}
-    >
-      {#if option.icon && typeof option.icon === "string"}
-        <Icon
-          icon={option.icon}
-          {size}
-          isFilled={isSelected}
-          class={cn({
-            "text-fgs1": isSelected && !isAccentColor,
-            "text-aps1": isSelected && isAccentColor,
-            "text-fgs2": !isSelected
-          })}
-        />
-      {/if}
-      {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(hasRenderedIcon(option) && (isCompactMeasure || (isSelected && isActiveLabelHidden && !isMeasure)))}
-        <span class="whitespace-nowrap">
-          {option.label}
-        </span>
-      {/if}
-    </button>
-  {/each}
+        })
+      : cellClass(isSelected, false)}
+    onclick={() => {
+      selected = option.value;
+      emitSelect(option.value);
+    }}
+    use:tooltip={{
+      text: option.label,
+      delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
+    }}
+  >
+    {#if option.icon && typeof option.icon === "string"}
+      <Icon
+        icon={option.icon}
+        {size}
+        isFilled={isSelected}
+        class={cn({
+          "text-fgs1": isSelected && !isAccentColor,
+          "text-aps1": isSelected && isAccentColor,
+          "text-fgs2": !isSelected
+        })}
+      />
+    {/if}
+    {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(hasRenderedIcon(option) && (isCompactMeasure || (isSelected && isActiveLabelHidden && !isMeasure)))}
+      <span class="whitespace-nowrap">
+        {option.label}
+      </span>
+    {/if}
+  </button>
 {/snippet}
 
 {#snippet track(items: ISelectItem[], isMeasure: boolean)}
