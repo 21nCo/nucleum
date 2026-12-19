@@ -18,7 +18,7 @@
     onClose: () => void;
   } = $props();
 
-  let closeButton = $state<HTMLButtonElement | undefined>();
+  let dialog = $state<HTMLDivElement | undefined>();
 
   /** Mounts the overlay on the body, out of any clipped or transformed parent. */
   function portal(node: HTMLElement) {
@@ -27,7 +27,7 @@
   }
 
   $effect(() => {
-    closeButton?.focus();
+    dialog?.focus();
   });
 </script>
 
@@ -41,12 +41,13 @@
 />
 
 <div
+  bind:this={dialog}
   use:portal
   role="dialog"
   aria-modal="true"
   aria-label={label || (kind === "image" ? "Image" : "Video")}
   tabindex="-1"
-  class="fixed inset-0 z-[1000] flex items-center justify-center p-10 bg-black/85"
+  class="fixed inset-0 z-[1000] outline-none flex items-center justify-center px-20 py-16 bg-black/85"
   data-testid="media-overlay"
   onclick={(event) => {
     if (event.target === event.currentTarget) onClose();
@@ -54,10 +55,9 @@
   onkeydown={() => {}}
 >
   <button
-    bind:this={closeButton}
     type="button"
     aria-label="Close"
-    class="absolute top-4 right-4 flex items-center justify-center w-10 h-10 rounded-full bg-white/10 hover:bg-white/20"
+    class="absolute top-4 right-4 flex items-center justify-center w-10 h-10 rounded-full bg-[#2a2b2f] hover:bg-[#3a3b40] outline-none focus-visible:ring-2 focus-visible:ring-white/60"
     onclick={onClose}
   >
     <Icon icon="cross" size={Size.sm} class="stroke-white text-white" />
