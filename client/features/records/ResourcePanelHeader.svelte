@@ -5,7 +5,10 @@
   import type { ISelectItem } from "@21n/ui/elements/select/select.type";
   import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
   import type { ContextZoneViews } from "@nucleum/shell/topNav/contextZone/context-zone";
-  import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import {
+    focusPendingToggle,
+    toggleRightPanel
+  } from "@nucleum/features/records/right-panel-collapse";
   import { framedRightPanelDesign as design } from "@nucleum/features/records/right-panel-design.svelte";
   import { cn } from "@21n/ui/environment/presentation";
 
@@ -42,11 +45,17 @@
   const selected = $derived(
     extraView ? String(extraView.value) : views.active
   );
+
+  let collapseCell = $state<HTMLElement | undefined>();
+  $effect(() => {
+    if (collapseCell) focusPendingToggle("hide", collapseCell);
+  });
 </script>
 
 {#snippet collapseButton()}
   {#if isCollapsible}
     <div
+      bind:this={collapseCell}
       class="flex items-center justify-center w-10 h-10 shrink-0 app-framed:w-auto app-framed:h-auto"
     >
       <BoxButton
@@ -55,7 +64,7 @@
         ariaLabel="Hide right panel"
         size={Size.sm}
         testId="resource-panel-collapse"
-        onclick={() => setRightPanelCollapsed(true)}
+        onclick={() => toggleRightPanel(true)}
       />
     </div>
   {/if}
