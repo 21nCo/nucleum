@@ -26,7 +26,6 @@
   } from "@21n/ui/elements/select/select.type";
   import { CalendarLayout } from "@nucleum/features/calendar/calendar.type";
   import {
-    CALENDAR_HEATMAP_SCALE,
     resolveCalendarScales,
     type CalendarScale
   } from "@nucleum/features/calendar/calendar-route";
@@ -82,19 +81,13 @@
     icon: "text:W",
     value: TimeScaleUnit.WEEK
   };
-  const heatmapOption = {
-    label: "Heatmap",
-    icon: "text:E",
-    value: "heatmap"
-  };
   const optionsByScale: Partial<
     Record<CalendarScale, { label: string; icon: string; value: string }>
   > = {
     [TimeScaleUnit.DAY]: dayOption,
     [TimeScaleUnit.WEEK]: weekOption,
     [TimeScaleUnit.MONTH]: monthOption,
-    [TimeScaleUnit.YEAR]: yearOption,
-    [CALENDAR_HEATMAP_SCALE]: heatmapOption
+    [TimeScaleUnit.YEAR]: yearOption
   };
   const switchOptions = resolveCalendarScales(
     $appStore.product,
@@ -125,7 +118,7 @@
   let rootRef = $state<HTMLDivElement | undefined>();
 
   /**
-   * D, W, M, Y and E pick the scale whose switcher shows that letter. The
+   * D, W, M and Y pick the scale whose switcher shows that letter. The
    * calendar page passes its own pane and element, since these options may
    * draw in the top bar, outside the page.
    */

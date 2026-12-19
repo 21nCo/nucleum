@@ -38,7 +38,15 @@
   import BackButton from "@nucleum/shell/navigation/components/BackButton.svelte";
   import ResourceInlineCloseButton from "@nucleum/shell/navigation/components/ResourceInlineCloseButton.svelte";
   import type { ICollection } from "@nucleum/features/collections/collection.type";
-  import { tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
+  import { get } from "svelte/store";
+  import { logger } from "@nucleum/client/runtime/logging/logger";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
+  import {
+    registerCollectionTitleFinisher,
+    resolveCollectionTitleDraft
+  } from "@nucleum/features/collections/collection-edit-finish";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -139,32 +147,52 @@
     !isConstrainedWidth && (!isMiniSearch || (isMiniSearch && !isSearchFocused))
   );
 
-  function onLabelChange(e: CustomEvent<string>) {
-    const label =
-      typeof e?.detail === "string" && e.detail.trim() !== ""
-        ? e.detail
-        : $collection.label;
-    if (!label) return;
-    console.log(
-      "[collection-rename]",
-      JSON.stringify({
-        at: "CollectionTitleBar.onLabelChange.start",
-        collectionId: collection.id,
-        label
-      })
-    );
-    collection.modify({ label }).then((result) => {
-      console.log(
-        "[collection-rename]",
-        JSON.stringify({
-          at: "CollectionTitleBar.onLabelChange.result",
-          collectionId: collection.id,
-          label,
-          result: result ?? null
-        })
-      );
+  /**
+   * The body title's draft, kept apart from the collection store: a failed
+   * save rolls the store back, which would otherwise drop what was typed.
+   */
+  const titleDraftState = untrack(() =>
+    resolveCollectionTitleDraft(collection.id.toString(), {
+      readStoredLabel: () => get(collection).label ?? "",
+      isInEditMode: () => Boolean(get(collection).isInEditMode),
+      modify: (label) => collection.modify({ label }),
+      reportFailure: reportTitleSaveFailure
+    })
+  );
+  let titleDraft = $state(titleDraftState.value);
+  let wasEditing = false;
+
+  $effect(() => {
+    const isEditing = Boolean($collection.isInEditMode);
+    const stored = $collection.label ?? "";
+    untrack(() => {
+      if (wasEditing && !isEditing) titleDraftState.endEditing();
+      else if (!isEditing) titleDraftState.reset();
+      wasEditing = isEditing;
+      titleDraft = titleDraftState.follow(stored);
     });
+  });
+
+  function reportTitleSaveFailure(error: unknown) {
+    logger.error({ at: "CollectionTitleBar.saveTitle", error });
+    if (error instanceof ReportedSaveError) return;
+    toasts.error("Could not save the title");
   }
+
+  function onTitleInput(event: CustomEvent<{ value: unknown }>) {
+    const typed = event.detail?.value;
+    titleDraftState.edit(typeof typed === "string" ? typed : titleDraft);
+  }
+
+  /** Saves the edited title once typing pauses. */
+  function onLabelChange() {
+    if (!get(collection).isInEditMode) return;
+    void titleDraftState.save();
+  }
+
+  onMount(() =>
+    registerCollectionTitleFinisher(collection.id.toString(), titleDraftState)
+  );
 
   function onAvatarChange() {
     collection.modify({ avatar: $collection.avatar });
@@ -443,10 +471,11 @@
       {#if $collection.isInEditMode}
         <TextInput
           size={Size.md}
-          bind:value={$collection.label}
+          bind:value={titleDraft}
           placeholder="Collection title"
           style={InputStyle.PLAIN}
           width="w-full"
+          onInput={onTitleInput}
           onDebouncedChange={onLabelChange}
         />
       {:else}

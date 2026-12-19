@@ -2221,11 +2221,18 @@ export async function stageRestoredFiles(
  * import that resumes once its holds expired commits only while its files
  * are protected again; a file replaced or removed meanwhile rejects, for
  * the restore to roll back without importing (see unstageRestoredFiles),
- * unless its delivery is confirmed (see isDelivered).
+ * unless its delivery is confirmed (see isDelivered). `isForced`
+ * revalidates them whatever their holds' lifetime left, for a restore that
+ * waited for another lock since staging, during which the device clock may
+ * have moved.
  */
-export async function renewRestoredFiles(staged: RestoredQueuedFiles) {
+export async function renewRestoredFiles(
+  staged: RestoredQueuedFiles,
+  { isForced = false }: { isForced?: boolean } = {}
+) {
   if (!staged.written.length && !staged.kept.length) return;
-  if (Date.now() + RESTORE_HOLD_LIFETIME_MS / 2 < staged.heldUntil) return;
+  if (!isForced && Date.now() + RESTORE_HOLD_LIFETIME_MS / 2 < staged.heldUntil)
+    return;
   const heldUntil = Date.now() + RESTORE_HOLD_LIFETIME_MS;
   const signal = new AbortController().signal;
   await withQueueLock(staged.dir, signal, async () => {

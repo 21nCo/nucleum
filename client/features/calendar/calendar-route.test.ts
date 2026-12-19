@@ -70,8 +70,20 @@ describe("calendar route", () => {
       "classic/day",
       "classic/week",
       "classic/month",
-      "classic/year",
-      "classic/heatmap"
+      "classic/year"
     ]);
+  });
+
+  it("offers no heatmap scale, since the classic calendar renders none", () => {
+    for (const isDev of [true, false]) {
+      expect(
+        parseCalendarScale(
+          "heatmap",
+          Product.NUCLEUM,
+          CalendarLayout.Classic,
+          isDev
+        )
+      ).toBe(undefined);
+    }
   });
 });

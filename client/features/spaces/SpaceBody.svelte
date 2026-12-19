@@ -183,7 +183,12 @@
     $letterTarget?.id === spaceId && $letterTarget.pane.id === pane.id
   );
 
+  /**
+   * Switches the space layout. Edit mode belongs to the layout it was opened
+   * in, so switching to another layout leaves it.
+   */
   function changeView(next: SpaceView) {
+    if (next !== view && $store?.isInEditMode) store.setEditMode(false);
     viewStore.updateView(next);
   }
 
