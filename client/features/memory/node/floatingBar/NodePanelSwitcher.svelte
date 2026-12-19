@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setRightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import {
     headingNodeTypes,
     mediaNodeTypeList,
@@ -140,7 +141,7 @@
   /**
    * Leaves full screen and opens `panel` in the right panel, in one URL
    * change: two changes in a row would each start from the URL before the
-   * other and undo it.
+   * other and undo it. A hidden right panel shows again, so the view appears.
    */
   function openPanelOutOfFullScreen(panel: ResourcePanelType) {
     navigation.toggleSearchParam({
@@ -150,6 +151,7 @@
       [AppSearchParam.MAX_OPENED]: null
     });
     node.update((state) => ({ ...state, panel, isInFocusMode: false }));
+    setRightPanelCollapsed(false);
   }
 
   function onContextMenuAction(detail: ISelectValue) {

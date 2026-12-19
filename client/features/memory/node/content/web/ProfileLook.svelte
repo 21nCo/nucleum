@@ -33,8 +33,13 @@
   const info = $derived(
     PLATFORMS[node.contentType] ?? { name: "Profile", site: "the web", items: "posts" }
   );
+  /** The note's own label first, so a renamed profile shows its new name. */
   const name = $derived<string>(
-    node.body?.name || node.metadata?.authorName || node.label || "Profile"
+    node.label ||
+      node.body?.name ||
+      node.body?.displayName ||
+      node.metadata?.authorName ||
+      "Profile"
   );
   const handle = $derived.by(() => {
     if (node.body?.username) return `@${node.body.username}`;
