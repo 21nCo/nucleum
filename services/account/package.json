@@ -25,7 +25,7 @@
     "filefn:migrate": "drizzle-kit migrate --config ./drizzle.filefn.config.ts",
     "billfn:generate": "superfunctions generate-schema --config ./superfunctions.config.mjs --library billfn --adapter drizzle --output ./src/db/generated/billfn --force",
     "billfn:migration:generate": "drizzle-kit generate --dialect postgresql --schema ./src/db/generated/billfn/billfn-schema.ts --out ./drizzle/billfn",
-    "billfn:migrate": "drizzle-kit migrate --config ./drizzle.billfn.config.ts",
+    "billfn:migrate": "tsx scripts/billfn-migrate.ts",
     "worker:build": "node scripts/deploy.mjs dev --regions=insouth --dry-run",
     "dev:worker:insouth": "node scripts/dev-multiregion.mjs local --regions=insouth",
     "dev:worker:useast": "node scripts/dev-multiregion.mjs local --regions=useast",
