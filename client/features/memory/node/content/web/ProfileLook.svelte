@@ -50,7 +50,7 @@
   );
   const items = $derived<BannerItem[]>(
     (Array.isArray(clips) ? clips : []).map((item) => ({
-      id: String(item.id),
+      id: item?.id ? String(item.id) : "",
       text: item?.text || item?.body?.content || item?.body?.text || item?.label || "",
       sub: formatShortDate(item?.body?.postedAt || item?.createdAt)
     }))

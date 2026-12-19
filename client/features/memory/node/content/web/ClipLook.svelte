@@ -96,7 +96,6 @@
   {/if}
 {/snippet}
 
-
   <article
     class={cn(
       "flex flex-col w-full max-w-xl mx-8 bg-bgs1 border border-brs2 shadow-sm overflow-hidden",

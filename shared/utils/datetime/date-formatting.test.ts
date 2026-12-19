@@ -127,7 +127,7 @@ describe("shared/utils/datetime/date-formatting", () => {
 
 describe("formatShortDate", () => {
   it("formats a date with its day, short month and year", () => {
-    const result = formatShortDate("2026-10-05T12:00:00.000Z");
+    const result = formatShortDate(new Date(2026, 9, 5, 12));
     expect(result).toMatch(/Oct/);
     expect(result).toMatch(/5/);
     expect(result).toMatch(/2026/);

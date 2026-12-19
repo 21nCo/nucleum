@@ -135,6 +135,7 @@
         label="Visit"
         style={ButtonStyle.DEFAULT}
         isPreventMinWidth={true}
+        isShownWithoutUrl={true}
         class={$shape.isFramed ? "" : "px-6"}
       />
     </div>

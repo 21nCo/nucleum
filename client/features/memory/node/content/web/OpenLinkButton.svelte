@@ -9,7 +9,7 @@
    * Opens a note's source link outside the app, such as Open in Kindle or
    * Visit. The boxed style draws it as a boxed cell, the framed styles as a
    * free-standing button; its tooltip shows the link. Without a link it
-   * draws nothing.
+   * draws nothing, unless `isShownWithoutUrl` keeps it in its layout.
    */
   let {
     url,
@@ -17,6 +17,7 @@
     style = ButtonStyle.GHOST,
     isBoxed = undefined,
     isPreventMinWidth = false,
+    isShownWithoutUrl = false,
     class: className = ""
   }: {
     /** The link to open. */
@@ -26,11 +27,13 @@
     /** Draws the boxed cell; by default only in the boxed style. */
     isBoxed?: boolean | undefined;
     isPreventMinWidth?: boolean;
+    /** Draws the button, inactive, when there is no link, such as where it anchors a header. */
+    isShownWithoutUrl?: boolean;
     class?: string;
   } = $props();
 </script>
 
-{#if url}
+{#if url || isShownWithoutUrl}
   <Button
     {label}
     icon="ph:arrow-up-right"

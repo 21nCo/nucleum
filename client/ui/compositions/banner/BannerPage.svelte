@@ -1,6 +1,7 @@
 <script lang="ts" module>
   /** One saved item in a banner page's list. */
   export type BannerItem = {
+    /** The item's id; an item without one is listed but doesn't open. */
     id: string;
     text: string;
     /** The small line under the text, such as a date or a place. */
@@ -118,7 +119,9 @@
         sub={item.sub}
         isAccented={isHighlightList}
         accentColor={item.accentColor}
-        onclick={(event) => onOpenItem(event, item)}
+        onclick={(event) => {
+          if (item.id) onOpenItem(event, item);
+        }}
       />
     {:else}
       <div class="px-2"><p class="text-b2 text-fgs3">{emptyText}</p></div>

@@ -62,7 +62,7 @@
         <span class="text-b3 text-fgs3 shrink-0">{host}</span>
       </span>
       <div class={cn("flex h-full items-center", { "border-l border-brs2": !$shape.isFramed })}>
-        <OpenLinkButton url={node.url} label={hostLabel} />
+        <OpenLinkButton url={node.url} label={hostLabel} isShownWithoutUrl={true} />
       </div>
     </div>
     <div class="flex flex-col flex-1 min-h-0">{@render code()}</div>

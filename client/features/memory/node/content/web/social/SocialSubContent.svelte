@@ -1,5 +1,4 @@
 <script lang="ts">
-
   import { socialSubNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import type { INode } from "@nucleum/features/memory/node/node.type";

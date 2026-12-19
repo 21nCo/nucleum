@@ -39,7 +39,6 @@
     return `Open on ${suffix}`;
   }
 
-
   let buttons = $derived([
     ...(hasPermanentCopy
       ? [

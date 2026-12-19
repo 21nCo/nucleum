@@ -22,7 +22,7 @@
   const cover = $derived<string | undefined>(node.body?.imageUrl || undefined);
   const highlights = $derived<BannerItem[]>(
     (Array.isArray(clips) ? clips : []).map((item) => ({
-      id: String(item.id),
+      id: item?.id ? String(item.id) : "",
       text: item?.text || item?.body?.text || "",
       sub: resolveKindlePlace(item),
       accentColor: resolveClipHighlightColor(item, $highlightStore?.highlighters, 1)
