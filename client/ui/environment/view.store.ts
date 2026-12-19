@@ -49,7 +49,7 @@ export const PORTRAIT_WIDTH_FLOOR = 990;
 /**
  * Whether a window of `width` by `height` uses the shell's portrait layout:
  * a window taller than it is wide, or one narrower than PORTRAIT_WIDTH_FLOOR.
- * This selects the shell layout (`view.isPortrait`), not the device
+ * This selects the shell layout (`view.isPortrait`), not the viewport
  * orientation that the `portrait:` and `landscape:` CSS variants follow.
  */
 export function isPortraitWindow(width: number, height: number): boolean {

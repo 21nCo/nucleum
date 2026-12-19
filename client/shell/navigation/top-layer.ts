@@ -164,9 +164,10 @@ const layerParams: Partial<Record<TopLayer, AccessMode>> = {
 };
 
 /**
- * Whether closing `layer` leaves full screen rather than closing a page: full
- * screen itself, or, in portrait, a page opened straight into full screen,
- * which portrait shows as a plain page.
+ * Whether closing `layer` goes through `navigation.minimizeFullScreen()`: full
+ * screen itself, which returns to the view it was opened from, or, in
+ * portrait, a page opened straight into full screen, which portrait shows as
+ * a plain page and which minimizing closes.
  */
 function isFullScreenExit(layer: TopLayer, searchParams: URLSearchParams) {
   if (layer === "full-screen") return true;
