@@ -24,16 +24,27 @@ const navigationPath = resolveRepoFsImportPath(
 const datafnStorePath = resolveRepoFsImportPath(
   "client/datafn/datafn.store.ts"
 );
+const mutationUtilsPath = resolveRepoFsImportPath(
+  "client/datafn/mutation.utils.ts"
+);
 
 /**
  * Whether the app server serves repo source modules, as the Vite dev server
- * does; a static build answers those imports with HTML.
+ * does; a static build answers those imports with its HTML app shell, with
+ * or without a 404 status. Any other answer, such as a module that fails to
+ * transform, fails setup instead of skipping.
  */
 async function isRepoSourceServed(page: Page) {
   const response = await page.request.get(spaceStorePath);
-  return (
-    response.ok() &&
-    /javascript/.test(response.headers()["content-type"] ?? "")
+  const contentType = response.headers()["content-type"] ?? "";
+  if (response.ok() && /javascript/.test(contentType)) return true;
+  if (
+    (response.ok() || response.status() === 404) &&
+    /text\/html/.test(contentType)
+  )
+    return false;
+  throw new Error(
+    `Unexpected answer for ${spaceStorePath}: HTTP ${response.status()} ${contentType}`
   );
 }
 
@@ -82,11 +93,14 @@ async function openFullScreenMenuItem(page: Page, actions: Locator) {
 
 async function deleteSpace(page: Page, spaceId: string) {
   await page.evaluate(
-    async ({ datafnStorePath, spaceId }) => {
+    async ({ datafnStorePath, mutationUtilsPath, spaceId }) => {
       const { datafn } = await import(datafnStorePath);
-      await datafn.space.mutate({ operation: "delete", id: spaceId });
+      const { assertDatafnMutationSucceeded } = await import(mutationUtilsPath);
+      assertDatafnMutationSucceeded(
+        await datafn.space.mutate({ operation: "delete", id: spaceId })
+      );
     },
-    { datafnStorePath, spaceId }
+    { datafnStorePath, mutationUtilsPath, spaceId }
   );
 }
 
@@ -209,6 +223,7 @@ test.describe("maximize", () => {
         prefix: "E2E maximize space item"
       });
       const spaceId = await openSideNavSpace(page, nodes);
+      let isPassed = false;
       try {
         const sideNav = page.getByTestId("space-sidenav");
         await expect(sideNav).toBeVisible({ timeout: 15_000 });
@@ -228,7 +243,9 @@ test.describe("maximize", () => {
         await expect(maximize).toContainText("Maximize");
         await maximize.click();
         await expect
-          .poll(() => new URL(page.url()).searchParams.get("page"))
+          .poll(() => new URL(page.url()).searchParams.get("page"), {
+            message: `The maximized page is ${nodes[1].label}`
+          })
           .toBe(nodes[1].id);
         await expect(page.getByTestId("space-sidenav")).toHaveCount(0);
         const minimize = page.getByTestId("top-bar-close");
@@ -242,8 +259,15 @@ test.describe("maximize", () => {
         await expect(
           page.getByRole("button", { name: "Command bar" })
         ).toBeVisible();
+        isPassed = true;
       } finally {
-        await deleteSpace(page, spaceId);
+        await deleteSpace(page, spaceId).catch((error: Error) => {
+          if (isPassed) throw error;
+          test.info().annotations.push({
+            type: "cleanup failed",
+            description: `Deleting space ${spaceId}: ${error.message}`
+          });
+        });
       }
     });
   }

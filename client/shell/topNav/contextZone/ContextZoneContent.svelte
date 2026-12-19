@@ -57,10 +57,12 @@
   const pane = getContextZonePane();
   const isHosted = contextZone.isHosted;
 
-  // The top bar reads copies of the props, so it never re-evaluates values
-  // derived inside this pane once the pane unmounts. For example, a node
-  // page that unmounts as Minimize returns to a space would otherwise read
-  // its released store and stop the space from rendering.
+  /**
+   * Copies of the props the top bar registration reads, so its getters no
+   * longer re-run this pane's own deriveds after the pane unmounts, such as
+   * a node page unmounting as Minimize returns to a space. The copied
+   * snippets still read live state when they render.
+   */
   let shownContent = $state.raw(untrack(() => children));
   let shownViews = $state.raw(untrack(() => views));
   let shownFallbackViews = $state.raw(untrack(() => fallbackViews));

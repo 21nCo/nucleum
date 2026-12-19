@@ -112,8 +112,7 @@ export function installApplicationHosts() {
       close: (id) => navigation.closeResource({ id }),
       goBack: () => {
         if (!navigation.backInTrail()) navigation.goBack();
-      },
-      maximize: (mode, id) => navigation.toggleFullScreen(mode, id)
+      }
     });
 
     configureResourceActionHost({

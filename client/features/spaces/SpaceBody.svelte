@@ -332,14 +332,16 @@
 {:else if view === SpaceView.WALL}
   <SpaceWall {spaceId} focusChain={ancestors} {header} {onFocusSpace} />
 {:else}
-  <SpaceSideNav
-    bind:this={sideNav}
-    {spaceId}
-    focusChain={ancestors}
-    {isEmbedded}
-    {header}
-    {onFocusSpace}
-  />
+  {#key `${spaceId}/${isEmbedded}`}
+    <SpaceSideNav
+      bind:this={sideNav}
+      {spaceId}
+      focusChain={ancestors}
+      {isEmbedded}
+      {header}
+      {onFocusSpace}
+    />
+  {/key}
 {/if}
 
 {#if isLoaded && $store?.isInEditMode}
