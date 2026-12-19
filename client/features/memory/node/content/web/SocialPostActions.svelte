@@ -1,7 +1,12 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
-  import { type IButtonParams } from "@21n/ui/elements/button/button.type";
+  import {
+    ButtonStyle,
+    ButtonVariant,
+    type IButtonParams
+  } from "@21n/ui/elements/button/button.type";
+  import Button from "@21n/ui/elements/button/Button.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
 
   import { type INode } from "@nucleum/features/memory/node/node.type";
@@ -9,10 +14,6 @@
   import { resolveCopyablePostText } from "@nucleum/features/memory/node/content/web/social/social-widgets";
   import { properCase } from "@21n/shared-utils/text.utils";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-  import Icon from "@21n/ui/elements/Icon.svelte";
-  import { tooltip } from "@21n/ui/actions/popover.action";
-  import { cn } from "@21n/ui/environment/presentation";
-  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
   /**
    * How the actions row draws:
@@ -73,48 +74,43 @@
 </script>
 
 {#if look === "boxed"}
-  <div
-    class="flex w-full h-10 border-b border-brs2 divide-x divide-brs2"
-  >
+  <div class="flex w-full h-10 border-b border-brs2 divide-x divide-brs2">
     {#each buttons as button (button.label)}
-      <button
-        type="button"
-        class="flex flex-1 min-w-0 items-center justify-center gap-1.5 text-b2 text-fgs2 hover:text-fgs1 hover:bg-bgs2-striped"
+      <Button
+        label={button.label}
+        icon={button.icon}
+        style={ButtonStyle.GHOST}
+        isBoxed={true}
+        isExpandToFullWidth={true}
+        class="flex-1 min-w-0"
         onclick={(e) => button.callback?.(e)}
-      >
-        <Icon icon={button.icon ?? ""} size={Size.sm} />
-        <span class="truncate">{button.label}</span>
-      </button>
+      />
     {/each}
   </div>
 {:else if look === "primary"}
   {@const open = buttons[buttons.length - 1]}
   {@const others = buttons.slice(0, -1)}
   <div class="flex items-center gap-2 w-full">
-    <button
-      type="button"
-      class={cn(
-        "flex flex-1 min-w-0 items-center justify-center gap-1.5 h-9 px-4 text-b2 bg-fgs1 text-bgs1 hover:opacity-90",
-        $shape.isRounded ? "rounded-full" : "rounded-md"
-      )}
+    <Button
+      label={open.label}
+      icon={open.icon}
+      variant={ButtonVariant.PRIMARY}
+      size={Size.sm}
+      isExpandToFullWidth={true}
+      isPreventMinWidth={true}
+      class="flex-1 min-w-0"
       onclick={(e) => open.callback?.(e)}
-    >
-      <span class="truncate">{open.label}</span>
-      <Icon icon="ph:arrow-up-right" size={Size.xs} class="stroke-bgs1 text-bgs1" />
-    </button>
+    />
     {#each others as button (button.label)}
-      <button
-        type="button"
-        aria-label={button.label}
-        class={cn(
-          "flex items-center justify-center w-9 h-9 shrink-0 border border-brs2 text-fgs2 hover:text-fgs1 hover:bg-bgs2-striped",
-          $shape.isRounded ? "rounded-full" : "rounded-md"
-        )}
+      <Button
+        icon={button.icon}
+        style={ButtonStyle.OUTLINED}
+        size={Size.sm}
+        isSquare={true}
+        tooltip={button.label}
+        ariaLabel={button.label}
         onclick={(e) => button.callback?.(e)}
-        use:tooltip={{ text: button.label ?? "", delay: 300 }}
-      >
-        <Icon icon={button.icon ?? ""} size={Size.sm} />
-      </button>
+      />
     {/each}
   </div>
 {/if}

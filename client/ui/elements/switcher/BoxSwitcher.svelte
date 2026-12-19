@@ -6,6 +6,8 @@
   import Icon from "../Icon.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { tick } from "svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
   import type {
@@ -353,22 +355,20 @@
     {#if isClosable && closable}
       <div class={cn(cellClass(isSelected, true), "gap-1 pr-1")}>
         {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, true)}
-        <button
-          type="button"
-          data-testid={closable.testId}
-          aria-label={`Close ${closable.label}`}
-          class={cn(
-            "flex items-center justify-center w-6 h-6 shrink-0 text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped",
-            $shape.isRounded ? "rounded-full" : "rounded"
-          )}
+        <Button
+          icon="cross"
+          style={ButtonStyle.GHOST}
+          size={Size.xs}
+          isSquare={true}
+          {parentBgIndex}
+          tooltip={`Close ${closable.label}`}
+          ariaLabel={`Close ${closable.label}`}
+          testId={closable.testId}
           onclick={(event) => {
             event.stopPropagation();
             closable.onClose();
           }}
-          use:tooltip={{ text: `Close ${closable.label}`, delay: 500 }}
-        >
-          <Icon icon="cross" size={Size.xs} />
-        </button>
+        />
       </div>
     {:else}
       {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, false)}

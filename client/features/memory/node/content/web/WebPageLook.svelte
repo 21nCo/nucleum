@@ -1,6 +1,8 @@
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { isValidString } from "@21n/shared-utils/text.utils";
@@ -80,23 +82,16 @@
   </span>
 {/snippet}
 
-{#snippet visitButton(isOnDark: boolean)}
-  <button
-    type="button"
-    class={cn(
-      "flex items-center gap-1 h-8 px-4 shrink-0 text-b3",
-      $shape.isRounded ? "rounded-full" : "rounded-md",
-      isOnDark ? "bg-bgs1 text-fgs1 hover:opacity-90" : "bg-fgs1 text-bgs1 hover:opacity-90"
-    )}
+{#snippet visitButton()}
+  <Button
+    label="Visit"
+    icon="ph:arrow-up-right"
+    variant={ButtonVariant.PRIMARY}
+    size={Size.sm}
+    isPreventMinWidth={true}
+    tooltip={node.url}
     onclick={visit}
-  >
-    Visit
-    <Icon
-      icon="ph:arrow-up-right"
-      size={Size.xs}
-      class={isOnDark ? "stroke-fgs1 text-fgs1" : "stroke-bgs1 text-bgs1"}
-    />
-  </button>
+  />
 {/snippet}
 
 {#if look === "card"}
@@ -114,7 +109,7 @@
       {/if}
       <div class="flex items-center justify-between gap-3 pt-2">
         {@render siteRow(false)}
-        {@render visitButton(false)}
+        {@render visitButton()}
       </div>
     </div>
   </article>
@@ -142,7 +137,7 @@
             <p class="text-b2 text-bgs4 line-clamp-2 max-w-2xl">{description}</p>
           {/if}
         </div>
-        {@render visitButton(true)}
+        {@render visitButton()}
       </div>
     </div>
   </div>
@@ -164,7 +159,7 @@
       {#if description}
         <p class="text-b2 text-fgs2 line-clamp-5">{description}</p>
       {/if}
-      <div class="flex pt-2">{@render visitButton(false)}</div>
+      <div class="flex pt-2">{@render visitButton()}</div>
     </div>
   </div>
 {/if}

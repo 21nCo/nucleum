@@ -1,9 +1,9 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
-  import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
-  import { tooltip } from "@21n/ui/actions/popover.action";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
   /**
@@ -42,60 +42,57 @@
 </script>
 
 {#snippet iconAction(icon: string, label: string, onclick: () => void)}
-  <button
-    type="button"
-    aria-label={label}
-    class={cn(
-      "flex items-center justify-center w-8 h-8 shrink-0 text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped",
-      $shape.isRounded ? "rounded-full" : "rounded-md"
-    )}
+  <Button
+    {icon}
+    style={ButtonStyle.GHOST}
+    size={Size.sm}
+    isSquare={true}
+    tooltip={label}
+    ariaLabel={label}
     {onclick}
-    use:tooltip={{ text: label, delay: 300 }}
-  >
-    <Icon {icon} size={Size.sm} />
-  </button>
+  />
+{/snippet}
+
+{#snippet urlText()}
+  <span class="truncate">{shownUrl}</span>
 {/snippet}
 
 {#if look === "field"}
   <div
     class={cn(
-      "flex items-center w-full h-10 pl-1 pr-1 gap-1 border border-brs2 text-b2",
+      "flex items-center w-full h-10 pl-1 pr-1 gap-1 border border-brs2",
       $shape.isRounded ? "rounded-full" : "rounded-md"
     )}
   >
-    <button
-      type="button"
-      class={cn(
-        "flex flex-1 min-w-0 items-center gap-2 h-8 px-2 text-left text-fgs2 hover:text-fgs1 hover:bg-bgs3-striped",
-        $shape.isRounded ? "rounded-full" : "rounded"
-      )}
-      title="Open link"
+    <Button
+      icon="link"
+      style={ButtonStyle.GHOST}
+      size={Size.sm}
+      tooltip="Open link"
+      class="flex-1 min-w-0 !justify-start"
       onclick={openLink}
-    >
-      <Icon icon="link" size={Size.sm} class="stroke-fgs3 shrink-0" />
-      <span class="truncate">{shownUrl}</span>
-    </button>
+      children={urlText}
+    />
     {@render iconAction(isCopied ? "check" : "copy", copyLabel, copyLink)}
     {@render iconAction("ph:arrow-up-right", "Open link", openLink)}
   </div>
 {:else}
   <div
-    class="flex items-stretch h-10 max-w-full w-full border-b cw:border-y border-brs2 text-fgs3 text-b2 truncate cw:mb-10"
+    class="flex items-stretch h-10 max-w-full w-full border-b cw:border-y border-brs2 divide-x divide-brs2 cw:mb-10"
   >
-    <button
-      class="flex items-center border-r border-brs2 px-3 hover:bg-aps2-striped hover:text-aps1 truncate min-w-0 flex-1"
-      title="Open link"
+    <Button
+      style={ButtonStyle.GHOST}
+      isBoxed={true}
+      tooltip="Open link"
+      class="flex-1 min-w-0 !justify-start"
       onclick={openLink}
-    >
-      <span class="truncate">
-        {shownUrl}
-      </span>
-    </button>
-    <button
-      class="flex items-center px-3 hover:bg-bgs2-striped"
+      children={urlText}
+    />
+    <Button
+      label={copyLabel}
+      style={ButtonStyle.GHOST}
+      isBoxed={true}
       onclick={copyLink}
-    >
-      {copyLabel}
-    </button>
+    />
   </div>
 {/if}

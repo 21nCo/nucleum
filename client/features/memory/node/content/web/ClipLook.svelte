@@ -3,7 +3,8 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
-  import { tooltip } from "@21n/ui/actions/popover.action";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
@@ -113,18 +114,15 @@
 {/snippet}
 
 {#snippet iconAction(icon: string, label: string, onclick: () => void)}
-  <button
-    type="button"
-    aria-label={label}
-    class={cn(
-      "flex items-center justify-center w-8 h-8 text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped",
-      $shape.isRounded ? "rounded-full" : "rounded-md"
-    )}
+  <Button
+    {icon}
+    style={ButtonStyle.GHOST}
+    size={Size.sm}
+    isSquare={true}
+    tooltip={label}
+    ariaLabel={label}
     {onclick}
-    use:tooltip={{ text: label, delay: 300 }}
-  >
-    <Icon {icon} size={Size.sm} />
-  </button>
+  />
 {/snippet}
 
 {#if look === "quote"}
@@ -139,15 +137,7 @@
       {text}
     </blockquote>
     <figcaption class="flex items-center justify-between gap-3 pl-7">
-      <button
-        type="button"
-        class={cn(
-          "flex items-center gap-3 min-w-0 pr-3 py-1.5 pl-1.5 border border-brs2 hover:bg-bgs2-striped text-left",
-          $shape.isRounded ? "rounded-full" : "rounded-lg"
-        )}
-        onclick={openSource}
-        disabled={!sourceUrl}
-      >
+      <span class="flex items-center gap-3 min-w-0">
         {@render sourceMark(isKindle ? "w-6 h-8" : "w-6 h-6")}
         <span class="flex flex-col min-w-0">
           <span class="text-b3 text-fgs1 truncate">{sourceTitle}</span>
@@ -157,8 +147,13 @@
             </span>
           {/if}
         </span>
-      </button>
-      {@render iconAction("copy", "Copy text", copyText)}
+      </span>
+      <span class="flex items-center">
+        {@render iconAction("copy", "Copy text", copyText)}
+        {#if sourceUrl}
+          {@render iconAction("ph:arrow-up-right", "Open source", openSource)}
+        {/if}
+      </span>
     </figcaption>
   </figure>
 {:else if look === "context"}

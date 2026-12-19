@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import Button from "@21n/ui/elements/button/Button.svelte";
 
   /**
    * Shows an image or video over the whole app on a dark backdrop. Escape,
@@ -55,14 +55,16 @@
   onkeydown={() => {}}
 >
   <div class="absolute inset-0 bg-fgs1 opacity-90 pointer-events-none"></div>
-  <button
-    type="button"
-    aria-label="Close"
-    class="absolute top-4 right-4 flex items-center justify-center w-10 h-10 rounded-full bg-fgs2 hover:bg-fgs3 outline-none focus-visible:ring-2 focus-visible:ring-bgs4"
-    onclick={onClose}
-  >
-    <Icon icon="cross" size={Size.sm} class="stroke-bgs1 text-bgs1" />
-  </button>
+  <div class="absolute top-4 right-4">
+    <Button
+      icon="cross"
+      label="Close"
+      shortcut="Esc"
+      size={Size.sm}
+      isPreventMinWidth={true}
+      onclick={onClose}
+    />
+  </div>
   {#if kind === "image"}
     <img
       {src}

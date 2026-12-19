@@ -23,11 +23,11 @@
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { Variants } from "@iterbar/svelte";
   import MediaOverlay from "@nucleum/features/memory/node/content/MediaOverlay.svelte";
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import WebPageLook from "@nucleum/features/memory/node/content/web/WebPageLook.svelte";
   import ClipLook from "@nucleum/features/memory/node/content/web/ClipLook.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import Button from "@21n/ui/elements/button/Button.svelte";
   let {
     node,
     accessMode = undefined,
@@ -414,15 +414,16 @@
         {@render resolver("!object-contain")}
       {/if}
       {#if $node.contentType === NodeType.VIDEO}
-        <button
-          type="button"
-          aria-label="Open video full screen"
-          title="Open full screen"
-          class="absolute top-4 right-4 z-10 flex items-center justify-center w-9 h-9 rounded-full bg-fgs1 hover:bg-fgs2"
-          onclick={openVideoOverlay}
-        >
-          <Icon icon="ph:arrows-out" size={Size.sm} class="stroke-bgs1 text-bgs1" />
-        </button>
+        <div class="absolute top-4 right-4 z-10">
+          <Button
+            icon="ph:arrows-out"
+            label="Full screen"
+            ariaLabel="Open video full screen"
+            size={Size.sm}
+            isPreventMinWidth={true}
+            onclick={openVideoOverlay}
+          />
+        </div>
       {/if}
     </main>
   {/if}
