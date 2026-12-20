@@ -47,6 +47,10 @@
       (selectedView === TimeScaleUnit.MONTH ||
         selectedView === TimeScaleUnit.YEAR)
   );
+  /** The top bar tab shares the page's tinted ground. */
+  const isTintedTab = $derived(
+    (selectedView === TimeScaleUnit.DAY && $shape.isFramed) || isPageInverse
+  );
   const keyPane = getContextZonePane();
   let viewRef = $state<HTMLDivElement | undefined>();
   let yearViewRef = $state<YearView>();
@@ -177,10 +181,7 @@
 
 <CalendarLayoutView
   overflowMenu={() => scaleOptionsRef?.resolveScaleMenuGroup() ?? []}
-  contextZoneSurface={(selectedView === TimeScaleUnit.DAY && $shape.isFramed) ||
-  isPageInverse
-    ? "bg-bgs2"
-    : undefined}
+  contextZoneSurface={isTintedTab ? "bg-bgs2" : undefined}
   contentKey={[
     selectedView,
     selectedDate.toDateString(),
@@ -214,6 +215,7 @@
       {isRefreshing}
       isScopeHidden={isCompact}
       isScaleInMenu={isTight}
+      parentBgIndex={isTintedTab ? 2 : 1}
       onScaleSelection={handleScaleSelection}
     />
   {/snippet}

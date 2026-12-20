@@ -8,7 +8,7 @@
     type ISelectItem,
     type ISelectValue
   } from "@21n/ui/elements/select/select.type";
-  import { cn } from "@21n/ui/environment/presentation";
+  import { bg, cn } from "@21n/ui/environment/presentation";
   import type { InputLabel } from "@21n/ui/elements/input/input.type";
   import { elementPlatform as context } from "@21n/ui/environment/element-environment.store";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
@@ -40,6 +40,14 @@
   const isRounded = $derived($shape.isRounded);
   const isFramed = $derived($shape.isFramed);
   const classList = "flex w-full";
+  /**
+   * Framed styles drop the train and icon border, so their track sits one
+   * shade up from the surface and the items hover one shade above the track.
+   */
+  const isFramedTrack = $derived(
+    isFramed &&
+      (style === OptionSelectorStyle.TRAIN || style === OptionSelectorStyle.ICON)
+  );
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
@@ -74,6 +82,7 @@
             style === OptionSelectorStyle.ICON) &&
           isRounded,
         "!border-transparent": isFramed,
+        [`${bg(parentBgIndex)} p-0.5`]: isFramedTrack,
         "flex-wrap overflow-y-auto":
           style === OptionSelectorStyle.OUTLINE && !isPreventWrap,
         "overflow-x-auto": isPreventWrap,
@@ -102,7 +111,7 @@
           {item}
           {size}
           {style}
-          {parentBgIndex}
+          parentBgIndex={isFramedTrack ? parentBgIndex + 1 : parentBgIndex}
           {isShowExpandFeedbackOnActive}
           {isExpandOnActiveForIcon}
           {iconOrientation}
