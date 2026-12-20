@@ -57,7 +57,10 @@
     expansionMode?: CalendarExpansionMode;
     isRewind?: boolean;
     isCwContext?: boolean;
-    /** Reports whether the column draws its panels as cards on a tinted page. */
+    /**
+     * Reports whether the column draws its panels as cards on a tinted page,
+     * once it has measured its width (a remounted column keeps the last value).
+     */
     isOnCards?: boolean;
     onDateChange?: ((event: CustomEvent<Date>) => void) | undefined;
   } = $props();
@@ -111,7 +114,7 @@
       viewScale === TimeScaleUnit.DAY
   );
   $effect(() => {
-    isOnCards = isCards;
+    if (containerWidth > 0) isOnCards = isCards;
   });
   const cardRadius = "rounded-lg app-rounded:rounded-xl overflow-hidden";
   const cardClass = $derived(isCards ? `${cardRadius} bg-bgs1` : undefined);

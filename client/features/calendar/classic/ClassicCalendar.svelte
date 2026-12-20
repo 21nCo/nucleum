@@ -344,7 +344,7 @@
           )}
         >
         {#key selectedDate.toISOString()}
-          {#if $appStore.product === Product.MEMOTRON || (selectedScale !== TimeScaleUnit.DAY && $appStore.product === Product.NUCLEUM)}
+          {#if !isCalendarColumnShown}
             <MemotronTempCalendarColumn
               date={selectedDate}
               scale={selectedScale}
