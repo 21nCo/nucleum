@@ -11,9 +11,12 @@ export function createAccountDatabase(sql: Sql) {
 
   return {
     adapter,
-    /** Opens a queue handle on the table managed by the BillFn migration history. */
-    createQueue<Payload>() {
-      return new DatabaseQueueAdapter<Payload>({ db: adapter });
+    /** Opens the reconciliation queue managed by the BillFn migration history. */
+    createBillfnQueue<Payload>() {
+      return new DatabaseQueueAdapter<Payload>({
+        db: adapter,
+        tableName: 'queue_billfn_jobs'
+      });
     },
     close: async () => {
       await sql.end({ timeout: 1 });

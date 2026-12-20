@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, rmSync } from "node:fs";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +9,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { createCloudflareDatabase } from "../db/cloudflare";
 import { createNodeDatabase } from "../db/node";
-import { run, startDisposablePostgres } from "./disposable-postgres";
+import { onInterrupt, run, startDisposablePostgres } from "./disposable-postgres";
 
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
 const historyDir = path.join(serviceDir, "drizzle/billfn");
@@ -17,13 +18,15 @@ const migrationsTable = "__drizzle_migrations_billfn";
 const journal = JSON.parse(await readFile(path.join(historyDir, journalPath), "utf8")) as {
   entries: { tag: string }[];
 };
-const queueMigration = journal.entries.findIndex(({ tag }) => tag === "0001_queue_jobs");
+const queueMigration = journal.entries.findIndex(({ tag }) => tag === "0001_queue_billfn_jobs");
 assert(queueMigration > 0, "The queue must follow the existing BillFn history");
 
 /** Applies the checked-in BillFn migrations that were already available before the queue. */
 async function migrateBeforeQueue(databaseUrl: string): Promise<void> {
-  const previousHistory = await mkdtemp(path.join(tmpdir(), "billfn-before-queue-"));
   const sql = postgres(databaseUrl, { max: 1 });
+  const previousHistory = mkdtempSync(path.join(tmpdir(), "billfn-before-queue-"));
+  const removeHistory = () => rmSync(previousHistory, { recursive: true, force: true });
+  const unregister = onInterrupt(removeHistory);
   try {
     const entries = journal.entries.slice(0, queueMigration);
     await mkdir(path.join(previousHistory, "meta"));
@@ -36,8 +39,12 @@ async function migrateBeforeQueue(databaseUrl: string): Promise<void> {
       migrationsTable
     });
   } finally {
-    await sql.end({ timeout: 1 });
-    await rm(previousHistory, { recursive: true, force: true });
+    try {
+      await sql.end({ timeout: 1 });
+    } finally {
+      unregister();
+      removeHistory();
+    }
   }
 }
 
@@ -46,15 +53,23 @@ async function assertQueueRoundTrip(databaseUrl: string): Promise<void> {
   const name = "billfn-reconciliation";
   const payload = { accountId: "test-account", provider: "test-provider" };
   const producer = createNodeDatabase(databaseUrl);
-  const enqueued = await producer.createQueue<typeof payload>().enqueue(name, payload)
-    .finally(() => producer.close());
+  let enqueuedId: string;
+  try {
+    const queue = producer.createBillfnQueue<typeof payload>();
+    const options = { dedupeKey: payload.accountId };
+    const { id } = await queue.enqueue(name, payload, options);
+    assert.deepEqual(await queue.enqueue(name, payload, options), { id, deduplicated: true });
+    enqueuedId = id;
+  } finally {
+    await producer.close();
+  }
 
   const consumer = createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } });
   try {
-    const queue = consumer.createQueue<typeof payload>();
+    const queue = consumer.createBillfnQueue<typeof payload>();
     const job = await queue.claim(name, { leaseMs: 30_000 });
     assert(job, "The worker must be able to claim the persisted reconciliation job");
-    assert.deepEqual(job, { id: enqueued.id, payload, attempt: 1 });
+    assert.deepEqual(job, { id: enqueuedId, payload, attempt: 1 });
     await queue.ack(job.id, { attempt: job.attempt });
     assert.equal(await queue.size(name), 0);
   } finally {
@@ -77,9 +92,12 @@ try {
     runMigration("authfn:migrate");
     if (mode === "upgrade") {
       await migrateBeforeQueue(databaseUrl);
+      pg.sql(database, "CREATE SCHEMA queue_shadow; CREATE TABLE queue_shadow.queue_billfn_jobs (id bigint)");
+      assert.throws(() => runMigration("billfn:migrate"), /queue_billfn_jobs exists outside public in schema queue_shadow/);
       assert.equal(journalCount(), String(queueMigration));
+      pg.sql(database, "DROP TABLE queue_shadow.queue_billfn_jobs");
     }
-    assert.equal(pg.sql(database, "SELECT to_regclass('public.queue_jobs') IS NULL"), "t");
+    assert.equal(pg.sql(database, "SELECT to_regclass('public.queue_billfn_jobs') IS NULL"), "t");
 
     runMigration("billfn:migrate");
     await assertQueueRoundTrip(databaseUrl);
