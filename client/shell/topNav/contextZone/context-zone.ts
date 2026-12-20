@@ -73,6 +73,13 @@ export type ContextZoneRegistration = {
 /** Background class of the context tab when no entry declares one. */
 export const DEFAULT_CONTEXT_ZONE_SURFACE = "bg-bgs1";
 
+/**
+ * Background class of the context tab over a tinted page (one shade up from
+ * the default). The shell deepens a frame that shares the page palette
+ * while a tab with this surface is open.
+ */
+export const TINTED_CONTEXT_ZONE_SURFACE = "bg-bgs2";
+
 /** One registered context-zone entry. */
 export type ContextZoneEntry = ContextZoneRegistration & {
   key: number;

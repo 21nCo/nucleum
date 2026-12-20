@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { onMount, untrack } from "svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
@@ -19,7 +20,8 @@
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
     contextZone,
-    type ContextZoneViews
+    type ContextZoneViews,
+    TINTED_CONTEXT_ZONE_SURFACE
   } from "@nucleum/shell/topNav/contextZone/context-zone";
 
   let {
@@ -30,6 +32,12 @@
   const items = resolveNucleusOverviewItems();
   const entryWidth = contextZone.entryWidth;
   let selectedPanel = $state<OverviewPanel>(resolveInitialPanel());
+  /** The dashboard's page is tinted in semi and rounded styles, so its top bar tab is too. */
+  const isTintedTab = $derived(
+    $shape.isFramed &&
+      (selectedPanel === OverviewPanel.DASHBOARD ||
+        selectedPanel === OverviewPanel.FOCUS)
+  );
   let appliedSubPath = untrack(() => subPath?.join("/"));
 
   function parsePanel(slug: string | undefined) {
@@ -144,9 +152,13 @@
       onSelect={onPanelSelect}
       isOverflowToMenu={isInContextZone}
       overflowWidth={isInContextZone ? $entryWidth : undefined}
+      parentBgIndex={isInContextZone && isTintedTab ? 2 : 1}
     />
   {/snippet}
-  <ContextZoneContent views={panelViews}>
+  <ContextZoneContent
+    views={panelViews}
+    surface={isTintedTab ? TINTED_CONTEXT_ZONE_SURFACE : undefined}
+  >
     <div class="h-full" data-testid="overview-tabs">
       {@render overviewTabs(true)}
     </div>

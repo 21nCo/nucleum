@@ -319,6 +319,21 @@ blockquote {
     background-size: 2.83px 2.83px;
   }
 
+  .context-tab.bg-bgs2
+    :is(
+      [class*="hover:bg-bgs1"],
+      [class*="hover:bg-bgs2"]
+    ):not([class*="app-framed:bg-"]):hover {
+    background: repeating-linear-gradient(
+      45deg,
+      rgb(var(--colors-bgs4)) 0px,
+      rgb(var(--colors-bgs4)) 1px,
+      transparent 1px,
+      transparent 2px
+    );
+    background-size: 2.83px 2.83px;
+  }
+
   :is([data-app-style="semi"], [data-app-style="rounded"])
     [class*="app-framed:bg-"]:is([class*="hover:bg-bgs"]):not(
       [class*="-striped"]
@@ -345,6 +360,38 @@ blockquote {
     [data-icon-size="lg"] {
     width: 1.25rem;
     height: 1.25rem;
+  }
+
+  /* Around a tinted page, a frame that shares the page palette steps one shade deeper so the page stands apart. */
+  [data-app-style]:not([data-frame-palette])
+    .shell-frame:has(.context-tab[data-tinted-page]) {
+    --page-bgs1: var(--colors-bgs1);
+    --page-bgs2: var(--colors-bgs2);
+    --page-bgs3: var(--colors-bgs3);
+    --page-bgs4: var(--colors-bgs4);
+    --page-bgs5: var(--colors-bgs5);
+    --colors-frame-ground: var(--colors-bgs3);
+  }
+
+  [data-app-style]:not([data-frame-palette])
+    .shell-frame:has(.context-tab[data-tinted-page])
+    .app-chrome {
+    --colors-bgs1: var(--page-bgs2);
+    --colors-bgs2: var(--page-bgs3);
+    --colors-bgs3: var(--page-bgs4);
+    --colors-bgs4: var(--page-bgs5);
+    --colors-bgs5: var(--page-bgs5);
+  }
+
+  [data-app-style]:not([data-frame-palette])
+    .shell-frame:has(.context-tab[data-tinted-page])
+    .app-chrome
+    .app-content {
+    --colors-bgs1: var(--page-bgs1);
+    --colors-bgs2: var(--page-bgs2);
+    --colors-bgs3: var(--page-bgs3);
+    --colors-bgs4: var(--page-bgs4);
+    --colors-bgs5: var(--page-bgs5);
   }
 
   .bg-aps2-striped, .bg-aps3-striped {

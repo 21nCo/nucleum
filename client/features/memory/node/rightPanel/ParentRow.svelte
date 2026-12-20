@@ -12,7 +12,8 @@
    * The note a clip or bookmark came from, above its link row:
    * - row: a full-width row with the parent's icon, kind and title and a
    *   chevron, for the rounded and semi styles;
-   * - boxed: the boxed style's full-width cell, like the link row.
+   * - boxed: a full-width cell with the parent's icon tile, kind and title
+   *   and a chevron, for the boxed style.
    */
   type ParentRowLook = "row" | "boxed";
 
@@ -50,7 +51,7 @@
   >
     <Button
       style={ButtonStyle.GHOST}
-      variant={ButtonVariant.PRIMARY}
+      variant={ButtonVariant.SECONDARY}
       isExpandToFullWidth={true}
       class="!h-auto !justify-between gap-3 px-3 py-2"
       onclick={open}
@@ -64,25 +65,32 @@
           <span class="text-b2 text-fgs1 truncate">{title}</span>
         </span>
       </span>
-      <Icon icon="chevron-right" size={Size.xs} />
+      <Icon icon="chevron-right" size={Size.xs} class="text-fgs3" />
     </Button>
   </div>
 {:else}
-  <div class="flex w-full h-10 border-b border-brs2">
+  <div class="flex w-full border-b border-brs2">
     <Button
       style={ButtonStyle.GHOST}
-      variant={ButtonVariant.PRIMARY}
+      variant={ButtonVariant.SECONDARY}
       isBoxed={true}
       isExpandToFullWidth={true}
       tooltip={kind ? `Open ${kind.toLowerCase()}` : "Open"}
-      class="!justify-start min-w-0 px-3"
+      class="!h-auto !justify-between gap-3 min-w-0 px-3 py-2"
       onclick={open}
     >
-      <span class="flex items-center gap-2 min-w-0">
-        <Icon {icon} size={Size.xs} />
-        <span class="text-b3 text-fgs3 shrink-0">From</span>
-        <span class="truncate">{title}</span>
+      <span class="flex items-center gap-2.5 min-w-0 text-left">
+        <span
+          class="flex items-center justify-center w-8 h-8 shrink-0 rounded-md bg-bgs3"
+        >
+          <Icon {icon} size={Size.xs} />
+        </span>
+        <span class="flex flex-col min-w-0">
+          {#if kind}<span class="text-b4 text-fgs3">{kind}</span>{/if}
+          <span class="text-b2 text-fgs1 truncate">{title}</span>
+        </span>
       </span>
+      <Icon icon="chevron-right" size={Size.xs} class="text-fgs3 shrink-0" />
     </Button>
   </div>
 {/if}

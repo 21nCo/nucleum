@@ -85,10 +85,11 @@ describe("elementControlShape", () => {
 });
 
 describe("stage and card radii", () => {
-  it("keeps a boxed stage square and rounds framed stages", () => {
+  it("keeps a boxed stage square and rounds framed stages like the page", () => {
+    const pageRadius = "app-framed:rounded-[var(--app-panel-radius)]";
     expect(stageRadiusClass(resolveControlShape(AppStyle.Boxed))).toBe("");
-    expect(stageRadiusClass(resolveControlShape(AppStyle.Semi))).toBe("rounded-xl");
-    expect(stageRadiusClass(resolveControlShape(AppStyle.Rounded))).toBe("rounded-3xl");
+    expect(stageRadiusClass(resolveControlShape(AppStyle.Semi))).toBe(pageRadius);
+    expect(stageRadiusClass(resolveControlShape(AppStyle.Rounded))).toBe(pageRadius);
   });
 
   it("rounds cards more in the rounded style", () => {

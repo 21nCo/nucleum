@@ -3,6 +3,7 @@
   import Divider from "@21n/ui/elements/Divider.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import view from "@21n/ui/environment/view.store";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import type { IButtonParams } from "@21n/ui/elements/button/button.type";
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
@@ -38,6 +39,7 @@
     info = undefined,
     isPreventCwPadding = false,
     isHideRightSplit = false,
+    isFramedSidePanel = false,
     onBack = undefined,
     topRightActions,
     nonPadded,
@@ -58,6 +60,8 @@
     info?: InputLabelInfoToolTip;
     isPreventCwPadding?: boolean;
     isHideRightSplit?: boolean;
+    /** In semi and rounded styles, draw the side panel as its own rounded panel beside the page. */
+    isFramedSidePanel?: boolean;
     onBack?: () => void;
     topRightActions?: Snippet;
     nonPadded?: Snippet;
@@ -110,12 +114,17 @@
   {#if !isCollapsed}
     <div
       data-side-panel
+      data-framed-side-panel={isFramedSidePanel || undefined}
       class={cn(
         "relative flex flex-col h-full",
         {
           "w-full": $view.isConstrainedWidth || isExpanded,
           "otop:pt-12": !isPreventCwPadding
         },
+        isFramedSidePanel &&
+          !$view.isConstrainedWidth &&
+          !isExpanded &&
+          "app-framed:mr-2 app-framed:mb-[var(--app-shell-gap)] app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:bg-bgs1 app-framed:rounded-b-[var(--app-panel-radius)] app-framed:rounded-tr-[var(--app-panel-radius)] app-framed:overflow-y-auto",
         !$view.isConstrainedWidth &&
           !isExpanded && {
             "w-[20rem] min-w-[20rem]": panelSize === Size.sm,
@@ -187,7 +196,7 @@
     </div>
   {/if}
   {#if !$view.isConstrainedWidth && !isExpanded && !isHideRightSplit}
-    {#if right}
+    {#if right && !(isFramedSidePanel && $shape.isFramed)}
       <Divider
         orientation={Orientation.Vertical}
         colorStrength={ColorStrength.Normal}

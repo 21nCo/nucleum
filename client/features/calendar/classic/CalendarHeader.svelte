@@ -2,7 +2,9 @@
   import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
   import DatePicker from "@21n/ui/elements/datetime/DatePicker.svelte";
   import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
 
   let {
     selectedDate = $bindable(new Date()),
@@ -134,18 +136,20 @@
   }
 </script>
 
-<div class="flex items-center justify-center">
-  <div class="h-full w-10">
+<div class="flex items-center justify-center h-full">
+  <div class="flex items-center justify-center h-full w-10">
     <BoxButton
       icon="chevron-left"
       ariaLabel="Previous calendar period"
+      size={$shape.isFramed ? Size.sm : Size.md}
       onclick={goToPrevious}
     />
   </div>
   {#if !isDateHidden}
     <h2
       class={cn("text-h4 h-full  flex items-center justify-center px-3", {
-        "hover:bg-bgs2-striped": selectedView === TimeScaleUnit.DAY
+        "hover:bg-bgs2-striped":
+          selectedView === TimeScaleUnit.DAY && !$shape.isFramed
       })}
     >
       {#if selectedView === TimeScaleUnit.YEAR}
@@ -163,10 +167,11 @@
       {/if}
     </h2>
   {/if}
-  <div class="h-full w-10">
+  <div class="flex items-center justify-center h-full w-10">
     <BoxButton
       icon="chevron-right"
       ariaLabel="Next calendar period"
+      size={$shape.isFramed ? Size.sm : Size.md}
       onclick={goToNext}
     />
   </div>

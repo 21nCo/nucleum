@@ -38,11 +38,11 @@ export function isBoxedCell(isBoxed: boolean, shape: ControlShape) {
 
 /**
  * Corner radius of a stage: a full-page surface such as a banner, a cover or
- * a media frame. The boxed style keeps it square.
+ * a media frame. It follows the page radius; the boxed style keeps it square.
  */
 export function stageRadiusClass(shape: ControlShape) {
   if (!shape.isFramed) return "";
-  return shape.isRounded ? "rounded-3xl" : "rounded-xl";
+  return "app-framed:rounded-[var(--app-panel-radius)]";
 }
 
 /** Corner radius of a card that sits on a page or a stage. */
