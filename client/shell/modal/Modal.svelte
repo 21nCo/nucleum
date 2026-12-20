@@ -7,7 +7,7 @@
   import type { Snippet } from "svelte";
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
-  import { fade } from "svelte/transition";
+  import ModalBackdrop from "@21n/ui/elements/modal/ModalBackdrop.svelte";
   import {
     focusableElements,
     focusTrap as trapFocus
@@ -311,12 +311,10 @@
 
 {#if show}
   {#if alignment === Placement.Right && !$view.isConstrainedWidth}
-    <div
-      class="pop-overlay fixed inset-0 z-50"
+    <ModalBackdrop
       {id}
       data-blank-modal={index}
       data-modal-size={size}
-      transition:fade={{ duration: 100 }}
       onclick={overlayClicked}
       role="presentation"
     >
@@ -334,12 +332,13 @@
           {@render children?.()}
         </ColorLayer>
       </div>
-    </div>
+    </ModalBackdrop>
   {:else}
     {@const isBlurredBg = $userPreferences.appearance?.isBlurredBgForPopups}
-    <div
+    <ModalBackdrop
+      fillsViewport={false}
       class={cn(
-        "pop-overlay fixed w-screen h-screen z-50",
+        "w-screen h-screen",
         {
           "inset-0 m-auto flex justify-center items-center":
             alignment === Placement.Center ||
@@ -363,7 +362,6 @@
       {id}
       data-blank-modal={index}
       data-modal-size={size}
-      transition:fade={{ duration: 100 }}
       onclick={overlayClicked}
       role="button"
       onkeydown={() => {}}
@@ -427,7 +425,7 @@
           </ColorLayer>
         </div>
       {/if}
-    </div>
+    </ModalBackdrop>
   {/if}
 {/if}
 
