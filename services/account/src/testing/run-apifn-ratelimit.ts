@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
@@ -10,15 +11,17 @@ const harness = createAccountTestHarness({
   authority: baseUrl,
   enableRateLimit: true
 });
+const requestClock = new AsyncLocalStorage<number>();
+const rateLimitWindowTime = Date.now();
 
 const server = serve({
-  fetch: harness.app.fetch,
+  fetch: (request, env) => requestClock.run(rateLimitWindowTime, () => harness.app.fetch(request, env)),
   hostname: '127.0.0.1',
   port
 });
 
-const rateLimitWindowTime = Date.now();
-const clock = mock.method(Date, 'now', () => rateLimitWindowTime);
+const realNow = Date.now;
+const clock = mock.method(Date, 'now', () => requestClock.getStore() ?? realNow());
 
 try {
   const exitCode = await runCli([
