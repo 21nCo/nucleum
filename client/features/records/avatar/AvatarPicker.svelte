@@ -305,7 +305,7 @@
           const [category, icons] = storeAvatarsKV[previousKVIndex];
           lazyLoadedAvatars[category] = icons;
         }
-        if (!searchQuery.trim()) avatars = { ...lazyLoadedAvatars };
+        if (!hasSearchTerms()) avatars = { ...lazyLoadedAvatars };
       } else if (mode == AvatarType.EMOJI) {
         if (previousKVIndex === -1) {
           const initialCategories = storeAvatarsKV.slice(0, 3);
@@ -403,7 +403,7 @@
             mode === AvatarType.EMOJI ? list.slice(0, 100) : list;
         }
       }
-      if (mode === AvatarType.ICON) {
+      if (mode === AvatarType.ICON && isCatalogLoaded) {
         previousKVIndex = Math.max(previousKVIndex, categoryIndex);
       }
       avatars = { ...lazyLoadedAvatars };
@@ -427,13 +427,22 @@
    * When the search input is changed this function is invoked. It filters the avatars based on the search input and displays the same.It Considers even removinng the entire string typed or resseting as trigger.
    * @summary To filter the avatars based on the search input
    */
+  /** Words of a search query; separators alone make no terms. */
+  function searchTerms(query: string) {
+    return query.split(/[\s_-]+/).filter(Boolean);
+  }
+
+  function hasSearchTerms() {
+    return searchTerms(searchQuery.trim().toLocaleLowerCase()).length > 0;
+  }
+
   function onSearchInputHandler() {
     const searchValue = searchQuery.trim().toLocaleLowerCase();
     if (searchValue == "") {
       avatars = { ...lazyLoadedAvatars };
       return;
     }
-    const terms = searchValue.split(/[\s_-]+/).filter(Boolean);
+    const terms = searchTerms(searchValue);
     if (terms.length === 0) {
       avatars = { ...lazyLoadedAvatars };
       return;
@@ -737,7 +746,7 @@
                 isExpandToFullWidth={true}
                 class={cn("!justify-start shrink-0 text-b3", {
                   "!text-aps1 bg-aps3":
-                    !searchQuery.trim() && activeCategory == "AVT" + index
+                    !hasSearchTerms() && activeCategory == "AVT" + index
                 })}
                 testId={"avatar-picker-category-" + index}
                 onclick={() => scrollToCategory(index)}

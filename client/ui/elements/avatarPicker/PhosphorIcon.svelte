@@ -34,6 +34,9 @@
     void attempt;
     const cached = loadedPhosphorBody(name, weight);
     if (cached !== undefined) {
+      if (loaded?.key !== requested || loaded.body !== cached) {
+        loaded = { key: requested, body: cached };
+      }
       onavailability?.(true);
       return;
     }
