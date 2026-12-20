@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+import { isLivePreviewUrl, resolveUrlData } from "@nucleum/features/memory/node/url.utils";
 
 describe("resolveUrlData", () => {
   it.each([
@@ -28,5 +28,29 @@ describe("resolveUrlData", () => {
   it("offers a live preview only for allowlisted http and https links", () => {
     expect(resolveUrlData("https://embed.figma.com/file/abc")?.isIframeable).toBe(true);
     expect(resolveUrlData("javascript:alert(1)//embed.figma.com/file/abc")).toBeUndefined();
+  });
+});
+
+describe("isLivePreviewUrl", () => {
+  const appOrigin = "https://app.nucleum.test";
+
+  it.each([
+    ["a listed pattern", "https://embed.figma.com/file/abc"],
+    ["a listed host", "https://memotron.io/notes/1"],
+    ["a subdomain of a listed host", "https://app.memotron.io/notes/1"]
+  ])("previews %s", (_case, url) => {
+    expect(isLivePreviewUrl(url, appOrigin)).toBe(true);
+  });
+
+  it.each([
+    ["a link on the app's own origin", "https://embed.figma.com/file/abc", "https://embed.figma.com"],
+    ["a bare host", "memotron.io", appOrigin],
+    ["a javascript: link", "javascript:alert(1)//embed.figma.com/file/abc", appOrigin],
+    ["a look-alike host", "https://evilfigma.com/file/abc", appOrigin],
+    ["a listed host inside another host", "https://memotron.io.evil.com/", appOrigin],
+    ["user info in front of a listed host", "https://memotron.io@evil.com/", appOrigin],
+    ["an unlisted host", "https://example.com/", appOrigin]
+  ])("does not preview %s", (_case, url, origin) => {
+    expect(isLivePreviewUrl(url, origin)).toBe(false);
   });
 });

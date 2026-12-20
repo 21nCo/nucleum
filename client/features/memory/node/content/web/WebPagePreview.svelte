@@ -9,7 +9,12 @@
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
-  import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+  import {
+    isLivePreviewUrl,
+    LIVE_PREVIEW_ALLOW,
+    LIVE_PREVIEW_SANDBOX,
+    resolveUrlData
+  } from "@nucleum/features/memory/node/url.utils";
   import context from "@nucleum/client/runtime/context.store";
 
   let {
@@ -60,18 +65,14 @@
     if (!url) {
       throw new Error("URL is required");
     }
-    const fromUrlMap = resolveUrlData(url);
-    if (fromUrlMap?.isIframeable) {
-      return true;
-    }
-    return false;
+    return isLivePreviewUrl(url, window.location.origin);
   }
 
   function resolveCustomSettings(url: string) {
     const urlData = resolveUrlData(url);
     return {
       customMessage: urlData?.customMessage,
-      isIframeable: urlData?.isIframeable
+      isIframeable: isLivePreviewUrl(url, window.location.origin)
     };
   }
 </script>
@@ -92,7 +93,8 @@
       title="Web page preview"
       class="w-full h-full"
       frameborder="0"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+      sandbox={LIVE_PREVIEW_SANDBOX}
+      allow={LIVE_PREVIEW_ALLOW}
       allowfullscreen
     ></iframe>
   {:else if isValidString(node.metadata?.ogImage)}

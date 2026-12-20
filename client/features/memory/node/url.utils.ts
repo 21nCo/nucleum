@@ -337,6 +337,29 @@ export function resolveUrlData(url: string) {
   );
 }
 
+/**
+ * Whether a link may load in a live preview frame: a full http or https link
+ * whose site is listed as loading in a frame, and never one on the app's own
+ * origin, since the frame keeps its page's origin so embeds such as Figma work.
+ */
+export function isLivePreviewUrl(url: string, appOrigin: string): boolean {
+  const href = resolveSafeHost(url)?.href;
+  if (!href || !resolveUrlData(href)?.isIframeable) return false;
+  return new URL(href).origin !== appOrigin;
+}
+
+/**
+ * The sandbox for live preview frames. The page keeps its own origin, so
+ * embeds that need their cookies or storage work; isLivePreviewUrl keeps the
+ * app's own origin out, so the frame can't lift its sandbox.
+ */
+export const LIVE_PREVIEW_SANDBOX =
+  "allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation";
+
+/** What a live preview frame may use, as the earlier preview allowed. */
+export const LIVE_PREVIEW_ALLOW =
+  "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen";
+
 export function resolveWebpageLabel(url: string) {
   try {
     const parsed = new URL(url);

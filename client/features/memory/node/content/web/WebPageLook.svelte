@@ -12,7 +12,11 @@
   import OpenLinkButton from "@nucleum/features/memory/node/content/web/OpenLinkButton.svelte";
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import type { IWebPage } from "@nucleum/features/memory/node/node.type";
-  import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+  import {
+    isLivePreviewUrl,
+    LIVE_PREVIEW_ALLOW,
+    LIVE_PREVIEW_SANDBOX
+  } from "@nucleum/features/memory/node/url.utils";
 
   /**
    * A web page's page: the page's image fills a rounded stage, with its
@@ -44,25 +48,10 @@
     metadata.favicon || metadata.faviconLink || undefined
   );
 
-  /**
-   * Pages known to load in a frame offer a live preview, as before. Only
-   * providers on that list load, in a sandbox with an opaque origin, so the
-   * frame can never act as the app, even if it navigates elsewhere.
-   */
+  /** Pages known to load in a frame offer a live preview, as before. */
   const isLivePreviewable = $derived(
-    !!node.url &&
-      !!resolveUrlData(node.url)?.isIframeable &&
-      !isAppOrigin(node.url)
+    !!node.url && isLivePreviewUrl(node.url, window.location.origin)
   );
-
-  /** Whether a link is on the app's own origin, which never loads in the preview. */
-  function isAppOrigin(url: string) {
-    try {
-      return new URL(url).origin === window.location.origin;
-    } catch {
-      return true;
-    }
-  }
   let isLive = $state(false);
 </script>
 
@@ -122,8 +111,8 @@
       src={node.url}
       title="Live preview of {title}"
       class="absolute inset-0 w-full h-full border-0 bg-bgs1"
-      sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+      sandbox={LIVE_PREVIEW_SANDBOX}
+      allow={LIVE_PREVIEW_ALLOW}
       allowfullscreen
     ></iframe>
     <div class={cn("absolute right-3", isTopRightCovered ? "top-14" : "top-3")}>
