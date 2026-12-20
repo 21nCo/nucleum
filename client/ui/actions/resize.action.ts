@@ -101,7 +101,6 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
       const showHandle = () => {
         if (enabled && !resizing) {
           clearTimeout(hoverTimeouts.get(edge));
-          hitArea.style.backgroundColor = "rgba(0, 200, 0, 0.05)";
           handle.style.display = "block";
           isAnyHandleVisible = true;
         }
@@ -123,6 +122,9 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
       };
 
       hitArea.addEventListener("mouseenter", showHandle);
+      hitArea.addEventListener("mousemove", (event) =>
+        followPointer(handle, event)
+      );
       hitArea.addEventListener("mouseleave", hideHandle);
 
       handle.addEventListener("mouseenter", () => {
@@ -139,6 +141,11 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
   function createHandle(edge: Edge) {
     const handle = document.createElement("div");
     handle.className = `absolute ${getHandleClass(edge)}`;
+    handle.style[edge] = "-6px";
+    handle.append(...createGripParts(edge));
+    handle.addEventListener("mousemove", (event) =>
+      followPointer(handle, event)
+    );
     handle.style.display = "none";
     handle.dataset.edge = edge;
     handle.style.zIndex = "30";
@@ -177,18 +184,71 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
     return handle;
   }
 
-  function getHandleClass(edge: Edge): string {
-    const baseClasses = "resizer bg-aps1 opacity-50 pointer-events-auto";
-    switch (edge) {
-      case "left":
-        return `${baseClasses} top-0 left-0 w-1.5 h-full`;
-      case "right":
-        return `${baseClasses} top-0 right-0 w-1.5 h-full`;
-      case "top":
-        return `${baseClasses} top-0 left-0 w-full h-1.5`;
-      case "bottom":
-        return `${baseClasses} bottom-0 left-0 w-full h-1.5`;
+  function createPart(part: "line" | "pill", className: string) {
+    const element = document.createElement("div");
+    element.dataset.gripPart = part;
+    element.className = className;
+    return element;
+  }
+
+  /**
+   * The handle's marks: a thin line on the edge and a grip pill that
+   * follows the pointer along it.
+   */
+  function createGripParts(edge: Edge): HTMLDivElement[] {
+    const isVertical = edge === "left" || edge === "right";
+    const line = createPart(
+      "line",
+      isVertical
+        ? "absolute inset-y-0 left-1/2 w-0 border-l border-brs4"
+        : "absolute inset-x-0 top-1/2 h-0 border-t border-brs4"
+    );
+    const pill = createPart(
+      "pill",
+      `absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${isVertical ? "w-1 h-9" : "h-1 w-9"} rounded-full bg-fgs3`
+    );
+    pill.dataset.follow = "";
+    return [line, pill];
+  }
+
+  /** Moves a following grip pill to the pointer along the edge. */
+  function followPointer(handle: HTMLDivElement, event: MouseEvent) {
+    const pill = handle.querySelector<HTMLElement>("[data-follow]");
+    if (!pill) return;
+    const bounds = handle.getBoundingClientRect();
+    if (handle.dataset.edge === "left" || handle.dataset.edge === "right") {
+      const offset = Math.min(
+        Math.max(event.clientY - bounds.top, 24),
+        bounds.height - 24
+      );
+      pill.style.top = `${offset}px`;
+    } else {
+      const offset = Math.min(
+        Math.max(event.clientX - bounds.left, 24),
+        bounds.width - 24
+      );
+      pill.style.left = `${offset}px`;
     }
+  }
+
+  /** Turns the handle's line and pill accent while its edge is dragged. */
+  function setDragging(handle: HTMLDivElement, isDragging: boolean) {
+    handle.querySelectorAll<HTMLElement>("[data-grip-part]").forEach((part) => {
+      if (part.dataset.gripPart === "line") {
+        part.classList.toggle("border-brs4", !isDragging);
+        part.classList.toggle("border-aps1", isDragging);
+      } else {
+        part.classList.toggle("bg-fgs3", !isDragging);
+        part.classList.toggle("bg-aps1", isDragging);
+      }
+    });
+  }
+
+  function getHandleClass(edge: Edge): string {
+    const gripClasses = "resizer pointer-events-auto";
+    return edge === "left" || edge === "right"
+      ? `${gripClasses} top-0 w-3 h-full`
+      : `${gripClasses} left-0 w-full h-3`;
   }
 
   /**
@@ -224,6 +284,7 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
     const handle = handles.find((h) => h.dataset.edge === edge);
     if (handle) {
       handle.style.display = "block";
+      setDragging(handle, true);
     }
 
     createOverlay();
@@ -274,6 +335,7 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
 
   function stopResize() {
     resizing = false;
+    handles.forEach((handle) => setDragging(handle, false));
     activeEdge = null;
     document.removeEventListener("mousemove", resize);
     document.removeEventListener("mouseup", stopResize);
