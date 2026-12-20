@@ -42,7 +42,7 @@ async function buildFiles(): Promise<Map<string, string>> {
 
   const categories = [
     ...new Set(phosphorCatalog.flatMap((icon) => icon.categories as string[]))
-  ].sort((a, b) => a.localeCompare(b));
+  ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const entries = phosphorCatalog
     .filter((icon) =>
       PHOSPHOR_PICKER_WEIGHTS.every((weight) =>
