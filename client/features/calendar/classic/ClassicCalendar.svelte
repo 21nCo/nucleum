@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import CalendarHeader from "@nucleum/features/calendar/classic/CalendarHeader.svelte";
   import MonthView from "@nucleum/features/calendar/classic/MonthView.svelte";
@@ -167,6 +168,9 @@
 
 <CalendarLayoutView
   overflowMenu={() => scaleOptionsRef?.resolveScaleMenuGroup() ?? []}
+  contextZoneSurface={selectedView === TimeScaleUnit.DAY && $shape.isFramed
+    ? "bg-bgs2"
+    : undefined}
   contentKey={[
     selectedView,
     selectedDate.toDateString(),

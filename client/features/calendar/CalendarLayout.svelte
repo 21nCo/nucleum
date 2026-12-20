@@ -46,6 +46,7 @@
     headerRightOptions = undefined,
     overflowMenu = undefined,
     contentKey = undefined,
+    contextZoneSurface = undefined,
     onGoToToday = undefined
   }: {
     panel?: CalendarLayout;
@@ -68,6 +69,8 @@
      * changes, so compact controls measure the full controls again.
      */
     contentKey?: string | undefined;
+    /** The top bar context tab's background, for pages drawn on a tinted ground. */
+    contextZoneSurface?: string | undefined;
     onGoToToday?: (() => void) | undefined;
   } = $props();
   const panelOptions: ISelectItem[] = [
@@ -508,6 +511,7 @@
 {#if $isContextZoneHosted}
   <ContextZoneContent
     isInlineFallback={false}
+    surface={contextZoneSurface}
     views={isLayoutSwitcher ? layoutViews : undefined}
   >
     <div

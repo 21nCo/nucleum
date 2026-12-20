@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { onMount, untrack } from "svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
@@ -146,7 +147,14 @@
       overflowWidth={isInContextZone ? $entryWidth : undefined}
     />
   {/snippet}
-  <ContextZoneContent views={panelViews}>
+  <ContextZoneContent
+    views={panelViews}
+    surface={$shape.isFramed &&
+    (selectedPanel === OverviewPanel.DASHBOARD ||
+      selectedPanel === OverviewPanel.FOCUS)
+      ? "bg-bgs2"
+      : undefined}
+  >
     <div class="h-full" data-testid="overview-tabs">
       {@render overviewTabs(true)}
     </div>

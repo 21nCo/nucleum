@@ -33,11 +33,14 @@
     isExpandable = false,
     layout,
     scale,
+    surfaceClass = undefined,
     onDateChange = undefined
   }: {
     date?: Date;
     isExpandable?: boolean;
     layout: CalendarColumnLayout;
+    /** The card classes the column takes in semi and rounded styles; without them it keeps its divider. */
+    surfaceClass?: string | undefined;
     scale: TimeScaleUnit;
     onDateChange?: ((event: CustomEvent<Date>) => void) | undefined;
   } = $props();
@@ -131,14 +134,21 @@
 <div
   class={cn("flex flex-col", {
     "flex-grow": isExpandable,
-    "col-span-3 border-l border-brs2": layout === CalendarColumnLayout.FULL,
+    "col-span-3": layout === CalendarColumnLayout.FULL,
+    "border-l border-brs2": layout === CalendarColumnLayout.FULL && !surfaceClass,
+    [surfaceClass ?? ""]: layout !== CalendarColumnLayout.TABS && !!surfaceClass,
     "lp:max-w-sm 2k:max-w-lg": layout === CalendarColumnLayout.SPLIT,
     "w-1/2 shrink-0": !isExpandable && layout !== CalendarColumnLayout.TABS,
     "w-full": !isExpandable && layout === CalendarColumnLayout.TABS
   })}
 >
   {#if layout !== CalendarColumnLayout.TABS}
-    <div class="flex justify-between gap-3 min-h-10 h-10 border-b border-brs2">
+    <div
+      class={cn("flex justify-between gap-3", {
+        "min-h-10 h-10 border-b border-brs2": !surfaceClass,
+        "min-h-12 h-12 items-center px-2 pt-2": !!surfaceClass
+      })}
+    >
       <div class="flex h-full gap-1">
         {#if scale !== TimeScaleUnit.DAY}
           <div class="hover:bg-bgs2-striped">
@@ -167,6 +177,7 @@
             options={timelinePanelSubItems}
             bind:selected={timelinePanelSubItem}
             onSelect={onTimelinePanelSwitch}
+            trackSize={Size.sm}
           />
         </div>
       {/if}

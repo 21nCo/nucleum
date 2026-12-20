@@ -3,7 +3,6 @@
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { cn } from "@21n/ui/environment/presentation";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
-  import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
 
@@ -89,15 +88,6 @@
     node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
-  /** Opens the note's parent, as the Parent detail does. */
-  function openParent(event: MouseEvent) {
-    if (!_label || typeof _label !== "object" || !("parent" in _label)) return;
-    if (!_label.parent.id) return;
-    navigation.resourceClickHandler(event, _label.parent.id, {
-      origin: $node.id
-    });
-  }
-
   onDestroy(() => {
     flushNotes();
     isClosed = true;
@@ -122,8 +112,6 @@
   /** The note's details, as tiles in the current design and a list in cards. */
   const details = $derived.by<DetailItem[]>(() => {
     const items: DetailItem[] = [];
-    if (_label && typeof _label === "object" && "parent" in _label)
-      items.push({ label: "Parent", value: _label.parent.label, onclick: openParent });
     items.push({
       label: "Saved",
       value: new Date($node.createdAt).toISOString(),
@@ -180,7 +168,6 @@
             label={detail.label}
             value={detail.value}
             parentBgIndex={bgIndex}
-            span={detail.label === "Parent" ? "col-span-2" : undefined}
             onclick={detail.onclick}
           />
         {/each}
