@@ -162,6 +162,7 @@
         <span>
           <BoxButton
             width="w-fit px-3"
+            size={surfaceClass ? Size.sm : Size.md}
             icon="plus"
             label={scale === TimeScaleUnit.DAY ? createNewLabel : undefined}
             tooltip={scale !== TimeScaleUnit.DAY ? createNewLabel : undefined}
@@ -178,7 +179,6 @@
             bind:selected={timelinePanelSubItem}
             onSelect={onTimelinePanelSwitch}
             trackSize={Size.sm}
-            parentBgIndex={surfaceClass ? 0 : 1}
           />
         </div>
       {/if}

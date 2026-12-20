@@ -9,7 +9,6 @@
   import BoxSwitcher from "@21n/ui/elements/switcher/BoxSwitcher.svelte";
   import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
   let {
     panels,
@@ -36,7 +35,6 @@
     onSelect={onPanelSelection}
     isExpandOnActiveForIcon={true}
     trackSize={Size.sm}
-    parentBgIndex={$shape.isFramed ? 0 : 1}
   />
 {:else}
   <div>

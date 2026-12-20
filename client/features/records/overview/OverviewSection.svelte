@@ -51,7 +51,8 @@
       icon={actionIcon}
       tooltip={actionLabel}
       ariaLabel={actionLabel}
-      size={Size.xs}
+      size={Size.sm}
+      isSquare={true}
       style={ButtonStyle.GHOST}
       testId={actionTestId}
       onclick={() => onAction?.()}

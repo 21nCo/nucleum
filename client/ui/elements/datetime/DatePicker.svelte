@@ -141,7 +141,7 @@
         "p-1": variant === "icon-only" && size === Size.sm,
         "p-1.5": variant === "icon-only" && size !== Size.sm,
         "underline-dotted": variant === "inline",
-        "h-full px-3 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:hover:bg-bgs3":
+        "h-full px-3 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:hover:bg-bgs2-striped":
           variant === "inline-with-icon"
       }
     )}

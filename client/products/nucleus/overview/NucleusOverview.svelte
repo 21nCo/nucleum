@@ -31,6 +31,12 @@
   const items = resolveNucleusOverviewItems();
   const entryWidth = contextZone.entryWidth;
   let selectedPanel = $state<OverviewPanel>(resolveInitialPanel());
+  /** The dashboard's page is tinted in semi and rounded styles, so its top bar tab is too. */
+  const isTintedTab = $derived(
+    $shape.isFramed &&
+      (selectedPanel === OverviewPanel.DASHBOARD ||
+        selectedPanel === OverviewPanel.FOCUS)
+  );
   let appliedSubPath = untrack(() => subPath?.join("/"));
 
   function parsePanel(slug: string | undefined) {
@@ -145,15 +151,12 @@
       onSelect={onPanelSelect}
       isOverflowToMenu={isInContextZone}
       overflowWidth={isInContextZone ? $entryWidth : undefined}
+      parentBgIndex={isInContextZone && isTintedTab ? 2 : 1}
     />
   {/snippet}
   <ContextZoneContent
     views={panelViews}
-    surface={$shape.isFramed &&
-    (selectedPanel === OverviewPanel.DASHBOARD ||
-      selectedPanel === OverviewPanel.FOCUS)
-      ? "bg-bgs2"
-      : undefined}
+    surface={isTintedTab ? "bg-bgs2" : undefined}
   >
     <div class="h-full" data-testid="overview-tabs">
       {@render overviewTabs(true)}
