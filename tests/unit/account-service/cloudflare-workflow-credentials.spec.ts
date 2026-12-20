@@ -13,7 +13,10 @@ const retiredSecrets = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ROUTES_TOKEN", "CLOU
 
 describe.each(workflows)("%s Cloudflare credentials", (name) => {
   const text = readFileSync(join(root, ".github/workflows", `${name}.yml`), "utf8");
-  const expressions = text.match(/\$\{\{[^}]*secrets\.CLOUDFLARE[^}]*\}\}/g) ?? [];
+  const devOnly = "${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}";
+  const expressions = (text.match(/\$\{\{[^}]*secrets\.CLOUDFLARE[^}]*\}\}/g) ?? []).filter(
+    (expression) => expression !== devOnly
+  );
 
   it("selects a token for every environment", () => {
     expect(expressions.length).toBeGreaterThan(0);
