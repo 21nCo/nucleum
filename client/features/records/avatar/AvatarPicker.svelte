@@ -427,13 +427,21 @@
    * When the search input is changed this function is invoked. It filters the avatars based on the search input and displays the same.It Considers even removinng the entire string typed or resseting as trigger.
    * @summary To filter the avatars based on the search input
    */
-  /** Words of a search query; separators alone make no terms. */
+  /** Words of an icon search query; separators alone make no terms. */
   function searchTerms(query: string) {
     return query.split(/[\s_-]+/).filter(Boolean);
   }
 
+  /**
+   * Whether the query filters the grid. Icon search matches word prefixes,
+   * so separators alone do not filter; emoji search matches the whole
+   * trimmed query as a substring of the name, as before.
+   */
   function hasSearchTerms() {
-    return searchTerms(searchQuery.trim().toLocaleLowerCase()).length > 0;
+    const query = searchQuery.trim().toLocaleLowerCase();
+    return mode === AvatarType.ICON
+      ? searchTerms(query).length > 0
+      : query !== "";
   }
 
   function onSearchInputHandler() {
@@ -443,7 +451,7 @@
       return;
     }
     const terms = searchTerms(searchValue);
-    if (terms.length === 0) {
+    if (mode === AvatarType.ICON && terms.length === 0) {
       avatars = { ...lazyLoadedAvatars };
       return;
     }
@@ -464,7 +472,7 @@
         const isMatch =
           mode === AvatarType.ICON
             ? matchesTerms(haystack)
-            : terms.every((term) => haystack.includes(term));
+            : haystack.includes(searchValue);
         if (isMatch) {
           if (tempAvatars[key] == undefined) tempAvatars[key] = [];
           tempAvatars[key].push(emote);
