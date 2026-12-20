@@ -58,6 +58,10 @@
   )}
 >
   <div
+    data-ui-track={isFramed &&
+    activeItemStrength === PanelSwitcherActiveItemStrength.DEFAULT
+      ? ""
+      : undefined}
     class={cn(
       "flex items-center min-w-fit",
       bg(trackBgIndex),

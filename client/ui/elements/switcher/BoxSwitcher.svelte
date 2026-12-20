@@ -113,9 +113,19 @@
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
   const controlScaleStep = getControlScaleStep();
-  const trackSize = $derived(trackSizeProp ?? stepDownSize(Size.md, controlScaleStep, Size.sm));
+  const trackSize = $derived<Size.sm | Size.md>(
+    trackSizeProp ??
+      (stepDownSize(Size.md, controlScaleStep, Size.sm) === Size.sm
+        ? Size.sm
+        : Size.md)
+  );
   /** Whether the options sit in a track: framed styles, or a segmented control. */
   const isTrack = $derived($shape.isFramed || isSegmented);
+  /**
+   * Framed tracks follow the one-shade-per-step rule and are marked for the
+   * hierarchy check; boxed segmented tracks keep their older shade.
+   */
+  const isCheckedTrack = $derived(isTrack && $shape.isFramed);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
@@ -476,7 +486,7 @@
       More sits beside the tablist, not inside it, so the tablist owns only
       tabs and the arrow keys reach the More menu once it is open.
     -->
-    <div class={trackClass}>
+    <div class={trackClass} data-ui-track={isCheckedTrack ? "" : undefined}>
       <div
         role={isTablist ? "tablist" : undefined}
         class={cn("grid grid-flow-col auto-cols-max", {
@@ -524,6 +534,7 @@
             : undefined}
       aria-label={isMeasure ? undefined : ariaLabel}
       data-switcher-track={isMeasure ? "" : undefined}
+      data-ui-track={!isMeasure && isCheckedTrack ? "" : undefined}
       class={trackClass}
       style:width={!isOverflowToMenu &&
       !isIconOnlyMode &&

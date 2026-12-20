@@ -21,73 +21,107 @@ const screens = [
   { path: "/library/collection/all", ready: "search-collections" }
 ] as const;
 
-/** Switcher tracks whose shade is not one step above their backdrop. */
-function findShadeSteps(page: Page) {
+/**
+ * Visible switcher tracks (`data-ui-track`), how many were checked, and the
+ * ones whose shade is not exactly one step above their backdrop. Shades are
+ * resolved against each track's own scope, so frame-palette chrome and page
+ * content are each read with their own `--colors-bgs*` values.
+ */
+function checkShadeSteps(page: Page) {
   return page.evaluate(() => {
-    const root = document.querySelector("[data-app-style]") ?? document.body;
-    const rootStyle = getComputedStyle(root);
-    const probe = document.createElement("div");
-    document.body.appendChild(probe);
     const toKey = (value: string) =>
       (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).join(" ");
-    const shadeByColor = new Map<string, number>();
-    for (let index = 1; index <= 6; index++) {
-      const value = rootStyle.getPropertyValue(`--colors-bgs${index}`).trim();
-      if (!value) continue;
-      probe.style.color = `rgb(${value})`;
-      shadeByColor.set(toKey(getComputedStyle(probe).color), index);
-    }
-    probe.remove();
-    const shadeOf = (element: Element) => {
+    const isVisible = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      return (
+        box.width > 0 &&
+        box.height > 0 &&
+        !element.closest('[aria-hidden="true"]')
+      );
+    };
+    /** Maps a background colour to its bgs index, as defined at `scope`. */
+    const paletteAt = (scope: Element) => {
+      const probe = document.createElement("div");
+      probe.style.display = "none";
+      scope.appendChild(probe);
+      const shades = new Map<string, number>();
+      for (let index = 1; index <= 6; index++) {
+        probe.style.backgroundColor = `rgb(var(--colors-bgs${index}))`;
+        const color = getComputedStyle(probe).backgroundColor;
+        if (color && !shades.has(toKey(color))) shades.set(toKey(color), index);
+      }
+      probe.remove();
+      return shades;
+    };
+    const shadeOf = (element: Element, shades: Map<string, number>) => {
       const color = getComputedStyle(element).backgroundColor;
       const alpha = (color.match(/[\d.]+/g) ?? [])[3];
       if (alpha !== undefined && Number(alpha) === 0) return undefined;
-      return shadeByColor.get(toKey(color)) ?? -1;
+      return shades.get(toKey(color)) ?? -1;
     };
-    const tracks = [
-      ...document.querySelectorAll('[data-switcher-track], [role="tablist"]')
-    ].filter((track) => track.getBoundingClientRect().width > 0);
+    const tracks = [...document.querySelectorAll("[data-ui-track]")].filter(
+      isVisible
+    );
     const problems: string[] = [];
+    let checked = 0;
     for (const track of tracks) {
-      const shade = shadeOf(track);
+      const parent = track.parentElement;
+      if (!parent) continue;
+      const shades = paletteAt(parent);
+      const shade = shadeOf(track, shades);
       if (shade === undefined || shade < 1) continue;
-      let parent = track.parentElement;
+      let backdropElement: Element | null = parent;
       let backdrop: number | undefined;
-      while (parent && (backdrop = shadeOf(parent)) === undefined) {
-        parent = parent.parentElement;
+      while (
+        backdropElement &&
+        (backdrop = shadeOf(backdropElement, shades)) === undefined
+      ) {
+        backdropElement = backdropElement.parentElement;
       }
       if (backdrop === undefined || backdrop < 1) continue;
+      checked += 1;
       if (shade - backdrop !== 1) {
         problems.push(
           `track bgs${shade} on bgs${backdrop}: "${track.textContent?.trim().slice(0, 40)}"`
         );
       }
     }
-    return problems;
+    return { checked, problems };
   });
 }
 
-/** Rows whose controls differ in height by more than 2px. */
+/**
+ * Rows whose controls differ in height by more than 2px. A row is the
+ * closest `data-ui-row` container, otherwise the closest flex row.
+ */
 function findRowHeightMismatches(page: Page) {
   return page.evaluate(() => {
+    const isVisible = (element: Element) =>
+      element.getBoundingClientRect().height > 0 &&
+      !element.closest('[aria-hidden="true"]');
     const controls = [
-      ...document.querySelectorAll("[data-ui-control], [data-switcher-track]")
-    ].filter((element) => element.getBoundingClientRect().height > 0);
+      ...document.querySelectorAll("[data-ui-control], [data-ui-track]")
+    ].filter(isVisible);
     const outermost = controls.filter(
-      (element) => !controls.some((other) => other !== element && other.contains(element))
+      (element) =>
+        !controls.some((other) => other !== element && other.contains(element))
     );
     const rows = new Map<Element, Element[]>();
     for (const control of outermost) {
-      let row = control.parentElement;
-      while (
-        row &&
-        !(
-          getComputedStyle(row).display.includes("flex") &&
-          getComputedStyle(row).flexDirection === "row" &&
-          row.getBoundingClientRect().height <= 72
-        )
-      ) {
-        row = row.parentElement;
+      let row: Element | null =
+        control.parentElement?.closest("[data-ui-row]") ?? null;
+      if (!row) {
+        row = control.parentElement;
+        while (
+          row &&
+          !(
+            getComputedStyle(row).display.includes("flex") &&
+            getComputedStyle(row).flexDirection === "row" &&
+            row.getBoundingClientRect().height <= 72
+          )
+        ) {
+          row = row.parentElement;
+        }
       }
       if (!row) continue;
       rows.set(row, [...(rows.get(row) ?? []), control]);
@@ -101,7 +135,10 @@ function findRowHeightMismatches(page: Page) {
       if (Math.max(...heights) - Math.min(...heights) > 2) {
         problems.push(
           members
-            .map((member, index) => `${heights[index]}px "${member.textContent?.trim().slice(0, 20)}"`)
+            .map(
+              (member, index) =>
+                `${heights[index]}px "${member.textContent?.trim().slice(0, 20)}"`
+            )
             .join(" | ")
         );
       }
@@ -122,7 +159,9 @@ test.describe("nucleum – control hierarchy", () => {
 
       for (const screen of screens) {
         await page.goto(screen.path, { waitUntil: "domcontentloaded" });
-        await expect(page.locator(`[data-app-style="${appStyle}"]`).first()).toBeVisible({
+        await expect(
+          page.locator(`[data-app-style="${appStyle}"]`).first()
+        ).toBeVisible({
           timeout: 20_000
         });
         await expect(page.getByTestId(screen.ready).first()).toBeVisible({
@@ -130,8 +169,20 @@ test.describe("nucleum – control hierarchy", () => {
         });
         await expect(
           async () => {
-            expect(await findShadeSteps(page), `${screen.path}: switcher shades`).toEqual([]);
-            expect(await findRowHeightMismatches(page), `${screen.path}: row heights`).toEqual([]);
+            const shades = await checkShadeSteps(page);
+            expect(shades.problems, `${screen.path}: switcher shades`).toEqual(
+              []
+            );
+            if (appStyle !== "boxed") {
+              expect(
+                shades.checked,
+                `${screen.path}: switcher tracks found`
+              ).toBeGreaterThan(0);
+            }
+            expect(
+              await findRowHeightMismatches(page),
+              `${screen.path}: row heights`
+            ).toEqual([]);
           },
           { message: `${screen.path} in ${appStyle}` }
         ).toPass({ timeout: 10_000 });

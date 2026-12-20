@@ -136,7 +136,7 @@
   }
 </script>
 
-<div class="flex items-center justify-center h-full">
+<div class="flex items-center justify-center h-full" data-ui-row>
   <div class="flex items-center justify-center h-full w-10">
     <BoxButton
       icon="chevron-left"

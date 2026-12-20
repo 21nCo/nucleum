@@ -69,6 +69,7 @@
     })}
   >
     <div
+      data-ui-track={isFramedTrack ? "" : undefined}
       class={cn(classList, {
         "border border-brs3":
           style === OptionSelectorStyle.TRAIN ||

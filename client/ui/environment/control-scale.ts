@@ -22,16 +22,16 @@ export function getControlScaleStep(): number {
 const sizeOrder = [Size.xs, Size.sm, Size.md, Size.lg] as const;
 
 /** Steps `size` down by `step` sizes, never below `floor`. */
-export function stepDownSize<T extends Size>(
-  size: T,
+export function stepDownSize(
+  size: Size,
   step: number,
   floor: Size = Size.xs
-): T {
+): Size {
   const index = sizeOrder.indexOf(size as (typeof sizeOrder)[number]);
   if (index < 0 || step <= 0) return size;
   const floorIndex = Math.max(
     0,
     sizeOrder.indexOf(floor as (typeof sizeOrder)[number])
   );
-  return sizeOrder[Math.max(floorIndex, index - step)] as T;
+  return sizeOrder[Math.max(floorIndex, index - step)];
 }
