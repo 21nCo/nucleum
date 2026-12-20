@@ -700,7 +700,8 @@
                 style={ButtonStyle.GHOST}
                 isExpandToFullWidth={true}
                 class={cn("!justify-start shrink-0 text-b3", {
-                  "!text-aps1 bg-aps3": activeCategory == "AVT" + index
+                  "!text-aps1 bg-aps3":
+                    !searchQuery.trim() && activeCategory == "AVT" + index
                 })}
                 testId={"avatar-picker-category-" + index}
                 onclick={() => scrollToCategory(index)}
