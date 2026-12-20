@@ -34,6 +34,15 @@
   );
 
   const isFramed = $derived($shape.isFramed);
+  /**
+   * Framed styles drop the track border, so a default track sits one shade
+   * up from its surface to stay visible.
+   */
+  const trackBgIndex = $derived(
+    isFramed && activeItemStrength === PanelSwitcherActiveItemStrength.DEFAULT
+      ? parentBgIndex
+      : effectiveParentBgIndex
+  );
 
   function emitSwitch(nextValue: ISelectValue) {
     const switchEvent = new CustomEvent<ISelectValue>("switch", {
@@ -51,7 +60,7 @@
   <div
     class={cn(
       "flex items-center min-w-fit",
-      bg(effectiveParentBgIndex),
+      bg(trackBgIndex),
       size === Size.lg ? "rounded-full" : $shape.radiusClass,
       {
         "border border-brs3 p-0.5":
@@ -65,7 +74,7 @@
       <TrainPanelSwitcherItem
         {item}
         {size}
-        parentBgIndex={effectiveParentBgIndex}
+        parentBgIndex={trackBgIndex}
         {index}
         {activeItemStrength}
         isActive={value === item.value}
