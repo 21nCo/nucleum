@@ -1,12 +1,10 @@
 import { render, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
 
 import AvatarRenderer from "./AvatarRenderer.svelte";
 import { AvatarType } from "./avatar.type";
-import {
-  MATERIAL_SYMBOLS_FONT_URL,
-  NOTO_COLOR_EMOJI_FONT_URL
-} from "./material-symbols-font";
+import { MATERIAL_SYMBOLS_FONT_URL } from "./material-symbols-font";
 
 function materialFontLinks() {
   return document.head.querySelectorAll(`link[href="${MATERIAL_SYMBOLS_FONT_URL}"]`);
@@ -77,16 +75,14 @@ describe("AvatarRenderer with icon avatars", () => {
     await waitFor(() => expect(materialFontLinks().length).toBe(1));
   });
 
-  it("adds the emoji font stylesheet once for a whole list of avatars", async () => {
+  it("adds no stylesheet for emoji avatars, whose font the host already loads", async () => {
+    const before = document.head.querySelectorAll("link").length;
     for (let index = 0; index < 20; index++) {
       render(AvatarRenderer, {
         props: { avatar: { type: AvatarType.EMOJI, code: "&#X1F600" } }
       });
     }
-    await waitFor(() =>
-      expect(
-        document.head.querySelectorAll(`link[href="${NOTO_COLOR_EMOJI_FONT_URL}"]`).length
-      ).toBe(1)
-    );
+    await tick();
+    expect(document.head.querySelectorAll("link").length).toBe(before);
   });
 });

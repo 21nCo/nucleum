@@ -10,6 +10,7 @@
     "**/*.gen.*",
     "**/generated/**",
     "**/*.min.js",
-    "client/ui/elements/avatarPicker/avatars.ts"
+    "client/ui/elements/avatarPicker/avatars.ts",
+    "client/ui/elements/avatarPicker/phosphor/**"
   ]
 }
