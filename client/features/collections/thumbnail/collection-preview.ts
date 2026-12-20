@@ -1,0 +1,60 @@
+import { derived, readable, type Readable } from "svelte/store";
+import { toSvelteStore } from "@datafn/svelte";
+import { Resource } from "@nucleum/datafn/resource.enum";
+import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  previewItemFromRecord,
+  resolvePreviewImage,
+  type PreviewImages,
+  type PreviewItem
+} from "@nucleum/features/records/preview/record-preview.utils";
+
+/** What a collection thumbnail shows of the collection's items. */
+export type CollectionPreview = {
+  items: PreviewItem[];
+  images: PreviewImages;
+};
+
+const empty: Readable<CollectionPreview> = readable({ items: [], images: {} });
+
+const selectByResource: Partial<Record<Resource, string[]>> = {
+  [Resource.node]: ["*", "file.*"],
+  [Resource.objective]: ["*"]
+};
+
+/**
+ * The most recently changed items of a collection, at most `limit`, with
+ * their images. Collections of other resources preview nothing.
+ */
+export function collectionPreview(
+  collectionId: string | undefined,
+  resource: Resource = Resource.node,
+  limit = 4
+): Readable<CollectionPreview> {
+  const select = selectByResource[resource];
+  if (!collectionId || !select) return empty;
+  const query = {
+    filters: {
+      collections: { $any: { id: collectionId } },
+      isArchived: { $ne: true },
+      trashedAt: { $is_null: true }
+    },
+    sort: ["-updatedAt"],
+    limit,
+    select
+  };
+  const signal =
+    resource === Resource.objective
+      ? datafn.objective.signal(query)
+      : datafn.node.signal(query);
+  const store = toSvelteStore(signal, { initialData: [] });
+  return derived(store, (value) => {
+    const records = ((value.data ?? []) as unknown as Record<string, unknown>[]).slice(0, limit);
+    const items = records.map((record) => previewItemFromRecord(record, resource));
+    const images: PreviewImages = {};
+    records.forEach((record, index) => {
+      images[items[index].id] = resolvePreviewImage(record);
+    });
+    return { items, images };
+  });
+}
