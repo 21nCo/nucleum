@@ -86,7 +86,7 @@ describe("elementControlShape", () => {
 
 describe("stage and card radii", () => {
   it("keeps a boxed stage square and rounds framed stages like the page", () => {
-    const pageRadius = "rounded-[var(--app-panel-radius,0.75rem)]";
+    const pageRadius = "app-framed:rounded-[var(--app-panel-radius)]";
     expect(stageRadiusClass(resolveControlShape(AppStyle.Boxed))).toBe("");
     expect(stageRadiusClass(resolveControlShape(AppStyle.Semi))).toBe(pageRadius);
     expect(stageRadiusClass(resolveControlShape(AppStyle.Rounded))).toBe(pageRadius);
