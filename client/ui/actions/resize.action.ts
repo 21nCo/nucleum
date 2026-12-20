@@ -320,6 +320,11 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
         break;
     }
 
+    const activeHandle = handles.find(
+      (handle) => handle.dataset.edge === activeEdge
+    );
+    if (activeHandle) followPointer(activeHandle, e);
+
     if (onResize) {
       if (newHeight === 0) return;
       const landscapiness = newWidth / newHeight;

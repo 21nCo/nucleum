@@ -48,6 +48,7 @@
     expansionMode = CalendarExpansionMode.JOURNAL,
     isRewind = false,
     isCwContext = false,
+    isOnCards = $bindable(false),
     onDateChange = undefined
   }: {
     scale: TimeScaleUnit;
@@ -56,6 +57,8 @@
     expansionMode?: CalendarExpansionMode;
     isRewind?: boolean;
     isCwContext?: boolean;
+    /** Reports whether the column draws its panels as cards on a tinted page. */
+    isOnCards?: boolean;
     onDateChange?: ((event: CustomEvent<Date>) => void) | undefined;
   } = $props();
   let mdId = generateSimpleRandomId();
@@ -104,6 +107,9 @@
   const isCards = $derived(
     layout !== CalendarColumnLayout.TABS && $shape.isFramed
   );
+  $effect(() => {
+    isOnCards = isCards;
+  });
   const cardRadius = "rounded-lg app-rounded:rounded-xl overflow-hidden";
   const cardClass = $derived(isCards ? `${cardRadius} bg-bgs1` : undefined);
 

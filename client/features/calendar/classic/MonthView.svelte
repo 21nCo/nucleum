@@ -20,7 +20,6 @@
   } from "@nucleum/features/calendar/classic/indicator/resolveIndicatorDataByDay";
 
   let {
-    isInverse = false,
     selectedDate = $bindable(new Date()),
     indicatorData = [],
     selectedScale = $bindable(TimeScaleUnit.DAY),
@@ -29,8 +28,6 @@
     onWeekSelect = void 0
   }: {
     selectedDate?: Date;
-    /** Drawn on a tinted ground: day tiles are white cards. */
-    isInverse?: boolean;
     indicatorData?: ICalendarIndicatorData[];
     selectedScale?: TimeScaleUnit;
     onDateChange?: (date: Date) => void;
@@ -102,7 +99,10 @@
   }
 
   const calendarDays = $derived(getDaysInMonth(selectedDate));
-  /** Semi and rounded styles draw days as soft tiles; boxed keeps its grid. */
+  /**
+   * Semi and rounded styles draw days as white tiles on the tinted page;
+   * boxed keeps its grid.
+   */
   const isTiles = $derived($shape.isFramed);
   const isGrid = $derived(!isTiles);
   const tileRadius = "rounded-md app-rounded:rounded-xl";
@@ -188,8 +188,8 @@
             [tileRadius]: isTiles,
             "bg-aps3 text-aps1 font-bold text-b2": isSelected,
             "hover:text-fgs1 text-fgs3 text-b3": !isSelected,
-            "hover:bg-bgs2 bg-bgs1": !isSelected && !isInverse,
-            "notouch:hover:bg-bgs3": !isSelected && isInverse
+            "hover:bg-bgs2 bg-bgs1": !isSelected && !isTiles,
+            "notouch:hover:bg-bgs3": !isSelected && isTiles
           })}
           use:tooltip={{
             text: `${referenceDay.getFullYear()}: Week ${weekNumber}`,
@@ -223,11 +223,7 @@
             !isToday &&
               !isSelected &&
               !isInSelectedWeek &&
-              (isNotCurrentMonth
-                ? "bg-transparent"
-                : isInverse
-                  ? "bg-bgs1"
-                  : "bg-bgs2/60")
+              (isNotCurrentMonth ? "bg-transparent" : "bg-bgs1")
           ],
           isGrid && {
             "bg-bgs2/50": isNotCurrentMonth,

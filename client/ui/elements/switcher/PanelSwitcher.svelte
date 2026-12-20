@@ -267,8 +267,12 @@
         class={cn("flex items-center", {
           [bg(parentBgIndex - 1)]: !(style === PanelSwitcherStyle.BAR && isTrack),
           "h-full": style === PanelSwitcherStyle.BAR && !isTrack,
-          [`self-center gap-1 p-1 !border-transparent ${bg(parentBgIndex)}`]:
+          "self-center gap-1 p-1 !border-transparent":
             style === PanelSwitcherStyle.BAR && isTrack,
+          [bg(parentBgIndex)]:
+            style === PanelSwitcherStyle.BAR && isTrack && $shape.isFramed,
+          [bg(parentBgIndex + 1)]:
+            style === PanelSwitcherStyle.BAR && isTrack && !$shape.isFramed,
           "rounded-full":
             style === PanelSwitcherStyle.BAR && isTrack && $shape.isRounded,
           "rounded-lg":

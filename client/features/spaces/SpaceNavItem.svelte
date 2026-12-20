@@ -257,7 +257,7 @@
     dropPosition = null;
     nav.onDrop({ itemId: nav.draggedItemId!, targetId: item.id, position });
   }
-  const isGripShown = $derived(nav.isEditMode && !isDivider);
+  const isGripShown = $derived(nav.isEditMode && !isEditing);
 </script>
 
 <li

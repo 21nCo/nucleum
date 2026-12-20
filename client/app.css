@@ -363,8 +363,8 @@ blockquote {
     height: 1.25rem;
   }
 
-  /* Around a tinted page, a light frame (or dark mode) steps one shade deeper so the page stands apart. */
-  [data-app-style]:is(:not([data-frame-palette]), .dark)
+  /* Around a tinted page, a frame that shares the page palette steps one shade deeper so the page stands apart. */
+  [data-app-style]:not([data-frame-palette])
     .shell-frame:has(.context-tab[data-tinted-page]) {
     --page-bgs1: var(--colors-bgs1);
     --page-bgs2: var(--colors-bgs2);
@@ -374,7 +374,7 @@ blockquote {
     --colors-frame-ground: var(--colors-bgs3);
   }
 
-  [data-app-style]:is(:not([data-frame-palette]), .dark)
+  [data-app-style]:not([data-frame-palette])
     .shell-frame:has(.context-tab[data-tinted-page])
     .app-chrome {
     --colors-bgs1: var(--page-bgs2);
@@ -384,7 +384,7 @@ blockquote {
     --colors-bgs5: var(--page-bgs5);
   }
 
-  [data-app-style]:is(:not([data-frame-palette]), .dark)
+  [data-app-style]:not([data-frame-palette])
     .shell-frame:has(.context-tab[data-tinted-page])
     .app-chrome
     .app-content {

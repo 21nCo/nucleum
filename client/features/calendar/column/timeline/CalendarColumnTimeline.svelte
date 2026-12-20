@@ -156,6 +156,7 @@
               bind:date
               onChange={emitDateChange}
               variant="inline-with-icon"
+              size={surfaceClass ? Size.sm : Size.md}
             />
           </div>
         {/if}

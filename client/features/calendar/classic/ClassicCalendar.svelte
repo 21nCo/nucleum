@@ -1,6 +1,9 @@
 <script lang="ts">
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
-  import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import {
+    TINTED_CONTEXT_ZONE_SURFACE,
+    getContextZonePane
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
   import CalendarHeader from "@nucleum/features/calendar/classic/CalendarHeader.svelte";
   import MonthView from "@nucleum/features/calendar/classic/MonthView.svelte";
   import WeekView from "@nucleum/features/calendar/classic/WeekView.svelte";
@@ -47,9 +50,22 @@
       (selectedView === TimeScaleUnit.MONTH ||
         selectedView === TimeScaleUnit.YEAR)
   );
+  /** The day view's column draws on the tinted ground with white cards. */
+  let isDayOnCards = $state(false);
+  /** The side panel shows the calendar column rather than the notes column. */
+  const isCalendarColumnShown = $derived(
+    !(
+      $appStore.product === Product.MEMOTRON ||
+      (selectedScale !== TimeScaleUnit.DAY &&
+        $appStore.product === Product.NUCLEUM)
+    )
+  );
   /** The top bar tab shares the page's tinted ground. */
   const isTintedTab = $derived(
-    (selectedView === TimeScaleUnit.DAY && $shape.isFramed) || isPageInverse
+    (selectedView === TimeScaleUnit.DAY &&
+      isCalendarColumnShown &&
+      isDayOnCards) ||
+      isPageInverse
   );
   const keyPane = getContextZonePane();
   let viewRef = $state<HTMLDivElement | undefined>();
@@ -181,7 +197,7 @@
 
 <CalendarLayoutView
   overflowMenu={() => scaleOptionsRef?.resolveScaleMenuGroup() ?? []}
-  contextZoneSurface={isTintedTab ? "bg-bgs2" : undefined}
+  contextZoneSurface={isTintedTab ? TINTED_CONTEXT_ZONE_SURFACE : undefined}
   contentKey={[
     selectedView,
     selectedDate.toDateString(),
@@ -256,7 +272,6 @@
     >
       {#if selectedView === TimeScaleUnit.MONTH}
         <MonthView
-          isInverse={isPageInverse}
           bind:selectedDate
           {selectedScale}
           {indicatorData}
@@ -332,6 +347,7 @@
             />
           {:else}
             <CalendarColumn
+              bind:isOnCards={isDayOnCards}
               scale={selectedScale}
               viewScale={selectedView}
               date={selectedDate}

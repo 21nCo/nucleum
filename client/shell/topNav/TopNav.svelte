@@ -41,6 +41,7 @@
   import InlineSyncingFeedback from "@nucleum/shell/sync/InlineSyncingFeedback.svelte";
   import {
     DEFAULT_CONTEXT_ZONE_SURFACE,
+    TINTED_CONTEXT_ZONE_SURFACE,
     contextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import {
@@ -333,7 +334,7 @@
     (!isBulkMode && $activeEntry?.surface) || DEFAULT_CONTEXT_ZONE_SURFACE
   );
   /** The page draws on the tinted ground (the inverse page look). */
-  const isTintedTab = $derived(tabSurface === "bg-bgs2");
+  const isTintedTab = $derived(tabSurface === TINTED_CONTEXT_ZONE_SURFACE);
 
   onMount(() => {
     const release = contextZone.host();

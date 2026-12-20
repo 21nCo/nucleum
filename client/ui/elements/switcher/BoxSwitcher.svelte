@@ -459,7 +459,8 @@
     "items-center gap-1": isTrack,
     "p-0.5": isTrack && trackSize === Size.sm,
     "p-1": isTrack && trackSize === Size.md,
-    [bg(parentBgIndex)]: isTrack && isTrackFilled,
+    [bg(parentBgIndex)]: isTrack && isTrackFilled && $shape.isFramed,
+    [bg(parentBgIndex + 1)]: isTrack && isTrackFilled && !$shape.isFramed,
     "rounded-full": $shape.isRounded,
     "rounded-lg": isTrack && !$shape.isRounded
   })}

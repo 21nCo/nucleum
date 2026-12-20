@@ -20,7 +20,8 @@
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import {
     contextZone,
-    type ContextZoneViews
+    type ContextZoneViews,
+    TINTED_CONTEXT_ZONE_SURFACE
   } from "@nucleum/shell/topNav/contextZone/context-zone";
 
   let {
@@ -156,7 +157,7 @@
   {/snippet}
   <ContextZoneContent
     views={panelViews}
-    surface={isTintedTab ? "bg-bgs2" : undefined}
+    surface={isTintedTab ? TINTED_CONTEXT_ZONE_SURFACE : undefined}
   >
     <div class="h-full" data-testid="overview-tabs">
       {@render overviewTabs(true)}
