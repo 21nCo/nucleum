@@ -1,6 +1,6 @@
 # Control hierarchy: shades, heights and sizes
 
-Three rules keep controls readable in every app style (boxed, semi-rounded, rounded), theme (light, dark, frame palette) and product. The kit implements them; screens follow them; `apps/e2e-playwright/tests/nucleum/ui-hierarchy.spec.ts` checks the first two on Overview, the calendar day, month and year views and the Collections library.
+Three rules keep controls readable in every app style (boxed, semi-rounded, rounded), theme (light, dark, frame palette) and product. The kit implements them; screens follow them; `apps/e2e-playwright/tests/nucleum/ui-hierarchy.spec.ts` checks the first two on Overview and the calendar day, month and year views.
 
 ## 1. One shade per step
 
@@ -9,7 +9,7 @@ A control surface sits exactly one background shade above the surface it is draw
 - `parentBgIndex` names the shade of the surface a control sits on: `1` on a `bgs1` page or card, `2` on a `bgs2` panel or tinted page, and so on.
 - `bg(parentBgIndex)` (in `@21n/ui/environment/presentation`) is one shade above that surface. Use it for switcher tracks, filled control backgrounds and solid hovers.
 - Framed switcher tracks (`BoxSwitcher`, the `PanelSwitcher` bar track, the train switcher and train or icon `OptionSelector`s) use `bg(parentBgIndex)`. Do not add `+ 1`. Boxed segmented and bar tracks keep their older shade.
-- The kit marks every framed track it draws with `data-ui-track`; the check compares each marked track with the shade it sits on.
+- The kit marks every filled framed track it draws with `data-ui-track` (a track drawn without a fill on purpose is not marked); the check compares each marked track with the shade it sits on, and fails a marked track with no palette fill or on an unrecognised backdrop.
 - When a screen tints its ground (for example the calendar day view and the Overview dashboard, which draw white cards on `bgs2`), controls on the tinted ground pass `parentBgIndex={2}`, and the top bar context tab takes the same tint through `ContextZoneContent`'s `surface`.
 - Striped hovers already add their own contrast; a control uses either the striped hover or a solid fill, never both.
 
@@ -25,7 +25,7 @@ Controls that share a row (buttons, switchers, selectors, date pickers) share a 
 
 `BoxButton` and square `Button`s take their framed height from `size`, and `BoxSwitcher`'s track from `trackSize`. Give every control in a row the same size instead of fixing heights with classes. A `PanelSwitcher`'s `size` sets its text and spacing; its framed bar track stays 40px at every size.
 
-Known exception: the calendar header's date picker (40px) sits beside 32px arrows in semi and rounded; the check names it and TIDY-970 aligns it.
+Known exception: in the calendar day view, the header's date picker (40px) sits beside 32px arrows in semi and rounded; the check skips that row only while the date picker is in it, and TIDY-970 aligns it.
 
 Kit controls carry `data-ui-control`. The check groups them by the closest `data-ui-row` container, or else the closest flex row; mark a row with `data-ui-row` when its controls sit in separate wrappers (as the calendar header's arrows and date do).
 

@@ -122,10 +122,10 @@
   /** Whether the options sit in a track: framed styles, or a segmented control. */
   const isTrack = $derived($shape.isFramed || isSegmented);
   /**
-   * Framed tracks follow the one-shade-per-step rule and are marked for the
-   * hierarchy check; boxed segmented tracks keep their older shade.
+   * Filled framed tracks follow the one-shade-per-step rule and are marked
+   * for the hierarchy check; boxed segmented tracks keep their older shade.
    */
-  const isCheckedTrack = $derived(isTrack && $shape.isFramed);
+  const isCheckedTrack = $derived(isTrack && $shape.isFramed && isTrackFilled);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
