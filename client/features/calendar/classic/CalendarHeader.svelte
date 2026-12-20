@@ -137,7 +137,7 @@
 </script>
 
 <div class="flex items-center justify-center h-full">
-  <div class="h-full w-10">
+  <div class="flex items-center justify-center h-full w-10">
     <BoxButton
       icon="chevron-left"
       ariaLabel="Previous calendar period"
@@ -167,7 +167,7 @@
       {/if}
     </h2>
   {/if}
-  <div class="h-full w-10">
+  <div class="flex items-center justify-center h-full w-10">
     <BoxButton
       icon="chevron-right"
       ariaLabel="Next calendar period"
