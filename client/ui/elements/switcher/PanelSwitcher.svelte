@@ -264,6 +264,9 @@
       <div
         bind:this={child}
         role="tablist"
+        data-ui-track={style === PanelSwitcherStyle.BAR && isTrack
+          ? ""
+          : undefined}
         class={cn("flex items-center", {
           [bg(parentBgIndex - 1)]: !(style === PanelSwitcherStyle.BAR && isTrack),
           "h-full": style === PanelSwitcherStyle.BAR && !isTrack,

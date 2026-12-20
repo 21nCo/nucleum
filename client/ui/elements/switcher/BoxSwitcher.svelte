@@ -6,6 +6,10 @@
   import Icon from "../Icon.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
+  import {
+    getControlScaleStep,
+    stepDownSize
+  } from "@21n/ui/environment/control-scale";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { tick } from "svelte";
@@ -33,7 +37,7 @@
     overflowWidth = undefined,
     overflowTrailing = undefined,
     isTrailingInMenu = $bindable(false),
-    trackSize = Size.md,
+    trackSize: trackSizeProp = undefined,
     isSegmented = false,
     ariaLabel = undefined,
     closable = undefined,
@@ -86,7 +90,8 @@
      * Height of the framed track: small is 32px, like a small control such
      * as a top bar menu, with 28px options; medium is 40px.
      */
-    trackSize?: Size.sm | Size.md;
+    /** Defaults to md, one size down per step a page sets (docs/design/ui-hierarchy.md). */
+    trackSize?: Size.sm | Size.md | undefined;
     /**
      * Renders a compact segmented control in every app style, for forms and
      * settings rows; otherwise boxed styles draw a full-height bar cell.
@@ -107,8 +112,20 @@
       | undefined;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
+  const controlScaleStep = getControlScaleStep();
+  const trackSize = $derived<Size.sm | Size.md>(
+    trackSizeProp ??
+      (stepDownSize(Size.md, controlScaleStep, Size.sm) === Size.sm
+        ? Size.sm
+        : Size.md)
+  );
   /** Whether the options sit in a track: framed styles, or a segmented control. */
   const isTrack = $derived($shape.isFramed || isSegmented);
+  /**
+   * Filled framed tracks follow the one-shade-per-step rule and are marked
+   * for the hierarchy check; boxed segmented tracks keep their older shade.
+   */
+  const isCheckedTrack = $derived(isTrack && $shape.isFramed && isTrackFilled);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
@@ -469,7 +486,7 @@
       More sits beside the tablist, not inside it, so the tablist owns only
       tabs and the arrow keys reach the More menu once it is open.
     -->
-    <div class={trackClass}>
+    <div class={trackClass} data-ui-track={isCheckedTrack ? "" : undefined}>
       <div
         role={isTablist ? "tablist" : undefined}
         class={cn("grid grid-flow-col auto-cols-max", {
@@ -517,6 +534,7 @@
             : undefined}
       aria-label={isMeasure ? undefined : ariaLabel}
       data-switcher-track={isMeasure ? "" : undefined}
+      data-ui-track={!isMeasure && isCheckedTrack ? "" : undefined}
       class={trackClass}
       style:width={!isOverflowToMenu &&
       !isIconOnlyMode &&
