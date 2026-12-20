@@ -3,7 +3,10 @@
   import { AvatarType, type IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { avatarEmojiText, avatarIconText } from "@21n/ui/elements/avatarPicker/avatar-code";
   import { resolveIconAvatar } from "@21n/ui/elements/avatarPicker/icon-avatar";
-  import { ensureMaterialSymbolsFont } from "@21n/ui/elements/avatarPicker/material-symbols-font";
+  import {
+    ensureMaterialSymbolsFont,
+    ensureNotoColorEmojiFont
+  } from "@21n/ui/elements/avatarPicker/material-symbols-font";
   import PhosphorIcon from "@21n/ui/elements/avatarPicker/PhosphorIcon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -46,6 +49,11 @@
   });
   $effect(() => {
     if (materialText) ensureMaterialSymbolsFont();
+  });
+  $effect(() => {
+    if (avatar && typeof avatar === "object" && avatar.type === AvatarType.EMOJI) {
+      ensureNotoColorEmojiFont();
+    }
   });
 
   function handleMouseEnter(e: any) {
@@ -144,9 +152,3 @@
   {/if}
 {/if}
 
-<svelte:head>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Noto+Color+Emoji+Compat&display=swap"
-    rel="stylesheet"
-  />
-</svelte:head>

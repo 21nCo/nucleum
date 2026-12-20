@@ -25,8 +25,14 @@
   let loaded = $state<{ key: string; body: string | undefined }>();
   let attempt = $state(0);
   const key = $derived(`${weight}:${name}`);
+  /**
+   * While a new weight or name loads, the last drawn icon stays in place, so
+   * switching Fill does not blank every icon for a frame.
+   */
   const body = $derived(
-    loaded?.key === key ? loaded.body : loadedPhosphorBody(name, weight)
+    loaded?.key === key
+      ? loaded.body
+      : (loadedPhosphorBody(name, weight) ?? loaded?.body)
   );
 
   $effect(() => {
