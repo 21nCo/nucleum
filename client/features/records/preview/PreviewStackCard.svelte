@@ -73,9 +73,6 @@
         {cover}
         class="absolute inset-0 w-full h-full object-cover"
       />
-      <div
-        class="absolute inset-0 bg-bgs1/20 transition-opacity duration-200 notouch:group-hover/preview:opacity-0"
-      ></div>
     {/if}
     {#if cards.length === 0}
       <div
