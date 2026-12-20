@@ -11,6 +11,7 @@
     "**/generated/**",
     "**/*.min.js",
     "client/ui/elements/avatarPicker/avatars.ts",
-    "client/ui/elements/avatarPicker/phosphor/**"
+    "client/ui/elements/avatarPicker/phosphor/**",
+    "client/ui/elements/avatarPicker/legacy-material-icons.ts"
   ]
 }
