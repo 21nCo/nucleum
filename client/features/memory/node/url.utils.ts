@@ -338,23 +338,30 @@ export function resolveUrlData(url: string) {
 }
 
 /**
- * Whether a link may load in a live preview frame: a full http or https link
- * whose site is listed as loading in a frame, and never one on the app's own
- * origin, since the frame keeps its page's origin so embeds such as Figma work.
+ * The link a live preview frame may load, or undefined: a full http or https
+ * link whose site is listed as loading in a frame, and never one on the app's
+ * own origin, since the frame keeps its page's origin so embeds such as Figma
+ * work. Frames load the returned link, never the saved text, so the link that
+ * loads is the one that was checked.
  */
-export function isLivePreviewUrl(url: string, appOrigin: string): boolean {
+export function resolveLivePreviewUrl(
+  url: string,
+  appOrigin: string
+): string | undefined {
   const href = resolveSafeHost(url)?.href;
-  if (!href || !resolveUrlData(href)?.isIframeable) return false;
-  return new URL(href).origin !== appOrigin;
+  if (!href || !resolveUrlData(href)?.isIframeable) return undefined;
+  return new URL(href).origin === appOrigin ? undefined : href;
 }
 
 /**
  * The sandbox for live preview frames. The page keeps its own origin, so
- * embeds that need their cookies or storage work; isLivePreviewUrl keeps the
- * app's own origin out, so the frame can't lift its sandbox.
+ * embeds that need their cookies or storage work, and may ask for storage
+ * access, download exports and show dialogs. resolveLivePreviewUrl keeps the
+ * app's own origin out, so the frame can't lift its sandbox. Top-level
+ * navigation stays blocked.
  */
 export const LIVE_PREVIEW_SANDBOX =
-  "allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation";
+  "allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-storage-access-by-user-activation allow-downloads allow-modals";
 
 /** What a live preview frame may use, as the earlier preview allowed. */
 export const LIVE_PREVIEW_ALLOW =

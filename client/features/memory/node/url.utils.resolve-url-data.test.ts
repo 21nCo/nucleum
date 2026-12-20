@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isLivePreviewUrl, resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+import { resolveLivePreviewUrl, resolveUrlData } from "@nucleum/features/memory/node/url.utils";
 
 describe("resolveUrlData", () => {
   it.each([
@@ -31,7 +31,7 @@ describe("resolveUrlData", () => {
   });
 });
 
-describe("isLivePreviewUrl", () => {
+describe("resolveLivePreviewUrl", () => {
   const appOrigin = "https://app.nucleum.test";
 
   it.each([
@@ -39,7 +39,14 @@ describe("isLivePreviewUrl", () => {
     ["a listed host", "https://memotron.io/notes/1"],
     ["a subdomain of a listed host", "https://app.memotron.io/notes/1"]
   ])("previews %s", (_case, url) => {
-    expect(isLivePreviewUrl(url, appOrigin)).toBe(true);
+    expect(resolveLivePreviewUrl(url, appOrigin)).toBe(url);
+  });
+
+  it("loads the checked link, not the saved text around it", () => {
+    const saved = `${String.fromCharCode(0xa0)}https://embed.figma.com/file/abc `;
+    expect(resolveLivePreviewUrl(saved, appOrigin)).toBe(
+      "https://embed.figma.com/file/abc"
+    );
   });
 
   it.each([
@@ -51,6 +58,6 @@ describe("isLivePreviewUrl", () => {
     ["user info in front of a listed host", "https://memotron.io@evil.com/", appOrigin],
     ["an unlisted host", "https://example.com/", appOrigin]
   ])("does not preview %s", (_case, url, origin) => {
-    expect(isLivePreviewUrl(url, origin)).toBe(false);
+    expect(resolveLivePreviewUrl(url, origin)).toBeUndefined();
   });
 });

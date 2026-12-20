@@ -10,7 +10,7 @@
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import {
-    isLivePreviewUrl,
+    resolveLivePreviewUrl,
     LIVE_PREVIEW_ALLOW,
     LIVE_PREVIEW_SANDBOX,
     resolveUrlData
@@ -29,6 +29,7 @@
   let isCheckingIframability = $state(true);
   let isIframeShown = $state(false);
   let isIframeable = $state(false);
+  let livePreviewUrl = $state<string | undefined>(undefined);
   let customMessage = $state<string | undefined>(undefined);
 
   onMount(async () => {
@@ -65,14 +66,15 @@
     if (!url) {
       throw new Error("URL is required");
     }
-    return isLivePreviewUrl(url, window.location.origin);
+    livePreviewUrl = resolveLivePreviewUrl(url, window.location.origin);
+    return !!livePreviewUrl;
   }
 
   function resolveCustomSettings(url: string) {
     const urlData = resolveUrlData(url);
     return {
       customMessage: urlData?.customMessage,
-      isIframeable: isLivePreviewUrl(url, window.location.origin)
+      isIframeable: resolveIframability(url)
     };
   }
 </script>
@@ -87,9 +89,9 @@
     <div class="text-center text-b3 text-fgs3">Loading preview...</div>
   {:else if accessPoint === ResourceAccessPoint.MARKDOWN_EMBED && !isIframeable}
     <div class="text-center text-b3 text-fgs3">Preview not available</div>
-  {:else if isIframeable && isIframeShown}
+  {:else if isIframeable && isIframeShown && livePreviewUrl}
     <iframe
-      src={node.url}
+      src={livePreviewUrl}
       title="Web page preview"
       class="w-full h-full"
       frameborder="0"

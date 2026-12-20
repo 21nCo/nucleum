@@ -13,7 +13,7 @@
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import type { IWebPage } from "@nucleum/features/memory/node/node.type";
   import {
-    isLivePreviewUrl,
+    resolveLivePreviewUrl,
     LIVE_PREVIEW_ALLOW,
     LIVE_PREVIEW_SANDBOX
   } from "@nucleum/features/memory/node/url.utils";
@@ -49,8 +49,8 @@
   );
 
   /** Pages known to load in a frame offer a live preview, as before. */
-  const isLivePreviewable = $derived(
-    !!node.url && isLivePreviewUrl(node.url, window.location.origin)
+  const livePreviewUrl = $derived(
+    node.url ? resolveLivePreviewUrl(node.url, window.location.origin) : undefined
   );
   let isLive = $state(false);
 </script>
@@ -91,7 +91,7 @@
 {/snippet}
 
 {#snippet livePreviewButton()}
-  {#if isLivePreviewable}
+  {#if livePreviewUrl}
     <Button
       label="Live preview"
       icon="play"
@@ -106,9 +106,9 @@
 {/snippet}
 
 <StageFrame class="relative flex flex-1 min-w-0 overflow-hidden bg-bgs3">
-  {#if isLive && isLivePreviewable}
+  {#if isLive && livePreviewUrl}
     <iframe
-      src={node.url}
+      src={livePreviewUrl}
       title="Live preview of {title}"
       class="absolute inset-0 w-full h-full border-0 bg-bgs1"
       sandbox={LIVE_PREVIEW_SANDBOX}
