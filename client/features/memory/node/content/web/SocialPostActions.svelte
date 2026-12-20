@@ -75,9 +75,10 @@
         variant={index === buttons.length - 1
           ? ButtonVariant.PRIMARY
           : ButtonVariant.SECONDARY}
+        size={Size.sm}
         isBoxed={true}
         isExpandToFullWidth={true}
-        class="flex-1 min-w-0"
+        class="flex-1 min-w-0 text-b2"
         onclick={(e) => button.callback?.(e)}
       />
     {/each}
