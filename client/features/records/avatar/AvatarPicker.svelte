@@ -19,17 +19,29 @@
     type AvatarWithCode,
     type IconAvatar,
     type EmojiAvatar,
+    type PhosphorIconAvatar,
     AvatarPickerContext
   } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { PanelSwitcherStyle } from "@21n/ui/elements/switcher/switcher.enum";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
-  import { emojis, materialSymbols } from "@21n/ui/elements/avatarPicker/avatars";
+  import { emojis } from "@21n/ui/elements/avatarPicker/avatars";
+  import {
+    loadPhosphorCatalog,
+    type PhosphorCatalog
+  } from "@21n/ui/elements/avatarPicker/phosphor-icons";
+  import {
+    PHOSPHOR_ICON_SET,
+    legacyMaterialCode
+  } from "@21n/ui/elements/avatarPicker/icon-avatar";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
 
   import UploadButton from "@21n/ui/elements/button/UploadButton.svelte";
-  import { abg, cn } from "@21n/ui/environment/presentation";
+  import { cn } from "@21n/ui/environment/presentation";
   import view from "@21n/ui/environment/view.store";
 
   let {
@@ -47,7 +59,7 @@
 
   const isColorNotApplicable = context === AvatarPickerContext.CALLOUT_AVATAR;
 
-  let activeCategory: string = "";
+  let activeCategory = $state("");
   type StoreAvatars = {
     "Frequently Used": IAvatar[][];
     Custom: IAvatar[][];
@@ -55,11 +67,50 @@
     [category: string]: { name: string; code: string }[][];
   };
 
-  let materialSymbolsWithCategories: StoreAvatars = {
+  /** Phosphor picks grouped by each icon's first category, A to Z. */
+  let phosphorIconsWithCategories: StoreAvatars = {
     "Frequently Used": [],
-    Custom: [],
-    Actions: materialSymbols
+    Custom: []
   };
+  /** Search text per icon: its name words and Phosphor tags. */
+  const iconKeywords = new Map<string, string>();
+  let isCatalogLoaded = $state(false);
+
+  function categoryLabel(category: string) {
+    return category.charAt(0).toUpperCase() + category.slice(1);
+  }
+
+  /**
+   * A catalog entry; the picker's Fill and colour apply when it is shown.
+   * `code` is null when no legacy icon matches, so saving it over an older
+   * avatar clears that avatar's Material code.
+   */
+  function phosphorPick(name: string) {
+    return {
+      type: AvatarType.ICON,
+      set: PHOSPHOR_ICON_SET,
+      name,
+      code: legacyMaterialCode(name) ?? null
+    } as PhosphorIconAvatar;
+  }
+
+  function buildIconCategories(catalog: PhosphorCatalog) {
+    const grouped: Record<string, PhosphorIconAvatar[][]> = {};
+    for (const category of catalog.categories) {
+      grouped[categoryLabel(category)] = [];
+    }
+    for (const icon of catalog.icons) {
+      iconKeywords.set(icon.name, icon.keywords);
+      const primary = icon.categories[0];
+      if (!primary) continue;
+      grouped[categoryLabel(primary)].push([phosphorPick(icon.name)]);
+    }
+    phosphorIconsWithCategories = {
+      "Frequently Used": phosphorIconsWithCategories["Frequently Used"],
+      Custom: phosphorIconsWithCategories.Custom,
+      ...grouped
+    } as StoreAvatars;
+  }
   let emojisWithCategories: StoreAvatars = {
     "Frequently Used": [],
     Custom: [],
@@ -71,7 +122,7 @@
    */
   let storeAvatars = $state(
     mode == AvatarType.ICON
-      ? materialSymbolsWithCategories
+      ? phosphorIconsWithCategories
       : emojisWithCategories
   );
 
@@ -83,7 +134,6 @@
    */
   let previousKVIndex = -1;
   let isLoadingMore = false;
-  let previousIconIndex = 0;
 
   /**
    * To store the avatars based on the mode. And load the additional avatars when scrolls happens.
@@ -137,7 +187,8 @@
     const next = iconColor;
     untrack(() => saveAvatarPickerPreference("iconColor", next));
   });
-  let searchRef = $state<HTMLInputElement>();
+  let searchQuery = $state("");
+  let hoveredName = $state<string>();
   let shuffleEmojis = $appStoreShuffleEmojis;
 
   function resolvePreviewAvatar(emote: IAvatar[]) {
@@ -146,7 +197,10 @@
       return activeAvatar;
     }
     return {
-      code: "code" in activeAvatar ? activeAvatar.code : "",
+      ...("set" in activeAvatar ? { set: activeAvatar.set } : {}),
+      ...("code" in activeAvatar && activeAvatar.code
+        ? { code: activeAvatar.code }
+        : {}),
       color:
         "color" in activeAvatar && typeof activeAvatar.color === "string"
           ? activeAvatar.color
@@ -177,11 +231,29 @@
     )?.filter((emote: any) => "file" in emote[0] && emote[0].file);
     lazyLoadedAvatars["Frequently Used"] = storeAvatars["Frequently Used"];
     lazyLoadedAvatars["Custom"] = storeAvatars["Custom"];
-    avatars = lazyLoadedAvatars;
+    if (searchQuery.trim()) onSearchInputHandler();
+    else avatars = lazyLoadedAvatars;
+  }
+
+  async function ensureIconCatalog() {
+    if (isCatalogLoaded) return;
+    buildIconCategories(await loadPhosphorCatalog());
+    isCatalogLoaded = true;
+  }
+
+  async function showIcons() {
+    await ensureIconCatalog();
+    if (mode !== AvatarType.ICON) return;
+    storeAvatars = phosphorIconsWithCategories;
+    updateUsedAndCustomAvatars($userPreferences);
+    storeAvatarsKV = Object.entries(storeAvatars);
+    storeAvatarsKey = Object.keys(storeAvatars);
+    await lazyLoadAvatars();
   }
 
   onMount(() => {
-    lazyLoadAvatars();
+    if (mode == AvatarType.ICON) showIcons();
+    else lazyLoadAvatars();
     let userPrefSub: any;
     if (context === AvatarPickerContext.DEFAULT) {
       userPrefSub = userPreferences.subscribe((prefs) => {
@@ -199,23 +271,20 @@
 
     try {
       if (mode == AvatarType.ICON) {
-        if (previousIconIndex == 0) {
-          lazyLoadedAvatars[storeAvatarsKV[0][0]] = storeAvatarsKV[0][1];
-          lazyLoadedAvatars[storeAvatarsKV[1][0]] = storeAvatarsKV[1][1];
+        if (!isCatalogLoaded) return;
+        if (previousKVIndex === -1) {
+          for (const [category, icons] of storeAvatarsKV.slice(0, 4)) {
+            lazyLoadedAvatars[category] = icons;
+          }
+          previousKVIndex = 3;
+          const first = storeAvatarsKV.findIndex(([, list]) => list.length > 0);
+          if (first !== -1) activeCategory = "AVT" + first;
+        } else if (previousKVIndex + 1 < storeAvatarsKV.length) {
+          previousKVIndex++;
+          const [category, icons] = storeAvatarsKV[previousKVIndex];
+          lazyLoadedAvatars[category] = icons;
         }
-        let i = previousIconIndex;
-        if (lazyLoadedAvatars[storeAvatarsKV[2][0]] == undefined) {
-          lazyLoadedAvatars[storeAvatarsKV[2][0]] = [];
-        }
-        for (
-          ;
-          i < storeAvatarsKV[2][1].length && i < previousIconIndex + 100;
-          i++
-        ) {
-          lazyLoadedAvatars[storeAvatarsKV[2][0]].push(storeAvatarsKV[2][1][i]);
-        }
-        avatars = lazyLoadedAvatars;
-        previousIconIndex = i;
+        if (!searchQuery.trim()) avatars = { ...lazyLoadedAvatars };
       } else if (mode == AvatarType.EMOJI) {
         if (previousKVIndex === -1) {
           const initialCategories = storeAvatarsKV.slice(0, 3);
@@ -245,8 +314,11 @@
   function ShufflePick() {
     let avatar;
     if (mode == AvatarType.ICON) {
-      avatar =
-        materialSymbols[Math.floor(Math.random() * materialSymbols.length)][0];
+      const icons = Object.entries(phosphorIconsWithCategories)
+        .filter(([key]) => key !== "Frequently Used" && key !== "Custom")
+        .flatMap(([, list]) => list as IAvatar[][]);
+      if (!icons.length) return;
+      avatar = icons[Math.floor(Math.random() * icons.length)][0];
     } else {
       let emojiCategories = Object.keys(emojis);
       let pickedCategory =
@@ -297,26 +369,26 @@
    * @summary To scroll to the corresponding panel item category
    * @param event
    */
-  async function panelItemClickHandler(event: any) {
-    const targetId = event.target.id.toUpperCase();
-    const categoryIndex = parseInt(targetId.replace("AVT", ""));
-
+  async function scrollToCategory(categoryIndex: number) {
     if (isNaN(categoryIndex)) return;
+    if (searchQuery) clearSearch();
 
-    if (mode === AvatarType.EMOJI) {
-      isLoadingMore = true;
-      try {
-        for (let i = 0; i <= categoryIndex; i++) {
-          const [category, emojis] = storeAvatarsKV[i] || [];
-          if (category && !lazyLoadedAvatars[category]) {
-            lazyLoadedAvatars[category] = emojis.slice(0, 100);
-          }
+    isLoadingMore = true;
+    try {
+      for (let i = 0; i <= categoryIndex; i++) {
+        const [category, list] = storeAvatarsKV[i] || [];
+        if (category && !lazyLoadedAvatars[category]) {
+          lazyLoadedAvatars[category] =
+            mode === AvatarType.EMOJI ? list.slice(0, 100) : list;
         }
-        avatars = { ...lazyLoadedAvatars };
-        await tick();
-      } finally {
-        isLoadingMore = false;
       }
+      if (mode === AvatarType.ICON) {
+        previousKVIndex = Math.max(previousKVIndex, categoryIndex);
+      }
+      avatars = { ...lazyLoadedAvatars };
+      await tick();
+    } finally {
+      isLoadingMore = false;
     }
 
     const currentElement = document.getElementById("AVT" + categoryIndex);
@@ -335,19 +407,31 @@
    * @summary To filter the avatars based on the search input
    */
   function onSearchInputHandler() {
-    const input = searchRef;
-    if (!input) return;
-    let searchValue = input.value.trim();
+    const searchValue = searchQuery.trim().toLocaleLowerCase();
     if (searchValue == "") {
-      avatars = lazyLoadedAvatars;
+      avatars = { ...lazyLoadedAvatars };
       return;
     }
+    const terms = searchValue.split(/\s+/);
+    const matchesTerms = (text: string) => {
+      const words = text.split(/[\s_-]+/);
+      return terms.every((term) => words.some((word) => word.startsWith(term)));
+    };
     let tempAvatars: any = {};
     for (let key of storeAvatarsKey) {
       for (let emote of storeAvatars[key as keyof typeof storeAvatars]) {
         let searchIndex = emote.length == 1 ? 0 : skinIndex;
-        let emoteName = emote[searchIndex]?.name?.toLowerCase();
-        if (emoteName.includes(searchValue.toLocaleLowerCase())) {
+        const candidate = emote[searchIndex];
+        const emoteName = candidate?.name?.toLowerCase() ?? "";
+        const haystack =
+          mode === AvatarType.ICON && candidate && "set" in candidate
+            ? (iconKeywords.get(candidate.name) ?? emoteName)
+            : emoteName;
+        const isMatch =
+          mode === AvatarType.ICON
+            ? matchesTerms(haystack)
+            : terms.every((term) => haystack.includes(term));
+        if (isMatch) {
           if (tempAvatars[key] == undefined) tempAvatars[key] = [];
           tempAvatars[key].push(emote);
         }
@@ -358,7 +442,12 @@
   /**
    *Debounced version of the onSearchInputHandler function to reduce the unnecessary calls when the user as not completed typing.
    */
-  let debouncedSearch = debouncer(onSearchInputHandler, 500);
+  let debouncedSearch = debouncer(onSearchInputHandler, 200);
+
+  function clearSearch() {
+    searchQuery = "";
+    avatars = { ...lazyLoadedAvatars };
+  }
 
   /**
    * Invoked by itemClickHandler. It checks if the item is present already in the used list,if presents just increases the frequency else adds it with frequency initialised as 1. Finally sorts the used list based on the frequency and emits the avatar Clicked.
@@ -372,6 +461,8 @@
       let index = usedIcons.findIndex((el) => {
         return (
           el[0].name == emote.name &&
+          ("set" in el[0] ? el[0].set : undefined) ===
+            ("set" in emote ? emote.set : undefined) &&
           (("file" in el[0] && el[0].file !== undefined) ||
             ("color" in el[0] &&
               el[0].color == iconColor &&
@@ -400,6 +491,8 @@
       let index = usedEmojis.findIndex((el) => {
         return (
           el[0].name == emote.name &&
+          ("set" in el[0] ? el[0].set : undefined) ===
+            ("set" in emote ? emote.set : undefined) &&
           (("file" in el[0] && el[0].file !== undefined) ||
             ("code" in el[0] && el[0].code == emote.code))
         );
@@ -428,11 +521,7 @@
    * @param emote - The clicked emoji or icon.
    * */
   function itemClickHandler(emote: any) {
-    const input = searchRef;
-    if (input?.value) {
-      input.value = "";
-      avatars = storeAvatars;
-    }
+    if (searchQuery) clearSearch();
     if (emote.length == 1) addToUsedList(emote[0]);
     else addToUsedList(emote[skinIndex]);
     closeCallback();
@@ -498,18 +587,18 @@
     lazyLoadedAvatars = {};
     avatars = {};
     previousKVIndex = -1;
-    previousIconIndex = 0;
     isLoadingMore = false;
+    searchQuery = "";
 
     if (avatarsParentContainer) {
       avatarsParentContainer.scrollTop = 0;
     }
 
     if (mode === AvatarType.ICON) {
-      storeAvatars = materialSymbolsWithCategories;
-    } else {
-      storeAvatars = emojisWithCategories;
+      await showIcons();
+      return;
     }
+    storeAvatars = emojisWithCategories;
 
     updateUsedAndCustomAvatars($userPreferences);
     storeAvatarsKV = Object.entries(storeAvatars);
@@ -518,24 +607,40 @@
   }
 </script>
 
+{#snippet searchField()}
+  <TextInput
+    bind:value={searchQuery}
+    placeholder={hoveredName ?? "Search"}
+    ariaLabel={mode === AvatarType.ICON ? "Search icons" : "Search emoji"}
+    icon="search"
+    fieldSize={Size.sm}
+    isShowClearControl={searchQuery !== ""}
+    testId="avatar-picker-search"
+    onInput={debouncedSearch}
+    onClear={clearSearch}
+    onCancel={clearSearch}
+  />
+{/snippet}
+
 <div
   class={cn(
-    "bg-bgs1 mo:h-96 h-[30.5rem] border border-brs2 rounded-md max-w-full",
+    "bg-bgs1 mo:h-96 h-[30.5rem] border border-brs2 rounded-md max-w-full flex flex-col",
     {
       "w-[35rem]": isExpanded,
       "cw:w-full w-[24rem]": !isExpanded
     }
   )}
+  data-testid="avatar-picker"
 >
-  <div class="flex h-12 border-b border-b-brs2 p-2">
+  <div class="flex items-center gap-2 h-12 shrink-0 border-b border-b-brs2 p-2">
     <div
       class={cn("flex items-center h-full px-2", {
         "flex-1": !isExpanded,
-        "w-3/10": isExpanded
+        "w-3/10 shrink-0": isExpanded
       })}
     >
       {#if context === AvatarPickerContext.RATING_AVATAR}
-        Pick an icon
+        <Text content="Pick an icon" style={TextStyle.SECTION_HEADING_SMALL} />
       {:else}
         <PanelSwitcher
           items={["Icon", "Emoji"]}
@@ -546,29 +651,17 @@
         />
       {/if}
     </div>
-    <div
-      class={cn("flex h-full", {
-        "justify-end flex-none": !isExpanded,
-        "justify-around grow": isExpanded
-      })}
-    >
-      {#if isExpanded}
-        <div class="flex rounded-md w-8/10 px-1 border border-brs2">
-          <Icon size={Size.xs} />
-          <input
-            type="search"
-            placeholder="Search"
-            bind:this={searchRef}
-            oninput={debouncedSearch}
-            id="iconPickerSearch"
-            class="w-full h-full p-0.5 pl-2 bg-transparent text-fgs1 text-b2 truncate outline-none rounded-md"
-          />
-        </div>
-      {/if}
-      <Button icon="randomize" tooltip="Randomize" onclick={ShufflePick} />
+    {#if isExpanded}
+      <div class="flex-1 min-w-0">
+        {@render searchField()}
+      </div>
+    {/if}
+    <div class="flex items-center shrink-0">
+      <Button icon="randomize" tooltip="Randomize" size={Size.sm} onclick={ShufflePick} />
       <Button
         icon="trash"
-        tooltip="Delete"
+        tooltip="Remove"
+        size={Size.sm}
         onclick={() => {
           deleteCallback();
         }}
@@ -576,6 +669,8 @@
       {#if $view.isConstrainedWidth}
         <Button
           icon="cross"
+          tooltip="Close"
+          size={Size.sm}
           onclick={() => {
             closeCallback();
           }}
@@ -584,39 +679,32 @@
     </div>
   </div>
   {#if !isExpanded}
-    <input
-      type="search"
-      placeholder="Search"
-      bind:this={searchRef}
-      oninput={debouncedSearch}
-      id="iconPickerSearch"
-      class="w-full h-10 p-0.5 pl-2 bg-transparent text-fgs1 text-b2 truncate outline-none rounded-md"
-    />
+    <div class="px-2 pt-2 shrink-0">
+      {@render searchField()}
+    </div>
   {/if}
-  <div class="flex h-9/10">
+  <div class="flex flex-1 min-h-0">
     {#if isExpanded}
       <div
-        class="relative w-3/10 min-w-[30%] h-full flex flex-col gap-2 px-2 py-2 border-r border-r-brs2"
+        class="w-3/10 shrink-0 h-full flex flex-col gap-2 px-2 py-2 border-r border-r-brs2"
       >
         <div class="px-2 text-left">
           <Text content="Category" style={TextStyle.SECTION_HEADING_SMALL} />
         </div>
-        <div class="flex flex-col gap-1">
-          {#each storeAvatarsKey as key, index (index)}
+        <div class="flex flex-col gap-0.5 flex-1 min-h-0 overflow-y-auto">
+          {#each storeAvatarsKey as key, index (key)}
             {#if storeAvatars[key] !== undefined && storeAvatars[key].length > 0}
-              <button
-                id={"avt" + index}
-                class={cn(
-                  "block w-full px-2 py-0.5 text-b2 text-left rounded-md",
-                  {
-                    [abg()]: activeCategory == "AVT" + index,
-                    "hover:bg-bgs2": activeCategory != "AVT" + index
-                  }
-                )}
-                onclick={panelItemClickHandler}
-              >
-                {key}
-              </button>
+              <Button
+                label={key}
+                size={Size.sm}
+                style={ButtonStyle.GHOST}
+                isExpandToFullWidth={true}
+                class={cn("!justify-start shrink-0 text-b3", {
+                  "!text-aps1 bg-aps3": activeCategory == "AVT" + index
+                })}
+                testId={"avatar-picker-category-" + index}
+                onclick={() => scrollToCategory(index)}
+              />
             {/if}
           {/each}
         </div>
@@ -624,20 +712,17 @@
           <Divider colorStrength={ColorStrength.Strong} thickness={2} />
           <SwitchInput label={{ label: "Fill" }} bind:checked size={Size.sm} />
         {/if}
-        <div class="absolute bottom-3 -right-2 w-9/10">
-          <UploadButton size={Size.sm} oninput={customUploadHandler} />
-        </div>
+        <UploadButton size={Size.sm} oninput={customUploadHandler} />
       </div>
     {/if}
-    <div class="flex flex-col grow h-full">
+    <div class="flex flex-col flex-1 min-w-0 h-full">
       {#if (!isColorNotApplicable && mode === AvatarType.ICON) || mode === AvatarType.EMOJI}
         <div
-          class="w-full h-1/10 flex items-center gap-3 px-4 border-b border-b-brs2 bg-bgs2"
+          class="w-full h-11 shrink-0 flex items-center gap-3 px-4 border-b border-b-brs2 bg-bgs2"
         >
           {#if mode === AvatarType.ICON}
             {#each colorPalate as color}
               <span
-                id={"colPalate" + color}
                 class={cn(
                   "inline-flex justify-center items-center rounded-full w-7 h-7",
                   {
@@ -645,40 +730,43 @@
                     "border-fgs2": color === "bw"
                   }
                 )}
-                style={`padding: 0rem; border-color: ${color !== "bw" ? color : ""}`}
+                style:border-color={color !== "bw" ? color : ""}
               >
-                <button
-                  id={"colPalateButton" + color}
+                <UnstyledButton
+                  aria-label={color === "bw"
+                    ? "Default icon colour"
+                    : `Icon colour ${color}`}
+                  aria-pressed={iconColor == color}
+                  data-testid={"avatar-picker-colour-" + color}
                   onclick={() => (iconColor = color)}
                   class={cn("rounded-full w-5 h-5", {
                     "bg-fgs2": color === "bw"
                   })}
-                  style="background-color:{color !== 'bw' ? color : ''}"
+                  style={color !== "bw" ? `background-color:${color}` : ""}
                 >
                   {#if color === "bw"}
-                    <svg viewBox="0 0 100 100" class="w-full h-full">
+                    <svg viewBox="0 0 100 100" class="w-full h-full" aria-hidden="true">
                       <circle cx="50" cy="50" r="50" class="fill-bgs1" />
                       <path d="M50 0A50 50 0 0 1 50 100V0Z" class="fill-fgs1" />
                     </svg>
                   {/if}
-                </button></span
-              >
+                </UnstyledButton>
+              </span>
             {/each}
           {:else if mode === AvatarType.EMOJI}
             {#each skinTones as skin, index}
               <span
                 class="inline-flex justify-center items-center rounded-full w-7 h-7"
-                style="padding: 0rem;{skinIndex == index
-                  ? `border:1px solid ${skin}`
-                  : ''}"
+                style:border={skinIndex == index ? `1px solid ${skin}` : ""}
               >
-                <button
+                <UnstyledButton
                   onclick={() => (skinIndex = index)}
                   aria-label={`Emoji skin tone ${index + 1}`}
+                  aria-pressed={skinIndex == index}
                   class="rounded-full w-5 h-5"
-                  style="background-color:{skin}"
-                ></button></span
-              >
+                  style={`background-color:${skin}`}
+                />
+              </span>
             {/each}
           {/if}
         </div>
@@ -686,30 +774,41 @@
       <div
         bind:this={avatarsParentContainer}
         onscroll={handleScroll}
-        class="relative w-full h-8/10 overflow-auto mt-3"
+        class="relative w-full flex-1 min-h-0 overflow-auto pt-1"
       >
+        {#if mode === AvatarType.ICON && !isCatalogLoaded}
+          <div class="p-4">
+            <Text content="Loading icons…" style={TextStyle.SECTION_DESCRIPTION} />
+          </div>
+        {:else if searchQuery.trim() && avatarKeys.every((key) => !avatars[key]?.length)}
+          <div class="p-4">
+            <Text content="No matches" style={TextStyle.SECTION_DESCRIPTION} />
+          </div>
+        {/if}
         {#each avatarKeys as key, index}
           {#if avatars[key] !== undefined && avatars[key].length > 0}
-            <div id={"AVT" + index} class="AVT flex flex-col p-2">
+            <div
+              id={"AVT" + storeAvatarsKey.indexOf(key)}
+              class="AVT flex flex-col p-2"
+            >
               <p class="text-b4 text-fgs3 px-2 text-left">{key}</p>
               <div class="flex flex-wrap">
                 {#each avatars[key] as emote, index (index)}
-                  <button
+                  <UnstyledButton
+                    aria-label={emote[0].name}
                     onclick={() => itemClickHandler(emote)}
-                    onmouseenter={() => {
-                      if (searchRef) searchRef.placeholder = emote[0].name;
-                    }}
-                    onmouseleave={() => {
-                      if (searchRef) searchRef.placeholder = "Search";
-                    }}
-                    class="flex justify-center items-center h-8 w-8 p-1 hover:bg-bgs2"
+                    onmouseenter={() => (hoveredName = emote[0].name)}
+                    onmouseleave={() => (hoveredName = undefined)}
+                    onfocus={() => (hoveredName = emote[0].name)}
+                    onblur={() => (hoveredName = undefined)}
+                    class="flex justify-center items-center h-8 w-8 p-1 rounded-md hover:bg-bgs2"
                   >
                     <AvatarRenderer
                       isHoverEnabled={true}
                       avatar={resolvePreviewAvatar(emote)}
                       size={Size.lg}
                     />
-                  </button>
+                  </UnstyledButton>
                 {/each}
               </div>
             </div>

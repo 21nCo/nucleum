@@ -10,6 +10,8 @@ const markdownSettingsSeed: IMarkdownSettings = {
       id: "info",
       avatar: {
         type: AvatarType.ICON,
+        set: "ph",
+        name: "info",
         isFilled: true,
         code: "&#XE88E"
       },
