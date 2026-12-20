@@ -1,3 +1,4 @@
+import { mock } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { runCli } from '@apifn/cli';
@@ -15,6 +16,9 @@ const server = serve({
   hostname: '127.0.0.1',
   port
 });
+
+const rateLimitWindowTime = Date.now();
+const clock = mock.method(Date, 'now', () => rateLimitWindowTime);
 
 try {
   const exitCode = await runCli([
@@ -34,6 +38,7 @@ try {
   });
   process.exitCode = exitCode;
 } finally {
+  clock.mock.restore();
   await new Promise<void>((resolve, reject) => {
     server.close((error?: Error) => {
       if (error) reject(error);
