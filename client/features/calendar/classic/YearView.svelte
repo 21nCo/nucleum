@@ -562,7 +562,7 @@
                       {@const isPastDay = isPastDate(date)}
                       <button
                         class={cn(
-                          "py-1 rounded-md border flex flex-col items-center h-9 w-full",
+                          "py-1 rounded-md app-rounded:rounded-full border flex flex-col items-center h-9 w-full",
                           {
                             "bg-aps1 text-abg border-transparent": isSelected,
                             "text-ass1 font-medium border-ass1 notouch:hover:bg-ass2 active:bg-ass2":

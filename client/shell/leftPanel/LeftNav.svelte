@@ -21,7 +21,9 @@
 {#if !$appStore.isMenuHidden && !$view.isPortrait && productConfig.appMenu.length > 0}
   <LeftNavFixed {isRounded} {offlineStatus}>
     {#snippet panel()}
-      <div class="app-content h-full overflow-auto relative bg-bgs2">
+      <div
+        class="app-content h-full overflow-auto relative bg-bgs2 app-framed:[&:has([data-framed-side-panel])]:bg-transparent"
+      >
         {#if !isHidePanel && $appStore.currentComponent?.panel}
           {@const PanelComponent = $appStore.currentComponent.panel}
           <PanelComponent />
