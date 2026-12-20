@@ -111,5 +111,6 @@ used by route sync.
   - Manual dispatch: deploy one product or all products
 
 - `frontend-cloudflare-routes.yml`
-  - Manual only
+  - Manual only; `dev` runs from the `dev` branch, `pre` from a `frontend-pre-*` tag and `live` from a `frontend-live-*` tag (any other ref stops before install)
   - Syncs Worker routes for selected environment/products
+  - Release tags (`frontend-pre-*`, `frontend-live-*`, `backend-pre-*`, `backend-live-*`) are protected by a repository tag ruleset: only the repository admin role can create, update or delete them, and the matching GitHub environment still requires its reviewer
