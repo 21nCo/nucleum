@@ -8,12 +8,13 @@
   } from "@nucleum/datafn/resource.type";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { countNavItems } from "@nucleum/features/spaces/space.utils";
+  import { resolveTargetLabel } from "@nucleum/features/spaces/space.utils";
   import type { ISpace } from "@nucleum/features/spaces/space.type";
   import { resolveSpaceContextMenu } from "@nucleum/features/spaces/space.actions";
   import { previewRecords } from "@nucleum/features/records/preview/preview-records";
   import {
     pluralize,
+    resolvePreviewAvatar,
     resolvePreviewImage
   } from "@nucleum/features/records/preview/record-preview.utils";
   import SpaceThumbFolder from "./SpaceThumbFolder.svelte";
@@ -37,12 +38,15 @@
   } = $props();
 
   let isSelected = $state(false);
-  let preview = $derived(resolveSpacePreview(item?.items ?? []));
   let isGrid = $derived(
     arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY
   );
+  /** Only as many items as the layout shows: three sheets, or one tile. */
+  let storedPreview = $derived(
+    resolveSpacePreview(item?.items ?? [], isGrid ? 3 : 1)
+  );
   let previewIdsKey = $derived(
-    preview.items
+    storedPreview.items
       .map((previewItem) => previewItem.resourceId)
       .filter((id): id is string => !!id)
       .join(",")
@@ -50,6 +54,21 @@
   let records = $derived(
     previewRecords(previewIdsKey ? previewIdsKey.split(",") : [])
   );
+  /** The loaded records' current names and avatars, over the stored ones. */
+  let preview = $derived({
+    ...storedPreview,
+    items: storedPreview.items.map((previewItem) => {
+      const record = previewItem.resourceId
+        ? $records[previewItem.resourceId]
+        : undefined;
+      if (!record) return previewItem;
+      return {
+        ...previewItem,
+        label: resolveTargetLabel(record) ?? previewItem.label,
+        avatar: resolvePreviewAvatar(record.avatar) ?? previewItem.avatar
+      };
+    })
+  });
   let images = $derived(
     Object.fromEntries(
       preview.items.map((previewItem) => [
@@ -60,7 +79,6 @@
       ])
     )
   );
-  let counts = $derived(countNavItems(item?.items ?? []));
   let title = $derived(item?.label?.trim() || "Untitled space");
 </script>
 
@@ -106,9 +124,9 @@
           </span>
         {/if}
         <div class="flex gap-3 text-b3 text-fgs3">
-          <span>{pluralize(counts.resources, "resource")}</span>
-          {#if counts.sections > 0}
-            <span>{pluralize(counts.sections, "section")}</span>
+          <span>{pluralize(preview.itemCount, "resource")}</span>
+          {#if preview.sectionCount > 0}
+            <span>{pluralize(preview.sectionCount, "section")}</span>
           {/if}
         </div>
       </div>

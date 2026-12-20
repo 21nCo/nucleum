@@ -22,6 +22,7 @@
   let {
     items,
     isLoading = false,
+    isFailed = false,
     images = {},
     emptyText,
     cover = undefined,
@@ -31,8 +32,10 @@
     onClick = undefined
   }: {
     items: PreviewItem[];
-    /** The items are unknown (loading or failed): show the cover without the empty box. */
+    /** The items are still loading: show the cover without the empty box. */
     isLoading?: boolean;
+    /** The items could not be loaded: show the cover and caption only. */
+    isFailed?: boolean;
     images?: PreviewImages;
     /** Shown in place of the cover when there are no items. */
     emptyText: string;
@@ -75,7 +78,9 @@
         class="absolute inset-0 w-full h-full object-cover"
       />
     {/if}
-    {#if isLoading && cards.length === 0}
+    {#if isFailed && cards.length === 0}
+      <span class="sr-only">Preview unavailable</span>
+    {:else if isLoading && cards.length === 0}
       <span class="sr-only">Loading</span>
     {:else if cards.length === 0}
       <div

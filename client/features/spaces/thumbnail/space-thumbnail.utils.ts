@@ -6,6 +6,7 @@ import {
 import { flattenNavItems } from "@nucleum/features/spaces/space.utils";
 import {
   pluralize,
+  resolvePreviewAvatar,
   type PreviewItem
 } from "@nucleum/features/records/preview/record-preview.utils";
 
@@ -39,7 +40,7 @@ export function resolveSpacePreview(
     preview.push({
       id: item.id,
       label: item.label?.trim() || "Untitled",
-      avatar: item.avatar,
+      avatar: resolvePreviewAvatar(item.avatar),
       icon:
         item.type === SpaceNavItemType.RESOURCE
           ? resolveResourceIcon(item.resourceType)
