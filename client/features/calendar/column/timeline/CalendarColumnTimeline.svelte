@@ -178,6 +178,7 @@
             bind:selected={timelinePanelSubItem}
             onSelect={onTimelinePanelSwitch}
             trackSize={Size.sm}
+            parentBgIndex={surfaceClass ? 0 : 1}
           />
         </div>
       {/if}
