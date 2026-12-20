@@ -531,7 +531,8 @@
                     "bg-bgs2": isSelectedMonth && !isInverse,
                     "bg-bgs1": isSelectedMonth && isInverse,
                     "has-[.first:hover]:bg--bgs2 hover:bg-bgs1-striped":
-                      !isSelectedMonth
+                      !isSelectedMonth && !isInverse,
+                    "notouch:hover:bg-bgs3": !isSelectedMonth && isInverse
                   }
                 )}
                 id="month-{year}-{monthIndex}"

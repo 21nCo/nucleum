@@ -189,7 +189,7 @@
             "bg-aps3 text-aps1 font-bold text-b2": isSelected,
             "hover:text-fgs1 text-fgs3 text-b3": !isSelected,
             "hover:bg-bgs2 bg-bgs1": !isSelected && !isInverse,
-            "notouch:hover:bg-bgs1-striped": !isSelected && isInverse
+            "notouch:hover:bg-bgs3": !isSelected && isInverse
           })}
           use:tooltip={{
             text: `${referenceDay.getFullYear()}: Week ${weekNumber}`,
@@ -239,9 +239,7 @@
           },
           isTiles && {
             "notouch:hover:bg-bgs3":
-              !isToday && !isSelected && !isInSelectedWeek && !isInverse,
-            "notouch:hover:bg-bgs1-striped":
-              !isToday && !isSelected && !isInSelectedWeek && isInverse,
+              !isToday && !isSelected && !isInSelectedWeek,
             "bg-ass1/15 text-ass1 notouch:hover:bg-ass1/25":
               isToday && !isSelected && !isInSelectedWeek,
             "bg-aps3 text-aps1": isSelected,
