@@ -50,7 +50,7 @@ describe("resolveIconAvatar", () => {
   it("keeps an unmapped Material icon as font text", () => {
     expect(resolveIconAvatar({ type: "ICON", code: "&#XE56B" })).toEqual({
       kind: "material",
-      text: ""
+      text: String.fromCodePoint(0xE56B)
     });
   });
 
@@ -60,6 +60,24 @@ describe("resolveIconAvatar", () => {
     ).toBeUndefined();
     expect(resolveIconAvatar({ type: "ICON", code: "<img src=x>" })).toBeUndefined();
     expect(resolveIconAvatar(undefined)).toBeUndefined();
+  });
+
+  it("ignores a stale Phosphor set left beside a newer Material code", () => {
+    expect(
+      resolveIconAvatar({ type: "ICON", set: PHOSPHOR_ICON_SET, name: "home", code: "&#XE88A" })
+    ).toEqual({ kind: "material", text: String.fromCodePoint(0xe88a) });
+    expect(
+      resolveIconAvatar({ type: "ICON", set: PHOSPHOR_ICON_SET, name: "rocket", code: "&#XEA19" })
+    ).toEqual({ kind: "phosphor", name: "book-open" });
+  });
+
+  it("trusts a Phosphor pick whose code is its own legacy code or null", () => {
+    expect(
+      resolveIconAvatar({ type: "ICON", set: PHOSPHOR_ICON_SET, name: "rocket", code: "&#XEBA5" })
+    ).toEqual({ kind: "phosphor", name: "rocket" });
+    expect(
+      resolveIconAvatar({ type: "ICON", set: PHOSPHOR_ICON_SET, name: "acorn", code: null })
+    ).toEqual({ kind: "phosphor", name: "acorn" });
   });
 
   it("falls back to the stored code when a Phosphor name is invalid", () => {

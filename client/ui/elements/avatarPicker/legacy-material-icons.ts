@@ -1,7 +1,7 @@
 /**
  * Material Symbols icons that older clients stored, mapped to the Phosphor
  * icon drawn in their place. Each entry is the Phosphor name, the Material
- * code point (hex, as in a stored `&#X…` code) and the Material ligature
+ * code point (hex, as in a stored `&#X...` code) and the Material ligature
  * names for that glyph. Every pair was checked by eye against both glyphs;
  * icons with no close Phosphor match are left out and keep rendering with
  * the Material font.

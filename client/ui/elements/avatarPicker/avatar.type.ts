@@ -1,3 +1,5 @@
+import type { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
+
 export type CustomUploadedAvatar = {
   name: string;
   frequency: number;
@@ -28,7 +30,7 @@ export type AvatarWithCode<T = EmojiAvatar | IconAvatar> = {
  * matches.
  */
 export type PhosphorIconAvatar = IconAvatar & {
-  set: "ph";
+  set: typeof PHOSPHOR_ICON_SET;
   name: string;
   code?: string | null;
   frequency?: number;

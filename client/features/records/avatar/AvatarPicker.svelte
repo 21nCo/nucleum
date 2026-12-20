@@ -235,20 +235,35 @@
     else avatars = lazyLoadedAvatars;
   }
 
+  let catalogError = $state(false);
+
   async function ensureIconCatalog() {
-    if (isCatalogLoaded) return;
-    buildIconCategories(await loadPhosphorCatalog());
+    if (isCatalogLoaded) return true;
+    catalogError = false;
+    try {
+      buildIconCategories(await loadPhosphorCatalog());
+    } catch {
+      catalogError = true;
+      return false;
+    }
     isCatalogLoaded = true;
+    return true;
   }
 
+  /**
+   * Shows the Phosphor icons once the catalog has loaded. The category keys
+   * are installed before the used list and the search run, so a query typed
+   * while the catalog was loading is applied to the icon set.
+   */
   async function showIcons() {
-    await ensureIconCatalog();
+    if (!(await ensureIconCatalog())) return;
     if (mode !== AvatarType.ICON) return;
     storeAvatars = phosphorIconsWithCategories;
-    updateUsedAndCustomAvatars($userPreferences);
     storeAvatarsKV = Object.entries(storeAvatars);
     storeAvatarsKey = Object.keys(storeAvatars);
+    updateUsedAndCustomAvatars($userPreferences);
     await lazyLoadAvatars();
+    if (searchQuery.trim()) onSearchInputHandler();
   }
 
   onMount(() => {
@@ -412,14 +427,14 @@
       avatars = { ...lazyLoadedAvatars };
       return;
     }
-    const terms = searchValue.split(/\s+/);
+    const terms = searchValue.split(/[\s_-]+/).filter(Boolean);
     const matchesTerms = (text: string) => {
       const words = text.split(/[\s_-]+/);
       return terms.every((term) => words.some((word) => word.startsWith(term)));
     };
     let tempAvatars: any = {};
     for (let key of storeAvatarsKey) {
-      for (let emote of storeAvatars[key as keyof typeof storeAvatars]) {
+      for (let emote of storeAvatars[key as keyof typeof storeAvatars] ?? []) {
         let searchIndex = emote.length == 1 ? 0 : skinIndex;
         const candidate = emote[searchIndex];
         const emoteName = candidate?.name?.toLowerCase() ?? "";
@@ -513,7 +528,11 @@
       usedEmojis.sort((a, b) => (b[0].frequency ?? 0) - (a[0].frequency ?? 0));
       userPreferences.setAvatarPicker({ usedEmojis });
     }
-    avatarClickCallback(tempEmote);
+    avatarClickCallback(
+      "set" in tempEmote && tempEmote.set === PHOSPHOR_ICON_SET
+        ? tempEmote
+        : { ...tempEmote, set: null }
+    );
   }
   /**
    * When an emoji or icon is clicked this function is invoked. if the avatar is an emoji, checks, it's a normal emoji or emoji with skins and invokes the addToFrequntlyUsed method with corresponding skin.If avatar is an icon,the color and fill is handled in addToUsedList method thus this function just invokes with the icon clicked.Finally Closes the avatar picker.
@@ -657,7 +676,13 @@
       </div>
     {/if}
     <div class="flex items-center shrink-0">
-      <Button icon="randomize" tooltip="Randomize" size={Size.sm} onclick={ShufflePick} />
+      <Button
+        icon="randomize"
+        tooltip="Randomize"
+        size={Size.sm}
+        isDisabled={mode === AvatarType.ICON && !isCatalogLoaded}
+        onclick={ShufflePick}
+      />
       <Button
         icon="trash"
         tooltip="Remove"
@@ -777,9 +802,14 @@
         onscroll={handleScroll}
         class="relative w-full flex-1 min-h-0 overflow-auto pt-1"
       >
-        {#if mode === AvatarType.ICON && !isCatalogLoaded}
+        {#if mode === AvatarType.ICON && catalogError}
+          <div class="flex flex-col items-start gap-2 p-4">
+            <Text content="Icons could not be loaded." style={TextStyle.SECTION_DESCRIPTION} />
+            <Button label="Retry" size={Size.sm} onclick={showIcons} />
+          </div>
+        {:else if mode === AvatarType.ICON && !isCatalogLoaded}
           <div class="p-4">
-            <Text content="Loading icons…" style={TextStyle.SECTION_DESCRIPTION} />
+            <Text content="Loading icons..." style={TextStyle.SECTION_DESCRIPTION} />
           </div>
         {:else if searchQuery.trim() && avatarKeys.every((key) => !avatars[key]?.length)}
           <div class="p-4">

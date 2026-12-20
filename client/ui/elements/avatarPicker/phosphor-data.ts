@@ -1,3 +1,6 @@
+/** The icon set new icon avatars are stored with. */
+export const PHOSPHOR_ICON_SET = "ph";
+
 /** Phosphor weights the icon picker offers: outline, and solid for "Fill". */
 export const PHOSPHOR_PICKER_WEIGHTS = ["regular", "fill"] as const;
 

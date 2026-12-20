@@ -111,7 +111,9 @@ test.describe("memory - node settings @settings", () => {
     await targetWord.dblclick({ timeout: 5_000 });
 
     const inlineToolbar = page
-      .locator("div[data-pdf-annotation-overlay]")
+      .locator(
+        "div.material-symbols-rounded.bg-bgs2.rounded-md.border.border-brs3"
+      )
       .filter({ has: page.locator("button") })
       .first();
     await expect(inlineToolbar).toBeVisible({ timeout: 8_000 });

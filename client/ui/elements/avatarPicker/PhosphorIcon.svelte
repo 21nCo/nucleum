@@ -5,18 +5,25 @@
   } from "@21n/ui/elements/avatarPicker/phosphor-icons";
   import type { PhosphorPickerWeight } from "@21n/ui/elements/avatarPicker/phosphor-data";
 
-  /** A Phosphor icon from the picker set, sized by the surrounding font size. */
+  /**
+   * A Phosphor icon from the picker set, sized by the surrounding font size.
+   * `onavailability` reports whether the icon could be drawn, so a caller can
+   * show a fallback; a failed load is retried when the browser comes online.
+   */
   let {
     name,
     weight = "regular",
-    class: className = ""
+    class: className = "",
+    onavailability = undefined
   }: {
     name: string;
     weight?: PhosphorPickerWeight;
     class?: string;
+    onavailability?: ((isAvailable: boolean) => void) | undefined;
   } = $props();
 
   let loaded = $state<{ key: string; body: string | undefined }>();
+  let attempt = $state(0);
   const key = $derived(`${weight}:${name}`);
   const body = $derived(
     loaded?.key === key ? loaded.body : loadedPhosphorBody(name, weight)
@@ -24,17 +31,30 @@
 
   $effect(() => {
     const requested = key;
-    if (loadedPhosphorBody(name, weight) !== undefined) return;
+    void attempt;
+    const cached = loadedPhosphorBody(name, weight);
+    if (cached !== undefined) {
+      onavailability?.(true);
+      return;
+    }
     let isCurrent = true;
+    let retryOnline: (() => void) | undefined;
     loadPhosphorBody(name, weight)
       .then((value) => {
-        if (isCurrent) loaded = { key: requested, body: value };
+        if (!isCurrent) return;
+        loaded = { key: requested, body: value };
+        onavailability?.(value !== undefined);
       })
       .catch(() => {
-        if (isCurrent) loaded = { key: requested, body: undefined };
+        if (!isCurrent) return;
+        loaded = { key: requested, body: undefined };
+        onavailability?.(false);
+        retryOnline = () => attempt++;
+        window.addEventListener("online", retryOnline, { once: true });
       });
     return () => {
       isCurrent = false;
+      if (retryOnline) window.removeEventListener("online", retryOnline);
     };
   });
 </script>

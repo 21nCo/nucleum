@@ -1,7 +1,7 @@
 <script lang="ts">
   import { elementPlatform as context } from "@21n/ui/environment/element-environment.store";
   import { AvatarType, type IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
-  import { avatarEmojiText } from "@21n/ui/elements/avatarPicker/avatar-code";
+  import { avatarEmojiText, avatarIconText } from "@21n/ui/elements/avatarPicker/avatar-code";
   import { resolveIconAvatar } from "@21n/ui/elements/avatarPicker/icon-avatar";
   import { ensureMaterialSymbolsFont } from "@21n/ui/elements/avatarPicker/material-symbols-font";
   import PhosphorIcon from "@21n/ui/elements/avatarPicker/PhosphorIcon.svelte";
@@ -32,8 +32,20 @@
       ? resolveIconAvatar(avatar)
       : undefined
   );
+  /** Phosphor name whose icon data could not be drawn (offline or unknown). */
+  let unavailablePhosphorName = $state<string>();
+  const materialText = $derived.by(() => {
+    if (iconAvatar?.kind === "material") return iconAvatar.text;
+    if (
+      iconAvatar?.kind === "phosphor" &&
+      unavailablePhosphorName === iconAvatar.name
+    ) {
+      return avatarIconText(avatar?.code) || undefined;
+    }
+    return undefined;
+  });
   $effect(() => {
-    if (iconAvatar?.kind === "material") ensureMaterialSymbolsFont();
+    if (materialText) ensureMaterialSymbolsFont();
   });
 
   function handleMouseEnter(e: any) {
@@ -88,11 +100,23 @@
         data-avatar-icon={iconAvatar.kind}
       >
         {#if iconAvatar.kind === "phosphor"}
+          {@const phosphorName = iconAvatar.name}
           <PhosphorIcon
-            name={iconAvatar.name}
+            name={phosphorName}
             weight={avatar?.isFilled ? "fill" : "regular"}
+            class={materialText ? "hidden" : ""}
+            onavailability={(isAvailable) => {
+              if (isAvailable) {
+                if (unavailablePhosphorName === phosphorName) {
+                  unavailablePhosphorName = undefined;
+                }
+              } else {
+                unavailablePhosphorName = phosphorName;
+              }
+            }}
           />
-        {:else}
+        {/if}
+        {#if materialText}
           <span
             class="material-symbols-rounded"
             style:font-variation-settings={`'FILL' ${
@@ -100,7 +124,7 @@
             }, 'wght' 400, 'GRAD' 0, 'opsz' 20`}
             style:font-size={fontSize}
           >
-            {iconAvatar.text}
+            {materialText}
           </span>
         {/if}
       </span>
