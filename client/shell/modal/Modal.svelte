@@ -365,7 +365,7 @@
       onclick={overlayClicked}
       role="button"
       onkeydown={() => {}}
-      tabindex="0"
+      tabindex={0}
     >
       {#if isUseDialog}
         <dialog
