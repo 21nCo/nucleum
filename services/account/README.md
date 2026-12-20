@@ -523,7 +523,12 @@ Local and dev (21n-dev account) read only `CLOUDFLARE_DEV_ACCOUNT_ID` and
 and never fall back to the production variables. A store ID override in
 `ACCOUNT_DEV_SECRETS_STORE_ID` can also come from those env files.
 
-Pre/live require `CLOUDFLARE_ACCOUNT_ID` plus one token in this order:
+In CI, pre deploys use the `CLOUDFLARE_DEPLOY_TOKEN_PRE` secret and live deploys
+use `CLOUDFLARE_DEPLOY_TOKEN_LIVE`, each from its own GitHub environment and with
+that environment's `CLOUDFLARE_ACCOUNT_ID` variable; the workflow passes the token
+to the scripts as `CLOUDFLARE_API_TOKEN`.
+
+Pre/live runs outside CI require `CLOUDFLARE_ACCOUNT_ID` plus one token in this order:
 
 1. `CLOUDFLARE_SECRETS_STORE_TOKEN`
 2. `CLOUDFLARE_API_TOKEN`
