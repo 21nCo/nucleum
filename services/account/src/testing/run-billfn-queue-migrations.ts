@@ -92,10 +92,13 @@ try {
     runMigration("authfn:migrate");
     if (mode === "upgrade") {
       await migrateBeforeQueue(databaseUrl);
-      pg.sql(database, "CREATE SCHEMA queue_shadow; CREATE TABLE queue_shadow.queue_billfn_jobs (id bigint)");
-      assert.throws(() => runMigration("billfn:migrate"), /queue_billfn_jobs exists outside public in schema queue_shadow/);
-      assert.equal(journalCount(), String(queueMigration));
-      pg.sql(database, "DROP TABLE queue_shadow.queue_billfn_jobs");
+      pg.sql(database, "CREATE SCHEMA queue_shadow");
+      for (const [kind, columns] of [["TABLE", "(id bigint)"], ["SEQUENCE", ""]]) {
+        pg.sql(database, `CREATE ${kind} queue_shadow.queue_billfn_jobs ${columns}`);
+        assert.throws(() => runMigration("billfn:migrate"), /queue_billfn_jobs exists outside public in schema queue_shadow/);
+        assert.equal(journalCount(), String(queueMigration));
+        pg.sql(database, `DROP ${kind} queue_shadow.queue_billfn_jobs`);
+      }
     }
     assert.equal(pg.sql(database, "SELECT to_regclass('public.queue_billfn_jobs') IS NULL"), "t");
 
