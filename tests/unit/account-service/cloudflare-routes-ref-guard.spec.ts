@@ -7,7 +7,7 @@ import { parse } from "yaml";
 
 type Step = { name?: string; run?: string };
 type Workflow = {
-  jobs: Record<string, { needs?: string; steps?: Step[]; environment?: string }>;
+  jobs: Record<string, { needs?: string; if?: string; steps?: Step[]; environment?: string }>;
 };
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -45,6 +45,9 @@ describe("frontend-cloudflare-routes ref guard", () => {
     ["live", "refs/tags/frontend-pre-2026-12-20"],
     ["live", "refs/tags/backend-live-2026-12-20"],
     ["live", "refs/pull/1/merge"],
+    ["pre", "refs/tags/frontend-pre-release/v1"],
+    ["live", "refs/tags/frontend-live-release/v1"],
+    ["dev", "refs/tags/frontend-pre-x/y"],
     ["staging", "refs/heads/dev"],
     ["", "refs/heads/dev"]
   ])("stops %s from %s before install", (environment, ref) => {
@@ -55,6 +58,7 @@ describe("frontend-cloudflare-routes ref guard", () => {
 
   it("runs the guard before any job that installs dependencies or reads a token", () => {
     expect(workflow.jobs.routes!.needs).toBe("validate-ref");
+    expect(workflow.jobs.routes!.if).toBeUndefined();
     expect(workflow.jobs["validate-ref"]!.steps).toHaveLength(1);
   });
 });

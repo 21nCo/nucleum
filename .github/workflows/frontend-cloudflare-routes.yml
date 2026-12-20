@@ -39,12 +39,11 @@ jobs:
           ROUTES_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           case "$ROUTES_ENVIRONMENT:$GITHUB_REF" in
-            dev:refs/heads/dev|pre:refs/tags/frontend-pre-*|live:refs/tags/frontend-live-*) ;;
-            *)
-              echo "Route sync for $ROUTES_ENVIRONMENT cannot run from $GITHUB_REF" >&2
-              exit 1
-              ;;
+            *:refs/tags/*/*) ;;
+            dev:refs/heads/dev|pre:refs/tags/frontend-pre-*|live:refs/tags/frontend-live-*) exit 0 ;;
           esac
+          echo "Route sync for $ROUTES_ENVIRONMENT cannot run from $GITHUB_REF" >&2
+          exit 1
 
   routes:
     runs-on: ubuntu-latest
