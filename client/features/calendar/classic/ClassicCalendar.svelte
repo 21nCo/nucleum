@@ -38,6 +38,15 @@
 
   let selectedDate = $state(new Date());
   let selectedScale = $state<TimeScaleUnit>(TimeScaleUnit.DAY);
+  /**
+   * Month and year in semi and rounded styles: the whole page on a tinted
+   * ground, month tiles and the side panel as white cards.
+   */
+  const isPageInverse = $derived(
+    $shape.isFramed &&
+      (selectedView === TimeScaleUnit.MONTH ||
+        selectedView === TimeScaleUnit.YEAR)
+  );
   const keyPane = getContextZonePane();
   let viewRef = $state<HTMLDivElement | undefined>();
   let yearViewRef = $state<YearView>();
@@ -168,7 +177,8 @@
 
 <CalendarLayoutView
   overflowMenu={() => scaleOptionsRef?.resolveScaleMenuGroup() ?? []}
-  contextZoneSurface={selectedView === TimeScaleUnit.DAY && $shape.isFramed
+  contextZoneSurface={(selectedView === TimeScaleUnit.DAY && $shape.isFramed) ||
+  isPageInverse
     ? "bg-bgs2"
     : undefined}
   contentKey={[
@@ -234,7 +244,7 @@
 
   <div
     bind:this={viewRef}
-    class="flex h-full"
+    class={cn("flex h-full", isPageInverse && "bg-bgs2")}
     data-testid={`calendar-view-${selectedView.toLowerCase()}`}
   >
     <div
@@ -244,6 +254,7 @@
     >
       {#if selectedView === TimeScaleUnit.MONTH}
         <MonthView
+          isInverse={isPageInverse}
           bind:selectedDate
           {selectedScale}
           {indicatorData}
@@ -264,6 +275,7 @@
       {:else if selectedView === TimeScaleUnit.YEAR}
         {#key yearViewRefreshId}
           <YearView
+            isInverse={isPageInverse}
             bind:this={yearViewRef}
             bind:selectedDate
             {selectedScale}
@@ -282,8 +294,11 @@
     {#if (selectedView !== TimeScaleUnit.WEEK && !$view.isConstrainedWidth) || selectedView === TimeScaleUnit.DAY}
       <div
         class={cn("relative", {
-          "w-[28rem] border-l border-brs3": selectedView !== TimeScaleUnit.DAY,
-          "w-full": selectedView === TimeScaleUnit.DAY
+          "w-[28rem] border-l border-brs3":
+            selectedView !== TimeScaleUnit.DAY && !isPageInverse,
+          "w-[28rem]": isPageInverse,
+          "w-full": selectedView === TimeScaleUnit.DAY,
+          "bg-bgs2 p-2": isPageInverse
         })}
         style={selectedView !== TimeScaleUnit.DAY &&
         $view.display !== Display.TP
@@ -300,6 +315,13 @@
           onResize: onResize
         }}
       >
+        <div
+          class={cn(
+            "h-full",
+            isPageInverse &&
+              "bg-bgs1 rounded-lg app-rounded:rounded-xl overflow-hidden"
+          )}
+        >
         {#key selectedDate.toISOString()}
           {#if $appStore.product === Product.MEMOTRON || (selectedScale !== TimeScaleUnit.DAY && $appStore.product === Product.NUCLEUM)}
             <MemotronTempCalendarColumn
@@ -326,6 +348,7 @@
             />
           {/if}
         {/key}
+        </div>
       </div>
     {/if}
   </div>

@@ -20,6 +20,7 @@
   } from "@nucleum/features/calendar/classic/indicator/resolveIndicatorDataByDay";
 
   let {
+    isInverse = false,
     selectedDate = $bindable(new Date()),
     indicatorData = [],
     selectedScale = $bindable(TimeScaleUnit.DAY),
@@ -28,6 +29,8 @@
     onWeekSelect = void 0
   }: {
     selectedDate?: Date;
+    /** Drawn on a tinted ground: day tiles are white cards. */
+    isInverse?: boolean;
     indicatorData?: ICalendarIndicatorData[];
     selectedScale?: TimeScaleUnit;
     onDateChange?: (date: Date) => void;
@@ -180,16 +183,14 @@
           selectedScale === TimeScaleUnit.WEEK &&
           referenceDay.toDateString() === selectedDate.toDateString()}
         <button
-          class={cn(
-            "flex items-center justify-center",
-            {
-              "border-b border-r border-brs2": isGrid,
-              [tileRadius]: isTiles,
-              "bg-aps3 text-aps1 font-bold text-b2": isSelected,
-              "hover:bg-bgs2 hover:text-fgs1 text-fgs3 text-b3 bg-bgs1":
-                !isSelected
-            }
-          )}
+          class={cn("flex items-center justify-center", {
+            "border-b border-r border-brs2": isGrid,
+            [tileRadius]: isTiles,
+            "bg-aps3 text-aps1 font-bold text-b2": isSelected,
+            "hover:text-fgs1 text-fgs3 text-b3": !isSelected,
+            "hover:bg-bgs2 bg-bgs1": !isSelected && !isInverse,
+            "notouch:hover:bg-bgs1-striped": !isSelected && isInverse
+          })}
           use:tooltip={{
             text: `${referenceDay.getFullYear()}: Week ${weekNumber}`,
             direction: Placement.Right
@@ -222,7 +223,11 @@
             !isToday &&
               !isSelected &&
               !isInSelectedWeek &&
-              (isNotCurrentMonth ? "bg-transparent" : "bg-bgs2/60")
+              (isNotCurrentMonth
+                ? "bg-transparent"
+                : isInverse
+                  ? "bg-bgs1"
+                  : "bg-bgs2/60")
           ],
           isGrid && {
             "bg-bgs2/50": isNotCurrentMonth,
@@ -234,7 +239,9 @@
           },
           isTiles && {
             "notouch:hover:bg-bgs3":
-              !isToday && !isSelected && !isInSelectedWeek,
+              !isToday && !isSelected && !isInSelectedWeek && !isInverse,
+            "notouch:hover:bg-bgs1-striped":
+              !isToday && !isSelected && !isInSelectedWeek && isInverse,
             "bg-ass1/15 text-ass1 notouch:hover:bg-ass1/25":
               isToday && !isSelected && !isInSelectedWeek,
             "bg-aps3 text-aps1": isSelected,
