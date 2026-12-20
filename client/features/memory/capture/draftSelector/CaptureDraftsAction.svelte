@@ -1,8 +1,10 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { popover } from "@21n/ui/actions/popover.action";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import type { ICapture } from "@nucleum/features/memory/capture/capture.type";
   import { onMount } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import DraftsPopover from "@nucleum/features/memory/capture/draftSelector/DraftsPopover.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -21,7 +23,7 @@
     onSelect?: ((draft: ICapture) => void) | undefined;
   } = $props();
   let drafts = $state<ICapture[]>([]);
-  let ref: HTMLButtonElement;
+  let ref: HTMLButtonElement | undefined;
   onMount(() => {
     refresh();
   });
@@ -52,7 +54,7 @@
     drafts = [...filteredDrafts];
   }
   function hidePopover() {
-    ref.dispatchEvent(new Event("hide"));
+    ref?.dispatchEvent(new Event("hide"));
     appEvents.nav("capture-drafts-popover");
   }
 
@@ -64,7 +66,7 @@
 
 {#if drafts.length > 0}
   <div class="flex justify-center items-center">
-    <button
+    <UnstyledButton
       class={cn(
         "flex items-center gap-1 notouch:hover:bg-ass2/10 active:bg-ass2/10 rounded-md border border-dashed border-ass1 text-ass1",
         {
@@ -72,8 +74,13 @@
           "text-b2 px-3 py-1.5": size === Size.md
         }
       )}
-      bind:this={ref}
-      use:popover={{
+      {@attach (node: HTMLButtonElement) => {
+        ref = node;
+        return () => {
+          ref = undefined;
+        };
+      }}
+      {@attach fromAction(popover, () => ({
         content: DraftsPopover,
         placement: Placement.TopCenter,
         isRenderAsModalForCW: true,
@@ -84,11 +91,11 @@
           onSelect: onSelectDraft,
           onDelete
         }
-      }}
+      }))}
     >
       <Icon icon="file" size={Size.sm} class="text-ass1" />
       {drafts.length}
       {drafts.length === 1 ? "draft" : "drafts"} available
-    </button>
+    </UnstyledButton>
   </div>
 {/if}

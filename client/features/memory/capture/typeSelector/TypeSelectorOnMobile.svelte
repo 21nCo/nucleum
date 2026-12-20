@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { Size } from "@21n/ui/elements/size.enum";
@@ -165,7 +166,7 @@
         </div>
       {/each}
 
-      <button
+      <UnstyledButton
         class={cn(
           "flex justify-center items-center bg-bgs1 min-h-12 notouch:hover:bg-bgs2 active:bg-bgs2",
           {
@@ -178,7 +179,7 @@
         }}
       >
         <Icon icon="more-outline-horizontal" />
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
   <div class="mt-6">
