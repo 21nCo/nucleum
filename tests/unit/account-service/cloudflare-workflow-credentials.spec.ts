@@ -56,8 +56,8 @@ describe.each(workflows)("$name Cloudflare credentials", ({ name, environment, t
   it("reads the pre and live account ID from the environment variable in every deploy step", () => {
     expect(withAccount).toHaveLength(accountSteps);
     for (const step of withAccount) {
-      expect(step.env!.CLOUDFLARE_ACCOUNT_ID).toMatch(
-        new RegExp(`${environment.replace(/\./g, "\\.")} != 'dev' && vars\\.CLOUDFLARE_ACCOUNT_ID`)
+      expect(step.env!.CLOUDFLARE_ACCOUNT_ID).toBe(
+        `\${{ ${environment} == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || ${environment} != 'dev' && vars.CLOUDFLARE_ACCOUNT_ID || '' }}`
       );
     }
   });
