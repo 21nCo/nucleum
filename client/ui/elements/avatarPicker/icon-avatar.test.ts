@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import catalog from "./phosphor/catalog.json";
 import { LEGACY_MATERIAL_ICONS } from "./legacy-material-icons";
-import {
-  PHOSPHOR_ICON_SET,
-  legacyMaterialCode,
-  resolveIconAvatar
-} from "./icon-avatar";
+import { legacyMaterialCode, resolveIconAvatar } from "./icon-avatar";
+import { PHOSPHOR_ICON_SET } from "./phosphor-data";
 import { loadPhosphorBody } from "./phosphor-icons";
 
 /**

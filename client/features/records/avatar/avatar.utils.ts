@@ -1,8 +1,10 @@
 import { isRecordId } from "@nucleum/datafn/resource.utils";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import { isValidString } from "@21n/shared-utils/text.utils";
-import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/icon-avatar";
-import { isPhosphorName } from "@21n/ui/elements/avatarPicker/phosphor-data";
+import {
+  PHOSPHOR_ICON_SET,
+  isPhosphorName
+} from "@21n/ui/elements/avatarPicker/phosphor-data";
 
 /**
  * Accepts an emoji or icon avatar (a Phosphor pick or a stored code) or a

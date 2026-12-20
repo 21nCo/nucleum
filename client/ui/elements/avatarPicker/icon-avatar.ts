@@ -5,8 +5,6 @@ import {
   isPhosphorName
 } from "@21n/ui/elements/avatarPicker/phosphor-data";
 
-export { PHOSPHOR_ICON_SET };
-
 /** How an icon avatar is drawn: a Phosphor icon, or Material font text. */
 export type ResolvedIconAvatar =
   | { kind: "phosphor"; name: string }

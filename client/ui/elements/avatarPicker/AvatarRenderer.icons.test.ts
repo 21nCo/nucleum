@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import AvatarRenderer from "./AvatarRenderer.svelte";
 import { AvatarType } from "./avatar.type";
-import { MATERIAL_SYMBOLS_FONT_URL } from "./material-symbols-font";
+import {
+  MATERIAL_SYMBOLS_FONT_URL,
+  NOTO_COLOR_EMOJI_FONT_URL
+} from "./material-symbols-font";
 
 function materialFontLinks() {
   return document.head.querySelectorAll(`link[href="${MATERIAL_SYMBOLS_FONT_URL}"]`);
@@ -44,7 +47,7 @@ describe("AvatarRenderer with icon avatars", () => {
     expect(materialFontLinks().length).toBe(before);
   });
 
-  it("falls back to the stored Material code when the Phosphor icon is unknown", async () => {
+  it("draws an unknown Phosphor name as an empty icon, and a conflicting code as Material text", async () => {
     const { container } = render(AvatarRenderer, {
       props: {
         avatar: { type: AvatarType.ICON, set: "ph", name: "not-an-icon", code: null, isFilled: false }
@@ -72,5 +75,18 @@ describe("AvatarRenderer with icon avatars", () => {
     });
     expect(first.container.textContent?.trim()).toBe(String.fromCodePoint(0xE56B));
     await waitFor(() => expect(materialFontLinks().length).toBe(1));
+  });
+
+  it("adds the emoji font stylesheet once for a whole list of avatars", async () => {
+    for (let index = 0; index < 20; index++) {
+      render(AvatarRenderer, {
+        props: { avatar: { type: AvatarType.EMOJI, code: "&#X1F600" } }
+      });
+    }
+    await waitFor(() =>
+      expect(
+        document.head.querySelectorAll(`link[href="${NOTO_COLOR_EMOJI_FONT_URL}"]`).length
+      ).toBe(1)
+    );
   });
 });

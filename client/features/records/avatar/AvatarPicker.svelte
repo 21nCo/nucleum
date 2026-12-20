@@ -31,10 +31,8 @@
     loadPhosphorCatalog,
     type PhosphorCatalog
   } from "@21n/ui/elements/avatarPicker/phosphor-icons";
-  import {
-    PHOSPHOR_ICON_SET,
-    legacyMaterialCode
-  } from "@21n/ui/elements/avatarPicker/icon-avatar";
+  import { legacyMaterialCode } from "@21n/ui/elements/avatarPicker/icon-avatar";
+  import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
@@ -423,10 +421,6 @@
       });
     }
   }
-  /**
-   * When the search input is changed this function is invoked. It filters the avatars based on the search input and displays the same.It Considers even removinng the entire string typed or resseting as trigger.
-   * @summary To filter the avatars based on the search input
-   */
   /** Words of an icon search query; separators alone make no terms. */
   function searchTerms(query: string) {
     return query.split(/[\s_-]+/).filter(Boolean);
@@ -444,6 +438,10 @@
       : query !== "";
   }
 
+  /**
+   * When the search input is changed this function is invoked. It filters the avatars based on the search input and displays the same.It Considers even removinng the entire string typed or resseting as trigger.
+   * @summary To filter the avatars based on the search input
+   */
   function onSearchInputHandler() {
     const searchValue = searchQuery.trim().toLocaleLowerCase();
     if (searchValue == "") {
