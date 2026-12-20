@@ -133,6 +133,7 @@
   </FormElement>
 {:else if variant == "inline" || variant == "icon-only" || variant === "inline-with-icon"}
   <button
+    data-ui-control
     class={cn(
       "relative flex items-center gap-1 justify-center number-grid-size",
       {

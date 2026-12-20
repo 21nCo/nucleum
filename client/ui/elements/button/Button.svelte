@@ -167,6 +167,7 @@
 
 <button
   {id}
+  data-ui-control
   aria-label={ariaLabel}
   aria-expanded={ariaExpanded}
   aria-haspopup={ariaHaspopup}

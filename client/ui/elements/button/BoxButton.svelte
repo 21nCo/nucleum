@@ -42,6 +42,7 @@
 </script>
 
 <button
+  data-ui-control
   aria-label={ariaLabel ?? tooltip}
   data-testid={testId}
   class={cn(
