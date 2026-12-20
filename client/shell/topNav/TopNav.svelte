@@ -332,6 +332,8 @@
   const tabSurface = $derived(
     (!isBulkMode && $activeEntry?.surface) || DEFAULT_CONTEXT_ZONE_SURFACE
   );
+  /** The page draws on the tinted ground (the inverse page look). */
+  const isTintedTab = $derived(tabSurface === "bg-bgs2");
 
   onMount(() => {
     const release = contextZone.host();
@@ -453,6 +455,7 @@
           tabSurface
         )}
         data-testid="top-bar-context-tab"
+        data-tinted-page={isTintedTab ? "" : undefined}
         data-leading={isContextTabLeading ? "true" : undefined}
       >
         <div

@@ -363,6 +363,38 @@ blockquote {
     height: 1.25rem;
   }
 
+  /* Around a tinted page, a light frame (or dark mode) steps one shade deeper so the page stands apart. */
+  [data-app-style]:is(:not([data-frame-palette]), .dark)
+    .shell-frame:has(.context-tab[data-tinted-page]) {
+    --page-bgs1: var(--colors-bgs1);
+    --page-bgs2: var(--colors-bgs2);
+    --page-bgs3: var(--colors-bgs3);
+    --page-bgs4: var(--colors-bgs4);
+    --page-bgs5: var(--colors-bgs5);
+    --colors-frame-ground: var(--colors-bgs3);
+  }
+
+  [data-app-style]:is(:not([data-frame-palette]), .dark)
+    .shell-frame:has(.context-tab[data-tinted-page])
+    .app-chrome {
+    --colors-bgs1: var(--page-bgs2);
+    --colors-bgs2: var(--page-bgs3);
+    --colors-bgs3: var(--page-bgs4);
+    --colors-bgs4: var(--page-bgs5);
+    --colors-bgs5: var(--page-bgs5);
+  }
+
+  [data-app-style]:is(:not([data-frame-palette]), .dark)
+    .shell-frame:has(.context-tab[data-tinted-page])
+    .app-chrome
+    .app-content {
+    --colors-bgs1: var(--page-bgs1);
+    --colors-bgs2: var(--page-bgs2);
+    --colors-bgs3: var(--page-bgs3);
+    --colors-bgs4: var(--page-bgs4);
+    --colors-bgs5: var(--page-bgs5);
+  }
+
   .bg-aps2-striped, .bg-aps3-striped {
     background: repeating-linear-gradient(
       /* to top left, */
