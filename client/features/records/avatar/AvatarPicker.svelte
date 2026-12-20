@@ -250,18 +250,24 @@
     return true;
   }
 
+  /** Points the picker at the icon categories, loaded or still empty. */
+  function useIconCategories() {
+    storeAvatars = phosphorIconsWithCategories;
+    storeAvatarsKey = Object.keys(storeAvatars);
+    updateUsedAndCustomAvatars($userPreferences);
+    storeAvatarsKV = Object.entries(storeAvatars);
+  }
+
   /**
-   * Shows the Phosphor icons once the catalog has loaded. The category keys
-   * are installed before the used list and the search run, so a query typed
-   * while the catalog was loading is applied to the icon set.
+   * Shows the Phosphor icons once the catalog has loaded. The saved
+   * Frequently Used and Custom lists are filled in before the category
+   * entries are copied for lazy loading, and a query typed while the
+   * catalog was loading is applied to the icon set.
    */
   async function showIcons() {
     if (!(await ensureIconCatalog())) return;
     if (mode !== AvatarType.ICON) return;
-    storeAvatars = phosphorIconsWithCategories;
-    storeAvatarsKV = Object.entries(storeAvatars);
-    storeAvatarsKey = Object.keys(storeAvatars);
-    updateUsedAndCustomAvatars($userPreferences);
+    useIconCategories();
     await lazyLoadAvatars();
     if (searchQuery.trim()) onSearchInputHandler();
   }
@@ -428,6 +434,10 @@
       return;
     }
     const terms = searchValue.split(/[\s_-]+/).filter(Boolean);
+    if (terms.length === 0) {
+      avatars = { ...lazyLoadedAvatars };
+      return;
+    }
     const matchesTerms = (text: string) => {
       const words = text.split(/[\s_-]+/);
       return terms.every((term) => words.some((word) => word.startsWith(term)));
@@ -614,6 +624,7 @@
     }
 
     if (mode === AvatarType.ICON) {
+      useIconCategories();
       await showIcons();
       return;
     }
@@ -804,7 +815,10 @@
       >
         {#if mode === AvatarType.ICON && catalogError}
           <div class="flex flex-col items-start gap-2 p-4">
-            <Text content="Icons could not be loaded." style={TextStyle.SECTION_DESCRIPTION} />
+            <Text
+              content="Icons could not be loaded. Try again, or reload the page if it keeps failing."
+              style={TextStyle.SECTION_DESCRIPTION}
+            />
             <Button label="Retry" size={Size.sm} onclick={showIcons} />
           </div>
         {:else if mode === AvatarType.ICON && !isCatalogLoaded}
