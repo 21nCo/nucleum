@@ -52,7 +52,7 @@
 
 <UnstyledButton
   class={cn(
-    "group/space flex flex-col w-full p-2 text-left border transition-colors",
+    "userdata ph-no-capture group/space flex flex-col w-full p-2 text-left border transition-colors",
     cardRadiusClass($shape),
     size === Size.sm ? "h-44" : "h-[15.2rem]",
     isSelected

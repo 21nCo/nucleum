@@ -103,13 +103,13 @@
     </div>
   {:else if arrangement === Arrangement.LIST}
     <button
-      class="flex items-center gap-3 w-full h-20 rounded-md bg-bgs2 border border-transparent hover:border-bgs3 p-3 text-left"
+      class="userdata ph-no-capture flex items-center gap-3 w-full h-20 rounded-md bg-bgs2 border border-transparent hover:border-bgs3 p-3 text-left"
       data-access-point-state={accessPointState}
       onclick={onClick}
     >
       <SpaceLeadingTile {preview} {images} />
       <div class="flex flex-col flex-grow gap-1 overflow-hidden">
-        <div class="flex items-center gap-2">
+        <div class="userdata flex items-center gap-2">
           {#if item?.avatar}
             <AvatarRenderer avatar={item.avatar} size={Size.sm} />
           {/if}
@@ -119,7 +119,7 @@
           {/if}
         </div>
         {#if item?.description}
-          <span class="text-b3 text-fgs3 truncate">
+          <span class="userdata text-b3 text-fgs3 truncate">
             {item.description}
           </span>
         {/if}

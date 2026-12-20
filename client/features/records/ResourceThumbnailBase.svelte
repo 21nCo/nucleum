@@ -178,7 +178,7 @@
         ? `Deselect ${item.label || "resource"}`
         : `Select ${item.label || "resource"}`}
       data-testid={`resource-selection-toggle:${item.id}`}
-      class="absolute inset-x-0 top-0 w-6 h-6 gap-2 bg-bgs2 border border-brs3 rounded-full m-2 flex items-center justify-center"
+      class="userdata ph-no-capture absolute inset-x-0 top-0 w-6 h-6 gap-2 bg-bgs2 border border-brs3 rounded-full m-2 flex items-center justify-center"
       onclick={(event) => event.stopPropagation()}
     >
       {#if isSelected}

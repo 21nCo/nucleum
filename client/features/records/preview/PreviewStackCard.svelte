@@ -61,7 +61,7 @@
 
 <UnstyledButton
   class={cn(
-    "group/preview flex flex-col w-full text-left border overflow-hidden transition-colors",
+    "userdata ph-no-capture group/preview flex flex-col w-full text-left border overflow-hidden transition-colors",
     cardRadiusClass($shape),
     size === Size.sm ? "h-44" : "h-[15.2rem]",
     isSelected ? "border-aps1" : "border-brs2 notouch:hover:border-brs4"
@@ -75,7 +75,7 @@
       <CoverRenderer
         {cover}
         isLazyLoad={true}
-        class="absolute inset-0 w-full h-full object-cover"
+        class="userdata absolute inset-0 w-full h-full object-cover"
       />
     {/if}
     {#if isFailed && cards.length === 0}

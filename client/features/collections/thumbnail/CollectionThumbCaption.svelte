@@ -37,7 +37,7 @@
 
 <div class="flex items-center gap-2 min-w-0 w-full">
   {#if hasIcon}
-    <span class="flex items-center justify-center shrink-0 w-6 h-6">
+    <span class="userdata flex items-center justify-center shrink-0 w-6 h-6">
       <CollectionThumbnailAvatar {item} size={Size.md} />
     </span>
   {/if}

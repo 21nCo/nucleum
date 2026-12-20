@@ -31,7 +31,7 @@
     <div class="absolute left-0 top-1 w-5 h-2 rounded-t-sm bg-bgs4"></div>
     <div class="absolute inset-x-0 bottom-0 top-2.5 rounded-md bg-bgs4"></div>
     <div
-      class="absolute left-2 right-2 top-3.5 h-6 flex items-center justify-center overflow-hidden rounded-sm border border-brs2 bg-bgs3"
+      class="userdata absolute left-2 right-2 top-3.5 h-6 flex items-center justify-center overflow-hidden rounded-sm border border-brs2 bg-bgs3"
     >
       <PreviewMedia
         item={first}
