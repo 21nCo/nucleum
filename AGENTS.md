@@ -119,6 +119,7 @@ For more developer specific information, overrides -> check `local-context.md`
 - Memoize IDs with helpers such as `generateResourceId` and `generateSimpleRandomId` instead of introducing new randomization logic.
 - Handle markdown or node manipulation through utilities like `generateMarkdownText` and `NodularMarkdown` instead of new pipelines.
 - Respect feature gating via product checks, including comparisons against `Product.NUCLEUM` and `Product.MEMOTRON`.
+- Follow the control hierarchy rules in `docs/design/ui-hierarchy.md`: one background shade per step (`parentBgIndex` names the surface; `bg(parentBgIndex)` is one shade up), one height per row of controls, and one size down for page switchers under a top bar switcher.
 
 ### Backend & Shared Code
 
