@@ -208,6 +208,8 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
       `absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 ${isVertical ? "w-1 h-9" : "h-1 w-9"} rounded-full bg-fgs3`
     );
     pill.dataset.follow = "";
+    if (isVertical) pill.style.maxHeight = "100%";
+    else pill.style.maxWidth = "100%";
     return [line, pill];
   }
 

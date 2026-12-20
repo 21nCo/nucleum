@@ -150,7 +150,7 @@
         "min-h-12 h-12 items-center px-2 pt-2": !!surfaceClass
       })}
     >
-      <div class="flex h-full gap-1">
+      <div class="flex items-center h-full gap-1">
         {#if scale !== TimeScaleUnit.DAY}
           <div class="hover:bg-bgs2-striped">
             <DatePicker
