@@ -24,6 +24,7 @@
   let {
     menuResolver,
     isHovering = $bindable(false),
+    isSelected = $bindable(false),
     item: itemProp = $bindable(),
     isDraggable = false,
     accessPoint = ResourceAccessPoint.BROWSER,
@@ -41,6 +42,8 @@
     onMenuRequest = undefined
   }: {
     isHovering?: boolean;
+    /** Whether the item is in the bulk selection; read it with `bind:`. */
+    isSelected?: boolean;
     item: any;
     menuResolver: ResourceContextMenuResolver;
     isDraggable?: boolean;
@@ -67,7 +70,6 @@
     accessPoint,
     accessPointId: resolveBulkSelectionAccessPointId(accessPoint, accessPointId)
   });
-  let isSelected = $state(false);
   let hasSelection = $state(false);
   let isContextMenuVisible = $state(false);
   let currentSelectionCount = $derived($bulkEditStore?.length ?? 0);
@@ -176,7 +178,7 @@
         ? `Deselect ${item.label || "resource"}`
         : `Select ${item.label || "resource"}`}
       data-testid={`resource-selection-toggle:${item.id}`}
-      class="absolute inset-x-0 top-0 w-6 h-6 gap-2 bg-bgs2 border border-brs3 rounded-full m-2 flex items-center justify-center"
+      class="userdata ph-no-capture absolute inset-x-0 top-0 w-6 h-6 gap-2 bg-bgs2 border border-brs3 rounded-full m-2 flex items-center justify-center"
       onclick={(event) => event.stopPropagation()}
     >
       {#if isSelected}

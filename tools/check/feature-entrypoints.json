@@ -113,6 +113,7 @@
   "client/features/memory/node/content/NodeContent.svelte",
   "client/features/memory/node/content/web/WebClipPreview.svelte",
   "client/features/memory/node/content/web/YoutubeVideoPreview.svelte",
+  "client/features/memory/node/content/ImagePreview.svelte",
   "client/features/memory/node/markdown-block-parents.ts",
   "client/features/memory/node/node.store.ts",
   "client/features/memory/node/node.type.ts",
@@ -163,6 +164,11 @@
   "client/features/calendar/global-commands.ts",
   "client/features/memory/markdown/global-commands.ts",
   "client/features/records/global-commands.ts",
+  "client/features/records/preview/PreviewGlyph.svelte",
+  "client/features/records/preview/PreviewMedia.svelte",
+  "client/features/records/preview/PreviewStackCard.svelte",
+  "client/features/records/preview/preview-records.ts",
+  "client/features/records/preview/record-preview.utils.ts",
   "client/features/collections/global-commands.ts",
   "client/features/spaces/global-commands.ts"
 ]
