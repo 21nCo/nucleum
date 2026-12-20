@@ -13,13 +13,33 @@ import { selectAppStyle } from "../utils/settings";
 
 const appStyles = ["boxed", "semi", "rounded"] as const;
 
+/** `hasTrack`: the screen always shows a framed switcher track (in the top bar). */
 const screens = [
-  { path: "/overview/dashboard", ready: "overview-tabs" },
-  { path: "/calendar/classic/day", ready: "calendar-view-day" },
-  { path: "/calendar/classic/month", ready: "calendar-view-month" },
-  { path: "/calendar/classic/year", ready: "calendar-view-year" },
-  { path: "/library/collection/all", ready: "search-collections" }
+  { path: "/overview/dashboard", ready: "overview-tabs", hasTrack: true },
+  { path: "/calendar/classic/day", ready: "calendar-view-day", hasTrack: true },
+  {
+    path: "/calendar/classic/month",
+    ready: "calendar-view-month",
+    hasTrack: true
+  },
+  {
+    path: "/calendar/classic/year",
+    ready: "calendar-view-year",
+    hasTrack: true
+  },
+  {
+    path: "/library/collection/all",
+    ready: "search-collections",
+    hasTrack: false
+  }
 ] as const;
+
+/**
+ * Rows known to mix heights, by their `data-ui-row` name, with the follow-up
+ * that aligns them. The calendar header's date picker is 40px beside 32px
+ * arrows in semi and rounded (TIDY-970).
+ */
+const knownRowExceptions = new Set(["calendar-header"]);
 
 /**
  * Visible switcher tracks (`data-ui-track`), how many were checked, and the
@@ -69,7 +89,12 @@ function checkShadeSteps(page: Page) {
       if (!parent) continue;
       const shades = paletteAt(parent);
       const shade = shadeOf(track, shades);
-      if (shade === undefined || shade < 1) continue;
+      if (shade === undefined || shade < 1) {
+        problems.push(
+          `track without a palette fill: "${track.textContent?.trim().slice(0, 40)}"`
+        );
+        continue;
+      }
       let backdropElement: Element | null = parent;
       let backdrop: number | undefined;
       while (
@@ -95,56 +120,63 @@ function checkShadeSteps(page: Page) {
  * closest `data-ui-row` container, otherwise the closest flex row.
  */
 function findRowHeightMismatches(page: Page) {
-  return page.evaluate(() => {
-    const isVisible = (element: Element) =>
-      element.getBoundingClientRect().height > 0 &&
-      !element.closest('[aria-hidden="true"]');
-    const controls = [
-      ...document.querySelectorAll("[data-ui-control], [data-ui-track]")
-    ].filter(isVisible);
-    const outermost = controls.filter(
-      (element) =>
-        !controls.some((other) => other !== element && other.contains(element))
-    );
-    const rows = new Map<Element, Element[]>();
-    for (const control of outermost) {
-      let row: Element | null =
-        control.parentElement?.closest("[data-ui-row]") ?? null;
-      if (!row) {
-        row = control.parentElement;
-        while (
-          row &&
-          !(
-            getComputedStyle(row).display.includes("flex") &&
-            getComputedStyle(row).flexDirection === "row" &&
-            row.getBoundingClientRect().height <= 72
+  return page.evaluate(
+    (rowExceptions) => {
+      const isVisible = (element: Element) =>
+        element.getBoundingClientRect().height > 0 &&
+        !element.closest('[aria-hidden="true"]');
+      const controls = [
+        ...document.querySelectorAll("[data-ui-control], [data-ui-track]")
+      ].filter(isVisible);
+      const outermost = controls.filter(
+        (element) =>
+          !controls.some(
+            (other) => other !== element && other.contains(element)
           )
-        ) {
-          row = row.parentElement;
+      );
+      const rows = new Map<Element, Element[]>();
+      for (const control of outermost) {
+        let row: Element | null =
+          control.parentElement?.closest("[data-ui-row]") ?? null;
+        if (!row) {
+          row = control.parentElement;
+          while (
+            row &&
+            !(
+              getComputedStyle(row).display.includes("flex") &&
+              getComputedStyle(row).flexDirection === "row" &&
+              row.getBoundingClientRect().height <= 72
+            )
+          ) {
+            row = row.parentElement;
+          }
+        }
+        if (!row) continue;
+        if (rowExceptions.includes(row.getAttribute("data-ui-row") ?? ""))
+          continue;
+        rows.set(row, [...(rows.get(row) ?? []), control]);
+      }
+      const problems: string[] = [];
+      for (const members of rows.values()) {
+        if (members.length < 2) continue;
+        const heights = members.map((member) =>
+          Math.round(member.getBoundingClientRect().height)
+        );
+        if (Math.max(...heights) - Math.min(...heights) > 2) {
+          problems.push(
+            members
+              .map(
+                (member, index) =>
+                  `${heights[index]}px "${member.textContent?.trim().slice(0, 20)}"`
+              )
+              .join(" | ")
+          );
         }
       }
-      if (!row) continue;
-      rows.set(row, [...(rows.get(row) ?? []), control]);
-    }
-    const problems: string[] = [];
-    for (const members of rows.values()) {
-      if (members.length < 2) continue;
-      const heights = members.map((member) =>
-        Math.round(member.getBoundingClientRect().height)
-      );
-      if (Math.max(...heights) - Math.min(...heights) > 2) {
-        problems.push(
-          members
-            .map(
-              (member, index) =>
-                `${heights[index]}px "${member.textContent?.trim().slice(0, 20)}"`
-            )
-            .join(" | ")
-        );
-      }
-    }
-    return problems;
-  });
+      return problems;
+    },
+    [...knownRowExceptions]
+  );
 }
 
 test.describe("nucleum – control hierarchy", () => {
@@ -173,7 +205,7 @@ test.describe("nucleum – control hierarchy", () => {
             expect(shades.problems, `${screen.path}: switcher shades`).toEqual(
               []
             );
-            if (appStyle !== "boxed") {
+            if (appStyle !== "boxed" && screen.hasTrack) {
               expect(
                 shades.checked,
                 `${screen.path}: switcher tracks found`

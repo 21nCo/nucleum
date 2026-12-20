@@ -28,10 +28,11 @@ export function stepDownSize(
   floor: Size = Size.xs
 ): Size {
   const index = sizeOrder.indexOf(size as (typeof sizeOrder)[number]);
-  if (index < 0 || step <= 0) return size;
+  const whole = Number.isFinite(step) ? Math.floor(step) : 0;
+  if (index < 0 || whole <= 0) return size;
   const floorIndex = Math.max(
     0,
     sizeOrder.indexOf(floor as (typeof sizeOrder)[number])
   );
-  return sizeOrder[Math.max(floorIndex, index - step)];
+  return sizeOrder[Math.max(floorIndex, index - whole)];
 }

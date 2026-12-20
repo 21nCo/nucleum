@@ -23,7 +23,9 @@ Controls that share a row (buttons, switchers, selectors, date pickers) share a 
 | `Size.sm` | 32px (`h-8`, and a small switcher track) |
 | `Size.md`, `Size.lg` | 40px (`h-10`, and a default switcher track) |
 
-`BoxButton` and square `Button`s take their framed height from `size`, and `BoxSwitcher`'s track from `trackSize`. Give every control in a row the same size instead of fixing heights with classes.
+`BoxButton` and square `Button`s take their framed height from `size`, and `BoxSwitcher`'s track from `trackSize`. Give every control in a row the same size instead of fixing heights with classes. A `PanelSwitcher`'s `size` sets its text and spacing; its framed bar track stays 40px at every size.
+
+Known exception: the calendar header's date picker (40px) sits beside 32px arrows in semi and rounded; the check names it and TIDY-970 aligns it.
 
 Kit controls carry `data-ui-control`. The check groups them by the closest `data-ui-row` container, or else the closest flex row; mark a row with `data-ui-row` when its controls sit in separate wrappers (as the calendar header's arrows and date do).
 
