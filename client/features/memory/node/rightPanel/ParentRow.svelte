@@ -50,7 +50,7 @@
   >
     <Button
       style={ButtonStyle.GHOST}
-      variant={ButtonVariant.PRIMARY}
+      variant={ButtonVariant.SECONDARY}
       isExpandToFullWidth={true}
       class="!h-auto !justify-between gap-3 px-3 py-2"
       onclick={open}
@@ -64,14 +64,14 @@
           <span class="text-b2 text-fgs1 truncate">{title}</span>
         </span>
       </span>
-      <Icon icon="chevron-right" size={Size.xs} />
+      <Icon icon="chevron-right" size={Size.xs} class="text-fgs3" />
     </Button>
   </div>
 {:else}
   <div class="flex w-full h-10 border-b border-brs2">
     <Button
       style={ButtonStyle.GHOST}
-      variant={ButtonVariant.PRIMARY}
+      variant={ButtonVariant.SECONDARY}
       isBoxed={true}
       isExpandToFullWidth={true}
       tooltip={kind ? `Open ${kind.toLowerCase()}` : "Open"}
