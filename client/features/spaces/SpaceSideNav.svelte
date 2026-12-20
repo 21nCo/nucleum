@@ -7,6 +7,8 @@
     recordSpaceRecent
   } from "@nucleum/features/spaces/space-recents";
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import Icon from "@21n/ui/elements/Icon.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   import {
     holdSpaceReturn,
     isMaximizedNow,
@@ -74,7 +76,6 @@
   const isPageCreatable = $derived(isSpaceItemOpenable(Resource.node, product));
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
-
   /** What the space showed before its item was maximized, when minimized back. */
   const spaceReturn = untrack(() => takeSpaceReturn(spaceId));
   let selectedItemId = $state<string | null>(spaceReturn?.itemId ?? null);
@@ -683,6 +684,19 @@
     aria-label="Space navigation"
   >
     {@render header()}
+    {#if isEditMode}
+      <div
+        class="flex items-center gap-2 mx-2 px-3 py-2 rounded-lg app-rounded:rounded-xl bg-aps3 text-aps1 text-b3"
+        data-testid="space-edit-banner"
+      >
+        <Icon icon="edit" size={Size.sm} class="stroke-current" />
+        <span class="font-medium">Editing items</span>
+        <span class="ml-auto text-b4">
+          {items.length}
+          {items.length === 1 ? "item" : "items"}
+        </span>
+      </div>
+    {/if}
     <nav class="flex-1 overflow-auto w-full" aria-label="Space items">
       {#if items.length === 0}
         <div class="flex h-full items-center justify-center px-3">
@@ -728,7 +742,7 @@
         {focusChain}
         {items}
         {targetSection}
-        hint="Drag rows to rearrange. With a row focused, Alt and the arrow keys move it."
+        hint="Drag the grip, or Alt and the arrow keys, to reorder."
         onClearTarget={() => (targetSectionId = null)}
         onSelect={addRecord}
         onAddSection={() =>
