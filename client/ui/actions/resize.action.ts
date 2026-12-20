@@ -216,19 +216,16 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
     const pill = handle.querySelector<HTMLElement>("[data-follow]");
     if (!pill) return;
     const bounds = handle.getBoundingClientRect();
-    if (handle.dataset.edge === "left" || handle.dataset.edge === "right") {
-      const offset = Math.min(
-        Math.max(event.clientY - bounds.top, 24),
-        bounds.height - 24
-      );
-      pill.style.top = `${offset}px`;
-    } else {
-      const offset = Math.min(
-        Math.max(event.clientX - bounds.left, 24),
-        bounds.width - 24
-      );
-      pill.style.left = `${offset}px`;
-    }
+    const isVertical =
+      handle.dataset.edge === "left" || handle.dataset.edge === "right";
+    const length = isVertical ? bounds.height : bounds.width;
+    const pointer = isVertical
+      ? event.clientY - bounds.top
+      : event.clientX - bounds.left;
+    const inset = Math.min(24, length / 2);
+    const offset = Math.min(Math.max(pointer, inset), length - inset);
+    if (isVertical) pill.style.top = `${offset}px`;
+    else pill.style.left = `${offset}px`;
   }
 
   /** Turns the handle's line and pill accent while its edge is dragged. */

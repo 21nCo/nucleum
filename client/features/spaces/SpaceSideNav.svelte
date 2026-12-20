@@ -53,6 +53,7 @@
     collectResourceItems,
     findItem,
     findParentId,
+    flattenNavItems,
     isSpaceItemOpenable
   } from "@nucleum/features/spaces/space.utils";
 
@@ -76,6 +77,8 @@
   const isPageCreatable = $derived(isSpaceItemOpenable(Resource.node, product));
   const items = $derived($store?.items ?? []);
   const isEditMode = $derived(Boolean($store?.isInEditMode));
+  /** Every row the editor can change, sections' children included. */
+  const editableCount = $derived(flattenNavItems(items).length);
   /** What the space showed before its item was maximized, when minimized back. */
   const spaceReturn = untrack(() => takeSpaceReturn(spaceId));
   let selectedItemId = $state<string | null>(spaceReturn?.itemId ?? null);
@@ -692,8 +695,8 @@
         <Icon icon="edit" size={Size.sm} class="stroke-current" />
         <span class="font-medium">Editing items</span>
         <span class="ml-auto text-b4">
-          {items.length}
-          {items.length === 1 ? "item" : "items"}
+          {editableCount}
+          {editableCount === 1 ? "item" : "items"}
         </span>
       </div>
     {/if}

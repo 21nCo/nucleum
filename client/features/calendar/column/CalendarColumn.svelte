@@ -101,11 +101,14 @@
   const isPanelColumn = isInRightPanel();
   let rootRef = $state<HTMLDivElement | undefined>();
   /**
-   * In semi and rounded styles the split and full layouts sit on a tinted
-   * page with each column as a white card; boxed keeps its dividers.
+   * In semi and rounded styles the day view's split and full layouts sit on
+   * a tinted page with each column as a white card; boxed keeps its
+   * dividers, and a side panel column (month, year) keeps one white surface.
    */
   const isCards = $derived(
-    layout !== CalendarColumnLayout.TABS && $shape.isFramed
+    layout !== CalendarColumnLayout.TABS &&
+      $shape.isFramed &&
+      viewScale === TimeScaleUnit.DAY
   );
   $effect(() => {
     isOnCards = isCards;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
@@ -156,14 +157,14 @@
               bind:date
               onChange={emitDateChange}
               variant="inline-with-icon"
-              size={surfaceClass ? Size.sm : Size.md}
+              size={$shape.isFramed ? Size.sm : Size.md}
             />
           </div>
         {/if}
         <span>
           <BoxButton
             width="w-fit px-3"
-            size={surfaceClass ? Size.sm : Size.md}
+            size={$shape.isFramed ? Size.sm : Size.md}
             icon="plus"
             label={scale === TimeScaleUnit.DAY ? createNewLabel : undefined}
             tooltip={scale !== TimeScaleUnit.DAY ? createNewLabel : undefined}

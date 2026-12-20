@@ -222,7 +222,11 @@
     }
   }}
 >
-  {#snippet headerLeftOptions(isCompact: boolean, isTight: boolean)}
+  {#snippet headerLeftOptions(
+    isCompact: boolean,
+    isTight: boolean,
+    isOnTintedTab: boolean
+  )}
     <ClassicCalendarHeaderLeftOptions
       {keyPane}
       keyRoot={viewRef}
@@ -231,7 +235,7 @@
       {isRefreshing}
       isScopeHidden={isCompact}
       isScaleInMenu={isTight}
-      parentBgIndex={isTintedTab ? 2 : 1}
+      parentBgIndex={isOnTintedTab ? 2 : 1}
       onScaleSelection={handleScaleSelection}
     />
   {/snippet}
