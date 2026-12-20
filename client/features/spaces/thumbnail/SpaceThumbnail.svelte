@@ -25,7 +25,7 @@
     arrangement = Arrangement.LIST,
     size = Size.md,
     accessPoint = ResourceAccessPoint.BROWSER,
-    accessPointState: _accessPointState = ResourceAccessPointState.DEFAULT,
+    accessPointState = ResourceAccessPointState.DEFAULT,
     onClick = undefined
   }: {
     item: ISpace;
@@ -72,18 +72,21 @@
   bind:isSelected
 >
   {#if isGrid}
-    <SpaceThumbFolder
-      space={item}
-      {title}
-      {preview}
-      {images}
-      {size}
-      {isSelected}
-      {onClick}
-    />
+    <div class="contents" data-access-point-state={accessPointState}>
+      <SpaceThumbFolder
+        space={item}
+        {title}
+        {preview}
+        {images}
+        {size}
+        {isSelected}
+        {onClick}
+      />
+    </div>
   {:else if arrangement === Arrangement.LIST}
     <button
       class="flex items-center gap-3 w-full h-20 rounded-md bg-bgs2 border border-transparent hover:border-bgs3 p-3 text-left"
+      data-access-point-state={accessPointState}
       onclick={onClick}
     >
       <SpaceLeadingTile {preview} {images} />

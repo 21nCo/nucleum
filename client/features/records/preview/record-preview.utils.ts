@@ -44,7 +44,7 @@ const colourCoverPrefixes = ["hex_", "gradient_"];
 export function resolvePreviewImage(
   record: Record<string, unknown> | undefined
 ): PreviewImage | undefined {
-  if (!record) return undefined;
+  if (!record || record.trashedAt) return undefined;
   const cover = record.cover;
   if (
     typeof cover === "string" &&

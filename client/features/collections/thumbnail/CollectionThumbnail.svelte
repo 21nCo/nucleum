@@ -38,16 +38,11 @@
   let isGrid = $derived(
     arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY
   );
-  let previewStore = $derived(
-    isGrid
-      ? collectionPreview(
-          item?.id?.toString(),
-          item?.resource ?? Resource.node
-        )
-      : collectionPreview(undefined)
-  );
+  /** Rebuilt only when the collection or its resource changes, not on every edit. */
+  let previewId = $derived(isGrid ? item?.id?.toString() : undefined);
+  let previewResource = $derived(item?.resource ?? Resource.node);
+  let previewStore = $derived(collectionPreview(previewId, previewResource));
   let preview = $derived($previewStore);
-  let count = $derived(itemCount ?? preview.items.length);
 
   $effect(() => {
     item = itemProp;
@@ -71,7 +66,7 @@
     {#if isGrid}
       <PreviewStackCard
         items={preview.items}
-        itemCount={count}
+        isLoading={preview.isLoading}
         images={preview.images}
         cover={item?.cover || undefined}
         emptyText="Empty"

@@ -2,6 +2,7 @@ import { derived, readable, type Readable } from "svelte/store";
 import { toSvelteStore } from "@datafn/svelte";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
 import {
   previewItemFromRecord,
   resolvePreviewImage,
@@ -13,9 +14,15 @@ import {
 export type CollectionPreview = {
   items: PreviewItem[];
   images: PreviewImages;
+  /** The items are still loading; nothing is known about them yet. */
+  isLoading: boolean;
 };
 
-const empty: Readable<CollectionPreview> = readable({ items: [], images: {} });
+const empty: Readable<CollectionPreview> = readable({
+  items: [],
+  images: {},
+  isLoading: false
+});
 
 const selectByResource: Partial<Record<Resource, string[]>> = {
   [Resource.node]: ["*", "file.*"],
@@ -37,7 +44,8 @@ export function collectionPreview(
     filters: {
       collections: { $any: { id: collectionId } },
       isArchived: { $ne: true },
-      trashedAt: { $is_null: true }
+      trashedAt: { $is_null: true },
+      isAncestorInactive: { $ne: true }
     },
     sort: ["-updatedAt"],
     limit,
@@ -45,8 +53,8 @@ export function collectionPreview(
   };
   const signal =
     resource === Resource.objective
-      ? datafn.objective.signal(query)
-      : datafn.node.signal(query);
+      ? datafn.objective.signal(query, datafnHeavyComputedSignalOptions)
+      : datafn.node.signal(query, datafnHeavyComputedSignalOptions);
   const store = toSvelteStore(signal, { initialData: [] });
   return derived(store, (value) => {
     const records = ((value.data ?? []) as unknown as Record<string, unknown>[]).slice(0, limit);
@@ -55,6 +63,6 @@ export function collectionPreview(
     records.forEach((record, index) => {
       images[items[index].id] = resolvePreviewImage(record);
     });
-    return { items, images };
+    return { items, images, isLoading: Boolean(value.loading) };
   });
 }

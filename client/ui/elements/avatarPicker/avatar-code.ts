@@ -58,7 +58,6 @@ export function isDrawableAvatar(avatar: unknown): boolean {
   const value = avatar as {
     type?: unknown;
     code?: unknown;
-    name?: unknown;
     file?: unknown;
   };
   if (typeof value.file === "string" && value.file) return true;
@@ -66,10 +65,7 @@ export function isDrawableAvatar(avatar: unknown): boolean {
     return avatarEmojiText(value.code) !== "";
   }
   if (value.type === AvatarType.ICON) {
-    return (
-      avatarIconText(value.code) !== "" ||
-      (typeof value.name === "string" && value.name.trim() !== "")
-    );
+    return avatarIconText(value.code) !== "";
   }
   return false;
 }

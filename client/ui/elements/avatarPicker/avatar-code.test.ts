@@ -8,9 +8,9 @@ describe("isDrawableAvatar", () => {
     expect(isDrawableAvatar({ type: "ICON", code: "menu_book", isFilled: false })).toBe(true);
   });
 
-  it("accepts icon avatars stored by name and uploaded avatars", () => {
-    expect(isDrawableAvatar({ type: "ICON", name: "book-open", isFilled: false })).toBe(true);
+  it("accepts uploaded avatars, but not icons stored by name only", () => {
     expect(isDrawableAvatar({ type: "CUSTOM_UPLOAD", file: "file:test-avatar" })).toBe(true);
+    expect(isDrawableAvatar({ type: "ICON", name: "book-open", isFilled: false })).toBe(false);
   });
 
   it("rejects avatars that draw nothing", () => {

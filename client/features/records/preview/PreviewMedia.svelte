@@ -33,7 +33,7 @@
 {#if image}
   <div class={cn("overflow-hidden bg-bgs3", className)}>
     {#if image.kind === "cover"}
-      <CoverRenderer cover={image.cover} class={imageClass} />
+      <CoverRenderer cover={image.cover} isLazyLoad={true} class={imageClass} />
     {:else if image.kind === "file"}
       <FileView
         file={image.file}
@@ -53,7 +53,9 @@
         class={imageClass}
       />
     {:else}
-      <ImagePreview src={image.src} class={imageClass} />
+      {#key image.src}
+        <ImagePreview src={image.src} class={imageClass} />
+      {/key}
     {/if}
   </div>
 {:else}

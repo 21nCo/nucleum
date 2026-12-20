@@ -73,7 +73,7 @@
         {@const sheet = sheets[index]}
         <div
           class={cn(
-            "absolute h-3/4 flex flex-col gap-1.5 p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
+            "userdata absolute h-3/4 flex flex-col gap-1.5 p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
             $shape.isRounded ? "rounded-lg" : "rounded",
             sheets.length === 1 ? sheetPlacement[1] : sheetPlacement[index]
           )}

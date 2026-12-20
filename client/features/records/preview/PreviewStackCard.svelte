@@ -21,7 +21,7 @@
    */
   let {
     items,
-    itemCount,
+    isLoading = false,
     images = {},
     emptyText,
     cover = undefined,
@@ -31,8 +31,8 @@
     onClick = undefined
   }: {
     items: PreviewItem[];
-    /** How many items the record holds, shown as "+N" beyond the previewed ones. */
-    itemCount: number;
+    /** The items are still loading: show the cover without the empty box. */
+    isLoading?: boolean;
     images?: PreviewImages;
     /** Shown in place of the cover when there are no items. */
     emptyText: string;
@@ -71,10 +71,13 @@
     {#if cover}
       <CoverRenderer
         {cover}
+        isLazyLoad={true}
         class="absolute inset-0 w-full h-full object-cover"
       />
     {/if}
-    {#if cards.length === 0}
+    {#if isLoading && cards.length === 0}
+      <span class="sr-only">Loading</span>
+    {:else if cards.length === 0}
       <div
         class={cn(
           "flex items-center justify-center w-28 h-28 max-h-[70%] border border-dashed border-fgs4 text-b3 text-fgs3",
@@ -87,7 +90,7 @@
       {#each backToFront as { card, depth } (card.id)}
         <div
           class={cn(
-            "absolute flex flex-col justify-between w-28 h-32 max-h-[78%] p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
+            "userdata absolute flex flex-col justify-between w-28 h-32 max-h-[78%] p-2.5 bg-bgs1 border border-brs2 shadow-sm transition-transform duration-200",
             $shape.isRounded ? "rounded-xl" : "rounded-md",
             cardPlacement[depth]
           )}
