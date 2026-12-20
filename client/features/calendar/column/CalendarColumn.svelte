@@ -182,6 +182,7 @@
             bind:date
             onChange={handleDateChange}
             variant="inline-with-icon"
+            size={Size.sm}
           />
         </div>
       </div>

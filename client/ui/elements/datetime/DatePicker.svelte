@@ -141,8 +141,10 @@
         "p-1": variant === "icon-only" && size === Size.sm,
         "p-1.5": variant === "icon-only" && size !== Size.sm,
         "underline-dotted": variant === "inline",
-        "h-full px-3 app-framed:h-10 app-framed:rounded-[var(--app-control-radius)] app-framed:hover:bg-bgs2-striped":
-          variant === "inline-with-icon"
+        "h-full px-3 app-framed:rounded-[var(--app-control-radius)] app-framed:hover:bg-bgs2-striped":
+          variant === "inline-with-icon",
+        "app-framed:h-8": variant === "inline-with-icon" && size === Size.sm,
+        "app-framed:h-10": variant === "inline-with-icon" && size !== Size.sm
       }
     )}
     bind:this={ref}
