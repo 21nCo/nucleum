@@ -581,7 +581,15 @@ export class ActiveNodeStore extends CollectibleStore<
           return n;
         });
       }
-      if (canHaveTraces.includes(node.contentType)) {
+      /**
+       * Bookmarks are a note's children: a video's for its filmstrip, and a
+       * YouTube channel's saved videos too.
+       */
+      const hasSavedChildren =
+        canHaveTraces.includes(node.contentType) ||
+        node.contentType === NodeType.VIDEO ||
+        node.contentType === NodeType.YOUTUBE_CHANNEL;
+      if (hasSavedChildren) {
         const result = await queryNodes({
           filters: {
             parent: this.id.toString()
@@ -1168,11 +1176,6 @@ export function resolveNodeContextMenu(
      * as a side panel or the cover picker, and says if it navigated.
      */
     revealEditor?: () => NoteEditorReveal;
-    /**
-     * Whether this view cannot show side panels, such as a maximized web or
-     * media note, which then offers none in its menu.
-     */
-    isPanelViewHidden?: boolean;
   }
 ): IContextMenu {
   const resourceActions = new ResourceActions(node, {
@@ -1309,29 +1312,6 @@ export function resolveNodeContextMenu(
       },
       ...commonGroups
     ];
-  } else if (params?.isConstrainedWidth && isMediaNode) {
-    return buildResourceMenu({
-      state: [resourceActions.star()],
-      edit: [
-        resourceActions.edit(accessPoint),
-        resourceActions.addToCollection(),
-        resourceActions.link()
-      ],
-      view: params?.isPanelViewHidden
-        ? []
-        : [
-            ...(canHaveTraces.includes(node.contentType)
-              ? [nodeActions.tracesPane()]
-              : []),
-            nodeActions.linksPane(),
-            nodeActions.sideNotesPane(),
-            nodeStaticActions.propertiesPane,
-            nodeStaticActions.metadataPane
-          ],
-      share: mediaShareAndExportGroup.items,
-      open: openItems,
-      danger: dangerItems
-    });
   } else if (isMediaNode) {
     return buildResourceMenu({
       state: [resourceActions.star()],
@@ -1340,14 +1320,15 @@ export function resolveNodeContextMenu(
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
-      view: params?.isPanelViewHidden
-        ? []
-        : [
-            nodeActions.linksPane(),
-            nodeActions.sideNotesPane(),
-            nodeStaticActions.propertiesPane,
-            nodeStaticActions.metadataPane
-          ],
+      view: [
+        ...(canHaveTraces.includes(node.contentType)
+          ? [nodeActions.tracesPane()]
+          : []),
+        nodeActions.linksPane(),
+        nodeActions.sideNotesPane(),
+        nodeStaticActions.propertiesPane,
+        nodeStaticActions.metadataPane
+      ],
       share: mediaShareAndExportGroup.items,
       open: openItems,
       danger: dangerItems
@@ -1459,49 +1440,54 @@ export function resolveVisibleActions(
 }
 
 /**
- * A note's view tabs. At a constrained width a web or media note shows its
- * content alone, so its overview (source, pinned properties, side note,
- * details) gets a tab of its own.
+ * A note's views. At the wide width the content shows with its right panel
+ * beside it, whose views (Overview, Links, Activity) switch at its top. At a
+ * constrained width the views take turns in the body: the first is the
+ * content itself, named after its type, then the panel's views, with the
+ * overview (source, pinned properties, side note, details) as its own view.
+ * The phone layout keeps its own views: a markdown note there has no
+ * Overview view, as before.
  */
 export function resolvePanelOptions(
   node: INode,
-  params?: { isConstrainedWidth?: boolean }
+  params?: { isConstrainedWidth?: boolean; isOverviewViewShown?: boolean }
 ) {
   const nodeActions = new NodeActions(node);
-  const typeLabel = resolveNodeContentLabel(node.contentType);
-  const overviewPanel = {
-    value: ResourcePanelType.OVERVIEW,
-    label: typeLabel,
-    icon: resolveNodeIcon(node.contentType) ?? "hexagon"
-  };
-  const contentMode = {
-    value: ResourcePanelType.CONTENT,
-    label: typeLabel,
-    icon:
-      node.contentType === NodeType.NODULAR_MARKDOWN ? "markdown" : "hexagon"
-  };
-  if (
+  const isConstrained = !!params?.isConstrainedWidth;
+  const isMarkdown =
     node.contentType === NodeType.NODULAR_MARKDOWN ||
-    headingNodeTypes.includes(node.contentType)
-  ) {
-    return [
-      contentMode,
-      nodeActions.linksPane(),
-      nodeStaticActions.activityPane
-    ];
-  }
+    headingNodeTypes.includes(node.contentType);
+  const contentLabel = resolveNodeContentLabel(node.contentType);
+  const overviewView = {
+    value: ResourcePanelType.INFO,
+    label: "Overview",
+    icon: "overview"
+  };
+  const firstView = isMarkdown
+    ? {
+        value: ResourcePanelType.CONTENT,
+        label: isConstrained ? contentLabel : "Overview",
+        icon: isConstrained
+          ? node.contentType === NodeType.NODULAR_MARKDOWN
+            ? "markdown"
+            : "hexagon"
+          : "overview"
+      }
+    : {
+        value: ResourcePanelType.OVERVIEW,
+        label: isConstrained ? contentLabel : "Overview",
+        icon: isConstrained
+          ? (resolveNodeIcon(node.contentType) ?? "hexagon")
+          : "overview"
+      };
+  const isOverviewViewShown =
+    isConstrained &&
+    (isMarkdown
+      ? !!params?.isOverviewViewShown
+      : [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType));
   const baseActions: IToggleItem[] = [
-    overviewPanel,
-    ...(params?.isConstrainedWidth &&
-    [...mediaNodeTypeList, ...webNodeTypeList].includes(node.contentType)
-      ? [
-          {
-            value: ResourcePanelType.INFO,
-            label: "Overview",
-            icon: "info"
-          }
-        ]
-      : []),
+    firstView,
+    ...(isOverviewViewShown ? [overviewView] : []),
     nodeActions.linksPane(),
     nodeStaticActions.activityPane
   ];

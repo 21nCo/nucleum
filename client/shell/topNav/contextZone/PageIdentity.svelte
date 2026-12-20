@@ -180,7 +180,7 @@
     {#if !isTitleHidden && titleContent}
       {#key titleContent}
         <div
-          class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:text-h3 app-framed:px-2"
+          class="flex items-center self-stretch min-w-0 px-1 text-base font-medium text-fgs1 app-framed:px-2"
           data-testid="top-bar-page-title"
           in:contextSwap
         >
@@ -198,7 +198,7 @@
           in:contextSwap
         >
           <span
-            class="flex items-center min-w-0 text-base font-medium text-fgs1 app-framed:text-h3"
+            class="flex items-center min-w-0 text-base font-medium text-fgs1"
           >
             {#if live}
               <span class="truncate min-w-0">

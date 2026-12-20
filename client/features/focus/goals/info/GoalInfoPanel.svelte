@@ -12,6 +12,9 @@
     type ObjectiveStatusValue
   } from "@nucleum/features/focus/goals/goal.type";
   import { cn } from "@21n/ui/environment/presentation";
+  import OverviewSection from "@nucleum/features/records/overview/OverviewSection.svelte";
+  import DetailList from "@nucleum/features/records/overview/DetailList.svelte";
+  import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   import TimelineCard from "@nucleum/features/focus/goals/info/TimelineCard.svelte";
   import {
     activeSession,
@@ -93,10 +96,14 @@
       type: AlertType.SUCCESS
     };
   }, 1000);
+  /** The right panel design the info column follows at a wide width. */
+  const design = useRightPanelDesign();
 </script>
 
 <div
-  class={cn("relative flex flex-col gap-6 ", {
+  class={cn("relative flex flex-col", {
+    "gap-6": $design === "current",
+    "gap-3": $design === "cards",
     "rounded-md p-3": isConstrainedWidth,
     "pt-3": $objective.isInEditMode
   })}
@@ -149,13 +156,22 @@
     </button>
   {/if}
   {#if !$objective.isInEditMode}
-    <div class="flex flex-col gap-1">
-      <span class="text-b2 text-fgs3">Status</span>
-      <ObjectiveStatusSwitcher
-        status={$objective.status}
-        onChange={handleStatusChange}
-      />
-    </div>
+    {#if $design === "current"}
+      <div class="flex flex-col gap-1">
+        <span class="text-b2 text-fgs3">Status</span>
+        <ObjectiveStatusSwitcher
+          status={$objective.status}
+          onChange={handleStatusChange}
+        />
+      </div>
+    {:else}
+      <OverviewSection title="Status" testId="objective-info-status">
+        <ObjectiveStatusSwitcher
+          status={$objective.status}
+          onChange={handleStatusChange}
+        />
+      </OverviewSection>
+    {/if}
     {#if $objective.status === ObjectiveStatus.COMPLETED}
       <InlineInfoBanner
         icon="check-circle"
@@ -180,8 +196,22 @@
   {/if}
   <InlineFeedbackText bind:feedback={status} />
   {#if $objective.createdAt}
-    <div class="text-fgs3 text-b3 mx-auto mt-auto userdata">
-      Created: {formatDatetime($userPreferences, $objective.createdAt)}
-    </div>
+    {#if $design === "current"}
+      <div class="text-fgs3 text-b3 mx-auto mt-auto userdata">
+        Created: {formatDatetime($userPreferences, $objective.createdAt)}
+      </div>
+    {:else}
+      <OverviewSection title="Details" testId="objective-info-details">
+        <DetailList
+          class="userdata"
+          details={[
+            { label: "Created", value: new Date($objective.createdAt).toISOString() },
+            ...($objective.updatedAt
+              ? [{ label: "Updated", value: new Date($objective.updatedAt).toISOString() }]
+              : [])
+          ]}
+        />
+      </OverviewSection>
+    {/if}
   {/if}
 </div>

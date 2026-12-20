@@ -25,11 +25,16 @@
   import { Resource } from "@nucleum/datafn/resource.enum";
   import WebNodeUrlSegment from "../content/web/WebNodeUrlSegment.svelte";
   import SocialPostActions from "../content/web/SocialPostActions.svelte";
+  import ParentRow from "./ParentRow.svelte";
   import {
     contextZone,
     isResourceInContextZone
   } from "@nucleum/shell/topNav/contextZone/context-zone";
   import view from "@21n/ui/environment/view.store";
+  import DetailList, {
+    type DetailItem
+  } from "@nucleum/features/records/overview/DetailList.svelte";
+  import { useRightPanelDesign } from "@nucleum/features/records/right-panel-design.svelte";
   let {
     node,
     accessMode = undefined,
@@ -84,6 +89,15 @@
     node.switchPanel(ResourcePanelType.SIDENOTES);
   }
 
+  /** Opens the note's parent, as the Parent detail does. */
+  function openParent(event: MouseEvent) {
+    if (!_label || typeof _label !== "object" || !("parent" in _label)) return;
+    if (!_label.parent.id) return;
+    navigation.resourceClickHandler(event, _label.parent.id, {
+      origin: $node.id
+    });
+  }
+
   onDestroy(() => {
     flushNotes();
     isClosed = true;
@@ -92,9 +106,54 @@
   /** Background level the panel's cards sit on. */
   const bgIndex = $derived(isBesideContent ? 1 : 2);
   let _label = $derived(resolveNodeLabel($node));
+  /** The note's source link, for notes saved from the web. */
+  const url = $derived<string | undefined>(
+    "url" in $node && $node.url ? $node.url : undefined
+  );
+  /** The note this one came from, as stored or as the label resolves it. */
+  const parentRef = $derived.by(() => {
+    const stored = ($node as any).parent;
+    if (stored && typeof stored === "object" && !Array.isArray(stored) && stored.id)
+      return stored;
+    if (_label && typeof _label === "object" && "parent" in _label && _label.parent?.id)
+      return { id: String(_label.parent.id), label: _label.parent.label };
+    return undefined;
+  });
+  /** The note's details, as tiles in the current design and a list in cards. */
+  const details = $derived.by<DetailItem[]>(() => {
+    const items: DetailItem[] = [];
+    if (_label && typeof _label === "object" && "parent" in _label)
+      items.push({ label: "Parent", value: _label.parent.label, onclick: openParent });
+    items.push({
+      label: "Saved",
+      value: new Date($node.createdAt).toISOString(),
+      onclick: () => node.switchPanel(ResourcePanelType.METADATA)
+    });
+    if ($node.updatedAt)
+      items.push({
+        label: "Updated",
+        value: new Date($node.updatedAt).toISOString(),
+        onclick: () => node.switchPanel(ResourcePanelType.METADATA)
+      });
+    items.push({
+      label: "Links",
+      value: $node.links?.length || 0,
+      onclick: () => node.switchPanel(ResourcePanelType.LINKS)
+    });
+    if (canHaveTraces.includes($node.contentType))
+      items.push({
+        label: "Bookmarks",
+        value: $node.clips?.length || 0,
+        onclick: () => node.switchPanel(ResourcePanelType.BOOKMARKS)
+      });
+    return items;
+  });
+
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
   const isInPlaceView = isInPlaceResource();
+  /** The right panel design the overview follows beside a note. */
+  const design = useRightPanelDesign();
   const isTitleInContextZone = $derived(
     isResourceInContextZone(
       $isContextZoneHosted,
@@ -105,9 +164,73 @@
   );
 </script>
 
+{#snippet detailsSection()}
+  <OverviewSection
+    title="Details"
+    actionIcon="ph:file-light"
+    actionLabel="Open metadata"
+    actionTestId="overview-details-metadata"
+    onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
+    testId="overview-details"
+  >
+    {#if $design === "current"}
+      <div class="w-full grid grid-cols-2 gap-2">
+        {#each details as detail (detail.label)}
+          <InfoCard
+            label={detail.label}
+            value={detail.value}
+            parentBgIndex={bgIndex}
+            span={detail.label === "Parent" ? "col-span-2" : undefined}
+            onclick={detail.onclick}
+          />
+        {/each}
+      </div>
+    {:else}
+      <DetailList {details} />
+    {/if}
+  </OverviewSection>
+{/snippet}
+
+{#snippet sideNoteInput(placeholder: string)}
+  <InlineMarkdownTextInput
+    id={notesInputId}
+    {placeholder}
+    bind:content={_notes}
+    isReadOnly={isNotesReadOnly}
+    onDebouncedChange={onNotesChange}
+  />
+{/snippet}
+
+{#snippet sideNoteSection()}
+  <OverviewSection
+    title="Side note"
+    actionIcon="expand"
+    actionLabel="Expand side note"
+    actionTestId="overview-side-note-expand"
+    onAction={expandSideNote}
+    testId="overview-side-note"
+  >
+    <button
+      type="button"
+      class={cn(
+        "flex w-full max-h-64 overflow-y-auto text-left",
+        $design === "cards"
+          ? "min-h-20 py-1"
+          : [
+              "min-h-24 rounded-md px-3 py-2",
+              isBesideContent ? "bg-bgs2" : "bg-bgs1"
+            ]
+      )}
+      use:focusById={notesInputId}
+    >
+      {@render sideNoteInput("Write a side note…")}
+    </button>
+  </OverviewSection>
+{/snippet}
+
 <div
   class={cn("flex flex-col w-full h-full", {
-    "bg-bgs2": !isBesideContent
+    "bg-bgs2": !isBesideContent && $design === "current"
   })}
 >
   {#if !isTitleInContextZone && !isBesideContent}
@@ -129,17 +252,38 @@
     </section>
   {/if}
   <section
-    class={cn("overflow-y-auto w-full flex flex-col gap-6 cw:px-2 px-3 pb-6", {
-      "pt-4 cw:pt-3": isTitleInContextZone || isBesideContent
+    class={cn("overflow-y-auto w-full flex flex-col", {
+      "gap-6 cw:px-2 px-3 pb-6": $design === "current",
+      "gap-3 px-3 pb-4 pt-1": $design === "cards",
+      "pt-4 cw:pt-3":
+        $design === "current" && (isTitleInContextZone || isBesideContent)
     })}
     data-testid="node-overview-panel"
   >
-    {#if "url" in $node && $node.url}
-      <div class="w-full">
-        {#if socialPostNodeTypeList.has($node.contentType)}
-          <SocialPostActions node={$node} />
-        {:else}
-          <WebNodeUrlSegment url={$node.url} />
+    {#if $design === "cards"}
+      {#if parentRef}<ParentRow parent={parentRef} look="row" origin={String($node.id)} />{/if}
+      {#if url}
+        <div class="w-full">
+          {#if socialPostNodeTypeList.has($node.contentType)}
+            <SocialPostActions node={$node} look="primary" />
+          {:else}
+            <WebNodeUrlSegment {url} look="field" />
+          {/if}
+        </div>
+      {/if}
+    {:else if parentRef || url}
+      <div
+        class={cn("w-auto -mx-3 cw:-mx-2", {
+          "-mt-4 cw:-mt-3": isTitleInContextZone || isBesideContent
+        })}
+      >
+        {#if parentRef}<ParentRow parent={parentRef} look="boxed" origin={String($node.id)} />{/if}
+        {#if url}
+          {#if socialPostNodeTypeList.has($node.contentType)}
+            <SocialPostActions node={$node} look="boxed" />
+          {:else}
+            <WebNodeUrlSegment {url} />
+          {/if}
         {/if}
       </div>
     {/if}
@@ -150,83 +294,7 @@
       parentBgIndex={bgIndex}
       onShowAll={() => node.switchPanel(ResourcePanelType.PROPERTIES)}
     />
-    <OverviewSection
-      title="Side note"
-      actionIcon="expand"
-      actionLabel="Expand side note"
-      actionTestId="overview-side-note-expand"
-      onAction={expandSideNote}
-      testId="overview-side-note"
-    >
-      <button
-        type="button"
-        class={cn(
-          "flex w-full min-h-24 max-h-64 overflow-y-auto rounded-md px-3 py-2 text-left",
-          isBesideContent ? "bg-bgs2" : "bg-bgs1"
-        )}
-        use:focusById={notesInputId}
-      >
-        <InlineMarkdownTextInput
-          id={notesInputId}
-          placeholder="Write a side note…"
-          bind:content={_notes}
-          isReadOnly={isNotesReadOnly}
-          onDebouncedChange={onNotesChange}
-        />
-      </button>
-    </OverviewSection>
-    <OverviewSection
-      title="Details"
-      actionIcon="ph:file-light"
-      actionLabel="Open metadata"
-      actionTestId="overview-details-metadata"
-      onAction={() => node.switchPanel(ResourcePanelType.METADATA)}
-      testId="overview-details"
-    >
-      <div class="w-full grid grid-cols-2 gap-2">
-        {#if _label && typeof _label === "object" && "parent" in _label}
-          <InfoCard
-            label="Parent"
-            value={_label.parent.label}
-            parentBgIndex={bgIndex}
-            span="col-span-2"
-            onclick={(e) => {
-              if (!_label?.parent.id) return;
-              navigation.resourceClickHandler(e, _label?.parent.id, {
-                origin: $node.id
-              });
-            }}
-          />
-        {/if}
-        <InfoCard
-          label="Saved"
-          value={new Date($node.createdAt).toISOString()}
-          parentBgIndex={bgIndex}
-          onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-        />
-        {#if $node.updatedAt}
-          <InfoCard
-            label="Updated"
-            value={new Date($node.updatedAt).toISOString()}
-            parentBgIndex={bgIndex}
-            onclick={() => node.switchPanel(ResourcePanelType.METADATA)}
-          />
-        {/if}
-        <InfoCard
-          label="Links"
-          value={$node.links?.length || 0}
-          parentBgIndex={bgIndex}
-          onclick={() => node.switchPanel(ResourcePanelType.LINKS)}
-        />
-        {#if canHaveTraces.includes($node.contentType)}
-          <InfoCard
-            label="Bookmarks"
-            value={$node.clips?.length || 0}
-            parentBgIndex={bgIndex}
-            onclick={() => node.switchPanel(ResourcePanelType.BOOKMARKS)}
-          />
-        {/if}
-      </div>
-    </OverviewSection>
+    {@render sideNoteSection()}
+    {@render detailsSection()}
   </section>
 </div>

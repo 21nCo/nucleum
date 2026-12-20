@@ -42,6 +42,9 @@
     isUnderlined = false,
     id = "",
     ariaLabel = undefined,
+    ariaExpanded = undefined,
+    ariaHaspopup = undefined,
+    isHiddenFromAssistiveTech = false,
     testId = undefined,
     isHovering = $bindable(false),
     shortcut = undefined,
@@ -69,6 +72,19 @@
     isUnderlined?: boolean;
     id?: string;
     ariaLabel?: string | undefined;
+    /** Whether the section or popup this button controls is open. */
+    ariaExpanded?: boolean | undefined;
+    /**
+     * The kind of popup this button opens. Only a popup trigger shows the
+     * ghost style's open fill while `ariaExpanded`; a button that shows or
+     * hides a section keeps its resting look.
+     */
+    ariaHaspopup?: "menu" | "listbox" | "dialog" | "tree" | "grid" | true | undefined;
+    /**
+     * Leaves the button out of the accessibility tree and the tab order, for
+     * a pointer shortcut whose action the keyboard reaches another way.
+     */
+    isHiddenFromAssistiveTech?: boolean;
     testId?: string | undefined;
     isHovering?: boolean;
     shortcut?: string | IKeyboardShortcut | undefined;
@@ -103,7 +119,10 @@
       (style === ButtonStyle.OUTLINED && type === ButtonVariant.PRIMARY) ||
       (isHovering &&
         style === ButtonStyle.PLAIN &&
-        type === ButtonVariant.SECONDARY),
+        type === ButtonVariant.SECONDARY) ||
+      (isHovering &&
+        style === ButtonStyle.GHOST &&
+        type === ButtonVariant.PRIMARY),
     "text-ars1":
       (style === ButtonStyle.OUTLINED ||
         style === ButtonStyle.PLAIN ||
@@ -120,16 +139,20 @@
   });
 
   /**
+   * The ghost style hovers with the accent, as links do, when its variant is
+   * primary; otherwise with the neutral stripes below.
+   *
    * Striped hover and open state of the ghost style: the stripes `bg()`
    * gives for `index`, as a toggle's hover does, written out so the
-   * stylesheet keeps each class.
+   * stylesheet keeps each class. The open state needs both `aria-haspopup`
+   * and `aria-expanded`, so only an open popup trigger takes it.
    */
   function ghostHoverClass(index: number) {
     if (index <= 0)
-      return "hover:bg-bgs1-striped aria-expanded:bg-bgs1-striped";
+      return "hover:bg-bgs1-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs1-striped";
     if (index === 1)
-      return "hover:bg-bgs2-striped aria-expanded:bg-bgs2-striped";
-    return "hover:bg-bgs3-striped aria-expanded:bg-bgs3-striped";
+      return "hover:bg-bgs2-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs2-striped";
+    return "hover:bg-bgs3-striped [&[aria-haspopup][aria-expanded=true]]:bg-bgs3-striped";
   }
 
   function invokeMouseHandler(
@@ -145,6 +168,10 @@
 <button
   {id}
   aria-label={ariaLabel}
+  aria-expanded={ariaExpanded}
+  aria-haspopup={ariaHaspopup}
+  aria-hidden={isHiddenFromAssistiveTech ? "true" : undefined}
+  tabindex={isHiddenFromAssistiveTech ? -1 : undefined}
   data-testid={testId}
   use:hoverable={{
     onHover: (val) => {
@@ -184,8 +211,10 @@
         style === ButtonStyle.PLAIN && isUnderlined
     },
     style === ButtonStyle.GHOST && {
-      "text-fgs1": true,
-      [ghostHoverClass(parentBgIndex + 1)]: true,
+      "text-fgs1": type !== ButtonVariant.PRIMARY,
+      [ghostHoverClass(parentBgIndex + 1)]: type !== ButtonVariant.PRIMARY,
+      "text-fgs2 hover:text-aps1 hover:bg-aps2-striped [&[aria-haspopup][aria-expanded=true]]:bg-aps2-striped":
+        type === ButtonVariant.PRIMARY,
       "h-6 px-1.5": !isCell && !isSquare && !isIconOnlyButton && size === Size.xs,
       "h-8 px-2": !isCell && !isSquare && !isIconOnlyButton && size === Size.sm,
       "h-10 px-3": !isCell && !isSquare && !isIconOnlyButton && size === Size.md,
