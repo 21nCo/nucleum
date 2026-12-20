@@ -300,7 +300,7 @@
             selectedView !== TimeScaleUnit.DAY && !isPageInverse,
           "w-[28rem]": isPageInverse,
           "w-full": selectedView === TimeScaleUnit.DAY,
-          "bg-bgs2 p-2": isPageInverse
+          "bg-bgs2 py-2 pr-2": isPageInverse
         })}
         style={selectedView !== TimeScaleUnit.DAY &&
         $view.display !== Display.TP
