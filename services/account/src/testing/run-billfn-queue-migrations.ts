@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { createBillfnQueue } from "../db/billfn-queue";
 import { createCloudflareDatabase } from "../db/cloudflare";
 import { createNodeDatabase } from "../db/node";
 import { onInterrupt, run, startDisposablePostgres } from "./disposable-postgres";
@@ -55,7 +56,7 @@ async function assertQueueRoundTrip(databaseUrl: string): Promise<void> {
   const producer = createNodeDatabase(databaseUrl);
   let enqueuedId: string;
   try {
-    const queue = producer.createBillfnQueue<typeof payload>();
+    const queue = createBillfnQueue<typeof payload>(producer.adapter);
     const options = { dedupeKey: payload.accountId };
     const { id } = await queue.enqueue(name, payload, options);
     assert.deepEqual(await queue.enqueue(name, payload, options), { id, deduplicated: true });
@@ -66,7 +67,7 @@ async function assertQueueRoundTrip(databaseUrl: string): Promise<void> {
 
   const consumer = createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } });
   try {
-    const queue = consumer.createBillfnQueue<typeof payload>();
+    const queue = createBillfnQueue<typeof payload>(consumer.adapter);
     const job = await queue.claim(name, { leaseMs: 30_000 });
     assert(job, "The worker must be able to claim the persisted reconciliation job");
     assert.deepEqual(job, { id: enqueuedId, payload, attempt: 1 });
