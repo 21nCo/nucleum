@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setControlScaleStep } from "@21n/ui/environment/control-scale";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import {
     TINTED_CONTEXT_ZONE_SURFACE,
@@ -40,6 +41,7 @@
   } = $props();
 
   let selectedDate = $state(new Date());
+  setControlScaleStep(1);
   let selectedScale = $state<TimeScaleUnit>(TimeScaleUnit.DAY);
   /**
    * Month and year in semi and rounded styles: the whole page on a tinted

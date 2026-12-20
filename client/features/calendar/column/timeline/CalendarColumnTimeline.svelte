@@ -180,7 +180,6 @@
             options={timelinePanelSubItems}
             bind:selected={timelinePanelSubItem}
             onSelect={onTimelinePanelSwitch}
-            trackSize={Size.sm}
           />
         </div>
       {/if}

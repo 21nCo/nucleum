@@ -164,7 +164,7 @@
             title={isNucleusContext || isContextZone ? "" : "Overview"}
             items={pages}
             style={PanelSwitcherStyle.BAR}
-            size={isNucleusContext && !isContextZone ? Size.sm : Size.md}
+            size={isContextZone ? Size.md : undefined}
             isExpandToFullWidth={!isContextZone}
             isEnableAnimationForTitle={false}
             isInEditMode={isAnalyticsEditMode}

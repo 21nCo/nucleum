@@ -9,6 +9,10 @@
   import { onMount } from "svelte";
   import PanelSwitcherItem from "@21n/ui/elements/switcher/PanelSwitcherItem.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import {
+    getControlScaleStep,
+    stepDownSize
+  } from "@21n/ui/environment/control-scale";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { emptyTranstition } from "@21n/ui/actions/animation";
   import type {
@@ -29,7 +33,7 @@
     isDisableEnabled = false,
     parentBgIndex = 1,
     isInEditMode = false,
-    size = Size.md,
+    size: sizeProp = undefined,
     style,
     isExpandToFullWidth = false,
     isEnableAnimationForTitle = false,
@@ -59,7 +63,8 @@
     isDisableEnabled?: boolean;
     parentBgIndex?: number;
     isInEditMode?: boolean;
-    size?: Size.xs | Size.sm | Size.md | Size.lg;
+    /** Defaults to md, one size down per step a page sets (docs/design/ui-hierarchy.md). */
+    size?: Size.xs | Size.sm | Size.md | Size.lg | undefined;
     style: PanelSwitcherStyle;
     isExpandToFullWidth?: boolean;
     isEnableAnimationForTitle?: boolean;
@@ -84,6 +89,8 @@
     onRemove?: ((event: CustomEvent<any>) => void) | undefined;
     onSwitch?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
+  const controlScaleStep = getControlScaleStep();
+  const size = $derived(sizeProp ?? stepDownSize(Size.md, controlScaleStep, Size.sm));
 
   const resolvedBarStyle = $derived(
     $shape.isFramed && framedBarStyle !== undefined ? framedBarStyle : barStyle
