@@ -185,8 +185,7 @@
             {
               "border-b border-r border-brs2": isGrid,
               [tileRadius]: isTiles,
-              "bg-bgs2 text-aps1 font-bold text-b2": isSelected && isGrid,
-              "bg-aps3 text-aps1 font-bold text-b2": isSelected && isTiles,
+              "bg-aps3 text-aps1 font-bold text-b2": isSelected,
               "hover:bg-bgs2 hover:text-fgs1 text-fgs3 text-b3 bg-bgs1":
                 !isSelected
             }
@@ -231,7 +230,7 @@
             "bg-ass3 text-ass1 notouch:hover:bg-ass2/10":
               isToday && !isSelected,
             "bg-aps3 text-aps1": isSelected,
-            "bg-bgs2": isInSelectedWeek
+            "bg-aps3": isInSelectedWeek
           },
           isTiles && {
             "notouch:hover:bg-bgs3":

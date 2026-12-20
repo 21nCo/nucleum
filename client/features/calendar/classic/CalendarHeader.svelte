@@ -4,6 +4,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import BoxButton from "@21n/ui/elements/button/BoxButton.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
 
   let {
     selectedDate = $bindable(new Date()),
@@ -140,6 +141,7 @@
     <BoxButton
       icon="chevron-left"
       ariaLabel="Previous calendar period"
+      size={$shape.isFramed ? Size.sm : Size.md}
       onclick={goToPrevious}
     />
   </div>
@@ -169,6 +171,7 @@
     <BoxButton
       icon="chevron-right"
       ariaLabel="Next calendar period"
+      size={$shape.isFramed ? Size.sm : Size.md}
       onclick={goToNext}
     />
   </div>
