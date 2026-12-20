@@ -467,6 +467,8 @@
       options={panelOptions}
       bind:selected={panel}
       onSelect={onPanelSwitch}
+      trackSize={Size.md}
+      parentBgIndex={contextZoneSurface ? 2 : 1}
     />
   </div>
 {/snippet}
