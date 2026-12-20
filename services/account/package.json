@@ -56,7 +56,7 @@
     "test:e2e:apifn:dynamodb": "test -n \"$ACCOUNT_E2E_BASE_URL\" && NODE_OPTIONS=\"${NODE_OPTIONS:-} --preserve-symlinks\" apifn test .apifn/account --env memory --env-var baseUrl=$ACCOUNT_E2E_BASE_URL --output .apifn/results/dynamodb.json",
     "test:datafn:migrations": "tsx src/testing/run-datafn-migrations.ts",
     "test:filefn:migrations": "tsx src/testing/run-filefn-migrations.ts",
-    "test:billfn:migrations": "tsx src/testing/run-billfn-migrations.ts",
+    "test:billfn:migrations": "tsx src/testing/run-billfn-migrations.ts && tsx src/testing/run-billfn-queue-migrations.ts",
     "test:authfn:migrations": "tsx src/testing/run-authfn-migrations.ts"
   },
   "dependencies": {
@@ -94,6 +94,7 @@
     "@superfunctions/http": "0.3.1",
     "@superfunctions/middleware": "0.3.1",
     "@superfunctions/observability": "0.0.4",
+    "@superfunctions/queue": "0.2.0",
     "@superfunctions/storage": "0.2.1",
     "@superfunctions/storage-r2": "0.3.0",
     "authfn": "0.10.0",

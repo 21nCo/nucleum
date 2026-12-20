@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
+import { createCloudflareDatabase } from "../db/cloudflare";
+import { createNodeDatabase } from "../db/node";
+import { run, startDisposablePostgres } from "./disposable-postgres";
+
+const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
+const historyDir = path.join(serviceDir, "drizzle/billfn");
+const journalPath = "meta/_journal.json";
+const migrationsTable = "__drizzle_migrations_billfn";
+const journal = JSON.parse(await readFile(path.join(historyDir, journalPath), "utf8")) as {
+  entries: { tag: string }[];
+};
+const queueMigration = journal.entries.findIndex(({ tag }) => tag === "0001_queue_jobs");
+assert(queueMigration > 0, "The queue must follow the existing BillFn history");
+
+/** Applies the checked-in BillFn migrations that were already available before the queue. */
+async function migrateBeforeQueue(databaseUrl: string): Promise<void> {
+  const previousHistory = await mkdtemp(path.join(tmpdir(), "billfn-before-queue-"));
+  const sql = postgres(databaseUrl, { max: 1 });
+  try {
+    const entries = journal.entries.slice(0, queueMigration);
+    await mkdir(path.join(previousHistory, "meta"));
+    await writeFile(path.join(previousHistory, journalPath), JSON.stringify({ ...journal, entries }));
+    for (const { tag } of entries) {
+      await copyFile(path.join(historyDir, `${tag}.sql`), path.join(previousHistory, `${tag}.sql`));
+    }
+    await migrate(drizzle(sql), {
+      migrationsFolder: previousHistory,
+      migrationsTable
+    });
+  } finally {
+    await sql.end({ timeout: 1 });
+    await rm(previousHistory, { recursive: true, force: true });
+  }
+}
+
+/** Enqueues from Node and drains from a new Worker-style connection to the same regional database. */
+async function assertQueueRoundTrip(databaseUrl: string): Promise<void> {
+  const name = "billfn-reconciliation";
+  const payload = { accountId: "test-account", provider: "test-provider" };
+  const producer = createNodeDatabase(databaseUrl);
+  const enqueued = await producer.createQueue<typeof payload>().enqueue(name, payload)
+    .finally(() => producer.close());
+
+  const consumer = createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } });
+  try {
+    const queue = consumer.createQueue<typeof payload>();
+    const job = await queue.claim(name, { leaseMs: 30_000 });
+    assert(job, "The worker must be able to claim the persisted reconciliation job");
+    assert.deepEqual(job, { id: enqueued.id, payload, attempt: 1 });
+    await queue.ack(job.id, { attempt: job.attempt });
+    assert.equal(await queue.size(name), 0);
+  } finally {
+    await consumer.close();
+  }
+}
+
+const pg = await startDisposablePostgres();
+try {
+  for (const mode of ["fresh", "upgrade"]) {
+    const database = `billfn_queue_${mode}`;
+    run(pg.docker, ["exec", pg.container, "createdb", "-U", "postgres", database]);
+    const databaseUrl = pg.url(database);
+    const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: databaseUrl };
+    delete env.AUTHFN_DEPLOY_ENVIRONMENT;
+    const runMigration = (script: string) =>
+      run("npm", ["run", "--silent", script], { cwd: serviceDir, env, secrets: [pg.password] });
+    const journalCount = () => pg.sql(database, `SELECT count(*) FROM drizzle.${migrationsTable}`);
+
+    runMigration("authfn:migrate");
+    if (mode === "upgrade") {
+      await migrateBeforeQueue(databaseUrl);
+      assert.equal(journalCount(), String(queueMigration));
+    }
+    assert.equal(pg.sql(database, "SELECT to_regclass('public.queue_jobs') IS NULL"), "t");
+
+    runMigration("billfn:migrate");
+    await assertQueueRoundTrip(databaseUrl);
+    runMigration("billfn:migrate");
+    assert.equal(journalCount(), String(journal.entries.length));
+    console.log(`${mode}: regional migrations applied and reconciliation job enqueued, claimed and acknowledged`);
+  }
+} finally {
+  pg.stop();
+}
