@@ -31,7 +31,7 @@
 </script>
 
 {#if image}
-  <div class={cn("overflow-hidden bg-bgs3", className)}>
+  <div class={cn("userdata overflow-hidden bg-bgs3", className)}>
     {#if image.kind === "cover"}
       <CoverRenderer cover={image.cover} isLazyLoad={true} class={imageClass} />
     {:else if image.kind === "file"}

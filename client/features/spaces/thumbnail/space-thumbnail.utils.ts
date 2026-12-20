@@ -53,9 +53,14 @@ export function resolveSpacePreview(
   return { items: preview, itemCount, sectionCount };
 }
 
-/** "Empty space", "3 items" or "3 items · 1 section". */
+/** "Empty space", "3 items", "1 section" or "3 items · 1 section". */
 export function describeSpacePreview(preview: SpacePreview) {
-  if (preview.itemCount === 0) return "Empty space";
+  if (preview.itemCount === 0 && preview.sectionCount === 0) {
+    return "Empty space";
+  }
+  if (preview.itemCount === 0) {
+    return pluralize(preview.sectionCount, "section");
+  }
   const items = pluralize(preview.itemCount, "item");
   return preview.sectionCount > 0
     ? `${items} · ${pluralize(preview.sectionCount, "section")}`

@@ -31,7 +31,7 @@
     onClick = undefined
   }: {
     items: PreviewItem[];
-    /** The items are still loading: show the cover without the empty box. */
+    /** The items are unknown (loading or failed): show the cover without the empty box. */
     isLoading?: boolean;
     images?: PreviewImages;
     /** Shown in place of the cover when there are no items. */

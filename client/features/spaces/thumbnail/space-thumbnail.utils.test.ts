@@ -67,4 +67,9 @@ describe("describeSpacePreview", () => {
       "3 items · 1 section"
     );
   });
+
+  it("counts sections in a space that has no links yet", () => {
+    const sectionsOnly = { items: [], itemCount: 0, sectionCount: 2 };
+    expect(describeSpacePreview(sectionsOnly)).toBe("2 sections");
+  });
 });

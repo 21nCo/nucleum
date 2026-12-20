@@ -16,12 +16,15 @@ export type CollectionPreview = {
   images: PreviewImages;
   /** The items are still loading; nothing is known about them yet. */
   isLoading: boolean;
+  /** The last load failed, so an empty list says nothing about the items. */
+  isFailed: boolean;
 };
 
 const empty: Readable<CollectionPreview> = readable({
   items: [],
   images: {},
-  isLoading: false
+  isLoading: false,
+  isFailed: false
 });
 
 const selectByResource: Partial<Record<Resource, string[]>> = {
@@ -63,6 +66,11 @@ export function collectionPreview(
     records.forEach((record, index) => {
       images[items[index].id] = resolvePreviewImage(record);
     });
-    return { items, images, isLoading: Boolean(value.loading) };
+    return {
+      items,
+      images,
+      isLoading: Boolean(value.loading),
+      isFailed: Boolean(value.error)
+    };
   });
 }

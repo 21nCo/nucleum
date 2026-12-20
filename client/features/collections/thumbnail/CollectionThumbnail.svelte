@@ -66,7 +66,7 @@
     {#if isGrid}
       <PreviewStackCard
         items={preview.items}
-        isLoading={preview.isLoading}
+        isLoading={preview.isLoading || preview.isFailed}
         images={preview.images}
         cover={item?.cover || undefined}
         emptyText="Empty"

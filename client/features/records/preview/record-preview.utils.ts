@@ -1,4 +1,5 @@
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
+import { isDrawableAvatar } from "@21n/ui/elements/avatarPicker/avatar-code";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
 import {
@@ -65,6 +66,17 @@ export function resolvePreviewImage(
   return typeof src === "string" && src ? { kind: "url", src } : undefined;
 }
 
+/**
+ * The avatar a previewed item draws: a note may store a list, of which the
+ * first drawable one counts. Nothing when none draws, so the icon shows.
+ */
+export function resolvePreviewAvatar(value: unknown): IAvatar | undefined {
+  const candidates = Array.isArray(value) ? value : [value];
+  return candidates.find((avatar) => isDrawableAvatar(avatar)) as
+    | IAvatar
+    | undefined;
+}
+
 /** A record's name: its label or name, otherwise the first line of its text. */
 export function resolvePreviewLabel(record: Record<string, unknown>) {
   for (const value of [record.label, record.name]) {
@@ -90,7 +102,7 @@ export function previewItemFromRecord(
   return {
     id,
     label: resolvePreviewLabel(record),
-    avatar: (record.avatar as IAvatar | undefined) ?? undefined,
+    avatar: resolvePreviewAvatar(record.avatar),
     icon:
       (resource === Resource.node && typeof record.contentType === "string"
         ? resolveNodeIcon(
