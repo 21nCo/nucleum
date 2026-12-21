@@ -41,10 +41,11 @@ Regions:
 The account service hosts DataFn under `/datafn/*`, but sync data must
 use a separate regional database from the AuthFn account database.
 
-Node entrypoints require:
+Node entrypoints require a URL for the sync database. For a local database,
+substitute your database user and password:
 
 ```bash
-DATAFN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/nucleus_datafn_sync
+DATAFN_DATABASE_URL="postgres://${LOCAL_DB_USER}:${LOCAL_DB_PASSWORD}@127.0.0.1:5432/nucleus_datafn_sync"
 ```
 
 Cloudflare Workers require either a `SYNC_DB` Hyperdrive binding or a
@@ -95,11 +96,11 @@ commit, `two_factor_enrollments`. Deploys check every selected region's
 DataFn and AuthFn database URL variables before migrating any region, and
 stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
-string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
-(the user may be followed by a colon and a password) with exactly one host, a
-user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
-no percent-encoding), no control character in the user or password, and no
-fragment. The only query parameters accepted are `sslmode`,
+string. Use the `postgres` scheme, a user with an optional password, exactly
+one host with an optional port, and a plain database name (letters, digits,
+`_`, `.`, `-`, not only dots, no percent-encoding). The user and password
+cannot contain control characters, and the URL cannot contain a fragment.
+The only query parameters accepted are `sslmode`,
 `ssl` and `sslrootcert`, each at most once (any other key, `application_name`
 included, is refused). A remote URL must use `sslmode=verify-full`,
 `ssl=verify-full` or `sslrootcert=system` (exact lowercase values; any other
