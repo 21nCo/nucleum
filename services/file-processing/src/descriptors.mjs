@@ -27,6 +27,7 @@ export const OCR_TEXT_KIND = 'ocr-text';
  */
 export const SVG_RASTER_KINDS = ['thumbnail-small', 'thumbnail-medium', 'thumbnail-large', 'render-full'];
 
+/** Media types the SVG raster processor accepts. */
 export const SVG_MIME_TYPES = ['image/svg+xml'];
 
 export const HEIC_MIME_TYPES = ['image/heic', 'image/heif'];

@@ -273,6 +273,25 @@ async function uploadFile(
   };
 }
 
+/** Checks the isolated attachment response and the unchanged SVG bytes. */
+async function expectSandboxedSvgDownload(
+  app: Hono,
+  path: string,
+  headers: Record<string, string>,
+  fileName: string,
+  bytes: Uint8Array
+) {
+  const response = await app.request(`${AUTHORITY}${path}`, { headers });
+  expect(response.status, path).toBe(200);
+  expect(response.headers.get("content-type"), path).toBe("application/octet-stream");
+  expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
+  expect(response.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+  expect(response.headers.get("content-disposition"), path).toBe(
+    `attachment; filename="${fileName}"; filename*=UTF-8''${fileName}`
+  );
+  expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(bytes);
+}
+
 describe("account service /files", () => {
   let testApp: TestApp;
 
@@ -771,17 +790,7 @@ describe("account service /files", () => {
       [`/files/proxy/share-links/${token}/download`, {}]
     ];
     for (const [path, headers] of downloads) {
-      const response = await testApp.app.request(`${AUTHORITY}${path}`, { headers });
-      expect(response.status, path).toBe(200);
-      expect(response.headers.get("content-type"), path).toBe("application/octet-stream");
-      expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
-      expect(response.headers.get("content-security-policy"), path).toBe(
-        "sandbox; default-src 'none'"
-      );
-      expect(response.headers.get("content-disposition"), path).toBe(
-        `attachment; filename="image.svg"; filename*=UTF-8''image.svg`
-      );
-      expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(svg);
+      await expectSandboxedSvgDownload(testApp.app, path, headers, "image.svg", svg);
     }
 
     const metadata = await request(testApp.app, `/files/${fileId}`, { headers: owner.headers });
@@ -795,21 +804,9 @@ describe("account service /files", () => {
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
     const declared = { fileName: "charset.svg", mimeType: "image/svg+xml; charset=utf-8", bytes: svg };
     const { fileId, versionId } = await uploadFile(testApp, owner, declared);
-    const isolation = {
-      "content-type": "application/octet-stream",
-      "x-content-type-options": "nosniff",
-      "content-security-policy": "sandbox; default-src 'none'",
-      "content-disposition": `attachment; filename="charset.svg"; filename*=UTF-8''charset.svg`
-    };
 
     for (const path of [`files/${fileId}`, `files/${fileId}/versions/${versionId}`]) {
-      const response = await testApp.app.request(`${AUTHORITY}/files/proxy/${path}/download`, {
-        headers: owner.headers
-      });
-      expect(response.status, path).toBe(200);
-      const sent = Object.keys(isolation).map((name) => [name, response.headers.get(name)]);
-      expect(Object.fromEntries(sent), path).toEqual(isolation);
-      expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(svg);
+      await expectSandboxedSvgDownload(testApp.app, `/files/proxy/${path}/download`, owner.headers, declared.fileName, svg);
     }
   });
 
