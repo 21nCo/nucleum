@@ -5,7 +5,8 @@ import {
   type AuthFnDeliveryProvider,
   type AuthFnEvent,
   type AuthFnRateLimitConfig,
-  type AuthFnServer
+  type AuthFnServer,
+  type AuthFnServerConfig
 } from "authfn";
 import {
   authFnMultiRegionEnvironment,
@@ -81,6 +82,13 @@ export interface CreateAccountAuthInput {
   twoFactorKeyResolver?: TwoFactorPluginRuntimeConfig["encryptionKeyResolver"];
   rateLimit?: AuthFnRateLimitConfig;
   observability?: SuperfunctionObservability<AuthFnEvent>;
+  /** Runtime lifecycle hooks; a throwing `before` hook refuses the operation. */
+  hooks?: AuthFnServerConfig["hooks"];
+}
+
+/** AuthFn namespace of the account service's users, sessions and credentials. */
+export function resolveAccountAuthNamespace(): string {
+  return process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE;
 }
 
 /**
@@ -91,7 +99,7 @@ export function accountAuthfn(
 ) {
   const defaultRegion = regions[0];
   const config = {
-    namespace: process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE,
+    namespace: resolveAccountAuthNamespace(),
     basePath: "/auth",
     cookie: {
       prefix: process.env.AUTHFN_COOKIE_PREFIX ?? "nucleus",
@@ -147,6 +155,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       },
     environment: authFnMultiRegionEnvironment(multiRegion),
     observability: input.observability,
+    hooks: input.hooks,
     pluginRuntime: {
       password: {
         otp: {
