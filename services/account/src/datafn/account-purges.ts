@@ -15,21 +15,25 @@ export const ACCOUNT_PURGES_MODEL = 'accountPurges';
 
 const PURGE_LEASE_MS = 30 * 60 * 1000;
 const SETTLE_MS = 15 * 60 * 1000;
-const DELETION_GRACE_MS = 60 * 60 * 1000;
+const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
-const FILE_BATCH_SIZE = 100;
-const MAX_FILE_BATCHES = 20;
+const BATCH_SIZE = 100;
+const MAX_BATCHES = 20;
 
 /** What happened to one pending purge in a run. */
-export type AccountPurgeOutcome = 'purged' | 'waiting' | 'dropped' | 'retrying';
+export type AccountPurgeOutcome = 'purged' | 'continuing' | 'waiting' | 'dropped' | 'retrying';
 
 /** Totals from one purge run. */
 export type AccountPurgeRunResult = Record<AccountPurgeOutcome, number>;
 
-/** The region's FileFn, with owner-scoped access to its tables. */
+/**
+ * The region's file tables, with its FileFn when storage is configured. A
+ * region with file tables but no storage cannot delete files, so a purge that
+ * finds owned files there is retried rather than finished.
+ */
 export interface AccountPurgeFiles {
-  fileFn: FileFn;
+  fileFn: FileFn | null;
   owned: AccountOwnedFiles;
 }
 
@@ -41,7 +45,7 @@ export interface CreateAccountPurgesInput {
   regionId: string;
   /** The region's sync server, whose `eraseNamespace` removes the DataFn data and search entries. */
   getSyncServer: () => Promise<SyncServer>;
-  /** The region's files, or null when the region stores none. */
+  /** The region's files, or null when the region has no file tables. */
   getFiles: () => Promise<AccountPurgeFiles | null>;
   /** True while AuthFn still holds the account; a purge never runs for a live account. */
   accountExists: (principalId: string) => Promise<boolean>;
@@ -53,19 +57,21 @@ export interface CreateAccountPurgesInput {
 
 /**
  * Durable purge of a deleted account's regional data. `enqueue` records the
- * purge before AuthFn deletes the account; `runDue` runs it once the account
- * has been gone for fifteen minutes, long enough for writes admitted before
- * the deletion to finish. A purge erases the account's DataFn namespace
+ * purge before AuthFn deletes the account; `runDue` runs it fifteen minutes
+ * after a run first finds the account gone, long enough for writes admitted
+ * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
  * completed upload sessions, and clears its pending file deletions. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
- * report nothing left; otherwise it is retried with exponential backoff.
+ * report nothing left. A run that deletes a batch limit of files or uploads
+ * continues on the next run without counting a failure; any failure is
+ * retried with exponential backoff.
  */
 export interface AccountPurges {
   /**
-   * Records the purge owed for `principalId`, or refreshes one already
-   * recorded. Rejects when the row cannot be written, so the caller can
+   * Records the purge owed for `principalId`, or restarts one already
+   * recorded (attempts, error and settle period reset). Rejects when the row cannot be written, so the caller can
    * refuse the account deletion instead of leaving its data behind.
    */
   enqueue(principalId: string): Promise<void>;
@@ -73,8 +79,8 @@ export interface AccountPurges {
    * Runs up to `limit` due purges of this region, oldest first. Each row is
    * claimed with a fresh lease first, so overlapping runs never purge the
    * same account at once. A purge whose account still exists waits for the
-   * deletion to finish and is dropped an hour after it was recorded, unless
-   * a newer deletion refreshed it meanwhile.
+   * deletion to finish and is dropped a day after it was recorded, unless a
+   * newer deletion refreshed it meanwhile.
    */
   runDue(options?: { limit?: number }): Promise<AccountPurgeRunResult>;
 }
@@ -106,15 +112,26 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
     throw new Error(`DataFn erase of ${namespace} still reports data left`);
   };
 
-  /** Deletes the owner's files a batch at a time; a run that stops early resumes where it left off. */
-  const deleteOwnedFiles = async (principalId: string): Promise<void> => {
+  /**
+   * Deletes the owner's files, then its completed uploads, a batch at a time.
+   * Returns false when the run's batch limit was reached with more left; the
+   * next run resumes where this one stopped.
+   */
+  const deleteOwnedFiles = async (principalId: string): Promise<boolean> => {
     const files = await input.getFiles();
-    if (!files) return;
-    for (let batch = 0; batch < MAX_FILE_BATCHES; batch += 1) {
-      const fileIds = await files.owned.listFileIds(principalId, FILE_BATCH_SIZE);
+    if (!files) return true;
+    for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+      const fileIds = await files.owned.listFileIds(principalId, BATCH_SIZE);
       if (fileIds.length === 0) {
-        await files.owned.deleteCompletedUploads(principalId);
-        return;
+        for (; batch < MAX_BATCHES; batch += 1) {
+          if ((await files.owned.deleteCompletedUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
+            return true;
+          }
+        }
+        return false;
+      }
+      if (!files.fileFn) {
+        throw new Error('FileFn storage is not configured in a region holding files');
       }
       for (const fileId of fileIds) {
         if ((await deleteOwnedFile(files.fileFn, { principalId, fileId })) === 'kept') {
@@ -122,12 +139,14 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         }
       }
     }
-    throw new Error(`FileFn still holds files ${principalId} owns`);
+    return false;
   };
 
   /**
    * Updates or deletes the claimed row only while it is the version this run
-   * claimed; false when a newer deletion refreshed it meanwhile.
+   * claimed, so a newer deletion's refresh survives. False when an update
+   * found no such row; a delete is not reported, as adapters resolve a
+   * delete that matched nothing.
    */
   const settleClaimed = async (
     database: Adapter,
@@ -158,25 +177,35 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
     ];
     const attempts = Number(row.attempts ?? 0) + 1;
     try {
-      const exists = await input.accountExists(principalId);
-      if (exists && now() >= createdAt + DELETION_GRACE_MS) {
-        return (await settleClaimed(database, claimed)) ? 'dropped' : 'waiting';
+      if (await input.accountExists(principalId)) {
+        if (now() >= createdAt + DELETION_GRACE_MS) {
+          await settleClaimed(database, claimed);
+          return 'dropped';
+        }
+        await settleClaimed(database, claimed, { nextAttemptAt: createdAt + DELETION_GRACE_MS });
+        return 'waiting';
       }
-      if (exists || now() < createdAt + SETTLE_MS) {
-        const wakeAt = createdAt + (exists ? DELETION_GRACE_MS : SETTLE_MS);
-        await settleClaimed(database, claimed, { nextAttemptAt: wakeAt });
+      const goneAt = row.accountGoneAt === null || row.accountGoneAt === undefined
+        ? null
+        : Number(row.accountGoneAt);
+      if (goneAt === null || now() < goneAt + SETTLE_MS) {
+        const accountGoneAt = goneAt ?? now();
+        await settleClaimed(database, claimed, {
+          accountGoneAt,
+          nextAttemptAt: accountGoneAt + SETTLE_MS
+        });
         return 'waiting';
       }
       await eraseUntilEmpty(String(row.namespace));
-      await deleteOwnedFiles(principalId);
+      if (!(await deleteOwnedFiles(principalId))) {
+        await settleClaimed(database, claimed, { nextAttemptAt: now() });
+        return 'continuing';
+      }
       await database.deleteMany({
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
-      await database.delete({
-        model: ACCOUNT_PURGES_MODEL,
-        where: [{ field: 'principalId', operator: 'eq', value: principalId }]
-      });
+      await settleClaimed(database, claimed);
       return 'purged';
     } catch (error) {
       report(error, attempts);
@@ -224,7 +253,14 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       await database.update({
         model: ACCOUNT_PURGES_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }],
-        data: { regionId: input.regionId, nextAttemptAt: createdAt, createdAt }
+        data: {
+          regionId: input.regionId,
+          attempts: 0,
+          lastError: null,
+          accountGoneAt: null,
+          nextAttemptAt: createdAt,
+          createdAt
+        }
       });
       return true;
     } catch (error) {
@@ -248,6 +284,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
             attempts: 0,
             nextAttemptAt: createdAt,
             lastError: null,
+            accountGoneAt: null,
             createdAt
           }
         });
@@ -267,7 +304,9 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         orderBy: [{ field: 'nextAttemptAt', direction: 'asc' }],
         limit: options.limit ?? DEFAULT_RUN_LIMIT
       });
-      const result: AccountPurgeRunResult = { purged: 0, waiting: 0, dropped: 0, retrying: 0 };
+      const result: AccountPurgeRunResult = {
+        purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+      };
       for (const row of rows) {
         const leaseUntil = await claim(database, row);
         if (leaseUntil === null) continue;

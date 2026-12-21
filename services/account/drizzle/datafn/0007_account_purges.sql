@@ -5,6 +5,7 @@ CREATE TABLE "account_purges" (
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"next_attempt_at" bigint NOT NULL,
 	"last_error" text,
+	"account_gone_at" bigint,
 	"created_at" bigint NOT NULL
 );
 --> statement-breakpoint

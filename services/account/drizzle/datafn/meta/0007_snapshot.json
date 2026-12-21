@@ -1,5 +1,5 @@
 {
-  "id": "95b64347-8482-49b3-9176-b6293fedb27c",
+  "id": "6efc0e9c-fa18-4a7a-bcd9-02bd0f2f51c6",
   "prevId": "7b2f1961-b0e4-498b-b3c8-a91f26c37b8b",
   "version": "7",
   "dialect": "postgresql",
@@ -391,6 +391,12 @@
         "last_error": {
           "name": "last_error",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "account_gone_at": {
+          "name": "account_gone_at",
+          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },

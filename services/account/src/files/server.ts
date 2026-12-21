@@ -133,11 +133,12 @@ export interface AccountOwnedFiles {
   /** Ids of up to `limit` FileFn files `ownerId` owns, read by the owner index. */
   listFileIds(ownerId: string, limit: number): Promise<string[]>;
   /**
-   * Deletes the completed upload sessions `ownerId` started, with their parts.
-   * Their objects belong to file versions, which file deletion removes; open
-   * sessions keep their objects and are left to FileFn's expiry sweep.
+   * Deletes up to `limit` completed upload sessions `ownerId` started, with
+   * their parts, and returns how many it deleted. Their objects belong to file
+   * versions, which file deletion removes; open sessions keep their objects
+   * and are left to FileFn's expiry sweep.
    */
-  deleteCompletedUploads(ownerId: string): Promise<number>;
+  deleteCompletedUploads(ownerId: string, limit: number): Promise<number>;
 }
 
 /**
@@ -157,14 +158,16 @@ export function createAccountOwnedFiles(database: Adapter): AccountOwnedFiles {
       });
       return rows.map((row) => row.fileId);
     },
-    async deleteCompletedUploads(ownerId) {
+    async deleteCompletedUploads(ownerId, limit) {
       const sessions = await files.findMany<{ uploadSessionId: string }>({
         model: "uploadSessions",
         where: [
           { field: "ownerId", operator: "eq", value: ownerId },
           { field: "status", operator: "eq", value: "completed" }
         ],
-        namespace: FILEFN_NAMESPACE
+        select: ["uploadSessionId"],
+        namespace: FILEFN_NAMESPACE,
+        limit
       });
       for (const { uploadSessionId } of sessions) {
         const bySession = [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }];

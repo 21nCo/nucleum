@@ -383,17 +383,15 @@ export function buildAccountServices(
     database: () => resolveSyncDatabase(infra.syncDatabase),
     regionId,
     getSyncServer,
-    getFiles: async () => {
-      const files = await getFileFn();
-      return files && infra.files
+    getFiles: async () =>
+      infra.files
         ? {
-            fileFn: files,
+            fileFn: await getFileFn(),
             owned: createAccountOwnedFiles(
               await resolveSyncDatabase(infra.files.database)
             )
           }
-        : null;
-    },
+        : null,
     accountExists: async (principalId) => {
       const users = wrapWithSchema(infra.database, auth.getSchema());
       const user = await users.findOne({

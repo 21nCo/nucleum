@@ -883,13 +883,13 @@ describe('deleted account purge', () => {
       expect.objectContaining({ principalId: deleted.principalId, namespace: deleted.namespace })
     ]);
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 0, waiting: 1, dropped: 0, retrying: 0
+      purged: 0, continuing: 0, waiting: 1, dropped: 0, retrying: 0
     });
     expect(await namespaceRows(fixture, deleted.namespace)).toMatchObject({ file: 2 });
 
     passSettleDelay();
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 1, waiting: 0, dropped: 0, retrying: 0
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
     });
 
     expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
@@ -916,11 +916,12 @@ describe('deleted account purge', () => {
     const fixture = createFixture();
     const deleted = await createAccountWithData(fixture);
     expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
     passSettleDelay();
 
     fixture.failFileFn.next = true;
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 0, waiting: 0, dropped: 0, retrying: 1
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 1
     });
     expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
     expect(fixture.deletedKeys).toEqual([]);
@@ -929,12 +930,12 @@ describe('deleted account purge', () => {
     expect(String(pending?.lastError)).toContain('FileFn database unavailable');
 
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 0, waiting: 0, dropped: 0, retrying: 0
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 0
     });
 
     vi.setSystemTime(Date.now() + 2 * 60 * 1000);
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 1, waiting: 0, dropped: 0, retrying: 0
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
     });
     for (const fileId of deleted.fileIds) {
       expect(await fileExists(fixture, fileId)).toBe(false);
@@ -942,6 +943,35 @@ describe('deleted account purge', () => {
     expect(await namespaceRows(fixture, deleted.namespace)).toEqual({});
     expect(await pendingPurges(fixture)).toEqual([]);
     expect(await pendingDeletions(fixture)).toEqual([]);
+  });
+
+  it('keeps retrying while a region holding the account files has no storage configured', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fileDatabase = memoryAdapter({ debug: false });
+    const fixture: Fixture = {
+      harness: createAccountTestHarness({
+        enableRateLimit: false,
+        files: { database: fileDatabase, storage: () => null }
+      }),
+      fileDatabase,
+      deletedKeys: [],
+      failFileFn: { next: false },
+      holdFileFn: { held: false, waiting: [] },
+      deferred: []
+    };
+    const user = await signUp(fixture.harness);
+    const file = await createFileRecord(fixture, user);
+    expect((await deleteAccount(fixture, user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
+    passSettleDelay();
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 1
+    });
+
+    expect(await fileExists(fixture, file.fileId)).toBe(true);
+    const [pending] = await pendingPurges(fixture);
+    expect(String(pending?.lastError)).toContain('FileFn storage is not configured');
   });
 
   it('refuses the account deletion when the purge cannot be recorded', async () => {
@@ -960,7 +990,7 @@ describe('deleted account purge', () => {
     expect(await namespaceRows(fixture, account.namespace)).toMatchObject({ file: 2 });
   });
 
-  it('never purges an account that still exists and drops its purge an hour later', async () => {
+  it('never purges an account that still exists and drops its purge a day later', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const fixture = createFixture();
     const account = await createAccountWithData(fixture);
@@ -979,11 +1009,11 @@ describe('deleted account purge', () => {
     });
 
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 0, waiting: 1, dropped: 0, retrying: 0
+      purged: 0, continuing: 0, waiting: 1, dropped: 0, retrying: 0
     });
-    vi.setSystemTime(Date.now() + 61 * 60 * 1000);
+    vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
-      purged: 0, waiting: 0, dropped: 1, retrying: 0
+      purged: 0, continuing: 0, waiting: 0, dropped: 1, retrying: 0
     });
 
     expect(await pendingPurges(fixture)).toEqual([]);
