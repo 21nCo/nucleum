@@ -148,9 +148,7 @@ function bindNucleumDatafnStatus(runtime: NucleumDatafnRuntime) {
   datafnStatusUnsubscribe?.();
   const sync = datafn.sync;
   let resendingHeldEdits = false;
-  const publish = (status: DatafnSyncStatus) => {
-    if (get(runtimeStore) !== runtime) return;
-    nucleumDatafnStatus.set(resolveNucleumDatafnStatus(status, runtime));
+  function resendHeldEditsWhenOnline(status: DatafnSyncStatus) {
     if (
       runtime.mode !== "sync" || !status.online || !status.needsReview || resendingHeldEdits
     ) return;
@@ -162,6 +160,11 @@ function bindNucleumDatafnStatus(runtime: NucleumDatafnRuntime) {
       .finally(() => {
         resendingHeldEdits = false;
       });
+  }
+  const publish = (status: DatafnSyncStatus) => {
+    if (get(runtimeStore) !== runtime) return;
+    nucleumDatafnStatus.set(resolveNucleumDatafnStatus(status, runtime));
+    resendHeldEditsWhenOnline(status);
   };
   datafnStatusUnsubscribe = sync.statusSignal().subscribe(publish);
   publish(sync.getStatus());
