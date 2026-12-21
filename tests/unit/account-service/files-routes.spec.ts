@@ -621,6 +621,29 @@ describe("account service /files", () => {
     expect(JSON.stringify(policies.body.data)).toContain("nucleus-durable-default");
   });
 
+  it.each(["application/pdf", "text/plain", "text/markdown"])(
+    "requires an exact policy match for %s",
+    async (mimeType) => {
+      const user = await signUpBearer(testApp.app);
+      const init = (declaredType: string) =>
+        request(testApp.app, "/files/upload/init", {
+          method: "POST",
+          headers: user.headers,
+          body: {
+            policy: "nucleus-durable-default",
+            fileName: "exact-type",
+            mimeType: declaredType,
+            size: 10
+          }
+        });
+
+      const rejected = await init(`${mimeType}; charset=utf-8`);
+      expect(rejected.body.error.code).toBe("FILEFN_POLICY_CONTENT_TYPE_NOT_ALLOWED");
+      const accepted = await init(mimeType);
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+    }
+  );
+
   it("admits an SVG media type with parameters and keeps the declared type for keyed replay", async () => {
     const user = await signUpBearer(testApp.app);
     const declared = "image/svg+xml; charset=utf-8";
