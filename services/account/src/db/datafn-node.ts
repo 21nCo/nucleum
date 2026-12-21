@@ -2,7 +2,7 @@ import { drizzleAdapter } from "@superfunctions/db/adapters/drizzle";
 import type { Adapter } from "@superfunctions/db";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import * as syncSchema from "./sync-schema.js";
+import { schema } from "./sync-schema.js";
 import { requireSecureRemotePostgresUrl } from "./postgres-security.js";
 
 interface DatafnSyncDatabase {
@@ -25,9 +25,7 @@ export function createNodeSyncDatabase(
       process.env.DATAFN_DB_POOL_SIZE ?? process.env.ACCOUNT_DB_POOL_SIZE ?? 5
     )
   });
-  const db = drizzle(sql, {
-    schema: syncSchema
-  });
+  const db = drizzle(sql, { schema });
 
   return {
     adapter: drizzleAdapter({

@@ -8,7 +8,8 @@ import {
   datafnRuntime,
   nucleumDatafnStatus,
   destroyNucleumDatafn,
-  initializeNucleumDatafn
+  initializeNucleumDatafn,
+  updateNucleumDatafnConnectivity
 } from "./datafn.store";
 import {
   resolveDatafnBackgroundResources,
@@ -157,6 +158,69 @@ describe("datafn.store", () => {
       expect(get(nucleumDatafnStatus).nucleumMode).toBe("local-only");
       expect(get(nucleumDatafnStatus).pendingChanges).toBeGreaterThanOrEqual(3);
     });
+  });
+
+  it("automatically sends an older held edit when the cloud runtime reconnects", async () => {
+    const product = Product.MEMOTRON;
+    const userId = "test-held-edit-reconnect";
+    const clientId = "test-reconnect-device";
+    const env = "test";
+    const edit = {
+      clientId,
+      mutationId: "test-held-tag-edit",
+      resource: "linkTag",
+      version: 1,
+      operation: "merge" as const,
+      id: "linkTag:test-held-tag",
+      record: { label: "Offline edit" }
+    };
+    const { storage } = createDatafnStorage({ product, namespace: `user:${userId}`, env });
+    try {
+      await storage.upsertRecord(edit.resource, { id: edit.id, ...edit.record });
+      await storage.changelogAppend({
+        clientId,
+        mutationId: edit.mutationId,
+        mutation: edit,
+        timestampMs: Date.now() - 13 * 60 * 60 * 1000
+      });
+    } finally {
+      await storage.close();
+    }
+
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname.endsWith("/push")) {
+        const payload = await request.json() as { mutations: { mutationId: string }[] };
+        const applied = payload.mutations.map(({ mutationId }) => mutationId);
+        sent.push(...applied);
+        return Response.json({ ok: true, result: { ok: true, applied } });
+      }
+      return Response.json({ ok: true, result: { ok: true, data: [], records: {}, deleted: {}, cursors: {} } });
+    });
+    try {
+      await initializeNucleumDatafn({
+        product,
+        account: { dataMode: UserDataMode.CLOUD, userId },
+        dapId: clientId,
+        env,
+        isOffline: true,
+        isOfflinabilityEnabled: true
+      });
+      expect(sent).toEqual([]);
+      await updateNucleumDatafnConnectivity(false);
+      await expect.poll(() => ({ ...get(nucleumDatafnStatus), sent }), {
+        message: "The reconnected cloud runtime should acknowledge the older edit"
+      }).toMatchObject({
+        nucleumMode: "sync",
+        pendingChanges: 0,
+        needsReview: 0,
+        sent: [edit.mutationId]
+      });
+    } finally {
+      await destroyNucleumDatafn();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("keeps product resource sets aligned with configured product surfaces", () => {
