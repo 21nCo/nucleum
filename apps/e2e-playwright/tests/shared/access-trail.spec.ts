@@ -47,7 +47,7 @@ async function openLinks(page: Page) {
 /** Verifies the record identity and its unique visible body after navigation. */
 async function expectRecord(page: Page, label: string, body: string) {
   const pane = page.locator("[data-context-zone-pane='page']");
-  const title = pane.getByPlaceholder("Node title", { exact: true });
+  const title = pane.locator(".node-title");
   await expect(title).toBeVisible();
   await expect(title).toHaveText(label);
   await expect(
