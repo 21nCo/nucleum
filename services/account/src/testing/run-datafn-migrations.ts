@@ -3,13 +3,7 @@ import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { createNodeSyncDatabase } from "../db/datafn-node.js";
-import { schema } from "../db/generated/datafn/datafn-schema.drizzle.js";
-import {
-  __datafn_changes,
-  __datafn_commit_events,
-  __datafn_revisions,
-  accountFileDeletions
-} from "../db/sync-schema.js";
+import { schema } from "../db/sync-schema.js";
 import { insertDatafnTestTag, listDatafnTestTags, startDatafnStorageServer } from "./datafn-storage.js";
 import { run, startDisposablePostgres } from "./disposable-postgres.js";
 
@@ -92,8 +86,7 @@ try {
       ).split("\n")
     );
     let columns = 0;
-    const tables = { ...schema, __datafn_changes, __datafn_commit_events, __datafn_revisions, accountFileDeletions };
-    for (const table of Object.values(tables)) {
+    for (const table of Object.values(schema)) {
       const config = getTableConfig(table);
       for (const column of config.columns) {
         assert(

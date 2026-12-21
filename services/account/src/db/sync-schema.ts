@@ -1,11 +1,9 @@
 import { index, integer, pgTable, text } from "drizzle-orm/pg-core";
+import { accountFileDeletions } from "../datafn/file-deletions.schema.js";
+import { schema as generatedSchema } from "./generated/datafn/datafn-schema.drizzle.js";
 
-/**
- * Drizzle schema of the regional sync database: the generated DataFn mapping
- * and the account-owned tables beside it. Migrations are generated from it.
- */
 export * from "./generated/datafn/datafn-schema.drizzle.js";
-export * from "../datafn/file-deletions.schema.js";
+export { accountFileDeletions };
 
 /**
  * DataFn uses revision storage that the 0.1.6 generator omits.
@@ -59,3 +57,12 @@ export const __datafn_commit_events = pgTable("__datafn_commit_events", {
   created_at: text("created_at"),
   updated_at: text("updated_at")
 });
+
+/** The regional sync mapping, with the same table instances Drizzle Kit reads from the named exports. */
+export const schema = {
+  ...generatedSchema,
+  __datafn_changes,
+  __datafn_commit_events,
+  __datafn_revisions,
+  accountFileDeletions
+};
