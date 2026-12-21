@@ -2,50 +2,29 @@ import { describe, expect, it } from "vitest";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import {
-  isNodeOverviewPanelShown,
+  isNodeRightPanelShown,
   isNodeTocInline,
   isNodeSidePanelOpen,
   resolveNodeMinWidth
 } from "@nucleum/features/memory/node/node-layout";
 
 describe("resolveNodeMinWidth", () => {
-  it("gives markdown and heading nodes the three-column width", () => {
+  it("fits a markdown or heading note's content, gutter and right panel", () => {
     expect(
       resolveNodeMinWidth({ contentType: NodeType.NODULAR_MARKDOWN })
-    ).toBe(1200);
-    expect(resolveNodeMinWidth({ contentType: NodeType.HEADING2 })).toBe(1200);
+    ).toBe(1136);
+    expect(resolveNodeMinWidth({ contentType: NodeType.HEADING2 })).toBe(1136);
   });
 
-  it("gives other nodes the two-column width", () => {
-    expect(resolveNodeMinWidth({ contentType: NodeType.TWEET })).toBe(1000);
+  it("fits another note's content and right panel", () => {
+    expect(resolveNodeMinWidth({ contentType: NodeType.PDF })).toBe(1024);
+    expect(resolveNodeMinWidth({ contentType: NodeType.WEB_PAGE })).toBe(1024);
   });
 
-  it("needs room for the content and an open side panel", () => {
+  it("scales with the interface size", () => {
     expect(
-      resolveNodeMinWidth({
-        contentType: NodeType.HEADING2,
-        panel: ResourcePanelType.OVERVIEW
-      })
-    ).toBe(1296);
-    expect(
-      resolveNodeMinWidth(
-        {
-          contentType: NodeType.NODULAR_MARKDOWN,
-          panel: ResourcePanelType.ACTIVITY
-        },
-        20
-      )
-    ).toBe(1620);
-  });
-
-  it("ignores the side panel in focus mode", () => {
-    expect(
-      resolveNodeMinWidth({
-        contentType: NodeType.HEADING2,
-        panel: ResourcePanelType.OVERVIEW,
-        isInFocusMode: true
-      })
-    ).toBe(1200);
+      resolveNodeMinWidth({ contentType: NodeType.NODULAR_MARKDOWN }, 18)
+    ).toBe(1278);
   });
 });
 
@@ -59,41 +38,32 @@ describe("isNodeSidePanelOpen", () => {
   });
 });
 
-describe("isNodeOverviewPanelShown", () => {
+describe("isNodeRightPanelShown", () => {
   const note = { contentType: NodeType.NODULAR_MARKDOWN };
 
-  it("shows beside a note once the narrowest content, panel and gutter fit", () => {
-    expect(isNodeOverviewPanelShown(note, 1136)).toBe(true);
-    expect(isNodeOverviewPanelShown(note, 1135)).toBe(false);
+  it("shows beside a note once its content and the panel fit", () => {
+    expect(isNodeRightPanelShown(note, 1136)).toBe(true);
+    expect(isNodeRightPanelShown(note, 1135)).toBe(false);
+    expect(isNodeRightPanelShown({ contentType: NodeType.PDF }, 1024)).toBe(
+      true
+    );
+    expect(isNodeRightPanelShown({ contentType: NodeType.PDF }, 1023)).toBe(
+      false
+    );
   });
 
   it("scales with the interface size", () => {
-    expect(isNodeOverviewPanelShown(note, 1277, 18)).toBe(false);
-    expect(isNodeOverviewPanelShown(note, 1278, 18)).toBe(true);
+    expect(isNodeRightPanelShown(note, 1277, { remPx: 18 })).toBe(false);
+    expect(isNodeRightPanelShown(note, 1278, { remPx: 18 })).toBe(true);
   });
 
-  it("gives way to another open panel and to focus mode", () => {
-    expect(
-      isNodeOverviewPanelShown(
-        { ...note, panel: ResourcePanelType.LINKS },
-        2000
-      )
-    ).toBe(false);
-    expect(
-      isNodeOverviewPanelShown({ ...note, isInFocusMode: true }, 2000)
-    ).toBe(false);
-    expect(
-      isNodeOverviewPanelShown(
-        { ...note, panel: ResourcePanelType.CONTENT },
-        2000
-      )
-    ).toBe(true);
-  });
-
-  it("is only for markdown and heading notes", () => {
-    expect(
-      isNodeOverviewPanelShown({ contentType: NodeType.TWEET }, 2000)
-    ).toBe(false);
+  it("stays hidden in focus mode and while the right panel is hidden", () => {
+    expect(isNodeRightPanelShown({ ...note, isInFocusMode: true }, 2000)).toBe(
+      false
+    );
+    expect(isNodeRightPanelShown(note, 2000, { isCollapsed: true })).toBe(
+      false
+    );
   });
 });
 

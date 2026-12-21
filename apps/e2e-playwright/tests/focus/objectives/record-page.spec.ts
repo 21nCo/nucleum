@@ -67,7 +67,7 @@ async function switchGoalRecordTab(
   });
 }
 
-const goalRecordTaskTabs = ["Objective", "Overview", "Tasks"] as const;
+const goalRecordTaskTabs = ["Overview", "Tasks"] as const;
 
 async function resolveVisibleSubGoalInput(
   page: import("@playwright/test").Page

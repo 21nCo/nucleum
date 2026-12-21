@@ -11,7 +11,10 @@ runtime:
       code: |
         test("rate limit event is captured", function() {
           expect(res.status).to.equal(200);
-          const rateEvents = res.body.events.filter((event) => event.type === "authfn.rate_limited");
+          const rateEvents = res.body.events.filter((event) =>
+            event.type === "authfn.request.failed" && event.metadata.errorKind === "AUTHFN_RATE_LIMITED"
+          );
           expect(rateEvents.length).to.equal(1);
-          expect(rateEvents[0].metadata.scope).to.equal("otp-send");
+          expect(rateEvents[0].metadata.status).to.equal(429);
+          expect(rateEvents[0].metadata.details.scope).to.equal("otp-send");
         });

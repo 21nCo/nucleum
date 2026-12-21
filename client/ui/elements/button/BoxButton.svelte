@@ -42,6 +42,7 @@
 </script>
 
 <button
+  data-ui-control
   aria-label={ariaLabel ?? tooltip}
   data-testid={testId}
   class={cn(
@@ -50,8 +51,13 @@
     `hover:${bg(parentBgIndex)}-striped`,
     {
       "h-full w-full": !$shape.isFramed,
-      [`h-10 max-h-full shrink-0 ${$shape.radiusClass}`]: $shape.isFramed,
-      "w-10": $shape.isFramed && !label,
+      [`max-h-full shrink-0 ${$shape.radiusClass}`]: $shape.isFramed,
+      "h-6": $shape.isFramed && size === Size.xs,
+      "h-8": $shape.isFramed && size === Size.sm,
+      "h-10": $shape.isFramed && (size === Size.md || size === Size.lg),
+      "w-6": $shape.isFramed && !label && size === Size.xs,
+      "w-8": $shape.isFramed && !label && size === Size.sm,
+      "w-10": $shape.isFramed && !label && (size === Size.md || size === Size.lg),
       "px-3": $shape.isFramed && !!label,
       "text-b2": size === Size.md,
       "text-b3": size === Size.sm,

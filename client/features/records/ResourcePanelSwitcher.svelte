@@ -47,6 +47,11 @@
      * fit move into a More menu.
      */
     entryWidth?: number | undefined;
+    /**
+     * Leaves the view tabs out of the `tabs` variant, keeping its actions,
+     * when another switcher on the page shows the views.
+     */
+    isPanelTabsHidden?: boolean;
     contextMenuResolver?: (() => IContextMenu | undefined) | undefined;
   }
 
@@ -59,6 +64,7 @@
     isFloatingHidden = false,
     variant = "floating",
     entryWidth = undefined,
+    isPanelTabsHidden = false,
     contextMenuResolver = undefined
   }: Props = $props();
   const isInPlace = isInPlaceResource();
@@ -78,6 +84,10 @@
   const TRAILING_GAP_PX = 8;
   const EDIT_MODE_GAP_PX = 12;
   const hasActionsMenu = $derived(contextMenuResolver !== undefined);
+  /** With no view switcher drawn, the Actions button can't be in its More menu. */
+  $effect(() => {
+    if (panels.length <= 1 && isActionsInMore) isActionsInMore = false;
+  });
   $effect(() => {
     if (!hasActionsMenu) trailingWidth = 0;
     else if (measuredTrailingWidth > 0) trailingWidth = measuredTrailingWidth;
@@ -206,8 +216,12 @@
           $resourceStore.switchPanel();
         }}
       />
+    {:else if isPanelTabsHidden}
+      {@render actionsMenu(1)}
     {:else}
-      {@render panelSwitcher(Size.md, $shape.isFramed && isConstrainedWidth)}
+      {#if panels.length > 1}
+        {@render panelSwitcher(Size.md, $shape.isFramed && isConstrainedWidth)}
+      {/if}
       <div
         class={cn("flex items-center h-full ml-2 shrink-0", {
           hidden: isActionsInMore

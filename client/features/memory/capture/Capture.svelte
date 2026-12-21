@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Writer from "@nucleum/features/memory/capture/Writer.svelte";
@@ -329,12 +330,12 @@
               class="w-full flex justify-center mb-5"
               in:fly={{ y: -100, duration: 250 }}
             >
-              <button
+              <UnstyledButton
                 class="flex w-12 h-12 text-fgs3 hover:bg-bgs3 bg-bgs2 rounded-full items-center justify-center"
                 onclick={() => dismissCapture(reset, onClose)}
               >
                 <Icon icon="cross" />
-              </button>
+              </UnstyledButton>
             </div>
           {/if}
           {#if isShowBottomCloseButton}

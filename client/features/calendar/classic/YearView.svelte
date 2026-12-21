@@ -20,7 +20,8 @@
     onDateChange = void 0,
     onMonthSelect = void 0,
     onYearChange = void 0,
-    onYearSelect = void 0
+    onYearSelect = void 0,
+    isInverse = false
   }: {
     selectedDate?: Date;
     indicatorData?: ICalendarIndicatorData[];
@@ -29,6 +30,8 @@
     onMonthSelect?: (payload: { date: Date }) => void;
     onYearChange?: (payload: { year: number }) => void;
     onYearSelect?: (payload: { date: Date }) => void;
+    /** Drawn on a tinted ground: selected rows use the lighter shade. */
+    isInverse?: boolean;
   } = $props();
 
   const weekDays = ["S", "M", "T", "W", "T", "F", "S"];
@@ -490,10 +493,11 @@
           selectedDate.getFullYear() === year}
         <div
           class={cn(
-            "mb-1 has-[.year-label:hover]:bg-bgs2 rounded-md transition-colors",
-            {
-              "bg-bgs2": isSelectedYear
-            }
+            "mb-1 rounded-md transition-colors",
+            isInverse
+              ? "has-[.year-label:hover]:bg-bgs1"
+              : "has-[.year-label:hover]:bg-bgs2",
+            isSelectedYear && (isInverse ? "bg-bgs1" : "bg-bgs2")
           )}
           id="year-{year}"
         >
@@ -524,9 +528,11 @@
                 class={cn(
                   "flex flex-col min-w-[240px] p-4 dp:p-6 transition-all duration-200 rounded-md",
                   {
-                    "bg-bgs2": isSelectedMonth,
+                    "bg-bgs2": isSelectedMonth && !isInverse,
+                    "bg-bgs1": isSelectedMonth && isInverse,
                     "has-[.first:hover]:bg--bgs2 hover:bg-bgs1-striped":
-                      !isSelectedMonth
+                      !isSelectedMonth && !isInverse,
+                    "notouch:hover:bg-bgs3": !isSelectedMonth && isInverse
                   }
                 )}
                 id="month-{year}-{monthIndex}"
@@ -562,7 +568,7 @@
                       {@const isPastDay = isPastDate(date)}
                       <button
                         class={cn(
-                          "py-1 rounded-md border flex flex-col items-center h-9 w-full",
+                          "py-1 rounded-md app-rounded:rounded-full border flex flex-col items-center h-9 w-full",
                           {
                             "bg-aps1 text-abg border-transparent": isSelected,
                             "text-ass1 font-medium border-ass1 notouch:hover:bg-ass2 active:bg-ass2":

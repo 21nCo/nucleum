@@ -14,6 +14,12 @@
   import { resolveNodeIcon } from "@nucleum/features/memory/node/node.utils";
 
   let { node }: { node: INode } = $props();
+  /**
+   * Instagram and Threads avatars are signed CDN links that expire, so a
+   * stored one shows only while it still loads; the platform icon replaces it
+   * once it fails.
+   */
+  let isAvatarBroken = $state(false);
 
   let platformDisplay = $derived(
     socialProfileNodeTypeList.has(node.contentType)
@@ -238,13 +244,16 @@
     {/if}
 
     <div class="relative">
-      {#if socialProfileWithImageUnavailable.has(node.contentType)}
+      {#if socialProfileWithImageUnavailable.has(node.contentType) && (!node.body?.profileImageUrl || isAvatarBroken)}
         <Icon icon={resolveNodeIcon(node.contentType)} size={Size.lg} />
       {:else}
         <img
-          src={getProfileImageUrl()}
+          src={socialProfileWithImageUnavailable.has(node.contentType)
+            ? node.body?.profileImageUrl
+            : getProfileImageUrl()}
           alt="Profile"
-          class="w-20 h-20 rounded-full"
+          class="w-20 h-20 rounded-full object-cover"
+          onerror={() => (isAvatarBroken = true)}
         />
       {/if}
       {#if isVerified()}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -485,7 +486,7 @@
                 />
               </div>
             {:else}
-              <button
+              <UnstyledButton
                 class="w-full"
                 onclick={handleThumbnailClick}
                 disabled={!$context.isStandaloneSheet}
@@ -497,7 +498,7 @@
                   accessPointId={savedNode.id}
                   size={Size.md}
                 />
-              </button>
+              </UnstyledButton>
             {/if}
           </div>
         {/key}

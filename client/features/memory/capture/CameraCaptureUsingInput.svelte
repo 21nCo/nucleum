@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { resolveCaptureSourceReader } from "@nucleum/features/memory/capture/capture-instances";
   import { onMount } from "svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -66,9 +67,8 @@
     {:else}
       <div class="text-center">
         <label for="cameraInput" class="cursor-pointer">
-          <input
-            bind:this={fileInputRef}
-            type="file"
+          <FileInput
+            bind:element={fileInputRef}
             accept="image/*"
             capture="environment"
             onchange={handleCapture}
