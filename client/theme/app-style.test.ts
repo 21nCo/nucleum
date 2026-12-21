@@ -42,7 +42,8 @@ describe("resolveAppStyleTokens", () => {
     const semi = resolveAppStyleTokens(AppStyle.Semi);
     const rounded = resolveAppStyleTokens(AppStyle.Rounded);
     expect(semi["--app-panel-radius"]).toBe("0.75rem");
-    expect(rounded["--app-panel-radius"]).toBe("1.75rem");
+    expect(rounded["--app-panel-radius"]).toBe("1rem");
+    expect(rounded["--app-tab-radius"]).toBe("1rem");
     expect(semi["--app-control-radius"]).toBe("0.375rem");
     expect(rounded["--app-control-radius"]).toBe("9999px");
     expect(semi["--app-shell-gap"]).not.toBe("0px");
@@ -51,7 +52,7 @@ describe("resolveAppStyleTokens", () => {
   it("drops shell gaps but keeps radii in portrait", () => {
     const tokens = resolveAppStyleTokens(AppStyle.Rounded, true);
     expect(tokens["--app-shell-gap"]).toBe("0px");
-    expect(tokens["--app-panel-radius"]).toBe("1.75rem");
+    expect(tokens["--app-panel-radius"]).toBe("1rem");
   });
 
   it("does not share token objects between calls", () => {

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
+  import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import {
     ReadingWidth,
     resolveReadingWidth
@@ -34,6 +36,7 @@
     NodeView
   } from "@nucleum/features/memory/node/node.type";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { isRightPanelView } from "@nucleum/features/records/right-panel-collapse";
   import PropertiesPane from "@nucleum/features/collections/properties/PropertiesPane.svelte";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
   import NodeDefaultRightPane from "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte";
@@ -68,16 +71,19 @@
     selectedView?: NodeView;
     isConstrainedWidth?: boolean;
     /**
-     * Shows the overview side panel beside the content, holding pinned
-     * properties, the side note and details; the table of contents then
-     * moves to the left gutter.
+     * Shows the right panel beside the content: the overview (pinned
+     * properties, the side note and details) or another view such as Links.
+     * The table of contents then moves to the left gutter.
      */
     isOverviewPanelShown?: boolean;
-    /** With the overview panel, lists the contents in full on the left. */
+    /** With the right panel, lists the contents in full on the left. */
     isTocInline?: boolean;
     isShowFloatingBar?: boolean;
   } = $props();
 
+  const panelHeaderHost = getPanelHeaderHost();
+  /** The view switcher on top of the right panel. */
+  const panelHeader = $derived(panelHeaderHost?.header);
   /** Pane this view of the note is open in; its top bar reads the body title. */
   const bodyTitlePane = getContextZonePane();
   let lastScrollTop = 0;
@@ -193,16 +199,18 @@
       {#key refreshId}
         <div
           class={cn("h-full w-full flex mo:gap-0 cw:gap-0 gap-4", {
-            "px-4 otop:pt-12": !isRenderCover,
+            "otop:pt-12": !isRenderCover,
+            "px-4": !isRenderCover && !isOverviewPanelShown,
+            "pl-4": !isRenderCover && isOverviewPanelShown,
             "justify-center": !isWidened,
             "dp:grid dp:grid-cols-[1fr_auto_1fr] dp:gap-2":
               !isWidened && !isConstrainedWidth && !isOverviewPanelShown,
-            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[88rem]":
+            "dp:grid dp:grid-cols-[3rem_minmax(0,1fr)_auto] dp:gap-4":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
               !isTocInline,
-            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_28rem] dp:gap-4 mx-auto max-w-[100rem]":
+            "dp:grid dp:grid-cols-[16rem_minmax(0,1fr)_auto] dp:gap-4":
               !isWidened &&
               !isConstrainedWidth &&
               isOverviewPanelShown &&
@@ -382,28 +390,39 @@
                 </main>
               {/if}
             </div>
+          {:else if isConstrainedWidth && $node.panel === ResourcePanelType.INFO}
+            <div class="flex w-full h-full overflow-y-auto">
+              <NodeDefaultRightPane {node} />
+            </div>
           {:else if isConstrainedWidth && $node.panel !== ResourcePanelType.CONTENT}
             <NodeRightPaneContent {node} {mdId} />
           {/if}
 
-          {#if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
-            {#if !$node.isInFocusMode && $node.panel && $node.panel !== ResourcePanelType.CONTENT && $node.panel !== ResourcePanelType.DEFAULT}
-              <NodeRightPane {node} {mdId} />
-            {:else if isOverviewPanelShown}
-              <aside
-                class="flex shrink-0 w-[28rem] h-full overflow-y-auto border-l border-l-brs2"
-              >
-                <NodeDefaultRightPane {node} isBesideContent={true} />
-              </aside>
-            {:else}
-              <div class="flex max-w-sm px-1">
-                <TableOfContents
-                  {mdId}
-                  isHideEmptyPlaceholder={true}
-                  isExpandOnHover={isConstrainedWidth}
-                />
+          {#if isOverviewPanelShown}
+            <RightPanelSurface
+              class="flex flex-col h-full shrink-0"
+              currentClass="border-l border-l-brs2"
+              testId="node-right-panel"
+              header={panelHeader}
+            >
+              <div class="flex flex-1 min-h-0 [&>*]:border-l-0">
+                {#if isRightPanelView($node.panel)}
+                  <NodeRightPane {node} {mdId} isHeadingShown={!panelHeader} />
+                {:else}
+                  <aside class="flex shrink-0 w-[28rem] h-full overflow-y-auto">
+                    <NodeDefaultRightPane {node} isBesideContent={true} />
+                  </aside>
+                {/if}
               </div>
-            {/if}
+            </RightPanelSurface>
+          {:else if !isConstrainedWidth || !isNodeSidePanelOpen($node.panel, $node.isInFocusMode)}
+            <div class="flex max-w-sm px-1">
+              <TableOfContents
+                {mdId}
+                isHideEmptyPlaceholder={true}
+                isExpandOnHover={isConstrainedWidth}
+              />
+            </div>
           {/if}
         </div>
       {/key}

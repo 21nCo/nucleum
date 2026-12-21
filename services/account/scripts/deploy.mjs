@@ -13,10 +13,18 @@ const regionsArg = process.argv.find((arg) => arg.startsWith('--regions='))?.spl
 const regions = regionsArg ? regionsArg.split(',').map((entry) => entry.trim()).filter(Boolean) : Object.keys(config.regions);
 const dryRun = process.argv.includes('--dry-run');
 const outdirArg = process.argv.find((arg) => arg.startsWith('--outdir='))?.slice('--outdir='.length);
-const usage = 'Usage: node scripts/deploy.mjs <dev|pre|live> [--regions=insouth,useast,euwest] [--dry-run [--outdir=<dir>]]';
+const phase = process.argv.find((arg) => arg === '--phase' || arg.startsWith('--phase='))?.slice('--phase='.length);
+const usage = 'Usage: node scripts/deploy.mjs <dev|pre|live> [--regions=insouth,useast,euwest] [--dry-run [--outdir=<dir>]] [--phase=migrate|workers]';
 
 if (!environment || !config.environments[environment] || (outdirArg !== undefined && (!dryRun || !outdirArg.trim()))) {
   console.error(usage);
+  process.exit(1);
+}
+if (phase !== undefined && (
+  !['migrate', 'workers'].includes(phase) || dryRun || environment !== 'dev' ||
+  process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/dev' || !process.env.GITHUB_SHA
+)) {
+  console.error('--phase=migrate|workers requires a non-dry-run dev deployment in GitHub Actions on the dev branch.');
   process.exit(1);
 }
 const outdir = outdirArg ? path.resolve(process.env.INIT_CWD ?? process.cwd(), outdirArg) : null;
@@ -41,6 +49,10 @@ if (credentialsEnv && !hasDevCredentialAliases && !/^(1|true)$/i.test(process.en
   process.exit(1);
 }
 applyCloudflareCredentialAliases(credentialsEnv);
+if (phase === 'workers' && (!process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || !process.env.CLOUDFLARE_API_TOKEN?.trim())) {
+  console.error('Missing Cloudflare token or account ID for dev (CLOUDFLARE_DEV_API_TOKEN / CLOUDFLARE_DEV_ACCOUNT_ID).');
+  process.exit(1);
+}
 
 const missingStore = missingSecretsStoreId(config, environment);
 if (missingStore) {
@@ -60,7 +72,7 @@ const migrationTargets = regions.flatMap((region) => [
   { region, prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' }
 ]);
 
-if (!dryRun) {
+if (!dryRun && phase !== 'workers') {
   const missingUrls = migrationTargets
     .map(({ region, prefix }) => regionVariable(prefix, region, 'DATABASE_URL'))
     .filter((variable) => !process.env[variable]?.trim());
@@ -71,16 +83,37 @@ if (!dryRun) {
     }
     process.exit(1);
   }
+  if (phase === 'migrate') verifyDevTip();
   for (const { region, ...target } of migrationTargets) {
     migrateRegionalDatabase(region, target);
   }
 }
 
+if (phase === 'migrate') process.exit(0);
+
 run('npm', ['run', 'build', ...(dryRun ? ['--', '--outDir', path.join(buildRoot, 'dist')] : [])]);
+if (phase === 'workers') verifyDevTip();
 deployWorker(envConfig.lookupWorkerEnv);
 
 for (const region of regions) {
   deployWorker(envConfig.regions[region].wranglerEnv);
+}
+
+/** Verifies that a workflow phase is still running the current dev commit before it writes. */
+function verifyDevTip() {
+  const result = spawnSync('git', ['ls-remote', '--exit-code', 'origin', 'refs/heads/dev'], {
+    cwd: serviceRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit']
+  });
+  if (result.status !== 0) {
+    console.error('Could not read the current dev commit.');
+    process.exit(1);
+  }
+  if (result.stdout.split('\t', 1)[0] !== process.env.GITHUB_SHA) {
+    console.error('Dev moved. Deploy from the current dev commit.');
+    process.exit(1);
+  }
 }
 
 /**

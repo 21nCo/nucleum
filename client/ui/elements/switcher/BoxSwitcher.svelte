@@ -6,7 +6,13 @@
   import Icon from "../Icon.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { onMount, tick } from "svelte";
+  import {
+    getControlScaleStep,
+    stepDownSize
+  } from "@21n/ui/environment/control-scale";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import { tick } from "svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
   import type {
     IContextMenuGroup,
@@ -31,9 +37,10 @@
     overflowWidth = undefined,
     overflowTrailing = undefined,
     isTrailingInMenu = $bindable(false),
-    trackSize = Size.md,
+    trackSize: trackSizeProp = undefined,
     isSegmented = false,
     ariaLabel = undefined,
+    closable = undefined,
     onSelect = undefined
   }: {
     options: ISelectItem[];
@@ -83,21 +90,49 @@
      * Height of the framed track: small is 32px, like a small control such
      * as a top bar menu, with 28px options; medium is 40px.
      */
-    trackSize?: Size.sm | Size.md;
+    /** Defaults to md, one size down per step a page sets (docs/design/ui-hierarchy.md). */
+    trackSize?: Size.sm | Size.md | undefined;
     /**
      * Renders a compact segmented control in every app style, for forms and
      * settings rows; otherwise boxed styles draw a full-height bar cell.
      */
     isSegmented?: boolean;
+    /**
+     * Draws a close button inside one option's cell, after its label, such
+     * as for a view opened from a menu that the switcher shows only while it
+     * is open.
+     */
+    closable?:
+      | {
+          value: ISelectValue;
+          label: string;
+          testId?: string;
+          onClose: () => void;
+        }
+      | undefined;
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
+  const controlScaleStep = getControlScaleStep();
+  const trackSize = $derived<Size.sm | Size.md>(
+    trackSizeProp ??
+      (stepDownSize(Size.md, controlScaleStep, Size.sm) === Size.sm
+        ? Size.sm
+        : Size.md)
+  );
   /** Whether the options sit in a track: framed styles, or a segmented control. */
   const isTrack = $derived($shape.isFramed || isSegmented);
+  /**
+   * Filled framed tracks follow the one-shade-per-step rule and are marked
+   * for the hierarchy check; boxed segmented tracks keep their older shade.
+   */
+  const isCheckedTrack = $derived(isTrack && $shape.isFramed && isTrackFilled);
   $effect(() => {
     if (selected === undefined) selected = options[0]?.value;
   });
 
   let containerWidth = $state(0);
+  /** Width the close button adds to its option's cell: 24px and its gap. */
+  const CLOSE_WIDTH = 28;
   const framedTrackWidth = $derived(
     isTrack ? 8 + 4 * Math.max(options.length - 1, 0) : 0
   );
@@ -251,34 +286,84 @@
     return groups;
   }
 
-  onMount(() => {
-    if (isOverflowToMenu) return;
-    if (isExpandOnActiveForIcon) {
-      const tempDiv = document.createElement("div");
-      tempDiv.style.cssText =
-        "position:absolute;visibility:hidden;white-space:nowrap";
-      tempDiv.className = "text-b2";
-      document.body.appendChild(tempDiv);
+  /**
+   * Sizes the expand-on-active track for its current options. It re-runs
+   * when the options change, so an option added later, such as a view opened
+   * from a menu, still fits inside the track.
+   */
+  $effect(() => {
+    if (isOverflowToMenu || !isExpandOnActiveForIcon) return;
+    const tempDiv = document.createElement("div");
+    tempDiv.style.cssText =
+      "position:absolute;visibility:hidden;white-space:nowrap";
+    tempDiv.className = "text-b2";
+    document.body.appendChild(tempDiv);
 
-      const iconWidth = size === Size.sm ? 20 : 24;
-      const padding = size === Size.sm ? 24 : 32;
-      const iconOnlyWidth = iconWidth + padding;
-      const inactiveCount = options.length - 1;
+    const iconWidth = size === Size.sm ? 20 : 24;
+    const padding = size === Size.sm ? 24 : 32;
+    const iconOnlyWidth = iconWidth + padding;
+    const inactiveCount = options.length - 1;
 
-      let maxLabelWidth = 0;
-      options.forEach((opt) => {
-        if (opt.label) {
-          tempDiv.textContent = opt.label;
-          maxLabelWidth = Math.max(maxLabelWidth, tempDiv.offsetWidth);
-        }
-      });
-
-      containerWidth =
-        inactiveCount * iconOnlyWidth +
-        (iconWidth + maxLabelWidth + padding + 4);
-      document.body.removeChild(tempDiv);
+    let maxLabelWidth = 0;
+    for (const opt of options) {
+      if (!opt.label) continue;
+      tempDiv.textContent = opt.label;
+      maxLabelWidth = Math.max(maxLabelWidth, tempDiv.offsetWidth);
     }
+
+    containerWidth =
+      inactiveCount * iconOnlyWidth +
+      (iconWidth + maxLabelWidth + padding + 4) +
+      (closable ? CLOSE_WIDTH : 0);
+    document.body.removeChild(tempDiv);
   });
+  /**
+   * Classes of an option's cell: the option button, or the box holding it
+   * and its close button.
+   */
+  function cellClass(isSelected: boolean, isClosable: boolean) {
+    return cn(
+      "flex items-center text-b2 transition-all duration-300",
+      isClosable
+        ? "justify-between"
+        : {
+            "justify-center gap-1": true,
+            "px-3": size === Size.sm,
+            "px-4": size === Size.md
+          },
+      !isTrack && {
+        "h-full": true,
+        "border-t": isActiveIndicatorOnTop,
+        "border-b": !isActiveIndicatorOnTop,
+        "border-transparent hover:border-brs3 text-fgs3": !isSelected,
+        "border-fgs2": isSelected && !isAccentColor,
+        "border-aps1 text-aps1": isSelected && isAccentColor,
+        [`${bg(parentBgIndex)}`]: isSelected,
+        [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
+      },
+      isTrack && {
+        [$shape.radiusClass]: true,
+        "h-7": trackSize === Size.sm,
+        "h-8": trackSize === Size.md,
+        "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
+        "bg-bgs1 shadow-sm": isSelected,
+        "text-fgs1": isSelected && !isAccentColor,
+        "text-aps1": isSelected && isAccentColor
+      }
+    );
+  }
+
+  /**
+   * Closes the closable view and moves focus to the tab selected after it,
+   * so focus stays in the switcher whether a key or a click closed it.
+   */
+  function closeAndRefocus(from: Element) {
+    const tablist = from.closest('[role="tablist"]');
+    closable?.onClose();
+    tick().then(() =>
+      tablist?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus()
+    );
+  }
 </script>
 
 {#snippet moreContent(count: number)}
@@ -295,69 +380,91 @@
 )}
   {#each items as option (option.value)}
     {@const isSelected = selected === option.value}
-    <button
-      type="button"
-      tabindex={isMeasure ? -1 : undefined}
-      data-switcher-option={isMeasure && !isCompactMeasure ? "" : undefined}
-      data-switcher-compact={isCompactMeasure ? "" : undefined}
-      role={isTablist && !isMeasure ? "tab" : undefined}
-      aria-selected={isTablist ? isSelected : undefined}
-      aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
-      aria-label={option.label}
-      class={cn(
-        "flex items-center justify-center gap-1 text-b2 transition-all duration-300",
-        {
-          "px-3": size === Size.sm,
-          "px-4": size === Size.md
-        },
-        !isTrack && {
-          "h-full": true,
-          "border-t": isActiveIndicatorOnTop,
-          "border-b": !isActiveIndicatorOnTop,
-          "border-transparent hover:border-brs3 text-fgs3": !isSelected,
-          "border-fgs2": isSelected && !isAccentColor,
-          "border-aps1 text-aps1": isSelected && isAccentColor,
-          [`${bg(parentBgIndex)}`]: isSelected,
-          [`hover:${bg(parentBgIndex)}-striped`]: !isSelected
-        },
-        isTrack && {
-          [$shape.radiusClass]: true,
-          "h-7": trackSize === Size.sm,
-          "h-8": trackSize === Size.md,
-          "text-fgs3 hover:text-fgs1 hover:bg-bgs3-striped": !isSelected,
-          "bg-bgs1 shadow-sm": isSelected,
+    {@const isClosable = !isMeasure && closable?.value === option.value}
+    {#if isClosable && closable}
+      <div class={cn(cellClass(isSelected, true), "gap-1 pr-1")}>
+        {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, true)}
+        <Button
+          icon="cross"
+          style={ButtonStyle.GHOST}
+          size={Size.xs}
+          isSquare={true}
+          isHiddenFromAssistiveTech={true}
+          {parentBgIndex}
+          tooltip={`Close ${closable.label}`}
+          ariaLabel={`Close ${closable.label}`}
+          testId={closable.testId}
+          onclick={(event) => {
+            event.stopPropagation();
+            closeAndRefocus(event.currentTarget);
+          }}
+        />
+      </div>
+    {:else}
+      {@render optionButton(option, isSelected, isMeasure, isCompactMeasure, false)}
+    {/if}
+  {/each}
+{/snippet}
+
+{#snippet optionButton(
+  option: ISelectItem,
+  isSelected: boolean,
+  isMeasure: boolean,
+  isCompactMeasure: boolean,
+  isClosable: boolean
+)}
+  <button
+    type="button"
+    tabindex={isMeasure ? -1 : undefined}
+    data-switcher-option={isMeasure && !isCompactMeasure ? "" : undefined}
+    data-switcher-compact={isCompactMeasure ? "" : undefined}
+    role={isTablist && !isMeasure ? "tab" : undefined}
+    aria-selected={isTablist ? isSelected : undefined}
+    aria-pressed={!isTablist && !isMeasure ? isSelected : undefined}
+    aria-label={option.label}
+    aria-keyshortcuts={isClosable ? "Delete" : undefined}
+    onkeydown={(event) => {
+      if (isClosable && closable && (event.key === "Delete" || event.key === "Backspace")) {
+        event.preventDefault();
+        closeAndRefocus(event.currentTarget);
+      }
+    }}
+    class={isClosable
+      ? cn("flex items-center gap-1 h-full text-b2", {
+          "pl-3": size === Size.sm,
+          "pl-4": size === Size.md,
+          "text-fgs3": !isSelected,
           "text-fgs1": isSelected && !isAccentColor,
           "text-aps1": isSelected && isAccentColor
-        }
-      )}
-      onclick={() => {
-        selected = option.value;
-        emitSelect(option.value);
-      }}
-      use:tooltip={{
-        text: option.label,
-        delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
-      }}
-    >
-      {#if option.icon && typeof option.icon === "string"}
-        <Icon
-          icon={option.icon}
-          {size}
-          isFilled={isSelected}
-          class={cn({
-            "text-fgs1": isSelected && !isAccentColor,
-            "text-aps1": isSelected && isAccentColor,
-            "text-fgs2": !isSelected
-          })}
-        />
-      {/if}
-      {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(hasRenderedIcon(option) && (isCompactMeasure || (isSelected && isActiveLabelHidden && !isMeasure)))}
-        <span class="whitespace-nowrap">
-          {option.label}
-        </span>
-      {/if}
-    </button>
-  {/each}
+        })
+      : cellClass(isSelected, false)}
+    onclick={() => {
+      selected = option.value;
+      emitSelect(option.value);
+    }}
+    use:tooltip={{
+      text: option.label,
+      delay: isSelected || !isExpandOnActiveForIcon ? 1000 : 200
+    }}
+  >
+    {#if option.icon && typeof option.icon === "string"}
+      <Icon
+        icon={option.icon}
+        {size}
+        isFilled={isSelected}
+        class={cn({
+          "text-fgs1": isSelected && !isAccentColor,
+          "text-aps1": isSelected && isAccentColor,
+          "text-fgs2": !isSelected
+        })}
+      />
+    {/if}
+    {#if !isIconOnlyMode && option.label && (!isExpandOnActiveForIcon || selected === option.value) && !(hasRenderedIcon(option) && (isCompactMeasure || (isSelected && isActiveLabelHidden && !isMeasure)))}
+      <span class="whitespace-nowrap">
+        {option.label}
+      </span>
+    {/if}
+  </button>
 {/snippet}
 
 {#snippet track(items: ISelectItem[], isMeasure: boolean)}
@@ -369,7 +476,8 @@
     "items-center gap-1": isTrack,
     "p-0.5": isTrack && trackSize === Size.sm,
     "p-1": isTrack && trackSize === Size.md,
-    [bg(parentBgIndex + 1)]: isTrack && isTrackFilled,
+    [bg(parentBgIndex)]: isTrack && isTrackFilled && $shape.isFramed,
+    [bg(parentBgIndex + 1)]: isTrack && isTrackFilled && !$shape.isFramed,
     "rounded-full": $shape.isRounded,
     "rounded-lg": isTrack && !$shape.isRounded
   })}
@@ -378,7 +486,7 @@
       More sits beside the tablist, not inside it, so the tablist owns only
       tabs and the arrow keys reach the More menu once it is open.
     -->
-    <div class={trackClass}>
+    <div class={trackClass} data-ui-track={isCheckedTrack ? "" : undefined}>
       <div
         role={isTablist ? "tablist" : undefined}
         class={cn("grid grid-flow-col auto-cols-max", {
@@ -426,6 +534,7 @@
             : undefined}
       aria-label={isMeasure ? undefined : ariaLabel}
       data-switcher-track={isMeasure ? "" : undefined}
+      data-ui-track={!isMeasure && isCheckedTrack ? "" : undefined}
       class={trackClass}
       style:width={!isOverflowToMenu &&
       !isIconOnlyMode &&

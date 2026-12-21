@@ -1,3 +1,5 @@
+import { AvatarType } from "@21n/ui/elements/avatarPicker/avatar.type";
+
 /**
  * Turns a stored avatar `code` into plain text for rendering.
  *
@@ -45,4 +47,25 @@ export function avatarIconText(code: unknown): string {
 export function avatarEmojiText(code: unknown): string {
   if (typeof code !== "string") return "";
   return decodeNumericReferences(code);
+}
+
+/**
+ * Whether an avatar draws anything: an uploaded file, or an emoji or icon
+ * whose code renders as text. Stored avatars can be empty objects.
+ */
+export function isDrawableAvatar(avatar: unknown): boolean {
+  if (!avatar || typeof avatar !== "object") return false;
+  const value = avatar as {
+    type?: unknown;
+    code?: unknown;
+    file?: unknown;
+  };
+  if (typeof value.file === "string" && value.file) return true;
+  if (value.type === AvatarType.EMOJI) {
+    return avatarEmojiText(value.code) !== "";
+  }
+  if (value.type === AvatarType.ICON) {
+    return avatarIconText(value.code) !== "";
+  }
+  return false;
 }

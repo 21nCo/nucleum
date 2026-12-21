@@ -36,7 +36,9 @@ describe("AvatarRenderer with a stored avatar code", () => {
     const icon = render(AvatarRenderer, {
       props: { avatar: { type: AvatarType.ICON, isFilled: true, code: "&#XE88E" } }
     });
-    expect(icon.container.textContent?.trim()).toBe("\uE88E");
+    expect(
+      icon.container.querySelector("svg[data-phosphor-icon='info']")
+    ).not.toBeNull();
   });
 });
 

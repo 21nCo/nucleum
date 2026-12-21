@@ -4,7 +4,11 @@ import {
   resolveSurfaceContract
 } from "../../config/e2e.config";
 import { expect, test, type E2ESeed } from "../fixtures/e2e-test";
-import { ensureInAppOnHome, navigateToSurface } from "../utils/helpers";
+import {
+  ensureInAppOnHome,
+  navigateToSurface,
+  recordViewTabs
+} from "../utils/helpers";
 import { openResourceRecord } from "../utils/resource-matrix";
 import {
   blockExternalAuthRequests,
@@ -15,9 +19,7 @@ let e2eSeed: E2ESeed;
 const NOTE_PARAGRAPH = "A paragraph in the note body.";
 
 function selectedTab(page: Page) {
-  return page
-    .getByTestId("resource-context-tabs")
-    .locator('[role="tab"][aria-selected="true"]');
+  return recordViewTabs(page).locator('[role="tab"][aria-selected="true"]');
 }
 
 function skipWithoutNodes(projectName: string) {
@@ -58,9 +60,7 @@ test.describe("context zone overflow", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await ensureInAppOnHome(page);
     await openOverflowNote(page);
-    const tabs = page
-      .getByTestId("resource-context-tabs")
-      .locator('[role="tab"]');
+    const tabs = recordViewTabs(page).locator('[role="tab"]');
     await expect(tabs.first()).toBeVisible({ timeout: 15_000 });
     const total = await tabs.count();
     expect(

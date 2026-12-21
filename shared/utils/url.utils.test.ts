@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { isValidUrl, isUrlMatchPattern } from "@21n/shared-utils/url.utils";
+import {
+  isValidUrl,
+  isUrlMatchPattern,
+  resolveHostname
+} from "@21n/shared-utils/url.utils";
 
 describe("isValidUrl", () => {
   it("should return true for valid URLs", () => {
@@ -44,5 +48,18 @@ describe("isUrlMatchPattern", () => {
     expect(isUrlMatchPattern("javascript:alert(1)")).toBe(false);
     expect(isUrlMatchPattern("vbscript:alert(1)")).toBe(false);
     expect(isUrlMatchPattern("example .com")).toBe(false);
+  });
+});
+
+describe("resolveHostname", () => {
+  it("returns the host without a leading www.", () => {
+    expect(resolveHostname("https://www.example.org/a?b=1")).toBe("example.org");
+    expect(resolveHostname("https://gist.github.com/x")).toBe("gist.github.com");
+  });
+
+  it("returns undefined for a missing or unparseable link", () => {
+    expect(resolveHostname(undefined)).toBeUndefined();
+    expect(resolveHostname("")).toBeUndefined();
+    expect(resolveHostname("not a url")).toBeUndefined();
   });
 });

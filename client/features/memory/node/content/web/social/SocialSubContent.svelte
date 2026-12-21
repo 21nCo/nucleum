@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { navigation } from "@nucleum/shell/navigation/navigation";
-
   import { socialSubNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import type { INode } from "@nucleum/features/memory/node/node.type";
+  import OpenLinkButton from "@nucleum/features/memory/node/content/web/OpenLinkButton.svelte";
 
   let { node }: { node: INode } = $props();
 
@@ -23,39 +22,28 @@
     return platformMap[contentType] || "Social";
   }
 
-  function resolveUsername() {
-    if (!node.url) {
-      return node.body?.username || "unknown";
-    }
-
+  /**
+   * The group's handle as its link shows it: r/name for a subreddit, the
+   * name after /groups/ for a Facebook group. Undefined when the link holds
+   * no readable name, such as a LinkedIn group's number.
+   */
+  function resolveHandle(): string | undefined {
+    if (!node.url) return undefined;
     try {
-      const url = new URL(node.url);
-      const hostname = url.hostname.toLowerCase();
-      const pathname = url.pathname;
-
-      const cleanPath = pathname.split("?")[0].split("#")[0];
-
-      if (hostname.includes("reddit.com")) {
-        const match = cleanPath.match(/^\/r\/([^/]+)/);
-        return match ? match[1] : "unknown";
-      }
-
-      const pathSegments = cleanPath
+      const segments = new URL(node.url).pathname
         .split("/")
         .filter((segment) => segment.length > 0);
-      if (pathSegments.length > 0) {
-        const username = pathSegments[pathSegments[0] === "profile" ? 1 : 0];
-        if (username && username.startsWith("@")) {
-          return username.substring(1);
-        }
-        return username || "unknown";
+      if (segments[0] === "r" && segments[1]) return `r/${segments[1]}`;
+      if (segments[0] === "groups" && segments[1] && !/^\d+$/.test(segments[1])) {
+        return segments[1];
       }
     } catch (error) {
-      console.warn("Failed to parse profile URL:", node.url, error);
+      console.warn("Failed to parse group URL:", node.url, error);
     }
-
-    return node.body?.username || "unknown";
+    return undefined;
   }
+
+  const handle = $derived(resolveHandle());
 
   function getDisplayName() {
     return (
@@ -63,7 +51,8 @@
       node.body?.name ||
       node.body?.displayName ||
       node.metadata?.displayName ||
-      resolveUsername()
+      handle ||
+      platformDisplay
     );
   }
 
@@ -74,27 +63,18 @@
 
 <div class="flex justify-center items-center h-full w-full">
   <div
-    class="flex flex-col items-center gap-6 p-8 border border-fgs4 rounded-md hover:bg-bgs2 max-w-md"
-    role="button"
-    tabindex="0"
-    onclick={() => {
-      if (node.url) navigation.openLink(node.url);
-    }}
-    onkeydown={(event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        if (node.url) navigation.openLink(node.url);
-      }
-    }}
+    class="flex flex-col items-center gap-5 p-8 border border-brs2 bg-bgs1 rounded-md app-rounded:rounded-2xl max-w-md"
   >
     <div class="flex flex-col gap-1 text-center">
-      <div class="text-lg font-semibold">{getDisplayName()}</div>
-      <div class="text-b3 text-fgs3">@{resolveUsername()}</div>
+      <div class="text-h4 font-semibold text-fgs1">{getDisplayName()}</div>
+      {#if handle}<div class="text-b3 text-fgs3">{handle}</div>{/if}
       <div class="text-b4 text-fgs2">{platformDisplay}</div>
     </div>
 
     {#if getBio()}
-      <div class="text-center text-b3 max-w-xs">{getBio()}</div>
+      <div class="text-center text-b3 text-fgs2 max-w-xs">{getBio()}</div>
     {/if}
+
+    <OpenLinkButton url={node.url} label={`Open ${platformDisplay}`} isBoxed={false} />
   </div>
 </div>
