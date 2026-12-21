@@ -19,7 +19,8 @@ const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
 const BATCH_SIZE = 100;
-const MAX_BATCHES = 20;
+const MAX_FILE_DELETIONS_PER_RUN = 200;
+const MAX_UPLOAD_BATCHES = 5;
 
 /** What happened to one pending purge in a run. */
 export type AccountPurgeOutcome = 'purged' | 'continuing' | 'waiting' | 'dropped' | 'retrying';
@@ -64,8 +65,9 @@ export interface CreateAccountPurgesInput {
  * deletes every FileFn file the account owns with its stored objects and its
  * completed upload sessions, and clears its pending file deletions. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
- * report nothing left. A run that deletes a batch limit of files or uploads
- * continues on the next run without counting a failure; any failure is
+ * report nothing left. A run deletes at most 200 files across all its purges;
+ * a purge cut short by that budget or its upload batch limit continues on the
+ * next run without counting a failure; any failure is
  * retried with exponential backoff.
  */
 export interface AccountPurges {
@@ -114,29 +116,34 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
 
   /**
    * Deletes the owner's files, then its completed uploads, a batch at a time.
-   * Returns false when the run's batch limit was reached with more left; the
-   * next run resumes where this one stopped.
+   * File deletions draw on `budget`, shared by every purge of one run so the
+   * run stays well inside the Worker's subrequest limit (FileFn drops an
+   * object delete that fails). Returns false when the budget or the upload
+   * batch limit was reached with more left; the next run resumes there.
    */
-  const deleteOwnedFiles = async (principalId: string): Promise<boolean> => {
+  const deleteOwnedFiles = async (
+    principalId: string,
+    budget: { files: number }
+  ): Promise<boolean> => {
     const files = await input.getFiles();
     if (!files) return true;
-    for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
-      const fileIds = await files.owned.listFileIds(principalId, BATCH_SIZE);
-      if (fileIds.length === 0) {
-        for (; batch < MAX_BATCHES; batch += 1) {
-          if ((await files.owned.deleteCompletedUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
-            return true;
-          }
-        }
-        return false;
-      }
+    for (;;) {
+      if (budget.files <= 0) return false;
+      const fileIds = await files.owned.listFileIds(principalId, Math.min(BATCH_SIZE, budget.files));
+      if (fileIds.length === 0) break;
       if (!files.fileFn) {
         throw new Error('FileFn storage is not configured in a region holding files');
       }
       for (const fileId of fileIds) {
+        budget.files -= 1;
         if ((await deleteOwnedFile(files.fileFn, { principalId, fileId })) === 'kept') {
           throw new Error(`FileFn refused to delete a file ${principalId} owns`);
         }
+      }
+    }
+    for (let batch = 0; batch < MAX_UPLOAD_BATCHES; batch += 1) {
+      if ((await files.owned.deleteCompletedUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
+        return true;
       }
     }
     return false;
@@ -166,7 +173,8 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   const purgeOne = async (
     database: Adapter,
     row: Record<string, unknown>,
-    leaseUntil: number
+    leaseUntil: number,
+    budget: { files: number }
   ): Promise<AccountPurgeOutcome> => {
     const principalId = String(row.principalId);
     const createdAt = Number(row.createdAt);
@@ -197,7 +205,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         return 'waiting';
       }
       await eraseUntilEmpty(String(row.namespace));
-      if (!(await deleteOwnedFiles(principalId))) {
+      if (!(await deleteOwnedFiles(principalId, budget))) {
         await settleClaimed(database, claimed, { nextAttemptAt: now() });
         return 'continuing';
       }
@@ -307,10 +315,11 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       const result: AccountPurgeRunResult = {
         purged: 0, continuing: 0, waiting: 0, dropped: 0, retrying: 0
       };
+      const budget = { files: MAX_FILE_DELETIONS_PER_RUN };
       for (const row of rows) {
         const leaseUntil = await claim(database, row);
         if (leaseUntil === null) continue;
-        result[await purgeOne(database, row, leaseUntil)] += 1;
+        result[await purgeOne(database, row, leaseUntil, budget)] += 1;
       }
       return result;
     }

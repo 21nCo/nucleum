@@ -945,6 +945,35 @@ describe('deleted account purge', () => {
     expect(await pendingDeletions(fixture)).toEqual([]);
   });
 
+  it('spreads a large account over several runs without counting a failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fixture = createFixture();
+    const deleted = await createAccountWithData(fixture);
+    const extraFileIds = Array.from({ length: 200 }, () => `file_${randomUUID()}`);
+    for (const fileId of extraFileIds) {
+      await createFileFnFile(fixture, fileId, deleted.principalId);
+    }
+    expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    expect((await fixture.harness.services.runAccountPurges()).waiting).toBe(1);
+    passSettleDelay();
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, continuing: 1, waiting: 0, dropped: 0, retrying: 0
+    });
+    expect(fixture.deletedKeys).toHaveLength(200);
+    expect(await pendingPurges(fixture)).toEqual([
+      expect.objectContaining({ attempts: 0, lastError: null })
+    ]);
+
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 1, continuing: 0, waiting: 0, dropped: 0, retrying: 0
+    });
+    for (const fileId of [...deleted.fileIds, ...extraFileIds]) {
+      expect(await fileExists(fixture, fileId)).toBe(false);
+    }
+    expect(await pendingPurges(fixture)).toEqual([]);
+  });
+
   it('keeps retrying while a region holding the account files has no storage configured', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const fileDatabase = memoryAdapter({ debug: false });
