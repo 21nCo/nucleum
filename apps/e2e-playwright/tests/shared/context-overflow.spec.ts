@@ -207,11 +207,12 @@ test.describe("context zone overflow", () => {
     await controls.getByRole("button", { name: "Year", exact: true }).click();
 
     let narrowestInlineScale: number | undefined;
-    for (let width = 1600; width >= 990; width -= 10) {
+    for (let width = 990; width <= 1600; width += 10) {
       await page.setViewportSize({ width, height: 900 });
-      const level = await settledCalendarLevel(page);
-      if (level === "4") break;
-      if (level === "3") narrowestInlineScale = width;
+      if ((await settledCalendarLevel(page)) === "3") {
+        narrowestInlineScale = width;
+        break;
+      }
     }
     expect(narrowestInlineScale).toBeDefined();
     await page.setViewportSize({ width: narrowestInlineScale!, height: 900 });
