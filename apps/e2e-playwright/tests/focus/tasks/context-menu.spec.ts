@@ -161,13 +161,14 @@ test("from record page - direct task controls replace the thumbnail context menu
     test.info().project.name,
     "task"
   );
+  const record = getResourceRecordSurface(page);
   for (const controlName of contract.recordControlNames) {
     await expect(
-      page.getByRole("button", { name: controlName }).filter({ visible: true })
+      record
+        .getByRole("button", { name: controlName })
+        .filter({ visible: true })
     ).toBeVisible({ timeout: 8_000 });
   }
-  await expect(
-    getResourceRecordSurface(page).getByTestId(`task-checkbox:${task.id}`)
-  ).toBeVisible();
+  await expect(record.getByTestId(`task-checkbox:${task.id}`)).toBeVisible();
   await expect(getResourceRecordContextMenuTrigger(page)).toHaveCount(0);
 });
