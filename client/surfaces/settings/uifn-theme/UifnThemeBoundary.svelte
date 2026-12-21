@@ -2,14 +2,13 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { mountTheme } from "@uifn/theme";
   import appearanceStore, {
     fallBackTypefaceString
   } from "@nucleum/shared-state/appearance/appearance.store";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
-    formatUifnTokensStyle,
-    mapNucleumAppearanceToUifnTokens,
-    resolveUifnThemeMode,
+    createNucleumUifnTheme,
     type NucleumAppearanceInput
   } from "./uifn-theme";
 
@@ -25,6 +24,8 @@
     testId?: string;
   } = $props();
 
+  let boundaryElement = $state<HTMLDivElement | null>(null);
+
   const resolvedInput = $derived<NucleumAppearanceInput | null>(
     appearanceOverride !== undefined
       ? appearanceOverride
@@ -39,17 +40,23 @@
         }
   );
 
-  const mode = $derived(resolveUifnThemeMode(resolvedInput));
-  const tokens = $derived(mapNucleumAppearanceToUifnTokens(resolvedInput));
-  const inlineStyle = $derived(formatUifnTokensStyle(tokens));
+  const theme = $derived(createNucleumUifnTheme(resolvedInput));
+
+  $effect(() => {
+    const root = boundaryElement;
+    if (!root) return;
+    const mounted = mountTheme(theme, { root });
+    return () => {
+      mounted.unmount();
+    };
+  });
 </script>
 
 <div
+  bind:this={boundaryElement}
   class={className || undefined}
   data-testid={testId}
   data-uifn-theme-boundary="true"
-  data-uifn-theme={mode}
-  style={inlineStyle}
 >
   {@render children?.()}
 </div>

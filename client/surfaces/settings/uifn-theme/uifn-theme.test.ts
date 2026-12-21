@@ -1,28 +1,37 @@
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getTheme, mountTheme, themeToVars } from "@uifn/theme";
+import { createThemeFromPalette } from "@uifn/theme/palette";
 import { Theme, type ColorScheme } from "@21n/theme/appearance.type";
-import { AppStyle } from "@21n/theme/app-style";
+import { AppStyle, resolveAppStyleTokens } from "@21n/theme/app-style";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import {
   DEFAULT_UIFN_DARK_COLORS,
+  DEFAULT_UIFN_DARK_COLOR_SCHEME_ID,
   DEFAULT_UIFN_FONT_FAMILY,
   DEFAULT_UIFN_LIGHT_COLORS,
+  DEFAULT_UIFN_LIGHT_COLOR_SCHEME_ID,
   DEFAULT_UIFN_THEME_MODE,
+  DEFAULT_UIFN_THEME_NAME,
   DEFAULT_UIFN_TOKENS,
-  UIFN_TOKEN_NAMES,
-  formatUifnTokensStyle,
+  UIFN_FULL_RADIUS,
+  UIFN_MIN_TEXT_CONTRAST,
+  createNucleumUifnTheme,
+  mapNucleumAppearanceToUifnPalette,
   mapNucleumAppearanceToUifnTokens,
-  resolveUifnThemeMode
+  normalizeNucleumColorToUifnColor,
+  resolveUifnThemeMode,
+  uifnContrastRatio
 } from "./uifn-theme";
 import UifnThemeBoundary from "./UifnThemeBoundary.svelte";
 
 const allColorSchemes = colorSchemes as ColorScheme[];
 const lightBlueScheme = allColorSchemes.find(
-  (scheme) => scheme.id === "colorscheme:clean_tidyblue_light"
+  (scheme) => scheme.id === DEFAULT_UIFN_LIGHT_COLOR_SCHEME_ID
 )!;
 const darkBlueScheme = allColorSchemes.find(
-  (scheme) => scheme.id === "colorscheme:clean_tidyblue_dark"
+  (scheme) => scheme.id === DEFAULT_UIFN_DARK_COLOR_SCHEME_ID
 )!;
 const darkOxideScheme = allColorSchemes.find(
   (scheme) => scheme.id === "colorscheme:clean_tidyoxide_dark"
@@ -31,8 +40,24 @@ const darkSolarizedScheme = allColorSchemes.find(
   (scheme) => scheme.id === "colorscheme:clean_solarized_dark"
 )!;
 
+const firstPartyLightKeys = Object.keys(
+  themeToVars(getTheme("uifn-light"))
+).sort();
+const firstPartyDarkKeys = Object.keys(
+  themeToVars(getTheme("uifn-dark"))
+).sort();
+const packagePaletteKeys = Object.keys(
+  themeToVars(
+    createThemeFromPalette({
+      name: DEFAULT_UIFN_THEME_NAME,
+      light: mapNucleumAppearanceToUifnPalette(null, Theme.LIGHT),
+      dark: mapNucleumAppearanceToUifnPalette(null, Theme.DARK)
+    }).light
+  )
+).sort();
+
 describe("mapNucleumAppearanceToUifnTokens", () => {
-  it("maps light and dark appearance to a complete, distinct --uifn-* token set", () => {
+  it("emits the complete @uifn/theme@0.0.14 token set for light and dark appearance", () => {
     const lightTokens = mapNucleumAppearanceToUifnTokens({
       theme: Theme.LIGHT,
       colorScheme: lightBlueScheme,
@@ -44,52 +69,106 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       appStyle: AppStyle.Boxed
     });
 
-    expect(UIFN_TOKEN_NAMES.length).toBeGreaterThanOrEqual(80);
-    for (const tokenName of UIFN_TOKEN_NAMES) {
-      expect(tokenName.startsWith("--uifn-")).toBe(true);
-      expect(lightTokens[tokenName]).toBeTruthy();
-      expect(darkTokens[tokenName]).toBeTruthy();
+    const lightKeys = Object.keys(lightTokens).sort();
+    const darkKeys = Object.keys(darkTokens).sort();
+
+    expect(lightKeys).toEqual(packagePaletteKeys);
+    expect(darkKeys).toEqual(packagePaletteKeys);
+
+    for (const tokenName of firstPartyLightKeys) {
+      expect(lightTokens[tokenName as `--uifn-${string}`]).toBeTruthy();
+    }
+    for (const tokenName of firstPartyDarkKeys) {
+      expect(darkTokens[tokenName as `--uifn-${string}`]).toBeTruthy();
     }
 
+    expect(lightTokens["--uifn-color-info-solid"]).toBeTruthy();
+    expect(lightTokens["--uifn-color-accent-border"]).toBeTruthy();
+    expect(lightTokens["--uifn-color-overlay-scrim"]).toBeTruthy();
+    expect(lightTokens["--uifn-color-focus-ring"]).toBeTruthy();
+    expect(lightTokens["--uifn-color-text-subtle"]).toBeTruthy();
+    expect(lightTokens["--uifn-color-custom-emphasis"]).toBeTruthy();
+
     expect(lightTokens["--uifn-color-surface-canvas"]).toBe(
-      lightBlueScheme.colors.bgs1
+      normalizeNucleumColorToUifnColor(lightBlueScheme.colors.bgs1, "#ffffff")
     );
     expect(darkTokens["--uifn-color-surface-canvas"]).toBe(
-      darkBlueScheme.colors.bgs1
+      normalizeNucleumColorToUifnColor(darkBlueScheme.colors.bgs1, "#000000")
     );
     expect(lightTokens["--uifn-color-surface-canvas"]).not.toBe(
       darkTokens["--uifn-color-surface-canvas"]
     );
     expect(lightTokens["--uifn-color-text-primary"]).toBe(
-      lightBlueScheme.colors.fgs1
+      normalizeNucleumColorToUifnColor(lightBlueScheme.colors.fgs1, "#000000")
     );
     expect(darkTokens["--uifn-color-text-primary"]).toBe(
-      darkBlueScheme.colors.fgs1
-    );
-    expect(lightTokens["--uifn-color-accent-contrast"]).toBe(
-      lightBlueScheme.colors.bgs1
-    );
-    expect(darkTokens["--uifn-color-accent-contrast"]).toBe(
-      darkBlueScheme.colors.fgs1
-    );
-    expect(lightTokens["--uifn-elevation-shadow-md"]).not.toBe(
-      darkTokens["--uifn-elevation-shadow-md"]
+      normalizeNucleumColorToUifnColor(darkBlueScheme.colors.fgs1, "#ffffff")
     );
   });
 
-  it("produces a complete non-empty token set for every defined Nucleum color scheme", () => {
+  it("produces the complete validated token set with >=4.5:1 semantic label contrast for every Nucleum color scheme", () => {
+    const semanticPairs = [
+      ["--uifn-color-accent-contrast", "--uifn-color-accent-solid"],
+      ["--uifn-color-danger-contrast", "--uifn-color-danger-solid"],
+      ["--uifn-color-warning-contrast", "--uifn-color-warning-solid"],
+      ["--uifn-color-success-contrast", "--uifn-color-success-solid"],
+      ["--uifn-color-info-contrast", "--uifn-color-info-solid"]
+    ] as const;
+
     for (const scheme of allColorSchemes) {
       const tokens = mapNucleumAppearanceToUifnTokens({
         theme: scheme.isDark ? Theme.DARK : Theme.LIGHT,
         colorScheme: scheme
       });
-      for (const tokenName of UIFN_TOKEN_NAMES) {
-        expect(tokens[tokenName]).toBeTruthy();
+      expect(Object.keys(tokens).sort()).toEqual(packagePaletteKeys);
+      for (const tokenName of packagePaletteKeys) {
+        expect(tokens[tokenName as `--uifn-${string}`]).toBeTruthy();
+      }
+      for (const [labelToken, fillToken] of semanticPairs) {
+        const ratio = uifnContrastRatio(tokens[labelToken], tokens[fillToken]);
+        expect(ratio).not.toBeNull();
+        expect(ratio!).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
       }
     }
   });
 
-  it("respects isActiveFgFg and isNeverFgFg for accent contrast", () => {
+  it("reads the fallback palettes from the default Nucleum color schemes", () => {
+    const lightColors: Record<string, string | undefined> =
+      lightBlueScheme.colors;
+    const darkColors: Record<string, string | undefined> =
+      darkBlueScheme.colors;
+
+    for (const [key, value] of Object.entries(DEFAULT_UIFN_LIGHT_COLORS)) {
+      expect(value).toBe(lightColors[key]);
+    }
+    for (const [key, value] of Object.entries(DEFAULT_UIFN_DARK_COLORS)) {
+      expect(value).toBe(darkColors[key]);
+    }
+  });
+
+  it.each([
+    ["colorscheme:clean_tidyred_dark", Theme.DARK],
+    ["colorscheme:clean_tidyiris_light", Theme.LIGHT]
+  ] as const)(
+    "produces distinct depth-3 and depth-4 surfaces when %s omits bgs5",
+    (schemeId, theme) => {
+      const scheme = allColorSchemes.find(
+        (candidate) => candidate.id === schemeId
+      )!;
+      const tokens = mapNucleumAppearanceToUifnTokens({
+        theme,
+        colorScheme: scheme
+      });
+
+      expect(tokens["--uifn-color-surface-depth-3"]).toBeTruthy();
+      expect(tokens["--uifn-color-surface-depth-4"]).toBeTruthy();
+      expect(tokens["--uifn-color-surface-depth-4"]).not.toBe(
+        tokens["--uifn-color-surface-depth-3"]
+      );
+    }
+  );
+
+  it("respects isActiveFgFg and isNeverFgFg when choosing accent contrast tokens", () => {
     const oxideTokens = mapNucleumAppearanceToUifnTokens({
       theme: Theme.DARK,
       colorScheme: darkOxideScheme
@@ -99,15 +178,33 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       colorScheme: darkSolarizedScheme
     });
 
-    expect(oxideTokens["--uifn-color-accent-contrast"]).toBe(
-      darkOxideScheme.colors.bgs1
-    );
-    expect(solarizedTokens["--uifn-color-accent-contrast"]).toBe(
-      darkSolarizedScheme.colors.bgs1
-    );
+    expect(
+      uifnContrastRatio(
+        oxideTokens["--uifn-color-accent-contrast"],
+        oxideTokens["--uifn-color-accent-solid"]
+      )!
+    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+    expect(
+      uifnContrastRatio(
+        solarizedTokens["--uifn-color-accent-contrast"],
+        solarizedTokens["--uifn-color-accent-solid"]
+      )!
+    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+    expect(
+      uifnContrastRatio(
+        oxideTokens["--uifn-color-accent-text"],
+        oxideTokens["--uifn-color-accent-subtle"]
+      )!
+    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+    expect(
+      uifnContrastRatio(
+        solarizedTokens["--uifn-color-accent-text"],
+        solarizedTokens["--uifn-color-accent-subtle"]
+      )!
+    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
   });
 
-  it("maps app style and typeface preferences per mode", () => {
+  it("derives radius tokens from resolveAppStyleTokens and typeface preferences per mode", () => {
     const roundedDark = mapNucleumAppearanceToUifnTokens({
       theme: Theme.DARK,
       colorScheme: darkBlueScheme,
@@ -116,6 +213,11 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       typeface: "Sen",
       darkTypeface: "Space Grotesk",
       fallbackTypeface: "system-ui, sans-serif"
+    });
+    const semiLight = mapNucleumAppearanceToUifnTokens({
+      theme: Theme.LIGHT,
+      colorScheme: lightBlueScheme,
+      appStyle: AppStyle.Semi
     });
     const boxedLight = mapNucleumAppearanceToUifnTokens({
       theme: Theme.LIGHT,
@@ -127,8 +229,23 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       fallbackTypeface: "system-ui, sans-serif"
     });
 
-    expect(roundedDark["--uifn-radius-md"]).toBe("10px");
-    expect(boxedLight["--uifn-radius-md"]).toBe("6px");
+    const rounded = resolveAppStyleTokens(AppStyle.Rounded);
+    const semi = resolveAppStyleTokens(AppStyle.Semi);
+    const boxed = resolveAppStyleTokens(AppStyle.Boxed);
+
+    expect(roundedDark["--uifn-radius-sm"]).toBe(rounded["--app-control-radius"]);
+    expect(roundedDark["--uifn-radius-md"]).toBe(rounded["--app-control-radius"]);
+    expect(roundedDark["--uifn-radius-lg"]).toBe(rounded["--app-panel-radius"]);
+    expect(roundedDark["--uifn-radius-xl"]).toBe(rounded["--app-panel-radius"]);
+    expect(roundedDark["--uifn-radius-full"]).toBe(UIFN_FULL_RADIUS);
+
+    expect(semiLight["--uifn-radius-md"]).toBe(semi["--app-control-radius"]);
+    expect(semiLight["--uifn-radius-lg"]).toBe(semi["--app-panel-radius"]);
+
+    expect(boxedLight["--uifn-radius-md"]).toBe(boxed["--app-control-radius"]);
+    expect(boxedLight["--uifn-radius-lg"]).toBe(boxed["--app-panel-radius"]);
+    expect(boxedLight["--uifn-radius-full"]).toBe(UIFN_FULL_RADIUS);
+
     expect(roundedDark["--uifn-typography-family-sans"]).toBe(
       "Space Grotesk, system-ui, sans-serif"
     );
@@ -149,10 +266,16 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       const tokens = mapNucleumAppearanceToUifnTokens(input);
       expect(tokens).toEqual(DEFAULT_UIFN_TOKENS);
       expect(tokens["--uifn-color-surface-canvas"]).toBe(
-        DEFAULT_UIFN_LIGHT_COLORS.bgs1
+        normalizeNucleumColorToUifnColor(
+          DEFAULT_UIFN_LIGHT_COLORS.bgs1,
+          "#ffffff"
+        )
       );
       expect(tokens["--uifn-color-text-primary"]).toBe(
-        DEFAULT_UIFN_LIGHT_COLORS.fgs1
+        normalizeNucleumColorToUifnColor(
+          DEFAULT_UIFN_LIGHT_COLORS.fgs1,
+          "#000000"
+        )
       );
       expect(tokens["--uifn-typography-family-sans"]).toBe(
         DEFAULT_UIFN_FONT_FAMILY
@@ -166,10 +289,10 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       colorScheme: null
     });
     expect(missingScheme["--uifn-color-surface-canvas"]).toBe(
-      DEFAULT_UIFN_DARK_COLORS.bgs1
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_DARK_COLORS.bgs1, "#000000")
     );
     expect(missingScheme["--uifn-color-text-primary"]).toBe(
-      DEFAULT_UIFN_DARK_COLORS.fgs1
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_DARK_COLORS.fgs1, "#ffffff")
     );
 
     const partialScheme = mapNucleumAppearanceToUifnTokens({
@@ -184,27 +307,25 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       }
     });
     expect(partialScheme["--uifn-color-surface-canvas"]).toBe(
-      "hsl(240 10% 8%)"
+      normalizeNucleumColorToUifnColor("hsl(240 10% 8%)", "#000000")
     );
     expect(partialScheme["--uifn-color-text-primary"]).toBe(
-      DEFAULT_UIFN_DARK_COLORS.fgs1
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_DARK_COLORS.fgs1, "#ffffff")
     );
     expect(partialScheme["--uifn-color-accent-solid"]).toBe(
-      DEFAULT_UIFN_DARK_COLORS.aps1
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_DARK_COLORS.aps1, "#000000")
     );
   });
 
-  it("sanitizes unsafe values during inline style serialization", () => {
-    const tampered = {
-      ...DEFAULT_UIFN_TOKENS,
-      "--uifn-color-surface-canvas": "red; --colors-bgs1: black"
-    };
-    const serialized = formatUifnTokensStyle(tampered);
-
-    expect(serialized).toContain(
-      `--uifn-color-surface-canvas:${DEFAULT_UIFN_TOKENS["--uifn-color-surface-canvas"]};`
+  it("falls back to DEFAULT_UIFN_FONT_FAMILY when typeface input is unsafe or invalid", () => {
+    const tokens = mapNucleumAppearanceToUifnTokens({
+      theme: Theme.LIGHT,
+      colorScheme: lightBlueScheme,
+      typeface: 'BadFont; --colors-bgs1: black'
+    });
+    expect(tokens["--uifn-typography-family-sans"]).toBe(
+      DEFAULT_UIFN_FONT_FAMILY
     );
-    expect(serialized).not.toContain("--colors-bgs1");
   });
 });
 
@@ -233,13 +354,18 @@ describe("UifnThemeBoundary", () => {
     document.documentElement.style.removeProperty("--app-control-radius");
   });
 
-  it("scopes --uifn-* tokens to the wrapper without mutating app chrome variables", async () => {
-    render(UifnThemeBoundary);
+  it("mounts, updates, and unmounts scoped tokens via mountTheme without mutating app chrome", async () => {
+    const { unmount } = render(UifnThemeBoundary);
     const boundary = screen.getByTestId("uifn-theme-boundary");
 
     expect(boundary.getAttribute("data-uifn-theme-boundary")).toBe("true");
-    expect(boundary.getAttribute("data-uifn-theme")).toBe(Theme.LIGHT);
-    for (const tokenName of UIFN_TOKEN_NAMES) {
+    await waitFor(() =>
+      expect(boundary.getAttribute("data-uifn-theme")).toBe(
+        `${DEFAULT_UIFN_THEME_NAME}-light`
+      )
+    );
+
+    for (const tokenName of firstPartyLightKeys) {
       expect(boundary.style.getPropertyValue(tokenName)).toBeTruthy();
       expect(document.documentElement.style.getPropertyValue(tokenName)).toBe(
         ""
@@ -247,18 +373,11 @@ describe("UifnThemeBoundary", () => {
       expect(document.body.style.getPropertyValue(tokenName)).toBe("");
     }
     expect(boundary.style.getPropertyValue("--uifn-color-surface-canvas")).toBe(
-      lightBlueScheme.colors.bgs1
+      normalizeNucleumColorToUifnColor(lightBlueScheme.colors.bgs1, "#ffffff")
     );
     expect(boundary.style.getPropertyValue("--uifn-color-text-primary")).toBe(
-      lightBlueScheme.colors.fgs1
+      normalizeNucleumColorToUifnColor(lightBlueScheme.colors.fgs1, "#000000")
     );
-
-    expect(
-      document.documentElement.style.getPropertyValue("--uifn-color-surface-canvas")
-    ).toBe("");
-    expect(
-      document.body.style.getPropertyValue("--uifn-color-surface-canvas")
-    ).toBe("");
     expect(
       document.documentElement.style.getPropertyValue("--colors-bgs1")
     ).toBe("255 255 255");
@@ -268,28 +387,100 @@ describe("UifnThemeBoundary", () => {
     expect(
       document.documentElement.style.getPropertyValue("--app-control-radius")
     ).toBe("6px");
-    expect(boundary.style.getPropertyValue("--colors-bgs1")).toBe("");
-    expect(boundary.style.getPropertyValue("--app-control-radius")).toBe("");
+
+    boundary.style.setProperty("--custom-wrapper-var", "preserve-me");
 
     appearance.switchTheme(Theme.DARK);
     await waitFor(() =>
-      expect(boundary.getAttribute("data-uifn-theme")).toBe(Theme.DARK)
+      expect(boundary.getAttribute("data-uifn-theme")).toBe(
+        `${DEFAULT_UIFN_THEME_NAME}-dark`
+      )
     );
     expect(boundary.style.getPropertyValue("--uifn-color-surface-canvas")).toBe(
-      darkBlueScheme.colors.bgs1
+      normalizeNucleumColorToUifnColor(darkBlueScheme.colors.bgs1, "#000000")
     );
     expect(boundary.style.getPropertyValue("--uifn-color-text-primary")).toBe(
-      darkBlueScheme.colors.fgs1
+      normalizeNucleumColorToUifnColor(darkBlueScheme.colors.fgs1, "#ffffff")
+    );
+    expect(boundary.style.getPropertyValue("--custom-wrapper-var")).toBe(
+      "preserve-me"
     );
     expect(
       document.documentElement.style.getPropertyValue("--colors-bgs1")
     ).toBe("255 255 255");
     expect(
-      document.documentElement.style.getPropertyValue("--uifn-color-surface-canvas")
+      document.documentElement.style.getPropertyValue(
+        "--uifn-color-surface-canvas"
+      )
     ).toBe("");
+
+    unmount();
+
+    expect(boundary.getAttribute("data-uifn-theme")).toBeNull();
+    for (const tokenName of firstPartyLightKeys) {
+      expect(boundary.style.getPropertyValue(tokenName)).toBe("");
+    }
+    expect(boundary.style.getPropertyValue("--custom-wrapper-var")).toBe(
+      "preserve-me"
+    );
+    expect(
+      document.documentElement.style.getPropertyValue("--colors-bgs1")
+    ).toBe("255 255 255");
+    expect(
+      document.documentElement.style.getPropertyValue("--app-control-radius")
+    ).toBe("6px");
   });
 
-  it("falls back to named defaults when passed a null appearance override", () => {
+  it("restores pre-existing inline --uifn-* values and data-uifn-theme attribute on unmount", () => {
+    const wrapper = document.createElement("div");
+    wrapper.setAttribute("data-uifn-theme", "prior-theme");
+    wrapper.style.setProperty("--uifn-color-surface-canvas", "#123456");
+    wrapper.style.setProperty("--uifn-radius-md", "2px");
+    wrapper.style.setProperty("--custom-host-var", "keep");
+    document.body.appendChild(wrapper);
+
+    try {
+      const mountedLight = mountTheme(
+        createNucleumUifnTheme({
+          theme: Theme.LIGHT,
+          colorScheme: lightBlueScheme,
+          appStyle: AppStyle.Boxed
+        }),
+        { root: wrapper }
+      );
+      expect(wrapper.getAttribute("data-uifn-theme")).toBe(
+        `${DEFAULT_UIFN_THEME_NAME}-light`
+      );
+      expect(wrapper.style.getPropertyValue("--uifn-color-surface-canvas")).toBe(
+        normalizeNucleumColorToUifnColor(lightBlueScheme.colors.bgs1, "#ffffff")
+      );
+      expect(wrapper.style.getPropertyValue("--uifn-radius-md")).toBe(
+        resolveAppStyleTokens(AppStyle.Boxed)["--app-control-radius"]
+      );
+      expect(wrapper.style.getPropertyValue("--uifn-color-info-solid")).toBeTruthy();
+      expect(
+        document.documentElement.style.getPropertyValue(
+          "--uifn-color-surface-canvas"
+        )
+      ).toBe("");
+
+      mountedLight.unmount();
+
+      expect(wrapper.getAttribute("data-uifn-theme")).toBe("prior-theme");
+      expect(wrapper.style.getPropertyValue("--uifn-color-surface-canvas")).toBe(
+        "#123456"
+      );
+      expect(wrapper.style.getPropertyValue("--uifn-radius-md")).toBe("2px");
+      expect(wrapper.style.getPropertyValue("--uifn-color-info-solid")).toBe(
+        ""
+      );
+      expect(wrapper.style.getPropertyValue("--custom-host-var")).toBe("keep");
+    } finally {
+      wrapper.remove();
+    }
+  });
+
+  it("falls back to named defaults when passed a null appearance override", async () => {
     render(UifnThemeBoundary, {
       props: {
         appearance: null,
@@ -298,11 +489,13 @@ describe("UifnThemeBoundary", () => {
     });
     const boundary = screen.getByTestId("fallback-boundary");
 
-    expect(boundary.getAttribute("data-uifn-theme")).toBe(
-      DEFAULT_UIFN_THEME_MODE
+    await waitFor(() =>
+      expect(boundary.getAttribute("data-uifn-theme")).toBe(
+        `${DEFAULT_UIFN_THEME_NAME}-${DEFAULT_UIFN_THEME_MODE}`
+      )
     );
     expect(boundary.style.getPropertyValue("--uifn-color-surface-canvas")).toBe(
-      DEFAULT_UIFN_LIGHT_COLORS.bgs1
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_LIGHT_COLORS.bgs1, "#ffffff")
     );
     expect(
       boundary.style.getPropertyValue("--uifn-typography-family-sans")

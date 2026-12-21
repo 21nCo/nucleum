@@ -1,9 +1,16 @@
+import { themeToVars } from "@uifn/theme";
+import {
+  createThemeFromPalette,
+  type PaletteFoundations,
+  type ThemePalette
+} from "@uifn/theme/palette";
 import {
   Theme,
   type ColorScheme,
   type ColorSchemeColors
 } from "@21n/theme/appearance.type";
-import { AppStyle } from "@21n/theme/app-style";
+import { resolveAppStyleTokens } from "@21n/theme/app-style";
+import colorSchemes from "@21n/theme/colorschemes.json";
 import { resolveIfActiveFgFg } from "@21n/theme/color-presentation";
 import {
   DEFAULT_TYPEFACE,
@@ -15,7 +22,7 @@ import {
 /** Theme polarity supported by the UIfn token bridge. */
 export type UifnThemeMode = Theme;
 
-/** Color palette keys read from a Nucleum color scheme, including extended depth and border shades. */
+/** Color palette keys read from a Nucleum color scheme, including extended border and danger shades. */
 export type NucleumBridgeColorPalette = ColorSchemeColors & {
   bgs5?: string;
   brs4?: string;
@@ -38,182 +45,254 @@ export type NucleumAppearanceInput = AppearanceModeFields & {
   fallbackTypeface?: string | null;
 };
 
+/** Theme name prefix passed to `@uifn/theme` `createThemeFromPalette`. */
+export const DEFAULT_UIFN_THEME_NAME = "nucleum";
+
 /** Default theme mode used when the incoming appearance theme is missing or unrecognized. */
 export const DEFAULT_UIFN_THEME_MODE: UifnThemeMode = Theme.LIGHT;
 
-/** Default light palette aligned with Nucleum's default light color scheme (`clean_tidyblue_light`). */
-export const DEFAULT_UIFN_LIGHT_COLORS = {
-  bgs1: "hsl(0 0% 100%)",
-  bgs2: "hsl(228 26% 98%)",
-  bgs3: "hsl(228 26% 95%)",
-  bgs4: "hsl(228 26% 93%)",
-  bgs5: "hsl(228 26% 90%)",
-  fgs1: "hsl(0 0% 20%)",
-  fgs2: "hsl(0 0% 33%)",
-  fgs3: "hsl(0 0% 50%)",
-  fgs4: "hsl(0 0% 65%)",
-  brs1: "hsl(228 26% 97%)",
-  brs2: "hsl(228 26% 95%)",
-  brs3: "hsl(228 26% 90%)",
-  aps1: "hsl(217 72% 52%)",
-  aps2: "hsl(217 59% 89%)",
-  ars1: "hsl(0 89% 71%)",
-  ars2: "hsl(0 89% 90%)",
-  ass1: "hsl(37 72% 52%)",
-  ass2: "hsl(37 72% 80%)",
-  ags1: "hsl(151 66% 42%)",
-  ags2: "hsl(151 45% 85%)"
-} as const;
+/** Nucleum color scheme whose colors fill missing light appearance values. */
+export const DEFAULT_UIFN_LIGHT_COLOR_SCHEME_ID =
+  "colorscheme:clean_tidyblue_light";
 
-/** Default dark palette aligned with Nucleum's default dark color scheme (`clean_tidyblue_dark`). */
-export const DEFAULT_UIFN_DARK_COLORS: Record<
-  keyof typeof DEFAULT_UIFN_LIGHT_COLORS,
-  string
-> = {
-  bgs1: "hsl(228 26% 11%)",
-  bgs2: "hsl(229 19% 15%)",
-  bgs3: "hsl(229 19% 18%)",
-  bgs4: "hsl(229 19% 23%)",
-  bgs5: "hsl(229 14% 29%)",
-  fgs1: "hsl(0 0% 95%)",
-  fgs2: "hsl(0 0% 79%)",
-  fgs3: "hsl(0 0% 65%)",
-  fgs4: "hsl(0 0% 55%)",
-  brs1: "hsl(228 26% 15%)",
-  brs2: "hsl(229 19% 21%)",
-  brs3: "hsl(229 19% 25%)",
-  aps1: "hsl(217 72% 52%)",
-  aps2: "hsl(217 72% 20%)",
-  ars1: "hsl(0 89% 71%)",
-  ars2: "hsl(0 89% 90%)",
-  ass1: "hsl(37 72% 52%)",
-  ass2: "hsl(37 72% 80%)",
-  ags1: "hsl(151 66% 42%)",
-  ags2: "hsl(151 45% 85%)"
-} as const;
+/** Nucleum color scheme whose colors fill missing dark appearance values. */
+export const DEFAULT_UIFN_DARK_COLOR_SCHEME_ID =
+  "colorscheme:clean_tidyblue_dark";
+
+const FALLBACK_COLOR_KEYS = [
+  "bgs1", "bgs2", "bgs3", "fgs1", "fgs2", "fgs3",
+  "brs2", "brs3", "aps1", "aps2", "ars1", "ars2",
+  "ass1", "ass2", "ags1", "ags2"
+] as const;
+
+/** Color slot read from a Nucleum color scheme by the bridge. */
+export type UifnFallbackColorKey = (typeof FALLBACK_COLOR_KEYS)[number];
 
 /** Required color slots used as fallback defaults when appearance data is missing or partial. */
-export type UifnFallbackColors = Record<
-  keyof typeof DEFAULT_UIFN_LIGHT_COLORS,
-  string
->;
+export type UifnFallbackColors = Readonly<Record<UifnFallbackColorKey, string>>;
+
+function readFallbackPalette(schemeId: string): UifnFallbackColors {
+  const scheme = (
+    colorSchemes as Array<{ id: string; colors: Record<string, string | undefined> }>
+  ).find((candidate) => candidate.id === schemeId);
+  const palette = {} as Record<UifnFallbackColorKey, string>;
+  for (const key of FALLBACK_COLOR_KEYS) {
+    const value = scheme?.colors[key];
+    if (!value) {
+      throw new Error(`Nucleum color scheme ${schemeId} has no ${key} color`);
+    }
+    palette[key] = value;
+  }
+  return Object.freeze(palette);
+}
+
+/** Light palette read from the default light Nucleum color scheme (`clean_tidyblue_light`). */
+export const DEFAULT_UIFN_LIGHT_COLORS: UifnFallbackColors =
+  readFallbackPalette(DEFAULT_UIFN_LIGHT_COLOR_SCHEME_ID);
+
+/** Dark palette read from the default dark Nucleum color scheme (`clean_tidyblue_dark`). */
+export const DEFAULT_UIFN_DARK_COLORS: UifnFallbackColors =
+  readFallbackPalette(DEFAULT_UIFN_DARK_COLOR_SCHEME_ID);
 
 /** Default sans-serif font stack used when no typeface is configured in appearance preferences. */
 export const DEFAULT_UIFN_FONT_FAMILY = `${DEFAULT_TYPEFACE}, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
 
-/** Default monospace font stack matching UIfn's foundational token contract. */
-export const DEFAULT_UIFN_MONO_FONT_FAMILY =
-  '"SFMono-Regular", Consolas, "Liberation Mono", monospace';
+/** Full pill radius value applied to `--uifn-radius-full`. */
+export const UIFN_FULL_RADIUS = "9999px";
 
-const UNSAFE_CSS_VALUE_PATTERN = /[;{}\r\n]/;
+/** Minimum WCAG AA contrast ratio required for readable UIfn text. */
+export const UIFN_MIN_TEXT_CONTRAST = 4.5;
 
-const RADIUS_BY_APP_STYLE = {
-  [AppStyle.Boxed]: {
-    "--uifn-radius-sm": "4px",
-    "--uifn-radius-md": "6px",
-    "--uifn-radius-lg": "8px",
-    "--uifn-radius-xl": "12px",
-    "--uifn-radius-full": "9999px"
-  },
-  [AppStyle.Semi]: {
-    "--uifn-radius-sm": "4px",
-    "--uifn-radius-md": "6px",
-    "--uifn-radius-lg": "10px",
-    "--uifn-radius-xl": "12px",
-    "--uifn-radius-full": "9999px"
-  },
-  [AppStyle.Rounded]: {
-    "--uifn-radius-sm": "6px",
-    "--uifn-radius-md": "10px",
-    "--uifn-radius-lg": "14px",
-    "--uifn-radius-xl": "16px",
-    "--uifn-radius-full": "9999px"
-  }
-} as const;
+/** High-contrast light label fallback when no scheme color reaches minimum contrast. */
+export const UIFN_LABEL_LIGHT = "#ffffff";
 
-const ELEVATION_BY_MODE = {
-  [Theme.LIGHT]: {
-    "--uifn-elevation-shadow-sm": "0 1px 2px rgb(15 23 42 / 8%)",
-    "--uifn-elevation-shadow-md": "0 8px 24px rgb(15 23 42 / 10%)",
-    "--uifn-elevation-shadow-lg": "0 18px 48px rgb(15 23 42 / 16%)",
-    "--uifn-elevation-shadow-overlay": "0 28px 90px rgb(15 23 42 / 24%)"
-  },
-  [Theme.DARK]: {
-    "--uifn-elevation-shadow-sm": "0 1px 2px rgb(0 0 0 / 28%)",
-    "--uifn-elevation-shadow-md": "0 8px 24px rgb(0 0 0 / 36%)",
-    "--uifn-elevation-shadow-lg": "0 18px 48px rgb(0 0 0 / 48%)",
-    "--uifn-elevation-shadow-overlay": "0 28px 90px rgb(0 0 0 / 60%)"
-  }
-} as const;
+/** High-contrast dark label fallback when no scheme color reaches minimum contrast. */
+export const UIFN_LABEL_DARK = "#000000";
 
-const STATIC_FOUNDATION_TOKENS = {
-  "--uifn-density-compact": "0.875",
-  "--uifn-density-comfortable": "1",
-  "--uifn-density-spacious": "1.125",
-  "--uifn-motion-duration-fast": "120ms",
-  "--uifn-motion-duration-normal": "180ms",
-  "--uifn-motion-duration-slow": "260ms",
-  "--uifn-motion-easing-standard": "cubic-bezier(0.2, 0, 0, 1)",
-  "--uifn-motion-easing-entrance": "cubic-bezier(0, 0, 0.2, 1)",
-  "--uifn-motion-easing-exit": "cubic-bezier(0.4, 0, 1, 1)",
-  "--uifn-typography-family-mono": DEFAULT_UIFN_MONO_FONT_FAMILY,
-  "--uifn-typography-size-xs": "0.75rem",
-  "--uifn-typography-size-sm": "0.8125rem",
-  "--uifn-typography-size-md": "0.875rem",
-  "--uifn-typography-size-lg": "1rem",
-  "--uifn-typography-size-xl": "1.125rem",
-  "--uifn-typography-lineHeight-tight": "1.2",
-  "--uifn-typography-lineHeight-normal": "1.45",
-  "--uifn-typography-lineHeight-relaxed": "1.65",
-  "--uifn-typography-weight-regular": "400",
-  "--uifn-typography-weight-medium": "500",
-  "--uifn-typography-weight-semibold": "650",
-  "--uifn-typography-weight-bold": "700",
-  "--uifn-space-1": "0.25rem",
-  "--uifn-space-2": "0.5rem",
-  "--uifn-space-3": "0.75rem",
-  "--uifn-space-4": "1rem",
-  "--uifn-space-5": "1.25rem",
-  "--uifn-space-6": "1.5rem",
-  "--uifn-space-8": "2rem",
-  "--uifn-space-12": "3rem",
-  "--uifn-control-size-sm": "2rem",
-  "--uifn-control-size-md": "2.5rem",
-  "--uifn-control-size-lg": "3rem",
-  "--uifn-control-gap-sm": "0.375rem",
-  "--uifn-control-gap-md": "0.5rem",
-  "--uifn-control-gap-lg": "0.75rem",
-  "--uifn-border-width-hairline": "0.5px",
-  "--uifn-border-width-default": "1px",
-  "--uifn-border-width-strong": "2px",
-  "--uifn-icon-size-sm": "0.875rem",
-  "--uifn-icon-size-md": "1rem",
-  "--uifn-icon-size-lg": "1.25rem",
-  "--uifn-icon-stroke-regular": "1.75",
-  "--uifn-icon-stroke-strong": "2.25"
-} as const;
+const DISPLAY_CONTRAST_MARGIN = 0.01;
+const UNSAFE_CSS_VALUE_PATTERN = /[;{}\r\n<>[\]\\!]|\/\*/;
+const OPAQUE_HEX_PATTERN =
+  /^#(?:([0-9a-f]{3})|([0-9a-f]{6})|([0-9a-f]{3})f|([0-9a-f]{6})ff)$/i;
+const HSL_PATTERN =
+  /^hsla?\(\s*(-?(?:\d+\.?\d*|\.\d+))(?:deg)?(?:[\s,]+)(\d+\.?\d*|\.\d+)%(?:[\s,]+)(\d+\.?\d*|\.\d+)%(?:\s*[,/]\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
+const RGB_PATTERN =
+  /^rgba?\(\s*(\d+\.?\d*|\.\d+)(%?)(?:[\s,]+)(\d+\.?\d*|\.\d+)(%?)(?:[\s,]+)(\d+\.?\d*|\.\d+)(%?)(?:\s*[,/]\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
+const OKLCH_PATTERN =
+  /^oklch\(\s*(?:[+-]?(?:\d+\.?\d*|\.\d+)%?|none)\s+(?:[+-]?(?:\d+\.?\d*|\.\d+)%?|none)\s+(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?|none)(?:\s*\/\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
+const COLOR_SRGB_PATTERN =
+  /^color\(\s*(srgb|srgb-linear)\s+([+-]?(?:\d+\.?\d*|\.\d+)|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)|none)\s*\)$/i;
+
+type RgbUnit = [number, number, number];
 
 function sanitizeCssValue(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
   const trimmed = value.trim();
-  return trimmed && !UNSAFE_CSS_VALUE_PATTERN.test(trimmed)
-    ? trimmed
-    : fallback;
+  return trimmed && !UNSAFE_CSS_VALUE_PATTERN.test(trimmed) ? trimmed : fallback;
+}
+
+function isOpaqueAlpha(rawValue: string | undefined, percent: string | undefined): boolean {
+  if (rawValue === undefined) return true;
+  const parsed = Number(rawValue);
+  return Number.isFinite(parsed) && (percent === "%" ? parsed / 100 : parsed) >= 1;
+}
+
+function rgbUnitToHex([r, g, b]: RgbUnit): string {
+  const toByte = (channel: number) =>
+    Math.round(Math.max(0, Math.min(1, channel)) * 255)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toByte(r)}${toByte(g)}${toByte(b)}`;
+}
+
+function parseHslToRgbUnit(value: string): RgbUnit | null {
+  const match = HSL_PATTERN.exec(value);
+  if (!match || !isOpaqueAlpha(match[4], match[5])) return null;
+  const hue = (((Number(match[1]) % 360) + 360) % 360) / 360;
+  const saturation = Math.max(0, Math.min(100, Number(match[2]))) / 100;
+  const lightness = Math.max(0, Math.min(100, Number(match[3]))) / 100;
+  if (![hue, saturation, lightness].every(Number.isFinite)) return null;
+  const chroma = saturation * Math.min(lightness, 1 - lightness);
+  const channel = (offset: number) => {
+    const k = (offset + hue * 12) % 12;
+    return Math.max(0, Math.min(1, lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [channel(0), channel(8), channel(4)];
+}
+
+function parseRgbToRgbUnit(value: string): RgbUnit | null {
+  const match = RGB_PATTERN.exec(value);
+  if (!match || !isOpaqueAlpha(match[7], match[8])) return null;
+  const pairs: readonly [number, string][] = [
+    [Number(match[1]), match[2]],
+    [Number(match[3]), match[4]],
+    [Number(match[5]), match[6]]
+  ];
+  const unit: number[] = [];
+  for (const [amount, pct] of pairs) {
+    const limit = pct === "%" ? 100 : 255;
+    if (!Number.isFinite(amount) || amount < 0 || amount > limit) return null;
+    unit.push(amount / limit);
+  }
+  return [unit[0], unit[1], unit[2]];
+}
+
+function parseHexToRgbUnit(value: string): RgbUnit | null {
+  const match = OPAQUE_HEX_PATTERN.exec(value);
+  if (!match) return null;
+  const raw = match[1] ?? match[2] ?? match[3] ?? match[4];
+  const hex =
+    raw.length === 3 ? raw.split("").map((ch) => `${ch}${ch}`).join("") : raw;
+  return [
+    Number.parseInt(hex.slice(0, 2), 16) / 255,
+    Number.parseInt(hex.slice(2, 4), 16) / 255,
+    Number.parseInt(hex.slice(4, 6), 16) / 255
+  ];
+}
+
+function srgbToLuminance(rgb: readonly number[], isLinear: boolean): number {
+  const [r, g, b] = isLinear
+    ? rgb
+    : rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function parseToSrgbLuminance(color: string): number | null {
+  const trimmed = color.trim();
+  const srgbMatch = COLOR_SRGB_PATTERN.exec(trimmed);
+  if (srgbMatch) {
+    const channels = [srgbMatch[2], srgbMatch[3], srgbMatch[4]].map((ch) =>
+      ch === "none" ? 0 : Number(ch)
+    );
+    if (!channels.every((ch) => Number.isFinite(ch) && ch >= 0 && ch <= 1)) {
+      return null;
+    }
+    return srgbToLuminance(channels, srgbMatch[1].toLowerCase() === "srgb-linear");
+  }
+  const unit =
+    parseHexToRgbUnit(trimmed) ??
+    parseHslToRgbUnit(trimmed) ??
+    parseRgbToRgbUnit(trimmed);
+  return unit ? srgbToLuminance(unit, false) : null;
+}
+
+/**
+ * WCAG contrast ratio between two opaque CSS colors (`#hex`, `hsl()`, `rgb()`, or `color(srgb ...)`),
+ * or `null` when either color is in another format.
+ */
+export function uifnContrastRatio(first: string, second: string): number | null {
+  const a = parseToSrgbLuminance(first);
+  const b = parseToSrgbLuminance(second);
+  if (a === null || b === null) return null;
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function tryNormalizeOpaqueColor(value: unknown): string | null {
+  const clean = sanitizeCssValue(value, "");
+  if (!clean) return null;
+  const hslOrRgb = parseHslToRgbUnit(clean) ?? parseRgbToRgbUnit(clean);
+  if (hslOrRgb) return rgbUnitToHex(hslOrRgb);
+  if (OPAQUE_HEX_PATTERN.test(clean)) return clean;
+  const oklch = OKLCH_PATTERN.exec(clean);
+  if (oklch && isOpaqueAlpha(oklch[1], oklch[2])) return clean;
+  const srgb = COLOR_SRGB_PATTERN.exec(clean);
+  if (srgb) {
+    const channels = [srgb[2], srgb[3], srgb[4]].map((ch) =>
+      ch === "none" ? 0 : Number(ch)
+    );
+    if (channels.every((ch) => Number.isFinite(ch) && ch >= 0 && ch <= 1)) {
+      return clean;
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalizes a Nucleum CSS color value into an opaque format accepted by `@uifn/theme/palette`
+ * (`#rrggbb`, `oklch(...)`, or `color(srgb ...)`), falling back to the normalized fallback color
+ * when the input is missing, translucent, malformed, or unsafe.
+ */
+export function normalizeNucleumColorToUifnColor(
+  value: unknown,
+  fallback: string
+): string {
+  const normalizedFallback = tryNormalizeOpaqueColor(fallback) ?? UIFN_LABEL_DARK;
+  return tryNormalizeOpaqueColor(value) ?? normalizedFallback;
 }
 
 function resolvePaletteColor(
   colors: NucleumBridgeColorPalette | null | undefined,
-  key: keyof UifnFallbackColors,
+  key: UifnFallbackColorKey,
   fallback: UifnFallbackColors,
   alternateKey?: keyof NucleumBridgeColorPalette
 ): string {
-  const primary = sanitizeCssValue(colors?.[key], "");
-  if (primary) return primary;
-  if (alternateKey) {
-    const alternate = sanitizeCssValue(colors?.[alternateKey], "");
-    if (alternate) return alternate;
+  return (
+    tryNormalizeOpaqueColor(colors?.[key]) ??
+    (alternateKey ? tryNormalizeOpaqueColor(colors?.[alternateKey]) : null) ??
+    normalizeNucleumColorToUifnColor(fallback[key], UIFN_LABEL_DARK)
+  );
+}
+
+function isContrastSafe(foreground: string, background: string): boolean {
+  const ratio = uifnContrastRatio(foreground, background);
+  return ratio !== null && ratio >= UIFN_MIN_TEXT_CONTRAST + DISPLAY_CONTRAST_MARGIN;
+}
+
+function ensureReadableText(
+  preferred: string,
+  canvas: string,
+  fallbackText: string
+): string {
+  const preferredRatio = uifnContrastRatio(preferred, canvas);
+  if (
+    preferredRatio === null ||
+    preferredRatio >= UIFN_MIN_TEXT_CONTRAST + DISPLAY_CONTRAST_MARGIN
+  ) {
+    return preferred;
   }
-  return fallback[key];
+  if (isContrastSafe(fallbackText, canvas)) return fallbackText;
+  const onLight = uifnContrastRatio(UIFN_LABEL_LIGHT, canvas) ?? 0;
+  const onDark = uifnContrastRatio(UIFN_LABEL_DARK, canvas) ?? 0;
+  return onLight >= onDark ? UIFN_LABEL_LIGHT : UIFN_LABEL_DARK;
 }
 
 function resolveFontFamily(
@@ -246,116 +325,165 @@ export function resolveUifnThemeMode(
 }
 
 /**
- * Maps Nucleum's current light or dark appearance state to a complete `--uifn-*` token dictionary
- * scoped for AuthFn and Superfunctions screens. Any missing appearance field falls back to a named constant.
+ * Resolves `@uifn/theme/palette` foundational overrides (radius scale from `resolveAppStyleTokens`
+ * and font stack from `resolveModeTypeface`) for a Nucleum appearance payload.
  */
-export function mapNucleumAppearanceToUifnTokens(
-  input?: NucleumAppearanceInput | null
-) {
-  const mode = resolveUifnThemeMode(input);
-  const isDark = mode === Theme.DARK;
-  const fallback = isDark
-    ? DEFAULT_UIFN_DARK_COLORS
-    : DEFAULT_UIFN_LIGHT_COLORS;
-  const colors = input?.colorScheme?.colors;
+export function resolveUifnFoundations(
+  input?: NucleumAppearanceInput | null,
+  mode?: UifnThemeMode
+): PaletteFoundations {
+  const resolvedMode = mode ?? resolveUifnThemeMode(input);
+  const geometry = resolveAppStyleTokens(resolveModeAppStyle(input ?? {}, resolvedMode));
+  return {
+    radius: {
+      sm: geometry["--app-control-radius"],
+      md: geometry["--app-control-radius"],
+      lg: geometry["--app-panel-radius"],
+      xl: geometry["--app-panel-radius"],
+      full: UIFN_FULL_RADIUS
+    },
+    fontFamily: { sans: resolveFontFamily(input, resolvedMode) }
+  };
+}
 
-  const bgs1 = resolvePaletteColor(colors, "bgs1", fallback);
-  const bgs2 = resolvePaletteColor(colors, "bgs2", fallback);
-  const bgs3 = resolvePaletteColor(colors, "bgs3", fallback);
-  const bgs4 = resolvePaletteColor(colors, "bgs4", fallback);
-  const bgs5 = resolvePaletteColor(colors, "bgs5", fallback, "bgs4");
-  const fgs1 = resolvePaletteColor(colors, "fgs1", fallback);
-  const fgs2 = resolvePaletteColor(colors, "fgs2", fallback);
-  const fgs3 = resolvePaletteColor(colors, "fgs3", fallback);
-  const fgs4 = resolvePaletteColor(colors, "fgs4", fallback);
-  const brs1 = resolvePaletteColor(colors, "brs1", fallback);
-  const brs2 = resolvePaletteColor(colors, "brs2", fallback);
-  const brs3 = resolvePaletteColor(colors, "brs3", fallback);
-  const aps1 = resolvePaletteColor(colors, "aps1", fallback);
-  const aps2 = resolvePaletteColor(colors, "aps2", fallback, "aps3");
-  const ars1 = resolvePaletteColor(colors, "ars1", fallback);
-  const ars2 = resolvePaletteColor(colors, "ars2", fallback, "ars3");
-  const ass1 = resolvePaletteColor(colors, "ass1", fallback);
-  const ass2 = resolvePaletteColor(colors, "ass2", fallback);
-  const ags1 = resolvePaletteColor(colors, "ags1", fallback);
-  const ags2 = resolvePaletteColor(colors, "ags2", fallback);
+/**
+ * Maps Nucleum appearance colors to a contrast-safe `@uifn/theme/palette` `ThemePalette`,
+ * using named fallbacks from `colorschemes.json` whenever fields are missing or invalid.
+ */
+export function mapNucleumAppearanceToUifnPalette(
+  input?: NucleumAppearanceInput | null,
+  mode?: UifnThemeMode
+): ThemePalette {
+  const resolvedMode = mode ?? resolveUifnThemeMode(input);
+  const isDark = resolvedMode === Theme.DARK;
+  const fallback = isDark ? DEFAULT_UIFN_DARK_COLORS : DEFAULT_UIFN_LIGHT_COLORS;
+  const colors = input?.colorScheme?.colors;
+  const pick = (key: UifnFallbackColorKey, alt?: keyof NucleumBridgeColorPalette) =>
+    resolvePaletteColor(colors, key, fallback, alt);
+
+  const canvas = pick("bgs1");
+  const bgs2 = pick("bgs2");
+  const bgs3 = pick("bgs3");
+  const fgs2 = pick("fgs2");
+  const fgs3 = pick("fgs3");
+  const aps1 = pick("aps1");
+  const aps2 = pick("aps2", "aps3");
+  const fallbackText = normalizeNucleumColorToUifnColor(
+    fallback.fgs1,
+    isDark ? UIFN_LABEL_LIGHT : UIFN_LABEL_DARK
+  );
+  const text = ensureReadableText(pick("fgs1"), canvas, fallbackText);
 
   const syntheticScheme: ColorScheme = {
-    id: input?.colorScheme?.id ?? `uifn-fallback-${mode}`,
-    label: mode,
+    id: input?.colorScheme?.id ?? `uifn-fallback-${resolvedMode}`,
+    label: resolvedMode,
     theme: "clean",
     tailwindSelector: "",
-    colors: { bgs1, fgs1 },
+    colors: { bgs1: canvas, fgs1: text },
     isDark,
     isActiveFgFg: input?.colorScheme?.isActiveFgFg ?? isDark,
     isNeverFgFg: input?.colorScheme?.isNeverFgFg ?? false
   };
-  const accentContrast = resolveIfActiveFgFg(undefined, {
+  const accentTextCandidates = resolveIfActiveFgFg(undefined, {
     colorScheme: syntheticScheme
   })
-    ? fgs1
-    : bgs1;
+    ? [text, canvas]
+    : [canvas, text];
+  const accentText = accentTextCandidates.find((candidate) =>
+    isContrastSafe(candidate, aps2)
+  );
 
-  const appStyle = resolveModeAppStyle(input ?? {}, mode);
-
-  return {
-    "--uifn-color-surface-canvas": bgs1,
-    "--uifn-color-surface-raised": bgs2,
-    "--uifn-color-surface-sunken": bgs3,
-    "--uifn-color-surface-overlay": isDark ? bgs3 : bgs2,
-    "--uifn-color-surface-depth-0": bgs1,
-    "--uifn-color-surface-depth-1": bgs2,
-    "--uifn-color-surface-depth-2": bgs3,
-    "--uifn-color-surface-depth-3": bgs4,
-    "--uifn-color-surface-depth-4": bgs5,
-    "--uifn-color-text-primary": fgs1,
-    "--uifn-color-text-secondary": fgs2,
-    "--uifn-color-text-muted": fgs3,
-    "--uifn-color-text-disabled": fgs4,
-    "--uifn-color-border-subtle": brs1,
-    "--uifn-color-border-default": brs2,
-    "--uifn-color-border-strong": brs3,
-    "--uifn-color-accent-solid": aps1,
-    "--uifn-color-accent-subtle": aps2,
-    "--uifn-color-accent-contrast": accentContrast,
-    "--uifn-color-danger-solid": ars1,
-    "--uifn-color-danger-subtle": ars2,
-    "--uifn-color-danger-contrast": bgs1,
-    "--uifn-color-warning-solid": ass1,
-    "--uifn-color-warning-subtle": ass2,
-    "--uifn-color-warning-contrast": isDark ? bgs1 : fgs1,
-    "--uifn-color-success-solid": ags1,
-    "--uifn-color-success-subtle": ags2,
-    "--uifn-color-success-contrast": bgs1,
-    ...RADIUS_BY_APP_STYLE[appStyle],
-    ...STATIC_FOUNDATION_TOKENS,
-    "--uifn-typography-family-sans": resolveFontFamily(input, mode),
-    ...ELEVATION_BY_MODE[mode]
+  const palette: ThemePalette = {
+    canvas,
+    text,
+    accent: aps1,
+    accentSoft: aps2,
+    border: pick("brs2"),
+    borderStrong: pick("brs3"),
+    danger: pick("ars1"),
+    dangerSoft: pick("ars2", "ars3"),
+    warning: pick("ass1"),
+    warningSoft: pick("ass2"),
+    success: pick("ags1"),
+    successSoft: pick("ags2"),
+    info: aps1,
+    infoSoft: aps2
   };
+
+  if (isContrastSafe(text, bgs2)) {
+    palette.surface = bgs2;
+    palette.surfaceRaised = bgs2;
+  }
+  if (isContrastSafe(text, bgs3)) palette.surfaceMuted = bgs3;
+  if (isContrastSafe(fgs3, canvas)) palette.textMuted = fgs3;
+  else if (isContrastSafe(fgs2, canvas)) palette.textMuted = fgs2;
+  if (accentText) palette.accentText = accentText;
+
+  return palette;
+}
+
+const DEFAULT_LIGHT_PALETTE: Readonly<ThemePalette> = Object.freeze(
+  mapNucleumAppearanceToUifnPalette(null, Theme.LIGHT)
+);
+const DEFAULT_DARK_PALETTE: Readonly<ThemePalette> = Object.freeze(
+  mapNucleumAppearanceToUifnPalette(null, Theme.DARK)
+);
+
+/**
+ * Builds a validated `@uifn/theme` `DesignTokenTheme` for Nucleum's current light or dark
+ * appearance using `createThemeFromPalette`.
+ */
+export function createNucleumUifnTheme(input?: NucleumAppearanceInput | null) {
+  const mode = resolveUifnThemeMode(input);
+  const activePalette = mapNucleumAppearanceToUifnPalette(input, mode);
+  const foundations = resolveUifnFoundations(input, mode);
+  const safeFoundations: PaletteFoundations = {
+    ...foundations,
+    fontFamily: { sans: DEFAULT_UIFN_FONT_FAMILY }
+  };
+  const light = mode === Theme.LIGHT ? activePalette : DEFAULT_LIGHT_PALETTE;
+  const dark = mode === Theme.DARK ? activePalette : DEFAULT_DARK_PALETTE;
+  const attempts: ReadonlyArray<[ThemePalette, ThemePalette, PaletteFoundations]> = [
+    [light, dark, foundations],
+    [light, dark, safeFoundations],
+    [DEFAULT_LIGHT_PALETTE, DEFAULT_DARK_PALETTE, safeFoundations]
+  ];
+
+  for (const [lightPal, darkPal, candidateFoundations] of attempts) {
+    try {
+      const built = createThemeFromPalette({
+        name: DEFAULT_UIFN_THEME_NAME,
+        light: lightPal,
+        dark: darkPal,
+        foundations: candidateFoundations
+      });
+      return mode === Theme.DARK ? built.dark : built.light;
+    } catch {
+      continue;
+    }
+  }
+  const built = createThemeFromPalette({
+    name: DEFAULT_UIFN_THEME_NAME,
+    light: DEFAULT_LIGHT_PALETTE,
+    dark: DEFAULT_DARK_PALETTE
+  });
+  return mode === Theme.DARK ? built.dark : built.light;
 }
 
 /** Complete map of `--uifn-*` CSS custom properties to resolved CSS values. */
-export type UifnTokenMap = ReturnType<typeof mapNucleumAppearanceToUifnTokens>;
+export type UifnTokenMap = ReturnType<typeof themeToVars>;
 
-/** Union of all canonical `--uifn-*` CSS custom property names emitted by the bridge. */
-export type UifnTokenName = keyof UifnTokenMap;
+/**
+ * Maps Nucleum's current light or dark appearance state to the complete `@uifn/theme`
+ * `--uifn-*` CSS variable map via `createThemeFromPalette` and `themeToVars`.
+ */
+export function mapNucleumAppearanceToUifnTokens(
+  input?: NucleumAppearanceInput | null
+): UifnTokenMap {
+  return themeToVars(createNucleumUifnTheme(input));
+}
 
 /** Fallback token set derived from `DEFAULT_UIFN_THEME_MODE` and `DEFAULT_UIFN_LIGHT_COLORS`. */
 export const DEFAULT_UIFN_TOKENS: Readonly<UifnTokenMap> = Object.freeze(
   mapNucleumAppearanceToUifnTokens(null)
 );
-
-/** Complete ordered list of canonical `--uifn-*` CSS custom properties emitted by the bridge. */
-export const UIFN_TOKEN_NAMES: readonly UifnTokenName[] = Object.freeze(
-  Object.keys(DEFAULT_UIFN_TOKENS) as UifnTokenName[]
-);
-
-/**
- * Serializes a `--uifn-*` token map into a scoped inline CSS declaration string suitable for a boundary element.
- */
-export function formatUifnTokensStyle(tokens: UifnTokenMap): string {
-  return UIFN_TOKEN_NAMES.map((name) => {
-    const safeValue = sanitizeCssValue(tokens[name], DEFAULT_UIFN_TOKENS[name]);
-    return `${name}:${safeValue};`;
-  }).join("");
-}
