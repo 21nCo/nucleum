@@ -19,6 +19,7 @@ import {
   runScheduledFileCleanup
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { runScheduledAccountPurges } from "./datafn/account-purges.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
@@ -85,7 +86,11 @@ export default {
     }).queue(batch);
   },
 
-  /** Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep. */
+  /**
+   * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
+   * then the purges of deleted accounts, each attempted even when the other
+   * fails.
+   */
   async scheduled(
     _controller: ScheduledController,
     env: AccountWorkerEnv,
@@ -93,7 +98,17 @@ export default {
   ): Promise<void> {
     const scope = await openWorkerScope(env, ctx);
     try {
-      await runScheduledFileCleanup(scope.services, scope.logger);
+      const failures: unknown[] = [];
+      for (const task of [runScheduledFileCleanup, runScheduledAccountPurges]) {
+        try {
+          await task(scope.services, scope.logger);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, "Scheduled account upkeep failed");
+      }
     } finally {
       await scope.close();
     }

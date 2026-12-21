@@ -127,3 +127,54 @@ export function createAccountFileSessionResolver(
     }
   };
 }
+
+/** Owner-scoped reads and clean-up of the FileFn tables, for purging a deleted account. */
+export interface AccountOwnedFiles {
+  /** Ids of up to `limit` FileFn files `ownerId` owns, read by the owner index. */
+  listFileIds(ownerId: string, limit: number): Promise<string[]>;
+  /**
+   * Deletes up to `limit` completed upload sessions `ownerId` started, with
+   * their parts, and returns how many it deleted. Their objects belong to file
+   * versions, which file deletion removes; open sessions keep their objects
+   * and are left to FileFn's expiry sweep.
+   */
+  deleteCompletedUploads(ownerId: string, limit: number): Promise<number>;
+}
+
+/**
+ * Creates owner-scoped access to the account service's FileFn tables. FileFn
+ * offers no owner-scoped listing (its `listFiles` reads the region's whole
+ * files table), so these read its schema directly, as the authorizer does.
+ */
+export function createAccountOwnedFiles(database: Adapter): AccountOwnedFiles {
+  const files = wrapWithSchema(database, getSchema({ namespace: FILEFN_NAMESPACE }));
+  return {
+    async listFileIds(ownerId, limit) {
+      const rows = await files.findMany<{ fileId: string }>({
+        model: "files",
+        where: [{ field: "ownerId", operator: "eq", value: ownerId }],
+        namespace: FILEFN_NAMESPACE,
+        limit
+      });
+      return rows.map((row) => row.fileId);
+    },
+    async deleteCompletedUploads(ownerId, limit) {
+      const sessions = await files.findMany<{ uploadSessionId: string }>({
+        model: "uploadSessions",
+        where: [
+          { field: "ownerId", operator: "eq", value: ownerId },
+          { field: "status", operator: "eq", value: "completed" }
+        ],
+        select: ["uploadSessionId"],
+        namespace: FILEFN_NAMESPACE,
+        limit
+      });
+      for (const { uploadSessionId } of sessions) {
+        const bySession = [{ field: "uploadSessionId", operator: "eq" as const, value: uploadSessionId }];
+        await files.deleteMany({ model: "uploadParts", where: bySession, namespace: FILEFN_NAMESPACE });
+        await files.deleteMany({ model: "uploadSessions", where: bySession, namespace: FILEFN_NAMESPACE });
+      }
+      return sessions.length;
+    }
+  };
+}

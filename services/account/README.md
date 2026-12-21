@@ -202,8 +202,23 @@ TIDY-540 does not deliver PDF and HEIC processing on Node; the gap is recorded
 as `node-inline-processing-native-codecs` in TIDY-552.
 
 An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
-that expired before completing and retries FileFn deletions still owed for
-permanently deleted `file` records.
+that expired before completing, retries FileFn deletions still owed for
+permanently deleted `file` records, and runs the purges of deleted accounts.
+
+Deleting an account first records a purge in the regional sync database
+(`account_purges`); if that write fails, the deletion is refused. The cron
+runs a purge fifteen minutes after it first finds the account gone from
+AuthFn, so writes admitted before the deletion have finished; a
+purge whose account still exists a day later is dropped. A purge erases
+the account's DataFn namespace without change-log tombstones (records,
+change log, revisions, grants and public links, and their search entries),
+deletes every FileFn file the account owns with its stored objects and its
+completed upload sessions, and clears its pending file deletions. Open
+upload sessions are left to FileFn's expiry sweep. A purge that fails
+part-way is retried with backoff until a DataFn erase and an owner-scoped
+FileFn read both report nothing left. Each run deletes at most 200 files
+across its purges, so a large account is purged over several runs. DataFn keeps the namespace's sequence
+counter row so a reused namespace never repeats a sync cursor.
 
 ## Running Local Apps Against Account Backends
 

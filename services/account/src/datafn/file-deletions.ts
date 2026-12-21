@@ -417,9 +417,9 @@ export function createFileDeletionCascade(
  * file the principal cannot read or does not own is left in place and counts
  * as kept, which is final.
  */
-async function deleteOwnedFile(
+export async function deleteOwnedFile(
   fileFn: FileFn,
-  pending: PendingFileDeletion
+  pending: Pick<PendingFileDeletion, 'principalId' | 'fileId'>
 ): Promise<'deleted' | 'kept'> {
   const actor = { principalId: pending.principalId };
   try {
@@ -553,11 +553,13 @@ function writeMutations(
   return mutations;
 }
 
-function retryDelayMs(attempts: number): number {
+/** Exponential backoff after `attempts` failures: one minute doubling up to a day. */
+export function retryDelayMs(attempts: number): number {
   return Math.min(RETRY_BASE_MS * 2 ** Math.min(attempts - 1, 20), RETRY_MAX_MS);
 }
 
-function describeError(error: unknown): string {
+/** A failure's name and message, cut to the length the retry tables store. */
+export function describeError(error: unknown): string {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   return message.slice(0, MAX_ERROR_LENGTH);
 }
