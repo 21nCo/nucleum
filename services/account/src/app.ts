@@ -58,7 +58,7 @@ import {
 } from "./datafn/account-purges.js";
 import { createAccountRequestObservationMiddleware } from "./http/observability.js";
 import type { AccountFileProcessing } from "./files/processing.js";
-import { createAccountFileFn } from "./files/server.js";
+import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
 import { registerAccountFileRoutes } from "./files/routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
@@ -309,9 +309,6 @@ export function buildAccountServices(
           throw new Error("Account deletion has no user id to purge");
         }
         await accountPurges.enqueue(deletion.userId);
-      },
-      afterAccountDeleteFailure: async (_ctx, failure) => {
-        await accountPurges.cancel(failure.userId);
       }
     }
   });
@@ -386,7 +383,17 @@ export function buildAccountServices(
     database: () => resolveSyncDatabase(infra.syncDatabase),
     regionId,
     getSyncServer,
-    getFileFn,
+    getFiles: async () => {
+      const files = await getFileFn();
+      return files && infra.files
+        ? {
+            fileFn: files,
+            owned: createAccountOwnedFiles(
+              await resolveSyncDatabase(infra.files.database)
+            )
+          }
+        : null;
+    },
     accountExists: async (principalId) => {
       const users = wrapWithSchema(infra.database, auth.getSchema());
       const user = await users.findOne({

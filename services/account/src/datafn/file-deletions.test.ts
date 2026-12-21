@@ -756,6 +756,64 @@ async function searchObjectiveIds(fixture: Fixture, namespace: string): Promise<
   });
 }
 
+/** Stores a completed upload session `ownerId` started for `fileId`, with one part. */
+async function createCompletedUpload(fixture: Fixture, fileId: string, ownerId: string): Promise<string> {
+  const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+  const uploadSessionId = `upload_${randomUUID()}`;
+  const now = new Date().toISOString();
+  await files.create({
+    model: 'uploadSessions',
+    namespace: 'filefn',
+    data: {
+      uploadSessionId,
+      fileId,
+      ownerId,
+      tenantId: null,
+      policy: 'default',
+      fileName: 'photo.png',
+      mimeType: 'image/png',
+      size: 4,
+      chunkSizeBytes: 4,
+      totalParts: 1,
+      uploadMode: 'proxy',
+      storageKey: `files/${fileId}/v1`,
+      status: 'completed',
+      metadata: {},
+      createdAt: now,
+      expiresAt: now
+    }
+  });
+  await files.create({
+    model: 'uploadParts',
+    namespace: 'filefn',
+    data: { uploadSessionId, partNumber: 1, etag: 'test-etag', size: 4, checksumSha256Base64: null }
+  });
+  return uploadSessionId;
+}
+
+async function uploadRows(fixture: Fixture, ownerId: string): Promise<number> {
+  const files = wrapWithSchema(fixture.fileDatabase, getSchema({ namespace: 'filefn' }));
+  const sessions = await files.findMany<{ uploadSessionId: string }>({
+    model: 'uploadSessions',
+    where: [{ field: 'ownerId', operator: 'eq', value: ownerId }],
+    namespace: 'filefn'
+  });
+  let parts = 0;
+  for (const { uploadSessionId } of sessions) {
+    parts += (await files.findMany({
+      model: 'uploadParts',
+      where: [{ field: 'uploadSessionId', operator: 'eq', value: uploadSessionId }],
+      namespace: 'filefn'
+    })).length;
+  }
+  return sessions.length + parts;
+}
+
+/** Moves the clock past the wait between an account deletion and its purge. */
+function passSettleDelay(): void {
+  vi.setSystemTime(Date.now() + 16 * 60 * 1000);
+}
+
 async function pendingPurges(fixture: Fixture): Promise<Record<string, unknown>[]> {
   return fixture.harness.datafnDatabase.findMany<Record<string, unknown>>({
     model: ACCOUNT_PURGES_MODEL,
@@ -765,7 +823,7 @@ async function pendingPurges(fixture: Fixture): Promise<Record<string, unknown>[
 
 /**
  * An account with two file records, a searchable objective, an unreferenced
- * FileFn file and a pending file deletion.
+ * FileFn file, a completed upload and a pending file deletion.
  */
 async function createAccountWithData(fixture: Fixture) {
   const user = await signUp(fixture.harness);
@@ -783,6 +841,7 @@ async function createAccountWithData(fixture: Fixture) {
   })).status).toBe(200);
   const orphanFileId = `file_${randomUUID()}`;
   const orphanKey = await createFileFnFile(fixture, orphanFileId, first.ownerId);
+  await createCompletedUpload(fixture, first.fileId, first.ownerId);
   await fixture.harness.datafnDatabase.create({
     model: FILE_DELETIONS_MODEL,
     data: {
@@ -807,6 +866,7 @@ async function createAccountWithData(fixture: Fixture) {
 
 describe('deleted account purge', () => {
   it('removes the account data, change log, search entries and files and leaves other accounts alone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const fixture = createFixture();
     const deleted = await createAccountWithData(fixture);
     const kept = await createAccountWithData(fixture);
@@ -822,7 +882,12 @@ describe('deleted account purge', () => {
     expect(await pendingPurges(fixture)).toEqual([
       expect.objectContaining({ principalId: deleted.principalId, namespace: deleted.namespace })
     ]);
+    expect(await fixture.harness.services.runAccountPurges()).toEqual({
+      purged: 0, waiting: 1, dropped: 0, retrying: 0
+    });
+    expect(await namespaceRows(fixture, deleted.namespace)).toMatchObject({ file: 2 });
 
+    passSettleDelay();
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
       purged: 1, waiting: 0, dropped: 0, retrying: 0
     });
@@ -833,6 +898,7 @@ describe('deleted account purge', () => {
       expect(await fileExists(fixture, fileId)).toBe(false);
     }
     expect([...fixture.deletedKeys].sort()).toEqual([...deleted.storageKeys].sort());
+    expect(await uploadRows(fixture, deleted.principalId)).toBe(0);
     expect(await pendingPurges(fixture)).toEqual([]);
     expect((await pendingDeletions(fixture)).map((row) => row.principalId))
       .toEqual([kept.principalId]);
@@ -842,6 +908,7 @@ describe('deleted account purge', () => {
     for (const fileId of kept.fileIds) {
       expect(await fileExists(fixture, fileId)).toBe(true);
     }
+    expect(await uploadRows(fixture, kept.principalId)).toBe(2);
   });
 
   it('completes a purge that failed half-way on the next run', async () => {
@@ -849,6 +916,7 @@ describe('deleted account purge', () => {
     const fixture = createFixture();
     const deleted = await createAccountWithData(fixture);
     expect((await deleteAccount(fixture, deleted.user)).status).toBe(200);
+    passSettleDelay();
 
     fixture.failFileFn.next = true;
     expect(await fixture.harness.services.runAccountPurges()).toEqual({
