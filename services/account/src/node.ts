@@ -7,6 +7,7 @@ import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createNodeDatabase } from "./db/node.js";
 import { createNodeSyncDatabase } from "./db/datafn-node.js";
+import { createAccountBillingDatabase } from "./billing/database.js";
 import {
   createNodeFileDatabase,
   type AccountFileDatabase
@@ -28,6 +29,7 @@ const logger = createLogger();
 const database = createNodeDatabase();
 let syncDatabase: ReturnType<typeof createNodeSyncDatabase> | undefined;
 let fileDatabase: AccountFileDatabase | undefined;
+let billingDatabase: ReturnType<typeof createAccountBillingDatabase> | undefined;
 let inlineProcessing: Promise<AccountFileProcessing | undefined> | undefined;
 const observability = createAccountObservability(logger, undefined, {
   requestContext: createAsyncLocalRequestContext()
@@ -45,6 +47,15 @@ const services = buildAccountServices({
     },
     stores: createAccountNodeRuntimeStores(),
     logger,
+    billing: {
+      database: () => {
+        billingDatabase ??= createAccountBillingDatabase(process.env.DATABASE_URL, {
+          max: Number(process.env.ACCOUNT_DB_POOL_SIZE ?? 5)
+        });
+        return billingDatabase.adapter;
+      },
+      env: () => process.env
+    },
     files: {
       database: () => {
         fileDatabase ??= createNodeFileDatabase();
@@ -121,7 +132,11 @@ const shutdown = async () => {
         try {
           await fileDatabase?.close();
         } finally {
-          await database.close();
+          try {
+            await billingDatabase?.close();
+          } finally {
+            await database.close();
+          }
         }
       }
     }

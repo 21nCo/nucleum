@@ -74,6 +74,7 @@
     "@aws-sdk/client-dynamodb": "^3.1037.0",
     "@aws-sdk/lib-dynamodb": "^3.1037.0",
     "@billfn/core": "0.7.1",
+    "@billfn/provider-dodo": "0.8.1",
     "@cloudflare/containers": "0.3.7",
     "@datafn/client": "0.2.1",
     "@datafn/core": "0.3.0",

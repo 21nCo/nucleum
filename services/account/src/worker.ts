@@ -4,6 +4,7 @@ import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
+import { createAccountBillingDatabase } from "./billing/database.js";
 import {
   createCloudflareFileDatabase,
   type AccountFileDatabase
@@ -46,7 +47,11 @@ const SECRETS_STORE_ENV_KEYS = new Set([
   "DATAFN_OPENSEARCH_API_KEY",
   "FILEFN_R2_ACCOUNT_ID",
   "FILEFN_R2_ACCESS_KEY_ID",
-  "FILEFN_R2_SECRET_ACCESS_KEY"
+  "FILEFN_R2_SECRET_ACCESS_KEY",
+  "BILLFN_DODO_API_KEY",
+  "BILLFN_DODO_WEBHOOK_SECRET",
+  "BILLFN_INTERNAL_TOKEN",
+  "BILLFN_OPS_TOKEN"
 ]);
 
 /** Name of the region's processing container instance. */
@@ -142,6 +147,7 @@ async function openWorkerScope(
     | ReturnType<typeof createCloudflareSyncDatabase>
     | undefined;
   let fileDatabase: AccountFileDatabase | undefined;
+  let billingDatabase: ReturnType<typeof createAccountBillingDatabase> | undefined;
   const fileDeferredWork = createFileDeferredWork(ctx, (error) => {
     logger.error("nucleus account deferred file work failed", { error });
   });
@@ -163,6 +169,16 @@ async function openWorkerScope(
       },
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
+      billing: {
+        database: () => {
+          billingDatabase ??= createAccountBillingDatabase(
+            env.ACCOUNT_DB?.connectionString ?? env.DATABASE_URL,
+            { max: 1, prepare: false }
+          );
+          return billingDatabase.adapter;
+        },
+        env: () => readWorkerBillingEnv(env)
+      },
       files: {
         database: () => {
           fileDatabase ??= createCloudflareFileDatabase(env);
@@ -200,7 +216,11 @@ async function openWorkerScope(
         try {
           await fileDatabase?.close();
         } finally {
-          await database.close();
+          try {
+            await billingDatabase?.close();
+          } finally {
+            await database.close();
+          }
         }
       }
     }
@@ -226,19 +246,29 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
-    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY") continue;
-    if (typeof value === "string") {
-      target[key] = value;
-      continue;
-    }
-
-    if (SECRETS_STORE_ENV_KEYS.has(key) && isSecretsStoreBinding(value)) {
-      const secret = await value.get();
-      if (secret) {
-        target[key] = secret;
-      }
+    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
+    const resolved = readWorkerEnvValue(key, value);
+    if (typeof resolved === "string") {
+      target[key] = resolved;
+    } else if (resolved) {
+      const secret = await resolved;
+      if (secret) target[key] = secret;
     }
   }
+}
+
+/** Resolves the billing bindings only for the request that uses them. */
+async function readWorkerBillingEnv(env: AccountWorkerEnv): Promise<Record<string, string | undefined>> {
+  const keys = Object.keys(env).filter((key) => key.startsWith("BILLFN_"));
+  return Object.fromEntries(await Promise.all(keys.map(async (key) => [
+    key, await readWorkerEnvValue(key, env[key])
+  ])));
+}
+
+/** Reads plain variables and the Worker bindings approved for Secrets Store resolution. */
+function readWorkerEnvValue(key: string, value: unknown): string | Promise<string> | undefined {
+  if (typeof value === "string") return value;
+  return SECRETS_STORE_ENV_KEYS.has(key) && isSecretsStoreBinding(value) ? value.get() : undefined;
 }
 
 function isSecretsStoreBinding(

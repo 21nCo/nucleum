@@ -31,6 +31,10 @@
       "AUTHFN_TOTP_ENCRYPTION_KEY": "NUCLEUS_ACCOUNT_{ENV}_AUTHFN_TOTP_ENCRYPTION_KEY",
       "DATAFN_OPENSEARCH_URL": "NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_URL",
       "DATAFN_OPENSEARCH_API_KEY": "NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_API_KEY",
+      "BILLFN_DODO_API_KEY": "NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_API_KEY",
+      "BILLFN_DODO_WEBHOOK_SECRET": "NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_WEBHOOK_SECRET",
+      "BILLFN_INTERNAL_TOKEN": "NUCLEUS_ACCOUNT_{ENV}_BILLFN_INTERNAL_TOKEN",
+      "BILLFN_OPS_TOKEN": "NUCLEUS_ACCOUNT_{ENV}_BILLFN_OPS_TOKEN",
       "FILEFN_R2_ACCOUNT_ID": "NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCOUNT_ID",
       "FILEFN_R2_ACCESS_KEY_ID": "NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCESS_KEY_ID",
       "FILEFN_R2_SECRET_ACCESS_KEY": "NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_SECRET_ACCESS_KEY"
@@ -62,6 +66,7 @@
   },
   "environments": {
     "local": {
+      "billfnDodoEnvironment": "test_mode",
       "urlSegment": "local",
       "webSubdomain": "local",
       "workersDev": true,
@@ -77,7 +82,7 @@
       "secretsStoreIdEnv": "ACCOUNT_DEV_SECRETS_STORE_ID",
       "filefnR2Bucket": "nucleus-files-dev-{region}",
       "fileProcessingMode": "local",
-      "omitSecretsStoreBindings": ["AUTHFN_TOTP_ENCRYPTION_KEY", "DATAFN_OPENSEARCH_URL", "DATAFN_OPENSEARCH_API_KEY", "FILEFN_R2_ACCOUNT_ID", "FILEFN_R2_ACCESS_KEY_ID", "FILEFN_R2_SECRET_ACCESS_KEY"],
+      "omitSecretsStoreBindings": ["AUTHFN_TOTP_ENCRYPTION_KEY", "DATAFN_OPENSEARCH_URL", "DATAFN_OPENSEARCH_API_KEY", "FILEFN_R2_ACCOUNT_ID", "FILEFN_R2_ACCESS_KEY_ID", "FILEFN_R2_SECRET_ACCESS_KEY", "BILLFN_DODO_API_KEY", "BILLFN_DODO_WEBHOOK_SECRET", "BILLFN_INTERNAL_TOKEN", "BILLFN_OPS_TOKEN"],
       "cloudflareCredentialsEnv": {
         "accountId": "CLOUDFLARE_DEV_ACCOUNT_ID",
         "token": "CLOUDFLARE_DEV_API_TOKEN"
@@ -101,6 +106,7 @@
       }
     },
     "dev": {
+      "billfnDodoEnvironment": "test_mode",
       "urlSegment": "dev",
       "webSubdomain": "dev",
       "workersDev": true,
@@ -147,6 +153,7 @@
       }
     },
     "pre": {
+      "billfnDodoEnvironment": "test_mode",
       "urlSegment": "pre",
       "webSubdomain": "pre",
       "workersDev": false,
@@ -179,6 +186,7 @@
       }
     },
     "live": {
+      "billfnDodoEnvironment": "live_mode",
       "urlSegment": "",
       "webSubdomain": "web",
       "workersDev": false,
