@@ -25,6 +25,12 @@ import { ACCOUNT_AUTH_NAMESPACE } from "./auth/constants.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
+import {
+  createAccountCredentialPlacementIndex,
+  createAccountPlacementDirectory,
+  identityKeyForUserId,
+  resolveAccountCredentialPlacementIndexId
+} from "./lookup/placements.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -135,13 +141,25 @@ export type AccountAuthApp = ReturnType<typeof accountAuthfn>;
 export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
   const regions = input.regions ?? resolveRegions();
   const defaultRegion = regions[0];
+  const namespace = process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE;
   const oauthProviders = withOAuthEmailLinkingPolicy(
     input.oauthProviders ?? resolveOAuthProviders()
   );
+  const placementDirectory = input.regionLookupStore
+    ? createAccountPlacementDirectory(input.regionLookupStore)
+    : undefined;
+  const credentialPlacement = input.regionLookupStore
+    ? {
+        index: createAccountCredentialPlacementIndex(input.regionLookupStore),
+        identityKeyForUserId,
+        indexId: resolveAccountCredentialPlacementIndexId(namespace)
+      }
+    : undefined;
   const multiRegion = {
     regions,
     defaultRegionId: defaultRegion.regionId,
     lookupStore: input.regionLookupStore,
+    credentialPlacement,
     observability: input.observability
   };
   return accountAuthfn(regions).createServer({
@@ -177,7 +195,10 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
         encryptionKeyResolver: input.twoFactorKeyResolver
-      }
+      },
+      ...(placementDirectory
+        ? { nucleusLifecycle: { placementDirectory } }
+        : {})
     }
   });
 }
