@@ -3,6 +3,7 @@ import type { Adapter } from '@superfunctions/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as authSchema from './generated/authfn-schema.js';
+import * as billfnSchema from './generated/billfn/billfn-schema.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
 
 export function createCloudflareDatabase(env: AccountWorkerEnv): { adapter: Adapter; close(): Promise<void> } {
@@ -16,7 +17,7 @@ export function createCloudflareDatabase(env: AccountWorkerEnv): { adapter: Adap
     prepare: false
   });
   const db = drizzle(sql, {
-    schema: authSchema
+    schema: { ...authSchema, ...billfnSchema }
   });
 
   return {

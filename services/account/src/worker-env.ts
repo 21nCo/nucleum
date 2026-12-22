@@ -12,6 +12,13 @@ export interface AccountWorkerEnv {
   AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
   DATABASE_URL?: string;
   DATAFN_DATABASE_URL?: string;
+  BILLFN_ENABLED?: string;
+  BILLFN_REGION?: string;
+  BILLFN_DODO_ENVIRONMENT?: string;
+  BILLFN_DODO_API_KEY?: CloudflareSecretsStoreBinding | string;
+  BILLFN_DODO_WEBHOOK_SECRET?: CloudflareSecretsStoreBinding | string;
+  BILLFN_INTERNAL_TOKEN?: CloudflareSecretsStoreBinding | string;
+  BILLFN_OPS_TOKEN?: CloudflareSecretsStoreBinding | string;
   /** `local` (default), `remote` or `both`; see `services/account/config/environments.json`. */
   FILEFN_PROCESSING_MODE?: string;
   /** The region's `filefn.processing` queue producer (`remote` and `both` modes). */
