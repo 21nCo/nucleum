@@ -107,6 +107,8 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
    * Creates a new user in the database under a server-generated id. The
    * client-supplied `guestId` never names the user, and an existing profile is
    * never overwritten: a repeated first sign-in returns the stored profile.
+   * Only a leftover row without an `emailhash`, which bootstrapping a deleted
+   * account can leave behind, is replaced.
    * @param userData - The user data for creating a new user
    * @returns Promise resolving to the created user data or existing user info
    */
@@ -161,7 +163,8 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
         new PutCommand({
           TableName: this.config.tableArn,
           Item: userItem,
-          ConditionExpression: "attribute_not_exists(PK)"
+          ConditionExpression:
+            "attribute_not_exists(PK) OR attribute_not_exists(emailhash)"
         })
       );
     } catch (error) {

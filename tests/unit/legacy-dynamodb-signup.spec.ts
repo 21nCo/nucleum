@@ -25,6 +25,7 @@ const EXISTING_PROFILE = {
   PK: `user#${EXISTING_ID}`,
   SK: "profile",
   id: `user:${EXISTING_ID}`,
+  emailhash: "existing-example-hash",
   nickName: "Existing Example User",
   GSI1PK: "email#existing-example-hash",
   GSI1SK: EXISTING_ID
@@ -38,12 +39,23 @@ let emailIndexLags: boolean;
 const rowKey = (row: { PK: string; SK: string }) => `${row.PK}|${row.SK}`;
 const profiles = () => [...rows.values()].filter((row) => row.SK === "profile");
 
+/** Evaluates the `attribute_not_exists(a) OR attribute_not_exists(b)` conditions the provider uses. */
+const conditionHolds = (condition: string | undefined, row: Row | undefined) =>
+  !condition ||
+  condition.split(" OR ").some((term) => {
+    const match = /^attribute_not_exists\((\w+)\)$/.exec(term);
+    if (!match) throw new Error(`Unexpected condition ${term}`);
+    return row?.[match[1]] === undefined;
+  });
+
 /** In-memory table that answers the commands used by the sign-in path. */
 async function sendToTable(command: any): Promise<any> {
   const { input } = command;
   switch (command.constructor.name) {
     case "GetCommand":
-      return { Item: rows.get(rowKey(input.Key)) };
+      return input.Key.SK === "profile" && !input.ConsistentRead
+        ? {}
+        : { Item: rows.get(rowKey(input.Key)) };
     case "QueryCommand":
       return {
         Items: emailIndexLags
@@ -54,7 +66,7 @@ async function sendToTable(command: any): Promise<any> {
       };
     case "PutCommand": {
       const key = rowKey(input.Item);
-      if (input.ConditionExpression === "attribute_not_exists(PK)" && rows.has(key)) {
+      if (!conditionHolds(input.ConditionExpression, rows.get(key))) {
         throw Object.assign(new Error("The conditional request failed"), {
           name: "ConditionalCheckFailedException"
         });
@@ -130,7 +142,26 @@ describe("legacy sign-in with the DynamoDB provider", () => {
 
     expect(profiles()).toEqual([EXISTING_PROFILE, stored]);
     expect(second).toEqual(first);
-    expect(generateTokenMock.mock.calls[1][0]).toBe(generateTokenMock.mock.calls[0][0]);
+    expect(generateTokenMock).toHaveBeenLastCalledWith(
+      String(created.id).replace("user:", ""),
+      stored,
+      expect.anything()
+    );
+  });
+
+  it("replaces a leftover row that bootstrapping a deleted account left behind", async () => {
+    await signIn();
+    const [created] = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
+    rows.set(rowKey(created), { PK: created.PK, SK: created.SK, region: "global" });
+
+    const response = await signIn();
+
+    expect(rows.get(rowKey(created))).toMatchObject({
+      id: created.id,
+      emailhash: created.emailhash,
+      nickName: "New Example User"
+    });
+    expect(response.headers).toMatchObject({ Location: expect.stringContaining("token=") });
   });
 
   it("refuses the sign-in when the generated id belongs to another email", async () => {
