@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromium } from "playwright";
-import { expect } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { buildTextButtonFixtures } from "./tests/text-button-fixture.mjs";
 
 const fixtureUrl = "https://text-button.test";

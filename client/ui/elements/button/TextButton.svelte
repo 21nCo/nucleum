@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { HTMLButtonAttributes } from "svelte/elements";
+  import UnstyledButton from "./UnstyledButton.svelte";
 
-  /** Native button attributes plus the visible text label. */
-  type Props = Omit<HTMLButtonAttributes, "children"> & { label: string };
+  /** A visible text label, with appearance supplied by the caller's classes. */
+  type Props = Pick<HTMLButtonAttributes, "class" | "disabled" | "onclick"> & {
+    label: string;
+  };
 
-  let { label, type = "button", ...attributes }: Props = $props();
+  let { label, class: className, disabled, onclick }: Props = $props();
 </script>
 
-<button {...attributes} {type}>{label}</button>
+<UnstyledButton type="button" class={className} {disabled} {onclick}>{label}</UnstyledButton>
