@@ -132,6 +132,12 @@ DATAFN_DB_POOL_SIZE=5
 DATAFN_MAX_PAYLOAD_BYTES=5242880
 ```
 
+The account service attributes legacy DataFn 0.2.x receipts until
+`2027-01-15T00:00:00Z`. Set `DATAFN_LEGACY_RECEIPT_TRANSITION_UNTIL` to an
+exclusive ISO date or timestamp to configure the cutoff. Existing legacy
+receipts still prevent reapplying the mutation after the cutoff. Keep
+the transition configured while legacy receipts remain.
+
 ## Files
 
 The account service hosts FileFn under `/files/*`. AuthFn sessions resolve the
@@ -196,8 +202,46 @@ TIDY-540 does not deliver PDF and HEIC processing on Node; the gap is recorded
 as `node-inline-processing-native-codecs` in TIDY-552.
 
 An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
-that expired before completing and retries FileFn deletions still owed for
-permanently deleted `file` records.
+that expired before completing, retries FileFn deletions still owed for
+permanently deleted `file` records, and runs the purges of deleted accounts.
+
+Deleting an account first records a purge in the regional sync database
+(`account_purges`); if that write fails, the deletion is refused. The cron
+runs a purge fifteen minutes after it first finds the account gone from
+AuthFn, so writes admitted before the deletion have finished; a
+purge whose account still exists a day later is dropped. A purge erases
+the account's DataFn namespace without change-log tombstones (records,
+change log, revisions, grants and public links, and their search entries),
+deletes every FileFn file the account owns with its stored objects and its
+completed upload sessions, and clears its pending file deletions. Open
+upload sessions are left to FileFn's expiry sweep. A purge that fails
+part-way is retried with backoff until a DataFn erase and an owner-scoped
+FileFn read both report nothing left. Each run deletes at most 200 files
+across its purges, so a large account is purged over several runs. DataFn keeps the namespace's sequence
+counter row so a reused namespace never repeats a sync cursor.
+
+## Billing
+
+The account service hosts BillFn under `/billfn/*`. Customer billing routes
+require a full-app-scope AuthFn session (`actorId` as the billing subject;
+cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
+regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
+the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
+403, because the pinned BillFn has no refund authorization of its own. Webhook
+bodies over 256 KiB answer 413 before signature verification.
+
+BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
+`drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
+runs `billfn:migrate` against each selected region's `AUTHFN_<REGION>_DATABASE_URL`
+before deploying Workers.
+
+Because `pre` shares live regional database persistence while configuring Dodo
+in `test_mode`, `pre` sets `billingEnabled: false` (`BILLFN_ENABLED=false`) in
+`config/environments.json` so `/billfn/*` stays disabled there until `pre` has
+isolated billing storage. `scripts/deploy.mjs` skips `billfn:migrate` for an
+environment with that setting. Every environment lists the four `BILLFN_*` secrets
+in `omitSecretsStoreBindings` until its Secrets Store entries are provisioned;
+remove them there, then run `secrets:sync:<env>`.
 
 ## Running Local Apps Against Account Backends
 
@@ -287,9 +331,16 @@ Node/Hono entrypoint.
 Run the account service:
 
 ```bash
-npm --workspace @21n/account-service run db:push:local
+npm --workspace @21n/account-service run authfn:migrate:local
+npm --workspace @21n/account-service run billfn:migrate:local
 npm --workspace @21n/account-service run dev:local
 ```
+
+Both commands apply the committed histories to the `DATABASE_URL` in
+`.env.local`, so sign-in and `/billfn/*` find their tables. Do not run
+`db:push:local` on that database afterwards: it drops the BillFn tables but
+keeps their migration journal, so `billfn:migrate:local` would not create them
+again.
 
 In another terminal, run the app:
 
@@ -461,6 +512,10 @@ Secret names are generated from `services/account/config/environments.json`:
 - `NUCLEUS_ACCOUNT_{ENV}_APPLE_KEY_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_URL`
 - `NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_API_KEY`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_API_KEY`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_WEBHOOK_SECRET`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_INTERNAL_TOKEN`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_OPS_TOKEN`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCOUNT_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCESS_KEY_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_SECRET_ACCESS_KEY`
@@ -550,7 +605,7 @@ npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
 
-Deployments apply regional DataFn and AuthFn database migrations, then update Worker code,
+Deployments apply regional DataFn, AuthFn, and BillFn database migrations, then update Worker code,
 vars, bindings, placement, and Durable Object migrations. They intentionally do
 not create or mutate custom-domain routes.
 
@@ -577,6 +632,44 @@ secrets. It does not need Workers Route edit permissions.
    rollout, verify cookie-authenticated **Set password** in a freshly loaded
    web app. Tabs opened before the frontend rollout need a reload to pick up the
    SDK that sends the CSRF header required by AuthFn 0.10.0.
+
+### AuthFn placement backfill
+
+The account service writes an AuthFn identity placement for each new user and a
+credential placement for each new personal access token into the region lookup
+store. Users and tokens created before that release need one backfill run per
+region, after every regional Worker of the environment runs it:
+
+```bash
+DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> \
+  npm --workspace @21n/account-service run placements:backfill -- \
+  --environment=<dev|pre|live> --region=<insouth|useast|euwest>
+```
+
+`--environment` writes to that environment's lookup Durable Object. Only a
+Worker can reach it, so the script runs a token-guarded relay Worker on
+loopback through `wrangler dev --remote` for the length of the run; nothing is
+deployed. It takes the same Cloudflare credentials as `dev:worker:*`. For a dev
+database reached through a pinned CA, also set
+`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM`, as for
+`authfn:migrate`. Without
+`--environment` the script writes to the DynamoDB table in
+`AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
+only, and running it again changes nothing. `conflicts` counts users whose
+placement another region already holds.
+
+Deleting an account tombstones its identity placement. If the lookup store is
+down at that moment, the Worker's hourly account purge repeats the tombstone
+until it succeeds. The Node service does not run account purges, so there the
+placement stays active until a purge runs for its region.
+
+### Password hash cost
+
+AuthFn 0.13.0 can write a stronger password hash that AuthFn 0.10.0 cannot
+read. `ACCOUNT_PASSWORD_POLICY` in `src/auth/plugins.ts` keeps the older cost,
+so a rollback to a 0.10.0 release locks nobody out. Change it to `current` in a
+later release, once no environment can roll back to 0.10.0; each password is
+then upgraded at its next sign-in.
 
 ### Coordinated dev rollout
 

@@ -2,6 +2,7 @@
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import type { Snippet } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
   import { appEvents } from "@nucleum/shared-state/events/app-events.store";
@@ -26,6 +27,7 @@
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import view from "@21n/ui/environment/view.store";
   import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import ModalContentPadded from "@21n/ui/elements/modal/ModalContentPadded.svelte";
   import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
@@ -192,13 +194,13 @@
       />
     {/if}
     {#if params.layout?.isShowCantileverClose}
-      <button
+      <UnstyledButton
         type="button"
         aria-label="Close"
         data-testid="modal-close"
         class="absolute top-2 -right-10 bg-ars1 w-10 h-12 rounded-r-md flex justify-center items-center hover:brightness-110"
         onclick={() => handleClose(AccessMode.PAGE)}
-        use:popover={{
+        {@attach fromAction(popover, () => ({
           content: ButtonTooltip,
           triggerMethod: [PopoverTriggerMethod.HOVER],
           placement: Placement.Left,
@@ -210,19 +212,22 @@
             shortcut: Action.CLOSE,
             size: Size.sm
           }
-        }}
+        }))}
       >
         <Icon icon="cross" size={Size.lg} class="stroke-abg" />
-      </button>
+      </UnstyledButton>
     {/if}
     {#if params.layout?.isShowBackButton}
-      <button
+      <UnstyledButton
         class="absolute top-16 -right-10 bg-bgs4 w-10 h-12 rounded-r-md flex justify-center items-center hover:brightness-110"
         onclick={() => navigation.goBack(resource)}
-        use:tooltip={{ text: "Go back", direction: Placement.Left }}
+        {@attach fromAction(tooltip, () => ({
+          text: "Go back",
+          direction: Placement.Left
+        }))}
       >
         <Icon icon="back" size={Size.lg} class="stroke-fgs1" />
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
 {/if}
