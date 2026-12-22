@@ -26,7 +26,8 @@ import {
   createAccountPlacementDirectory,
   ensureAccountIdentityPlacement,
   identityKeyForUserId,
-  resolveAccountCredentialPlacementIndexId
+  resolveAccountCredentialPlacementIndexId,
+  tombstoneAccountIdentityPlacement
 } from './placements.js';
 
 const DEFAULT_BACKFILL_PAGE_SIZE = 200;
@@ -49,6 +50,8 @@ export interface AccountPlacementBackfillResult {
     inserted: number;
     unchanged: number;
     conflicts: number;
+    /** Placements tombstoned because the account was deleted while the backfill ran. */
+    retired: number;
   };
   credentials: AuthFnCredentialPlacementBackfillResult;
 }
@@ -178,7 +181,7 @@ async function backfillIdentityPlacements(input: {
   now: () => Date;
   pageSize: number;
 }): Promise<AccountPlacementBackfillResult['identities']> {
-  const counts = { inserted: 0, unchanged: 0, conflicts: 0 };
+  const counts = { inserted: 0, unchanged: 0, conflicts: 0, retired: 0 };
   let after: string | undefined;
 
   for (;;) {
@@ -209,6 +212,16 @@ async function backfillIdentityPlacements(input: {
         now: input.now
       });
       if (outcome.status === 'inserted') {
+        const current = await input.database.findOne<AuthFnUserRecord>({
+          model: 'users',
+          where: [{ field: 'id', operator: 'eq', value: user.id }],
+          namespace: input.namespace
+        });
+        if (!current) {
+          await tombstoneAccountIdentityPlacement(input.placementDirectory, user.id, input.now);
+          counts.retired += 1;
+          continue;
+        }
         counts.inserted += 1;
       } else if (outcome.status === 'unchanged') {
         counts.unchanged += 1;

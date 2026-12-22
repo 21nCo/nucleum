@@ -223,7 +223,8 @@ describe('backfillAccountPlacements', () => {
       identities: {
         inserted: 2,
         unchanged: 0,
-        conflicts: 0
+        conflicts: 0,
+        retired: 0
       },
       credentials: {
         indexed: 2,
@@ -289,7 +290,8 @@ describe('backfillAccountPlacements', () => {
       identities: {
         inserted: 0,
         unchanged: 2,
-        conflicts: 0
+        conflicts: 0,
+        retired: 0
       },
       credentials: {
         indexed: 0,
@@ -402,5 +404,32 @@ describe('backfillAccountPlacements', () => {
       state: 'active'
     });
     expect(['useast', 'euwest']).toContain(winning?.regionId);
+  });
+
+  it('leaves no active identity placement when an account is deleted while the backfill runs', async () => {
+    const fixedNow = new Date('2026-12-20T12:00:00.000Z');
+    const database = memoryAdapter({ debug: false });
+    await seedRegionDatabase(database, fixedNow);
+    const lookup = createInspectableLookupStore(async (key) => {
+      if (key === 'authfn:placement:user_a') {
+        await database.delete({
+          model: 'users',
+          namespace: ACCOUNT_AUTH_NAMESPACE,
+          where: [{ field: 'id', operator: 'eq', value: 'user_a' }]
+        });
+      }
+    });
+
+    const result = await backfillAccountPlacements({
+      database,
+      lookupStore: lookup.store,
+      regionId: 'insouth',
+      now: () => fixedNow
+    });
+
+    expect(result.identities).toEqual({ inserted: 1, unchanged: 0, conflicts: 0, retired: 1 });
+    const directory = createAccountPlacementDirectory(lookup.store);
+    expect(await directory.get('user_a')).toMatchObject({ state: 'tombstoned' });
+    expect(await directory.get('user_b')).toMatchObject({ state: 'active' });
   });
 });

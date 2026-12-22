@@ -15,12 +15,13 @@ import { nucleusWidgetTokenTables } from './src/plugins/widget-token.schema.ts';
 
 /**
  * The plugin set of `createAccountAuthPlugins`, in its order and with its
- * plugin names, built from the AuthFn 0.10.0 releases that declare AuthFn
- * schema v3. A plugin's tables change only with its `schema` option, which
- * the account never sets, so the runtime policies are left out. The Nucleus
- * plugins contribute only their tables here; the widget-token tables are
- * declared through AuthFn's schema-only plugin. Codegen uses the runtime AuthFn
- * pins so that generation and the service use the same plugin schemas.
+ * plugin names, built from the installed AuthFn releases, which declare AuthFn
+ * schema v4 (these plugins' tables are the same as in v3). A plugin's tables
+ * change only with its `schema` option, which the account never sets, so the
+ * runtime policies are left out. The Nucleus plugins contribute only their
+ * tables here; the widget-token tables are declared through AuthFn's
+ * schema-only plugin. Codegen uses the runtime AuthFn pins so that generation
+ * and the service use the same plugin schemas.
  */
 export function accountAuthfnV3Plugins() {
   return authFnPlugins(
@@ -38,7 +39,7 @@ export function accountAuthfnV3Plugins() {
 
 /**
  * AuthFn schema source for `superfunctions generate-schema --library authfn`:
- * AuthFn 0.10.0 `getSchema()` for the account plugin set, with the account
+ * AuthFn `getSchema()` for the account plugin set, with the account
  * `nucleus_account` table prefix. AuthFn tables live in the regional account
  * database (`DATABASE_URL`). `authfn()` is side-effect free: it declares the
  * app for codegen and builds no server.

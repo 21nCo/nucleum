@@ -599,6 +599,28 @@ secrets. It does not need Workers Route edit permissions.
    web app. Tabs opened before the frontend rollout need a reload to pick up the
    SDK that sends the CSRF header required by AuthFn 0.10.0.
 
+### AuthFn placement backfill
+
+The account service writes an AuthFn identity placement for each new user and a
+credential placement for each new personal access token into the region lookup
+store. Users and tokens created before that release need one backfill run per
+region, after every regional Worker of the environment runs it:
+
+```bash
+DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> \
+  npm --workspace @21n/account-service run placements:backfill -- \
+  --environment=<dev|pre|live> --region=<insouth|useast|euwest>
+```
+
+`--environment` writes to that environment's lookup Durable Object. Only a
+Worker can reach it, so the script runs a token-guarded relay Worker on
+loopback through `wrangler dev --remote` for the length of the run; nothing is
+deployed. It takes the same Cloudflare credentials as `dev:worker:*`. Without
+`--environment` the script writes to the DynamoDB table in
+`AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
+only, and running it again changes nothing. `conflicts` counts users whose
+placement another region already holds.
+
 ### Coordinated dev rollout
 
 On a push to `dev` or a manual dev run of [Account Service Deploy](../../.github/workflows/account-service-deploy.yml),
