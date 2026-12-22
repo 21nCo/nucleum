@@ -3,6 +3,7 @@ import { extensionDatafn } from "@nucleum/extensions/extension.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { Placement } from "@21n/ui/elements/direction.enum";
 import { get, writable } from "svelte/store";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 
 import { webpage } from "@nucleum/extensions/clipper/contentScripts/webpage.store";
 
@@ -16,6 +17,18 @@ const toolbarStateStore = writable<ClipperToolbarStateValue>({
   isOpen: true,
   position: Placement.Right
 });
+
+function saveToolbarState(patch: Partial<ClipperToolbarStateValue>) {
+  toolbarState.modify(patch).catch((error) => {
+    logger.error({ at: "toolbarState - save", patch, error });
+  });
+}
+
+function refreshWebpage() {
+  webpage.refresh().catch((error) => {
+    logger.error({ at: "toolbarState - page refresh", error });
+  });
+}
 
 export const toolbarState = {
   subscribe: toolbarStateStore.subscribe,
@@ -37,11 +50,9 @@ export const toolbarState = {
     if (isOpen === undefined) {
       isOpen = !this.get().isOpen;
     }
-    this.modify({ isOpen });
+    saveToolbarState({ isOpen });
     if (isOpen) {
-      setTimeout(() => {
-        webpage.refresh();
-      }, 100);
+      setTimeout(refreshWebpage, 100);
     }
   },
 
@@ -49,16 +60,14 @@ export const toolbarState = {
     if (isHidden === undefined) {
       isHidden = !this.get().isHidden;
     }
-    this.modify({ isHidden });
-    setTimeout(() => {
-      webpage.refresh();
-    }, 100);
+    saveToolbarState({ isHidden });
+    setTimeout(refreshWebpage, 100);
   },
 
   changePosition(
     position: Placement.Right | Placement.Left | Placement.Bottom
   ) {
-    this.modify({ position });
+    saveToolbarState({ position });
   },
 
   async refresh() {
