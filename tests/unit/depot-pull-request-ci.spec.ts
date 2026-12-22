@@ -16,7 +16,7 @@ type Job = {
 type Workflow = {
   name: string;
   on: unknown;
-  concurrency?: Record<string, string>;
+  concurrency?: { group: string; "cancel-in-progress": boolean };
   env?: Record<string, string>;
   jobs: Record<string, Job>;
 };
@@ -61,14 +61,13 @@ function evaluate(expression: string, context: Context): unknown {
   return new Function("lookup", "format", `return (${source});`)(lookup, format);
 }
 
-const pullRequest = (action: string, extra: Record<string, unknown> = {}, base = "dev", head = "21nCo/nucleum") => ({
+const pullRequest = (action: string, base = "dev", head = "21nCo/nucleum") => ({
   event_name: "pull_request",
   repository: "21nCo/nucleum",
   base_ref: base,
   run_id: 7,
-  event: { action, pull_request: { number: 5, head: { repo: { full_name: head } } }, ...extra }
+  event: { action, pull_request: { number: 5, head: { repo: { full_name: head } } } }
 });
-const retargeted = { changes: { base: { ref: { from: "main" } } } };
 const on = { CI_PR_CHECKS_ON_DEPOT: "true" };
 
 /** The names of the jobs that run for an event, with a matrix job expanded as both providers expand it. */
@@ -100,9 +99,9 @@ describe("Depot CI pull request checks", () => {
     expect({ ...workflow.env, ...depot.env }).toEqual(depot.env);
   });
 
-  it("starts for every event that can change a pull request's result, and by hand", () => {
+  it("starts for new commits and by hand, never for an edit, which would replace finished results", () => {
     expect(depot.on).toEqual({
-      pull_request: { branches: ["dev"], types: ["opened", "synchronize", "reopened", "edited"] },
+      pull_request: { branches: ["dev"], types: ["opened", "synchronize", "reopened"] },
       workflow_dispatch: null
     });
   });
@@ -115,18 +114,15 @@ describe("Depot CI pull request checks", () => {
   it.each([
     { event: "opened", github: pullRequest("opened") },
     { event: "pushed", github: pullRequest("synchronize") },
-    { event: "reopened", github: pullRequest("reopened") },
-    { event: "retargeted into dev", github: pullRequest("edited", retargeted) }
+    { event: "reopened", github: pullRequest("reopened") }
   ])("$event: Depot reports every merge name and GitHub none", ({ github }) => {
     expect(depotNames({ github, vars: on })).toEqual(mergeNames);
     expect(githubNames({ github, vars: on })).toEqual([]);
   });
 
   it.each([
-    { event: "a title or body edit", github: pullRequest("edited", { changes: { title: { from: "a" } } }), vars: on },
-    { event: "a fork", github: pullRequest("opened", {}, "dev", "someone/nucleum"), vars: on },
-    { event: "a retargeted fork", github: pullRequest("edited", retargeted, "dev", "someone/nucleum"), vars: on },
-    { event: "another base branch", github: pullRequest("opened", {}, "main"), vars: on },
+    { event: "a fork", github: pullRequest("opened", "dev", "someone/nucleum"), vars: on },
+    { event: "another base branch", github: pullRequest("opened", "main"), vars: on },
     { event: "a local patch run", github: { event_name: "api", repository: "21nCo/nucleum", event: {} }, vars: on },
     { event: "the variable being off", github: pullRequest("opened"), vars: {} }
   ])("$event runs no Depot job", (context) => {
@@ -134,8 +130,8 @@ describe("Depot CI pull request checks", () => {
   });
 
   it.each([
-    { event: "a fork", github: pullRequest("opened", {}, "dev", "someone/nucleum"), vars: on },
-    { event: "another base branch", github: pullRequest("opened", {}, "main"), vars: on },
+    { event: "a fork", github: pullRequest("opened", "dev", "someone/nucleum"), vars: on },
+    { event: "another base branch", github: pullRequest("opened", "main"), vars: on },
     { event: "a push to dev", github: { event_name: "push", ref_name: "dev", event: {} }, vars: on },
     { event: "the variable being off", github: pullRequest("opened"), vars: {} }
   ])("$event keeps GitHub's jobs under their names", (context) => {
@@ -148,13 +144,11 @@ describe("Depot CI pull request checks", () => {
     for (const name of names) expect(name).toMatch(/ \(not for merging\)$/);
   });
 
-  it("cancels the older run on a push or a new base, never on a title or body edit", () => {
-    const group = (github: Record<string, unknown>) => {
-      const { group: name, "cancel-in-progress": cancel } = depot.concurrency!;
-      return [evaluate(name.replace("pull-request-ci-", ""), { github, vars: on }), evaluate(cancel, { github, vars: on })];
-    };
-    expect(group(pullRequest("synchronize"))).toEqual(["pr-5", true]);
-    expect(group(pullRequest("edited", retargeted))).toEqual(["pr-5", true]);
-    expect(group(pullRequest("edited"))).toEqual(["run-7", false]);
+  it("cancels the older run of the same pull request on a push, never for a manual run", () => {
+    const { group, "cancel-in-progress": cancel } = depot.concurrency!;
+    const key = (github: Record<string, unknown>) => evaluate(group.replace("pull-request-ci-", ""), { github, vars: on });
+    expect(cancel).toBe(true);
+    expect(key(pullRequest("synchronize"))).toBe(5);
+    expect(key({ event_name: "workflow_dispatch", run_id: 7, event: {} })).toBe(7);
   });
 });

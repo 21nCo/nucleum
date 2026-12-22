@@ -7,22 +7,26 @@
 #
 # Merges depend on the names "Pull request CI / <job name>" from the Depot Code Access app. A skipped job counts as passed
 # on GitHub and is reported under its job key, so every key ends in -job and only a job that runs for a pull request gets
-# the real name. A title or body edit runs nothing; an edit that changes the base branch runs everything.
+# the real name.
+#
+# Never add the "edited" type: Depot keeps one result per job and commit, so a run started by a title or body edit replaces
+# the finished results. The cost: a pull request retargeted into dev has no result here, and cannot merge, until its next
+# push or until it is closed and reopened.
 name: Pull request CI
 
 on:
   pull_request:
     branches: [dev]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push cancels the older run. An edit that keeps the base branch gets its own group, so it cancels nothing.
+# A newer push cancels the older run. A manual run has its own group.
 concurrency:
-  group: pull-request-ci-${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') }}
+  group: pull-request-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 # Depot shares one remote Turbo cache across the organization: local only, so every run tests its own commit.
 env:
@@ -31,8 +35,8 @@ env:
 
 jobs:
   app-checks-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'app-checks' || 'app-checks (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'app-checks' || 'app-checks (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -66,8 +70,8 @@ jobs:
         run: npm --workspace @21n/account-service run openapi:check -- --base "origin/${BASE_REF}"
 
   vitest-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'vitest' || 'vitest (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'vitest' || 'vitest (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
@@ -99,8 +103,8 @@ jobs:
           retention-days: 14
 
   account-migrations-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'account-migrations' || 'account-migrations (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'account-migrations' || 'account-migrations (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -118,8 +122,8 @@ jobs:
         run: npm --workspace @21n/account-service run test:billfn:migrations
 
   playwright-smoke-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && format('playwright-smoke ({0}, {1}, {2}, {3})', matrix.product, matrix.workspace, matrix.port, matrix.domain) || 'playwright-smoke (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('playwright-smoke ({0}, {1}, {2}, {3})', matrix.product, matrix.workspace, matrix.port, matrix.domain) || 'playwright-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     strategy:
@@ -203,8 +207,8 @@ jobs:
           retention-days: 14
 
   playwright-static-nucleum-smoke-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'playwright-static-nucleum-smoke' || 'playwright-static-nucleum-smoke (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'playwright-static-nucleum-smoke' || 'playwright-static-nucleum-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -234,8 +238,8 @@ jobs:
           retention-days: 14
 
   ui-kit-components-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'ui-kit-components' || 'ui-kit-components (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'ui-kit-components' || 'ui-kit-components (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -265,8 +269,8 @@ jobs:
         run: node tools/check/ui-kit-components.mjs --report >> "$GITHUB_STEP_SUMMARY"
 
   dry-run-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'SDK release dry-run' || 'SDK release dry-run (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'SDK release dry-run' || 'SDK release dry-run (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -288,8 +292,8 @@ jobs:
         run: bash packages/sdk-common/verify.sh "$RUNNER_TEMP/sdk-dist"
 
   reliability-and-privacy-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'Architecture report / Reliability and privacy' || 'Architecture report / Reliability and privacy (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Architecture report / Reliability and privacy' || 'Architecture report / Reliability and privacy (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
