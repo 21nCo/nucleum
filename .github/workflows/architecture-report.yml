@@ -17,8 +17,8 @@ env:
 
 jobs:
   reliability-and-privacy:
-    name: Architecture report / Reliability and privacy
-    if: ${{ github.event_name != 'schedule' }}
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Architecture report / Reliability and privacy (on Depot CI)' || 'Architecture report / Reliability and privacy' }}
+    if: ${{ github.event_name != 'schedule' && !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
