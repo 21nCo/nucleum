@@ -632,6 +632,44 @@ secrets. It does not need Workers Route edit permissions.
    web app. Tabs opened before the frontend rollout need a reload to pick up the
    SDK that sends the CSRF header required by AuthFn 0.10.0.
 
+### AuthFn placement backfill
+
+The account service writes an AuthFn identity placement for each new user and a
+credential placement for each new personal access token into the region lookup
+store. Users and tokens created before that release need one backfill run per
+region, after every regional Worker of the environment runs it:
+
+```bash
+DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> \
+  npm --workspace @21n/account-service run placements:backfill -- \
+  --environment=<dev|pre|live> --region=<insouth|useast|euwest>
+```
+
+`--environment` writes to that environment's lookup Durable Object. Only a
+Worker can reach it, so the script runs a token-guarded relay Worker on
+loopback through `wrangler dev --remote` for the length of the run; nothing is
+deployed. It takes the same Cloudflare credentials as `dev:worker:*`. For a dev
+database reached through a pinned CA, also set
+`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM`, as for
+`authfn:migrate`. Without
+`--environment` the script writes to the DynamoDB table in
+`AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
+only, and running it again changes nothing. `conflicts` counts users whose
+placement another region already holds.
+
+Deleting an account tombstones its identity placement. If the lookup store is
+down at that moment, the Worker's hourly account purge repeats the tombstone
+until it succeeds. The Node service does not run account purges, so there the
+placement stays active until a purge runs for its region.
+
+### Password hash cost
+
+AuthFn 0.13.0 can write a stronger password hash that AuthFn 0.10.0 cannot
+read. `ACCOUNT_PASSWORD_POLICY` in `src/auth/plugins.ts` keeps the older cost,
+so a rollback to a 0.10.0 release locks nobody out. Change it to `current` in a
+later release, once no environment can roll back to 0.10.0; each password is
+then upgraded at its next sign-in.
+
 ### Coordinated dev rollout
 
 On a push to `dev` or a manual dev run of [Account Service Deploy](../../.github/workflows/account-service-deploy.yml),
