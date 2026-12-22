@@ -183,6 +183,15 @@ describe("regional account billing routes", () => {
     }
   });
 
+  it("leaves refunds out of the advertised capabilities", async () => {
+    const response = await request("/billfn/status", ownerHeaders);
+    expect(response.status).toBe(200);
+    const { data } = await response.json() as { data: { capabilities: string[]; providers: string[] } };
+    expect(data.capabilities).toContain("subscription.cancel");
+    expect(data.capabilities).not.toContain("subscription.refund");
+    expect(data.providers).toEqual(["dodo"]);
+  });
+
   it("accepts a full-scope API key as its owning AuthFn actor", async () => {
     const key = await request("/auth/api-keys", ownerHeaders, { name: "full-scope", scopes: ["nucleum:*"] });
     expect(key.status).toBe(201);

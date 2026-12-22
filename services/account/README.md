@@ -238,7 +238,8 @@ before deploying Workers.
 Because `pre` shares live regional database persistence while configuring Dodo
 in `test_mode`, `pre` sets `billingEnabled: false` (`BILLFN_ENABLED=false`) in
 `config/environments.json` so `/billfn/*` stays disabled there until `pre` has
-isolated billing storage. Every environment lists the four `BILLFN_*` secrets
+isolated billing storage. `scripts/deploy.mjs` skips `billfn:migrate` for an
+environment with that setting. Every environment lists the four `BILLFN_*` secrets
 in `omitSecretsStoreBindings` until its Secrets Store entries are provisioned;
 remove them there, then run `secrets:sync:<env>`.
 

@@ -22,6 +22,8 @@ export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
 const REFUND_ROUTE_PATH = "/subscriptions/refund";
+const REFUND_CAPABILITY = "subscription.refund";
+const STATUS_ROUTE_PATH = "/status";
 
 /** Billing dependencies for one regional account service. */
 export interface CreateAccountBillFnInput {
@@ -103,15 +105,24 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
         throw error;
       }
     }
-    if (billing.router.match(request.method, pathname)?.route.path === REFUND_ROUTE_PATH) {
+    const routePath = billing.router.match(request.method, pathname)?.route.path;
+    if (routePath === REFUND_ROUTE_PATH) {
       throw createBillFnError({
         code: "BILLFN_UNAUTHORIZED",
         message: "Refunds are not available to customers"
       });
     }
-    return next();
+    const response = await next();
+    return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefundCapability(response) : response;
   });
   return billing;
+}
+
+/** Drops the refund capability from BillFn's status answer, because the refund route is refused. */
+async function withoutRefundCapability(response: Response): Promise<Response> {
+  const status = await response.json() as { data: { capabilities: string[] } };
+  const capabilities = status.data.capabilities.filter((capability) => capability !== REFUND_CAPABILITY);
+  return Response.json({ ...status, data: { ...status.data, capabilities } }, { status: response.status });
 }
 
 /** Resolves a full-scope AuthFn actor before BillFn reads customer billing data. */

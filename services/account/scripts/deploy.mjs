@@ -69,7 +69,9 @@ const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
 const migrationTargets = regions.flatMap((region) => [
   { region, prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' },
   { region, prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' },
-  { region, prefix: 'AUTHFN', script: 'billfn:migrate', urlEnv: 'DATABASE_URL' }
+  ...(envConfig.billingEnabled !== false
+    ? [{ region, prefix: 'AUTHFN', script: 'billfn:migrate', urlEnv: 'DATABASE_URL' }]
+    : [])
 ]);
 
 if (!dryRun && phase !== 'workers') {

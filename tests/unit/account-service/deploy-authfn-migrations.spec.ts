@@ -115,6 +115,20 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
       .toBeGreaterThan(result.calls.findLastIndex((call) => call.startsWith("npm run billfn:migrate")));
   });
 
+  it("skips the BillFn history where billing is disabled", () => {
+    const result = deploy(binDir, ["pre", "--regions=insouth,useast"], {
+      ...databaseEnv,
+      TODO_LIVE_INSOUTH_HYPERDRIVE_ID: "test-insouth-account",
+      TODO_LIVE_INSOUTH_SYNC_HYPERDRIVE_ID: "test-insouth-sync",
+      TODO_LIVE_USEAST_HYPERDRIVE_ID: "test-useast-account",
+      TODO_LIVE_USEAST_SYNC_HYPERDRIVE_ID: "test-useast-sync"
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.filter((call) => call.startsWith("npm run authfn:migrate"))).toHaveLength(2);
+    expect(result.calls.some((call) => call.includes("billfn:migrate"))).toBe(false);
+  });
+
   it("stops before any wrangler deploy when billfn:migrate fails", () => {
     const result = deploy(binDir, ["dev", "--regions=insouth,useast"], { ...databaseEnv, STUB_FAIL: "billfn:migrate" });
 
