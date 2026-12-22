@@ -13,7 +13,9 @@ export const SYNC_INDICATOR_MIN_VISIBLE_MS = 400;
  * Turns a raw "is syncing" signal into indicator visibility: it becomes
  * visible only after syncing has lasted `showDelayMs` without a break, and
  * once visible it stays for at least `minVisibleMs` in total, counted from
- * when it appeared. A sync that ends after that minimum hides it right away.
+ * when it appeared. When syncing stops, hiding is scheduled for the rest of
+ * that minimum, or with no delay once it has passed. Syncing again before the
+ * hide runs keeps the indicator visible.
  *
  * Each returned store times its own delay, so an indicator mounted partway
  * through a sync still waits the full `showDelayMs`. When the last subscriber
