@@ -366,9 +366,11 @@ export default {
         ...colorSchemesBranding
       ]
     }),
+    /** @param {{ addBase: (styles: typeof framePaletteVariables) => void }} api */
     function ({ addBase }) {
       addBase(framePaletteVariables);
     },
+    /** @param {{ addVariant: (name: string, definition: string) => void }} api */
     function ({ addVariant }) {
       addVariant("os-macos", ".os-macos &");
       addVariant("os-windows", ".os-windows &");
