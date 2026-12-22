@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleOAuthRedirection } from "../../server/common/oauth/oauth.endpoints";
+import { CONTEXT } from "../../server/common/account/account.type";
 import { DatabaseProviderFactory } from "../../server/database/providers";
 
 const generateTokenMock = vi.hoisted(() =>
@@ -39,21 +40,21 @@ let emailIndexLags: boolean;
 const rowKey = (row: { PK: string; SK: string }) => `${row.PK}|${row.SK}`;
 const profiles = () => [...rows.values()].filter((row) => row.SK === "profile");
 
-/** Evaluates the `attribute_not_exists(a) OR attribute_not_exists(b)` conditions the provider uses. */
-const conditionHolds = (condition: string | undefined, row: Row | undefined) =>
-  !condition ||
-  condition.split(" OR ").some((term) => {
-    const match = /^attribute_not_exists\((\w+)\)$/.exec(term);
-    if (!match) throw new Error(`Unexpected condition ${term}`);
-    return row?.[match[1]] === undefined;
-  });
+const failure = (name: string) => Object.assign(new Error(name), { name });
+
+/** Throws unless the put keeps the `attribute_not_exists(PK)` promise it states. */
+function assertPutAllowed(put: any, errorName: string) {
+  if (put.ConditionExpression === undefined) return;
+  expect(put.ConditionExpression).toBe("attribute_not_exists(PK)");
+  if (rows.has(rowKey(put.Item))) throw failure(errorName);
+}
 
 /** In-memory table that answers the commands used by the sign-in path. */
 async function sendToTable(command: any): Promise<any> {
   const { input } = command;
   switch (command.constructor.name) {
     case "GetCommand":
-      return input.Key.SK === "profile" && !input.ConsistentRead
+      return input.Key.PK.startsWith("user#") && !input.ConsistentRead
         ? {}
         : { Item: rows.get(rowKey(input.Key)) };
     case "QueryCommand":
@@ -64,14 +65,25 @@ async function sendToTable(command: any): Promise<any> {
               (row) => row.GSI1PK === input.ExpressionAttributeValues[":pk"]
             )
       };
-    case "PutCommand": {
-      const key = rowKey(input.Item);
-      if (!conditionHolds(input.ConditionExpression, rows.get(key))) {
-        throw Object.assign(new Error("The conditional request failed"), {
-          name: "ConditionalCheckFailedException"
-        });
+    case "PutCommand":
+      assertPutAllowed(input, "ConditionalCheckFailedException");
+      rows.set(rowKey(input.Item), structuredClone(input.Item));
+      return {};
+    case "TransactWriteCommand": {
+      const puts = input.TransactItems.map((item: any) => item.Put);
+      for (const put of puts) assertPutAllowed(put, "TransactionCanceledException");
+      for (const put of puts) rows.set(rowKey(put.Item), structuredClone(put.Item));
+      return {};
+    }
+    case "DeleteCommand": {
+      const key = rowKey(input.Key);
+      if (input.ConditionExpression !== undefined) {
+        expect(input.ConditionExpression).toBe("userId = :userId");
+        if (rows.get(key)?.userId !== input.ExpressionAttributeValues[":userId"]) {
+          throw failure("ConditionalCheckFailedException");
+        }
       }
-      rows.set(key, structuredClone(input.Item));
+      rows.delete(key);
       return {};
     }
     default:
@@ -111,6 +123,16 @@ const signIn = () =>
     "api.pointron.app"
   );
 
+const createdProfile = () => profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK)[0];
+const plainId = (row: Row) => String(row.id).replace("user:", "");
+const deleteAccount = (id: string) =>
+  DatabaseProviderFactory.getProvider().deleteUser({
+    id,
+    context: CONTEXT.USER,
+    db: id,
+    region: "global"
+  } as any);
+
 describe("legacy sign-in with the DynamoDB provider", () => {
   it("leaves an existing user unchanged when state names their id", async () => {
     const response = await signIn();
@@ -149,26 +171,36 @@ describe("legacy sign-in with the DynamoDB provider", () => {
     );
   });
 
-  it("replaces a leftover row that bootstrapping a deleted account left behind", async () => {
+  it("gives a new id to an account that signs up again after deletion", async () => {
     await signIn();
-    const [created] = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
-    rows.set(rowKey(created), { PK: created.PK, SK: created.SK, region: "global" });
+    const deleted = createdProfile();
+    await deleteAccount(plainId(deleted));
+    expect(profiles()).toEqual([EXISTING_PROFILE]);
+    rows.set(rowKey(deleted), { PK: deleted.PK, SK: deleted.SK, region: "global" });
 
-    const response = await signIn();
+    await signIn();
 
-    expect(rows.get(rowKey(created))).toMatchObject({
-      id: created.id,
-      emailhash: created.emailhash,
-      nickName: "New Example User"
-    });
-    expect(response.headers).toMatchObject({ Location: expect.stringContaining("token=") });
+    const [created] = profiles().filter((row) => row.emailhash === deleted.emailhash);
+    expect(created.PK).not.toBe(deleted.PK);
+    expect(generateTokenMock.mock.calls[1][0]).toBe(plainId(created));
   });
 
-  it("refuses the sign-in when the generated id belongs to another email", async () => {
+  it("keeps the email claim of another user when an account is deleted", async () => {
+    await signIn();
+    const holder = createdProfile();
+    const duplicate = { ...holder, PK: "user#duplicate-user-id", id: "user:duplicate-user-id" };
+    rows.set(rowKey(duplicate), duplicate);
+
+    await deleteAccount("duplicate-user-id");
+
+    expect(profiles()).toEqual([EXISTING_PROFILE, holder]);
+    expect(rows.get(`email#${holder.emailhash}|claim`)).toMatchObject({ userId: plainId(holder) });
+  });
+
+  it("refuses the sign-in when the claimed profile belongs to another email", async () => {
     emailIndexLags = true;
     await signIn();
-    const [created] = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
-    const other = { ...created, emailhash: "other-example-hash" };
+    const other = { ...createdProfile(), emailhash: "other-example-hash" };
     rows.set(rowKey(other), other);
     generateTokenMock.mockClear();
 

@@ -16,7 +16,8 @@ import {
   UpdateCommand,
   DeleteCommand,
   GetCommand,
-  ScanCommand
+  ScanCommand,
+  TransactWriteCommand
 } from "@aws-sdk/lib-dynamodb";
 import * as crypto from "crypto";
 import {
@@ -25,6 +26,7 @@ import {
   IActivity
 } from "$lib/server/common/account/account.type";
 import { IUserProfileInfo } from "@nucleum/schema/account/profile.type";
+import { generateRandomIdv2 } from "$lib/shared/utils/crypto.utils";
 
 interface IDynamoBaseAttributes {
   PK: string;
@@ -48,6 +50,7 @@ interface IDynamoBaseAttributes {
  * - PK: user#{userId}, SK: profile (main user record)
  * - PK: user#{userId}, SK: userPlan (user plan details)
  * - PK: user#{userId}, SK: subscription#{productId} (user subscriptions)
+ * - PK: email#{emailHash}, SK: claim (the one user id an email signed up with)
  */
 
 interface DynamoDBConfig {
@@ -106,9 +109,8 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   /**
    * Creates a new user in the database under a server-generated id. The
    * client-supplied `guestId` never names the user, and an existing profile is
-   * never overwritten: a repeated first sign-in returns the stored profile.
-   * Only a leftover row without an `emailhash`, which bootstrapping a deleted
-   * account can leave behind, is replaced.
+   * never overwritten: the email is claimed in the same transaction, so a
+   * repeated first sign-in returns the profile that holds the claim.
    * @param userData - The user data for creating a new user
    * @returns Promise resolving to the created user data or existing user info
    */
@@ -132,7 +134,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       }
     }
     const emailHash = this.resolveEmailHash(userData.email);
-    const userId = this.resolveNewUserId(userData);
+    const userId = generateRandomIdv2();
 
     const userItem: IUserProfileInfo & IDynamoBaseAttributes = {
       PK: `user#${userId}`,
@@ -160,25 +162,25 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
 
     try {
       await this.client.send(
-        new PutCommand({
-          TableName: this.config.tableArn,
-          Item: userItem,
-          ConditionExpression:
-            "attribute_not_exists(PK) OR attribute_not_exists(emailhash)"
+        new TransactWriteCommand({
+          TransactItems: [
+            { ...this.emailClaimKey(emailHash), userId },
+            userItem
+          ].map((Item) => ({
+            Put: {
+              TableName: this.config.tableArn,
+              Item,
+              ConditionExpression: "attribute_not_exists(PK)"
+            }
+          }))
         })
       );
     } catch (error) {
-      if (error?.name !== "ConditionalCheckFailedException") throw error;
-      const stored = await this.client.send(
-        new GetCommand({
-          TableName: this.config.tableArn,
-          Key: { PK: userItem.PK, SK: userItem.SK },
-          ConsistentRead: true
-        })
-      );
-      if (stored.Item?.emailhash !== emailHash) throw error;
+      if (error?.name !== "TransactionCanceledException") throw error;
+      const claimant = await this.getEmailClaimant(emailHash);
+      if (!claimant) throw error;
       return {
-        user: stored.Item as IUserProfileInfo,
+        user: claimant,
         existingUserCount: 1
       };
     }
@@ -202,17 +204,62 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     return true;
   }
 
+  private emailClaimKey(emailHash: string) {
+    return { PK: `email#${emailHash}`, SK: "claim" };
+  }
+
   /**
-   * Derives the id of a new user from a hash of the guest id and email, so
-   * overlapping first sign-ins from one client reach the same profile while a
-   * client cannot choose the id of another user.
+   * Reads the profile that claimed an email, bypassing the email index because
+   * it can lag behind a sign-up that just finished.
    */
-  private resolveNewUserId({ guestId, email }: UserCreateData): string {
-    return crypto
-      .createHash("sha256")
-      .update(JSON.stringify([guestId ?? "", email]))
-      .digest("hex")
-      .slice(0, 32);
+  private async getEmailClaimant(
+    emailHash: string
+  ): Promise<IUserProfileInfo | null> {
+    const claim = await this.client.send(
+      new GetCommand({
+        TableName: this.config.tableArn,
+        Key: this.emailClaimKey(emailHash),
+        ConsistentRead: true
+      })
+    );
+    if (!claim.Item) return null;
+    const profile = await this.client.send(
+      new GetCommand({
+        TableName: this.config.tableArn,
+        Key: { PK: `user#${claim.Item.userId}`, SK: "profile" },
+        ConsistentRead: true
+      })
+    );
+    return profile.Item?.emailhash === emailHash
+      ? (profile.Item as IUserProfileInfo)
+      : null;
+  }
+
+  /**
+   * Frees the email of a user about to be deleted, unless another user holds it.
+   */
+  private async releaseEmailClaim(userId: string): Promise<void> {
+    const profile = await this.client.send(
+      new GetCommand({
+        TableName: this.config.tableArn,
+        Key: { PK: `user#${userId}`, SK: "profile" },
+        ConsistentRead: true
+      })
+    );
+    const emailHash = (profile.Item as IUserProfileInfo | undefined)?.emailhash;
+    if (!emailHash) return;
+    try {
+      await this.client.send(
+        new DeleteCommand({
+          TableName: this.config.tableArn,
+          Key: this.emailClaimKey(emailHash),
+          ConditionExpression: "userId = :userId",
+          ExpressionAttributeValues: { ":userId": userId }
+        })
+      );
+    } catch (error) {
+      if (error?.name !== "ConditionalCheckFailedException") throw error;
+    }
   }
 
   resolveEmailHash(email: string) {
@@ -318,6 +365,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
    * @returns Promise resolving to the deletion result
    */
   async deleteUser(agent: Agent): Promise<any> {
+    await this.releaseEmailClaim(agent.id);
     const result = await this.client.send(
       new DeleteCommand({
         TableName: this.config.tableArn,
