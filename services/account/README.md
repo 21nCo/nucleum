@@ -668,14 +668,22 @@ the dev Cloudflare token can call Wrangler directly. Closing both needs a
 credential cutover, which has not been done. Each step needs separate owner
 approval, in this order:
 
-1. Create a new dev Cloudflare deploy token and store it under a new secret name
-   in the `dev` GitHub environment, limited to the `dev` branch.
-2. Merge a change that points both deploy workflows, and any other workflow that
-   reads `CLOUDFLARE_DEV_API_TOKEN`, at the new name, and verify one coordinated
-   rollout with it.
-3. Delete the old GitHub secret, revoke the old token in Cloudflare, and replace
-   local copies with tokens that cannot deploy Workers. Old runs then have no
-   working credential.
+1. Create a new dev Cloudflare token for CI and store it under a new secret name
+   in the `dev` GitHub environment, limited to the `dev` branch. Give it every
+   permission the workflows that read `CLOUDFLARE_DEV_API_TOKEN` use: the Worker
+   deploy permissions under [Deployments](#deployments), Workers Routes edit for
+   Frontend Cloudflare Routes, and D1 edit for Debug Sink Deploy.
+2. Merge a change that points all of those workflows at the new name. Before
+   going on, verify one coordinated rollout, one dev route sync and one debug
+   sink deploy with the new token.
+3. Delete the old GitHub secret and revoke the old token in Cloudflare. Old runs
+   then have no working credential.
+4. Decide who may still write Workers in the 21n-dev account. `dev:worker:*` and
+   `placements:backfill` run `wrangler dev --remote`, which uploads a preview
+   Worker, so their token or `wrangler login` session can probably also deploy.
+   Remove Workers edit access from every other member and token. The remaining
+   holders can still bypass this workflow until local remote development moves to
+   a separate account.
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it
