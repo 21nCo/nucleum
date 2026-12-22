@@ -91,6 +91,6 @@ After stage 6 the root-backed versions cannot connect, and a new credential does
 
 ## Relationship to the legacy cutover
 
-The [installed-client cutover](legacy-installed-client-cutover-plan.md) retires these handlers. If it will finish first, the owner can choose to retire the root credential with the handlers and skip stages 2 to 5. Either way, retirement is complete only with the stage 6 evidence, including for consumers other than the handlers.
+The [installed-client cutover](legacy-installed-client-cutover-plan.md) retires these handlers. If it will finish first, the owner can choose to retire the root credential with the handlers and skip stages 2 to 5. Either way, retirement is complete only with the stage 6 evidence, including for consumers other than the handlers. On the cutover path the legacy smoke checks do not apply. Replace them with the cutover plan's evidence, in every region, that legacy calls cannot reach a handler and the replacement clients work. The other stage 6 evidence stays required.
 
 References: [SurrealDB system users and roles](https://surrealdb.com/docs/learn/security/authentication/users), [`DEFINE USER`](https://surrealdb.com/docs/surrealql/statements/define/user).
