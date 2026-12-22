@@ -12,6 +12,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 test.each([
   { command: "serve", mode: "development", isPreview: false, optIn: "1", enabled: true },
+  { command: "serve", mode: "pre", isPreview: false, optIn: "1", enabled: true },
   { command: "serve", mode: "development", isPreview: false, optIn: undefined, enabled: false },
   { command: "serve", mode: "development", isPreview: false, optIn: "0", enabled: false },
   { command: "serve", mode: "development", isPreview: false, optIn: "true", enabled: false },
