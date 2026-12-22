@@ -74,6 +74,15 @@ describe('account placement helpers', () => {
     await outcome;
   });
 
+  it('throws the error the lookup store returned', async () => {
+    const directory = createAccountPlacementDirectory(createInMemoryRegionLookupStore());
+    const denied = new Error('lookup store access denied');
+    vi.spyOn(directory, 'get').mockRejectedValue(denied);
+    await expect(
+      tombstoneAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'us' })
+    ).rejects.toBe(denied);
+  });
+
   it('writes one active placement per user and lets a concurrent losing region read back the winner', async () => {
     const store = createInMemoryRegionLookupStore();
     const directory = createAccountPlacementDirectory(store);

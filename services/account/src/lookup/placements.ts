@@ -107,13 +107,20 @@ export interface TombstoneAccountIdentityPlacementInput {
  * exist there. Safe to repeat and to race: a lost write is read again, and a
  * placement that is already tombstoned counts as done. It waits at most
  * AuthFn's placement deadline (3 s), then rejects, so a stalled lookup store
- * never holds up the caller's other cleanup.
+ * never holds up the caller's other cleanup. An error the store returns in
+ * that time is thrown unchanged.
  */
 export async function tombstoneAccountIdentityPlacement(
   directory: AuthFnIdentityPlacementDirectoryAdapter,
   input: TombstoneAccountIdentityPlacementInput
 ): Promise<void> {
-  await awaitAuthFnPlacementDeadline(tombstoneOwnedPlacement(directory, input));
+  const failure = await awaitAuthFnPlacementDeadline(
+    tombstoneOwnedPlacement(directory, input).then(
+      () => null,
+      (error: unknown) => ({ error })
+    )
+  );
+  if (failure) throw failure.error;
 }
 
 async function tombstoneOwnedPlacement(
