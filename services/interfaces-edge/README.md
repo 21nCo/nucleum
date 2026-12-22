@@ -41,7 +41,7 @@ region's 401 or 403 is rebuilt to point at the stable metadata.
 
 ## Config
 
-`config/edge.json` holds the stable host names per environment. Regions,
+`config/edge.json` lists the apps and their stable host names per environment. Regions,
 account origins, Worker names and allowed origins come from
 `services/account/config/environments.json`.
 

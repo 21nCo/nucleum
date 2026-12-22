@@ -8,6 +8,7 @@ import {
   renderEdgeConfig,
   writeEdgeConfig
 } from "../../../services/interfaces-edge/scripts/edge-config.mjs";
+import { interfaceApps, interfaceContract } from "@nucleum/schema/interfaces";
 import { edgeSites, parseEdgeConfig } from "../../../services/interfaces-edge/src/config";
 import worker from "../../../services/interfaces-edge/src/worker";
 
@@ -69,6 +70,21 @@ describe("interfaces edge config", () => {
     expect(routed("https://api.memotron.app/account/n/action")).toBe(false);
     expect(renderEdgeConfig(accountConfig, edgeConfig, "live", { includeRoutes: true }).match(/\[\[routes\]\]/g))
       .toHaveLength(9);
+  });
+
+  it("serves and routes exactly the apps of the interface contract", () => {
+    const withAccountOnlyProduct = {
+      ...accountConfig,
+      productDomains: { ...accountConfig.productDomains, timear: "timear.example" }
+    };
+    const { apps } = edgeConfigFor(withAccountOnlyProduct, edgeConfig, "live");
+    expect(apps.map(({ app }: { app: string }) => app).sort()).toEqual([...interfaceApps].sort());
+    for (const entry of apps) {
+      const { mcpPath, restPath } = interfaceContract[entry.app as keyof typeof interfaceContract];
+      for (const url of [`https://${entry.mcpHost}${mcpPath}`, `https://${entry.apiHost}${restPath}`]) {
+        expect(edgeRoutePatterns(entry).some((pattern) => matchesRoute(pattern, url)), url).toBe(true);
+      }
+    }
   });
 
   it("rejects an unknown environment and a config that cannot route", () => {

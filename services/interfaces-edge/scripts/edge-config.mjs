@@ -17,7 +17,7 @@ const METADATA_PATH = '/.well-known/oauth-protected-resource';
 /**
  * The `INTERFACES_EDGE_CONFIG` of an environment: the regions the account
  * service deploys there, each with the service binding to its account Worker,
- * and every app's stable hosts with the regional account origins behind them.
+ * and the stable hosts of every app `config/edge.json` lists, with the regional account origins behind them.
  */
 export function edgeConfigFor(accountConfig, edgeConfig, environment) {
   const envConfig = accountConfig.environments[environment];
@@ -28,14 +28,18 @@ export function edgeConfigFor(accountConfig, edgeConfig, environment) {
     authNamespace: accountConfig.namespace,
     corsOrigins: webOrigins(accountConfig, environment),
     regions: regionIds.map((id) => ({ id, binding: regionBinding(id) })),
-    apps: Object.entries(accountConfig.productDomains).map(([app, domain]) => ({
-      app,
-      mcpHost: renderHost(hosts.mcp, app, domain),
-      apiHost: renderHost(hosts.api, app, domain),
-      authorities: Object.fromEntries(
-        regionIds.map((id) => [id, accountAuthority(accountConfig, environment, id, domain)])
-      )
-    }))
+    apps: edgeConfig.apps.map((app) => {
+      const domain = accountConfig.productDomains[app];
+      if (!domain) throw new Error(`${app} has no product domain in the account config.`);
+      return {
+        app,
+        mcpHost: renderHost(hosts.mcp, app, domain),
+        apiHost: renderHost(hosts.api, app, domain),
+        authorities: Object.fromEntries(
+          regionIds.map((id) => [id, accountAuthority(accountConfig, environment, id, domain)])
+        )
+      };
+    })
   };
 }
 

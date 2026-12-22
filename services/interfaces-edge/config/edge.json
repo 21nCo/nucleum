@@ -2,6 +2,7 @@
   "workerNamePrefix": "nucleum-interfaces-edge",
   "main": "src/worker.ts",
   "compatibilityDate": "2026-04-24",
+  "apps": ["nucleum", "memotron", "pointron"],
   "environments": {
     "dev": {
       "hosts": { "mcp": "{app}-mcp.21n.dev", "api": "{app}-api.21n.dev" }
