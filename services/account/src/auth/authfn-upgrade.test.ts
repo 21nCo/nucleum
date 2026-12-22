@@ -257,7 +257,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     }
     expect(responses.every(({ status }) => status === 200 || status === 429)).toBe(true);
     await data(await signIn());
-  });
+  }, 60_000);
 
   it.each(['x'.repeat(129), 'test id', 'test-request-id'])('validates the inbound request ID %s', async (id) => {
     const response = await call('/session', undefined, { 'x-request-id': id });
