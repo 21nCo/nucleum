@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
@@ -9,6 +10,7 @@
   import { TimeFormat } from "@21n/shared-utils/datetime/duration.type";
   import { formatSeconds } from "@21n/ui/elements/time/duration-format";
   import { tooltip } from "@21n/ui/actions/popover.action";
+  import { fromAction } from "svelte/attachments";
   import { cn } from "@21n/ui/environment/presentation";
   import { SessionState } from "@nucleum/features/focus/sessionState.enum";
   import TopNavLeftMenuItem from "@nucleum/shell/topNav/TopNavLeftMenuItem.svelte";
@@ -55,7 +57,7 @@
 
 {#if mode === "indicator"}
   {#if $activeSession.isSessionRunning && !isPanelExpanded}
-    <button
+    <UnstyledButton
       class={cn(
         "flex items-center gap-1 tabular-nums text-b3 font-mono border hover:bg-bgs3 py-1 px-2 mx-2 rounded-md",
         {
@@ -68,9 +70,9 @@
       onclick={() => {
         requireCommandHost().runAction(action);
       }}
-      use:tooltip={{
+      {@attach fromAction(tooltip, () => ({
         text: "Open focus"
-      }}
+      }))}
     >
       <Icon
         icon="focus"
@@ -81,7 +83,7 @@
         })}
       />
       {formatSeconds($activeSession.timeElapsed, TimeFormat.CLOCK)}
-    </button>
+    </UnstyledButton>
   {/if}
 {:else}
   <TopNavLeftMenuItem
