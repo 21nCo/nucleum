@@ -21,7 +21,7 @@ describe("TextButton", () => {
     const button = screen.getByRole("button", { name: "Signing in" });
 
     expect(button).toBeDisabled();
-    await fireEvent.click(button);
+    button.click();
     expect(onclick).not.toHaveBeenCalled();
   });
 });
