@@ -38,6 +38,15 @@ async function copyNodeLink(page: Page, nodeId: string) {
   await item.click();
 }
 
+/**
+ * Freezes the page clock, so toasts copied during setup cannot expire on a slow
+ * host. The clock then moves only through `page.clock`.
+ */
+async function holdToasts(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 1_000);
+}
+
 /** Presses Tab until `target` has focus, failing after `maxPresses`. */
 async function tabUntilFocused(page: Page, target: Locator, maxPresses = 80) {
   for (let presses = 0; presses < maxPresses; presses++) {
@@ -340,5 +349,33 @@ test.describe("toasts", () => {
       await page.setViewportSize({ width: 1024, height: 800 });
       await selectAppStyle(page, originalStyle!);
     }
+  });
+
+  test("a toast held past its duration by hover expires after the pointer leaves", async ({
+    page
+  }) => {
+    await enterApp(page);
+    const [nodeId] = await seedNodesInLibrary(page, "resume", 1);
+    await holdToasts(page);
+    await copyNodeLink(page, nodeId);
+    const topBarToasts = page.getByTestId("top-bar-toasts");
+    const latest = topBarToasts.getByTestId("top-bar-toast-latest");
+    await latest.hover();
+    await expect(topBarToasts.getByTestId("top-bar-toast-dismiss")).toHaveCSS(
+      "opacity",
+      "1"
+    );
+
+    await page.clock.runFor(TOAST_DURATION_MS * 2);
+    await expect(latest).toContainText(/link copied/i);
+    await expect(topBarToasts.getByTestId("top-bar-toast-count")).toBeHidden();
+
+    await page.mouse.move(10, 600);
+    await expect(topBarToasts.getByTestId("top-bar-toast-dismiss")).toHaveCSS(
+      "opacity",
+      "0"
+    );
+    await page.clock.runFor(TOAST_DURATION_MS);
+    await expect(latest).toBeHidden({ timeout: 1_000 });
   });
 });

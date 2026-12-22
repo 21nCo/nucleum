@@ -28,6 +28,7 @@
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
   import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
   import { RAISED_TOASTS_ID } from "@nucleum/shell/overlays/raised-toasts";
+  import { RIGHT_DRAWER_CLASSES } from "@nucleum/shell/modal/right-drawer";
   let {
     index = 0,
     show = $bindable(true),
@@ -326,7 +327,10 @@
         aria-label={title || undefined}
         tabindex="-1"
         use:isolateDrawer
-        class="absolute top-0 right-0 flex flex-col h-full w-[28rem] 2k:w-[32rem] max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-none app-framed:top-[var(--app-shell-gap)] app-framed:right-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden"
+        class={cn(
+          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-none app-framed:top-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden",
+          RIGHT_DRAWER_CLASSES.panel
+        )}
       >
         <ColorLayer>
           {@render children?.()}

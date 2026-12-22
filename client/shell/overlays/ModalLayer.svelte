@@ -24,6 +24,7 @@
   import ToastNotification from "@nucleum/shell/notifications/ToastNotification.svelte";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import ModalLayout from "@nucleum/shell/modal/ModalLayout.svelte";
+  import { RIGHT_DRAWER_CLASSES } from "@nucleum/shell/modal/right-drawer";
   import PageLoadingAnimation from "@21n/ui/elements/feedback/animations/PageLoadingAnimation.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";
@@ -247,9 +248,7 @@
     id={RAISED_TOASTS_ID}
     class={cn(
       "fixed top-0 left-0 z-raised-toast flex justify-center mt-1 px-2 pointer-events-none",
-      isRightDrawerOpen
-        ? "right-[28rem] 2k:right-[32rem] app-framed:right-[calc(28rem+var(--app-shell-gap))] 2k:app-framed:right-[calc(32rem+var(--app-shell-gap))]"
-        : "right-0"
+      isRightDrawerOpen ? RIGHT_DRAWER_CLASSES.beside : "right-0"
     )}
     data-testid="modal-raised-toasts"
   >
