@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, within } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Action } from "@nucleum/client/config/action.enum";
 import { AppStyle } from "@21n/theme/app-style";
@@ -71,7 +72,7 @@ describe("settingsCommands.switch_appearance_profile", () => {
     });
   });
 
-  it("uses the Action enum id and marks only the applied profile in search results", async () => {
+  it("uses the Action enum id and lists the profiles matching the search", async () => {
     const command = settingsCommands.switch_appearance_profile;
     expect(command.action).toBe(Action.SWITCH_APPEARANCE_PROFILE);
     expect(command.searchActionParams.searchResultComponent).toBe(
@@ -79,15 +80,9 @@ describe("settingsCommands.switch_appearance_profile", () => {
     );
 
     const all = await command.searchActionParams.searchCallback("");
-    expect(
-      all.map((item) => ({
-        id: item.id,
-        label: item.label,
-        isApplied: item.isApplied
-      }))
-    ).toEqual([
-      { id: "builtin:default", label: "Default", isApplied: false },
-      { id: "night", label: "Night", isApplied: true }
+    expect(all.map((item) => ({ id: item.id, label: item.label }))).toEqual([
+      { id: "builtin:default", label: "Default" },
+      { id: "night", label: "Night" }
     ]);
 
     const filtered = await command.searchActionParams.searchCallback("  nig ");
@@ -107,27 +102,22 @@ describe("settingsCommands.switch_appearance_profile", () => {
     );
   });
 
-  it("renders the Applied badge only on the applied profile result item", async () => {
-    const { rerender } = render(AppearanceProfileSearchResultItem, {
-      item: { ...nightProfile, label: nightProfile.name, isApplied: true }
+  it("moves the Applied badge when the applied profile changes while results are open", async () => {
+    render(AppearanceProfileSearchResultItem, {
+      item: { ...nightProfile, label: nightProfile.name }
     });
-    expect(screen.getByText("Night")).toBeTruthy();
-    expect(screen.getByText("Applied")).toBeTruthy();
-    expect(
-      screen
-        .getByTestId("appearance-profile-command-result")
-        .getAttribute("data-applied")
-    ).toBe("true");
+    const row = screen.getByTestId("appearance-profile-command-result");
+    expect(within(row).getAllByText("Night").length).toBeGreaterThan(0);
+    expect(within(row).getByText("Applied")).toBeTruthy();
+    expect(row.getAttribute("data-applied")).toBe("true");
 
-    await rerender({
-      item: { ...defaultProfile, label: defaultProfile.name, isApplied: false }
+    mocks.appearanceProfiles.set({
+      profiles: [defaultProfile, nightProfile],
+      applied: defaultProfile,
+      isModified: false
     });
-    expect(screen.getByText("Default")).toBeTruthy();
-    expect(screen.queryByText("Applied")).toBeNull();
-    expect(
-      screen
-        .getByTestId("appearance-profile-command-result")
-        .getAttribute("data-applied")
-    ).toBe("false");
+    await tick();
+    expect(within(row).queryByText("Applied")).toBeNull();
+    expect(row.getAttribute("data-applied")).toBe("false");
   });
 });

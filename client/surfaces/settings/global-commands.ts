@@ -42,14 +42,11 @@ export const settingsCommands = {
       searchResultComponent: AppearanceProfileSearchResultItem,
       searchCallback: async (search: string) => {
         const query = search.trim().toLowerCase();
-        const { profiles, applied } = get(appearanceProfiles);
-        return profiles
-          .filter((profile) => profile.name.toLowerCase().includes(query))
-          .map((profile) => ({
-            ...profile,
-            label: profile.name,
-            isApplied: applied?.id === profile.id
-          }));
+        return get(appearanceProfiles)
+          .profiles.filter((profile) =>
+            profile.name.toLowerCase().includes(query)
+          )
+          .map((profile) => ({ ...profile, label: profile.name }));
       },
       callback: (profile: AppearanceProfile) => {
         if (get(appearanceProfiles).applied?.id === profile.id) return;

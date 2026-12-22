@@ -122,7 +122,9 @@ test.describe("settings - appearance profiles @settings", () => {
     await page.keyboard.type(renamed);
     await page.keyboard.press("Enter");
     await expect(nameInput).toBeHidden();
-    const renamedChip = profiles.getByTitle(renamed, { exact: true });
+    const renamedChip = profiles
+      .getByTestId("appearance-profile-option")
+      .filter({ hasText: renamed });
     await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
 
     profiles = await reloadAppearanceProfiles(page);
@@ -187,9 +189,9 @@ test.describe("settings - appearance profiles @settings", () => {
       appliedRow.getByText("Applied", { exact: true })
     ).toBeVisible();
 
-    const defaultRow = page
-      .getByTestId("appearance-profile-command-result")
-      .filter({ hasText: "Default" });
+    const defaultRow = page.locator(
+      '[data-command-profile-id="builtin:default"]'
+    );
     await expect(defaultRow).toHaveAttribute("data-applied", "false");
     await expect(defaultRow.getByText("Applied", { exact: true })).toHaveCount(
       0
