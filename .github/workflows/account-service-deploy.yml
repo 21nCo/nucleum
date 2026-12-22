@@ -133,7 +133,7 @@ jobs:
             echo "superseded=false" >> "$GITHUB_OUTPUT"
           else
             echo "superseded=true" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Dev rollout skipped::This commit is no longer the dev tip. The rollout for the current dev commit deploys it."
+            echo "::notice title=Dev rollout skipped::This commit is no longer the dev tip, so nothing was deployed. Dispatch this workflow on dev if the current commit has no active or successful rollout."
           fi
 
   migrate:
