@@ -62,6 +62,7 @@
   "dependencies": {
     "@21n/file-processing": "*",
     "@apifn/core": "0.3.0",
+    "@authfn/admin": "0.3.3",
     "@authfn/api-keys": "0.3.2",
     "@authfn/email-otp": "0.2.1",
     "@authfn/lookup-cloudflare-do": "0.2.4",

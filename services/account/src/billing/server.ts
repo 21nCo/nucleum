@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createStaticAdminKeyAuthorizer } from "@authfn/admin";
 import {
   createBillFn,
   createBillFnError,
@@ -9,22 +9,35 @@ import {
 import { createDodoProvider } from "@billfn/provider-dodo";
 import type { Logger } from "@logfn/core";
 import { wrapWithSchema, type Adapter } from "@superfunctions/db";
-import { AuthFnCsrfInvalidError, AuthFnError, type AuthFnServer } from "authfn";
-import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js";
+import { AuthFnError } from "authfn";
+import { jsonError } from "authfn/http/envelopes";
+import {
+  resolveAccountFullAccessActor,
+  type AccountFullAccessAuth
+} from "../auth/full-access-session.js";
 
 /** HTTP mount point for the regional BillFn instance. */
 export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+const STRICT_BEARER_HEADER = /^Bearer\s+\S+$/i;
 
 /** Billing dependencies for one regional account service. */
 export interface CreateAccountBillFnInput {
-  auth: Pick<AuthFnServer, "provider" | "authorizeMutation">;
+  auth: AccountFullAccessAuth;
   database: Adapter;
   regionId: string;
   env: Record<string, string | undefined>;
   logger: Logger;
+}
+
+/**
+ * Reports whether BillFn routes are enabled for this runtime environment.
+ * Environments that share live regional databases with test-mode billing
+ * (such as `pre`) set `BILLFN_ENABLED=false` to keep billing persistence isolated.
+ */
+export function isAccountBillingEnabled(env: { BILLFN_ENABLED?: string }): boolean {
+  return env.BILLFN_ENABLED?.trim().toLowerCase() !== "false";
 }
 
 /** Creates BillFn with AuthFn ownership and distinct ingress and reconciliation credentials. */
@@ -36,7 +49,9 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
   const dodoApiKey = env.BILLFN_DODO_API_KEY?.trim();
   const dodoWebhookSecret = env.BILLFN_DODO_WEBHOOK_SECRET?.trim();
   const operationsToken = env.BILLFN_OPS_TOKEN?.trim();
-  const operationsDigest = operationsToken ? tokenDigest(operationsToken) : undefined;
+  const authorizeOperations = operationsToken
+    ? createStaticAdminKeyAuthorizer({ token: operationsToken })
+    : undefined;
   const billing = createBillFn({
     db: wrapWithSchema(database, getSchema({ namespace: BILLING_NAMESPACE })),
     catalog: { plans: [] },
@@ -57,9 +72,15 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
       : undefined,
     auth: { resolveSubject },
     operations: {
-      authorize: (request) => {
-        const presented = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
-        return !!operationsDigest && !!presented && timingSafeEqual(tokenDigest(presented), operationsDigest);
+      authorize: async (request) => {
+        if (!authorizeOperations) return false;
+        const header = request.headers.get("authorization") ?? "";
+        if (!STRICT_BEARER_HEADER.test(header)) return false;
+        const decision = await authorizeOperations(
+          { request, action: "users.list" },
+          { operationId: "billfn.ops.reconciliation" }
+        );
+        return typeof decision === "boolean" ? decision : decision.allowed;
       }
     },
     onEvent: (event) => {
@@ -69,7 +90,14 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
   billing.router.use(async (request, _context, next) => {
     const path = new URL(request.url).pathname.slice(ACCOUNT_BILLING_BASE_PATH.length);
     if (!path.startsWith("/webhooks/") && !path.startsWith("/ops/")) {
-      subjects.set(request, await resolveSubject(request));
+      try {
+        subjects.set(request, await resolveSubject(request));
+      } catch (error) {
+        if (error instanceof AuthFnError) {
+          return jsonError(request, error);
+        }
+        throw error;
+      }
     }
     return next();
   });
@@ -78,29 +106,18 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
 
 /** Resolves a full-scope AuthFn actor before BillFn reads customer billing data. */
 async function resolveBillingSubject(
-  auth: CreateAccountBillFnInput["auth"],
+  auth: AccountFullAccessAuth,
   request: Request
 ): Promise<BillableSubject> {
-  const session = await (SAFE_METHODS.has(request.method)
-    ? auth.provider.authenticate(request)
-    : auth.authorizeMutation(request)
-  ).catch((error: unknown) => {
-    if (error instanceof AuthFnCsrfInvalidError) {
+  const resolved = await resolveAccountFullAccessActor(auth, request);
+  if (!resolved.ok) {
+    if (resolved.reason === "csrf") {
       throw createBillFnError({ code: "BILLFN_UNAUTHORIZED", message: "Invalid CSRF token" });
     }
-    if (error instanceof AuthFnError && error.status === 401) return null;
-    throw error;
-  });
-  if (!session?.actorId) {
+    if (resolved.reason === "scope") {
+      throw createBillFnError({ code: "BILLFN_UNAUTHORIZED", message: "Full app access is required" });
+    }
     throw createBillFnError({ code: "BILLFN_UNAUTHENTICATED", message: "Authentication required" });
   }
-  if (!hasFullAppAccess(resolveAppScopeAccess(session))) {
-    throw createBillFnError({ code: "BILLFN_UNAUTHORIZED", message: "Full app access is required" });
-  }
-  return { actorId: session.actorId };
-}
-
-/** SHA-256 gives every token comparison the same input length. */
-function tokenDigest(token: string): Buffer {
-  return createHash("sha256").update(token).digest();
+  return { actorId: resolved.actorId };
 }

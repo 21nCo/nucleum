@@ -4,7 +4,7 @@ import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
-import { createAccountBillingDatabase } from "./billing/database.js";
+import { isAccountBillingEnabled } from "./billing/server.js";
 import {
   createCloudflareFileDatabase,
   type AccountFileDatabase
@@ -147,7 +147,6 @@ async function openWorkerScope(
     | ReturnType<typeof createCloudflareSyncDatabase>
     | undefined;
   let fileDatabase: AccountFileDatabase | undefined;
-  let billingDatabase: ReturnType<typeof createAccountBillingDatabase> | undefined;
   const fileDeferredWork = createFileDeferredWork(ctx, (error) => {
     logger.error("nucleus account deferred file work failed", { error });
   });
@@ -169,16 +168,9 @@ async function openWorkerScope(
       },
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
-      billing: {
-        database: () => {
-          billingDatabase ??= createAccountBillingDatabase(
-            env.ACCOUNT_DB?.connectionString ?? env.DATABASE_URL,
-            { max: 1, prepare: false }
-          );
-          return billingDatabase.adapter;
-        },
-        env: () => readWorkerBillingEnv(env)
-      },
+      billing: isAccountBillingEnabled(env)
+        ? { env: () => readWorkerBillingEnv(env) }
+        : undefined,
       files: {
         database: () => {
           fileDatabase ??= createCloudflareFileDatabase(env);
@@ -216,11 +208,7 @@ async function openWorkerScope(
         try {
           await fileDatabase?.close();
         } finally {
-          try {
-            await billingDatabase?.close();
-          } finally {
-            await database.close();
-          }
+          await database.close();
         }
       }
     }

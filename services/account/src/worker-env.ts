@@ -12,6 +12,7 @@ export interface AccountWorkerEnv {
   AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
   DATABASE_URL?: string;
   DATAFN_DATABASE_URL?: string;
+  BILLFN_ENABLED?: string;
   BILLFN_REGION?: string;
   BILLFN_DODO_ENVIRONMENT?: string;
   BILLFN_DODO_API_KEY?: CloudflareSecretsStoreBinding | string;

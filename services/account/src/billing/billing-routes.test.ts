@@ -1,24 +1,34 @@
 import { randomUUID } from "node:crypto";
+import { Hono } from "hono";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AuthFnRegionMismatchError } from "authfn";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
+import { registerAccountBillingRoutes } from "./routes.js";
+import { createAccountBillFn } from "./server.js";
 import { cookiePairs, csrfFromCookies } from "../testing/cookies.js";
 import { createAccountTestHarness } from "../testing/harness.js";
+import { createCapturedLogger } from "../testing/logger.js";
 
 const authority = "http://billing.account.test";
 const opsToken = "test-billing-ops-token";
 const internalToken = "test-billing-internal-token";
+const dodoApiKey = "test-dodo-api-key";
+const dodoWebhookSecret = ["whsec", Buffer.from("test-dodo-webhook-secret").toString("base64")].join("_");
 const forgedSubject = { actorId: "test-other-user", organizationId: "test-other-org" };
 
 describe("regional account billing routes", () => {
   const harness = createAccountTestHarness({ authority, enableRateLimit: false });
-  const database = memoryAdapter({ debug: false });
   const app = createApp({
     infra: {
       ...harness.services.infra,
       billing: {
-        database,
-        env: () => ({ BILLFN_OPS_TOKEN: opsToken, BILLFN_INTERNAL_TOKEN: internalToken })
+        env: () => ({
+          BILLFN_OPS_TOKEN: opsToken,
+          BILLFN_INTERNAL_TOKEN: internalToken,
+          BILLFN_DODO_API_KEY: dodoApiKey,
+          BILLFN_DODO_WEBHOOK_SECRET: dodoWebhookSecret
+        })
       }
     },
     deployment: harness.services.deployment,
@@ -26,6 +36,8 @@ describe("regional account billing routes", () => {
   });
   let ownerId: string;
   let ownerHeaders: Record<string, string>;
+  let secondUserId: string;
+  let secondUserHeaders: Record<string, string>;
 
   function request(path: string, headers: HeadersInit = {}, body?: object) {
     const requestHeaders = new Headers(headers);
@@ -37,9 +49,9 @@ describe("regional account billing routes", () => {
     });
   }
 
-  beforeAll(async () => {
+  async function signUpUser(email: string): Promise<{ userId: string; headers: Record<string, string> }> {
     const signUp = await request("/auth/sign-up/password", { origin: authority }, {
-      email: "billing-owner@example.test",
+      email,
       password: `Test-password-${randomUUID()}!`,
       sessionMode: "cookie"
     });
@@ -47,20 +59,27 @@ describe("regional account billing routes", () => {
     const cookies = cookiePairs(signUp);
     const csrf = csrfFromCookies(cookies, "nucleus");
     expect(csrf).toBeDefined();
-    ownerHeaders = {
+    const headers = {
       cookie: cookies.join("; "),
       origin: authority,
       "x-authfn-csrf": csrf!.value
     };
-    const session = await harness.services.auth.provider.authenticate(new Request(authority, {
-      headers: ownerHeaders
-    }));
+    const session = await harness.services.auth.provider.authenticate(new Request(authority, { headers }));
     expect(session?.actorId).toBeTruthy();
-    ownerId = session!.actorId;
+    return { userId: session!.actorId, headers };
+  }
+
+  beforeAll(async () => {
+    const first = await signUpUser("billing-owner@example.test");
+    ownerId = first.userId;
+    ownerHeaders = first.headers;
+    const second = await signUpUser("billing-second@example.test");
+    secondUserId = second.userId;
+    secondUserHeaders = second.headers;
+    expect(secondUserId).not.toBe(ownerId);
   });
 
   afterAll(async () => {
-    await database.close();
     await harness.reset();
   });
 
@@ -85,14 +104,40 @@ describe("regional account billing routes", () => {
     expect(await response.json()).toMatchObject({ data: { billingAccount: { ownerId, ownerType: "user" } } });
   });
 
+  it("isolates billing accounts between two real AuthFn sessions even with forged subject inputs", async () => {
+    const queryResponse = await request(
+      `/billfn/entitlements?${new URLSearchParams({ actorId: ownerId })}`,
+      secondUserHeaders
+    );
+    expect(queryResponse.status).toBe(200);
+    expect(await queryResponse.json()).toMatchObject({
+      data: { billingAccount: { ownerId: secondUserId, ownerType: "user" } }
+    });
+    const checkoutResponse = await request("/billfn/checkouts", secondUserHeaders, {
+      subject: { actorId: ownerId },
+      planKey: "test-unavailable-plan",
+      provider: "dodo"
+    });
+    expect(checkoutResponse.status).toBe(404);
+    const accounts = await harness.services.infra.database.findMany<{ ownerId: string; ownerType: string }>({
+      model: "billingAccounts",
+      namespace: "billfn",
+      where: []
+    });
+    expect(accounts).toMatchObject([{ ownerId: secondUserId, ownerType: "user" }]);
+  });
+
   it("uses the AuthFn actor when checkout includes a body subject and refuses the unavailable plan", async () => {
     const response = await request("/billfn/checkouts", ownerHeaders, {
       subject: forgedSubject, planKey: "test-unavailable-plan", provider: "dodo"
     });
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: { code: "BILLFN_NOT_FOUND" } });
-    expect(await database.findMany({ model: "billingAccounts", namespace: "billfn", where: [] }))
-      .toMatchObject([{ ownerId, ownerType: "user" }]);
+    expect(await harness.services.infra.database.findMany({
+      model: "billingAccounts",
+      namespace: "billfn",
+      where: [{ field: "ownerId", operator: "eq", value: ownerId }]
+    })).toMatchObject([{ ownerId, ownerType: "user" }]);
   });
 
   it("requires the AuthFn CSRF token for cookie-authenticated checkout", async () => {
@@ -130,9 +175,14 @@ describe("regional account billing routes", () => {
     expect(await response.json()).toMatchObject({ data: { billingAccount: { ownerId, ownerType: "user" } } });
   });
 
-  it("requires the reconciliation token even with a session or the ingress token", async () => {
+  it("requires the reconciliation Bearer token even with a session, raw token, or ingress token", async () => {
     const path = "/billfn/ops/reconciliation/jobs/test-missing-job";
-    for (const headers of [{}, ownerHeaders, { authorization: `Bearer ${internalToken}` }]) {
+    for (const headers of [
+      {},
+      ownerHeaders,
+      { authorization: opsToken },
+      { authorization: `Bearer ${internalToken}` }
+    ]) {
       const response = await request(path, headers);
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: "BILLFN_UNAUTHORIZED" } });
@@ -142,11 +192,90 @@ describe("regional account billing routes", () => {
     expect(await accepted.json()).toMatchObject({ error: { code: "BILLFN_NOT_FOUND" } });
   });
 
+  it("denies reconciliation routes by default when BILLFN_OPS_TOKEN is absent", async () => {
+    const unconfiguredApp = createApp({
+      infra: { ...harness.services.infra, billing: { env: () => ({ BILLFN_INTERNAL_TOKEN: internalToken }) } },
+      deployment: harness.services.deployment,
+      integrations: harness.services.integrations
+    });
+    const response = await unconfiguredApp.request(
+      new URL("/billfn/ops/reconciliation/jobs/test-missing-job", authority),
+      { headers: { authorization: `Bearer ${opsToken}` } }
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "BILLFN_UNAUTHORIZED" } });
+  });
+
   it("requires the ingress token for owner lookup", async () => {
     const path = "/billfn/ops/owner?provider=dodo&ref=test-provider-reference";
     expect((await request(path, { authorization: `Bearer ${opsToken}` })).status).toBe(401);
     const accepted = await request(path, { authorization: `Bearer ${internalToken}` });
     expect(accepted.status).toBe(200);
     expect(await accepted.json()).toMatchObject({ data: { owned: false } });
+  });
+
+  it("routes Dodo webhooks directly to signature verification without requiring an AuthFn session", async () => {
+    const response = await request("/billfn/webhooks/dodo", {
+      "webhook-id": "msg_test_1",
+      "webhook-timestamp": String(Math.floor(Date.now() / 1000)),
+      "webhook-signature": "v1,invalid-signature"
+    }, { type: "subscription.active", data: { subscription_id: "sub_test_1" } });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: { code: "BILLFN_WEBHOOK_SIGNATURE_INVALID" } });
+  });
+
+  it("preserves AuthFn region mismatch status, code, and redirect details on billing routes", async () => {
+    const details = { regionId: "useast", authority: "https://account-useast.test" };
+    const mismatchApp = new Hono();
+    const billing = createAccountBillFn({
+      auth: {
+        provider: {
+          authenticate: vi.fn(async () => {
+            throw new AuthFnRegionMismatchError("Wrong region", details);
+          })
+        },
+        authorizeMutation: vi.fn(async () => {
+          throw new AuthFnRegionMismatchError("Wrong region", details);
+        })
+      } as unknown as Parameters<typeof createAccountBillFn>[0]["auth"],
+      database: memoryAdapter({ debug: false }),
+      regionId: "insouth",
+      env: {},
+      logger: createCapturedLogger().logger
+    });
+    registerAccountBillingRoutes(mismatchApp, async () => billing);
+    const response = await mismatchApp.request(new URL("/billfn/entitlements", authority));
+    expect(response.status).toBe(409);
+    expect(response.headers.get("x-request-id")).toBeTruthy();
+    expect(await response.json()).toMatchObject({
+      ok: false,
+      error: { code: "AUTHFN_REGION_MISMATCH", details }
+    });
+  });
+
+  it("disables every /billfn route when BILLFN_ENABLED is false", async () => {
+    const disabledApp = createApp({
+      infra: {
+        ...harness.services.infra,
+        billing: {
+          env: () => ({
+            BILLFN_ENABLED: "false",
+            BILLFN_OPS_TOKEN: opsToken,
+            BILLFN_INTERNAL_TOKEN: internalToken
+          })
+        }
+      },
+      deployment: harness.services.deployment,
+      integrations: harness.services.integrations
+    });
+    for (const [method, path, headers] of [
+      ["GET", "/billfn/entitlements", ownerHeaders],
+      ["GET", "/billfn/ops/owner?provider=dodo&ref=sub_1", { authorization: `Bearer ${internalToken}` }],
+      ["GET", "/billfn/ops/reconciliation/jobs/job_1", { authorization: `Bearer ${opsToken}` }],
+      ["POST", "/billfn/webhooks/dodo", {}]
+    ] as const) {
+      const response = await disabledApp.request(new URL(path, authority), { method, headers });
+      expect(response.status, `${method} ${path}`).toBe(404);
+    }
   });
 });

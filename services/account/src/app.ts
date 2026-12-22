@@ -62,7 +62,11 @@ import type { AccountFileProcessing } from "./files/processing.js";
 import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
 import { registerAccountFileRoutes } from "./files/routes.js";
 import { registerAccountBillingRoutes } from "./billing/routes.js";
-import { createAccountBillFn, type CreateAccountBillFnInput } from "./billing/server.js";
+import {
+  createAccountBillFn,
+  isAccountBillingEnabled,
+  type CreateAccountBillFnInput
+} from "./billing/server.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
@@ -82,9 +86,9 @@ export interface AccountInfra {
   billing?: AccountBillingInfra;
 }
 
-/** Regional database and runtime settings used only when billing is requested. */
+/** Regional database override and runtime settings used only when billing is requested. */
 export interface AccountBillingInfra {
-  database: AccountSyncDatabaseProvider;
+  database?: AccountSyncDatabaseProvider;
   env: () => CreateAccountBillFnInput["env"] | Promise<CreateAccountBillFnInput["env"]>;
 }
 
@@ -634,7 +638,10 @@ async function resolveSyncDatabase(
 async function resolveBillFn(infra: AccountInfra, regionId: string, auth: AuthFnServer) {
   if (!infra.billing) return null;
   const env = await infra.billing.env();
-  const database = await resolveSyncDatabase(infra.billing.database);
+  if (!isAccountBillingEnabled(env)) return null;
+  const database = infra.billing.database
+    ? await resolveSyncDatabase(infra.billing.database)
+    : infra.database;
   return createAccountBillFn({ auth, env, database, regionId, logger: infra.logger });
 }
 

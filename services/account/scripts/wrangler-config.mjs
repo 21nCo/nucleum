@@ -172,6 +172,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('ACCOUNT_LATENCY_DEBUG', String(envConfig.latencyDebug === true)),
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
+    kv('BILLFN_ENABLED', String(envConfig.billingEnabled !== false)),
     kv('BILLFN_REGION', regionId),
     kv('BILLFN_DODO_ENVIRONMENT', environment === 'live' && envConfig.billfnDodoEnvironment === 'live_mode' ? 'live_mode' : 'test_mode'),
     kv('DATAFN_OPENSEARCH_INDEX_PREFIX', `nucleum_${environment}_${regionId}`),
