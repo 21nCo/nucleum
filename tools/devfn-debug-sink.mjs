@@ -9,16 +9,22 @@ const accountConfig = JSON.parse(
   fs.readFileSync(new URL("../services/account/config/environments.json", import.meta.url), "utf8")
 );
 
+/** Parses a TCP port setting and returns it in canonical decimal form. */
+function parsePort(name, value) {
+  const port = Number(value);
+  if (!/^\d{1,5}$/.test(value) || port < 1 || port > 65535) {
+    throw new Error(`${name} must be a TCP port between 1 and 65535`);
+  }
+  return String(port);
+}
+
 /** Returns the exact browser origins for the default and selected DevFn HTTPS ports. */
 export function localDebugSinkOrigins(httpsPort) {
   const selectedPort = httpsPort?.trim();
-  const port = Number(selectedPort);
-  if (selectedPort) {
-    if (!/^\d{1,5}$/.test(selectedPort) || port < 1 || port > 65535) {
-      throw new Error("DEBUG_SINK_LOCAL_HTTPS_PORT must be a TCP port between 1 and 65535");
-    }
-  }
-  return localBrowserOrigins(accountConfig, selectedPort && String(port)).join(",");
+  return localBrowserOrigins(
+    accountConfig,
+    selectedPort && parsePort("DEBUG_SINK_LOCAL_HTTPS_PORT", selectedPort)
+  ).join(",");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -28,7 +34,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     require.resolve("wrangler/bin/wrangler.js"),
     "dev",
     "--ip", "127.0.0.1",
-    "--port", process.argv[2],
+    "--port", parsePort("The debug-sink port argument", process.argv[2]),
     "--var", `ALLOWED_ORIGINS:${origins}`
   ];
   const child = spawn(process.execPath, args, { stdio: "inherit" });

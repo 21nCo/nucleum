@@ -407,8 +407,9 @@ test("Vite JSON imports and asset URLs use the data fetched by their own server"
   const title = "quotes \" and backslash \\ and separators \u2028\u2029";
   const payload = (product) => `{"product":${JSON.stringify(product)},"title":${JSON.stringify(title)},"nested":{"__proto__":{"own":true}}}`;
   const { viteOptions } = await viteFixture(t, (request, response) => {
-    const product = request.url.split("/")[1];
-    response.end(payload(product));
+    const product = ["alpha", "beta"].find((name) => request.url === `/${name}/live.json`);
+    response.writeHead(product ? 200 : 404, { "content-type": "application/json" });
+    response.end(product && payload(product));
   });
   const startVite = async (mode) => {
     const vite = await createViteServer({

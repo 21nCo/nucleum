@@ -40,7 +40,7 @@ function importMode(id) {
     .slice(query + 1)
     .split("&")
     .filter((part) => part && !/^(?:import=?|t=\d{13}|v=[\da-f]+)$/i.test(part))
-    .sort()
+    .sort((left, right) => left.localeCompare(right))
     .join("&");
   switch (mode) {
     case "": return "json";
@@ -54,7 +54,9 @@ function importMode(id) {
 
 /** @param {string} value */
 function jsString(value) {
-  return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return JSON.stringify(value)
+    .replaceAll("\u2028", String.raw`\u2028`)
+    .replaceAll("\u2029", String.raw`\u2029`);
 }
 
 /**
@@ -207,7 +209,8 @@ export default function fetchJsonPlugin(outputPath) {
           originalFileName,
           source: serialized
         });
-        return `export default ${jsString(`__VITE_ASSET__${reference}__`)};`;
+        const placeholder = `__VITE_ASSET__${reference}__`;
+        return `export default ${jsString(placeholder)};`;
       }
       return `export default JSON.parse(${jsString(serialized)});`;
     }

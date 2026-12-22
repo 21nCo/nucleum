@@ -450,7 +450,10 @@ function resolveLocalHttpsPort(environment, options = {}) {
 export function localBrowserOrigins(config, localHttpsPort) {
   const hosts = productDomains(config).map((domain) => webHost(config, config.environments.local, domain));
   const ports = new Set(['443', '8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
-  return [...ports].flatMap((port) => hosts.map((host) => `https://${host}${port === '443' ? '' : `:${port}`}`));
+  return [...ports].flatMap((port) => {
+    const suffix = port === '443' ? '' : `:${port}`;
+    return hosts.map((host) => `https://${host}${suffix}`);
+  });
 }
 
 function webOrigins(config, environment, envConfig, options = {}) {
