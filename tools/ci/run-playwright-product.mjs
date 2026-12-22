@@ -273,6 +273,24 @@ async function stopServer(server) {
   }
 }
 
+/**
+ * Opens the app once, as the auth state save does, so Vite's first compile and
+ * dependency reload happen before the first test instead of using up its retry.
+ */
+async function warmUpApp(baseUrl) {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ ignoreHTTPSErrors: true });
+    await page.goto(baseUrl, { waitUntil: "networkidle", timeout: 90_000 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[playwright-ci] App warm-up did not finish: ${message}`);
+  } finally {
+    await browser.close();
+  }
+}
+
 async function maybeSaveAuthState(env) {
   const email = process.env.E2E_LOGIN_EMAIL?.trim();
   const password = process.env.E2E_LOGIN_PASSWORD?.trim();
@@ -281,6 +299,7 @@ async function maybeSaveAuthState(env) {
     console.log(
       "[playwright-ci] E2E auth secrets are not set; skipping auth state save."
     );
+    await warmUpApp(env.APP_BASE_URL);
     return;
   }
 
