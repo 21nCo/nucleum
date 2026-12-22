@@ -1,5 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { Resource } from "@nucleum/schema";
+import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
+import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { openSettings } from "../../utils/settings";
 
 async function openAppearanceProfiles(page: Page) {
@@ -18,6 +21,44 @@ async function closeAppearance(page: Page) {
   await expect(page.getByTestId("appearance-profiles")).toBeHidden({
     timeout: 5_000
   });
+}
+
+/**
+ * Waits until the stored preferences match, since the UI updates before the
+ * write lands. Static builds expose no DataFn module, so there only the
+ * checks after a reload apply.
+ */
+async function expectStoredAppearance(
+  page: Page,
+  expected: Record<string, unknown>,
+  message: string
+) {
+  if (isStaticE2EBuild) return;
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ modulePath, key }) => {
+            const { datafn } = await import(modulePath);
+            const stored = await datafn.kv.get(key);
+            const profiles = Object.values(
+              stored?.appearanceProfiles ?? {}
+            ) as ({ name: string } | null)[];
+            return {
+              appStyle: stored?.appearance?.appStyle,
+              profileNames: profiles.flatMap((profile) => profile?.name ?? [])
+            };
+          },
+          {
+            modulePath: resolveRepoFsImportPath(
+              "client/datafn/datafn.store.ts"
+            ),
+            key: Resource.globalPreferences
+          }
+        ),
+      { message }
+    )
+    .toMatchObject(expected);
 }
 
 /** Reloads the app and reopens Appearance. */
@@ -126,6 +167,11 @@ test.describe("settings - appearance profiles @settings", () => {
       .getByTestId("appearance-profile-option")
       .filter({ hasText: renamed });
     await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
+    await expectStoredAppearance(
+      page,
+      { profileNames: expect.arrayContaining([renamed]) },
+      "The renamed profile should be stored"
+    );
 
     profiles = await reloadAppearanceProfiles(page);
     await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
@@ -139,6 +185,11 @@ test.describe("settings - appearance profiles @settings", () => {
     await page.locator('[data-context-menu-item-id="delete"]').click();
     await expect(reloadedChip).toHaveCount(0);
     await expect(renamedChip).toHaveCount(0);
+    await expectStoredAppearance(
+      page,
+      { profileNames: expect.not.arrayContaining([renamed]) },
+      "The deleted profile should be gone from storage"
+    );
 
     await reloadAppearanceProfiles(page);
     await expect(renamedChip).toHaveCount(0);
@@ -178,6 +229,11 @@ test.describe("settings - appearance profiles @settings", () => {
       exact: true
     });
     await expect(modifiedMessage).toBeVisible();
+    await expectStoredAppearance(
+      page,
+      { appStyle: otherStyle, profileNames: expect.arrayContaining([name]) },
+      "The new profile and the unsaved app style should be stored"
+    );
     await reloadAppearanceProfiles(page);
     await expect(modifiedMessage).toBeVisible();
     await closeAppearance(page);
