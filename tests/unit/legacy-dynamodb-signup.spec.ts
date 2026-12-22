@@ -84,7 +84,9 @@ async function sendToTable(command: any): Promise<any> {
         if (ConditionExpression === undefined) continue;
         expect(ConditionExpression).toBe("userId = :userId");
         if (rows.get(rowKey(Key))?.userId !== ExpressionAttributeValues[":userId"]) {
-          throw failure("TransactionCanceledException");
+          throw Object.assign(failure("TransactionCanceledException"), {
+            CancellationReasons: [{ Code: "ConditionalCheckFailed" }, { Code: "None" }]
+          });
         }
       }
       for (const put of puts) rows.set(rowKey(put.Item), structuredClone(put.Item));
@@ -201,6 +203,16 @@ describe("legacy sign-in with the DynamoDB provider", () => {
 
     expect(profiles()).toEqual([EXISTING_PROFILE, created]);
     expect(rows.has(`email#${created.emailhash}|claim`)).toBe(true);
+  });
+
+  it("lets overlapping deletions of one account both succeed", async () => {
+    await signIn();
+    const created = createdProfile();
+
+    await Promise.all([deleteAccount(plainId(created)), deleteAccount(plainId(created))]);
+
+    expect(profiles()).toEqual([EXISTING_PROFILE]);
+    expect(rows.has(`email#${created.emailhash}|claim`)).toBe(false);
   });
 
   it("gives a new id to an account that signs up again after deletion", async () => {

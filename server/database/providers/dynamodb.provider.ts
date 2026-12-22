@@ -28,6 +28,7 @@ import {
 } from "$lib/server/common/account/account.type";
 import { IUserProfileInfo } from "@nucleum/schema/account/profile.type";
 import { generateRandomIdv2 } from "$lib/shared/utils/crypto.utils";
+import { wait } from "$lib/shared/utils/wait";
 
 interface IDynamoBaseAttributes {
   PK: string;
@@ -220,7 +221,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
           (reason) => reason.Code === "TransactionConflict"
         );
         if (!isConflict || attempt === maxAttempts) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt));
+        await wait(25 * 2 ** attempt);
       }
     }
   }
@@ -356,7 +357,9 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   }
 
   /**
-   * Deletes a user from the database, together with the email claim they hold
+   * Deletes a user from the database, together with the email claim they hold.
+   * When an overlapping deletion already released the claim, only the profile
+   * is deleted, so a repeated request succeeds.
    * @param agent - The agent object containing the user ID to delete
    * @returns Promise resolving to the deletion result
    */
@@ -367,8 +370,9 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     const claim =
       profile?.emailhash &&
       (await this.readLatest(this.emailClaimKey(profile.emailhash)));
-    const result = claim?.userId === agent.id
-      ? await this.writeTransaction([
+    if (claim?.userId === agent.id) {
+      try {
+        return await this.writeTransaction([
           {
             Delete: {
               TableName,
@@ -378,8 +382,17 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
             }
           },
           { Delete: { TableName, Key } }
-        ])
-      : await this.client.send(new DeleteCommand({ TableName, Key }));
+        ]);
+      } catch (error) {
+        const isClaimReleased = error?.CancellationReasons?.some(
+          (reason) => reason.Code === "ConditionalCheckFailed"
+        );
+        if (!isClaimReleased) throw error;
+      }
+    }
+    const result = await this.client.send(
+      new DeleteCommand({ TableName, Key })
+    );
     //TODO - delete all user related data from the database
 
     return result;
