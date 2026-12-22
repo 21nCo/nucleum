@@ -36,6 +36,7 @@
     class="text-left truncate userdata"
     use:tooltip={{
       text: item.label,
+      classList: "userdata",
       isEnableOnlyOnTruncate: true
     }}
   >

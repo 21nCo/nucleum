@@ -1,6 +1,10 @@
 import { expect, test, type E2ESeed } from "../../fixtures/e2e-test";
 import path from "node:path";
-import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
+import {
+  ensureInAppOnHome,
+  recordViewTabs,
+  runCommand
+} from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { openDeclaredNodeContentPanel } from "../../utils/settings-contracts";
@@ -351,12 +355,13 @@ test.describe("nodes - record page (opening, visibility, tab switching) @record-
       pageErrors.push(error.message);
     });
 
-    const markdownTab = page
-      .getByTestId("top-bar-context-zone")
-      .getByRole("tab", { name: "Markdown", exact: true });
-    await expect(markdownTab).toBeVisible();
-    await markdownTab.click({ noWaitAfter: true, timeout: 10_000 });
-    await expect(markdownTab).toHaveAttribute("aria-selected", "true");
+    const overviewTab = recordViewTabs(page).getByRole("tab", {
+      name: "Overview",
+      exact: true
+    });
+    await expect(overviewTab).toBeVisible();
+    await overviewTab.click({ noWaitAfter: true, timeout: 10_000 });
+    await expect(overviewTab).toHaveAttribute("aria-selected", "true");
 
     const editor = page
       .getByRole("textbox", { name: "Markdown editor", exact: true })

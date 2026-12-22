@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import DropDown from "@21n/ui/elements/dropdown/DropDown.svelte";
   import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
@@ -208,6 +209,6 @@
     </div>
   {/if}
   {#if isDev && !isScopeHidden}
-    <Button icon="scope" tooltip="Calendar scope" />
+    <Button icon="scope" tooltip="Calendar scope" style={ButtonStyle.GHOST} />
   {/if}
 </div>

@@ -9,7 +9,7 @@ http:
     - name: content-type
       value: application/json
     - name: authorization
-      value: "Bearer {{sessionToken}}"
+      value: "Bearer {{resetSessionToken}}"
   body:
     type: json
     data: "{}"

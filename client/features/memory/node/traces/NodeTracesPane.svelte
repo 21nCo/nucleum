@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hideHighlightColors } from "@nucleum/features/memory/node/content/web/clip-highlight";
   import ComingSoonView from "@21n/ui/elements/ComingSoonView.svelte";
   import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
   import { hexToRGBA } from "@nucleum/features/memory/pdfAnnotator/pdfAnnotator.utils";
@@ -18,10 +19,6 @@
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import NodeTasksPane from "@nucleum/features/memory/node/traces/NodeTasksPane.svelte";
   import { resolveNodeIcon } from "@nucleum/features/memory/node/node.utils";
-  import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
-  import { Preference } from "@nucleum/shared-state/preferences/preferences.type";
-  import { appStore } from "@nucleum/shared-state/app-context/app.store";
-  import { derived } from "svelte/store";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import InlineSearchBar from "@21n/ui/elements/InlineSearchBar.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
@@ -42,13 +39,6 @@
   let options = $derived(resolveOptions($node?.contentType));
   let selectedType = $state("tasks");
   let searchQuery: string = "";
-  const hideHighlightColors = derived(
-    [preferences, appStore],
-    ([$preferences, $appStore]) => {
-      const key = `${$appStore.product}-${Preference.HIDE_HIGHLIGHT_COLORS}`;
-      return ($preferences[key] as boolean) ?? false;
-    }
-  );
 
   function resolveOptions(contentType: NodeType | undefined) {
     if (!contentType) return [];

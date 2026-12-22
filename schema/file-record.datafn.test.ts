@@ -28,6 +28,7 @@ async function startServer() {
   server = await createDatafnServer({
     schema: nucleumDatafnSchema,
     database: memoryAdapter({ debug: false }),
+    debug: true,
     authorize: () => true,
     namespaceProvider: {
       getNamespace: () => namespace,

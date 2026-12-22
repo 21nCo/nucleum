@@ -797,12 +797,44 @@ describe('account Worker entry', () => {
     const cleanupExpiredSessions = vi.fn(async () => ({ deletedSessions: 1, abortedMultipart: 1 }));
     const retryFileDeletions = vi.fn(async () => ({ deleted: 0, kept: 0, retrying: 0 }));
     const close = vi.fn(async () => {});
-    workerHooks.override = () => ({ getFileFn: async () => ({ cleanupExpiredSessions }), retryFileDeletions, close });
+    workerHooks.override = () => ({
+      getFileFn: async () => ({ cleanupExpiredSessions }),
+      retryFileDeletions,
+      runAccountPurges: async () => ({ purged: 0, waiting: 0, dropped: 0, retrying: 0 }),
+      close
+    });
 
     await worker.scheduled({} as ScheduledController, workerEnv({ FILEFN_PROCESSING_MODE: 'local' }), ctx());
 
     expect(cleanupExpiredSessions).toHaveBeenCalledTimes(1);
     expect(retryFileDeletions).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('scheduled() runs account purges after file upkeep, even when upkeep fails, and closes the scope', async () => {
+    const cleanupExpiredSessions = vi.fn(async () => {
+      throw new Error('session cleanup unavailable');
+    });
+    const retryFileDeletions = vi.fn(async () => ({ deleted: 0, kept: 0, retrying: 0 }));
+    const runAccountPurges = vi.fn(async () => {
+      throw new Error('purge queue unavailable');
+    });
+    const close = vi.fn(async () => {});
+    workerHooks.override = () => ({
+      getFileFn: async () => ({ cleanupExpiredSessions }),
+      retryFileDeletions,
+      runAccountPurges,
+      close
+    });
+
+    const run = worker.scheduled({} as ScheduledController, workerEnv({ FILEFN_PROCESSING_MODE: 'local' }), ctx());
+
+    await expect(run).rejects.toThrow(AggregateError);
+    await run.catch((error: AggregateError) => {
+      expect(error.errors).toHaveLength(2);
+    });
+    expect(retryFileDeletions).toHaveBeenCalledTimes(1);
+    expect(runAccountPurges).toHaveBeenCalledTimes(1);
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
