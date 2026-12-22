@@ -124,6 +124,7 @@ case "$(basename "$0"):$1:$2" in
     ;;
   npm:run:datafn:migrate) call="$2 $(basename "$DATAFN_DATABASE_URL")" ;;
   npm:run:authfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
+  npm:run:billfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
   npm:run:build) call=build ;;
   npm:ls:@authfn/client)
     printf '%s\n' '{"dependencies":{"@authfn/client":{"version":"0.5.0"}}}'
@@ -142,7 +143,7 @@ fi
 
 describe("coordinated dev rollout order", () => {
   const regions = ["insouth", "useast", "euwest"];
-  const migrations = regions.flatMap((region) => [`datafn:migrate ${region}`, `authfn:migrate ${region}`]);
+  const migrations = regions.flatMap((region) => [`datafn:migrate ${region}`, `authfn:migrate ${region}`, `billfn:migrate ${region}`]);
   const workers = ["build", "wrangler dev-lookup", ...regions.map((region) => `wrangler dev-${region}`)];
   const frontends = products.map((product) => `frontend ${product}`);
 
@@ -171,7 +172,7 @@ describe("coordinated dev rollout order", () => {
 
   it.each([
     ["all three stages succeed", "", "", "", [...migrations, ...workers, ...frontends]],
-    ["a migration fails", migrations[3], "", `Stopped at ${migrations[3]}`, migrations.slice(0, 4)],
+    ["a migration fails", migrations[4], "", `Stopped at ${migrations[4]}`, migrations.slice(0, 5)],
     ["a regional account deploy fails", workers[3], "", `Stopped at ${workers[3]}`, [...migrations, ...workers.slice(0, 4)]],
     ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]]
   ] as const)("runs the offline rollout when %s", (_scenario, failOn, nextDevTip, failure, calls) => {

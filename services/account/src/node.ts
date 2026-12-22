@@ -7,6 +7,7 @@ import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createNodeDatabase } from "./db/node.js";
 import { createNodeSyncDatabase } from "./db/datafn-node.js";
+import { isAccountBillingEnabled } from "./billing/server.js";
 import {
   createNodeFileDatabase,
   type AccountFileDatabase
@@ -45,6 +46,9 @@ const services = buildAccountServices({
     },
     stores: createAccountNodeRuntimeStores(),
     logger,
+    billing: isAccountBillingEnabled(process.env)
+      ? { env: () => process.env }
+      : undefined,
     files: {
       database: () => {
         fileDatabase ??= createNodeFileDatabase();
