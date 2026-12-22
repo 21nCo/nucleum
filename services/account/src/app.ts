@@ -24,6 +24,7 @@ import type {
   SocialOAuthPluginRuntimeConfig
 } from "@authfn/social-oauth";
 import type { Logger } from "@logfn/core";
+import type { BillFnInstance } from "@billfn/core";
 import type { FileFn, FileFnRuntime } from "@filefn/server";
 import type { StorageAdapter } from "@superfunctions/storage";
 import {
@@ -64,6 +65,12 @@ import { createAccountRequestObservationMiddleware } from "./http/observability.
 import type { AccountFileProcessing } from "./files/processing.js";
 import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
 import { registerAccountFileRoutes } from "./files/routes.js";
+import { registerAccountBillingRoutes } from "./billing/routes.js";
+import {
+  createAccountBillFn,
+  isAccountBillingEnabled,
+  type CreateAccountBillFnInput
+} from "./billing/server.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
@@ -84,6 +91,13 @@ export interface AccountInfra {
   logger: Logger;
   syncSearchProvider?: SearchProvider;
   files?: AccountFilesInfra;
+  billing?: AccountBillingInfra;
+}
+
+/** Regional database override and runtime settings used only when billing is requested. */
+export interface AccountBillingInfra {
+  database?: AccountSyncDatabaseProvider;
+  env: () => CreateAccountBillFnInput["env"] | Promise<CreateAccountBillFnInput["env"]>;
 }
 
 /**
@@ -143,6 +157,8 @@ export interface AccountServices {
   auth: AuthFnServer;
   getSyncServer: () => Promise<SyncServer>;
   getFileFn: () => Promise<FileFn | null>;
+  /** Returns the regional billing service when that runtime supplies it. */
+  getBillFn: () => Promise<BillFnInstance | null>;
   /**
    * Retries FileFn deletions still owed for permanently deleted `file`
    * records. DataFn requests already retry them in the background once a
@@ -331,6 +347,14 @@ export function buildAccountServices(
     });
     return fileFn;
   };
+  let billFn: Promise<BillFnInstance | null> | undefined;
+  const getBillFn = () => {
+    billFn ??= resolveBillFn(infra, regionId, auth).catch((error) => {
+      billFn = undefined;
+      throw error;
+    });
+    return billFn;
+  };
   const createFileDeletions = (
     syncDatabase: Adapter
   ): FileDeletionCascade | undefined =>
@@ -428,6 +452,7 @@ export function buildAccountServices(
   });
   const close = async (): Promise<void> => {
     fileFn = undefined;
+    billFn = undefined;
     const current = syncServer;
     syncServer = undefined;
     if (!current) {
@@ -441,6 +466,7 @@ export function buildAccountServices(
     auth,
     getSyncServer,
     getFileFn,
+    getBillFn,
     retryFileDeletions,
     runAccountPurges: (options) => accountPurges.runDue(options),
     getSyncSearchIndex: () =>
@@ -482,6 +508,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     auth,
     getSyncServer,
     getFileFn,
+    getBillFn,
     regionId,
     corsOrigins,
     observability
@@ -516,6 +543,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     getSyncServer
   });
   registerAccountFileRoutes({ app, getFileFn });
+  registerAccountBillingRoutes(app, getBillFn);
   const interfaceServices: InterfaceApiServices = {
     authenticate: (request) => auth.provider.authenticate(request),
     getSyncServer,
@@ -571,6 +599,17 @@ async function resolveSyncDatabase(
   provider: AccountSyncDatabaseProvider
 ): Promise<Adapter> {
   return typeof provider === "function" ? await provider() : provider;
+}
+
+/** Resolves optional runtime settings and the regional BillFn database on demand. */
+async function resolveBillFn(infra: AccountInfra, regionId: string, auth: AuthFnServer) {
+  if (!infra.billing) return null;
+  const env = await infra.billing.env();
+  if (!isAccountBillingEnabled(env)) return null;
+  const database = infra.billing.database
+    ? await resolveSyncDatabase(infra.billing.database)
+    : infra.database;
+  return createAccountBillFn({ auth, env, database, regionId, logger: infra.logger });
 }
 
 function withNativeEmbedOrigins(origins: string[]): string[] {
