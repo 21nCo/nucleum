@@ -9,10 +9,10 @@ import {
   createInterfaceApiRouter,
   createRecordSet,
   invalidJsonProblem,
-  MAX_BODY_BYTES,
   toProblem,
   type InterfaceApiServices
 } from '../api/router.js';
+import { MAX_BODY_BYTES } from '../api/limits.js';
 import { ApiProblem } from '../api/problem.js';
 import { createInterfaceMcpServer, type McpCaller } from './tools.js';
 

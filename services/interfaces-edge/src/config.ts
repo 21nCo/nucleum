@@ -1,6 +1,8 @@
+import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
+
 /** One app's stable hosts and the regional account origins behind them. */
 export interface EdgeAppConfig {
-  app: string;
+  app: InterfaceApp;
   mcpHost: string;
   apiHost: string;
   /** The app's account origin in each region, by region ID. */
@@ -20,7 +22,7 @@ export interface EdgeConfig {
 
 /** What one stable host serves: an app's MCP server or its versioned REST API. */
 export interface EdgeSite {
-  app: string;
+  app: InterfaceApp;
   kind: 'mcp' | 'api';
   /** The stable origin, such as `https://mcp.memotron.app`. */
   origin: string;
@@ -34,6 +36,7 @@ export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
     throw new Error('INTERFACES_EDGE_CONFIG is missing or incomplete.');
   }
   for (const { app, authorities } of config.apps) {
+    if (!Object.hasOwn(interfaceContract, app)) throw new Error(`${app} has no public interface.`);
     for (const { id } of config.regions) {
       if (!authorities[id]?.startsWith('https://')) throw new Error(`${app} has no https origin in ${id}.`);
     }

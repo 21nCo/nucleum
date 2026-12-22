@@ -50,6 +50,9 @@ npm --workspace @21n/interfaces-edge run config -- dev               # .wrangler
 npm --workspace @21n/interfaces-edge run config -- dev --with-routes
 ```
 
+Dev needs `ACCOUNT_DEV_SECRETS_STORE_ID` in the environment; the command stops
+without it.
+
 The live `api.<app domain>` hosts already serve the legacy product API, so
 only `/v1/<app>*` and the metadata paths are routed to the edge there.
 

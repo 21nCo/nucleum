@@ -5,7 +5,8 @@ import { renderConfig, secretStoreBindingsForEnvironment } from "../../../servic
 import {
   edgeConfigFor,
   edgeRoutePatterns,
-  renderEdgeConfig
+  renderEdgeConfig,
+  writeEdgeConfig
 } from "../../../services/interfaces-edge/scripts/edge-config.mjs";
 import { edgeSites, parseEdgeConfig } from "../../../services/interfaces-edge/src/config";
 import worker from "../../../services/interfaces-edge/src/worker";
@@ -79,6 +80,14 @@ describe("interfaces edge config", () => {
   });
 });
 
+describe("writing the config", () => {
+  it("stops on a placeholder Secrets Store ID", () => {
+    vi.stubEnv("ACCOUNT_DEV_SECRETS_STORE_ID", "");
+    expect(() => writeEdgeConfig("dev")).toThrow(/set ACCOUNT_DEV_SECRETS_STORE_ID/);
+    vi.unstubAllEnvs();
+  });
+});
+
 describe("account Worker gateway mode", () => {
   it("is off in every environment until its regions are switched to it", () => {
     for (const environment of ENVIRONMENTS) {
@@ -108,6 +117,18 @@ describe("interfaces edge Worker", () => {
       AUTHFN_REGION_LOOKUP: {} as DurableObjectNamespace
     });
     expect(await response.json()).toMatchObject({ resource: "https://mcp.memotron.app/mcp/memotron" });
+  });
+
+  it("answers a readable 503 without its lookup store", async () => {
+    const response = await worker.fetch(new Request("https://mcp.memotron.app/mcp/memotron", {
+      headers: { origin: "https://web.memotron.app", authorization: "Bearer fake-token" }
+    }), {
+      INTERFACES_EDGE_CONFIG: JSON.stringify(edgeConfigFor(accountConfig, edgeConfig, "live")),
+      INTERFACES_ROUTING_KEYRING: JSON.stringify({ active: { keyId: "test", secret: "fake-secret-".repeat(4) } })
+    });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(response.headers.get("access-control-allow-origin")).toBe("https://web.memotron.app");
   });
 
   it("answers 503 without its config", async () => {

@@ -11,6 +11,7 @@
     "@21n/account-service": "*",
     "@authfn/multi-region": "0.4.0",
     "@mcpfn/auth": "0.2.0",
+    "@nucleum/schema": "*",
     "authfn": "0.13.0",
     "hono": "^4.13.19"
   },

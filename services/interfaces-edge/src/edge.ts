@@ -7,6 +7,7 @@ import {
   type AuthFnCredentialPlacementIndex,
   type AuthFnIdentityPlacementDirectoryAdapter
 } from '@authfn/multi-region';
+import { MAX_BODY_BYTES as API_MAX_BODY_BYTES } from '../../account/src/api/limits.js';
 import { ApiProblem } from '../../account/src/api/problem.js';
 import { registerAccountCors } from '../../account/src/http/cors.js';
 import { interfaceRoutingAudience, parseInterfaceRoutingKeyring } from '../../account/src/interfaces/routing.js';
@@ -14,7 +15,7 @@ import { edgeSites, type EdgeConfig, type EdgeSite } from './config.js';
 import { isResourcePath, metadataResource, resourceMetadata, stableChallenge } from './metadata.js';
 
 /** The largest body forwarded to each kind of site: the v1 API's own limit, and McpFn's for a message. */
-export const MAX_BODY_BYTES = { api: 65_536, mcp: 4 * 1024 * 1024 } as const;
+export const MAX_BODY_BYTES = { api: API_MAX_BODY_BYTES, mcp: 4 * 1024 * 1024 } as const;
 
 /** How long the edge waits for a region's answer before it answers 504. */
 export const REGION_TIMEOUT_MS = 60_000;
@@ -54,10 +55,11 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
       .toResponse();
   });
   app.all('*', async ({ req: { raw: request } }) => {
-    const { origin, pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { origin, pathname } = url;
     const site = sites.get(origin);
     if (!site) return notFound();
-    const resource = metadataResource(site, pathname);
+    const resource = metadataResource(site, url);
     if (resource) return answerMetadata(site, resource, request.method);
     if (!isResourcePath(site, pathname)) return notFound();
     const gateway = (await loadGateways()).get(origin);
@@ -65,7 +67,7 @@ export function createInterfacesEdge(options: InterfacesEdgeOptions): (request: 
     const headers = new Headers(request.headers);
     headers.delete('cookie');
     const response = await gateway.handle(new Request(request, { headers }));
-    return withStableChallenge(site, pathname, response, options.log);
+    return withStableChallenge(site, url, response, options.log);
   });
   return async (request) => app.fetch(request);
 }
@@ -136,7 +138,7 @@ function createSiteGateway(
         {},
         {
           'cache-control': 'no-store',
-          'www-authenticate': stableChallenge(site, new URL(request.url).pathname, 401)
+          'www-authenticate': stableChallenge(site, new URL(request.url), 401)
         }
       ).toResponse(),
       formatError: (_request, error) => gatewayProblem(error, maxBodyBytes).toResponse()
@@ -189,7 +191,7 @@ async function withinDeadline(answer: Promise<Response>): Promise<Response> {
  */
 function withStableChallenge(
   site: EdgeSite,
-  pathname: string,
+  url: URL,
   response: Response,
   log: InterfacesEdgeOptions['log']
 ): Response {
@@ -198,7 +200,7 @@ function withStableChallenge(
   const challenge = response.headers.get('www-authenticate') ?? '';
   if (/^bearer\b/i.test(challenge)) {
     const headers = new Headers(response.headers);
-    headers.set('www-authenticate', stableChallenge(site, pathname, status, challenge));
+    headers.set('www-authenticate', stableChallenge(site, url, status, challenge));
     return new Response(response.body, { status, headers });
   }
   if (status === 403) return response;

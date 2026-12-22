@@ -28,6 +28,7 @@ import {
   type AppScopeWhere
 } from '../datafn/app-scopes.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
+import { MAX_BODY_BYTES } from './limits.js';
 import { ApiProblem, parameterProblem, problemSchema, validationProblem } from './problem.js';
 import {
   parseFilterValue,
@@ -141,8 +142,6 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
-/** The most bytes a v1 request body may hold, which MCP requests share. */
-export const MAX_BODY_BYTES = 65_536;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 /** How long a key stays bound to its body after a request claims it. */
 const IDEMPOTENCY_RETENTION_MS = 86_400_000;

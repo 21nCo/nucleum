@@ -19,14 +19,26 @@ export interface InterfacesEdgeEnv {
   [binding: string]: unknown;
 }
 
+/** Stands in for a missing lookup binding, so each request fails with the edge's own 503. */
+const UNBOUND_LOOKUP: Pick<DurableObjectNamespace, 'idFromName' | 'get'> = {
+  idFromName: unboundLookup,
+  get: unboundLookup
+};
+
+function unboundLookup(): never {
+  throw new Error('AUTHFN_REGION_LOOKUP is not bound.');
+}
+
 type EdgeHandler = (request: Request) => Promise<Response>;
 
 const handlers = new WeakMap<InterfacesEdgeEnv, EdgeHandler>();
 
 function createHandler(env: InterfacesEdgeEnv): EdgeHandler {
   const config = parseEdgeConfig(env.INTERFACES_EDGE_CONFIG);
-  if (!env.AUTHFN_REGION_LOOKUP) throw new Error('AUTHFN_REGION_LOOKUP is not bound.');
-  const store = createAccountCloudflareLookupStore(env.AUTHFN_REGION_LOOKUP, config.authNamespace);
+  const store = createAccountCloudflareLookupStore(
+    (env.AUTHFN_REGION_LOOKUP ?? UNBOUND_LOOKUP) as DurableObjectNamespace,
+    config.authNamespace
+  );
   const bindings = new Map(config.regions.map(({ id, binding }) => [id, env[binding] as Fetcher | undefined]));
   const keyring = env.INTERFACES_ROUTING_KEYRING;
   return createInterfacesEdge({
@@ -52,7 +64,9 @@ export default {
         handler = createHandler(env);
       } catch (error) {
         console.error('Interfaces edge is not configured', { error: error instanceof Error ? error.name : typeof error });
-        return new ApiProblem(503, 'unavailable', 'This service is not configured.').toResponse();
+        return new ApiProblem(503, 'unavailable', 'This service is not configured.', {}, {
+          'retry-after': '30'
+        }).toResponse();
       }
       handlers.set(env, handler);
     }

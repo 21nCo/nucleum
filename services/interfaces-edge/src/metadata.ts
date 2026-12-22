@@ -3,13 +3,15 @@ import {
   createProtectedResourceMetadata,
   protectedResourceMetadataUrl
 } from '@mcpfn/auth';
+import { interfaceContract } from '@nucleum/schema/interfaces';
 import type { EdgeSite } from './config.js';
 
 const METADATA_PATH = '/.well-known/oauth-protected-resource';
 
 /** The path of a site's protected resource: the app's MCP endpoint or its API root. */
 function rootResource(site: EdgeSite): string {
-  return site.kind === 'mcp' ? `/mcp/${site.app}` : `/v1/${site.app}`;
+  const { mcpPath, restPath } = interfaceContract[site.app];
+  return site.kind === 'mcp' ? mcpPath : restPath;
 }
 
 /**
@@ -23,18 +25,19 @@ export function isResourcePath(site: EdgeSite, pathname: string): boolean {
 }
 
 /**
- * The resource path whose metadata a path asks for, or null when it is no
- * metadata path of the site. The bare well-known path names the site's root.
+ * The resource, a path and query, whose metadata a URL asks for, or null when
+ * it is no metadata URL of the site. The bare well-known path names the site's
+ * root, whatever its query.
  */
-export function metadataResource(site: EdgeSite, pathname: string): string | null {
+export function metadataResource(site: EdgeSite, { pathname, search }: URL): string | null {
   if (pathname === METADATA_PATH) return rootResource(site);
   if (!pathname.startsWith(`${METADATA_PATH}/`)) return null;
   const resource = pathname.slice(METADATA_PATH.length);
-  return isResourcePath(site, resource) ? resource : null;
+  return isResourcePath(site, resource) ? `${resource}${search}` : null;
 }
 
 /**
- * The protected resource metadata of a site's path, naming the stable URL.
+ * The protected resource metadata of a site's resource, naming the stable URL.
  * The package requires an authorization server and none exists until OAuth
  * for remote MCP ships (TIDY-588), so the optional member is left out rather
  * than name one that cannot issue a token.
@@ -44,23 +47,28 @@ export function resourceMetadata(site: EdgeSite, resource: string): Record<strin
   const { authorization_servers: _placeholder, ...metadata } = createProtectedResourceMetadata({
     resource: `${site.origin}${resource}`,
     authorizationServers: [site.origin],
-    scopesSupported: [site.app, 'nucleum'].flatMap((app) => [`${app}:read`, `${app}:write`]),
+    scopesSupported: ([site.app, 'nucleum'] as const).flatMap((app) => Object.values(interfaceContract[app].scopes)),
     resourceName: `${title} ${site.kind === 'mcp' ? 'MCP server' : 'API'}`
   });
   return metadata;
 }
 
-/** The `WWW-Authenticate` value that sends a client to the stable metadata of a path. */
+/**
+ * The `WWW-Authenticate` value that sends a client to the metadata of the
+ * stable URL it requested, query included.
+ */
 export function stableChallenge(
   site: EdgeSite,
-  pathname: string,
+  { pathname, search }: URL,
   status: 401 | 403,
   regional = ''
 ): string {
   const params = new Map(
     Array.from(regional.matchAll(/\b(error|error_description|scope)="([^"]*)"/g), ([, name, value]) => [name, value])
   );
-  const response = bearerChallengeResponse(status, protectedResourceMetadataUrl(`${site.origin}${pathname}`), {
+  const metadataUrl = protectedResourceMetadataUrl(`${site.origin}${pathname}`);
+  metadataUrl.search = search;
+  const response = bearerChallengeResponse(status, metadataUrl, {
     error: params.get('error') ?? (status === 401 ? 'invalid_token' : 'insufficient_scope'),
     description: params.get('error_description')
       ?? (status === 401 ? 'The access token is missing or not valid.' : 'The access token lacks a required scope.'),

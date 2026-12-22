@@ -25,6 +25,12 @@ import { createLogger } from "./logging.js";
 import { createAccountObservability } from "./observability/events.js";
 import { createAccountNodeRuntimeStores } from "./runtime-stores.js";
 
+if (resolveInterfaceRouting(process.env.ACCOUNT_INTERFACES_ROUTING, async () => undefined)) {
+  throw new Error(
+    "ACCOUNT_INTERFACES_ROUTING needs the Worker's durable runtime store; the Node service supports only direct"
+  );
+}
+
 const logger = createLogger();
 const database = createNodeDatabase();
 let syncDatabase: ReturnType<typeof createNodeSyncDatabase> | undefined;
@@ -67,10 +73,6 @@ const services = buildAccountServices({
   },
   deployment: {
     regionLookupStore: createAccountLookupStore(),
-    interfaceRouting: resolveInterfaceRouting(
-      process.env.ACCOUNT_INTERFACES_ROUTING,
-      async () => process.env.INTERFACES_ROUTING_KEYRING
-    ),
     observability,
     resolveClientIp: (request) => verifiedClientIps.get(request)
   },

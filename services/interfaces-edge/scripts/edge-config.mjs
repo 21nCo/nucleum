@@ -5,6 +5,7 @@ import {
   accountAuthority,
   INTERFACES_ROUTING_KEYRING,
   interfacesRoutingSecretName,
+  missingSecretsStoreId,
   resolveSecretsStoreId,
   webOrigins,
   workerName
@@ -101,6 +102,8 @@ export function writeEdgeConfig(environment, { includeRoutes = false } = {}) {
   const readJson = (file) => JSON.parse(fs.readFileSync(path.join(serviceRoot, file), 'utf8'));
   const accountConfig = readJson('../account/config/environments.json');
   const edgeConfig = readJson('config/edge.json');
+  const missingStore = missingSecretsStoreId(accountConfig, environment);
+  if (missingStore) throw new Error(missingStore);
   const source = renderEdgeConfig(accountConfig, edgeConfig, environment, {
     includeRoutes,
     main: path.posix.join('..', edgeConfig.main)

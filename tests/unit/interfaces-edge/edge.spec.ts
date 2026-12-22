@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashAuthFnCredential } from "authfn/core/credential-placement";
-import { MAX_BODY_BYTES as V1_MAX_BODY_BYTES } from "../../../services/account/src/api/router";
 import { registerAccountCors } from "../../../services/account/src/http/cors";
 import { registerInterfaceRouting } from "../../../services/account/src/interfaces/routing";
 import {
@@ -25,7 +24,7 @@ const REGIONS = ["alpha", "beta"] as const;
 const KEYRING = JSON.stringify({ active: { keyId: "test", secret: "fake-routing-secret-".repeat(3) } });
 const TOKEN = "fake-token-placed-in-beta";
 const USER = "fake-user";
-const APPS = ["memotron", "pointron", "nucleum"];
+const APPS = ["memotron", "pointron", "nucleum"] as const;
 
 const config: EdgeConfig = {
   authNamespace: "test",
@@ -192,7 +191,7 @@ describe("routing by token placement", () => {
     expect(await response.json()).toEqual({ code: "from-region" });
     const challenge = response.headers.get("www-authenticate") ?? "";
     expect(challenge).toContain(
-      'resource_metadata="https://api.memotron.example/.well-known/oauth-protected-resource/v1/memotron/notes"'
+      'resource_metadata="https://api.memotron.example/.well-known/oauth-protected-resource/v1/memotron/notes?limit=1"'
     );
     expect(challenge).not.toContain("account-beta");
     expect(challenge).toContain(status === 401
@@ -282,10 +281,6 @@ describe("requests the edge answers itself", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("uses the v1 API's own body limit", () => {
-    expect(MAX_BODY_BYTES.api).toBe(V1_MAX_BODY_BYTES);
-  });
-
   it("answers preflights from the allowed origins only", async () => {
     const preflight = (origin: string) => edge(new Request("https://mcp.memotron.example/mcp/memotron", {
       method: "OPTIONS",
@@ -318,7 +313,8 @@ describe("protected resource metadata", () => {
     [`https://mcp.${app}.example`, "", `/mcp/${app}`, app],
     [`https://mcp.${app}.example`, `/mcp/${app}`, `/mcp/${app}`, app],
     [`https://api.${app}.example`, "?fresh=1", `/v1/${app}`, app],
-    [`https://api.${app}.example`, `/v1/${app}/notes/1`, `/v1/${app}/notes/1`, app]
+    [`https://api.${app}.example`, `/v1/${app}/notes/1`, `/v1/${app}/notes/1`, app],
+    [`https://api.${app}.example`, `/v1/${app}/notes?limit=1`, `/v1/${app}/notes?limit=1`, app]
   ]);
 
   it.each(cases)("names the stable URL at %s%s", async (origin, suffix, resource, app) => {
