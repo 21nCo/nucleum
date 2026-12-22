@@ -14,6 +14,7 @@ test.each([
   { command: "serve", mode: "development", isPreview: false, optIn: "1", enabled: true },
   { command: "serve", mode: "development", isPreview: false, optIn: undefined, enabled: false },
   { command: "serve", mode: "development", isPreview: false, optIn: "0", enabled: false },
+  { command: "serve", mode: "development", isPreview: false, optIn: "true", enabled: false },
   { command: "serve", mode: "production", isPreview: true, optIn: "1", enabled: false },
   { command: "build", mode: "production", isPreview: false, optIn: "1", enabled: false }
 ] as const)(
@@ -21,6 +22,7 @@ test.each([
   async ({ command, mode, isPreview, optIn, enabled }) => {
     vi.stubEnv("ITERBAR", optIn);
     vi.stubEnv("VITE_PRODUCT", process.env.VITE_PRODUCT);
+    vi.stubEnv("VITE_DEV_FS_ALLOW", "");
     const cwd = process.cwd();
     process.chdir(nucleus);
     try {
@@ -130,11 +132,12 @@ test("the disabled client hook loads only the Iterbar client entry point", async
 });
 
 test("the enabled client hook unregisters the controls and store subscription on HMR disposal", async () => {
-  const { dispose, register, subscribe, unregister, unsubscribe } = runClientHook(
+  const { dispose, imports, register, subscribe, unregister, unsubscribe } = runClientHook(
     await compileClientHook(true)
   );
   await setImmediate();
 
+  expect(imports[0]).toBe("@iterbar/vite/client");
   expect(register).toHaveBeenCalledTimes(3);
   expect(subscribe).toHaveBeenCalledOnce();
   dispose?.();
