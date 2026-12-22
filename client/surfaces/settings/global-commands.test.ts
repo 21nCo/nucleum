@@ -79,7 +79,13 @@ describe("settingsCommands.switch_appearance_profile", () => {
     );
 
     const all = await command.searchActionParams.searchCallback("");
-    expect(all.map((item) => ({ id: item.id, label: item.label, isApplied: item.isApplied }))).toEqual([
+    expect(
+      all.map((item) => ({
+        id: item.id,
+        label: item.label,
+        isApplied: item.isApplied
+      }))
+    ).toEqual([
       { id: "builtin:default", label: "Default", isApplied: false },
       { id: "night", label: "Night", isApplied: true }
     ]);
@@ -96,10 +102,12 @@ describe("settingsCommands.switch_appearance_profile", () => {
 
     command.searchActionParams.callback(defaultProfile);
     expect(mocks.applyAppearanceProfile).toHaveBeenCalledTimes(1);
-    expect(mocks.applyAppearanceProfile).toHaveBeenCalledWith("builtin:default");
+    expect(mocks.applyAppearanceProfile).toHaveBeenCalledWith(
+      "builtin:default"
+    );
   });
 
-  it("renders the Applied badge only on the applied profile result item", () => {
+  it("renders the Applied badge only on the applied profile result item", async () => {
     const { rerender } = render(AppearanceProfileSearchResultItem, {
       item: { ...nightProfile, label: nightProfile.name, isApplied: true }
     });
@@ -111,7 +119,7 @@ describe("settingsCommands.switch_appearance_profile", () => {
         .getAttribute("data-applied")
     ).toBe("true");
 
-    rerender({
+    await rerender({
       item: { ...defaultProfile, label: defaultProfile.name, isApplied: false }
     });
     expect(screen.getByText("Default")).toBeTruthy();

@@ -183,7 +183,9 @@ test.describe("settings - appearance profiles @settings", () => {
       .filter({ hasText: name });
     await expect(appliedRow).toBeVisible({ timeout: 10_000 });
     await expect(appliedRow).toHaveAttribute("data-applied", "true");
-    await expect(appliedRow.getByText("Applied", { exact: true })).toBeVisible();
+    await expect(
+      appliedRow.getByText("Applied", { exact: true })
+    ).toBeVisible();
 
     const defaultRow = page
       .getByTestId("appearance-profile-command-result")
