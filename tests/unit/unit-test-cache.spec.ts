@@ -15,8 +15,11 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 /**
  * Runs the native binary, not turbo/bin/turbo: that launcher starts it as a
  * child process, which would outlive the launcher when the timeout kills it.
+ * Like the launcher, it prefers TURBO_BINARY_PATH over the installed binary.
  */
 function turboBinary() {
+  const override = process.env.TURBO_BINARY_PATH;
+  if (override) return override;
   const os = process.platform === "win32" ? "windows" : process.platform;
   const arch = process.arch === "x64" ? "64" : process.arch;
   const file = os === "windows" ? "turbo.exe" : "turbo";
