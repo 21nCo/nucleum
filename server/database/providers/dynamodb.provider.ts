@@ -25,6 +25,7 @@ import {
   IActivity
 } from "$lib/server/common/account/account.type";
 import { IUserProfileInfo } from "@nucleum/schema/account/profile.type";
+import { generateRandomIdv2 } from "$lib/shared/utils/crypto.utils";
 
 interface IDynamoBaseAttributes {
   PK: string;
@@ -104,7 +105,9 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   }
 
   /**
-   * Creates a new user in the database
+   * Creates a new user in the database under a server-generated id. The
+   * client-supplied `guestId` never names the user, and the write is refused if
+   * a profile already exists under the generated id.
    * @param userData - The user data for creating a new user
    * @returns Promise resolving to the created user data or existing user info
    */
@@ -128,11 +131,12 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       }
     }
     const emailHash = this.resolveEmailHash(userData.email);
+    const userId = generateRandomIdv2();
 
     const userItem: IUserProfileInfo & IDynamoBaseAttributes = {
-      PK: `user#${userData.guestId}`,
+      PK: `user#${userId}`,
       SK: `profile`,
-      id: `user:${userData.guestId}`,
+      id: `user:${userId}`,
       emailhash: emailHash,
       emailParts: userData.emailParts,
       nickName: userData.nickName,
@@ -141,7 +145,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       context: userData.context,
       createdAt: new Date().toISOString(),
       GSI1PK: `email#${emailHash}`,
-      GSI1SK: userData.guestId
+      GSI1SK: userId
     };
 
     if (userData.isOAuth) {
@@ -156,7 +160,8 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     await this.client.send(
       new PutCommand({
         TableName: this.config.tableArn,
-        Item: userItem
+        Item: userItem,
+        ConditionExpression: "attribute_not_exists(PK)"
       })
     );
 
