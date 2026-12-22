@@ -102,4 +102,24 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
     expect(result.calls.some((call) => call.includes(":migrate"))).toBe(false);
     expect(result.calls.some((call) => call.startsWith("wrangler deploy") && call.includes("--dry-run"))).toBe(true);
   });
+
+  it("applies the BillFn history to each region's account database before any wrangler deploy", () => {
+    const result = deploy(binDir, ["dev", "--regions=insouth,useast"], databaseEnv);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls.filter((call) => call.startsWith("npm run billfn:migrate"))).toEqual([
+      expect.stringContaining("DATABASE_URL=postgres://127.0.0.1:1/account_insouth "),
+      expect.stringContaining("DATABASE_URL=postgres://127.0.0.1:1/account_useast ")
+    ]);
+    expect(result.calls.findIndex((call) => call.startsWith("wrangler deploy")))
+      .toBeGreaterThan(result.calls.findLastIndex((call) => call.startsWith("npm run billfn:migrate")));
+  });
+
+  it("stops before any wrangler deploy when billfn:migrate fails", () => {
+    const result = deploy(binDir, ["dev", "--regions=insouth,useast"], { ...databaseEnv, STUB_FAIL: "billfn:migrate" });
+
+    expect(result.status).not.toBe(0);
+    expect(result.calls.filter((call) => call.startsWith("npm run billfn:migrate"))).toHaveLength(1);
+    expect(result.calls.some((call) => call.startsWith("wrangler"))).toBe(false);
+  });
 });

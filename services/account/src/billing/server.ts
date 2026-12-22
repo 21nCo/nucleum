@@ -8,6 +8,7 @@ import {
 } from "@billfn/core";
 import { createDodoProvider } from "@billfn/provider-dodo";
 import type { Logger } from "@logfn/core";
+import { readBearerToken } from "@mcpfn/auth";
 import { wrapWithSchema, type Adapter } from "@superfunctions/db";
 import { AuthFnError } from "authfn";
 import { jsonError } from "authfn/http/envelopes";
@@ -20,7 +21,7 @@ import {
 export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
-const STRICT_BEARER_HEADER = /^Bearer\s+\S+$/i;
+const REFUND_ROUTE_PATH = "/subscriptions/refund";
 
 /** Billing dependencies for one regional account service. */
 export interface CreateAccountBillFnInput {
@@ -40,7 +41,11 @@ export function isAccountBillingEnabled(env: { BILLFN_ENABLED?: string }): boole
   return env.BILLFN_ENABLED?.trim().toLowerCase() !== "false";
 }
 
-/** Creates BillFn with AuthFn ownership and distinct ingress and reconciliation credentials. */
+/**
+ * Creates BillFn with AuthFn ownership and distinct ingress and reconciliation credentials.
+ * `@billfn/core` 0.7.1 refunds a charge for any resolved customer without a separate
+ * authorization, so the customer refund route is refused before BillFn reaches a provider.
+ */
 export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInstance {
   const { auth, database, env, logger, regionId } = input;
   const subjects = new WeakMap<Request, BillableSubject>();
@@ -73,9 +78,7 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     auth: { resolveSubject },
     operations: {
       authorize: async (request) => {
-        if (!authorizeOperations) return false;
-        const header = request.headers.get("authorization") ?? "";
-        if (!STRICT_BEARER_HEADER.test(header)) return false;
+        if (!authorizeOperations || !readBearerToken(request)) return false;
         const decision = await authorizeOperations(
           { request, action: "users.list" },
           { operationId: "billfn.ops.reconciliation" }
@@ -88,7 +91,8 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     }
   });
   billing.router.use(async (request, _context, next) => {
-    const path = new URL(request.url).pathname.slice(ACCOUNT_BILLING_BASE_PATH.length);
+    const { pathname } = new URL(request.url);
+    const path = pathname.slice(ACCOUNT_BILLING_BASE_PATH.length);
     if (!path.startsWith("/webhooks/") && !path.startsWith("/ops/")) {
       try {
         subjects.set(request, await resolveSubject(request));
@@ -98,6 +102,12 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
         }
         throw error;
       }
+    }
+    if (billing.router.match(request.method, pathname)?.route.path === REFUND_ROUTE_PATH) {
+      throw createBillFnError({
+        code: "BILLFN_UNAUTHORIZED",
+        message: "Refunds are not available to customers"
+      });
     }
     return next();
   });

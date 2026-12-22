@@ -226,7 +226,9 @@ The account service hosts BillFn under `/billfn/*`. Customer billing routes
 require a full-app-scope AuthFn session (`actorId` as the billing subject;
 cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
 regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
-the separate `BILLFN_OPS_TOKEN`.
+the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
+403, because the pinned BillFn has no refund authorization of its own. Webhook
+bodies over 256 KiB answer 413 before signature verification.
 
 BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
 `drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
@@ -328,9 +330,16 @@ Node/Hono entrypoint.
 Run the account service:
 
 ```bash
-npm --workspace @21n/account-service run db:push:local
+npm --workspace @21n/account-service run authfn:migrate:local
+npm --workspace @21n/account-service run billfn:migrate:local
 npm --workspace @21n/account-service run dev:local
 ```
+
+Both commands apply the committed histories to the `DATABASE_URL` in
+`.env.local`, so sign-in and `/billfn/*` find their tables. Do not run
+`db:push:local` on that database afterwards: it drops the BillFn tables but
+keeps their migration journal, so `billfn:migrate:local` would not create them
+again.
 
 In another terminal, run the app:
 

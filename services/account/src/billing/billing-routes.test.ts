@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { AuthFnRegionMismatchError } from "authfn";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
-import { registerAccountBillingRoutes } from "./routes.js";
+import { MAX_BILLING_WEBHOOK_BYTES, registerAccountBillingRoutes } from "./routes.js";
 import { createAccountBillFn } from "./server.js";
 import { cookiePairs, csrfFromCookies } from "../testing/cookies.js";
 import { createAccountTestHarness } from "../testing/harness.js";
@@ -166,6 +166,23 @@ describe("regional account billing routes", () => {
     }
   });
 
+  it("refuses customer refunds before reaching the provider", async () => {
+    const providerFetch = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const path of ["/billfn/subscriptions/refund", "/billfn/subscriptions/refund/"]) {
+        const response = await request(path, ownerHeaders, { mode: "full" });
+        expect(response.status, path).toBe(403);
+        expect(await response.json()).toMatchObject({
+          error: { code: "BILLFN_UNAUTHORIZED", message: "Refunds are not available to customers" }
+        });
+      }
+      expect((await request("/billfn/subscriptions/refund", {}, { mode: "full" })).status).toBe(401);
+      expect(providerFetch).not.toHaveBeenCalled();
+    } finally {
+      providerFetch.mockRestore();
+    }
+  });
+
   it("accepts a full-scope API key as its owning AuthFn actor", async () => {
     const key = await request("/auth/api-keys", ownerHeaders, { name: "full-scope", scopes: ["nucleum:*"] });
     expect(key.status).toBe(201);
@@ -222,6 +239,63 @@ describe("regional account billing routes", () => {
     }, { type: "subscription.active", data: { subscription_id: "sub_test_1" } });
     expect(response.status).toBe(401);
     expect(await response.json()).toMatchObject({ error: { code: "BILLFN_WEBHOOK_SIGNATURE_INVALID" } });
+  });
+
+  it("verifies the Dodo signature over the exact webhook text it received", async () => {
+    const id = "msg_test_signed";
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const body = '{ "type":"test.unhandled",\n  "data": { "note": "caf\u00e9 \u20ac" } }';
+    const signature = createHmac("sha256", Buffer.from(dodoWebhookSecret.slice("whsec_".length), "base64"))
+      .update(`${id}.${timestamp}.${body}`)
+      .digest("base64");
+    const deliver = (text: string) => app.request(new URL("/billfn/webhooks/dodo", authority), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "webhook-id": id,
+        "webhook-timestamp": timestamp,
+        "webhook-signature": `v1,${signature}`
+      },
+      body: text
+    });
+    const altered = await deliver(`${body} `);
+    expect(altered.status).toBe(401);
+    expect(await altered.json()).toMatchObject({ error: { code: "BILLFN_WEBHOOK_SIGNATURE_INVALID" } });
+    const accepted = await deliver(body);
+    expect(accepted.status, await accepted.clone().text()).toBe(200);
+  });
+
+  it.each([
+    { name: "declared", path: "/billfn/webhooks/dodo", declared: true },
+    { name: "streamed", path: "/billfn/webhooks/dodo", declared: false },
+    { name: "streamed to a trailing-slash path", path: "/billfn/webhooks/dodo/", declared: false }
+  ])("stops reading a $name webhook body over the limit", async ({ path, declared }) => {
+    const chunk = new Uint8Array(65_536);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += chunk.byteLength;
+        controller.enqueue(chunk);
+        if (sent >= MAX_BILLING_WEBHOOK_BYTES * 8) controller.close();
+      }
+    });
+    const response = await app.request(new Request(new URL(path, authority), {
+      method: "POST",
+      headers: declared ? { "content-length": String(MAX_BILLING_WEBHOOK_BYTES * 8) } : {},
+      body,
+      duplex: "half"
+    } as RequestInit));
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ ok: false, error: { code: "BILLFN_PAYLOAD_TOO_LARGE" } });
+    expect(sent).toBeLessThanOrEqual(MAX_BILLING_WEBHOOK_BYTES + chunk.byteLength * 2);
+  });
+
+  it("passes a webhook body at the limit on to signature verification", async () => {
+    const response = await app.request(new URL("/billfn/webhooks/dodo", authority), {
+      method: "POST",
+      body: "x".repeat(MAX_BILLING_WEBHOOK_BYTES)
+    });
+    expect(response.status).toBe(401);
   });
 
   it("preserves AuthFn region mismatch status, code, and redirect details on billing routes", async () => {
