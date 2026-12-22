@@ -17,10 +17,7 @@
   data-command-profile-id={item.id}
   data-applied={isApplied}
 >
-  <TextWithHoverTooltip
-    text={item.label}
-    class="text-left truncate min-w-0 flex-1"
-  />
+  <TextWithHoverTooltip text={item.label} class="text-left truncate min-w-0" />
   {#if isApplied}
     <Badge text="Applied" />
   {/if}
