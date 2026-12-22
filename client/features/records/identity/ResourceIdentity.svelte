@@ -162,6 +162,8 @@
     isSquare={stack.shown.length <= 1}
     tooltip={isOpen ? undefined : label}
     ariaLabel={label}
+    ariaHaspopup="dialog"
+    ariaExpanded={isOpen}
     testId="resource-identity"
     onclick={() =>
       ref?.dispatchEvent(new CustomEvent(isOpen ? "hide" : "show"))}

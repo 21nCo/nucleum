@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   import { hexToRGBA } from "@nucleum/features/memory/pdfAnnotator/pdfAnnotator.utils";
 
   let {
@@ -28,14 +29,17 @@
           });
         }}
       >
-        <button
-          onclick={(event) => {
-            event.stopPropagation();
-            handleAnnotDelete(null, trace.id);
-          }}
-          class="absolute top-1 right-0 material-symbols-rounded text-base text-fgs4 hover:text-h4 hover:text-fgs2 z-40"
-          >{@html "&#Xe92b"}</button
-        >
+        <span class="absolute top-1 right-0 z-40">
+          <Button
+            icon="trash"
+            size={Size.xs}
+            tooltip="Delete note"
+            onclick={(event) => {
+              event.stopPropagation();
+              handleAnnotDelete(null, trace.id);
+            }}
+          />
+        </span>
         {#if trace.comment}
           <div
             class="w-full min-h-fit p-2 bg-bgs2 rounded-md text-sm text-fgs2"

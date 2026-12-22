@@ -5,7 +5,7 @@ import {
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
-import { ensureInAppOnHome } from "../utils/helpers";
+import { ensureInAppOnHome, recordViewTabs } from "../utils/helpers";
 import {
   blockExternalAuthRequests,
   getNodeStarMenuItem,
@@ -101,7 +101,7 @@ test("context zone follows pointer and keyboard pane focus and stars only the fo
   await expect(secondContent).toHaveText("Second pane focus target", { timeout: 15_000 });
 
   const zone = page.getByTestId("top-bar-context-zone");
-  const tabs = zone.getByTestId("resource-context-tabs");
+  const tabs = recordViewTabs(page);
   const linksTab = tabs.getByRole("tab", { name: "Links", exact: true });
   const markdownTab = tabs.getByRole("tab", { name: "Markdown", exact: true });
   const focusFirst = zone.getByRole("button", {

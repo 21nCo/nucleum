@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onDestroy } from "svelte";
   import { fade } from "svelte/transition";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -330,21 +331,21 @@
     >
       <div class="flex h-full max-h-[90vh] w-full flex-col overflow-hidden rounded-[2rem] bg-bgs1 shadow-xl mo:h-full mo:max-h-full mo:rounded-none">
         <header class="grid grid-cols-[auto,1fr,auto] items-center gap-4 border-b border-brs3 px-6 py-4 mo:px-4">
-          <button
+          <UnstyledButton
             class="flex items-center gap-2 rounded-full border border-transparent px-3 py-1 text-b3 text-fgs3 transition hover:border-brs3 hover:text-fgs1"
             onclick={close}
           >
             <Icon icon="arrow-left" size={Size.sm} />
             <span>Back</span>
-          </button>
+          </UnstyledButton>
           <h2 id="web-capture-title" class="text-center text-b1 font-semibold text-fgs1 dp:text-h5">Add from Web</h2>
           <div class="flex justify-end">
-            <button
+            <UnstyledButton
               class="flex h-10 w-10 items-center justify-center rounded-full border border-brs3 text-fgs3 transition hover:border-aps1 hover:text-aps1"
               onclick={close}
             >
               <Icon icon="cross" size={Size.sm} />
-            </button>
+            </UnstyledButton>
           </div>
         </header>
         <section class="border-b border-brs3 px-6 py-5 mo:px-4">
@@ -370,19 +371,19 @@
                 spellcheck={false}
               />
               {#if trimmedQuery.length > 0}
-                <button
+                <UnstyledButton
                   class="rounded-full p-1 text-fgs3 transition hover:text-aps1"
                   onclick={() => {
                     searchTerm = "";
                   }}
                 >
                   <Icon icon="cross" size={Size.sm} />
-                </button>
+                </UnstyledButton>
               {/if}
             </div>
             <div class="flex items-center gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Artifact categories">
               {#each tabs as tab}
-                <button
+                <UnstyledButton
                   class={cn(
                     "flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-b3 transition",
                     {
@@ -397,7 +398,7 @@
                 >
                   <Icon icon={tab.icon} size={Size.sm} isAccentBgContext={tab.id === activeTab} />
                   <span>{tab.label}</span>
-                </button>
+                </UnstyledButton>
               {/each}
             </div>
           </div>
@@ -443,12 +444,12 @@
             <div class="flex h-full flex-col items-center justify-center gap-4 text-center text-fgs3">
               <Icon icon="warning" size={Size.lg} class="text-warning" />
               <div class="max-w-md text-b2 text-fgs1">{currentState.error ?? "We ran into a problem while searching."}</div>
-              <button
+              <UnstyledButton
                 class="rounded-full border border-brs3 px-4 py-2 text-b3 text-fgs1 transition hover:border-aps1 hover:text-aps1"
                 onclick={handleRetry}
               >
                 Try again
-              </button>
+              </UnstyledButton>
             </div>
           {:else if items.length === 0}
             <div class="flex h-full flex-col items-center justify-center gap-4 text-center text-fgs3">
@@ -503,18 +504,18 @@
                       {/if}
                     </div>
                     <div class="flex w-full flex-col items-stretch gap-2 dp:w-auto dp:flex-row dp:items-center">
-                      <button
+                      <UnstyledButton
                         class="w-full rounded-full bg-aps1 px-5 py-2 text-sm font-medium text-bgs1 transition hover:bg-aps2 dp:w-auto"
                         onclick={() => addItem(item)}
                       >
                         Add
-                      </button>
-                      <button
+                      </UnstyledButton>
+                      <UnstyledButton
                         class="flex h-10 w-full items-center justify-center rounded-full border border-brs3 text-fgs3 transition hover:border-aps1 hover:text-aps1 dp:h-10 dp:w-10"
                         onclick={() => onPreview?.({ item, tab: activeTab })}
                       >
                         <Icon icon="link" size={Size.sm} />
-                      </button>
+                      </UnstyledButton>
                     </div>
                   </div>
                 {/if}

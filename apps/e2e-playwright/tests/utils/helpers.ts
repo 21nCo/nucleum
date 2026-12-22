@@ -27,6 +27,17 @@ import {
 } from "./resource-matrix";
 
 /** Returns the app shortcut modifier for the browser's emulated platform. */
+/**
+ * A record's view tabs: on top of its right panel when the page is wide
+ * enough for the body and the panel side by side, in the top bar's context
+ * zone otherwise.
+ */
+export function recordViewTabs(page: Page) {
+  return page
+    .getByTestId("resource-panel-header")
+    .or(page.getByTestId("resource-context-tabs"));
+}
+
 export async function browserShortcutModifier(page: Page) {
   return page.evaluate(() =>
     /Macintosh/.test(navigator.userAgent) ? "Meta" : "Control"

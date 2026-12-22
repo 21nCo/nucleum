@@ -1,4 +1,5 @@
 import { AvatarType } from "@21n/ui/elements/avatarPicker/avatar.type";
+import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import type { IMarkdownSettings } from "@nucleum/features/memory/markdown/md.type";
 import { datafn } from "@nucleum/datafn/datafn.store";
@@ -10,6 +11,8 @@ const markdownSettingsSeed: IMarkdownSettings = {
       id: "info",
       avatar: {
         type: AvatarType.ICON,
+        set: PHOSPHOR_ICON_SET,
+        name: "info",
         isFilled: true,
         code: "&#XE88E"
       },

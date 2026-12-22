@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { CaptureMethod } from "@nucleum/features/memory/capture/capture.type";
@@ -183,7 +184,7 @@
         </div>
       {/each}
       {#if dev_isEnableEditShortcuts && dev_isBoxed}
-        <button
+        <UnstyledButton
           class={cn(
             "flex justify-center items-center bg-bgs1 min-h-12 notouch:hover:bg-bgs1-striped active:bg-bgs2",
             {
@@ -197,7 +198,7 @@
           }}
         >
           <Icon icon="more-outline-horizontal" />
-        </button>
+        </UnstyledButton>
       {/if}
     </div>
   {/if}

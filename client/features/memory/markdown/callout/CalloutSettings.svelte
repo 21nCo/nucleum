@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
   import Avatar from "@nucleum/features/records/avatar/Avatar.svelte";
   import ColorPickerMini from "@21n/ui/elements/colorPicker/ColorPickerMini.svelte";
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
@@ -85,6 +86,8 @@
         id: generateSimpleRandomId(),
         avatar: {
           type: AvatarType.ICON,
+          set: PHOSPHOR_ICON_SET,
+          name: "info",
           isFilled: true,
           code: "&#XE88E"
         },

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveCaptureSourceReader } from "@nucleum/features/memory/capture/capture-instances";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
@@ -255,12 +256,12 @@
     {:else}
       <div class="col-span-1"></div>
       <div class="col-span-1 flex justify-center">
-        <button
+        <UnstyledButton
           class="self-center w-16 h-16 rounded-full bg-aps1 border-none outline-none cursor-pointer relative"
           onclick={capturePhoto}
         >
           <div class="absolute inset-1 rounded-full border-4 border-bgs1"></div>
-        </button>
+        </UnstyledButton>
       </div>
       <div class="col-span-1 flex justify-center">
         <PlayerControl

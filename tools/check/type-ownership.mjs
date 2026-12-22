@@ -328,6 +328,7 @@ const changedEnumContracts = new Map([
           recentFocusItems: "recentFocusItems",
           focusItemsPickFromPanel: "focusItemsPickFromPanel",
           objectivePanelSelection: "objectivePanelSelection",
+          resourceRightPanelCollapsed: "resourceRightPanelCollapsed",
           closedFocusSessionId: "closedFocusSessionId",
           spaceRecentItems: "spaceRecentItems",
           captureShortcutRecents: "captureShortcutRecents",
@@ -344,8 +345,7 @@ const changedEnumContracts = new Map([
           showCompletedTasks: "showCompletedTasks",
           taskLibraryFiltersExpanded: "taskLibraryFiltersExpanded",
           taskLibrarySelectedSubType: "taskLibrarySelectedSubType",
-          analyticsChartStandaloneShowOptions:
-            "analyticsChartStandaloneShowOptions"
+          analyticsChartStandaloneShowOptions: "analyticsChartStandaloneShowOptions"
         }
       }
     ]
@@ -520,6 +520,40 @@ const changedEnumContracts = new Map([
           RESOURCE: "resource",
           PAGE: "page",
           DIVIDER: "divider"
+        }
+      }
+    ]
+  ],
+  [
+    "client/features/memory/memory-action.enum.ts",
+    [
+      {
+        name: "MemotronAction",
+        members: {
+          PREVIEW_IMAGE_UPLOADER: "preview-image-uploader",
+          CAPTURE: "capture",
+          CAPTURE_DND: "capture-dnd",
+          CAPTURE_SECONDARY: "capture2",
+          JOURNAL_MODAL_VIEWER: "journal-modal-viewer",
+          SERENDIPITY: "serendipity",
+          PUBLISH: "publish",
+          HISTORY: "history",
+          EDIT_COLLECTION_PROPERTIES: "edit-collection-properties",
+          CREATE_TYPE: "create-type",
+          LIBRARY: "library",
+          SEARCH: "search",
+          PASTE_CONFIRMATION: "paste-confirmation",
+          MEDIA_VIEWER: "media-viewer",
+          ADD_NODE_TO_COLLECTION: "add-node-to-collection",
+          BULK_LINK: "bulk-link",
+          OPEN_CHAT: "open-chat",
+          CALLOUT_SETTINGS: "edit-callout-settings",
+          IMPORT_APP_DATA: "import-app-data",
+          EDIT_CAPTURE_SHORTCUTS: "edit-capture-shortcuts",
+          CAPTURE_SETTINGS: "capture-settings",
+          RELATIONS_AS_SETTINGS: "relations-as-settings",
+          ACTIVATE_LINK_BOX: "ACTIVATE_LINK_BOX",
+          NODE_SETTINGS: "node-settings"
         }
       }
     ]

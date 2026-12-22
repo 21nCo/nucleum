@@ -311,6 +311,13 @@ class ObjectiveActions {
   }
 }
 
+/**
+ * An objective's views. At the wide width (three columns) the tasks stay in
+ * the body and the views (Overview, Analytics, Links, Activity) switch the
+ * right panel. Between that and the phone layout the views take turns in
+ * the body, switched from the top bar: Tasks first, then Info. The phone
+ * layout keeps its own views.
+ */
 export function resolvePanelOptions(
   objective: IActiveObjective,
   params?: {
@@ -320,9 +327,9 @@ export function resolvePanelOptions(
 ) {
   const overview = {
     value: ResourcePanelType.OVERVIEW,
-    label: "Objective",
-    icon: resolveResourceIcon(Resource.objective),
-    tooltip: "Show objective"
+    label: "Overview",
+    icon: "overview",
+    tooltip: "Show overview"
   };
 
   let items = [
@@ -336,8 +343,8 @@ export function resolvePanelOptions(
     items.unshift(objectiveStaticPanelActions.subObjectivesPane);
     items.unshift(objectiveStaticPanelActions.infoPane);
   } else if (params?.isThreeColumned === false) {
-    items.unshift(objectiveStaticPanelActions.tasksPane);
     items.unshift(objectiveStaticPanelActions.infoPane);
+    items.unshift(objectiveStaticPanelActions.tasksPane);
   } else {
     items.unshift(overview);
   }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -11,6 +11,7 @@
   import IdentityAvatar from "@nucleum/features/records/identity/IdentityAvatar.svelte";
   import {
     resolveAddChoices,
+    resolveIdentityLabel,
     type IdentityCollection
   } from "@nucleum/features/records/identity/resource-identity";
   import {
@@ -254,10 +255,20 @@
       toasts.error();
     }
   }
+
+  /** Names the popup as its trigger does, such as the collections the item is in. */
+  const label = $derived(resolveIdentityLabel(collections, typeLabel));
+  /** The popup itself, which takes focus as it opens so the keyboard starts inside it. */
+  let dialogEl = $state<HTMLElement | undefined>();
+  onMount(() => dialogEl?.focus({ preventScroll: true }));
 </script>
 
 <div
-  class="flex flex-col gap-0.5 w-72 p-1.5 rounded-xl border border-brs2 bg-bgs1 shadow-lg"
+  bind:this={dialogEl}
+  role="dialog"
+  aria-label={label}
+  tabindex="-1"
+  class="flex flex-col gap-0.5 w-72 p-1.5 rounded-xl border border-brs2 bg-bgs1 shadow-lg outline-none"
   data-testid="resource-identity-popover"
 >
   {#if isAdding}

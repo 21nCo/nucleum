@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import { hoverable } from "@21n/ui/actions/hover.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import context from "@nucleum/client/runtime/context.store";
@@ -19,13 +21,13 @@
   let isHovered = $state(false);
 </script>
 
-<button
+<UnstyledButton
   class="flex w-full justify-between items-center gap-2 p-2 hover:bg-bgs2 rounded-md h-10 min-h-10"
-  use:hoverable={{
+  {@attach fromAction(hoverable, () => ({
     onHover: (val) => {
       isHovered = val;
     }
-  }}
+  }))}
   onclick={() => onSelect?.()}
 >
   <div class="text-b2 font-medium text-fgs1 text-start">
@@ -49,4 +51,4 @@
       />
     {/if}
   </div>
-</button>
+</UnstyledButton>

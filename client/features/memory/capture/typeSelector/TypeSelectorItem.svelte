@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ButtonWithIntro from "@21n/ui/elements/button/ButtonWithIntro.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import context from "@nucleum/client/runtime/context.store";
@@ -72,7 +73,7 @@
   }
 </script>
 
-<button
+<ButtonWithIntro
   class={cn(
     "flex gap-1 dp:gap-2 items-center justify-center",
     {
@@ -91,7 +92,7 @@
   )}
   data-value={item.value}
   onclick={handleClick}
-  in:fade
+  intro={fade}
 >
   {#if item.value === CaptureMethod.UPLOAD && $context.isEmbed && $context.os === OperatingSystem.IOS}
     <input
@@ -131,4 +132,4 @@
   >
     {item.label ?? enumToString(item.value)}
   </div>
-</button>
+</ButtonWithIntro>

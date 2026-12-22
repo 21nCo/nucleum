@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -7,12 +7,14 @@
   let {
     isDateMode = true,
     date = new Date(),
-    currentPage = 1,
+    initialPage = 1,
     density = Size.md,
     onChange = undefined,
     onPageChange = undefined
   }: any = $props();
 
+  /** The page of days or months shown, kept here so updating it never re-runs the layout effect. */
+  let currentPage = $state<number>(untrack(() => initialPage));
   let containerWidth = $state(300);
   const minItemWidth = $derived(
     density === Size.sm
@@ -90,12 +92,22 @@
     Array.from({ length: Math.min(7, maxValue) }, (_, index) => index + 1)
   );
 
+  /**
+   * Lays out the visible page from the inputs alone, assigning each piece of
+   * state once, so the layout effect that calls it does not depend on what
+   * it writes.
+   */
   function updateItems() {
+    const navButtonsWidth = 80;
+    const itemGap = 8;
+    let nextMaxValue = isDateMode ? getDaysInMonth(month, year) : 12;
+    let nextItemsPerPage = Math.min(7, nextMaxValue);
+    let nextTotalPages = Math.ceil(nextMaxValue / nextItemsPerPage);
+    let nextPage = currentPage;
+    let nextStart = 1;
+    let nextEnd = Math.min(nextItemsPerPage, nextMaxValue);
+    let nextItemWidth = minItemWidth;
     try {
-      maxValue = isDateMode ? getDaysInMonth(month, year) : 12;
-
-      const navButtonsWidth = 80;
-      const itemGap = 8;
       const availableWidth = containerWidth
         ? containerWidth - navButtonsWidth
         : 220;
@@ -108,8 +120,8 @@
       let targetItemsPerPage;
 
       if (isDateMode) {
-        if (maxItemsVisible >= maxValue) {
-          targetItemsPerPage = maxValue;
+        if (maxItemsVisible >= nextMaxValue) {
+          targetItemsPerPage = nextMaxValue;
         } else if (maxItemsVisible >= 14) {
           targetItemsPerPage = maxItemsVisible;
         } else if (maxItemsVisible >= 7) {
@@ -133,60 +145,49 @@
         }
       }
 
-      totalPages = Math.ceil(maxValue / targetItemsPerPage);
+      nextTotalPages = Math.ceil(nextMaxValue / targetItemsPerPage);
 
-      const itemsPerPageFloor = Math.floor(maxValue / totalPages);
-      const remainder = maxValue % totalPages;
+      const itemsPerPageFloor = Math.floor(nextMaxValue / nextTotalPages);
+      const remainder = nextMaxValue % nextTotalPages;
 
-      itemsPerPage = itemsPerPageFloor + (currentPage <= remainder ? 1 : 0);
-
-      if (currentPage > totalPages) {
-        currentPage = totalPages;
-      }
-      if (currentPage < 1) {
-        currentPage = 1;
-      }
+      nextPage = Math.min(Math.max(nextPage, 1), nextTotalPages);
+      nextItemsPerPage = itemsPerPageFloor + (nextPage <= remainder ? 1 : 0);
 
       let itemsInPreviousPages = 0;
-      for (let i = 1; i < currentPage; i++) {
+      for (let i = 1; i < nextPage; i++) {
         itemsInPreviousPages += itemsPerPageFloor + (i <= remainder ? 1 : 0);
       }
 
-      startValue = itemsInPreviousPages + 1;
-      endValue = startValue + itemsPerPage - 1;
+      nextStart = itemsInPreviousPages + 1;
+      nextEnd = nextStart + nextItemsPerPage - 1;
 
-      items = [];
-      for (let i = startValue; i <= endValue; i++) {
-        items.push(i);
-      }
-
-      if (items.length > 0) {
-        const totalGapWidth = (items.length - 1) * itemGap;
-        const availableWidthForItems = availableWidth - totalGapWidth;
-
-        const calculatedWidth = Math.floor(
-          availableWidthForItems / items.length
+      const count = nextEnd - nextStart + 1;
+      if (count > 0) {
+        const availableWidthForItems = availableWidth - (count - 1) * itemGap;
+        nextItemWidth = Math.max(
+          minItemWidth,
+          Math.floor(availableWidthForItems / count)
         );
-
-        actualItemWidth = Math.max(minItemWidth, calculatedWidth);
-      } else {
-        actualItemWidth = minItemWidth;
       }
     } catch (error) {
       console.error("Error updating items:", error);
-      maxValue = isDateMode ? getDaysInMonth(month, year) : 12;
-      itemsPerPage = Math.min(7, maxValue);
-      totalPages = Math.ceil(maxValue / itemsPerPage);
-      startValue = 1;
-      endValue = Math.min(itemsPerPage, maxValue);
-
-      items = [];
-      for (let i = startValue; i <= endValue; i++) {
-        items.push(i);
-      }
-
-      actualItemWidth = minItemWidth;
+      nextMaxValue = isDateMode ? getDaysInMonth(month, year) : 12;
+      nextItemsPerPage = Math.min(7, nextMaxValue);
+      nextTotalPages = Math.ceil(nextMaxValue / nextItemsPerPage);
+      nextStart = 1;
+      nextEnd = Math.min(nextItemsPerPage, nextMaxValue);
+      nextItemWidth = minItemWidth;
     }
+    const nextItems: number[] = [];
+    for (let i = nextStart; i <= nextEnd; i++) nextItems.push(i);
+    maxValue = nextMaxValue;
+    totalPages = nextTotalPages;
+    itemsPerPage = nextItemsPerPage;
+    startValue = nextStart;
+    endValue = nextEnd;
+    actualItemWidth = nextItemWidth;
+    items = nextItems;
+    if (nextPage !== currentPage) currentPage = nextPage;
   }
 
   $effect(() => {

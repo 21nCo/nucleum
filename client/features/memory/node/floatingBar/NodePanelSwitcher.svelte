@@ -1,8 +1,15 @@
 <script lang="ts">
   import {
+    isRightPanelView,
+    rightPanelCollapsed,
+    setRightPanelCollapsed
+  } from "@nucleum/features/records/right-panel-collapse";
+  import {
+    headingNodeTypes,
     mediaNodeTypeList,
     webNodeTypeList
   } from "@nucleum/features/memory/node/node.type";
+  import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import {
     type AccessMode,
     ResourceAccessPoint
@@ -26,12 +33,17 @@
   import { ResourceActions } from "@nucleum/features/records/resource.actions";
   import { derived, writable } from "svelte/store";
   import { page } from "$app/stores";
-  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
+  import {
+    isFullScreenPage,
+    navigation
+  } from "@nucleum/shell/navigation/navigation";
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
   import type { IResourcePageWithPanels } from "@nucleum/datafn/resource.type";
   import type { ISelectValue } from "@21n/ui/elements/select/select.type";
   import type { NoteContentState } from "@nucleum/features/memory/markdown/note-editor-focus";
+  import view from "@21n/ui/environment/view.store";
   let {
     node,
     accessMode = undefined,
@@ -86,8 +98,9 @@
     narrowOverview.set(isNarrowOverviewShown);
   });
   /**
-   * A maximized web or media note shows only its content, so it offers no
-   * side panels: only its own tab, and no panels in its menu.
+   * A maximized web or media note shows only its content: the top bar shows
+   * no view tabs, and choosing a view from its menu leaves full screen to
+   * open that view in the right panel.
    */
   const isPanelViewHidden = $derived(
     isMaximized &&
@@ -98,6 +111,17 @@
     panelViewHidden.set(isPanelViewHidden);
   });
 
+  /**
+   * The view a wide page shows its overview under: a markdown or heading
+   * note's content view, or a web or media note's overview view.
+   */
+  function resolveFirstView(contentType: NodeType) {
+    return contentType === NodeType.NODULAR_MARKDOWN ||
+      headingNodeTypes.includes(contentType)
+      ? ResourcePanelType.CONTENT
+      : ResourcePanelType.OVERVIEW;
+  }
+
   const adaptedStore = derived(
     [node, narrowOverview, panelViewHidden],
     ([$node, $narrowOverview, $panelViewHidden]): IResourcePageWithPanels => ({
@@ -105,7 +129,7 @@
       panel: $panelViewHidden
         ? ($node.defaultPanel ?? ResourcePanelType.OVERVIEW)
         : !$narrowOverview && $node.panel === ResourcePanelType.INFO
-          ? ResourcePanelType.OVERVIEW
+          ? resolveFirstView($node.contentType)
           : $node.panel,
       defaultPanel: $node.defaultPanel ?? ResourcePanelType.DEFAULT,
       isInFocusMode: $node.isInFocusMode,
@@ -118,8 +142,38 @@
     })
   );
 
+  /**
+   * Leaves full screen and opens `panel` in the right panel, in one URL
+   * change: two changes in a row would each start from the URL before the
+   * other and undo it. A hidden right panel shows again, so the view appears.
+   */
+  function openPanelOutOfFullScreen(panel: ResourcePanelType) {
+    navigation.toggleSearchParam({
+      [navigation.resolveRecordSpecificSearchParam($node.id, AppSearchParam.PANEL)]:
+        panel,
+      [AppSearchParam.MAX]: null,
+      [AppSearchParam.MAX_OPENED]: null
+    });
+    node.update((state) => ({ ...state, panel, isInFocusMode: false }));
+    setRightPanelCollapsed(false);
+  }
+
   function onContextMenuAction(detail: ISelectValue) {
     if (panelTypes.has(detail as ResourcePanelType)) {
+      if (isPanelViewHidden) {
+        openPanelOutOfFullScreen(detail as ResourcePanelType);
+        return;
+      }
+      /** Choosing the open view while the panel is hidden shows it, rather than closing the view. */
+      const isHiddenOpenView =
+        $rightPanelCollapsed &&
+        !isConstrainedWidth &&
+        isRightPanelView(String(detail)) &&
+        $node.panel === detail;
+      if (isHiddenOpenView) {
+        setRightPanelCollapsed(false);
+        return;
+      }
       node.switchPanel(detail as ResourcePanelType);
     } else if (detail === ResourceActionType.STAR) {
       node.update((state) => ({
@@ -135,11 +189,17 @@
 
   let panels = $derived(
     resolvePanelOptions($node, {
-      isConstrainedWidth: isNarrowOverviewShown
-    }).slice(0, isPanelViewHidden ? 1 : undefined)
+      isConstrainedWidth: isNarrowOverviewShown,
+      isOverviewViewShown: !$view.isPortrait
+    }).slice(0, isPanelViewHidden ? 0 : undefined)
   );
 
-  /** A note's body shows its title; the top bar shows it once that scrolls away. */
+  /** A markdown or heading note's top bar always shows its title and avatar. */
+  const isTitleAlwaysShown = $derived(
+    resolveFirstView($node.contentType) === ResourcePanelType.CONTENT
+  );
+
+  /** Other notes' bodies show their title; the top bar shows it once that scrolls away. */
   const isBodyTitleInView = $derived(
     bodyTitleInView(bodyTitleKey(contextZonePane.id, $node.id.toString()))
   );
@@ -178,16 +238,16 @@
 
 <ResourceViewSwitcher
   title={contextTitle}
-  isTitleHidden={$isBodyTitleInView}
+  isTitleHidden={!isTitleAlwaysShown && $isBodyTitleInView}
   resourceStore={adaptedStore}
   {panels}
   {isConstrainedWidth}
+  hasRightPanel={!isConstrainedWidth && !isPanelViewHidden && isContentView}
   {isFloatingHidden}
   {accessMode}
   contextMenuResolver={() =>
     resolveNodeContextMenu($node, ResourceAccessPoint.SELF, {
       accessMode,
-      isPanelViewHidden,
       isConstrainedWidth,
       isContentView,
       contentState,
