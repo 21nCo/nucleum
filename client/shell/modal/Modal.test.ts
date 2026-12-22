@@ -1,5 +1,6 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
+import { readable } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
@@ -13,9 +14,13 @@ vi.mock("@21n/ui/environment/view.store", () => ({ default: mocks.view }));
 
 import { Placement } from "@21n/ui/elements/direction.enum";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
 import SelectOptionsEditor from "@nucleum/features/collections/properties/propertyConfig/selectProperty/SelectOptionsEditor.svelte";
 import MemoryBase from "@nucleum/products/memotron/base/MemoryBase.svelte";
+import { navigation } from "@nucleum/shell/navigation/navigation";
 import Modal from "./Modal.svelte";
+import ModalLayout from "./ModalLayout.svelte";
+import TopNavLeftLogo from "@nucleum/shell/topNav/TopNavLeftLogo.svelte";
 import RightDrawerHarness from "../../../tests/fixtures/components/RightDrawerHarness.svelte";
 
 const children = createRawSnippet(() => ({
@@ -64,6 +69,69 @@ describe("Modal right-side drawer", () => {
     expect(overlay?.hasAttribute("tabindex")).toBe(false);
   });
 
+  it("keeps the drawer backdrop transparent when popup blur is enabled", () => {
+    const preferences = userPreferences.get();
+    const blurred = readable({
+      ...preferences,
+      appearance: { ...preferences.appearance, isBlurredBgForPopups: true }
+    });
+    const subscribeSpy = vi
+      .spyOn(userPreferences, "subscribe")
+      .mockImplementation(blurred.subscribe);
+
+    try {
+      const centred = render(Modal, { props: { id: "centred-popup" } });
+      const centredOverlay =
+        centred.getByTestId("modal-centred-popup").parentElement;
+      expect(centredOverlay?.classList.contains("backdrop-blur-xl")).toBe(true);
+      centred.unmount();
+
+      const { getByTestId } = renderDrawer();
+      const drawerOverlay = getByTestId(
+        "modal-appearance-settings"
+      ).parentElement;
+      expect(drawerOverlay?.classList.contains("pop-overlay")).toBe(true);
+      expect(drawerOverlay?.className).not.toMatch(
+        /(?:^|\s)(?:bg-|backdrop-)\S+/
+      );
+    } finally {
+      subscribeSpy.mockRestore();
+    }
+  });
+
+  it("uses the framed shell gap and panel radius for the drawer", () => {
+    const { getByTestId } = renderDrawer();
+    const panel = getByTestId("modal-appearance-settings");
+    expect([...panel.classList]).toEqual(
+      expect.arrayContaining([
+        "app-framed:top-[var(--app-shell-gap)]",
+        "app-framed:right-[var(--app-shell-gap)]",
+        "app-framed:h-[calc(100%-2*var(--app-shell-gap))]",
+        "app-framed:rounded-[var(--app-panel-radius)]"
+      ])
+    );
+  });
+
+  it("renders a left-aligned drawer title and an accessible close button without an inner border", () => {
+    const { getByRole, getByTestId, getByText } = render(ModalLayout, {
+      props: {
+        path: "appearance-settings",
+        params: { title: "Appearance", layout: { alignment: Placement.Right } }
+      }
+    });
+    const title = getByText("Appearance");
+    const header = title.closest(".popover-header");
+    const close = getByRole("button", { name: "Close" });
+    expect(header?.classList.contains("justify-between")).toBe(true);
+    expect(header?.firstElementChild?.contains(title)).toBe(true);
+    expect(header?.contains(close)).toBe(true);
+    expect(close).toBe(getByTestId("modal-close"));
+    expect(close.getAttribute("aria-label")).toBe("Close");
+    const layout = close.closest(".modal");
+    expect(layout?.classList.contains("dark:border")).toBe(false);
+    expect(layout?.classList.contains("border-brs3")).toBe(false);
+  });
+
   it("moves focus into the drawer when it opens", async () => {
     const opener = document.createElement("button");
     document.body.append(opener);
@@ -106,7 +174,7 @@ describe("Modal right-side drawer", () => {
     const documentKey = vi.fn();
     document.addEventListener("keydown", documentKey);
     const { getByTestId } = render(RightDrawerHarness, {
-      props: { drawer: Modal as never, alignment: Placement.Right, onInnerKey }
+      props: { drawer: Modal, alignment: Placement.Right, onInnerKey }
     });
     const inner = getByTestId("inner");
 
@@ -296,6 +364,24 @@ describe("Modal right-side drawer", () => {
     expect(runAction).not.toHaveBeenCalled();
   });
 
+  it("keeps a drag leaving a drawer control from closing the capture page", async () => {
+    const closeResource = vi
+      .spyOn(navigation, "closeResource")
+      .mockImplementation(() => {});
+    try {
+      render(MemoryBase);
+      await fireEvent.dragLeave(document.body, { relatedTarget: null });
+      expect(closeResource).toHaveBeenCalledTimes(1);
+      closeResource.mockClear();
+
+      const { getByTestId } = renderDrawer();
+      await fireEvent.dragLeave(getByTestId("first"), { relatedTarget: null });
+      expect(closeResource).not.toHaveBeenCalled();
+    } finally {
+      closeResource.mockRestore();
+    }
+  });
+
   it("leaves Tab to a drawer control that handles it", async () => {
     const { getByTestId } = renderDrawer();
     const first = getByTestId("first");
@@ -342,6 +428,72 @@ describe("Modal right-side drawer", () => {
     await rerender({ show: false });
     await waitFor(() =>
       expect(document.activeElement).toBe(getByTestId("beneath-start"))
+    );
+  });
+
+  it.each([
+    ["removed", true],
+    ["the body", false]
+  ])(
+    "returns focus to the Account & settings button when the opener is %s",
+    async (_label, isRemovedAfterOpening) => {
+      const app = document.createElement("div");
+      app.innerHTML = `<button data-testid="app-start">Home</button>`;
+      document.body.append(app);
+      const settingsHost = document.createElement("div");
+      app.append(settingsHost);
+      render(TopNavLeftLogo, { target: settingsHost });
+      const opener = document.createElement("button");
+      document.body.append(opener);
+      opener.focus();
+      if (!isRemovedAfterOpening) opener.blur();
+
+      const { getByTestId, rerender } = renderDrawer();
+      await tick();
+      if (isRemovedAfterOpening) opener.remove();
+
+      await rerender({ show: false });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          getByTestId("topnav-account-settings")
+        )
+      );
+    }
+  );
+
+  it("prefers a modal left open beneath the drawer over the Account & settings button", async () => {
+    const app = document.createElement("div");
+    document.body.append(app);
+    render(TopNavLeftLogo, { target: app });
+    const beneath = document.createElement("div");
+    beneath.setAttribute("data-blank-modal", "0");
+    beneath.innerHTML = `<button data-testid="beneath-start">Done</button>`;
+    document.body.append(beneath);
+
+    const { getByTestId, rerender } = renderDrawer();
+    await tick();
+
+    await rerender({ show: false });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(getByTestId("beneath-start"))
+    );
+  });
+
+  it("falls back to the app's first control when the Account & settings button is hidden", async () => {
+    const app = document.createElement("div");
+    app.innerHTML = `<button data-testid="app-start">Home</button>`;
+    const hiddenHost = document.createElement("div");
+    hiddenHost.hidden = true;
+    app.append(hiddenHost);
+    document.body.append(app);
+    render(TopNavLeftLogo, { target: hiddenHost });
+
+    const { getByTestId, rerender } = renderDrawer();
+    await tick();
+
+    await rerender({ show: false });
+    await waitFor(() =>
+      expect(document.activeElement).toBe(getByTestId("app-start"))
     );
   });
 
