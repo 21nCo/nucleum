@@ -68,18 +68,27 @@ and `/v1` requests that did not come through the edge.
    environment in `services/account/config/environments.json`. **Do not merge
    this yet:** a push to `dev` deploys the dev regions, and a
    `backend-<env>-*` tag deploys pre or live with whatever is merged.
-2. From that checkout, create the keyring secret,
-   `NUCLEUS_ACCOUNT_<ENV>_INTERFACES_ROUTING_KEYRING`, with
-   `npm --workspace @21n/account-service run secrets:sync:<env>`. Its value is
-   JSON, `{"active":{"keyId":"...","secret":"..."}}`, with a random secret of
-   at least 32 bytes.
-3. Backfill the placements of existing users and tokens
-   (`placements:backfill`). A token without one gets a 401 from the edge.
-4. Deploy the edge with its routes and make an authenticated request to a
-   stable URL. The regions still ignore the assertion, so existing clients
-   keep working.
-5. Merge the config change. The dev regions deploy on that merge; pre and
-   live deploy with their next `backend-<env>-*` tag.
+2. In that checkout, add `INTERFACES_ROUTING_KEYRING` to
+   `services/account/.env.<env>`, next to the environment's other secrets. It
+   is JSON, `{"active":{"keyId":"...","secret":"..."}}`, with a random secret
+   of at least 32 bytes. Then run
+   `npm --workspace @21n/account-service run secrets:sync:<env>`, which stores
+   it as `NUCLEUS_ACCOUNT_<ENV>_INTERFACES_ROUTING_KEYRING`.
+3. Once every region runs a release that writes placements, backfill the
+   existing users and tokens of **each region**; see
+   [AuthFn placement backfill](../account/README.md#authfn-placement-backfill).
+   A token without a placement gets a 401 from the edge.
+4. Deploy the edge with its routes. For each app, make an authenticated MCP
+   and API request to the stable URLs with a token from every region. The
+   regions still ignore the assertion, so clients on a regional URL keep
+   working.
+5. Move every client off the regional `/mcp` and `/v1` URLs. They stop working
+   in the next step.
+6. Merge the config change. The dev regions deploy on that merge; pre and live
+   deploy from a new `backend-<env>-*` tag, which must contain it. Regions
+   deploy one after another, so check that all of them finished.
+7. Repeat the requests from step 4, and check that each region refuses a
+   direct one.
 
 To rotate the key, first add the new one to `previous` so every region accepts
 it, then make it `active` and keep the old one in `previous` until requests
