@@ -3,13 +3,22 @@ import { readable, type Readable } from "svelte/store";
 /** A sync shorter than this never shows an indicator. */
 export const SYNC_INDICATOR_SHOW_DELAY_MS = 700;
 
-/** Once shown, the indicator stays at least this long so it never blinks. */
+/**
+ * Minimum total time the indicator is visible, counted from when it appears,
+ * so it never blinks.
+ */
 export const SYNC_INDICATOR_MIN_VISIBLE_MS = 400;
 
 /**
  * Turns a raw "is syncing" signal into indicator visibility: it becomes
  * visible only after syncing has lasted `showDelayMs` without a break, and
- * once visible it stays for at least `minVisibleMs` after syncing stops.
+ * once visible it stays for at least `minVisibleMs` in total, counted from
+ * when it appeared. A sync that ends after that minimum hides it right away.
+ *
+ * Each returned store times its own delay, so an indicator mounted partway
+ * through a sync still waits the full `showDelayMs`. When the last subscriber
+ * leaves, the published value resets to hidden so the next one never reads a
+ * stale `true`.
  */
 export function delayedSyncVisibility(
   isSyncing: Readable<boolean>,
@@ -56,7 +65,6 @@ export function delayedSyncVisibility(
     return () => {
       unsubscribe();
       clearTimers();
-      // The next subscriber starts hidden, so it must not read a stale `true`.
       set(false);
     };
   });
