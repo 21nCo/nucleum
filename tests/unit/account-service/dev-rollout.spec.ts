@@ -18,6 +18,7 @@ const [account, frontend] = workflowNames.map((name): Workflow =>
 );
 const products = ["nucleum", "memotron", "pointron"];
 const build = "current-dev-build";
+const similarRef = "other-build\trefs/heads/archive/refs/heads/dev\n";
 
 let directory: string;
 
@@ -161,6 +162,7 @@ describe("coordinated dev rollout order", () => {
 
   it.each([
     ["the current dev commit", build, "superseded=false\n", ""],
+    ["the current dev commit beside a similarly named branch", similarRef + build, "superseded=false\n", ""],
     ["an outdated commit", "newer-dev-build", "superseded=true\n", "::notice title=Dev rollout skipped::"]
   ] as const)("reports whether %s is superseded", (_scenario, devTip, expectedOutput, notice) => {
     expect(account.jobs.detect).toMatchObject({ outputs: { superseded: "${{ steps.dev-tip.outputs.superseded }}" } });
@@ -194,7 +196,8 @@ describe("coordinated dev rollout order", () => {
     ["all three stages succeed", "", "", "", [...migrations, ...workers, ...frontends]],
     ["a migration fails", migrations[4], "", `Stopped at ${migrations[4]}`, migrations.slice(0, 5)],
     ["a regional account deploy fails", workers[3], "", `Stopped at ${workers[3]}`, [...migrations, ...workers.slice(0, 4)]],
-    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]]
+    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]],
+    ["a similarly named branch appears before the frontends deploy", "", similarRef + build, "", [...migrations, ...workers, ...frontends]]
   ] as const)("runs the offline rollout when %s", (_scenario, failOn, nextDevTip, failure, calls) => {
     for (const file of [
       "services/account/scripts/deploy.mjs",

@@ -128,7 +128,7 @@ jobs:
         if: steps.detect.outputs.environment == 'dev'
         run: |
           set -euo pipefail
-          current_dev=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/dev | cut -f1)
+          current_dev=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/dev | awk '$2 == "refs/heads/dev" { print $1; found = 1 } END { exit !found }')
           if [ "$GITHUB_SHA" = "$current_dev" ]; then
             echo "superseded=false" >> "$GITHUB_OUTPUT"
           else
