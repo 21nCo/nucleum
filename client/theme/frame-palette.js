@@ -118,11 +118,14 @@ export function resolveDarkFrameSource(scheme, schemes) {
  * @returns {[number, number, number] | undefined}
  */
 function hslToRgb(value) {
-  const match = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(value ?? "");
+  const match =
+    /^hsl\(\s*(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/.exec(
+      value ?? ""
+    );
   if (!match) return undefined;
-  const hue = (Number(match[1]) % 360) / 360;
-  const saturation = Number(match[2]) / 100;
-  const lightness = Number(match[3]) / 100;
+  const hue = (((Number(match[1]) % 360) + 360) % 360) / 360;
+  const saturation = Math.min(Number(match[2]), 100) / 100;
+  const lightness = Math.min(Number(match[3]), 100) / 100;
   const high =
     lightness < 0.5
       ? lightness * (1 + saturation)

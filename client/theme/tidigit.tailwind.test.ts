@@ -12,6 +12,9 @@ import {
 import tailwindConfig from "@21n/theme/tidigit.tailwind.js";
 
 type Rules = Record<string, Record<string, string>>;
+type ThemePlugin = {
+  config?: { theme?: { extend?: { colors?: Record<string, unknown> } } };
+};
 
 /** Runs Tailwind plugins and merges the base styles they add, by selector. */
 function collectBaseStyles(plugins: readonly unknown[]): Rules {
@@ -42,6 +45,14 @@ function pickFrameVariables(declarations: Record<string, string> = {}) {
       .filter((name) => name in declarations)
       .map((name) => [name, declarations[name]])
   );
+}
+
+/** The variables the themer's public plugin writes for a set of colours. */
+function themerVariables(colors: Record<string, string>) {
+  const themed = collectBaseStyles([
+    themer({ themes: [{ name: "sample", extend: { colors } }] })
+  ]);
+  return themed[".sample"];
 }
 
 const rules = collectBaseStyles(tailwindConfig.plugins);
@@ -82,16 +93,22 @@ describe("Tailwind frame palette variables", () => {
   it.each(framePalettes)(
     "$selector gets the values the themer writes for the same colours",
     ({ selector, framePalette }) => {
-      const themed = collectBaseStyles([
-        themer({
-          themes: [{ name: selector, extend: { colors: framePalette } }]
-        })
-      ]);
       expect(pickFrameVariables(rules[`.${selector}`])).toEqual(
-        themed[`.${selector}`]
+        themerVariables(framePalette)
       );
     }
   );
+
+  it("stay out of the Tailwind colours", () => {
+    const colors = Object.assign(
+      {},
+      ...(tailwindConfig.plugins as ThemePlugin[]).map(
+        (plugin) => plugin.config?.theme?.extend?.colors
+      )
+    );
+    expect(colors).toHaveProperty("bgs1");
+    expect(FRAME_PALETTE_TOKENS.filter((token) => token in colors)).toEqual([]);
+  });
 });
 
 describe("toRgbTriplet", () => {
@@ -105,7 +122,23 @@ describe("toRgbTriplet", () => {
     expect(toRgbTriplet(value)).toBe(triplet);
   });
 
-  it("rejects a colour it cannot convert", () => {
-    expect(() => toRgbTriplet("#ffffff")).toThrow('found "#ffffff"');
+  it.each([
+    "hsl(0.1 100% 50%)",
+    "hsl(210.3 50% 40%)",
+    "hsl(-30 100% 50%)",
+    "hsl(400 60.5% 20.25%)",
+    "hsl(0 120% 50%)",
+    "hsl(0 50% 120%)"
+  ])("matches the themer's digits for %s", (value) => {
+    expect(themerVariables({ sample: value })).toEqual({
+      "--colors-sample": toRgbTriplet(value)
+    });
   });
+
+  it.each(["#ffffff", "hsl(0 50% 50%", "hsl(1.2.3 50% 50%)", "hsl(0, 50%, 50%)"])(
+    "rejects %s",
+    (value) => {
+      expect(() => toRgbTriplet(value)).toThrow(`found "${value}"`);
+    }
+  );
 });
