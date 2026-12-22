@@ -3,6 +3,7 @@ import type { Adapter } from '@superfunctions/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as authSchema from './generated/authfn-schema.js';
+import * as billfnSchema from './generated/billfn/billfn-schema.js';
 
 export interface AccountDatabase {
   adapter: Adapter;
@@ -18,7 +19,7 @@ export function createNodeDatabase(databaseUrl = process.env.DATABASE_URL): Acco
     max: Number(process.env.ACCOUNT_DB_POOL_SIZE ?? 5)
   });
   const db = drizzle(sql, {
-    schema: authSchema
+    schema: { ...authSchema, ...billfnSchema }
   });
   const adapter = drizzleAdapter({
     db,
