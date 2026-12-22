@@ -15,35 +15,18 @@ import {
 } from "@superfunctions/db";
 import type { StorageAdapter } from "@superfunctions/storage";
 import {
-  AuthFnApiKeyRevokedError,
-  AuthFnCsrfInvalidError,
-  AuthFnInvalidCredentialsError,
-  AuthFnSessionExpiredError,
-  AuthFnSessionRevokedError,
-  AuthFnUnauthenticatedError,
-  type AuthFnServer
-} from "authfn";
+  resolveAccountFullAccessActor,
+  type AccountFullAccessAuth
+} from "../auth/full-access-session.js";
 import type { AccountFileProcessing } from "./processing.js";
-import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js";
 
 /** Path prefix the account service mounts FileFn under. */
 export const ACCOUNT_FILES_BASE_PATH = "/files";
 
 const FILEFN_NAMESPACE = "filefn";
 
-const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-
-/** AuthFn errors that mean the request carries no usable session. */
-const SESSION_ABSENT_ERRORS = [
-  AuthFnUnauthenticatedError,
-  AuthFnSessionExpiredError,
-  AuthFnSessionRevokedError,
-  AuthFnInvalidCredentialsError,
-  AuthFnApiKeyRevokedError
-] as const;
-
 /** AuthFn operations FileFn needs to resolve the request principal. */
-export type AccountFileAuth = Pick<AuthFnServer, "provider" | "authorizeMutation">;
+export type AccountFileAuth = AccountFullAccessAuth;
 
 /** Dependencies for the account-service FileFn instance. */
 export interface CreateAccountFileFnInput {
@@ -107,24 +90,12 @@ export function createAccountFileSessionResolver(
   auth: AccountFileAuth
 ): (request: Request) => Promise<FileFnPrincipal | null> {
   return async (request) => {
-    try {
-      const session = SAFE_METHODS.has(request.method.toUpperCase())
-        ? await auth.provider.authenticate(request)
-        : await auth.authorizeMutation(request);
-      if (!session?.actorId) return null;
-      if (!hasFullAppAccess(resolveAppScopeAccess(session))) {
-        throw forbidden({ reason: "scope" });
-      }
-      return { principalId: session.actorId };
-    } catch (error) {
-      if (error instanceof AuthFnCsrfInvalidError) {
-        throw forbidden({ reason: "csrf" });
-      }
-      if (SESSION_ABSENT_ERRORS.some((type) => error instanceof type)) {
-        return null;
-      }
-      throw error;
+    const resolved = await resolveAccountFullAccessActor(auth, request);
+    if (!resolved.ok) {
+      if (resolved.reason === "unauthenticated") return null;
+      throw forbidden({ reason: resolved.reason });
     }
+    return { principalId: resolved.actorId };
   };
 }
 
