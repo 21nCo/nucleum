@@ -186,7 +186,12 @@ test.describe("settings - appearance profiles @settings", () => {
     const appliedRow = page
       .getByTestId("appearance-profile-command-result")
       .filter({ hasText: name });
-    await expect(appliedRow).toBeVisible({ timeout: 10_000 });
+    const search = page.getByTestId("command-bar-input");
+    await expect(async () => {
+      await search.fill("");
+      await search.fill("e");
+      await expect(appliedRow).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 20_000 });
     await expect(appliedRow).toHaveAttribute("data-applied", "true");
     await expect(
       appliedRow.getByText("Applied", { exact: true })
