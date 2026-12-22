@@ -111,21 +111,24 @@ export function resolveDarkFrameSource(scheme, schemes) {
 
 /**
  * Unrounded RGB channels (0 to 255) of an `hsl(h s% l%)` colour, or undefined
- * when the value is not in that form. The order of the arithmetic matches the
- * themer's, so both write the same digits for the same colour.
+ * when the value is not in that form. Colour schemes write plain unsigned
+ * numbers with percentages up to 100, and only those are read. The order of
+ * the arithmetic matches the themer's, so both write the same digits for the
+ * same colour.
  *
  * @param {string | undefined} value
  * @returns {[number, number, number] | undefined}
  */
 function hslToRgb(value) {
   const match =
-    /^hsl\(\s*(-?\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/.exec(
+    /^hsl\(\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/.exec(
       value ?? ""
     );
   if (!match) return undefined;
+  if (Number(match[2]) > 100 || Number(match[3]) > 100) return undefined;
   const hue = (((Number(match[1]) % 360) + 360) % 360) / 360;
-  const saturation = Math.min(Number(match[2]), 100) / 100;
-  const lightness = Math.min(Number(match[3]), 100) / 100;
+  const saturation = Number(match[2]) / 100;
+  const lightness = Number(match[3]) / 100;
   const high =
     lightness < 0.5
       ? lightness * (1 + saturation)

@@ -125,20 +125,23 @@ describe("toRgbTriplet", () => {
   it.each([
     "hsl(0.1 100% 50%)",
     "hsl(210.3 50% 40%)",
-    "hsl(-30 100% 50%)",
-    "hsl(400 60.5% 20.25%)",
-    "hsl(0 120% 50%)",
-    "hsl(0 50% 120%)"
+    "hsl(400.7 60.5% 20.25%)"
   ])("matches the themer's digits for %s", (value) => {
     expect(themerVariables({ sample: value })).toEqual({
       "--colors-sample": toRgbTriplet(value)
     });
   });
 
-  it.each(["#ffffff", "hsl(0 50% 50%", "hsl(1.2.3 50% 50%)", "hsl(0, 50%, 50%)"])(
-    "rejects %s",
-    (value) => {
-      expect(() => toRgbTriplet(value)).toThrow(`found "${value}"`);
-    }
-  );
+  it.each([
+    "#ffffff",
+    "hsl(0 50% 50%",
+    "hsl(1.2.3 50% 50%)",
+    "hsl(0, 50%, 50%)",
+    "hsl(0 50% 50% / 0.5)",
+    "hsl(-0.3 50% 40%)",
+    "hsl(0 120% 50%)",
+    "hsl(0 50% 120%)"
+  ])("rejects %s", (value) => {
+    expect(() => toRgbTriplet(value)).toThrow(`found "${value}"`);
+  });
 });
