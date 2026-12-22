@@ -2,7 +2,7 @@
 
 TIDY-720 plans the move of the legacy account and billing handlers from a root database credential to scoped identities. This document covers the checked-in code and behavior verified on a disposable SurrealDB 2.3.3 instance with synthetic data. It is not a live inventory: dated production evidence stays on the restricted issue records. TIDY-952 owns provisioning and rollout, and each production stage there needs the owner's approval.
 
-[#732](https://github.com/21nCo/nucleum/pull/732) and [#734](https://github.com/21nCo/nucleum/pull/734) delivered query hardening, including a database host allowlist. Scoping the credential limits the damage if a handler or its credential is compromised. It does not replace query hardening.
+[#732](https://github.com/21nCo/nucleum/pull/732) and [#734](https://github.com/21nCo/nucleum/pull/734) changed the checked-in source to harden queries, including a database host allowlist. Scoping the credential limits the damage if a handler or its credential is compromised. It does not replace query hardening: the exact release artifact must include both changes and pass a security review in stage 2.
 
 ## Target identities
 
@@ -27,7 +27,7 @@ Separate identities allow independent rotation, revocation and attribution. They
 - **Definition updates.** Both `updateDb` and `updateDbV2` in [`server/account.ts`](../../server/account.ts) change definitions in the calling agent's database, whatever the sync provider. Map the namespaces and hosts each deployed route reaches and provision the lifecycle identity on each.
 - **Mixed operations.** Bootstrap and deletion with Surreal sync, and the deprecated `updateDb`, query both the admin database and a per-user database in one request. They need the account and lifecycle identities together. With only one, they can report success after doing half the work, such as deleting the `user` record and leaving the user's database behind.
 - **User and space data.** With `SYNC_PROVIDER=surreal`, the [sync up](../../server/common/sync/up/index.ts) and [clone up](../../server/common/sync/cloneup/index.ts) handlers read and write records in per-user databases, or in the space namespace for a space agent. Under an admin database identity those writes can be acknowledged and lost. If the inventory shows them in use, give them their own namespace `EDITOR` identity on each namespace they reach. Otherwise record them as retired before stage 6.
-- **Handlers not in this tree.** The [legacy server](../../server/DEPRECATED.md) is deployed outside this repository and some deployed handlers, including token refresh, have no source here. Map each from its deployed artifact before changing its credential. An unmapped handler blocks retirement of the root credential.
+- **Handlers not in this tree.** The [legacy server](../../server/DEPRECATED.md) is no longer deployed from this repository, and the checked-in CDK declares handlers, including token refresh, whose source is not in this tree. Map each handler found in the inventory from its deployed artifact before changing its credential. An unmapped handler blocks retirement of the root credential.
 
 ## Verified behavior on SurrealDB 2.3.3
 
@@ -61,7 +61,7 @@ Before stage 2, change `performRootQuery` in its own tested PR, based on the sou
 | Stage | Work | Evidence to advance |
 | --- | --- | --- |
 | 1. Inventory | Read-only. List every deployed handler that holds the root credential, the version serving each route and region, the database version and the sync provider setting. List every database host that accepts the credential and every other consumer, such as backup and maintenance jobs. Record table and function `PERMISSIONS` in every database on each host. | A dated, redacted record covering every route, host and consumer. Unmapped handlers and tables with permissions other than `NONE` are listed as blockers. |
-| 2. Preproduction | With owner approval, create the identities on a preproduction database of the production version. Repeat the checks above, including the `PERMISSIONS FULL` case, with the exact release artifact and synthetic accounts. | Allowed workflows pass with read-back. Access outside the scope is denied. The rollback below is rehearsed and timed. |
+| 2. Preproduction | With owner approval, create the identities on a preproduction database of the production version. Repeat the checks above, including the `PERMISSIONS FULL` case, with the exact release artifact and synthetic accounts. | The artifact includes the query hardening above and has passed its security review. Allowed workflows pass with read-back. Access outside the scope is denied. The rollback below is rehearsed and timed. |
 | 3. Provision | With separate owner approval, create the production identities and store each secret through the approved secret route. Define users with `PASSHASH` so no password appears in a statement or trace. Handler configuration does not change yet. | `INFO FOR DB` for database users and `INFO FOR NS` for namespace users, run by the operator on each applicable host, show the expected users and roles, with hashes redacted in the record. Each identity authenticates and reads. |
 | 4. Canary | With owner approval of the target, signals and rollback version, move one handler group in one region. Start with the read-only group, then account, then billing. Move any lifecycle identity together with the account group, and any sync identity as its own group. | The smoke checks pass on the scoped version. For that version alone, sign-in, sign-up, plan and payment outcomes stay within the approved thresholds for the approved period. |
 | 5. Expand | Move one region at a time. Keep the root credential valid. | The stage 4 evidence for each region, and no serving version still configured with root. |
@@ -91,6 +91,6 @@ After stage 6 the root-backed versions cannot connect, and a new credential does
 
 ## Relationship to the legacy cutover
 
-The [installed-client cutover](legacy-installed-client-cutover-plan.md) retires these handlers. If it will finish first, the owner can choose to retire the root credential with the handlers and skip stages 2 to 5. Retiring the root credential stays an open item until one of the two is complete.
+The [installed-client cutover](legacy-installed-client-cutover-plan.md) retires these handlers. If it will finish first, the owner can choose to retire the root credential with the handlers and skip stages 2 to 5. Either way, retirement is complete only with the stage 6 evidence, including for consumers other than the handlers.
 
 References: [SurrealDB system users and roles](https://surrealdb.com/docs/learn/security/authentication/users), [`DEFINE USER`](https://surrealdb.com/docs/surrealql/statements/define/user).
