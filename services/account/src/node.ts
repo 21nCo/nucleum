@@ -19,6 +19,7 @@ import {
   type AccountFileProcessing
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountLookupStore } from "./lookup/dynamodb.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability } from "./observability/events.js";
@@ -66,6 +67,10 @@ const services = buildAccountServices({
   },
   deployment: {
     regionLookupStore: createAccountLookupStore(),
+    interfaceRouting: resolveInterfaceRouting(
+      process.env.ACCOUNT_INTERFACES_ROUTING,
+      async () => process.env.INTERFACES_ROUTING_KEYRING
+    ),
     observability,
     resolveClientIp: (request) => verifiedClientIps.get(request)
   },

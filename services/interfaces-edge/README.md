@@ -1,0 +1,76 @@
+# Interfaces edge
+
+A Cloudflare Worker that serves each app's stable MCP and API URLs and sends
+every request to the caller's home region.
+
+| Host (live) | Serves |
+| --- | --- |
+| `mcp.<app domain>` | `/mcp/<app>` |
+| `api.<app domain>` | `/v1/<app>` and every path under it |
+
+## Routing
+
+AuthFn's canonical gateway (`createAuthFnCanonicalGateway`) routes each
+request. It looks up the SHA-256 of the bearer token in the credential
+placement index, then the user's home region in the identity placement
+directory. The account service writes both to its `AUTHFN_REGION_LOOKUP`
+store. The request goes to that region only, with its `Authorization` header
+and a signed routing assertion, and the region verifies both. The edge never
+decodes a token and never asks a region where one lives.
+
+The edge drops cookies. A region is reached through a service binding
+(`ACCOUNT_<REGION>`) because the account hosts are Worker routes in the same
+zones, which a Worker's own `fetch` skips.
+
+The edge answers these itself, with the regions' CORS headers:
+
+| Status | Code | When |
+| --- | --- | --- |
+| 200 | | Protected resource metadata (`/.well-known/oauth-protected-resource`, alone or followed by a served path). It names the stable URL. No authorization server is listed until OAuth ships (TIDY-588). |
+| 204, 403 | | A CORS preflight from an allowed origin, or from any other |
+| 401 | `unauthenticated` | No token, or one without a placement |
+| 404, 405 | `not_found`, `method_not_allowed` | A path the host does not serve, or a metadata request other than GET |
+| 408, 413 | `request_timeout`, `body_too_large` | A body that is too slow or over the limit (65,536 bytes for the API, 4 MiB for MCP, where the region applies its own lower limit) |
+| 502 | `region_refused` | The region refused the routing assertion: check that both sides have the same keyring |
+| 503 | `region_unavailable`, `unavailable` | The home region is down, or the stores or keyring are unavailable. Has `Retry-After`. No other region is tried. |
+| 504 | `region_timeout` | The region took over 60 seconds |
+
+A user who moves region is followed: the old region reports the new placement
+before it runs anything and the gateway retries once. A Bearer challenge in a
+region's 401 or 403 is rebuilt to point at the stable metadata.
+
+## Config
+
+`config/edge.json` holds the stable host names per environment. Regions,
+account origins, Worker names and allowed origins come from
+`services/account/config/environments.json`.
+
+```sh
+npm --workspace @21n/interfaces-edge run config -- dev               # .wrangler/wrangler.dev.deploy.toml
+npm --workspace @21n/interfaces-edge run config -- dev --with-routes
+```
+
+The live `api.<app domain>` hosts already serve the legacy product API, so
+only `/v1/<app>*` and the metadata paths are routed to the edge there.
+
+## Turning it on
+
+DNS, routes, secrets, the placement backfill and the first deploy are tracked
+in TIDY-590.
+
+1. Set `interfacesRouting` to `gateway` for the environment in
+   `services/account/config/environments.json`. Its regions then refuse
+   `/mcp` and `/v1` requests that did not come through the edge.
+2. Create the keyring secret,
+   `NUCLEUS_ACCOUNT_<ENV>_INTERFACES_ROUTING_KEYRING`, with
+   `npm --workspace @21n/account-service run secrets:sync:<env>`. Its value is
+   JSON, `{"active":{"keyId":"...","secret":"..."}}`, with a random secret of
+   at least 32 bytes.
+3. Backfill the placements of existing users and tokens
+   (`placements:backfill`). A token without one gets a 401 from the edge.
+4. Deploy the edge, check it, then deploy the regions. A region that is not
+   in gateway mode yet ignores the assertion.
+
+To rotate the key, first add the new one to `previous` so every region accepts
+it, then make it `active` and keep the old one in `previous` until requests
+signed with it have expired.

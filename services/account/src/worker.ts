@@ -20,6 +20,7 @@ import {
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
 import { runScheduledAccountPurges } from "./datafn/account-purges.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
@@ -47,6 +48,12 @@ const SECRETS_STORE_ENV_KEYS = new Set([
   "FILEFN_R2_ACCOUNT_ID",
   "FILEFN_R2_ACCESS_KEY_ID",
   "FILEFN_R2_SECRET_ACCESS_KEY"
+]);
+
+/** Secrets read only where they are used, never copied to the process environment. */
+const RUNTIME_ONLY_SECRETS = new Set([
+  "AUTHFN_TOTP_ENCRYPTION_KEY",
+  "INTERFACES_ROUTING_KEYRING"
 ]);
 
 /** Name of the region's processing container instance. */
@@ -154,6 +161,7 @@ async function openWorkerScope(
     ? createAccountCloudflareLookupStore(env.AUTHFN_REGION_LOOKUP)
     : undefined;
   const totpKey = env.AUTHFN_TOTP_ENCRYPTION_KEY;
+  const routingKeyring = env.INTERFACES_ROUTING_KEYRING;
   const services = buildAccountServices({
     infra: {
       database: database.adapter,
@@ -179,6 +187,13 @@ async function openWorkerScope(
     },
     deployment: {
       regionLookupStore,
+      interfaceRouting: resolveInterfaceRouting(
+        env.ACCOUNT_INTERFACES_ROUTING,
+        async () =>
+          typeof routingKeyring === "string"
+            ? routingKeyring
+            : routingKeyring?.get()
+      ),
       observability,
       resolveClientIp: readCloudflareClientIp,
       workerColo
@@ -226,7 +241,7 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
-    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY") continue;
+    if (RUNTIME_ONLY_SECRETS.has(key)) continue;
     if (typeof value === "string") {
       target[key] = value;
       continue;

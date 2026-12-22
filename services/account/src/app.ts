@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import {
   wrapWithRowLevelNamespace,
   wrapWithSchema,
@@ -60,6 +59,7 @@ import {
   createAccountPlacementDirectory,
   tombstoneAccountIdentityPlacement
 } from "./lookup/placements.js";
+import { registerAccountCors } from "./http/cors.js";
 import { createAccountRequestObservationMiddleware } from "./http/observability.js";
 import type { AccountFileProcessing } from "./files/processing.js";
 import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
@@ -67,6 +67,10 @@ import { registerAccountFileRoutes } from "./files/routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
+import {
+  registerInterfaceRouting,
+  type AccountInterfaceRouting
+} from "./interfaces/routing.js";
 
 /** Required infrastructure dependencies for the account app. */
 export type AccountSyncDatabaseProvider =
@@ -105,6 +109,8 @@ export interface AccountDeployment {
   regionId?: string;
   regions?: AuthFnMultiRegionRegionConfig[];
   regionLookupStore?: ConditionalKVStoreAdapter;
+  /** Set when `/mcp` and `/v1` serve only requests the interfaces edge routed here. */
+  interfaceRouting?: AccountInterfaceRouting;
   corsOrigins?: string[];
   observability?: SuperfunctionObservability<AccountObservationEvent>;
   resolveClientIp?: AuthFnRateLimitConfig["resolveClientIp"];
@@ -483,67 +489,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   const { logger } = services.infra;
   const { workerColo } = services.deployment;
 
-  if (corsOrigins.length > 0) {
-    app.use("*", async (c, next) => {
-      const origin = c.req.header("origin");
-      const isAllowedOrigin = !origin || corsOrigins.includes(origin);
-      if (!isAllowedOrigin && c.req.method === "OPTIONS") {
-        return c.body(null, 403);
-      }
-      await next();
-      if (!isAllowedOrigin) {
-        c.res.headers.delete("access-control-allow-credentials");
-      }
-      return undefined;
-    });
-    app.use(
-      "*",
-      cors({
-        origin: (origin) => (corsOrigins.includes(origin) ? origin : null),
-        allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allowHeaders: [
-          "content-type",
-          "authorization",
-          "x-authfn-csrf",
-          "x-request-id",
-          "x-datafn-client-id",
-          "x-datafn-mutation-id",
-          "x-datafn-public-link-token",
-          "x-datafn-schema-hash",
-          "x-datafn-sync-cursor",
-          "x-filefn-client-version",
-          "x-idempotency-key",
-          "idempotency-key",
-          "x-upload-session-token",
-          "mcp-protocol-version"
-        ],
-        exposeHeaders: [
-          "x-request-id",
-          "server-timing",
-          "x-account-db-call-count",
-          "x-account-db-duration-ms",
-          "x-account-db-max-duration-ms",
-          "x-account-cache-call-count",
-          "x-account-cache-duration-ms",
-          "x-account-lookup-call-count",
-          "x-account-lookup-duration-ms",
-          "x-account-region",
-          "x-account-worker-colo",
-          "x-datafn-region",
-          "content-disposition",
-          "content-range",
-          "etag",
-          "location",
-          "idempotent-replayed",
-          "www-authenticate",
-          "allow",
-          "retry-after"
-        ],
-        credentials: true,
-        maxAge: 600
-      })
-    );
-  }
+  registerAccountCors(app, corsOrigins);
 
   app.use(
     "*",
@@ -581,6 +527,15 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     inWriteTransaction: services.inSyncWriteTransaction,
     logError: (message, failure) => logger.error(message, { failure })
   };
+  registerInterfaceRouting({
+    app,
+    routing: services.deployment.interfaceRouting,
+    regionId,
+    lookupStore: services.deployment.regionLookupStore,
+    atomicKv: services.infra.stores.atomicKv,
+    observability,
+    logError: interfaceServices.logError
+  });
   registerInterfaceApiRoutes({ app, services: interfaceServices });
   registerInterfaceMcpRoutes({ app, services: interfaceServices, allowedOrigins: corsOrigins });
   registerAccountAuthRoutes({ app, auth });

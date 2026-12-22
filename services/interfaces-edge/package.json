@@ -1,0 +1,22 @@
+{
+  "name": "@21n/interfaces-edge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "config": "node scripts/edge-config.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@21n/account-service": "*",
+    "@authfn/multi-region": "0.4.0",
+    "@mcpfn/auth": "0.2.0",
+    "authfn": "0.13.0",
+    "hono": "^4.13.19"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260423.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}

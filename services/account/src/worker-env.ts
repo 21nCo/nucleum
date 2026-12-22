@@ -10,6 +10,10 @@ export interface AccountWorkerEnv {
   AUTHFN_REGION_LOOKUP?: DurableObjectNamespace;
   ACCOUNT_RUNTIME_STORES?: DurableObjectNamespace;
   AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
+  /** `gateway` when `/mcp` and `/v1` serve only requests the interfaces edge routed here. */
+  ACCOUNT_INTERFACES_ROUTING?: string;
+  /** JSON keyring that verifies the interfaces edge's routing assertions. */
+  INTERFACES_ROUTING_KEYRING?: CloudflareSecretsStoreBinding | string;
   DATABASE_URL?: string;
   DATAFN_DATABASE_URL?: string;
   /** `local` (default), `remote` or `both`; see `services/account/config/environments.json`. */

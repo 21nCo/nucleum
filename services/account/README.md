@@ -492,6 +492,11 @@ omit `DATAFN_OPENSEARCH_URL` and `DATAFN_OPENSEARCH_API_KEY` until those
 secrets exist in the 21n-dev store; OpenSearch search stays disabled while
 `DATAFN_OPENSEARCH_URL` is unset. Remove the entry once the secrets are added.
 
+An environment with `"interfacesRouting": "gateway"` also binds
+`NUCLEUS_ACCOUNT_{ENV}_INTERFACES_ROUTING_KEYRING`. Its regions then serve
+`/mcp` and `/v1` only for requests the [interfaces edge](../interfaces-edge)
+routed there. No environment sets it yet.
+
 All three dev regional Workers bind `AUTHFN_TOTP_ENCRYPTION_KEY` to
 `NUCLEUS_ACCOUNT_DEV_AUTHFN_TOTP_ENCRYPTION_KEY` in the shared 21n-dev Secrets
 Store. Local Wrangler, pre and live omit this Secrets Store binding. For
