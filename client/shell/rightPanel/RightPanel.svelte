@@ -6,10 +6,13 @@
   import { fly } from "svelte/transition";
   import { quadInOut } from "svelte/easing";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import SheetSurface from "@21n/ui/elements/modal/SheetSurface.svelte";
   import { focusTrap } from "@21n/ui/actions/focus-trap.action";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { untrack } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import { writable } from "svelte/store";
   import { provideRightPanelVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { isReducedMotion } from "@nucleum/shell/topNav/panel-action-motion";
@@ -82,9 +85,10 @@
   }
 </script>
 
-<div
+<SheetSurface
+  {isSheet}
   class={isSheet
-    ? "fixed inset-0 z-50 flex flex-col w-full h-full bg-bgs2 outline-none"
+    ? "flex flex-col w-full h-full bg-bgs2 outline-none"
     : cn(
         "flex justify-center items-center h-full bg-bgs2 transition-all duration-300 motion-reduce:transition-none border-l border-brs3",
         "app-framed:border-l-0 app-framed:bg-bgs1 app-framed:overflow-hidden app-framed:mr-[var(--app-shell-gap)] app-framed:mb-[var(--app-shell-gap)] app-framed:h-[calc(100%-var(--app-shell-gap))] app-framed:rounded-b-[var(--app-panel-radius)]",
@@ -92,12 +96,11 @@
       )}
   {...sheetAttributes}
   hidden={isSuspended || undefined}
-  style:display={isSuspended ? "none" : undefined}
-  use:trapFocusWhile={isSheet && !isSuspended}
-  in:fly={isSheet
+  {@attach fromAction(trapFocusWhile, () => isSheet && !isSuspended)}
+  intro={isSheet
     ? { y: 40, duration: 150, easing: quadInOut }
     : { x: 24, duration: motionDuration(150), easing: quadInOut }}
-  out:fly={isSheet
+  outro={isSheet
     ? { duration: 0 }
     : { x: 24, duration: motionDuration(120), easing: quadInOut }}
 >
@@ -106,7 +109,7 @@
       <div class="px-2 text-b1 text-fgs1 truncate">
         {action.label ?? ""}
       </div>
-      <button
+      <UnstyledButton
         type="button"
         aria-label="Close"
         data-testid="right-panel-sheet-close"
@@ -114,7 +117,7 @@
         onclick={() => navigation.toggleSearchParam([AccessMode.PANEL])}
       >
         <Icon icon="cross" size={Size.md} />
-      </button>
+      </UnstyledButton>
     </div>
   {/if}
   {#key action.action}
@@ -129,4 +132,4 @@
       <ComponentResolver path={action.path ?? action.action} />
     </div>
   {/key}
-</div>
+</SheetSurface>
