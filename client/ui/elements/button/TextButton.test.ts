@@ -6,10 +6,10 @@ describe("TextButton", () => {
   it("renders a named native button that does not submit its form", async () => {
     const onclick = vi.fn();
     render(TextButton, { label: "Sign in", class: "sign-in", onclick });
-    const button = screen.getByRole("button", { name: "Sign in" });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" });
 
-    expect(button).toHaveClass("sign-in");
-    expect(button).toHaveAttribute("type", "button");
+    expect(button.className).toBe("sign-in");
+    expect(button.type).toBe("button");
     await fireEvent.click(button);
     expect(onclick).toHaveBeenCalledOnce();
   });
@@ -18,9 +18,9 @@ describe("TextButton", () => {
     const onclick = vi.fn();
     const { rerender } = render(TextButton, { label: "Sign in", onclick });
     await rerender({ label: "Signing in", disabled: true });
-    const button = screen.getByRole("button", { name: "Signing in" });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Signing in" });
 
-    expect(button).toBeDisabled();
+    expect(button.disabled).toBe(true);
     button.click();
     expect(onclick).not.toHaveBeenCalled();
   });
