@@ -17,7 +17,8 @@ import {
   DeleteCommand,
   GetCommand,
   ScanCommand,
-  TransactWriteCommand
+  TransactWriteCommand,
+  TransactWriteCommandInput
 } from "@aws-sdk/lib-dynamodb";
 import * as crypto from "crypto";
 import {
@@ -161,19 +162,16 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     }
 
     try {
-      await this.client.send(
-        new TransactWriteCommand({
-          TransactItems: [
-            { ...this.emailClaimKey(emailHash), userId },
-            userItem
-          ].map((Item) => ({
+      await this.writeTransaction(
+        [{ ...this.emailClaimKey(emailHash), userId }, userItem].map(
+          (Item) => ({
             Put: {
               TableName: this.config.tableArn,
               Item,
               ConditionExpression: "attribute_not_exists(PK)"
             }
-          }))
-        })
+          })
+        )
       );
     } catch (error) {
       if (error?.name !== "TransactionCanceledException") throw error;
@@ -204,8 +202,42 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     return true;
   }
 
+  /**
+   * Writes all items or none. Retries only when another transaction on the same
+   * items was still in flight, which the SDK does not retry itself.
+   */
+  private async writeTransaction(
+    TransactItems: TransactWriteCommandInput["TransactItems"]
+  ) {
+    const maxAttempts = 5;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.client.send(
+          new TransactWriteCommand({ TransactItems })
+        );
+      } catch (error) {
+        const isConflict = error?.CancellationReasons?.some(
+          (reason) => reason.Code === "TransactionConflict"
+        );
+        if (!isConflict || attempt === maxAttempts) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt));
+      }
+    }
+  }
+
   private emailClaimKey(emailHash: string) {
     return { PK: `email#${emailHash}`, SK: "claim" };
+  }
+
+  private async readLatest(Key: { PK: string; SK: string }) {
+    const result = await this.client.send(
+      new GetCommand({
+        TableName: this.config.tableArn,
+        Key,
+        ConsistentRead: true
+      })
+    );
+    return result.Item;
   }
 
   /**
@@ -215,51 +247,15 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   private async getEmailClaimant(
     emailHash: string
   ): Promise<IUserProfileInfo | null> {
-    const claim = await this.client.send(
-      new GetCommand({
-        TableName: this.config.tableArn,
-        Key: this.emailClaimKey(emailHash),
-        ConsistentRead: true
-      })
-    );
-    if (!claim.Item) return null;
-    const profile = await this.client.send(
-      new GetCommand({
-        TableName: this.config.tableArn,
-        Key: { PK: `user#${claim.Item.userId}`, SK: "profile" },
-        ConsistentRead: true
-      })
-    );
-    return profile.Item?.emailhash === emailHash
-      ? (profile.Item as IUserProfileInfo)
+    const claim = await this.readLatest(this.emailClaimKey(emailHash));
+    if (!claim) return null;
+    const profile = await this.readLatest({
+      PK: `user#${claim.userId}`,
+      SK: "profile"
+    });
+    return profile?.emailhash === emailHash
+      ? (profile as IUserProfileInfo)
       : null;
-  }
-
-  /**
-   * Frees the email of a user about to be deleted, unless another user holds it.
-   */
-  private async releaseEmailClaim(userId: string): Promise<void> {
-    const profile = await this.client.send(
-      new GetCommand({
-        TableName: this.config.tableArn,
-        Key: { PK: `user#${userId}`, SK: "profile" },
-        ConsistentRead: true
-      })
-    );
-    const emailHash = (profile.Item as IUserProfileInfo | undefined)?.emailhash;
-    if (!emailHash) return;
-    try {
-      await this.client.send(
-        new DeleteCommand({
-          TableName: this.config.tableArn,
-          Key: this.emailClaimKey(emailHash),
-          ConditionExpression: "userId = :userId",
-          ExpressionAttributeValues: { ":userId": userId }
-        })
-      );
-    } catch (error) {
-      if (error?.name !== "ConditionalCheckFailedException") throw error;
-    }
   }
 
   resolveEmailHash(email: string) {
@@ -360,21 +356,30 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
   }
 
   /**
-   * Deletes a user from the database
+   * Deletes a user from the database, together with the email claim they hold
    * @param agent - The agent object containing the user ID to delete
    * @returns Promise resolving to the deletion result
    */
   async deleteUser(agent: Agent): Promise<any> {
-    await this.releaseEmailClaim(agent.id);
-    const result = await this.client.send(
-      new DeleteCommand({
-        TableName: this.config.tableArn,
-        Key: {
-          PK: `user#${agent.id}`,
-          SK: "profile"
-        }
-      })
-    );
+    const TableName = this.config.tableArn;
+    const Key = { PK: `user#${agent.id}`, SK: "profile" };
+    const profile = await this.readLatest(Key);
+    const claim =
+      profile?.emailhash &&
+      (await this.readLatest(this.emailClaimKey(profile.emailhash)));
+    const result = claim?.userId === agent.id
+      ? await this.writeTransaction([
+          {
+            Delete: {
+              TableName,
+              Key: { PK: claim.PK, SK: claim.SK },
+              ConditionExpression: "userId = :userId",
+              ExpressionAttributeValues: { ":userId": agent.id }
+            }
+          },
+          { Delete: { TableName, Key } }
+        ])
+      : await this.client.send(new DeleteCommand({ TableName, Key }));
     //TODO - delete all user related data from the database
 
     return result;

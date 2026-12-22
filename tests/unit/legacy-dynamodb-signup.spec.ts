@@ -36,6 +36,7 @@ type Row = Record<string, unknown> & { PK: string; SK: string };
 
 let rows: Map<string, Row>;
 let emailIndexLags: boolean;
+let conflicts: number;
 
 const rowKey = (row: { PK: string; SK: string }) => `${row.PK}|${row.SK}`;
 const profiles = () => [...rows.values()].filter((row) => row.SK === "profile");
@@ -70,22 +71,29 @@ async function sendToTable(command: any): Promise<any> {
       rows.set(rowKey(input.Item), structuredClone(input.Item));
       return {};
     case "TransactWriteCommand": {
-      const puts = input.TransactItems.map((item: any) => item.Put);
+      if (conflicts > 0) {
+        conflicts -= 1;
+        throw Object.assign(failure("TransactionCanceledException"), {
+          CancellationReasons: [{ Code: "TransactionConflict" }, { Code: "None" }]
+        });
+      }
+      const puts = input.TransactItems.flatMap((item: any) => item.Put ?? []);
       for (const put of puts) assertPutAllowed(put, "TransactionCanceledException");
-      for (const put of puts) rows.set(rowKey(put.Item), structuredClone(put.Item));
-      return {};
-    }
-    case "DeleteCommand": {
-      const key = rowKey(input.Key);
-      if (input.ConditionExpression !== undefined) {
-        expect(input.ConditionExpression).toBe("userId = :userId");
-        if (rows.get(key)?.userId !== input.ExpressionAttributeValues[":userId"]) {
-          throw failure("ConditionalCheckFailedException");
+      const deletes = input.TransactItems.flatMap((item: any) => item.Delete ?? []);
+      for (const { Key, ConditionExpression, ExpressionAttributeValues } of deletes) {
+        if (ConditionExpression === undefined) continue;
+        expect(ConditionExpression).toBe("userId = :userId");
+        if (rows.get(rowKey(Key))?.userId !== ExpressionAttributeValues[":userId"]) {
+          throw failure("TransactionCanceledException");
         }
       }
-      rows.delete(key);
+      for (const put of puts) rows.set(rowKey(put.Item), structuredClone(put.Item));
+      for (const { Key } of deletes) rows.delete(rowKey(Key));
       return {};
     }
+    case "DeleteCommand":
+      rows.delete(rowKey(input.Key));
+      return {};
     default:
       throw new Error(`Unexpected command ${command.constructor.name}`);
   }
@@ -94,6 +102,7 @@ async function sendToTable(command: any): Promise<any> {
 beforeEach(() => {
   generateTokenMock.mockClear();
   emailIndexLags = false;
+  conflicts = 0;
   rows = new Map();
   rows.set(rowKey(EXISTING_PROFILE), structuredClone(EXISTING_PROFILE));
   rows.set("product#pointron|config", {
@@ -171,11 +180,35 @@ describe("legacy sign-in with the DynamoDB provider", () => {
     );
   });
 
+  it("retries when another sign-up for the same email is still in flight", async () => {
+    conflicts = 2;
+
+    const response = await signIn();
+
+    expect(conflicts).toBe(0);
+    expect(createdProfile()).toMatchObject({ nickName: "New Example User" });
+    expect(response.headers).toMatchObject({ Location: expect.stringContaining("token=") });
+  });
+
+  it("keeps the claim and the profile together when a deletion does not go through", async () => {
+    await signIn();
+    const created = createdProfile();
+    conflicts = Infinity;
+
+    await expect(deleteAccount(plainId(created))).rejects.toMatchObject({
+      name: "TransactionCanceledException"
+    });
+
+    expect(profiles()).toEqual([EXISTING_PROFILE, created]);
+    expect(rows.has(`email#${created.emailhash}|claim`)).toBe(true);
+  });
+
   it("gives a new id to an account that signs up again after deletion", async () => {
     await signIn();
     const deleted = createdProfile();
     await deleteAccount(plainId(deleted));
     expect(profiles()).toEqual([EXISTING_PROFILE]);
+    expect(rows.has(`email#${deleted.emailhash}|claim`)).toBe(false);
     rows.set(rowKey(deleted), { PK: deleted.PK, SK: deleted.SK, region: "global" });
 
     await signIn();
