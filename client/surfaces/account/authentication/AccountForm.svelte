@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -294,7 +295,7 @@
         />
       </div>
     {:else if mode !== "cloud-only" && !$view.isPortrait}
-      <button
+      <UnstyledButton
         class={cn(
           "group flex flex-col justify-center items-center w-full  p-3",
           {
@@ -317,7 +318,7 @@
             Single device use & free forever. No signup required.
           </div>
         {/if}
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
 </div>
