@@ -9,8 +9,9 @@ const serviceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 
 /**
  * Runs `scripts/deploy.mjs` with stub `git`, `npm` and `wrangler` executables
- * first on PATH, as the coordinated dev workflow does: the migrate phase, then
- * the workers phase if it succeeded. A dry run is one call without a phase.
+ * first on PATH. A real dev deploy runs as the coordinated workflow does: the
+ * migrate phase, then the workers phase if it succeeded. Dry runs, pre and live
+ * are one call without a phase.
  * The `npm` and `wrangler` stubs record their arguments and the database URL
  * they received, and exit 1 when their arguments contain `STUB_FAIL`.
  */
@@ -32,8 +33,9 @@ function deploy(binDir: string, args: string[], env: Record<string, string>) {
       ...env
     }
   });
-  let result = run(args.includes("--dry-run") ? [] : ["--phase=migrate"]);
-  if (!args.includes("--dry-run") && result.status === 0) result = run(["--phase=workers"]);
+  const phased = args[0] === "dev" && !args.includes("--dry-run");
+  let result = run(phased ? ["--phase=migrate"] : []);
+  if (phased && result.status === 0) result = run(["--phase=workers"]);
   const logFile = path.join(binDir, "calls.log");
   const calls = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean) : [];
   return { ...result, calls };
