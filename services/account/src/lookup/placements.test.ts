@@ -24,6 +24,7 @@ vi.mock('@authfn/lookup-dynamodb', () => ({
 }));
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   dynamoMocks.createDynamoDbRegionLookupStore.mockClear();
 });
@@ -60,6 +61,17 @@ describe('account placement helpers', () => {
 
     await tombstoneAccountIdentityPlacement(directory, { userId: 'user_never_placed', regionId: 'us' });
     expect(await directory.get('user_never_placed')).toBeNull();
+  });
+
+  it('gives up on a stalled lookup store instead of holding up the caller', async () => {
+    vi.useFakeTimers();
+    const directory = createAccountPlacementDirectory(createInMemoryRegionLookupStore());
+    vi.spyOn(directory, 'get').mockReturnValue(new Promise(() => {}));
+    const outcome = expect(
+      tombstoneAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'us' })
+    ).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await outcome;
   });
 
   it('writes one active placement per user and lets a concurrent losing region read back the winner', async () => {

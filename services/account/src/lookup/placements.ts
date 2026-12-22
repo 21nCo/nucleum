@@ -8,6 +8,7 @@ import {
   type AuthFnIdentityPlacement,
   type AuthFnIdentityPlacementDirectoryAdapter
 } from '@authfn/multi-region';
+import { awaitAuthFnPlacementDeadline } from 'authfn/core/credential-placement-lifecycle';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 
 const MAX_IDENTITY_KEY_LENGTH = 512;
@@ -93,15 +94,31 @@ export async function ensureAccountIdentityPlacement(
   return { status: unchanged ? 'unchanged' : 'conflict', placement: existing };
 }
 
+/** The deleted account and the region whose placement of it is tombstoned. */
+export interface TombstoneAccountIdentityPlacementInput {
+  userId: string;
+  regionId: string;
+  now?: () => Date;
+}
+
 /**
  * Tombstones the identity placement `regionId` holds for a deleted account.
  * A placement another region holds is left as it is, since the user may still
  * exist there. Safe to repeat and to race: a lost write is read again, and a
- * placement that is already tombstoned counts as done.
+ * placement that is already tombstoned counts as done. It waits at most
+ * AuthFn's placement deadline (3 s), then rejects, so a stalled lookup store
+ * never holds up the caller's other cleanup.
  */
 export async function tombstoneAccountIdentityPlacement(
   directory: AuthFnIdentityPlacementDirectoryAdapter,
-  input: { userId: string; regionId: string; now?: () => Date }
+  input: TombstoneAccountIdentityPlacementInput
+): Promise<void> {
+  await awaitAuthFnPlacementDeadline(tombstoneOwnedPlacement(directory, input));
+}
+
+async function tombstoneOwnedPlacement(
+  directory: AuthFnIdentityPlacementDirectoryAdapter,
+  input: TombstoneAccountIdentityPlacementInput
 ): Promise<void> {
   const identityKey = identityKeyForUserId(input.userId);
   for (let attempt = 1; ; attempt += 1) {
