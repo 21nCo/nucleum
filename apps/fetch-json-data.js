@@ -40,7 +40,7 @@ function importMode(id) {
     .slice(query + 1)
     .split("&")
     .filter((part) => part && !/^(?:import=?|t=\d{13}|v=[\da-f]+)$/i.test(part))
-    .sort((left, right) => left.localeCompare(right))
+    .sort((left, right) => left.localeCompare(right, "en"))
     .join("&");
   switch (mode) {
     case "": return "json";
