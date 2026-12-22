@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   let {
@@ -12,7 +13,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class="flex items-center justify-center gap-2 {isActive
     ? ' rounded-b-md text-aps1'
     : ' rounded-b-md text-fgs3'}"
@@ -40,4 +41,4 @@
     />
     Custom
   {/if}
-</button>
+</UnstyledButton>
