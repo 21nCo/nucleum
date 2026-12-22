@@ -45,9 +45,9 @@ export const actionRunner = {
   },
   /**
    * Runs the registered command for `slug` and opens the not-found page if it
-   * is unavailable. On a handset, `handsetBehaviorType` replaces the action
-   * type before dispatch. Link, function, search-command, event, and
-   * configured confirmation actions ignore `isReturnIfComponent`; a link
+   * is unavailable. On a handset, `handsetBehaviorType`, when set, replaces
+   * the action type before dispatch. Link, function, search-command, event,
+   * and configured confirmation actions ignore `isReturnIfComponent`; a link
    * without a URL or a function action without `fn` does nothing. For other
    * actions the flag returns the action instead of opening it. Search
    * parameter values are strings, booleans, or numbers.
