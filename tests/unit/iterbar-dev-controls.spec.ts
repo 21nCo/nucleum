@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { loadConfigFromFile, transformWithEsbuild } from "vite";
 import { afterEach, expect, test, vi } from "vitest";
-import { registerIterbarDevControls } from "../../apps/nucleus/src/iterbar-dev-controls";
 
 const nucleus = fileURLToPath(new URL("../../apps/nucleus/", import.meta.url));
 
@@ -41,24 +40,43 @@ test.each([
   }
 );
 
-/** Compiles the real hook for synchronous evaluation with test doubles for HMR and imports. */
-async function compileClientHook(enabled: boolean) {
-  const filename = path.join(nucleus, "src/hooks.client.ts");
-  const source = await readFile(filename, "utf8");
-  const { code } = await transformWithEsbuild(source, filename, {
+/** Compiles an app module to CommonJS without the generated SvelteKit tsconfig, which a clean checkout lacks. */
+async function compileAppModule(file: string, define: Record<string, string> = {}) {
+  const filename = path.join(nucleus, file);
+  const { code } = await transformWithEsbuild(await readFile(filename, "utf8"), filename, {
     tsconfigRaw: "{}",
     format: "cjs",
-    define: {
-      __ITERBAR_DEV_CONTROLS__: JSON.stringify(enabled),
-      "import.meta.hot": "hot"
-    },
+    define,
     supported: { "dynamic-import": false }
   });
   return { code, filename };
 }
 
+/** Evaluates the real dev controls module and returns its exports. */
+async function loadDevControls(): Promise<object> {
+  const { code, filename } = await compileAppModule("src/iterbar-dev-controls.ts");
+  const module = { exports: {} };
+  runInNewContext(code, { module, exports: module.exports }, filename);
+  return module.exports;
+}
+
+/** Compiles the real hook for synchronous evaluation with test doubles for HMR and imports. */
+async function compileClientHook(enabled: boolean) {
+  return {
+    ...(await compileAppModule("src/hooks.client.ts", {
+      __ITERBAR_DEV_CONTROLS__: JSON.stringify(enabled),
+      "import.meta.hot": "hot"
+    })),
+    devControls: await loadDevControls()
+  };
+}
+
 /** Evaluates the hook and returns the HMR callback before its asynchronous imports settle. */
-function runClientHook({ code, filename }: Awaited<ReturnType<typeof compileClientHook>>) {
+function runClientHook({
+  code,
+  filename,
+  devControls
+}: Awaited<ReturnType<typeof compileClientHook>>) {
   const unsubscribe = vi.fn();
   const subscribe = vi.fn(() => unsubscribe);
   const unregister = vi.fn();
@@ -79,7 +97,7 @@ function runClientHook({ code, filename }: Awaited<ReturnType<typeof compileClie
       "@nucleum/shared-state/app-context/app.store",
       { appStore: { subscribe, toggleMenuVisibility: vi.fn() } }
     ],
-    ["./iterbar-dev-controls", { registerIterbarDevControls }]
+    ["./iterbar-dev-controls", devControls]
   ]);
   const imports: string[] = [];
   let dispose: (() => void) | undefined;
