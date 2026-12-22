@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { determineResourceType } from "@nucleum/datafn/resource.utils";
   import { isValidString, properCase } from "@21n/shared-utils/text.utils";
@@ -82,7 +83,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   data-testid="link-search-result"
   class={cn(
     "flex w-full gap-6 justify-between items-center px-1 cw:py-1 py-2 min-h-fit"
@@ -135,4 +136,4 @@
       )}</span
     >
   {/if}
-</button>
+</UnstyledButton>
