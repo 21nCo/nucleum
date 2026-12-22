@@ -15,6 +15,7 @@ type Job = {
 };
 type Workflow = {
   name: string;
+  on: unknown;
   concurrency?: Record<string, string>;
   env?: Record<string, string>;
   jobs: Record<string, Job>;
@@ -97,6 +98,13 @@ describe("Depot CI pull request checks", () => {
     expect(copy.env).toEqual(github.env);
     expect(copy["continue-on-error"]).toEqual(github["continue-on-error"]);
     expect({ ...workflow.env, ...depot.env }).toEqual(depot.env);
+  });
+
+  it("starts for every event that can change a pull request's result, and by hand", () => {
+    expect(depot.on).toEqual({
+      pull_request: { branches: ["dev"], types: ["opened", "synchronize", "reopened", "edited"] },
+      workflow_dispatch: null
+    });
   });
 
   it("never lets a skipped job, reported under its key, take a merge name", () => {
