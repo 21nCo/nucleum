@@ -1,23 +1,24 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
+import { localBrowserOrigins } from "../services/account/scripts/wrangler-config.mjs";
 
-const localHosts = ["local.nucleum.app", "local.memotron.app", "local.pointron.app"];
+const accountConfig = JSON.parse(
+  fs.readFileSync(new URL("../services/account/config/environments.json", import.meta.url), "utf8")
+);
 
 /** Returns the exact browser origins for the default and selected DevFn HTTPS ports. */
 export function localDebugSinkOrigins(httpsPort) {
-  const ports = new Set([443, 8443]);
   const selectedPort = httpsPort?.trim();
+  const port = Number(selectedPort);
   if (selectedPort) {
-    const port = Number(selectedPort);
     if (!/^\d{1,5}$/.test(selectedPort) || port < 1 || port > 65535) {
       throw new Error("DEBUG_SINK_LOCAL_HTTPS_PORT must be a TCP port between 1 and 65535");
     }
-    ports.add(port);
   }
-  return localHosts.flatMap((host) =>
-    [...ports].map((port) => `https://${host}${port === 443 ? "" : `:${port}`}`)
-  ).join(",");
+  return localBrowserOrigins(accountConfig, selectedPort && String(port)).join(",");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -39,6 +40,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exitCode = 1;
   });
   child.on("exit", (code, signal) => {
-    process.exitCode = code ?? (signal === "SIGINT" ? 130 : 143);
+    process.exitCode = code ?? 128 + os.constants.signals[signal];
   });
 }

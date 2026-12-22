@@ -376,10 +376,11 @@ async function listen(t, listener) {
 
 /** Creates an app root with the same output-path layout as the product apps. */
 async function viteFixture(t, respond) {
-  const inherited = Object.entries(process.env).filter(([key]) => key.startsWith("VITE_"));
+  const isViteSetting = (key) => key === "NODE_ENV" || key.startsWith("VITE_");
+  const inherited = Object.entries(process.env).filter(([key]) => isViteSetting(key));
   const clearViteEnv = () => {
     for (const key of Object.keys(process.env)) {
-      if (key.startsWith("VITE_")) delete process.env[key];
+      if (isViteSetting(key)) delete process.env[key];
     }
   };
   clearViteEnv();
@@ -475,9 +476,11 @@ for (const { name, query = "url", options, expected } of [
       ...options,
       mode: "alpha",
       plugins: [fetchJsonPlugin("product.json")],
-      build: { write: false, minify: false, rollupOptions: { input: entry, preserveEntrySignatures: "strict" } }
+      build: { write: false, minify: false, manifest: true, rollupOptions: { input: entry, preserveEntrySignatures: "strict" } }
     });
-    const asset = result.output.find((item) => item.type === "asset");
+    const asset = result.output.find((item) => item.type === "asset" && item.names.includes("product.json"));
+    const manifest = JSON.parse(result.output.find((item) => item.fileName === ".vite/manifest.json").source);
+    assert.equal(manifest["../../product.json"].file, asset.fileName);
     const entryChunk = result.output.find((item) => item.type === "chunk" && item.isEntry);
     assert.match(asset?.fileName, /^assets\/product-.*\.json$/);
     assert.equal(JSON.parse(asset.source).product, "alpha");
@@ -525,7 +528,7 @@ test("the debug-sink dev process allows only exact local origins on the selected
   const defaults = localDebugSinkOrigins().split(",");
   const custom = localDebugSinkOrigins("18443").split(",");
   const hosts = ["local.nucleum.app", "local.memotron.app", "local.pointron.app"];
-  assert.deepEqual(defaults, hosts.flatMap((host) => [`https://${host}`, `https://${host}:8443`]));
+  assert.deepEqual(defaults, ["", ":8443"].flatMap((port) => hosts.map((host) => `https://${host}${port}`)));
   assert.deepEqual(custom.filter((origin) => !defaults.includes(origin)), hosts.map((host) => `https://${host}:18443`));
   assert.equal(localDebugSinkOrigins("443"), localDebugSinkOrigins());
   assert.throws(() => localDebugSinkOrigins("65536"), /must be a TCP port/);

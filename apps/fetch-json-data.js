@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fetch from "node-fetch";
 import fs from "fs/promises";
 import path from "path";
-import { loadEnv } from "vite";
+import { loadEnv, normalizePath } from "vite";
 
 // Path validation utility to prevent directory traversal
 /**
@@ -70,6 +70,7 @@ export default function fetchJsonPlugin(outputPath) {
   let url = "";
   let fullOutputPath = validatePath(outputPath);
   let isBuild = false;
+  let originalFileName = "";
   let devAssetPath = "";
   let devAssetUrl = "";
   /** @type {string | null} */
@@ -127,6 +128,7 @@ export default function fetchJsonPlugin(outputPath) {
       const product = env.VITE_PRODUCT || "nucleum";
       url = `${baseUrl}/${product}/${envMode}.json`;
       isBuild = config.command === "build";
+      originalFileName = normalizePath(path.relative(config.root, fullOutputPath));
       devAssetPath = `${config.base}@fetch-json-data/${encodeURIComponent(normalizedOutput)}`;
       devAssetUrl = `${config.server.origin ?? ""}${devAssetPath}`;
       serializedData = null;
@@ -202,6 +204,7 @@ export default function fetchJsonPlugin(outputPath) {
         const reference = this.emitFile({
           type: "asset",
           name: path.basename(outputPath),
+          originalFileName,
           source: serialized
         });
         return `export default ${jsString(`__VITE_ASSET__${reference}__`)};`;
