@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { handleOAuthRedirection } from "../../server/common/oauth/oauth.endpoints";
 import { DatabaseProviderFactory } from "../../server/database/providers";
-import * as cryptoUtils from "../../shared/utils/crypto.utils";
 
 const generateTokenMock = vi.hoisted(() =>
   vi.fn(async (userId: string) => ({ token: `test-token-for-${userId}`, isSignup: false }))
@@ -34,6 +33,7 @@ const EXISTING_PROFILE = {
 type Row = Record<string, unknown> & { PK: string; SK: string };
 
 let rows: Map<string, Row>;
+let emailIndexLags: boolean;
 
 const rowKey = (row: { PK: string; SK: string }) => `${row.PK}|${row.SK}`;
 const profiles = () => [...rows.values()].filter((row) => row.SK === "profile");
@@ -46,9 +46,11 @@ async function sendToTable(command: any): Promise<any> {
       return { Item: rows.get(rowKey(input.Key)) };
     case "QueryCommand":
       return {
-        Items: [...rows.values()].filter(
-          (row) => row.GSI1PK === input.ExpressionAttributeValues[":pk"]
-        )
+        Items: emailIndexLags
+          ? []
+          : [...rows.values()].filter(
+              (row) => row.GSI1PK === input.ExpressionAttributeValues[":pk"]
+            )
       };
     case "PutCommand": {
       const key = rowKey(input.Item);
@@ -67,6 +69,7 @@ async function sendToTable(command: any): Promise<any> {
 
 beforeEach(() => {
   generateTokenMock.mockClear();
+  emailIndexLags = false;
   rows = new Map();
   rows.set(rowKey(EXISTING_PROFILE), structuredClone(EXISTING_PROFILE));
   rows.set("product#pointron|config", {
@@ -89,13 +92,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const signIn = () =>
+  handleOAuthRedirection(
+    { state: `${EXISTING_ID}:web.pointron.app`, code: "test-code" },
+    "google",
+    "api.pointron.app"
+  );
+
 describe("legacy sign-in with the DynamoDB provider", () => {
   it("leaves an existing user unchanged when state names their id", async () => {
-    const response = await handleOAuthRedirection(
-      { state: `${EXISTING_ID}:web.pointron.app`, code: "test-code" },
-      "google",
-      "api.pointron.app"
-    );
+    const response = await signIn();
 
     expect(rows.get(rowKey(EXISTING_PROFILE))).toEqual(EXISTING_PROFILE);
     const created = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
@@ -113,21 +119,32 @@ describe("legacy sign-in with the DynamoDB provider", () => {
     });
   });
 
-  it("refuses to write over a profile that already has the generated id", async () => {
-    vi.spyOn(cryptoUtils, "generateRandomIdv2").mockReturnValue(EXISTING_ID);
+  it("returns the stored profile when a first sign-in repeats before the email index updates", async () => {
+    emailIndexLags = true;
+    const first = await signIn();
+    const [created] = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
+    const stored = { ...created, nickName: "Renamed Example User" };
+    rows.set(rowKey(stored), stored);
 
-    await expect(
-      DatabaseProviderFactory.getProvider().createUserIfNotExists({
-        email: "new-user@example.com",
-        nickName: "New Example User",
-        emailParts: {},
-        joinDate: "2026-01-01T00:00:00.000Z",
-        context: {},
-        isOAuth: true,
-        oAuthId: "test-sub"
-      })
-    ).rejects.toMatchObject({ name: "ConditionalCheckFailedException" });
+    const second = await signIn();
 
-    expect(profiles()).toEqual([EXISTING_PROFILE]);
+    expect(profiles()).toEqual([EXISTING_PROFILE, stored]);
+    expect(second).toEqual(first);
+    expect(generateTokenMock.mock.calls[1][0]).toBe(generateTokenMock.mock.calls[0][0]);
+  });
+
+  it("refuses the sign-in when the generated id belongs to another email", async () => {
+    emailIndexLags = true;
+    await signIn();
+    const [created] = profiles().filter((row) => row.PK !== EXISTING_PROFILE.PK);
+    const other = { ...created, emailhash: "other-example-hash" };
+    rows.set(rowKey(other), other);
+    generateTokenMock.mockClear();
+
+    const response = await signIn();
+
+    expect(profiles()).toEqual([EXISTING_PROFILE, other]);
+    expect(generateTokenMock).not.toHaveBeenCalled();
+    expect(response.headers).toMatchObject({ Location: expect.stringContaining("/error?") });
   });
 });

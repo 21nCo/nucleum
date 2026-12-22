@@ -25,7 +25,6 @@ import {
   IActivity
 } from "$lib/server/common/account/account.type";
 import { IUserProfileInfo } from "@nucleum/schema/account/profile.type";
-import { generateRandomIdv2 } from "$lib/shared/utils/crypto.utils";
 
 interface IDynamoBaseAttributes {
   PK: string;
@@ -106,8 +105,8 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
 
   /**
    * Creates a new user in the database under a server-generated id. The
-   * client-supplied `guestId` never names the user, and the write is refused if
-   * a profile already exists under the generated id.
+   * client-supplied `guestId` never names the user, and an existing profile is
+   * never overwritten: a repeated first sign-in returns the stored profile.
    * @param userData - The user data for creating a new user
    * @returns Promise resolving to the created user data or existing user info
    */
@@ -131,7 +130,7 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       }
     }
     const emailHash = this.resolveEmailHash(userData.email);
-    const userId = generateRandomIdv2();
+    const userId = this.resolveNewUserId(userData);
 
     const userItem: IUserProfileInfo & IDynamoBaseAttributes = {
       PK: `user#${userId}`,
@@ -157,13 +156,29 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
       userItem.passhash = hashedPassword;
     }
 
-    await this.client.send(
-      new PutCommand({
-        TableName: this.config.tableArn,
-        Item: userItem,
-        ConditionExpression: "attribute_not_exists(PK)"
-      })
-    );
+    try {
+      await this.client.send(
+        new PutCommand({
+          TableName: this.config.tableArn,
+          Item: userItem,
+          ConditionExpression: "attribute_not_exists(PK)"
+        })
+      );
+    } catch (error) {
+      if (error?.name !== "ConditionalCheckFailedException") throw error;
+      const stored = await this.client.send(
+        new GetCommand({
+          TableName: this.config.tableArn,
+          Key: { PK: userItem.PK, SK: userItem.SK },
+          ConsistentRead: true
+        })
+      );
+      if (stored.Item?.emailhash !== emailHash) throw error;
+      return {
+        user: stored.Item as IUserProfileInfo,
+        existingUserCount: 1
+      };
+    }
 
     return {
       user: userItem,
@@ -182,6 +197,19 @@ export class DynamoDBDatabaseProvider implements IDatabaseProvider {
     params: { scope: CONTEXT; host: string; region?: string }
   ): Promise<any> {
     return true;
+  }
+
+  /**
+   * Derives the id of a new user from a hash of the guest id and email, so
+   * overlapping first sign-ins from one client reach the same profile while a
+   * client cannot choose the id of another user.
+   */
+  private resolveNewUserId({ guestId, email }: UserCreateData): string {
+    return crypto
+      .createHash("sha256")
+      .update(JSON.stringify([guestId ?? "", email]))
+      .digest("hex")
+      .slice(0, 32);
   }
 
   resolveEmailHash(email: string) {
