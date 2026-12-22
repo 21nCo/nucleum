@@ -1,0 +1,367 @@
+# The pull request checks into dev, on Depot CI: the same steps as the GitHub Actions jobs in tests.yml, ui-kit-components.yml,
+# publish-tag.yml and architecture-report.yml. tests/unit/depot-pull-request-ci.spec.ts fails when they differ.
+#
+# The variable CI_PR_CHECKS_ON_DEPOT turns this on: set to true in Depot CI it runs these jobs, set to true in the GitHub
+# repository it stops the GitHub copies for the same pull requests. Pushes, forks and pull requests into other branches
+# stay on GitHub, so a fork never gets a result here: to merge one, open a pull request from a branch of this repository.
+#
+# Merges depend on the names "Pull request CI / <job name>" from the Depot Code Access app. A skipped job counts as passed
+# on GitHub and is reported under its job key, so every key ends in -job and only a job that runs for a pull request gets
+# the real name. A title or body edit runs nothing; an edit that changes the base branch runs everything.
+name: Pull request CI
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push cancels the older run. An edit that keeps the base branch gets its own group, so it cancels nothing.
+concurrency:
+  group: pull-request-ci-${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') }}
+
+# Depot shares one remote Turbo cache across the organization: local only, so every run tests its own commit.
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+  TURBO_CACHE: local:rw
+
+jobs:
+  app-checks-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'app-checks' || 'app-checks (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Check new inline comments
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA=HEAD^
+          fi
+          npm run check:no-new-inline-comments -- --base "$BASE_SHA"
+      - name: Check architecture boundaries
+        run: npm run check:architecture
+      - name: Check type ownership, retired runtime and fixed test waits
+        run: npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits
+      - name: Run app checks
+        run: npm run check:apps
+      - name: Check committed OpenAPI specs (apifn check for memotron, pointron, nucleum)
+        env:
+          BASE_REF: ${{ github.base_ref || github.ref_name }}
+        run: npm --workspace @21n/account-service run openapi:check -- --base "origin/${BASE_REF}"
+
+  vitest-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'vitest' || 'vitest (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Run unified test suite
+        run: npm run test
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: |
+            coverage/**/coverage-final.json
+            tests/coverage/**/coverage-final.json
+          flags: vitest
+          disable_search: true
+      - name: Upload coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 14
+
+  account-migrations-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'account-migrations' || 'account-migrations (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts
+      - name: AuthFn migration history (disposable Docker PostgreSQL)
+        run: npm --workspace @21n/account-service run test:authfn:migrations
+      - name: BillFn migration history (disposable Docker PostgreSQL)
+        run: npm --workspace @21n/account-service run test:billfn:migrations
+
+  playwright-smoke-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && format('playwright-smoke ({0}, {1}, {2}, {3})', matrix.product, matrix.workspace, matrix.port, matrix.domain) || 'playwright-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - product: nucleum
+            workspace: "@nucleum/app"
+            port: 5050
+            domain: nucleum.21n.dev
+          - product: pointron
+            workspace: pointron
+            port: 5001
+            domain: pointron.21n.dev
+          - product: memotron
+            workspace: "@memotron/app"
+            port: 5002
+            domain: memotron.21n.dev
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+        working-directory: apps/e2e-playwright
+      - name: Map HTTPS dev web hosts to the local app
+        run: |
+          sudo tee -a /etc/hosts >/dev/null <<'EOF'
+          127.0.0.1 nucleum.21n.dev memotron.21n.dev pointron.21n.dev
+          EOF
+      - name: Install Caddy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y caddy
+          sudo systemctl stop caddy 2>/dev/null || true
+          sudo systemctl disable caddy 2>/dev/null || true
+      - name: Run Playwright smoke for ${{ matrix.product }}
+        env:
+          E2E_LOGIN_EMAIL: ${{ secrets.E2E_LOGIN_EMAIL }}
+          E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
+          VITE_ACCOUNT_BASE_URL_TEMPLATE: https://${{ matrix.product }}-account-{region}.21n.dev
+        run: |
+          printf '%s\n' \
+            '${{ matrix.domain }} {' \
+            '  tls internal' \
+            '  reverse_proxy 127.0.0.1:${{ matrix.port }}' \
+            '}' > Caddyfile
+          CADDY_LOG="$RUNNER_TEMP/caddy-${{ matrix.product }}.log"
+          sudo caddy run --config "$PWD/Caddyfile" --adapter caddyfile >"$CADDY_LOG" 2>&1 &
+          CADDY_PID=$!
+          cleanup() {
+            curl -fsS -X POST http://127.0.0.1:2019/stop >/dev/null 2>&1 || true
+            if kill -0 "$CADDY_PID" 2>/dev/null; then
+              sudo kill "$CADDY_PID" >/dev/null 2>&1 || true
+              wait "$CADDY_PID" >/dev/null 2>&1 || true
+            fi
+          }
+          trap cleanup EXIT
+          READY=0
+          for i in $(seq 1 30); do
+            curl -sf --connect-timeout 1 http://127.0.0.1:2019/config/ >/dev/null && READY=1 && break
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Caddy admin API did not become ready on 127.0.0.1:2019"
+            exit 1
+          fi
+          sudo caddy trust
+          node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=smoke
+      - name: Upload Playwright artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-smoke-${{ matrix.product }}
+          path: apps/e2e-playwright/artifacts
+          retention-days: 14
+
+  playwright-static-nucleum-smoke-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'playwright-static-nucleum-smoke' || 'playwright-static-nucleum-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+        working-directory: apps/e2e-playwright
+      - name: Run Nucleum Playwright smoke against generated build
+        env:
+          E2E_LOGIN_EMAIL: ${{ secrets.E2E_LOGIN_EMAIL }}
+          E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
+          VITE_ACCOUNT_BASE_URL_TEMPLATE: https://nucleum-account-{region}.21n.dev
+        run: npm --workspace e2e-playwright run test:static:nucleum:app-smoke
+      - name: Upload static Playwright artifacts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: playwright-static-nucleum-smoke
+          path: apps/e2e-playwright/artifacts
+          retention-days: 14
+
+  ui-kit-components-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'ui-kit-components' || 'ui-kit-components (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Check new raw controls and styling outside @21n/ui
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA=HEAD^
+          elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "$BASE_SHA" || {
+              echo "::error::Base commit $BASE_SHA is not available; cannot tell which violations this change adds."
+              exit 1
+            }
+          fi
+          node tools/check/ui-kit-components.mjs --base "$BASE_SHA"
+      - name: Report existing violations
+        if: always()
+        run: node tools/check/ui-kit-components.mjs --report >> "$GITHUB_STEP_SUMMARY"
+
+  dry-run-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'SDK release dry-run' || 'SDK release dry-run (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Install account test harness dependencies
+        run: npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+      - name: Install SDK build dependencies
+        run: |
+          for sdk in memotron pointron nucleum; do
+            npm --prefix "packages/sdk-$sdk" ci --no-audit --no-fund
+          done
+      - name: Pack, dry-run and test SDKs
+        run: bash packages/sdk-common/verify.sh "$RUNNER_TEMP/sdk-dist"
+
+  reliability-and-privacy-job:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && 'Architecture report / Reliability and privacy' || 'Architecture report / Reliability and privacy (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      OFFLINE_FILES: >-
+        client/datafn/datafn.store.test.ts
+        client/features/memory/capture/offline-cloud-capture.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        client/surfaces/account/account-upload-replay.test.ts
+      PRIVACY_FILES: >-
+        client/surfaces/account/account-upload-replay.test.ts
+        client/shared-state/files/file-upload.account-queue.test.ts
+        services/account/src/datafn/file-deletions.test.ts
+        tests/unit/account-service/files-routes.spec.ts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci --legacy-peer-deps --ignore-scripts
+      - name: Offline use and replay
+        id: offline
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          read -ra files <<< "$OFFLINE_FILES"
+          ../node_modules/.bin/vitest run --config vitest.config.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/offline.json" "${files[@]}"
+      - name: Cross-account access
+        id: privacy
+        continue-on-error: true
+        working-directory: tests
+        run: |
+          read -ra files <<< "$PRIVACY_FILES"
+          ../node_modules/.bin/vitest run --config vitest.config.ts --maxWorkers 2 \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/privacy.json" "${files[@]}"
+      - name: Summarize report
+        if: always()
+        env:
+          OFFLINE: ${{ steps.offline.outcome }}
+          PRIVACY: ${{ steps.privacy.outcome }}
+        run: |
+          {
+            echo "### Architecture report (report-only)"
+            for check in offline privacy; do
+              report="$RUNNER_TEMP/${check}.json"
+              status=${check^^}
+              expected=${status}_FILES
+              read -ra files <<< "${!expected}"
+              missing=()
+              if [[ -s "$report" ]]; then
+                for file in "${files[@]}"; do
+                  jq -e --arg path "$GITHUB_WORKSPACE/$file" \
+                    'any(.testResults[]?; .name == $path)' "$report" >/dev/null || missing+=("$file")
+                done
+              fi
+              if jq -e ".numFailedTests > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} flag ($(jq -r ".numFailedTests" "$report") tests failed)"
+                jq -r ".testResults[].assertionResults[] | select(.status == \"failed\") | .fullName" "$report"
+                if ((${#missing[@]})); then
+                  echo "Missing expected test files: ${missing[*]}" >&2
+                fi
+              elif ((${#missing[@]})); then
+                echo "ARCHITECTURE_REPORT ${check} warn (missing files: ${missing[*]})" >&2
+              elif ! jq -e ".numTotalTests > 0 and (.numPassedTests + .numFailedTests) > 0" "$report" >/dev/null 2>&1; then
+                echo "ARCHITECTURE_REPORT ${check} warn (no test results)"
+              elif [[ "${!status}" == success ]] && jq -e ".success == true and .numFailedTests == 0" "$report" >/dev/null; then
+                echo "ARCHITECTURE_REPORT ${check} pass ($(jq -r ".numPassedTests" "$report") tests passed)"
+              else
+                echo "ARCHITECTURE_REPORT ${check} warn (runner reported an error outside assertions)" >&2
+              fi
+            done
+          } 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
