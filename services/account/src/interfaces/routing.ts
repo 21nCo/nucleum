@@ -40,13 +40,13 @@ export function interfaceRoutingAudience(regionId: string): string {
 
 /**
  * The routing a deployment's mode asks for. Only an unset or `direct` mode
- * leaves the routes open, so a misspelled one refuses direct calls.
+ * leaves the routes open, so an empty or misspelled one refuses direct calls.
  */
 export function resolveInterfaceRouting(
   mode: string | undefined,
   readKeyring: AccountInterfaceRouting['readKeyring']
 ): AccountInterfaceRouting | undefined {
-  return !mode || mode === 'direct' ? undefined : { readKeyring };
+  return mode === undefined || mode === 'direct' ? undefined : { readKeyring };
 }
 
 /**

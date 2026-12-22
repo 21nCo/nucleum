@@ -61,6 +61,7 @@ describe('interface routing settings', () => {
     expect(resolveInterfaceRouting('direct', readKeyring)).toBeUndefined();
     expect(resolveInterfaceRouting('gateway', readKeyring)).toEqual({ readKeyring });
     expect(resolveInterfaceRouting('gatewya', readKeyring)).toEqual({ readKeyring });
+    expect(resolveInterfaceRouting('', readKeyring)).toEqual({ readKeyring });
   });
 
   it.each(['null', '{}', '{"active":{"keyId":"a"}}', '{"active":{"keyId":"a","secret":"fake-b"},"previous":[{}]}'])(

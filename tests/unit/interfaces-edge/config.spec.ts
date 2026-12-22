@@ -105,9 +105,11 @@ describe("writing the config", () => {
 });
 
 describe("account Worker gateway mode", () => {
-  it("is off in every environment until its regions are switched to it", () => {
+  it("is off in an environment that does not set it", () => {
     for (const environment of ENVIRONMENTS) {
-      expect(renderConfig(accountConfig, environment)).not.toContain("INTERFACES_ROUTING");
+      const { interfacesRouting: _unset, ...entry } = { interfacesRouting: undefined, ...accountConfig.environments[environment] };
+      const config = { ...accountConfig, environments: { ...accountConfig.environments, [environment]: entry } };
+      expect(renderConfig(config, environment)).not.toContain("INTERFACES_ROUTING");
     }
   });
 

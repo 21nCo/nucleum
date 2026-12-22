@@ -61,18 +61,25 @@ only `/v1/<app>*` and the metadata paths are routed to the edge there.
 DNS, routes, secrets, the placement backfill and the first deploy are tracked
 in TIDY-590.
 
-1. Set `interfacesRouting` to `gateway` for the environment in
-   `services/account/config/environments.json`. Its regions then refuse
-   `/mcp` and `/v1` requests that did not come through the edge.
-2. Create the keyring secret,
+The regions switch last. Once a region is in gateway mode it refuses `/mcp`
+and `/v1` requests that did not come through the edge.
+
+1. In a local checkout, set `interfacesRouting` to `gateway` for the
+   environment in `services/account/config/environments.json`. **Do not merge
+   this yet:** a push to `dev` deploys the dev regions, and a
+   `backend-<env>-*` tag deploys pre or live with whatever is merged.
+2. From that checkout, create the keyring secret,
    `NUCLEUS_ACCOUNT_<ENV>_INTERFACES_ROUTING_KEYRING`, with
    `npm --workspace @21n/account-service run secrets:sync:<env>`. Its value is
    JSON, `{"active":{"keyId":"...","secret":"..."}}`, with a random secret of
    at least 32 bytes.
 3. Backfill the placements of existing users and tokens
    (`placements:backfill`). A token without one gets a 401 from the edge.
-4. Deploy the edge, check it, then deploy the regions. A region that is not
-   in gateway mode yet ignores the assertion.
+4. Deploy the edge with its routes and make an authenticated request to a
+   stable URL. The regions still ignore the assertion, so existing clients
+   keep working.
+5. Merge the config change. The dev regions deploy on that merge; pre and
+   live deploy with their next `backend-<env>-*` tag.
 
 To rotate the key, first add the new one to `previous` so every region accepts
 it, then make it `active` and keep the old one in `previous` until requests
