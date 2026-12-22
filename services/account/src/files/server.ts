@@ -31,6 +31,8 @@ export const ACCOUNT_FILES_BASE_PATH = "/files";
 
 const FILEFN_NAMESPACE = "filefn";
 
+const SVG_MEDIA_TYPE = "image/svg+xml";
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** AuthFn errors that mean the request carries no usable session. */
@@ -65,7 +67,8 @@ export interface CreateAccountFileFnInput {
  * Creates the account-service FileFn instance: AuthFn sessions resolve the
  * principal, the owner or an unexpired grant authorizes each read, write and
  * delete, Nucleus policies cap uploads at 100 MB and the allowed types, and
- * the router serves under `/files`.
+ * the router serves under `/files`. The account mount serves SVG file bytes
+ * as sandboxed attachments, so its policies explicitly allow SVG uploads.
  */
 export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
   return createFileFn({
@@ -78,7 +81,10 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
       namespace: FILEFN_NAMESPACE,
       adminRoles: []
     }),
-    policies: createNucleusPolicies(),
+    policies: createNucleusPolicies().map((policy) => ({
+      ...policy,
+      contentTypes: policy.contentTypes?.concat(SVG_MEDIA_TYPE)
+    })),
     auth: {
       required: true,
       resolveSession: createAccountFileSessionResolver(input.auth)
@@ -93,8 +99,9 @@ export function createAccountFileFn(input: CreateAccountFileFnInput): FileFn {
  * Maps the AuthFn session on a request to the FileFn principal, using the
  * session `actorId` as `principalId`. Unsafe methods go through
  * `authorizeMutation`, so a cookie session must carry its CSRF token. A
- * missing, expired, revoked or forged session resolves to null (401) and a
- * CSRF failure to 403. Every other error propagates: the `/files` routes
+ * missing, expired, revoked or forged session, or the reserved FileFn
+ * principal `anonymous`, resolves to null (401). A CSRF failure resolves to
+ * 403. Every other error propagates: the `/files` routes
  * answer an AuthFn error, such as a region mismatch (409 with its redirect
  * details) or an unavailable placement directory (503), with its own status
  * and code, so neither is reported as a signed-out user. API keys act as
@@ -111,7 +118,7 @@ export function createAccountFileSessionResolver(
       const session = SAFE_METHODS.has(request.method.toUpperCase())
         ? await auth.provider.authenticate(request)
         : await auth.authorizeMutation(request);
-      if (!session?.actorId) return null;
+      if (!session?.actorId || session.actorId === "anonymous") return null;
       if (!hasFullAppAccess(resolveAppScopeAccess(session))) {
         throw forbidden({ reason: "scope" });
       }

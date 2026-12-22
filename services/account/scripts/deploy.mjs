@@ -64,7 +64,8 @@ if (missingStore) {
   console.warn(`Warning (dry run): Secrets Store ID is a placeholder: ${missingStore}`);
 }
 
-const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
+const buildRoot = dryRun ? privateBuildRoot() : serviceRoot;
+const wranglerConfig = renderWranglerConfig(buildRoot, config, environment, { target: dryRun ? 'bundle' : 'deploy' });
 
 const migrationTargets = regions.flatMap((region) => [
   { region, prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' },
@@ -90,7 +91,7 @@ if (!dryRun && phase !== 'workers') {
 
 if (phase === 'migrate') process.exit(0);
 
-run('npm', ['run', 'build']);
+run('npm', ['run', 'build', ...(dryRun ? ['--', '--outDir', path.join(buildRoot, 'dist')] : [])]);
 if (phase === 'workers') verifyDevTip();
 deployWorker(envConfig.lookupWorkerEnv);
 
@@ -113,6 +114,20 @@ function verifyDevTip() {
     console.error('Dev moved. Deploy from the current dev commit.');
     process.exit(1);
   }
+}
+
+/**
+ * Creates the directory a dry run builds into and bundles from, removed when
+ * the process exits. It sits under `.wrangler/` so the build still resolves
+ * this service's `node_modules`, and each dry run has its own, so concurrent
+ * dry runs never rewrite `dist/` while another one bundles it.
+ */
+function privateBuildRoot() {
+  const wranglerDir = path.join(serviceRoot, '.wrangler');
+  fs.mkdirSync(wranglerDir, { recursive: true });
+  const root = fs.mkdtempSync(path.join(wranglerDir, 'dry-run-'));
+  process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
 }
 
 /**

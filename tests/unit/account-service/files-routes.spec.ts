@@ -273,6 +273,25 @@ async function uploadFile(
   };
 }
 
+/** Checks the isolated attachment response and the unchanged SVG bytes. */
+async function expectSandboxedSvgDownload(
+  app: Hono,
+  path: string,
+  headers: Record<string, string>,
+  fileName: string,
+  bytes: Uint8Array
+) {
+  const response = await app.request(`${AUTHORITY}${path}`, { headers });
+  expect(response.status, path).toBe(200);
+  expect(response.headers.get("content-type"), path).toBe("application/octet-stream");
+  expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
+  expect(response.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+  expect(response.headers.get("content-disposition"), path).toBe(
+    `attachment; filename="${fileName}"; filename*=UTF-8''${fileName}`
+  );
+  expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(bytes);
+}
+
 describe("account service /files", () => {
   let testApp: TestApp;
 
@@ -301,6 +320,51 @@ describe("account service /files", () => {
     });
     expect(init.status).toBe(401);
     expect(testApp.r2.buckets.size).toBe(0);
+  });
+
+  it.each([
+    { gate: "session", status: 401, code: "FILEFN_AUTH_REQUIRED" },
+    { gate: "CSRF", status: 403, code: "FILEFN_FORBIDDEN" },
+    { gate: "replay scope", status: 409, code: "FILEFN_REPLAY_SCOPE_MISMATCH" }
+  ])("rejects upload init at the $gate gate before reading its body", async ({ gate, status, code }) => {
+    const headers = new Headers({ "content-type": "application/json" });
+    if (gate === "CSRF") {
+      const { response } = await request(testApp.app, "/auth/sign-up/password", {
+        method: "POST",
+        body: { email: "test-files-csrf@example.com", password: PASSWORD }
+      });
+      expect(response.status).toBe(200);
+      headers.set("cookie", response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; "));
+    } else if (gate === "replay scope") {
+      const user = await signUpBearer(testApp.app);
+      headers.set("authorization", user.headers.authorization);
+      headers.set("x-filefn-replay-scope", "test-other-scope");
+    }
+
+    let bodyController!: ReadableStreamDefaultController<Uint8Array>;
+    const pull = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => { bodyController = controller; },
+      pull
+    }, { highWaterMark: 0 });
+    const init = { method: "POST", headers, body, duplex: "half" } as const;
+    const response = testApp.app.request(new Request(`${AUTHORITY}/files/upload/init`, init));
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        response,
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(() => reject(new Error("Upload init waited for its body")), 2_000);
+        })
+      ]);
+      expect(result.status).toBe(status);
+      expect(await result.json()).toMatchObject({ error: { code } });
+      expect(pull).not.toHaveBeenCalled();
+    } finally {
+      clearTimeout(deadline);
+      bodyController.close();
+      await response;
+    }
   });
 
   it("returns 401 for a forged session cookie and a forged bearer token", async () => {
@@ -416,9 +480,6 @@ describe("account service /files", () => {
       });
 
     expect((await grant(grantee.actorId)).status).toBe(201);
-    expect(
-      (await grant(expiredGrantee.actorId, { expiresAt: new Date(Date.now() - 60_000).toISOString() })).status
-    ).toBe(201);
     const revoked = await grant(revokedGrantee.actorId);
     expect(revoked.status).toBe(201);
     const revoke = await request(
@@ -428,14 +489,24 @@ describe("account service /files", () => {
     );
     expect(revoke.status).toBeLessThan(300);
 
-    for (const user of [stranger, expiredGrantee, revokedGrantee]) {
-      expect((await request(testApp.app, `/files/${fileId}`, { headers: user.headers })).status).toBe(403);
-      expect((await replaceInit(user)).status).toBe(403);
-      const denied = await request(testApp.app, `/files/${fileId}`, {
-        method: "DELETE",
-        headers: user.headers
-      });
-      expect(denied.status).toBe(403);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const expiresAt = new Date(Date.now() + 60_000);
+      expect((await grant(expiredGrantee.actorId, { expiresAt: expiresAt.toISOString() })).status).toBe(201);
+      expect((await request(testApp.app, `/files/${fileId}`, { headers: expiredGrantee.headers })).status).toBe(200);
+      vi.setSystemTime(expiresAt.getTime() + 1);
+
+      for (const user of [stranger, expiredGrantee, revokedGrantee]) {
+        expect((await request(testApp.app, `/files/${fileId}`, { headers: user.headers })).status).toBe(403);
+        expect((await replaceInit(user)).status).toBe(403);
+        const denied = await request(testApp.app, `/files/${fileId}`, {
+          method: "DELETE",
+          headers: user.headers
+        });
+        expect(denied.status).toBe(403);
+      }
+    } finally {
+      vi.useRealTimers();
     }
 
     expect((await request(testApp.app, `/files/${fileId}`, { headers: grantee.headers })).status).toBe(200);
@@ -569,6 +640,84 @@ describe("account service /files", () => {
     expect(JSON.stringify(policies.body.data)).toContain("nucleus-durable-default");
   });
 
+  it.each(["application/pdf", "text/plain", "text/markdown"])(
+    "requires an exact policy match for %s",
+    async (mimeType) => {
+      const user = await signUpBearer(testApp.app);
+      const init = (declaredType: string) =>
+        request(testApp.app, "/files/upload/init", {
+          method: "POST",
+          headers: user.headers,
+          body: {
+            policy: "nucleus-durable-default",
+            fileName: "exact-type",
+            mimeType: declaredType,
+            size: 10
+          }
+        });
+
+      const rejected = await init(`${mimeType}; charset=utf-8`);
+      expect(rejected.body.error.code).toBe("FILEFN_POLICY_CONTENT_TYPE_NOT_ALLOWED");
+      const accepted = await init(mimeType);
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+    }
+  );
+
+  it("admits an SVG media type with parameters and keeps the declared type for keyed replay", async () => {
+    const user = await signUpBearer(testApp.app);
+    const declared = "image/svg+xml; charset=utf-8";
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const { fileId } = await uploadFile(testApp, user, { fileName: "charset.svg", mimeType: declared, bytes: svg });
+    const stored = await request(testApp.app, `/files/${fileId}`, { headers: user.headers });
+    expect(stored.body.data).toMatchObject({ fileId, mimeType: declared });
+
+    const keyedInit = (mimeType: string) =>
+      request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: { ...user.headers, "x-idempotency-key": "test-svg-charset-replay" },
+        body: { policy: "nucleus-durable-default", fileName: "keyed.svg", mimeType, size: svg.length }
+      });
+    const first = await keyedInit(declared);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    const replay = await keyedInit(declared);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    expect(replay.body.data.uploadSessionId).toBe(first.body.data.uploadSessionId);
+    const essenceOnly = await keyedInit("image/svg+xml");
+    expect(essenceOnly.status).toBe(409);
+    expect(essenceOnly.body.error.code).toBe("FILEFN_IDEMPOTENCY_CONFLICT");
+  });
+
+  it.each(["image/svg+xml; charset=utf-8", "image/png"])(
+    "answers an upload init body over 64 KiB declaring %s with FileFn's size rejection",
+    { timeout: 5_000 },
+    async (mimeType) => {
+      const user = await signUpBearer(testApp.app);
+      const body = (padding: number) => ({
+        policy: "nucleus-durable-default",
+        fileName: "large.svg",
+        mimeType,
+        size: 10,
+        padding: "x".repeat(padding)
+      });
+      const overCap = await request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: user.headers,
+        body: body(64 * 1024)
+      });
+      expect(overCap.status).toBe(413);
+      expect(overCap.body.error.code).toBe("FILEFN_BODY_TOO_LARGE");
+
+      const atCapPadding = 64 * 1024 - JSON.stringify(body(0)).length;
+      expect(JSON.stringify(body(atCapPadding)).length).toBe(64 * 1024);
+      const atCap = await request(testApp.app, "/files/upload/init", {
+        method: "POST",
+        headers: user.headers,
+        body: body(atCapPadding)
+      });
+      expect(atCap.status, JSON.stringify(atCap.body)).toBe(200);
+    }
+  );
+
   it("allows FileFn preflights from product origins only", async () => {
     const preflight = (origin: string) =>
       testApp.app.request(`${AUTHORITY}/files/upload/init`, {
@@ -641,21 +790,24 @@ describe("account service /files", () => {
       [`/files/proxy/share-links/${token}/download`, {}]
     ];
     for (const [path, headers] of downloads) {
-      const response = await testApp.app.request(`${AUTHORITY}${path}`, { headers });
-      expect(response.status, path).toBe(200);
-      expect(response.headers.get("content-type"), path).toBe("image/svg+xml");
-      expect(response.headers.get("x-content-type-options"), path).toBe("nosniff");
-      expect(response.headers.get("content-security-policy"), path).toBe(
-        "sandbox; default-src 'none'"
-      );
-      expect(response.headers.get("content-disposition"), path).toBe("attachment");
-      expect(new Uint8Array(await response.arrayBuffer()), path).toEqual(svg);
+      await expectSandboxedSvgDownload(testApp.app, path, headers, "image.svg", svg);
     }
 
     const metadata = await request(testApp.app, `/files/${fileId}`, { headers: owner.headers });
     expect(metadata.status).toBe(200);
     expect(metadata.response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(metadata.response.headers.get("content-disposition")).toBeNull();
+  });
+
+  it("serves an SVG declared with media type parameters only as a sandboxed attachment", async () => {
+    const owner = await signUpBearer(testApp.app);
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const declared = { fileName: "charset.svg", mimeType: "image/svg+xml; charset=utf-8", bytes: svg };
+    const { fileId, versionId } = await uploadFile(testApp, owner, declared);
+
+    for (const path of [`files/${fileId}`, `files/${fileId}/versions/${versionId}`]) {
+      await expectSandboxedSvgDownload(testApp.app, `/files/proxy/${path}/download`, owner.headers, declared.fileName, svg);
+    }
   });
 
   it("keeps share tokens out of request logs and debug-sink payloads", async () => {

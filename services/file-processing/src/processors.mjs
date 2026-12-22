@@ -1,6 +1,7 @@
 import {
   createOCRProcessor,
   createPdfPreviewProcessor,
+  createSvgRasterProcessor,
   createThumbnailProcessor
 } from '@filefn/processing';
 import sharp from 'sharp';
@@ -59,6 +60,8 @@ export function unsupportedNucleumProcessing(codecs) {
  * `NUCLEUM_PROCESSOR_DESCRIPTORS`:
  *
  * - `thumbnail`: a 512 px WebP `thumbnail-medium` of an image;
+ * - `svg-raster`: PNG `thumbnail-small`, `-medium`, `-large` and
+ *   `render-full` rasters of an SVG, which FileFn renders it from;
  * - `pdf-preview`: a 512 px WebP preview of a PDF's first page, failing
  *   instead of recording a placeholder when the page cannot be rendered;
  * - `heic-convert`: a HEIC or HEIF photo as a PNG `converted` image and its
@@ -86,6 +89,7 @@ export function createNucleumProcessors(options = {}) {
   ];
   const processors = [
     createThumbnailProcessor({ sizes: [SIZE], format: 'webp', quality: THUMBNAIL_QUALITY }),
+    createSvgRasterProcessor(),
     codecs.pdf && createRenderedPdfPreviewProcessor(),
     codecs.heic && createHeicConversionProcessor(),
     createImageAndPdfOcrProcessor({ language, provider: options.ocrProvider, supportedMimeTypes: ocrMimeTypes })

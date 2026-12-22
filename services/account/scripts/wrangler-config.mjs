@@ -1,8 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/**
+ * What a rendered config is for: `deploy` (the default) is the full config;
+ * `bundle` is a `wrangler deploy --dry-run` that only builds the Worker
+ * bundles, so it leaves out the processing container image, which needs
+ * Docker; `remote-preview` is `wrangler dev --remote`, which supports neither
+ * Queues nor Containers, so its Workers process files in `local` mode.
+ */
+export const WRANGLER_CONFIG_TARGETS = ['deploy', 'bundle', 'remote-preview'];
+
+/**
+ * Writes the config to `.wrangler/wrangler.<env>.<target>.toml` (or
+ * `wrangler.<env>.<target>.with-routes.toml`) and returns its path. Each
+ * target has its own file, so a dry run never reads a config a concurrent
+ * deploy rendered; the file is replaced by rename, so a concurrent render
+ * never leaves it half written.
+ */
 export function renderWranglerConfig(serviceRoot, config, environment, options = {}) {
   const includeRoutes = options.includeRoutes === true;
+  const target = wranglerConfigTarget(options.target);
   const outputDir = path.join(serviceRoot, '.wrangler');
   fs.mkdirSync(outputDir, { recursive: true });
   const generatedConfig = {
@@ -11,16 +28,20 @@ export function renderWranglerConfig(serviceRoot, config, environment, options =
   };
   const source = renderConfig(generatedConfig, environment, {
     includeRoutes,
-    localHttpsPort: options.localHttpsPort
+    localHttpsPort: options.localHttpsPort,
+    target
   });
-  const suffix = includeRoutes ? 'with-routes' : 'deploy';
+  const suffix = includeRoutes ? `${target}.with-routes` : target;
   const outputPath = path.join(outputDir, `wrangler.${environment}.${suffix}.toml`);
-  fs.writeFileSync(outputPath, source);
+  const pendingPath = `${outputPath}.${process.pid}.tmp`;
+  fs.writeFileSync(pendingPath, source);
+  fs.renameSync(pendingPath, outputPath);
   return outputPath;
 }
 
 export function renderConfig(config, environment, options = {}) {
   const includeRoutes = options.includeRoutes === true;
+  const target = wranglerConfigTarget(options.target);
   const envConfig = readEnvironment(config, environment);
   const lines = [
     kv('name', config.workerNamePrefix ?? 'nucleus-account'),
@@ -43,7 +64,8 @@ export function renderConfig(config, environment, options = {}) {
     lines.push(
       ...renderRegionalEnvironment(config, environment, regionId, {
         includeRoutes,
-        localHttpsPort: options.localHttpsPort
+        localHttpsPort: options.localHttpsPort,
+        target
       }),
       ''
     );
@@ -182,7 +204,8 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   if (envConfig.filefnR2Bucket) {
     lines.push(kv('FILEFN_R2_BUCKET', fileFnR2Bucket(envConfig, regionId)));
   }
-  const processingMode = fileProcessingMode(config, environment);
+  const configuredMode = fileProcessingMode(config, environment);
+  const processingMode = options.target === 'remote-preview' ? 'local' : configuredMode;
   lines.push(kv('FILEFN_PROCESSING_MODE', processingMode));
 
   for (const [provider, redirectUris] of oauthRedirectUris) {
@@ -239,13 +262,20 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   lines.push(header(`env.${wranglerEnv}.triggers`));
   lines.push(array('crons', [FILE_CLEANUP_CRON]));
   if (processingMode !== 'local') {
-    lines.push('', ...renderFileProcessing(config, environment, regionId, wranglerEnv));
+    lines.push('', ...renderFileProcessing(config, environment, regionId, wranglerEnv, options.target !== 'bundle'));
   }
   return lines;
 }
 
 /** Hourly cron that runs the expired upload session and file deletion cleanup. */
 export const FILE_CLEANUP_CRON = '0 * * * *';
+
+function wranglerConfigTarget(target = 'deploy') {
+  if (!WRANGLER_CONFIG_TARGETS.includes(target)) {
+    throw new Error(`Wrangler config target must be one of ${WRANGLER_CONFIG_TARGETS.join(', ')}, got ${JSON.stringify(target)}`);
+  }
+  return target;
+}
 
 /** File processing modes an environment's `fileProcessingMode` may name. */
 export const FILE_PROCESSING_MODES = ['local', 'remote', 'both'];
@@ -294,9 +324,10 @@ export function fileProcessingQueueNames(config, environment, regionId) {
  * A region's remote processing: the queue producer FileFn enqueues jobs on,
  * the consumer that forwards them to the container, the container and its
  * Durable Object, and the Secrets Store binding of the region's FileFn
- * database URL the container connects to.
+ * database URL the container connects to. Without `includeContainerImage`
+ * the container's image entry is left out, so nothing builds it.
  */
-function renderFileProcessing(config, environment, regionId, wranglerEnv) {
+function renderFileProcessing(config, environment, regionId, wranglerEnv, includeContainerImage) {
   const { queue, deadLetterQueue } = fileProcessingQueueNames(config, environment, regionId);
   const consumer = FILE_PROCESSING_CONSUMER;
   const lines = [
@@ -312,13 +343,17 @@ function renderFileProcessing(config, environment, regionId, wranglerEnv) {
     number('retry_delay', consumer.retryDelaySeconds),
     kv('dead_letter_queue', deadLetterQueue),
     '',
-    arrayHeader(`env.${wranglerEnv}.containers`),
-    kv('class_name', 'FileProcessingContainer'),
-    kv('image', FILE_PROCESSING_IMAGE),
-    kv('image_build_context', FILE_PROCESSING_IMAGE_BUILD_CONTEXT),
-    number('max_instances', 1),
-    kv('instance_type', 'standard-1'),
-    '',
+    ...(includeContainerImage
+      ? [
+          arrayHeader(`env.${wranglerEnv}.containers`),
+          kv('class_name', 'FileProcessingContainer'),
+          kv('image', FILE_PROCESSING_IMAGE),
+          kv('image_build_context', FILE_PROCESSING_IMAGE_BUILD_CONTEXT),
+          number('max_instances', 1),
+          kv('instance_type', 'standard-1'),
+          ''
+        ]
+      : []),
     arrayHeader(`env.${wranglerEnv}.durable_objects.bindings`),
     kv('name', 'FILEFN_PROCESSING_CONTAINER'),
     kv('class_name', 'FileProcessingContainer'),

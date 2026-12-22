@@ -21,6 +21,15 @@ export const CONVERTED_KIND = 'converted';
 /** Kind of the text recognized in an image (HEIC photos through their PNG) or a PDF. */
 export const OCR_TEXT_KIND = 'ocr-text';
 
+/**
+ * Kinds of the PNG rasters FileFn renders an SVG from (its thumbnail, preview
+ * and full views); the SVG original is only ever served as an attachment.
+ */
+export const SVG_RASTER_KINDS = ['thumbnail-small', 'thumbnail-medium', 'thumbnail-large', 'render-full'];
+
+/** Media types the SVG raster processor accepts. */
+export const SVG_MIME_TYPES = ['image/svg+xml'];
+
 export const HEIC_MIME_TYPES = ['image/heic', 'image/heif'];
 
 export const THUMBNAIL_MIME_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif', 'image/tiff'];
@@ -32,6 +41,7 @@ export const PDF_MIME_TYPES = ['application/pdf'];
 /** Each processor's name, the content types it reads and the kinds it writes. */
 export const NUCLEUM_PROCESSOR_DESCRIPTORS = Object.freeze([
   Object.freeze({ name: 'thumbnail', supportedMimeTypes: THUMBNAIL_MIME_TYPES, artifactKinds: [THUMBNAIL_KIND] }),
+  Object.freeze({ name: 'svg-raster', supportedMimeTypes: SVG_MIME_TYPES, artifactKinds: SVG_RASTER_KINDS }),
   Object.freeze({ name: 'pdf-preview', supportedMimeTypes: PDF_MIME_TYPES, artifactKinds: [PDF_PREVIEW_KIND] }),
   Object.freeze({ name: 'heic-convert', supportedMimeTypes: HEIC_MIME_TYPES, artifactKinds: [CONVERTED_KIND, THUMBNAIL_KIND] }),
   Object.freeze({
