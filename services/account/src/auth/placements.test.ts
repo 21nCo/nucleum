@@ -12,10 +12,12 @@ import {
 } from '../lookup/placements.js';
 import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import {
+  createAccountTestHarness,
   createMultiRegionAccountHarness,
   type AccountTestHarness,
   type MultiRegionAccountTestHarness
 } from '../testing/harness.js';
+import { createInMemoryRegionLookupStore } from '../testing/memory-lookup.js';
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -274,7 +276,7 @@ describe('account-service identity and personal access token placements', () => 
     expect(credential?.passwordHash).toMatch(/^scrypt\$16384\$8\$1\$/);
   });
 
-  it('retires token placements on account deletion and tombstones the identity placement in its purge', async () => {
+  it('retires token placements on account deletion and tombstones the identity placement later when the store was down', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00.000Z') });
     multiRegion = createMultiRegionAccountHarness();
     const { primary: us, regionLookupStore } = multiRegion;
@@ -295,21 +297,25 @@ describe('account-service identity and personal access token placements', () => 
     expect(await directory.get(user.userId)).toMatchObject({ state: 'active', regionId: 'us' });
     expect(await credentialIndex.resolve(hash)).toMatchObject({ identityKey: user.userId });
 
+    const compareAndSet = regionLookupStore.compareAndSet!.bind(regionLookupStore);
+    const failing = vi
+      .spyOn(regionLookupStore, 'compareAndSet')
+      .mockImplementation(async (input) => {
+        if (input.key.startsWith('authfn:placement:')) throw new Error('lookup store unavailable');
+        return compareAndSet(input);
+      });
     const deleted = await callRegion(us, usAuthority, '/auth/account', {
       method: 'DELETE',
       headers: user.headers
     });
     expect(deleted.status).toBe(200);
     expect(await credentialIndex.resolve(hash)).toBeNull();
+    expect(await directory.get(user.userId)).toMatchObject({ state: 'active' });
 
     expect((await us.services.runAccountPurges()).waiting).toBe(1);
     vi.setSystemTime(Date.now() + 16 * MINUTE_MS);
-    const failing = vi
-      .spyOn(regionLookupStore, 'compareAndSet')
-      .mockRejectedValue(new Error('lookup store unavailable'));
     expect((await us.services.runAccountPurges()).retrying).toBe(1);
     failing.mockRestore();
-    expect(await directory.get(user.userId)).toMatchObject({ state: 'active' });
 
     vi.setSystemTime(Date.now() + 60 * MINUTE_MS);
     expect((await us.services.runAccountPurges()).purged).toBe(1);
@@ -318,5 +324,43 @@ describe('account-service identity and personal access token placements', () => 
       state: 'tombstoned',
       epoch: 2
     });
+  });
+
+  it('tombstones the identity placement with the account deletion when the lookup store is up', async () => {
+    multiRegion = createMultiRegionAccountHarness();
+    const { primary: us, regionLookupStore } = multiRegion;
+    const authority = us.regions[0]!.authority;
+    const user = await signUpPassword(us, authority, `gone-user-${randomUUID()}@example.test`);
+    const deleted = await callRegion(us, authority, '/auth/account', {
+      method: 'DELETE',
+      headers: user.headers
+    });
+    expect(deleted.status).toBe(200);
+    expect(await createAccountPlacementDirectory(regionLookupStore).get(user.userId))
+      .toMatchObject({ state: 'tombstoned', regionId: 'us' });
+  });
+
+  it("records the service's region for a sign-up through a host no region lists", async () => {
+    const regionLookupStore = createInMemoryRegionLookupStore();
+    const regions = ['us', 'eu'].map((regionId) => ({
+      regionId,
+      authority: `http://${regionId}.account.test`,
+      hosts: [`${regionId}.account.test`]
+    }));
+    const eu = createAccountTestHarness({
+      regionId: 'eu',
+      authority: 'http://eu.account.test',
+      regions,
+      regionLookupStore,
+      enableRateLimit: false
+    });
+    const user = await signUpPassword(
+      eu,
+      'http://eu-worker.example.test',
+      `unlisted-host-${randomUUID()}@example.test`
+    );
+    expect(await createAccountPlacementDirectory(regionLookupStore).get(user.userId))
+      .toMatchObject({ state: 'active', regionId: 'eu' });
+    await eu.reset();
   });
 });

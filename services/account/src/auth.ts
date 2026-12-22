@@ -77,6 +77,8 @@ export function withOAuthEmailLinkingPolicy(
 
 export interface CreateAccountAuthInput {
   database: Adapter;
+  /** Region of this service, recorded in the identity placements it writes. */
+  regionId: string;
   stores: RuntimeStores;
   delivery: AuthFnDeliveryProvider;
   deliveryMessage?: AuthFnDeliveryMessageResolver;
@@ -191,7 +193,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         encryptionKeyResolver: input.twoFactorKeyResolver
       },
       ...(placementDirectory
-        ? { nucleusPlacements: { directory: placementDirectory } }
+        ? { nucleusPlacements: { directory: placementDirectory, regionId: input.regionId } }
         : {})
     }
   });

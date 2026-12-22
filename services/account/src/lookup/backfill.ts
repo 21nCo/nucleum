@@ -1,7 +1,6 @@
 import {
   authfn,
   AuthFnConfigError,
-  type AuthFnRegionProfileRecord,
   type AuthFnRuntimeConfig,
   type AuthFnUserRecord
 } from 'authfn';
@@ -49,15 +48,19 @@ export interface AccountPlacementBackfillResult {
     retired: number;
   };
   credentials: AuthFnCredentialPlacementBackfillResult;
+  /** Counts of the second credential pass, which retires tokens revoked during the first. */
+  credentialRecheck: AuthFnCredentialPlacementBackfillResult;
 }
 
 /**
  * Idempotently backfills one region's AuthFn identity placements (every user)
  * and credential placements (every personal access token) into the shared
- * lookup store. Every Worker of the region must already run a release that
- * writes placements: revoking a token there leaves a retired record in the
- * index, and the index refuses a backfill write that read the token as live
- * before it was revoked.
+ * lookup store. The region is the one whose database is read, whatever region
+ * a user's profile names. Every Worker of the region must already run a
+ * release that writes placements: revoking a token there leaves a retired
+ * record in the index, which refuses a write that read the token as live. The
+ * credentials are scanned twice, so a token revoked during the first pass is
+ * retired even when its own retirement did not reach the lookup store.
  */
 export async function backfillAccountPlacements(
   input: BackfillAccountPlacementsInput
@@ -96,8 +99,9 @@ export async function backfillAccountPlacements(
     })
   };
   const credentials = await backfillAuthFnCredentialPlacements(runtimeConfig, { now, pageSize });
+  const credentialRecheck = await backfillAuthFnCredentialPlacements(runtimeConfig, { now, pageSize });
 
-  return { regionId, identities, credentials };
+  return { regionId, identities, credentials, credentialRecheck };
 }
 
 async function backfillIdentityPlacements(input: {
@@ -124,18 +128,10 @@ async function backfillIdentityPlacements(input: {
       return counts;
     }
 
-    const profiles = await input.database.findMany<AuthFnRegionProfileRecord>({
-      model: 'region_profiles',
-      where: [{ field: 'userId', operator: 'in', value: users.map((user) => user.id) }],
-      namespace: input.namespace
-    });
-    const regionByUserId = new Map(profiles.map((profile) => [profile.userId, profile.regionId]));
-
     for (const user of users) {
-      const homeRegionId = regionByUserId.get(user.id)?.trim() || input.regionId;
       const outcome = await ensureAccountIdentityPlacement(input.placementDirectory, {
         userId: user.id,
-        regionId: homeRegionId,
+        regionId: input.regionId,
         now: input.now
       });
       if (outcome.status === 'inserted') {
@@ -147,7 +143,7 @@ async function backfillIdentityPlacements(input: {
         if (!current) {
           await tombstoneAccountIdentityPlacement(input.placementDirectory, {
             userId: user.id,
-            regionId: homeRegionId,
+            regionId: input.regionId,
             now: input.now
           });
           counts.retired += 1;

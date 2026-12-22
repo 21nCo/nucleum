@@ -624,8 +624,10 @@ database reached through a pinned CA, also set
 only, and running it again changes nothing. `conflicts` counts users whose
 placement another region already holds.
 
-A deleted account's identity placement is tombstoned by its hourly account
-purge, which retries until the lookup store accepts it.
+Deleting an account tombstones its identity placement. If the lookup store is
+down at that moment, the Worker's hourly account purge repeats the tombstone
+until it succeeds. The Node service does not run account purges, so there the
+placement stays active until a purge runs for its region.
 
 ### Password hash cost
 

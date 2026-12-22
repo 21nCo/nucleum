@@ -87,8 +87,8 @@ async function seedRegionDatabase(
     data: {
       id: 'region_a',
       userId: 'user_a',
-      regionId: 'insouth',
-      authority: 'https://account-insouth.example.test',
+      regionId: 'useast',
+      authority: 'https://account-useast.example.test',
       domain: '.example.test',
       createdAt: now,
       updatedAt: now
@@ -223,6 +223,17 @@ describe('backfillAccountPlacements', () => {
         skipped: {
           'expired:api_key': 1
         }
+      },
+      credentialRecheck: {
+        indexed: 0,
+        unchanged: 2,
+        retired: 0,
+        conflicts: 0,
+        removed: 0,
+        skipped: {
+          'revoked:api_key': 1,
+          'expired:api_key': 1
+        }
       }
     });
 
@@ -274,7 +285,7 @@ describe('backfillAccountPlacements', () => {
       pageSize: 1
     });
 
-    expect(second).toEqual({
+    expect(second).toMatchObject({
       regionId: 'insouth',
       identities: {
         inserted: 0,
@@ -298,7 +309,10 @@ describe('backfillAccountPlacements', () => {
     expect(await lookup.snapshot()).toEqual(snapshotAfterFirst);
   });
 
-  it('leaves no routable placement when a token is revoked while the backfill runs', async () => {
+  it.each([
+    ['reaches', true],
+    ['does not reach', false]
+  ])('leaves no routable placement when a token is revoked mid-run and its retirement %s the store', async (_case, retires) => {
     const fixedNow = new Date('2026-12-20T12:00:00.000Z');
     const database = memoryAdapter({ debug: false });
     const fixture = await seedRegionDatabase(database, fixedNow);
@@ -312,6 +326,7 @@ describe('backfillAccountPlacements', () => {
         where: [{ field: 'id', operator: 'eq', value: 'key_1_live' }],
         data: { revokedAt: fixedNow, updatedAt: fixedNow }
       });
+      if (!retires) return;
       await retireAuthFnCredentialPlacement(
         {
           index: createAccountCredentialPlacementIndex(lookup.store, { now: () => fixedNow }),
@@ -336,7 +351,7 @@ describe('backfillAccountPlacements', () => {
 
     const first = await run();
     expect(revoked).toBe(true);
-    expect(first.credentials.indexed).toBe(1);
+    expect(first.credentialRecheck.retired).toBe(retires ? 0 : 1);
 
     const index = createAccountCredentialPlacementIndex(lookup.store, { now: () => fixedNow });
     expect(await index.resolve(fixture.liveHash)).toBeNull();

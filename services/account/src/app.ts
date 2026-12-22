@@ -290,6 +290,7 @@ export function buildAccountServices(
           ...integrations.authRateLimit
         };
   const auth = createAccountAuth({
+    regionId,
     database: infra.database,
     stores: infra.stores,
     delivery:

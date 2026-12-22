@@ -51,8 +51,9 @@ export interface CreateAccountPurgesInput {
   /** True while AuthFn still holds the account; a purge never runs for a live account. */
   accountExists: (principalId: string) => Promise<boolean>;
   /**
-   * Tombstones the account's identity placement once its data is gone; a
-   * rejection keeps the purge queued.
+   * Tombstones the account's identity placement. A rejection keeps the purge
+   * queued but does not hold up the data cleanup, and a failed cleanup does
+   * not hold up the tombstone.
    */
   retireIdentityPlacement?: (principalId: string) => Promise<void>;
   /** Receives purge failures; it must not throw. */
@@ -210,6 +211,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         });
         return 'waiting';
       }
+      const placement = await Promise.allSettled([input.retireIdentityPlacement?.(principalId)]);
       await eraseUntilEmpty(String(row.namespace));
       if (!(await deleteOwnedFiles(principalId, budget))) {
         await settleClaimed(database, claimed, { nextAttemptAt: now() });
@@ -219,7 +221,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
-      await input.retireIdentityPlacement?.(principalId);
+      if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
     } catch (error) {
