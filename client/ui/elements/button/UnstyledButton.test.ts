@@ -21,13 +21,13 @@ describe("UnstyledButton", () => {
     });
 
     const button = screen.getByRole("button", { name: "Select date" });
-    expect(button).toHaveAttribute("type", "button");
-    expect(button).toHaveAttribute("data-date-key", "2026-12-20");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("data-date-key")).toBe("2026-12-20");
     expect(button.className).toBe("calendar-tile");
     expect(attached).toHaveBeenCalledWith(button);
 
     button.focus();
-    expect(button).toHaveFocus();
+    expect(document.activeElement).toBe(button);
     await fireEvent.keyDown(button, { key: "Enter" });
     await fireEvent.click(button);
     expect(onkeydown).toHaveBeenCalledOnce();
