@@ -279,6 +279,7 @@ const changedEnumContracts = new Map([
           DATA_SETTINGS: "data-settings",
           CALENDAR_SETTINGS: "calendar-settings",
           APPEARANCE_SETTINGS: "appearance-settings",
+          SWITCH_APPEARANCE_PROFILE: "switch-appearance-profile",
           DATETIME_SETTINGS: "datetime-settings",
           SHORTCUTS: "shortcuts",
           ACCESSIBILITY: "accessibility",

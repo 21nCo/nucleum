@@ -14,9 +14,6 @@
 
   let name = $state(initialName);
   let container = $state<HTMLDivElement | undefined>();
-  // TextInput submits on Enter keyup. An editor opened by an Enter keydown
-  // elsewhere (such as a menu item) receives that key's keyup, so only an
-  // Enter that was also pressed down inside the editor submits.
   let isEnterPressedInside = false;
   let isEscapeComposing = false;
   let isSubmitting = $state(false);
@@ -38,6 +35,7 @@
     }
   }
 
+  /** Ignores the Enter keyup from a keydown that opened the editor elsewhere. */
   function submitOnEnter() {
     if (!isEnterPressedInside) return;
     isEnterPressedInside = false;

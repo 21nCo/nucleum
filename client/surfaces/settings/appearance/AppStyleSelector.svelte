@@ -5,6 +5,7 @@
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
+  import { APP_STYLE_LABELS } from "./app-style-labels";
 
   let {
     label = "App style",
@@ -18,11 +19,7 @@
     onSelect?: ((style: AppStyle) => void) | undefined;
   } = $props();
 
-  const options = [
-    { style: AppStyle.Boxed, label: "Boxed" },
-    { style: AppStyle.Semi, label: "Semi-rounded" },
-    { style: AppStyle.Rounded, label: "Rounded" }
-  ];
+  const styles = Object.values(AppStyle);
 </script>
 
 <FormControlLabelWrapper props={{ label, orientation: Orientation.Vertical }}>
@@ -35,13 +32,13 @@
     aria-label={label}
     data-testid="app-style-selector"
   >
-    {#each options as option (option.style)}
+    {#each styles as style (style)}
       <AppStyleSelectorItem
-        style={option.style}
-        label={option.label}
+        {style}
+        label={APP_STYLE_LABELS[style]}
         {size}
-        isActive={option.style === selected}
-        onclick={() => onSelect?.(option.style)}
+        isActive={style === selected}
+        onclick={() => onSelect?.(style)}
       />
     {/each}
   </div>

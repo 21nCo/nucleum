@@ -6,9 +6,9 @@ import { Action } from "@nucleum/client/config/action.enum";
 import { Embed } from "@nucleum/client/runtime/context.type";
 import DataSettings from "@nucleum/surfaces/settings/DataSettings.svelte";
 import OfflineStatusModal from "@nucleum/surfaces/settings/sync/OfflineStatusModal.svelte";
+import AppearanceProfileSearchResultItem from "@nucleum/surfaces/settings/appearance/AppearanceProfileSearchResultItem.svelte";
 import { get } from "svelte/store";
 import {
-  SWITCH_APPEARANCE_PROFILE_ACTION,
   appearanceProfiles,
   applyAppearanceProfile,
   type AppearanceProfile
@@ -32,22 +32,27 @@ export const settingsCommands = {
     }
   },
   switch_appearance_profile: {
-    action: SWITCH_APPEARANCE_PROFILE_ACTION,
+    action: Action.SWITCH_APPEARANCE_PROFILE,
     type: ActionType.SEARCH_CMD,
     label: "Switch appearance profile",
     cmdLabel: "Switch appearance profile",
     icon: "palette",
     searchActionParams: {
       placeholder: "select an appearance profile",
+      searchResultComponent: AppearanceProfileSearchResultItem,
       searchCallback: async (search: string) => {
         const query = search.trim().toLowerCase();
-        return get(appearanceProfiles)
-          .profiles.filter((profile) =>
-            profile.name.toLowerCase().includes(query)
-          )
-          .map((profile) => ({ ...profile, label: profile.name }));
+        const { profiles, applied } = get(appearanceProfiles);
+        return profiles
+          .filter((profile) => profile.name.toLowerCase().includes(query))
+          .map((profile) => ({
+            ...profile,
+            label: profile.name,
+            isApplied: applied?.id === profile.id
+          }));
       },
       callback: (profile: AppearanceProfile) => {
+        if (get(appearanceProfiles).applied?.id === profile.id) return;
         applyAppearanceProfile(profile.id);
       }
     }

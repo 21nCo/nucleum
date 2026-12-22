@@ -94,7 +94,7 @@
         role="status"
       >
         <span class="text-b2 text-fgs2"
-          >You changed <b class="text-fgs1">{applied.name}</b>.</span
+          >You changed '<b class="text-fgs1">{applied.name}</b>'</span
         >
         <div class="flex flex-wrap gap-2">
           {#if !applied.isBuiltIn}

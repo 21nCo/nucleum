@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { ensureInAppOnHome } from "../../utils/helpers";
+import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
 import { openSettings } from "../../utils/settings";
 
 async function openAppearanceProfiles(page: Page) {
@@ -18,6 +18,14 @@ async function closeAppearance(page: Page) {
   await expect(page.getByTestId("appearance-profiles")).toBeHidden({
     timeout: 5_000
   });
+}
+
+/** Reloads the app and reopens Appearance. */
+async function reloadAppearanceProfiles(page: Page) {
+  await closeAppearance(page);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ensureInAppOnHome(page);
+  return openAppearanceProfiles(page);
 }
 
 function appStyleOption(page: Page, style: string) {
@@ -57,8 +65,10 @@ test.describe("settings - appearance profiles @settings", () => {
     ).toBeHidden();
 
     await appStyleOption(page, otherStyle).click();
+    const modified = profiles.getByTestId("appearance-profile-modified");
+    await expect(modified).toBeVisible();
     await expect(
-      profiles.getByTestId("appearance-profile-modified")
+      modified.getByText(`You changed '${name}'`, { exact: true })
     ).toBeVisible();
 
     await profiles.getByTestId("appearance-profile-update").click();
@@ -66,11 +76,7 @@ test.describe("settings - appearance profiles @settings", () => {
       profiles.getByTestId("appearance-profile-modified")
     ).toBeHidden();
 
-    await closeAppearance(page);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await ensureInAppOnHome(page);
-
-    profiles = await openAppearanceProfiles(page);
+    profiles = await reloadAppearanceProfiles(page);
     const reloadedChip = profiles
       .getByTestId("appearance-profile-option")
       .filter({ hasText: name });
@@ -96,10 +102,15 @@ test.describe("settings - appearance profiles @settings", () => {
     await expect(nameInput).toBeVisible();
     await expect(nameInput).toHaveValue(name);
     await expect
-      .poll(() =>
-        nameInput.evaluate((input: HTMLInputElement) =>
-          input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0)
-        )
+      .poll(
+        () =>
+          nameInput.evaluate((input: HTMLInputElement) =>
+            input.value.slice(
+              input.selectionStart ?? 0,
+              input.selectionEnd ?? 0
+            )
+          ),
+        { message: "Rename should select the current profile name" }
       )
       .toBe(name);
     await expect(
@@ -111,9 +122,10 @@ test.describe("settings - appearance profiles @settings", () => {
     await page.keyboard.type(renamed);
     await page.keyboard.press("Enter");
     await expect(nameInput).toBeHidden();
-    const renamedChip = profiles
-      .getByTestId("appearance-profile-option")
-      .filter({ hasText: renamed });
+    const renamedChip = profiles.getByTitle(renamed, { exact: true });
+    await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
+
+    profiles = await reloadAppearanceProfiles(page);
     await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
 
     await profiles
@@ -124,6 +136,85 @@ test.describe("settings - appearance profiles @settings", () => {
       .click();
     await page.locator('[data-context-menu-item-id="delete"]').click();
     await expect(reloadedChip).toHaveCount(0);
+    await expect(renamedChip).toHaveCount(0);
+
+    await reloadAppearanceProfiles(page);
+    await expect(renamedChip).toHaveCount(0);
+
+    await appStyleOption(page, originalStyle).click();
+    await expect(appStyleOption(page, originalStyle)).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await closeAppearance(page);
+  });
+
+  test("command bar labels the applied profile and keeps unsaved edits when re-selected", async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+    await ensureInAppOnHome(page);
+    const name = `E2E cmd profile ${Date.now()}`;
+
+    let profiles = await openAppearanceProfiles(page);
+    const originalStyle =
+      (await page
+        .locator('[data-testid="app-style-option"][aria-pressed="true"]')
+        .first()
+        .getAttribute("data-app-style-option")) ?? "boxed";
+    const otherStyle = originalStyle === "rounded" ? "boxed" : "rounded";
+
+    await profiles.getByTestId("appearance-profile-save-new").click();
+    await page.getByTestId("appearance-profile-name").fill(name);
+    await page.getByTestId("appearance-profile-name").press("Enter");
+    const chip = profiles.getByTitle(name, { exact: true });
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+
+    await appStyleOption(page, otherStyle).click();
+    const modified = profiles.getByTestId("appearance-profile-modified");
+    await expect(
+      modified.getByText(`You changed '${name}'`, { exact: true })
+    ).toBeVisible();
+    await closeAppearance(page);
+
+    await runCommand(page, "Switch appearance profile", "click");
+    const appliedRow = page
+      .getByTestId("appearance-profile-command-result")
+      .filter({ hasText: name });
+    await expect(appliedRow).toBeVisible({ timeout: 10_000 });
+    await expect(appliedRow).toHaveAttribute("data-applied", "true");
+    await expect(appliedRow.getByText("Applied", { exact: true })).toBeVisible();
+
+    const defaultRow = page
+      .getByTestId("appearance-profile-command-result")
+      .filter({ hasText: "Default" });
+    await expect(defaultRow).toHaveAttribute("data-applied", "false");
+    await expect(defaultRow.getByText("Applied", { exact: true })).toHaveCount(
+      0
+    );
+
+    await appliedRow.click();
+    await expect(page.getByTestId("modal-CMD")).toBeHidden({ timeout: 5_000 });
+
+    profiles = await openAppearanceProfiles(page);
+    await expect(appStyleOption(page, otherStyle)).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(
+      profiles
+        .getByTestId("appearance-profile-modified")
+        .getByText(`You changed '${name}'`, { exact: true })
+    ).toBeVisible();
+
+    await profiles
+      .locator(`[data-profile-id]`)
+      .filter({ hasText: name })
+      .locator("..")
+      .getByTestId("appearance-profile-menu")
+      .click();
+    await page.locator('[data-context-menu-item-id="delete"]').click();
+    await expect(chip).toHaveCount(0);
     await appStyleOption(page, originalStyle).click();
     await expect(appStyleOption(page, originalStyle)).toHaveAttribute(
       "aria-pressed",
