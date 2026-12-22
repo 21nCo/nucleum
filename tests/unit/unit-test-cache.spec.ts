@@ -28,7 +28,8 @@ it("never answers the unit test task from a saved result", () => {
         cwd: root,
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
-        timeout: 20_000
+        timeout: 20_000,
+        killSignal: "SIGKILL"
       }
     );
     const { tasks } = JSON.parse(output) as DryRun;
