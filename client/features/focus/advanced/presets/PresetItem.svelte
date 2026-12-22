@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { activeSession } from "@nucleum/features/focus/session.store";
   import {
     SessionCompositionType,
@@ -49,7 +50,7 @@
 </script>
 
 {#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
-  <button
+  <UnstyledButton
     class={cn(
       "relative flex items-center gap-2 px-2 2k:px-3 py-4 rounded-md userdata",
       {
@@ -119,5 +120,5 @@
         />
       </span>
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}
