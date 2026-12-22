@@ -24,6 +24,10 @@ const offlineTest = test.extend({
   storageState: { cookies: [], origins: [] }
 });
 
+const offlineSeededTest = seededTest.extend({
+  storageState: { cookies: [], origins: [] }
+});
+
 function isNucleumProject(projectName: string) {
   return projectName === Product.NUCLEUM;
 }
@@ -63,6 +67,17 @@ async function expectCalendarChordOpensFromLibrary(
   await page.keyboard.press("g");
   await page.keyboard.press("c");
   await expect(calendar).toBeVisible();
+}
+
+/** Starts an offline session in the test's own context and opens Calendar. */
+async function openCalendarOffline(page: import("@playwright/test").Page) {
+  await page.addInitScript(ensureOfflineSessionId);
+  await expect(async () => {
+    await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+  }).toPass({ intervals: [250, 500, 1_000], timeout: 30_000 });
+  await expect(
+    page.getByTestId(/^calendar-layout-(classic|bird)$/)
+  ).toBeVisible({ timeout: 45_000 });
 }
 
 async function closeSettings(page: import("@playwright/test").Page) {
@@ -822,7 +837,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await closeSettings(page);
   });
 
-  test("Keyboard shortcuts: See hot keys - open, verify list, close modals, then run each hot key and verify", async ({
+  offlineTest("Keyboard shortcuts: See hot keys - open, verify list, close modals, then run each hot key and verify", async ({
     page
   }, testInfo) => {
     test.skip(
@@ -830,7 +845,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared hot-key matrix is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await openCalendarOffline(page);
 
     await openShortcutSettings(page);
 
@@ -1256,7 +1271,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await resetShortcutAndClose(page, "Search", defaultCombo);
   });
 
-  seededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
+  offlineSeededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
     page,
     seed
   }, testInfo) => {
@@ -1265,7 +1280,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared shortcut-customization flow is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await openCalendarOffline(page);
     const panel = page.getByTestId("keyboard-shortcut-settings");
     const modifier = await browserShortcutModifier(page);
     const newCombo = `${modifier}+Shift+Alt+KeyE`;
