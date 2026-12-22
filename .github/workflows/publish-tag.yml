@@ -15,7 +15,8 @@ permissions:
 
 jobs:
   dry-run:
-    name: SDK release dry-run
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'SDK release dry-run (on Depot CI)' || 'SDK release dry-run' }}
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
