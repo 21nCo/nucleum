@@ -34,6 +34,7 @@
     bind:selected={selectedPanel}
     onSelect={onPanelSelection}
     isExpandOnActiveForIcon={true}
+    trackSize={Size.sm}
   />
 {:else}
   <div>

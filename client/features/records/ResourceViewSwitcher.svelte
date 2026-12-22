@@ -13,6 +13,11 @@
   } from "@nucleum/datafn/resource.type";
   import view from "@21n/ui/environment/view.store";
   import ResourcePanelSwitcher from "@nucleum/features/records/ResourcePanelSwitcher.svelte";
+  import ResourcePanelHeader from "@nucleum/features/records/ResourcePanelHeader.svelte";
+  import type { ISelectItem } from "@21n/ui/elements/select/select.type";
+  import { properCase } from "@21n/shared-utils/text.utils";
+  import { isRightPanelView } from "@nucleum/features/records/right-panel-collapse";
+  import { getPanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import ContextZoneContent from "@nucleum/shell/topNav/contextZone/ContextZoneContent.svelte";
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
@@ -30,6 +35,8 @@
     resourceStore,
     panels,
     isConstrainedWidth = false,
+    hasRightPanel = false,
+    isRightPanelCollapsible = true,
     accessMode = undefined,
     onAction = undefined,
     isFloatingHidden = false,
@@ -42,6 +49,13 @@
     resourceStore: Readable<IResourcePageWithPanels>;
     panels: IToggleItem[];
     isConstrainedWidth?: boolean;
+    /**
+     * Whether the page lays its right panel out beside the body, at a wide
+     * width. The views then switch from the top of that panel, not the top bar.
+     */
+    hasRightPanel?: boolean;
+    /** Offers the button that hides the right panel. */
+    isRightPanelCollapsible?: boolean;
     accessMode?: AccessMode;
     onAction?: ((detail: IContextMenuItem["value"]) => void) | undefined;
     /** Hides the floating bar, such as while the content scrolls down. */
@@ -86,6 +100,18 @@
     }
   });
   const contextZonePane = getContextZonePane();
+  const panelHeaderHost = getPanelHeaderHost();
+  /**
+   * Whether the views switch from the top of the right panel. While the
+   * panel is hidden they stay out of the top bar too, until it shows again.
+   */
+  const isPanelHeaderOffered = $derived(
+    !!panelHeaderHost &&
+      isInContextZone &&
+      hasRightPanel &&
+      panels.length > 1 &&
+      !$resourceStore.isInFocusMode
+  );
 
   /** Saves any open editor, then leaves edit mode. */
   function closeEditMode() {
@@ -93,6 +119,41 @@
       $resourceStore.closeEditMode()
     );
   }
+
+  /**
+   * An open view the switcher does not list, such as Side note or Properties
+   * opened from the menu, named and drawn as the menu shows it.
+   */
+  const extraView = $derived.by<ISelectItem | undefined>(() => {
+    const active = $resourceStore.panel;
+    if (
+      !isRightPanelView(active) ||
+      panels.some((panel) => String(panel.value) === active)
+    )
+      return undefined;
+    const item = (contextMenuResolver?.() ?? [])
+      .flatMap((group) => group.items ?? [])
+      .find((menuItem) => String(menuItem.value) === active);
+    return {
+      value: active,
+      label: item?.label ?? properCase(active),
+      icon: item?.icon
+    };
+  });
+
+  /** Closes an extra view, back to the panel's first view. */
+  function closeExtraView() {
+    const first = panels[0]?.value;
+    if (first !== undefined) $resourceStore.switchPanel(String(first));
+  }
+
+  $effect(() => {
+    if (!panelHeaderHost || !isPanelHeaderOffered) return;
+    panelHeaderHost.header = panelHeader;
+    return () => {
+      if (panelHeaderHost.header === panelHeader) panelHeaderHost.header = undefined;
+    };
+  });
 
   $effect(() => {
     if (isInContextZone || panels.length < 2) return;
@@ -113,6 +174,16 @@
     isEnabled={isKeyedMenu}
   />
 {/if}
+{#snippet panelHeader()}
+  <ResourcePanelHeader
+    {panels}
+    {views}
+    {extraView}
+    onCloseExtraView={closeExtraView}
+    isCollapsible={isRightPanelCollapsible}
+  />
+{/snippet}
+
 {#if isInContextZone}
   <ContextZoneContent
     isInlineFallback={false}
@@ -128,6 +199,7 @@
     <ResourcePanelSwitcher
       variant="tabs"
       entryWidth={$contextZoneEntryWidth}
+      isPanelTabsHidden={isPanelHeaderOffered}
       {resourceStore}
       {panels}
       {isConstrainedWidth}

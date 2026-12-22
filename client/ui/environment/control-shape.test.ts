@@ -6,8 +6,10 @@ import { AppStyle, resolveAppStyleTokens } from "@21n/theme/app-style";
 import type { ColorScheme } from "@21n/theme/appearance.type";
 import {
   elementControlShape,
+  cardRadiusClass,
   isBoxedCell,
-  resolveControlShape
+  resolveControlShape,
+  stageRadiusClass
 } from "@21n/ui/environment/control-shape";
 import { syncElementAppearance } from "@21n/ui/environment/element-environment.store";
 
@@ -79,5 +81,20 @@ describe("elementControlShape", () => {
       isFramed: true,
       isRounded: false
     });
+  });
+});
+
+describe("stage and card radii", () => {
+  it("keeps a boxed stage square and rounds framed stages like the page", () => {
+    const pageRadius = "app-framed:rounded-[var(--app-panel-radius)]";
+    expect(stageRadiusClass(resolveControlShape(AppStyle.Boxed))).toBe("");
+    expect(stageRadiusClass(resolveControlShape(AppStyle.Semi))).toBe(pageRadius);
+    expect(stageRadiusClass(resolveControlShape(AppStyle.Rounded))).toBe(pageRadius);
+  });
+
+  it("rounds cards more in the rounded style", () => {
+    expect(cardRadiusClass(resolveControlShape(AppStyle.Boxed))).toBe("rounded-lg");
+    expect(cardRadiusClass(resolveControlShape(AppStyle.Semi))).toBe("rounded-lg");
+    expect(cardRadiusClass(resolveControlShape(AppStyle.Rounded))).toBe("rounded-2xl");
   });
 });

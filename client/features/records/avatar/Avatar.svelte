@@ -51,6 +51,7 @@
   function hasAvatarPreview(avatarValue: IAvatar | undefined) {
     if (!avatarValue || objIsEmpty(avatarValue)) return false;
     return (
+      ("set" in avatarValue && Boolean(avatarValue.name)) ||
       ("code" in avatarValue && Boolean(avatarValue.code)) ||
       ("file" in avatarValue && Boolean(avatarValue.file))
     );

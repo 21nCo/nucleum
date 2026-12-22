@@ -294,6 +294,8 @@ export function resolveNodeContentLabel(contentType: NodeType) {
       return "X Post";
     case NodeType.TWITTER_PROFILE:
       return "X Profile";
+    case NodeType.PDF:
+      return "PDF";
     default:
       return properCase(enumToString(contentType));
   }

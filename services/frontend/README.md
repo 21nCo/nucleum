@@ -62,8 +62,12 @@ Required token permissions:
 
 Dev routes use the `21n.dev` zone ID pinned in `config/environments.json`
 (`hosts.zoneId`) and the `CLOUDFLARE_DEV_API_TOKEN` secret in CI. Dev deploys
-use `CLOUDFLARE_DEV_API_TOKEN` / `CLOUDFLARE_DEV_ACCOUNT_ID`; pre/live keep
-`CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`.
+use `CLOUDFLARE_DEV_API_TOKEN` / `CLOUDFLARE_DEV_ACCOUNT_ID`. In CI, pre deploys and
+route syncs use the `CLOUDFLARE_DEPLOY_TOKEN_PRE` secret of the `pre` GitHub
+environment and live ones use `CLOUDFLARE_DEPLOY_TOKEN_LIVE` of the `live`
+environment. Deploys also read that environment's `CLOUDFLARE_ACCOUNT_ID`
+variable; route syncs need only the token and the zone configuration. Pre and
+live deploys run from `frontend-pre-*` and `frontend-live-*` tags.
 
 Manual `deploy:dev` runs (outside CI, except `--dry-run`) require both `CLOUDFLARE_DEV_ACCOUNT_ID` and
 `CLOUDFLARE_DEV_API_TOKEN`. The script maps them to the variables Wrangler
@@ -107,5 +111,6 @@ used by route sync.
   - Manual dispatch: deploy one product or all products
 
 - `frontend-cloudflare-routes.yml`
-  - Manual only
+  - Manual only; `dev` runs from the `dev` branch, `pre` from a `frontend-pre-*` tag and `live` from a `frontend-live-*` tag (any other ref stops before install)
   - Syncs Worker routes for selected environment/products
+  - Release tags (`frontend-pre-*`, `frontend-live-*`, `backend-pre-*`, `backend-live-*`) are protected by a repository tag ruleset: only the repository admin role can create, update or delete them, and the matching GitHub environment still requires its reviewer

@@ -1,5 +1,9 @@
 import { createSearchProvider } from '@searchfn/datafn-provider';
-import { OpenSearchAdapter } from '@searchfn/adapter-opensearch';
+import {
+  OpenSearchAdapter,
+  SearchAdapterError,
+  type RemoveParams
+} from '@searchfn/adapter-opensearch';
 import type { SuperfunctionObservability } from '@superfunctions/observability';
 import {
   nucleumDatafnSearchDefaults,
@@ -44,7 +48,7 @@ export function createSyncSearchProvider(
   }).logger;
 
   return createSearchProvider(
-    new OpenSearchAdapter({
+    withAbsentIndexDeletes(new OpenSearchAdapter({
       node,
       auth,
       indexPrefix,
@@ -67,12 +71,40 @@ export function createSyncSearchProvider(
             error: (message, context) => logger.error?.(message, context)
           }
         : undefined
-    }),
+    })),
     {
       resourceFields: resolveNucleumDatafnSearchResourceFields(),
       observability: input.observability
     }
   );
+}
+
+/**
+ * Makes a delete from a resource index that does not exist succeed: nothing
+ * was ever indexed there, so there is nothing to remove. DataFn's namespace
+ * erase deindexes every resource it erases, including resources whose index
+ * was never created, and OpenSearch answers those bulk deletes with
+ * `index_not_found_exception` items. One `remove` targets one resource index,
+ * so that answer covers every id in the call. Any other failure still throws.
+ */
+export function withAbsentIndexDeletes<T extends { remove(params: RemoveParams): Promise<void> }>(
+  adapter: T
+): T {
+  const remove = adapter.remove.bind(adapter);
+  adapter.remove = async (params) => {
+    try {
+      await remove(params);
+    } catch (error) {
+      if (
+        error instanceof SearchAdapterError &&
+        error.message.includes('"type":"index_not_found_exception"')
+      ) {
+        return;
+      }
+      throw error;
+    }
+  };
+  return adapter;
 }
 
 function requireSecureOpenSearchUrl(value: string): void {

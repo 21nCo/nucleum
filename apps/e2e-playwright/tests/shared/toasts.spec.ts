@@ -6,7 +6,11 @@ import {
   resolveSurfaceContract
 } from "../../config/e2e.config";
 import { ensureInAppOnHome } from "../utils/helpers";
-import { openSettings } from "../utils/settings";
+import {
+  openAppearanceDrawer,
+  openSettings,
+  selectAppStyle
+} from "../utils/settings";
 import {
   getResourceContextMenuTrigger,
   getResourceThumbnail
@@ -76,28 +80,6 @@ async function openRaisedListBesideDrawer(
   await expect(list).toBeVisible();
   await expect(list.getByText(/link copied/i)).toHaveCount(2);
   return list;
-}
-
-async function openAppearanceDrawer(page: Page) {
-  await page
-    .getByTestId("settings-sidebar")
-    .getByRole("button", { name: /^Appearance$/i })
-    .click({ timeout: 5_000 });
-  const drawer = page.getByTestId("modal-appearance-settings");
-  await expect(drawer).toBeVisible({ timeout: 10_000 });
-  return drawer;
-}
-
-/** Selects `style` in the Appearance drawer, opening Settings if needed. */
-async function selectAppStyle(page: Page, style: string) {
-  const drawer = page.getByTestId("modal-appearance-settings");
-  if (!(await drawer.isVisible())) {
-    await openSettings(page);
-    await openAppearanceDrawer(page);
-  }
-  const option = drawer.locator(`[data-app-style-option="${style}"]`);
-  await option.click();
-  await expect(option).toHaveAttribute("aria-pressed", "true");
 }
 
 /** Gives the scenario two minutes and enters the app at `viewport`. */

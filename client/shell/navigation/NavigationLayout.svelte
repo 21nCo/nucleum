@@ -247,7 +247,13 @@
 </div>
 
 <style>
-  .shell-frame:has(:global(.context-tab[data-leading]))
+  /*
+   * A leading context tab joins the main surface, so its corner is square;
+   * an open side panel between them keeps the main surface's corner round.
+   */
+  .shell-frame:has(:global(.context-tab[data-leading])):not(
+      :has(:global(.leftnav [data-side-panel]))
+    )
     .shell-main {
     border-top-left-radius: 0;
   }

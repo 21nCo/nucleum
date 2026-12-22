@@ -101,7 +101,7 @@ describe("colour scheme catalog", () => {
     ).toEqual(["s"]);
   });
 
-  it("matches the current pair exactly, so the app default is its own family", () => {
+  it("matches the curated Blue light and Oxide dark pair to Default", () => {
     const families = resolveColorSchemeFamilies(
       colorSchemes as unknown as ColorScheme[]
     );
@@ -136,6 +136,15 @@ describe("colour scheme catalog", () => {
     expect(
       colorSchemeFamilies.every((family) => family.lightId || family.darkId)
     ).toBe(true);
+  });
+
+  it("finds the Default family by its Oxide dark scheme id", () => {
+    const families = resolveColorSchemeFamilies(
+      colorSchemes as unknown as ColorScheme[]
+    );
+    expect(
+      findColorSchemeFamily(families, "colorscheme:clean_tidyoxide_dark")?.id
+    ).toBe("default");
   });
 
   it("searches a light or dark picker by the scheme name it shows", () => {

@@ -37,6 +37,16 @@ export function sanitizeUrl(
   return undefined;
 }
 
+/** The host of a link without a leading `www.`; undefined when it doesn't parse. */
+export function resolveHostname(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return undefined;
+  }
+}
+
 /** Checks whether a value is an HTTP URL with a host. */
 export function isValidUrl(url: any): boolean {
   if (url === undefined || url === null) {

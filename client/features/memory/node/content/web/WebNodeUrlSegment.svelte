@@ -1,74 +1,95 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import IconActionButton from "@21n/ui/elements/button/IconActionButton.svelte";
+  import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import { Size } from "@21n/ui/elements/size.enum";
+  import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
 
-  import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
+  /**
+   * How the link row draws:
+   * - row: the boxed style's row, the link and Copy link between dividers;
+   * - field: the framed styles' bordered field, the link with copy and open
+   *   icons inside it.
+   */
+  type UrlLook = "row" | "field";
 
-  let { url }: { url: string } = $props();
+  let { url, look = "row" }: { url: string; look?: UrlLook } = $props();
   let copyLabel = $state("Copy link");
   let copyTimeoutId: ReturnType<typeof setTimeout> | null = null;
-  const linkContextMenu: IContextMenu = [
-    {
-      group: "base",
-      items: [
-        {
-          value: "open-link",
-          label: "Open link",
-          icon: "weblink",
-          callback: async () => {
-            navigation.openLink(url ?? "");
-          }
-        },
-        {
-          value: "copy-link",
-          label: "Copy link",
-          icon: "copy",
-          callback: async () => {
-            navigator.clipboard.writeText(url ?? "");
-          }
-        }
-      ]
+
+  /** The link without its query string or fragment. */
+  const shownUrl = $derived(url?.split("?")?.[0]?.split("#")?.[0] ?? "");
+  const isCopied = $derived(copyLabel !== "Copy link");
+
+  function openLink() {
+    if (!url) return;
+    navigation.openLink(url);
+  }
+
+  async function copyLink() {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      toasts.error("Couldn't copy the link");
+      return;
     }
-  ];
+    copyLabel = "Copied!";
+    if (copyTimeoutId !== null) {
+      clearTimeout(copyTimeoutId);
+    }
+    copyTimeoutId = setTimeout(() => {
+      copyLabel = "Copy link";
+      copyTimeoutId = null;
+    }, 1000);
+  }
 </script>
 
-<div
-  class="flex items-center max-w-full w-full border-t cw:border-y border-brs2 text-fgs3 text-b2 truncate cw:mb-10"
->
-  <!-- <ContextMenuAction
-  id="open-link-context-menu"
-  triggerMethod={PopoverTriggerMethod.RIGHT_CLICK}
-  menuResolver={() => {
-    return linkContextMenu;
-  }}
-> -->
-  <button
-    class="flex border-r border-brs2 px-3 py-1.5 hover:bg-aps2-striped hover:text-aps1 truncate min-w-0 flex-1"
-    title="Open link"
-    onclick={() => {
-      if (!url) return;
-      navigation.openLink(url);
-    }}
+{#snippet urlText()}
+  <span class="truncate">{shownUrl}</span>
+{/snippet}
+
+{#if look === "field"}
+  <div
+    class={cn(
+      "flex items-center w-full h-10 pl-1 pr-1 gap-1 border border-brs2",
+      $shape.isRounded ? "rounded-full" : "rounded-md"
+    )}
   >
-    <span class="truncate">
-      {url?.split("?")?.[0]?.split("#")?.[0]}
-    </span>
-  </button>
-  <!-- </ContextMenuAction> -->
-  <button
-    class="flex px-3 py-1.5 hover:bg-bgs2-striped"
-    onclick={() => {
-      if (!url) return;
-      navigator.clipboard.writeText(url);
-      copyLabel = "Copied!";
-      if (copyTimeoutId !== null) {
-        clearTimeout(copyTimeoutId);
-      }
-      copyTimeoutId = setTimeout(() => {
-        copyLabel = "Copy link";
-        copyTimeoutId = null;
-      }, 1000);
-    }}
+    <Button
+      icon="link"
+      style={ButtonStyle.GHOST}
+      size={Size.sm}
+      variant={ButtonVariant.PRIMARY}
+      tooltip="Open link"
+      class="flex-1 min-w-0 !justify-start"
+      onclick={openLink}
+      children={urlText}
+    />
+    <IconActionButton icon={isCopied ? "check" : "copy"} label={copyLabel} onclick={copyLink} />
+    <IconActionButton icon="ph:arrow-up-right" label="Open link" onclick={openLink} isAccent={true} />
+  </div>
+{:else}
+  <div
+    class="flex items-stretch h-10 max-w-full w-full border-b cw:border-y border-brs2 divide-x divide-brs2 cw:mb-10"
   >
-    {copyLabel}
-  </button>
-</div>
+    <Button
+      style={ButtonStyle.GHOST}
+      isBoxed={true}
+      variant={ButtonVariant.PRIMARY}
+      tooltip="Open link"
+      class="flex-1 min-w-0 !justify-start"
+      onclick={openLink}
+      children={urlText}
+    />
+    <Button
+      label={copyLabel}
+      style={ButtonStyle.GHOST}
+      isBoxed={true}
+      onclick={copyLink}
+    />
+  </div>
+{/if}
