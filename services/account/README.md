@@ -680,8 +680,11 @@ Pointron from the same commit. Each stage starts after the previous one
 succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,
 and `euwest`. Account releases must serve the existing frontends during the rollout.
 
-The dev phases check the current `dev` commit before writing. Use the
-coordinated workflow for dev releases and start a fresh run if `dev` has moved.
+A queued run whose commit is no longer the `dev` tip when it starts skips every
+deploy stage with a notice and deploys nothing. The dev phases also check the
+current `dev` commit before writing, so a run fails if `dev` moves during the
+rollout. Use the coordinated workflow for dev releases, and start a fresh run if
+the current `dev` commit has no active or successful rollout.
 Standalone manual dev frontend deploys share the rollout lock and check the
 current dev commit and AuthFn client version.
 
