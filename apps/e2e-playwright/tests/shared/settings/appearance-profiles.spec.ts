@@ -174,9 +174,12 @@ test.describe("settings - appearance profiles @settings", () => {
 
     await appStyleOption(page, otherStyle).click();
     const modified = profiles.getByTestId("appearance-profile-modified");
-    await expect(
-      modified.getByText(`You changed '${name}'`, { exact: true })
-    ).toBeVisible();
+    const modifiedMessage = modified.getByText(`You changed '${name}'`, {
+      exact: true
+    });
+    await expect(modifiedMessage).toBeVisible();
+    await reloadAppearanceProfiles(page);
+    await expect(modifiedMessage).toBeVisible();
     await closeAppearance(page);
 
     await runCommand(page, "Switch appearance profile", "click");
@@ -205,11 +208,7 @@ test.describe("settings - appearance profiles @settings", () => {
       "aria-pressed",
       "true"
     );
-    await expect(
-      profiles
-        .getByTestId("appearance-profile-modified")
-        .getByText(`You changed '${name}'`, { exact: true })
-    ).toBeVisible();
+    await expect(modifiedMessage).toBeVisible();
 
     await profiles
       .locator(`[data-profile-id]`)
