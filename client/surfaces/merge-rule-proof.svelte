@@ -1,1 +1,1 @@
-<p>Merge rule proof. Not for merging.</p>
+<button>Merge rule proof. Not for merging.</button>
