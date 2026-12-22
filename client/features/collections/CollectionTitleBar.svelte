@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import type { Snippet } from "svelte";
@@ -50,6 +52,7 @@
   import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
   import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
   import {
@@ -253,13 +256,13 @@
 {/snippet}
 
 {#snippet propertiesIndicator()}
-  <button
+  <UnstyledButton
     class="flex shrink-0 text-b3 text-fgs3 rounded-md border border-brs3 hover:bg-bgs2"
     onclick={openPropertiesEditor}
     data-testid="collection-properties-indicator"
-    use:tooltip={{
+    {@attach fromAction(tooltip, () => ({
       text: "Edit properties"
-    }}
+    }))}
   >
     <span class="flex gap-2 items-center px-2 py-0.5">
       <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
@@ -270,7 +273,7 @@
         + {$collection.typeToExtend.properties?.length ?? 0}
       </span>
     {/if}
-  </button>
+  </UnstyledButton>
 {/snippet}
 
 {#snippet topBarControls()}
@@ -490,49 +493,49 @@
         {@const popoverProps = $collection.isInEditMode
           ? { collection }
           : { info: { body: $collection.description, size: Size.sm } }}
-        <button
+        <UnstyledButton
           class="flex justify-center items-center"
-          use:popover={{
+          {@attach fromAction(popover, () => ({
             triggerMethod: $collection.isInEditMode
               ? [PopoverTriggerMethod.CLICK]
               : [PopoverTriggerMethod.HOVER, PopoverTriggerMethod.CLICK],
             content: popoverComponent,
             isRenderAsModalForCW: isConstrainedWidth,
             componentProps: popoverProps
-          }}
-          use:tooltip={{
+          }))}
+          {@attach fromAction(tooltip, () => ({
             disabled: !$collection.isInEditMode,
             text: "Collection description"
-          }}
+          }))}
           type="button"
           aria-label="Collection description"
         >
           <Icon icon="info" size={Size.sm} />
-        </button>
+        </UnstyledButton>
       {/if}
       {#if $collection.isStarred && isDetailsBesideTitleRenderable}
-        <button
+        <UnstyledButton
           class="flex items-center justify-center"
           type="button"
           aria-pressed={$collection.isStarred}
           onclick={() => {
             collection.modify({ isStarred: false });
           }}
-          use:tooltip={{ text: "Unstar collection" }}
+          {@attach fromAction(tooltip, () => ({ text: "Unstar collection" }))}
         >
           <RecordStarStatusFeedback
             isStarred={$collection.isStarred}
             size={Size.md}
           />
-        </button>
+        </UnstyledButton>
       {/if}
       {#if !$collection.isInEditMode && $collection.type === CollectionType.TYPED && isDetailsBesideTitleRenderable}
-        <button
+        <UnstyledButton
           class="flex text-b3 text-fgs3 rounded-md border border-brs3"
           onclick={openPropertiesEditor}
-          use:tooltip={{
+          {@attach fromAction(tooltip, () => ({
             text: "Edit properties"
-          }}
+          }))}
         >
           <span class="flex gap-2 items-center px-2 py-0.5">
             <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
@@ -543,15 +546,15 @@
               + {$collection.typeToExtend.properties?.length ?? 0}
             </span>
           {/if}
-        </button>
+        </UnstyledButton>
       {:else if $collection.isInEditMode && $collection.type === CollectionType.TYPED && !isConstrainedWidth}
-        <button
+        <UnstyledButton
           class="flex text-b3 text-fgs3 rounded-md border border-brs3 px-2 py-0.5 items-center gap-1 hover:bg-bgs2"
           onclick={openPropertiesEditor}
         >
           <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
           Edit properties ({$collection.properties?.length ?? 0})
-        </button>
+        </UnstyledButton>
       {/if}
     </span>
   </BackButton>
@@ -592,7 +595,7 @@
           )}
         >
           {#if isMiniSearch && !isSearchFocused}
-            <button
+            <UnstyledButton
               type="button"
               onclick={async () => {
                 isSearchFocused = true;
@@ -600,10 +603,21 @@
                 searchBoxRef?.focus();
               }}
               class="flex items-center justify-center"
-              title={resolveSearchPlaceholder($collection.totalItemCount)}
+              aria-label={resolveSearchPlaceholder($collection.totalItemCount)}
+              {@attach fromAction(popover, () => ({
+                content: ButtonTooltip,
+                triggerMethod: [PopoverTriggerMethod.HOVER],
+                placement: Placement.BottomCenter,
+                offsetInPx: 4,
+                isSecondary: true,
+                id: "collection-mini-search-tooltip",
+                componentProps: {
+                  tooltip: resolveSearchPlaceholder($collection.totalItemCount)
+                }
+              }))}
             >
               <Icon icon="search" />
-            </button>
+            </UnstyledButton>
           {:else}
             <TextInput
               style={InputStyle.PLAIN}
