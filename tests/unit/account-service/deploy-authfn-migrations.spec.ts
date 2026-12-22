@@ -8,22 +8,32 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const serviceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../services/account");
 
 /**
- * Runs `scripts/deploy.mjs` with stub `npm` and `wrangler` executables first
- * on PATH. Each stub records its arguments and the database URL it received,
- * and exits 1 when its arguments contain `STUB_FAIL`.
+ * Runs `scripts/deploy.mjs` with stub `git`, `npm` and `wrangler` executables
+ * first on PATH, as the coordinated dev workflow does: the migrate phase, then
+ * the workers phase if it succeeded. A dry run is one call without a phase.
+ * The `npm` and `wrangler` stubs record their arguments and the database URL
+ * they received, and exit 1 when their arguments contain `STUB_FAIL`.
  */
 function deploy(binDir: string, args: string[], env: Record<string, string>) {
-  const result = spawnSync(process.execPath, ["scripts/deploy.mjs", ...args], {
+  const run = (phase: string[]) => spawnSync(process.execPath, ["scripts/deploy.mjs", ...args, ...phase], {
     cwd: serviceRoot,
     encoding: "utf8",
     env: {
       PATH: `${binDir}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin:/bin`,
       CI: "true",
+      GITHUB_ACTIONS: "true",
+      GITHUB_REF: "refs/heads/dev",
+      GITHUB_SHA: "test-dev-commit",
+      GITHUB_WORKFLOW_REF: "test-owner/test-repo/.github/workflows/account-service-deploy.yml@refs/heads/dev",
+      CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+      CLOUDFLARE_API_TOKEN: "test-api-token",
       ACCOUNT_DEV_SECRETS_STORE_ID: "test-secrets-store-id",
       STUB_LOG: path.join(binDir, "calls.log"),
       ...env
     }
   });
+  let result = run(args.includes("--dry-run") ? [] : ["--phase=migrate"]);
+  if (!args.includes("--dry-run") && result.status === 0) result = run(["--phase=workers"]);
   const logFile = path.join(binDir, "calls.log");
   const calls = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean) : [];
   return { ...result, calls };
@@ -41,6 +51,7 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
 
   beforeEach(() => {
     binDir = fs.mkdtempSync(path.join(os.tmpdir(), "account-deploy-stubs-"));
+    fs.writeFileSync(path.join(binDir, "git"), "#!/bin/sh\nprintf 'test-dev-commit\\trefs/heads/dev\\n'\n", { mode: 0o755 });
     for (const name of ["npm", "wrangler"]) {
       const stub = path.join(binDir, name);
       fs.writeFileSync(

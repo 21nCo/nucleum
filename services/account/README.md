@@ -375,7 +375,8 @@ the committed history; when your branch adds AuthFn migrations that dev has
 not received yet (for example new two-factor columns), queries against the
 older schema fail. Apply the additive history to a dev region first with
 `DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> npm --workspace
-@21n/account-service run authfn:migrate`, or deploy dev, before running
+@21n/account-service run authfn:migrate`, or merge the migration to `dev` and
+let the [coordinated rollout](#coordinated-dev-rollout) finish, before running
 `dev:worker:*`. When that dev database is reached through a pinned CA, also
 set `AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the
 region's `AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does.
@@ -386,10 +387,8 @@ passes the account ID to Wrangler as `CLOUDFLARE_ACCOUNT_ID`. It uses
 `CLOUDFLARE_DEV_API_TOKEN` as `CLOUDFLARE_API_TOKEN` when that is set, and
 otherwise falls back to your `wrangler login` session. It removes any other
 Cloudflare credential variables (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`,
-`CLOUDFLARE_EMAIL`, `CF_*`) first. Manual `deploy:dev` runs (outside CI,
-except `--dry-run`) require both `CLOUDFLARE_DEV_ACCOUNT_ID` and
-`CLOUDFLARE_DEV_API_TOKEN` (no `wrangler login` fallback) and are mapped the
-same way.
+`CLOUDFLARE_EMAIL`, `CF_*`) first. `deploy:dev` does not deploy from a local
+machine; see [Coordinated dev rollout](#coordinated-dev-rollout).
 
 You can run one local region when needed:
 
@@ -501,9 +500,11 @@ key stable wherever the same encrypted enrollments are used. Authenticator
 operations require a usable key. Password sign-in for accounts without TOTP
 continues to work when the key is unavailable.
 
-Before enabling authenticator enrollment in pre or live, obtain separate owner
-approval for environment access, key provisioning and deployment. Keep enrollment
-restricted to the rollout test until all Workers sharing storage are verified.
+The account service does not yet restrict who can enroll an authenticator: any
+signed-in user can enroll on a Worker that resolves the key. Do not bind the key
+in pre or live until enrollment is limited to test accounts in code. After that,
+obtain separate owner approval for environment access, key provisioning and
+deployment, then:
 
 1. Verify the resolved account database and AuthFn namespace for every regional
    Worker that can read the enrollments, including pre and live. Follow each
@@ -565,8 +566,10 @@ The CI path expects Superfunctions/AuthFn/ApiFn packages to be published on the
 public npm registry. It intentionally does not clone or authenticate against a
 private Superfunctions repository.
 
+Dev deploys only through the [coordinated rollout](#coordinated-dev-rollout).
+Pre and live deploy from their release tags; the scripts are:
+
 ```bash
-npm --workspace @21n/account-service run deploy:dev
 npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
@@ -646,10 +649,33 @@ Pointron from the same commit. Each stage starts after the previous one
 succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,
 and `euwest`. Account releases must serve the existing frontends during the rollout.
 
-The dev phases check the current `dev` commit before writing. Use the
-coordinated workflow for dev releases and start a fresh run if `dev` has moved.
-Standalone manual dev frontend deploys share the rollout lock and check the
-current dev commit and AuthFn client version.
+The dev phases check the current `dev` commit before writing. To retry, re-run
+the latest workflow run or start a fresh one; a run whose commit is no longer
+the `dev` head stops before it writes. Standalone manual dev frontend deploys
+share the rollout lock and check the current dev commit and AuthFn client
+version. Pre and live runs do not take that lock.
+
+`deploy:dev` refuses to migrate or deploy unless this workflow runs it on `dev`
+with `--phase=migrate` or `--phase=workers`. To check a build locally, use:
+
+```bash
+npm --workspace @21n/account-service run deploy:dev -- --dry-run
+```
+
+These checks live in the checked-out code. A re-run of a workflow run from
+before they existed uses its original workflow and scripts, and anyone holding
+the dev Cloudflare token can call Wrangler directly. Closing both needs a
+credential cutover, which has not been done. Each step needs separate owner
+approval, in this order:
+
+1. Create a new dev Cloudflare deploy token and store it under a new secret name
+   in the `dev` GitHub environment, limited to the `dev` branch.
+2. Merge a change that points both deploy workflows, and any other workflow that
+   reads `CLOUDFLARE_DEV_API_TOKEN`, at the new name, and verify one coordinated
+   rollout with it.
+3. Delete the old GitHub secret, revoke the old token in Cloudflare, and replace
+   local copies with tokens that cannot deploy Workers. Old runs then have no
+   working credential.
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it
