@@ -392,6 +392,7 @@ async function viteFixture(t, respond) {
   t.after(() => fsp.rm(project, { recursive: true, force: true }));
   const appRoot = path.join(project, "apps", "nucleus");
   await fsp.mkdir(appRoot, { recursive: true });
+  t.mock.method(process, "cwd", () => appRoot);
   const upstream = await listen(t, respond);
   for (const mode of ["alpha", "beta"]) {
     await fsp.writeFile(path.join(appRoot, `.env.${mode}`), `VITE_STATIC_URL=${upstream}\nVITE_PRODUCT=${mode}\n`);
@@ -517,7 +518,8 @@ test("a failed metadata fetch retries and replaces the previous file by renaming
   assert.ok(!(await fsp.readdir(path.dirname(output))).some((file) => file.endsWith(".tmp")));
 });
 
-test("fetch-json-data rejects output paths outside its project root", () => {
+test("fetch-json-data rejects output paths outside its project root", (t) => {
+  t.mock.method(process, "cwd", () => path.join(root, "apps", "nucleus"));
   assert.throws(() => fetchJsonPlugin("../outside.json"), /Path traversal attempt detected/);
 });
 
