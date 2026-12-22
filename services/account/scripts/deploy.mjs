@@ -68,13 +68,16 @@ const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
 
 const migrationTargets = regions.flatMap((region) => [
   { region, prefix: 'DATAFN', script: 'datafn:migrate', urlEnv: 'DATAFN_DATABASE_URL' },
-  { region, prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' }
+  { region, prefix: 'AUTHFN', script: 'authfn:migrate', urlEnv: 'DATABASE_URL' },
+  ...(envConfig.billingEnabled !== false
+    ? [{ region, prefix: 'AUTHFN', script: 'billfn:migrate', urlEnv: 'DATABASE_URL' }]
+    : [])
 ]);
 
 if (!dryRun && phase !== 'workers') {
-  const missingUrls = migrationTargets
+  const missingUrls = [...new Set(migrationTargets
     .map(({ region, prefix }) => regionVariable(prefix, region, 'DATABASE_URL'))
-    .filter((variable) => !process.env[variable]?.trim());
+    .filter((variable) => !process.env[variable]?.trim()))];
   if (missingUrls.length > 0) {
     console.error(`Cannot deploy ${environment}; set these database URL secrets first (no region was migrated):`);
     for (const variable of missingUrls) {

@@ -220,6 +220,29 @@ FileFn read both report nothing left. Each run deletes at most 200 files
 across its purges, so a large account is purged over several runs. DataFn keeps the namespace's sequence
 counter row so a reused namespace never repeats a sync cursor.
 
+## Billing
+
+The account service hosts BillFn under `/billfn/*`. Customer billing routes
+require a full-app-scope AuthFn session (`actorId` as the billing subject;
+cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
+regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
+the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
+403, because the pinned BillFn has no refund authorization of its own. Webhook
+bodies over 256 KiB answer 413 before signature verification.
+
+BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
+`drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
+runs `billfn:migrate` against each selected region's `AUTHFN_<REGION>_DATABASE_URL`
+before deploying Workers.
+
+Because `pre` shares live regional database persistence while configuring Dodo
+in `test_mode`, `pre` sets `billingEnabled: false` (`BILLFN_ENABLED=false`) in
+`config/environments.json` so `/billfn/*` stays disabled there until `pre` has
+isolated billing storage. `scripts/deploy.mjs` skips `billfn:migrate` for an
+environment with that setting. Every environment lists the four `BILLFN_*` secrets
+in `omitSecretsStoreBindings` until its Secrets Store entries are provisioned;
+remove them there, then run `secrets:sync:<env>`.
+
 ## Running Local Apps Against Account Backends
 
 All local browser flows should go through Caddy so cookies, OAuth redirects, and
@@ -308,9 +331,16 @@ Node/Hono entrypoint.
 Run the account service:
 
 ```bash
-npm --workspace @21n/account-service run db:push:local
+npm --workspace @21n/account-service run authfn:migrate:local
+npm --workspace @21n/account-service run billfn:migrate:local
 npm --workspace @21n/account-service run dev:local
 ```
+
+Both commands apply the committed histories to the `DATABASE_URL` in
+`.env.local`, so sign-in and `/billfn/*` find their tables. Do not run
+`db:push:local` on that database afterwards: it drops the BillFn tables but
+keeps their migration journal, so `billfn:migrate:local` would not create them
+again.
 
 In another terminal, run the app:
 
@@ -482,6 +512,10 @@ Secret names are generated from `services/account/config/environments.json`:
 - `NUCLEUS_ACCOUNT_{ENV}_APPLE_KEY_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_URL`
 - `NUCLEUS_ACCOUNT_{ENV}_DATAFN_OPENSEARCH_API_KEY`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_API_KEY`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_DODO_WEBHOOK_SECRET`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_INTERNAL_TOKEN`
+- `NUCLEUS_ACCOUNT_{ENV}_BILLFN_OPS_TOKEN`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCOUNT_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_ACCESS_KEY_ID`
 - `NUCLEUS_ACCOUNT_{ENV}_FILEFN_R2_SECRET_ACCESS_KEY`
@@ -571,7 +605,7 @@ npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
 
-Deployments apply regional DataFn and AuthFn database migrations, then update Worker code,
+Deployments apply regional DataFn, AuthFn, and BillFn database migrations, then update Worker code,
 vars, bindings, placement, and Durable Object migrations. They intentionally do
 not create or mutate custom-domain routes.
 
