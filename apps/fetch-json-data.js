@@ -45,7 +45,8 @@ function importMode(id) {
   switch (mode) {
     case "": return "json";
     case "raw": return "raw";
-    case "url": return "url";
+    case "url":
+    case "no-inline&url": return "url";
     case "inline&url": return "url&inline";
     default: return undefined;
   }
@@ -60,6 +61,8 @@ function jsString(value) {
  * Vite plugin that fetches JSON data during build and serves each Vite server's
  * own fetched JSON through a virtual module so concurrent app dev servers do
  * not overwrite each other's metadata.
+ * Built `?url` imports return Vite's own asset placeholder, so Vite applies
+ * `base` and `experimental.renderBuiltUrl` as it does for ordinary assets.
  * @param {string} outputPath - Path where the JSON file will be saved
  * @returns {import('vite').Plugin}
  */
@@ -201,7 +204,7 @@ export default function fetchJsonPlugin(outputPath) {
           name: path.basename(outputPath),
           source: serialized
         });
-        return `export default import.meta.ROLLUP_FILE_URL_${reference};`;
+        return `export default ${jsString(`__VITE_ASSET__${reference}__`)};`;
       }
       return `export default JSON.parse(${jsString(serialized)});`;
     }

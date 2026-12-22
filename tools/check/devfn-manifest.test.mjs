@@ -376,6 +376,17 @@ async function listen(t, listener) {
 
 /** Creates an app root with the same output-path layout as the product apps. */
 async function viteFixture(t, respond) {
+  const inherited = Object.entries(process.env).filter(([key]) => key.startsWith("VITE_"));
+  const clearViteEnv = () => {
+    for (const key of Object.keys(process.env)) {
+      if (key.startsWith("VITE_")) delete process.env[key];
+    }
+  };
+  clearViteEnv();
+  t.after(() => {
+    clearViteEnv();
+    Object.assign(process.env, Object.fromEntries(inherited));
+  });
   const project = await fsp.mkdtemp(path.join(os.tmpdir(), "nucleum-devfn-test-"));
   t.after(() => fsp.rm(project, { recursive: true, force: true }));
   const appRoot = path.join(project, "apps", "nucleus");
@@ -431,33 +442,48 @@ test("Vite JSON imports and asset URLs use the data fetched by their own server"
     assert.equal(asset.status, 200);
     assert.match(asset.headers.get("content-type"), /^application\/json/);
     assert.equal(await asset.text(), raw);
+    assert.equal(await load("?url&no-inline"), assetPath);
     const inline = await load("?inline&v=abc123&url&t=1234567890123");
     assert.match(inline, /^data:application\/json;base64,/);
     assert.equal(await (await fetch(inline)).text(), raw);
 
     const resolver = vite.environments.client.pluginContainer;
-    for (const query of ["worker", "raw&worker", "url&no-inline", "custom=1"]) {
+    for (const query of ["worker", "raw&worker", "url&worker", "custom=1"]) {
       assert.equal(await resolver.resolveId(`$lib/product.json?${query}`), null);
     }
   }
 });
 
-test("Vite builds a separate JSON asset for an ordinary URL import", async (t) => {
-  const { appRoot, viteOptions } = await viteFixture(t, (_request, response) => response.end('{"product":"alpha"}'));
-  const entry = path.join(appRoot, "entry.js");
-  await fsp.writeFile(entry, 'export { default as data } from "$lib/product.json?url";');
-  const result = await build({
-    ...viteOptions,
-    mode: "alpha",
-    plugins: [fetchJsonPlugin("product.json")],
-    build: { write: false, rollupOptions: { input: entry, preserveEntrySignatures: "strict" } }
+for (const { name, query = "url", options, expected } of [
+  { name: "a root base", options: { base: "/" }, expected: (file) => `"/${file}"` },
+  { name: "a nested base", options: { base: "/preview/" }, expected: (file) => `"/preview/${file}"` },
+  { name: "a CDN base", options: { base: "https://cdn.example.test/app/" }, expected: (file) => `"https://cdn.example.test/app/${file}"` },
+  { name: "a relative base", options: { base: "./" }, expected: (file) => `new URL("${path.posix.basename(file)}", import.meta.url).href` },
+  { name: "the no-inline query", query: "url&no-inline", options: { base: "/" }, expected: (file) => `"/${file}"` },
+  {
+    name: "renderBuiltUrl",
+    options: { experimental: { renderBuiltUrl: (file) => `https://assets.example.test/${file}` } },
+    expected: (file) => `"https://assets.example.test/${file}"`
+  }
+]) {
+  test(`Vite builds a separate JSON asset whose URL follows ${name}`, async (t) => {
+    const { appRoot, viteOptions } = await viteFixture(t, (_request, response) => response.end('{"product":"alpha"}'));
+    const entry = path.join(appRoot, "entry.js");
+    await fsp.writeFile(entry, `export { default as data } from "$lib/product.json?${query}";`);
+    const result = await build({
+      ...viteOptions,
+      ...options,
+      mode: "alpha",
+      plugins: [fetchJsonPlugin("product.json")],
+      build: { write: false, minify: false, rollupOptions: { input: entry, preserveEntrySignatures: "strict" } }
+    });
+    const asset = result.output.find((item) => item.type === "asset");
+    const entryChunk = result.output.find((item) => item.type === "chunk" && item.isEntry);
+    assert.match(asset?.fileName, /^assets\/product-.*\.json$/);
+    assert.equal(JSON.parse(asset.source).product, "alpha");
+    assert.ok(entryChunk.code.includes(expected(asset.fileName)), entryChunk.code);
   });
-  const asset = result.output.find((item) => item.type === "asset");
-  const entryChunk = result.output.find((item) => item.type === "chunk" && item.isEntry);
-  assert.match(asset?.fileName, /^assets\/product-.*\.json$/);
-  assert.equal(JSON.parse(asset.source).product, "alpha");
-  assert.ok(entryChunk.code.includes(path.posix.relative(path.posix.dirname(entryChunk.fileName), asset.fileName)));
-});
+}
 
 test("a failed metadata fetch retries and replaces the previous file by renaming a sibling temporary file", async (t) => {
   let requests = 0;
