@@ -1,20 +1,13 @@
 import {
-  AuthFnRegionMismatchError,
   AuthFnSessionRevokedError,
   AuthFnUnauthenticatedError,
   AuthFnValidationError,
   type AuthFnPlugin,
   type AuthFnPluginRuntimeContext,
-  type AuthFnRegionProfileRecord,
   type AuthFnSession,
   type AuthFnUserRecord
 } from 'authfn';
-import type { AuthFnIdentityPlacementDirectoryAdapter } from '@authfn/multi-region';
 import { isAuthFnUserDisabled } from 'authfn/core/users';
-import {
-  ensureAccountIdentityPlacement,
-  tombstoneAccountIdentityPlacement
-} from '../lookup/placements.js';
 import { authenticateAccountMutation } from './request-auth.js';
 import { createAuthFnRouteMeta } from 'authfn/http/router';
 import { jsonSuccess } from 'authfn/http/envelopes';
@@ -26,22 +19,10 @@ export interface NucleusLifecyclePluginOptions {
   regionIds?: string[];
 }
 
-/** Optional runtime dependencies consumed by the Nucleus lifecycle plugin. */
-export interface NucleusLifecyclePluginRuntimeConfig {
-  /** AuthFn identity placement directory backed by the account lookup store. */
-  placementDirectory?: AuthFnIdentityPlacementDirectoryAdapter;
-}
-
-export function nucleusLifecyclePlugin(
-  options: NucleusLifecyclePluginOptions = {}
-): AuthFnPlugin<'nucleusLifecycle', NucleusLifecyclePluginRuntimeConfig> {
+export function nucleusLifecyclePlugin(options: NucleusLifecyclePluginOptions = {}): AuthFnPlugin {
   return {
     name: 'nucleusLifecycle',
     routes: (ctx) => createNucleusLifecycleRoutes(ctx, options),
-    hookFailurePolicy: {
-      afterUserCreate: 'fail',
-      afterAccountDelete: 'fail'
-    },
     hooks: {
       beforeUserCreate: async (ctx, input) => {
         const allowedDomains = readCsv(process.env.NUCLEUS_ALLOWED_EMAIL_DOMAINS);
@@ -70,45 +51,17 @@ export function nucleusLifecyclePlugin(
         };
       },
       afterUserCreate: async (ctx, user) => {
-        const userId = typeof user.id === 'string' ? user.id : undefined;
-        const placementDirectory = readPlacementDirectory(ctx.config?.pluginRuntime);
-        if (placementDirectory && userId) {
-          const regionId = await resolveUserRegionId(ctx, userId);
-          if (regionId) {
-            const outcome = await ensureAccountIdentityPlacement(placementDirectory, {
-              userId,
-              regionId
-            });
-            if (outcome.status === 'conflict') {
-              throw new AuthFnRegionMismatchError(
-                'User identity placement is already owned by another region',
-                { regionId: outcome.placement.regionId }
-              );
-            }
+        await ctx.config?.observability?.events.emit({
+          domain: 'authfn',
+          type: 'authfn.user.created',
+          requestId: requestId(ctx.request),
+          userId: typeof user.id === 'string' ? user.id : undefined,
+          regionId: ctx.environment?.regionId,
+          outcome: 'nucleus-profile-bootstrap',
+          metadata: {
+            product: 'nucleus'
           }
-        }
-        try {
-          await ctx.config?.observability?.events.emit({
-            domain: 'authfn',
-            type: 'authfn.user.created',
-            requestId: requestId(ctx.request),
-            userId,
-            regionId: ctx.environment?.regionId,
-            outcome: 'nucleus-profile-bootstrap',
-            metadata: {
-              product: 'nucleus'
-            }
-          });
-        } catch {
-          return;
-        }
-      },
-      afterAccountDelete: async (ctx, result) => {
-        const userId = typeof result.userId === 'string' ? result.userId : undefined;
-        const placementDirectory = readPlacementDirectory(ctx.config?.pluginRuntime);
-        if (placementDirectory && userId) {
-          await tombstoneAccountIdentityPlacement(placementDirectory, userId);
-        }
+        });
       },
       beforeSessionIssue: async (ctx, input) => {
         const userId = typeof input.userId === 'string' ? input.userId : undefined;
@@ -225,46 +178,6 @@ function createNucleusLifecycleRoutes(
       }
     }
   ];
-}
-
-function readPlacementDirectory(
-  pluginRuntime: Record<string, unknown> | undefined
-): AuthFnIdentityPlacementDirectoryAdapter | undefined {
-  const runtime = pluginRuntime?.nucleusLifecycle;
-  if (!isRecord(runtime)) {
-    return undefined;
-  }
-  const directory = runtime.placementDirectory;
-  if (
-    isRecord(directory) &&
-    typeof directory.get === 'function' &&
-    typeof directory.putIfAbsent === 'function' &&
-    typeof directory.compareAndSet === 'function'
-  ) {
-    return directory as unknown as AuthFnIdentityPlacementDirectoryAdapter;
-  }
-  return undefined;
-}
-
-async function resolveUserRegionId(
-  ctx: {
-    config?: {
-      database: AuthFnPluginRuntimeContext['config']['database'];
-      namespace?: string;
-    };
-    environment?: { regionId?: string };
-  },
-  userId: string
-): Promise<string | undefined> {
-  if (ctx.environment?.regionId) {
-    return ctx.environment.regionId;
-  }
-  const profile = await ctx.config?.database.findOne<AuthFnRegionProfileRecord>({
-    model: 'region_profiles',
-    where: [{ field: 'userId', operator: 'eq', value: userId }],
-    namespace: ctx.config.namespace ?? 'authfn'
-  });
-  return profile?.regionId;
 }
 
 function readCsv(value: string | undefined): string[] {

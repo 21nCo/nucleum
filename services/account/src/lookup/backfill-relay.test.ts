@@ -5,7 +5,7 @@ import {
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_AUTH_NAMESPACE } from '../auth/constants.js';
-import relay, { createPlacementRelayNamespace } from './backfill-relay.js';
+import relay, { createPlacementRelayNamespace, hashRelayToken } from './backfill-relay.js';
 import { backfillAccountPlacements } from './backfill.js';
 import { createAccountCloudflareLookupStore } from './cloudflare-do.js';
 import { createAccountPlacementDirectory } from './placements.js';
@@ -43,7 +43,7 @@ function createMemoryLookupNamespace() {
 describe('placement backfill relay', () => {
   it('backfills into the Durable Objects the deployed Workers read', async () => {
     const lookup = createMemoryLookupNamespace();
-    const env = { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN: RELAY_TOKEN };
+    const env = { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN_SHA256: hashRelayToken(RELAY_TOKEN) };
     const relayed = createPlacementRelayNamespace('http://relay.example.test', RELAY_TOKEN, (input, init) =>
       relay.fetch(new Request(input as string, init), env)
     );
@@ -67,6 +67,7 @@ describe('placement backfill relay', () => {
         database,
         lookupStore: createAccountCloudflareLookupStore(relayed, ACCOUNT_AUTH_NAMESPACE),
         regionId: 'insouth',
+        namespace: ACCOUNT_AUTH_NAMESPACE,
         now: () => now
       });
     expect((await run()).identities.inserted).toBe(1);
@@ -90,7 +91,7 @@ describe('placement backfill relay', () => {
         headers: { ...headers, 'x-lookup-object-name': 'any' },
         body: '{}'
       }),
-      { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN: RELAY_TOKEN }
+      { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN_SHA256: hashRelayToken(RELAY_TOKEN) }
     );
     expect(response.status).toBe(401);
     expect(lookup.objectNames()).toEqual([]);
@@ -100,7 +101,7 @@ describe('placement backfill relay', () => {
     const lookup = createMemoryLookupNamespace();
     const response = await relay.fetch(
       new Request('http://relay.example.test', { headers: { authorization: 'Bearer ' } }),
-      { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN: '' }
+      { AUTHFN_REGION_LOOKUP: lookup.namespace, PLACEMENT_RELAY_TOKEN_SHA256: '' }
     );
     expect(response.status).toBe(401);
   });

@@ -615,11 +615,25 @@ DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> \
 `--environment` writes to that environment's lookup Durable Object. Only a
 Worker can reach it, so the script runs a token-guarded relay Worker on
 loopback through `wrangler dev --remote` for the length of the run; nothing is
-deployed. It takes the same Cloudflare credentials as `dev:worker:*`. Without
+deployed. It takes the same Cloudflare credentials as `dev:worker:*`. For a dev
+database reached through a pinned CA, also set
+`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM`, as for
+`authfn:migrate`. Without
 `--environment` the script writes to the DynamoDB table in
 `AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
 only, and running it again changes nothing. `conflicts` counts users whose
 placement another region already holds.
+
+A deleted account's identity placement is tombstoned by its hourly account
+purge, which retries until the lookup store accepts it.
+
+### Password hash cost
+
+AuthFn 0.13.0 can write a stronger password hash that AuthFn 0.10.0 cannot
+read. `ACCOUNT_PASSWORD_POLICY` in `src/auth/plugins.ts` keeps the older cost,
+so a rollback to a 0.10.0 release locks nobody out. Change it to `current` in a
+later release, once no environment can roll back to 0.10.0; each password is
+then upgraded at its next sign-in.
 
 ### Coordinated dev rollout
 

@@ -3,13 +3,15 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
+import { constants } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createPlacementRelayNamespace } from '../src/lookup/backfill-relay.js';
+import { createPlacementRelayNamespace, hashRelayToken } from '../src/lookup/backfill-relay.js';
 
 const READY_TIMEOUT_MS = 90_000;
 const STOP_TIMEOUT_MS = 10_000;
+const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 const serviceRoot = path.resolve(import.meta.dirname, '..');
 
 /** Settings of one relay run. */
@@ -23,8 +25,9 @@ export interface PlacementRelayOptions {
 /**
  * Runs the placement relay through `wrangler dev --remote`, bound to the
  * environment's deployed lookup Durable Object and listening on loopback only.
- * The run's token is written to a private config file, never to a command
- * line, and `stop` ends Wrangler and removes the file.
+ * Wrangler receives only the hash of the run's token. `stop` ends Wrangler and
+ * removes its config file, and so does a SIGINT, SIGTERM or SIGHUP, after
+ * which the process exits.
  */
 export async function startPlacementRelay(options: PlacementRelayOptions) {
   const token = randomBytes(32).toString('hex');
@@ -39,7 +42,7 @@ export async function startPlacementRelay(options: PlacementRelayOptions) {
       main: '../src/lookup/backfill-relay.ts',
       compatibility_date: options.compatibilityDate,
       compatibility_flags: options.compatibilityFlags,
-      vars: { PLACEMENT_RELAY_TOKEN: token },
+      vars: { PLACEMENT_RELAY_TOKEN_SHA256: hashRelayToken(token) },
       durable_objects: {
         bindings: [
           {
@@ -59,13 +62,18 @@ export async function startPlacementRelay(options: PlacementRelayOptions) {
     [wrangler, 'dev', '--config', configPath, '--remote', '--ip', '127.0.0.1', '--port', String(port)],
     { cwd: serviceRoot, stdio: ['ignore', 'ignore', 'inherit'] }
   );
-  const stop = async () => {
-    try {
-      await stopChild(child);
-    } finally {
+  let stopping: Promise<void> | undefined;
+  const stop = () => {
+    stopping ??= stopChild(child).finally(() => {
       rmSync(configPath, { force: true });
-    }
+      for (const signal of STOP_SIGNALS) process.off(signal, onSignal);
+    });
+    return stopping;
   };
+  const onSignal = (signal: NodeJS.Signals) => {
+    void stop().finally(() => process.exit(128 + constants.signals[signal]));
+  };
+  for (const signal of STOP_SIGNALS) process.on(signal, onSignal);
 
   const origin = `http://127.0.0.1:${port}`;
   try {

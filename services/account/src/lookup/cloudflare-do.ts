@@ -2,6 +2,7 @@ import {
   createCloudflareRegionLookupStore,
   type CloudflareDurableObjectNamespace,
 } from '@authfn/lookup-cloudflare-do';
+import { resolveAccountAuthNamespace } from '../auth/constants.js';
 
 export { AuthFnRegionLookupDurableObject } from '@authfn/lookup-cloudflare-do';
 
@@ -12,7 +13,7 @@ export { AuthFnRegionLookupDurableObject } from '@authfn/lookup-cloudflare-do';
  */
 export function createAccountCloudflareLookupStore(
   namespace: CloudflareDurableObjectNamespace,
-  authNamespace = process.env.AUTHFN_NAMESPACE ?? 'nucleus_account',
+  authNamespace = resolveAccountAuthNamespace(),
 ) {
   return createCloudflareRegionLookupStore(namespace, {
     objectNamePrefix: `${authNamespace}:`,

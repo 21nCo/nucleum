@@ -21,7 +21,7 @@ import {
 import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
-import { ACCOUNT_AUTH_NAMESPACE } from "./auth/constants.js";
+import { resolveAccountAuthNamespace } from "./auth/constants.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
@@ -92,11 +92,6 @@ export interface CreateAccountAuthInput {
   hooks?: AuthFnServerConfig["hooks"];
 }
 
-/** AuthFn namespace of the account service's users, sessions and credentials. */
-export function resolveAccountAuthNamespace(): string {
-  return process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE;
-}
-
 /**
  * Creates the account-service AuthFn app definition for codegen and runtime use.
  */
@@ -141,7 +136,6 @@ export type AccountAuthApp = ReturnType<typeof accountAuthfn>;
 export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
   const regions = input.regions ?? resolveRegions();
   const defaultRegion = regions[0];
-  const namespace = process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE;
   const oauthProviders = withOAuthEmailLinkingPolicy(
     input.oauthProviders ?? resolveOAuthProviders()
   );
@@ -152,7 +146,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
     ? {
         index: createAccountCredentialPlacementIndex(input.regionLookupStore),
         identityKeyForUserId,
-        indexId: resolveAccountCredentialPlacementIndexId(namespace)
+        indexId: resolveAccountCredentialPlacementIndexId(resolveAccountAuthNamespace())
       }
     : undefined;
   const multiRegion = {
@@ -197,7 +191,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         encryptionKeyResolver: input.twoFactorKeyResolver
       },
       ...(placementDirectory
-        ? { nucleusLifecycle: { placementDirectory } }
+        ? { nucleusPlacements: { directory: placementDirectory } }
         : {})
     }
   });

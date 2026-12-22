@@ -30,6 +30,7 @@ export function accountAuthfnV3Plugins() {
     authFnSocialOAuthPlugin(),
     authFnTwoFactorPlugin(),
     authFnApiKeyPlugin(),
+    { name: 'nucleusPlacements' },
     authFnMultiRegionPlugin(),
     authFnNativeHandoffPlugin(),
     { name: 'nucleusLifecycle' },

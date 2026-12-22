@@ -1,7 +1,6 @@
 import {
   authfn,
   AuthFnConfigError,
-  type AuthFnApiKeyRecord,
   type AuthFnRegionProfileRecord,
   type AuthFnRuntimeConfig,
   type AuthFnUserRecord
@@ -9,17 +8,13 @@ import {
 import {
   authFnMultiRegionEnvironment,
   backfillAuthFnCredentialPlacements,
-  type AuthFnCredentialPlacementBackfillResult,
-  type AuthFnCredentialPlacementIndex,
-  type AuthFnCredentialPlacementSource,
-  type AuthFnStoredCredentialState
+  type AuthFnCredentialPlacementBackfillResult
 } from '@authfn/multi-region';
 import {
   wrapWithSchema,
   type Adapter,
   type ConditionalKVStoreAdapter
 } from '@superfunctions/db';
-import { ACCOUNT_AUTH_NAMESPACE } from '../auth/constants.js';
 import { createAccountAuthPlugins } from '../auth/plugins.js';
 import {
   createAccountCredentialPlacementIndex,
@@ -37,8 +32,8 @@ export interface BackfillAccountPlacementsInput {
   database: Adapter;
   lookupStore: ConditionalKVStoreAdapter;
   regionId: string;
-  namespace?: string;
-  indexId?: string;
+  /** AuthFn namespace the region's service runs with. */
+  namespace: string;
   now?: () => Date;
   pageSize?: number;
 }
@@ -57,75 +52,34 @@ export interface AccountPlacementBackfillResult {
 }
 
 /**
- * Idempotently backfills AuthFn identity placements (for all users in one
- * regional account database) and personal access token credential placements
- * (via `backfillAuthFnCredentialPlacements`) into the shared lookup store.
- * Re-checking each live API key before and after indexing ensures a token
- * revoked while the backfill is running never retains a routable placement.
+ * Idempotently backfills one region's AuthFn identity placements (every user)
+ * and credential placements (every personal access token) into the shared
+ * lookup store. Every Worker of the region must already run a release that
+ * writes placements: revoking a token there leaves a retired record in the
+ * index, and the index refuses a backfill write that read the token as live
+ * before it was revoked.
  */
 export async function backfillAccountPlacements(
   input: BackfillAccountPlacementsInput
 ): Promise<AccountPlacementBackfillResult> {
-  const regionId = input.regionId.trim();
-  if (!regionId) {
-    throw new AuthFnConfigError('Placement backfill requires a non-empty regionId');
-  }
+  const { namespace, regionId } = input;
   const pageSize = input.pageSize ?? DEFAULT_BACKFILL_PAGE_SIZE;
   if (!Number.isInteger(pageSize) || pageSize < 1) {
     throw new AuthFnConfigError('Placement backfill pageSize must be a positive integer');
   }
-
-  const namespace = input.namespace ?? process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE;
-  const indexId = resolveAccountCredentialPlacementIndexId(namespace, input.indexId);
   const now = input.now ?? (() => new Date());
-
   const plugins = createAccountAuthPlugins({ regionIds: [regionId] });
   const app = authfn({ namespace, plugins });
   const database = wrapWithSchema(input.database, app.getSchema());
 
-  const placementDirectory = createAccountPlacementDirectory(input.lookupStore);
   const identities = await backfillIdentityPlacements({
     database,
     namespace,
     regionId,
-    placementDirectory,
+    placementDirectory: createAccountPlacementDirectory(input.lookupStore),
     now,
     pageSize
   });
-
-  const innerIndex = createAccountCredentialPlacementIndex(input.lookupStore, { now });
-  let activeLiveCredentialHash: string | null = null;
-  const racedRevocations: Array<'inserted' | 'unchanged'> = [];
-
-  const guardedIndex: AuthFnCredentialPlacementIndex = {
-    resolve: (credentialHash) => innerIndex.resolve(credentialHash),
-    retire: (retireInput) => innerIndex.retire(retireInput),
-    put: async (writeInput) => {
-      const tracked = activeLiveCredentialHash === writeInput.credentialHash;
-      try {
-        const written = await innerIndex.put(writeInput);
-        if (tracked) {
-          const revokedOrRemoved = await wasApiKeyRevokedOrRemoved(
-            database,
-            namespace,
-            writeInput.credentialHash
-          );
-          if (revokedOrRemoved) {
-            await innerIndex.retire({
-              credentialHash: writeInput.credentialHash,
-              identityKey: writeInput.identityKey
-            });
-            racedRevocations.push(written.status);
-          }
-        }
-        return written;
-      } finally {
-        if (tracked) {
-          activeLiveCredentialHash = null;
-        }
-      }
-    }
-  };
 
   const runtimeConfig: AuthFnRuntimeConfig = {
     ...app.config,
@@ -135,42 +89,15 @@ export async function backfillAccountPlacements(
       defaultRegionId: regionId,
       lookupStore: input.lookupStore,
       credentialPlacement: {
-        index: guardedIndex,
+        index: createAccountCredentialPlacementIndex(input.lookupStore, { now }),
         identityKeyForUserId,
-        indexId
+        indexId: resolveAccountCredentialPlacementIndexId(namespace)
       }
     })
   };
+  const credentials = await backfillAuthFnCredentialPlacements(runtimeConfig, { now, pageSize });
 
-  const baseSources = runtimeConfig.plugins.flatMap((plugin) =>
-    plugin.credentialPlacementSource ? [plugin.credentialPlacementSource(runtimeConfig)] : []
-  );
-  const verifiedSources = baseSources.map((source) =>
-    wrapSourceWithLiveRecheck(source, database, namespace, now, (credentialHash) => {
-      activeLiveCredentialHash = credentialHash;
-    })
-  );
-
-  const credentials = await backfillAuthFnCredentialPlacements(runtimeConfig, {
-    sources: verifiedSources,
-    now,
-    pageSize
-  });
-
-  for (const priorStatus of racedRevocations) {
-    if (priorStatus === 'inserted' && credentials.indexed > 0) {
-      credentials.indexed -= 1;
-    } else if (priorStatus === 'unchanged' && credentials.unchanged > 0) {
-      credentials.unchanged -= 1;
-    }
-    credentials.retired += 1;
-  }
-
-  return {
-    regionId,
-    identities,
-    credentials
-  };
+  return { regionId, identities, credentials };
 }
 
 async function backfillIdentityPlacements(input: {
@@ -218,7 +145,11 @@ async function backfillIdentityPlacements(input: {
           namespace: input.namespace
         });
         if (!current) {
-          await tombstoneAccountIdentityPlacement(input.placementDirectory, user.id, input.now);
+          await tombstoneAccountIdentityPlacement(input.placementDirectory, {
+            userId: user.id,
+            regionId: homeRegionId,
+            now: input.now
+          });
           counts.retired += 1;
           continue;
         }
@@ -235,107 +166,4 @@ async function backfillIdentityPlacements(input: {
     }
     after = users[users.length - 1]!.id;
   }
-}
-
-function wrapSourceWithLiveRecheck(
-  source: AuthFnCredentialPlacementSource,
-  database: Adapter,
-  namespace: string,
-  now: () => Date,
-  setActiveLiveHash: (credentialHash: string | null) => void
-): AuthFnCredentialPlacementSource {
-  return {
-    removeOrphaned: source.removeOrphaned?.bind(source),
-    recordRetired: source.recordRetired?.bind(source),
-    async *scan(options) {
-      for await (const credential of source.scan(options)) {
-        if (credential.kind !== 'api_key' || credential.status !== 'live') {
-          setActiveLiveHash(null);
-          yield credential;
-          continue;
-        }
-        const rechecked = await recheckLiveApiKey(database, namespace, credential, now);
-        setActiveLiveHash(rechecked.status === 'live' ? rechecked.credentialHash : null);
-        yield rechecked;
-      }
-      setActiveLiveHash(null);
-    }
-  };
-}
-
-async function recheckLiveApiKey(
-  database: Adapter,
-  namespace: string,
-  credential: AuthFnStoredCredentialState,
-  now: () => Date
-): Promise<AuthFnStoredCredentialState> {
-  const row = await database.findOne<AuthFnApiKeyRecord>({
-    model: 'api_keys',
-    where: [{ field: 'secretHash', operator: 'eq', value: credential.credentialHash }],
-    namespace
-  });
-  if (!row) {
-    return {
-      ...credential,
-      status: credential.userId === null ? 'unowned' : 'orphaned'
-    };
-  }
-  if (row.revokedAt) {
-    return {
-      ...credential,
-      status: 'revoked'
-    };
-  }
-  if (row.expiresAt && row.expiresAt.getTime() <= now().getTime()) {
-    return {
-      ...credential,
-      expiresAt: row.expiresAt,
-      status: 'expired'
-    };
-  }
-  if (row.userId == null) {
-    return {
-      ...credential,
-      userId: null,
-      status: 'unowned'
-    };
-  }
-  const owner = await database.findOne<AuthFnUserRecord>({
-    model: 'users',
-    where: [{ field: 'id', operator: 'eq', value: row.userId }],
-    namespace
-  });
-  if (!owner) {
-    return {
-      ...credential,
-      status: 'orphaned'
-    };
-  }
-  return {
-    ...credential,
-    userId: row.userId,
-    expiresAt: row.expiresAt ?? null,
-    status: 'live'
-  };
-}
-
-async function wasApiKeyRevokedOrRemoved(
-  database: Adapter,
-  namespace: string,
-  credentialHash: string
-): Promise<boolean> {
-  const row = await database.findOne<AuthFnApiKeyRecord>({
-    model: 'api_keys',
-    where: [{ field: 'secretHash', operator: 'eq', value: credentialHash }],
-    namespace
-  });
-  if (!row || row.revokedAt || row.userId == null) {
-    return true;
-  }
-  const owner = await database.findOne<AuthFnUserRecord>({
-    model: 'users',
-    where: [{ field: 'id', operator: 'eq', value: row.userId }],
-    namespace
-  });
-  return owner === null;
 }

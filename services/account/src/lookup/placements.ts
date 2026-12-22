@@ -1,4 +1,4 @@
-import { AuthFnConfigError, AuthFnValidationError } from 'authfn';
+import { AuthFnRegionMismatchError, AuthFnValidationError } from 'authfn';
 import {
   createStoreBackedAuthFnCredentialPlacementIndex,
   createStoreBackedAuthFnPlacementDirectory,
@@ -9,11 +9,9 @@ import {
   type AuthFnIdentityPlacementDirectoryAdapter
 } from '@authfn/multi-region';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
-import { ACCOUNT_AUTH_NAMESPACE } from '../auth/constants.js';
 
 const MAX_IDENTITY_KEY_LENGTH = 512;
-const MAX_INDEX_ID_LENGTH = 255;
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const MAX_TOMBSTONE_ATTEMPTS = 3;
 
 /** Result of ensuring an active identity placement for one Nucleum user. */
 export interface EnsureAccountIdentityPlacementResult {
@@ -27,35 +25,21 @@ export interface EnsureAccountIdentityPlacementResult {
  * so unauthenticated callers cannot resolve a user's home region.
  */
 export function identityKeyForUserId(userId: string): string {
-  const trimmed = userId.trim();
-  if (!trimmed || trimmed.length > MAX_IDENTITY_KEY_LENGTH || trimmed !== userId) {
+  if (!userId || userId.length > MAX_IDENTITY_KEY_LENGTH || userId.trim() !== userId) {
     throw new AuthFnValidationError('Placement identity key requires a trimmed AuthFn user ID', {
       field: 'userId'
     });
   }
-  return trimmed;
+  return userId;
 }
 
 /**
- * Resolves the stable credential placement index identifier passed to AuthFn's
- * `credentialPlacement.indexId` configuration.
+ * Resolves the stable name of the credential placement index, which AuthFn
+ * records on retired credentials (`credentialPlacement.indexId`). AuthFn
+ * validates it. Every process of one environment must use the same value.
  */
-export function resolveAccountCredentialPlacementIndexId(
-  namespace = process.env.AUTHFN_NAMESPACE ?? ACCOUNT_AUTH_NAMESPACE,
-  explicitIndexId = process.env.AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID
-): string {
-  const candidate = explicitIndexId?.trim() || `${namespace.trim() || ACCOUNT_AUTH_NAMESPACE}:region-lookup`;
-  if (
-    candidate.length === 0 ||
-    Array.from(candidate).length > MAX_INDEX_ID_LENGTH ||
-    candidate.includes('\0') ||
-    LONE_SURROGATE.test(candidate)
-  ) {
-    throw new AuthFnConfigError(
-      'AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID must be a well-formed string of 1 to 255 characters without U+0000'
-    );
-  }
-  return candidate;
+export function resolveAccountCredentialPlacementIndexId(namespace: string): string {
+  return process.env.AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID?.trim() || `${namespace}:region-lookup`;
 }
 
 /** Creates the AuthFn identity placement directory backed by the account lookup store. */
@@ -88,16 +72,9 @@ export async function ensureAccountIdentityPlacement(
   }
 ): Promise<EnsureAccountIdentityPlacementResult> {
   const identityKey = identityKeyForUserId(input.userId);
-  const regionId = input.regionId.trim();
-  if (!regionId) {
-    throw new AuthFnValidationError('Identity placement requires a non-empty regionId', {
-      field: 'regionId'
-    });
-  }
-
   const claimed: AuthFnIdentityPlacement = {
     identityKey,
-    regionId,
+    regionId: input.regionId,
     epoch: 1,
     state: 'active',
     updatedAt: (input.now ?? (() => new Date()))().toISOString()
@@ -105,35 +82,40 @@ export async function ensureAccountIdentityPlacement(
 
   const result = await directory.putIfAbsent(claimed);
   if (result.inserted) {
-    return {
-      status: 'inserted',
-      placement: claimed
-    };
+    return { status: 'inserted', placement: claimed };
   }
 
   const existing = result.existing ?? (await directory.get(identityKey));
   if (!existing) {
-    throw new Error(`Identity placement for ${identityKey} could not be read after putIfAbsent`);
+    throw new Error('An identity placement could not be read back after a refused write');
   }
-
-  if (existing.regionId === regionId && existing.state === 'active') {
-    return {
-      status: 'unchanged',
-      placement: existing
-    };
-  }
-
-  return {
-    status: 'conflict',
-    placement: existing
-  };
+  const unchanged = existing.regionId === input.regionId && existing.state === 'active';
+  return { status: unchanged ? 'unchanged' : 'conflict', placement: existing };
 }
 
-/** Tombstones an existing identity placement when a Nucleum account is deleted. */
+/**
+ * Tombstones the identity placement `regionId` holds for a deleted account.
+ * A placement another region holds is left as it is, since the user may still
+ * exist there. Safe to repeat and to race: a lost write is read again, and a
+ * placement that is already tombstoned counts as done.
+ */
 export async function tombstoneAccountIdentityPlacement(
   directory: AuthFnIdentityPlacementDirectoryAdapter,
-  userId: string,
-  now?: () => Date
-): Promise<AuthFnIdentityPlacement | null> {
-  return tombstoneAuthFnIdentityPlacement(directory, identityKeyForUserId(userId), now);
+  input: { userId: string; regionId: string; now?: () => Date }
+): Promise<void> {
+  const identityKey = identityKeyForUserId(input.userId);
+  for (let attempt = 1; ; attempt += 1) {
+    const current = await directory.get(identityKey);
+    if (!current || current.state === 'tombstoned' || current.regionId !== input.regionId) {
+      return;
+    }
+    try {
+      await tombstoneAuthFnIdentityPlacement(directory, identityKey, input.now);
+      return;
+    } catch (error) {
+      if (!(error instanceof AuthFnRegionMismatchError) || attempt >= MAX_TOMBSTONE_ATTEMPTS) {
+        throw error;
+      }
+    }
+  }
 }

@@ -69,7 +69,7 @@
     "@authfn/lookup-dynamodb": "0.2.4",
     "@authfn/multi-region": "0.4.0",
     "@authfn/native-handoff": "0.3.1",
-    "@authfn/password": "0.3.0",
+    "@authfn/password": "0.3.3",
     "@authfn/social-oauth": "0.2.4",
     "@authfn/two-factor": "0.2.1",
     "@aws-sdk/client-dynamodb": "^3.1037.0",

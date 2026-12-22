@@ -5,7 +5,8 @@ import {
   createAccountPlacementDirectory,
   ensureAccountIdentityPlacement,
   identityKeyForUserId,
-  resolveAccountCredentialPlacementIndexId
+  resolveAccountCredentialPlacementIndexId,
+  tombstoneAccountIdentityPlacement
 } from './placements.js';
 
 const dynamoMocks = vi.hoisted(() => ({
@@ -35,20 +36,30 @@ describe('account placement helpers', () => {
     expect(() => identityKeyForUserId('u'.repeat(513))).toThrow();
   });
 
-  it('resolves a stable credential placement indexId and rejects invalid values', () => {
+  it('names the credential placement index after the namespace unless one is configured', () => {
     vi.stubEnv('AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID', '');
     expect(resolveAccountCredentialPlacementIndexId('nucleus_account')).toBe(
       'nucleus_account:region-lookup'
     );
-    expect(resolveAccountCredentialPlacementIndexId('nucleus_account', 'custom-index-v2')).toBe(
-      'custom-index-v2'
-    );
-    expect(() =>
-      resolveAccountCredentialPlacementIndexId('nucleus_account', 'a'.repeat(256))
-    ).toThrow();
-    expect(() =>
-      resolveAccountCredentialPlacementIndexId('nucleus_account', 'bad\0index')
-    ).toThrow();
+    vi.stubEnv('AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID', 'custom-index-v2');
+    expect(resolveAccountCredentialPlacementIndexId('nucleus_account')).toBe('custom-index-v2');
+  });
+
+  it('tombstones only the region that holds the placement, also when two runs race', async () => {
+    const directory = createAccountPlacementDirectory(createInMemoryRegionLookupStore());
+    await ensureAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'us' });
+
+    await tombstoneAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'eu' });
+    expect(await directory.get('user_gone')).toMatchObject({ state: 'active', epoch: 1 });
+
+    await Promise.all([
+      tombstoneAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'us' }),
+      tombstoneAccountIdentityPlacement(directory, { userId: 'user_gone', regionId: 'us' })
+    ]);
+    expect(await directory.get('user_gone')).toMatchObject({ state: 'tombstoned', epoch: 2 });
+
+    await tombstoneAccountIdentityPlacement(directory, { userId: 'user_never_placed', regionId: 'us' });
+    expect(await directory.get('user_never_placed')).toBeNull();
   });
 
   it('writes one active placement per user and lets a concurrent losing region read back the winner', async () => {

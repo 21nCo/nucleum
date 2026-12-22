@@ -3,7 +3,7 @@ import process from 'node:process';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import { drizzleAdapter } from '@superfunctions/db/adapters/drizzle';
 import { drizzle } from 'drizzle-orm/postgres-js';
-import { ACCOUNT_AUTH_NAMESPACE } from '../src/auth/constants.js';
+import { resolveAccountAuthNamespace } from '../src/auth/constants.js';
 import {
   openAuthfnMigrationClient,
   parseAuthfnDatabaseUrl
@@ -16,7 +16,7 @@ import { applyCloudflareCredentialAliases } from '../../../tools/cloudflare/cred
 import { startPlacementRelay } from './placement-relay.js';
 
 const USAGE =
-  'Usage: tsx scripts/backfill-placements.ts --region=<regionId> [--environment=<dev|pre|live>] [--page-size=<n>] [--namespace=<ns>] [--index-id=<id>]';
+  'Usage: tsx scripts/backfill-placements.ts --region=<regionId> [--environment=<dev|pre|live>] [--page-size=<n>]';
 
 const DEPLOYED_ENVIRONMENTS = ['dev', 'pre', 'live'];
 
@@ -40,16 +40,12 @@ interface CliOptions {
   regionId: string;
   environment?: string;
   pageSize?: number;
-  namespace?: string;
-  indexId?: string;
 }
 
 function parseCliOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions {
   let regionId = env.ACCOUNT_REGION_ID?.trim();
   let pageSize: number | undefined;
   let environment: string | undefined;
-  let namespace = env.AUTHFN_NAMESPACE?.trim() || undefined;
-  let indexId = env.AUTHFN_CREDENTIAL_PLACEMENT_INDEX_ID?.trim();
 
   for (const arg of argv) {
     if (arg.startsWith('--region=')) {
@@ -67,10 +63,6 @@ function parseCliOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions {
         throw new Error(`Invalid --page-size value. ${USAGE}`);
       }
       pageSize = parsed;
-    } else if (arg.startsWith('--namespace=')) {
-      namespace = arg.slice('--namespace='.length).trim();
-    } else if (arg.startsWith('--index-id=')) {
-      indexId = arg.slice('--index-id='.length).trim();
     } else if (arg === '--help' || arg === '-h') {
       console.log(USAGE);
       process.exit(0);
@@ -83,7 +75,7 @@ function parseCliOptions(argv: string[], env: NodeJS.ProcessEnv): CliOptions {
     throw new Error(`A region ID is required via --region=<regionId> or ACCOUNT_REGION_ID. ${USAGE}`);
   }
 
-  return { regionId, environment, pageSize, namespace, indexId };
+  return { regionId, environment, pageSize };
 }
 
 interface OpenedLookupStore {
@@ -105,7 +97,7 @@ async function openLookupStore(options: CliOptions): Promise<OpenedLookupStore> 
         `Pass --environment for a deployed Worker environment, or set AUTHFN_REGION_LOOKUP_TABLE for the Node service. ${USAGE}`
       );
     }
-    return { store, namespace: options.namespace ?? ACCOUNT_AUTH_NAMESPACE, close: async () => {} };
+    return { store, namespace: resolveAccountAuthNamespace(), close: async () => {} };
   }
 
   const config = JSON.parse(
@@ -114,9 +106,6 @@ async function openLookupStore(options: CliOptions): Promise<OpenedLookupStore> 
   const target = config.environments[options.environment];
   if (!target.regions[options.regionId]) {
     throw new Error(`Unknown ${options.environment} region: ${options.regionId}`);
-  }
-  if (options.namespace && options.namespace !== config.namespace) {
-    throw new Error(`The deployed Workers use the AuthFn namespace ${config.namespace}`);
   }
   const credentials = target.cloudflareCredentialsEnv;
   if (credentials && !applyCloudflareCredentialAliases(credentials)) {
@@ -155,7 +144,6 @@ async function main(): Promise<void> {
         lookupStore: lookup.store,
         regionId: options.regionId,
         namespace: lookup.namespace,
-        indexId: options.indexId,
         pageSize: options.pageSize
       });
       console.log(JSON.stringify(result, null, 2));

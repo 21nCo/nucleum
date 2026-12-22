@@ -29,9 +29,9 @@ import type { FileFn, FileFnRuntime } from "@filefn/server";
 import type { StorageAdapter } from "@superfunctions/storage";
 import {
   createAccountAuth,
-  resolveAccountAuthNamespace,
   type CreateAccountAuthInput
 } from "./auth.js";
+import { resolveAccountAuthNamespace } from "./auth/constants.js";
 import { registerAccountAuthRoutes } from "./auth/routes.js";
 import {
   createAccountOtpDeliveryMessage,
@@ -56,6 +56,10 @@ import {
   createAccountPurges,
   type AccountPurgeRunResult
 } from "./datafn/account-purges.js";
+import {
+  createAccountPlacementDirectory,
+  tombstoneAccountIdentityPlacement
+} from "./lookup/placements.js";
 import { createAccountRequestObservationMiddleware } from "./http/observability.js";
 import type { AccountFileProcessing } from "./files/processing.js";
 import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
@@ -400,6 +404,13 @@ export function buildAccountServices(
         namespace: resolveAccountAuthNamespace()
       });
       return user !== null;
+    },
+    retireIdentityPlacement: async (principalId) => {
+      if (!deployment.regionLookupStore) return;
+      await tombstoneAccountIdentityPlacement(
+        createAccountPlacementDirectory(deployment.regionLookupStore),
+        { userId: principalId, regionId }
+      );
     },
     onError: (error, context) => {
       infra.logger.error("nucleus account purge failed", {

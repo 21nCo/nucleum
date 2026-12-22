@@ -7,6 +7,7 @@ import { authFnPasswordPlugin } from '@authfn/password';
 import { authFnSocialOAuthPlugin } from '@authfn/social-oauth';
 import { authFnTwoFactorPlugin } from '@authfn/two-factor';
 import { nucleusLifecyclePlugin } from '../plugins/nucleus-lifecycle.js';
+import { nucleusPlacementsPlugin } from '../plugins/placements.js';
 import { nucleusWidgetTokenPlugin } from '../plugins/widget-token.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
@@ -45,6 +46,14 @@ export const ACCOUNT_API_KEY_POLICY = {
 } as const;
 
 /**
+ * Password hashes keep the cost AuthFn 0.10.0 writes. That release cannot
+ * read the newer cost, so writing it would lock people out after a rollback,
+ * or while an older instance shares the regional database. Both costs are
+ * readable from AuthFn 0.13.0 on.
+ */
+export const ACCOUNT_PASSWORD_POLICY = { passwordHashCost: 'legacy' } as const;
+
+/**
  * Native-to-web handoff is not used by the apps, so its web start and consume
  * routes stay unregistered.
  */
@@ -55,11 +64,12 @@ export const ACCOUNT_NATIVE_HANDOFF_POLICY = { webHandoff: false } as const;
  */
 export function createAccountAuthPlugins(options: { regionIds?: string[] } = {}) {
   return authFnPlugins(
-    authFnPasswordPlugin(),
+    authFnPasswordPlugin(ACCOUNT_PASSWORD_POLICY),
     authFnEmailOtpPlugin(),
     authFnSocialOAuthPlugin(ACCOUNT_SOCIAL_OAUTH_POLICY),
     authFnTwoFactorPlugin(),
     authFnApiKeyPlugin(ACCOUNT_API_KEY_POLICY),
+    nucleusPlacementsPlugin(),
     authFnMultiRegionPlugin(),
     authFnNativeHandoffPlugin(ACCOUNT_NATIVE_HANDOFF_POLICY),
     nucleusLifecyclePlugin({ regionIds: options.regionIds }),

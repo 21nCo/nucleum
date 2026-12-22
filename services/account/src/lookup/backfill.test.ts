@@ -1,73 +1,60 @@
 import { createHash } from 'node:crypto';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
+import { retireAuthFnCredentialPlacement } from 'authfn/core/credential-placement-lifecycle';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { describe, expect, it } from 'vitest';
 import { ACCOUNT_AUTH_NAMESPACE } from '../auth/constants.js';
+import { createInMemoryRegionLookupStore } from '../testing/memory-lookup.js';
 import { backfillAccountPlacements } from './backfill.js';
 import {
   createAccountCredentialPlacementIndex,
-  createAccountPlacementDirectory
+  createAccountPlacementDirectory,
+  identityKeyForUserId
 } from './placements.js';
-
-interface InspectableLookupStore {
-  store: ConditionalKVStoreAdapter;
-  snapshot(): Record<string, string>;
-  writes(): number;
-  resetWrites(): void;
-}
 
 function sha256Hex(label: string): string {
   return createHash('sha256').update(label).digest('hex');
 }
 
+/** The shared in-memory lookup store, with write counting, key snapshots and hooks around `setIfAbsent`. */
 function createInspectableLookupStore(
-  onBeforeSetIfAbsent?: (key: string) => Promise<void> | void,
-  onAfterSetIfAbsent?: (key: string) => Promise<void> | void
-): InspectableLookupStore {
-  const entries = new Map<string, string>();
+  onBeforeSetIfAbsent?: (key: string) => Promise<void> | void
+) {
+  const inner = createInMemoryRegionLookupStore();
+  const keys = new Set<string>();
   let writeCount = 0;
-
+  const recordWrite = (key: string) => {
+    writeCount += 1;
+    keys.add(key);
+  };
   const store: ConditionalKVStoreAdapter = {
-    async get(key) {
-      return entries.get(key) ?? null;
-    },
+    get: (key) => inner.get(key),
     async set(input) {
-      writeCount += 1;
-      entries.set(input.key, input.value);
+      recordWrite(input.key);
+      await inner.set(input);
     },
     async setIfAbsent(input) {
       await onBeforeSetIfAbsent?.(input.key);
-      const existing = entries.get(input.key);
-      if (existing !== undefined) {
-        return { inserted: false, existing };
-      }
-      writeCount += 1;
-      entries.set(input.key, input.value);
-      await onAfterSetIfAbsent?.(input.key);
-      return { inserted: true };
+      const result = await inner.setIfAbsent(input);
+      if (result.inserted) recordWrite(input.key);
+      return result;
     },
     async compareAndSet(input) {
-      const existing = entries.get(input.key) ?? null;
-      if (existing !== input.expected) {
-        return {
-          updated: false,
-          ...(existing === null ? {} : { existing })
-        };
-      }
-      writeCount += 1;
-      entries.set(input.key, input.value);
-      return { updated: true };
+      const result = await inner.compareAndSet!(input);
+      if (result.updated) recordWrite(input.key);
+      return result;
     },
     async delete(key) {
-      writeCount += 1;
-      entries.delete(key);
+      recordWrite(key);
+      await inner.delete(key);
     }
   };
-
   return {
     store,
-    snapshot: () =>
-      Object.fromEntries(Array.from(entries.entries()).sort(([a], [b]) => a.localeCompare(b))),
+    snapshot: async () =>
+      Object.fromEntries(
+        await Promise.all([...keys].sort().map(async (key) => [key, await inner.get(key)] as const))
+      ),
     writes: () => writeCount,
     resetWrites: () => {
       writeCount = 0;
@@ -214,6 +201,7 @@ describe('backfillAccountPlacements', () => {
       database,
       lookupStore: lookup.store,
       regionId: 'insouth',
+      namespace: ACCOUNT_AUTH_NAMESPACE,
       now: () => fixedNow,
       pageSize: 1
     });
@@ -274,13 +262,14 @@ describe('backfillAccountPlacements', () => {
       await lookup.store.get(`authfn:credential-placement:${fixture.expiredHash}`)
     ).toBeNull();
 
-    const snapshotAfterFirst = lookup.snapshot();
+    const snapshotAfterFirst = await lookup.snapshot();
     lookup.resetWrites();
 
     const second = await backfillAccountPlacements({
       database,
       lookupStore: lookup.store,
       regionId: 'insouth',
+      namespace: ACCOUNT_AUTH_NAMESPACE,
       now: () => new Date('2026-12-21T00:00:00.000Z'),
       pageSize: 1
     });
@@ -306,60 +295,55 @@ describe('backfillAccountPlacements', () => {
       }
     });
     expect(lookup.writes()).toBe(0);
-    expect(lookup.snapshot()).toEqual(snapshotAfterFirst);
+    expect(await lookup.snapshot()).toEqual(snapshotAfterFirst);
   });
 
   it('leaves no routable placement when a token is revoked while the backfill runs', async () => {
     const fixedNow = new Date('2026-12-20T12:00:00.000Z');
     const database = memoryAdapter({ debug: false });
     const fixture = await seedRegionDatabase(database, fixedNow);
-
-    let revokedBeforeYield = false;
-    let revokedDuringPut = false;
-    const lookup = createInspectableLookupStore(
-      async (key) => {
-        if (!revokedBeforeYield && key === `authfn:credential-placement:${fixture.liveHash}`) {
-          revokedBeforeYield = true;
-          await database.update({
-            model: 'api_keys',
-            namespace: ACCOUNT_AUTH_NAMESPACE,
-            where: [{ field: 'id', operator: 'eq', value: 'key_2_no_expiry' }],
-            data: { revokedAt: fixedNow, updatedAt: fixedNow }
-          });
-        }
-      },
-      async (key) => {
-        if (!revokedDuringPut && key === `authfn:credential-placement:${fixture.liveHash}`) {
-          revokedDuringPut = true;
-          await database.update({
-            model: 'api_keys',
-            namespace: ACCOUNT_AUTH_NAMESPACE,
-            where: [{ field: 'id', operator: 'eq', value: 'key_1_live' }],
-            data: { revokedAt: fixedNow, updatedAt: fixedNow }
-          });
-        }
-      }
-    );
-
-    const result = await backfillAccountPlacements({
-      database,
-      lookupStore: lookup.store,
-      regionId: 'insouth',
-      now: () => fixedNow,
-      pageSize: 10
+    let revoked = false;
+    const lookup = createInspectableLookupStore(async (key) => {
+      if (revoked || key !== `authfn:credential-placement:${fixture.liveHash}`) return;
+      revoked = true;
+      await database.update({
+        model: 'api_keys',
+        namespace: ACCOUNT_AUTH_NAMESPACE,
+        where: [{ field: 'id', operator: 'eq', value: 'key_1_live' }],
+        data: { revokedAt: fixedNow, updatedAt: fixedNow }
+      });
+      await retireAuthFnCredentialPlacement(
+        {
+          index: createAccountCredentialPlacementIndex(lookup.store, { now: () => fixedNow }),
+          identityKeyForUserId
+        },
+        {
+          credentialHash: fixture.liveHash,
+          userId: 'user_a',
+          expiresAt: fixture.futureExpiry
+        },
+        () => fixedNow
+      );
     });
+    const run = () =>
+      backfillAccountPlacements({
+        database,
+        lookupStore: lookup.store,
+        regionId: 'insouth',
+        namespace: ACCOUNT_AUTH_NAMESPACE,
+        now: () => fixedNow
+      });
 
-    expect(revokedBeforeYield).toBe(true);
-    expect(revokedDuringPut).toBe(true);
-    expect(result.credentials.indexed).toBe(0);
-    expect(result.credentials.retired).toBe(3);
+    const first = await run();
+    expect(revoked).toBe(true);
+    expect(first.credentials.indexed).toBe(1);
 
-    const index = createAccountCredentialPlacementIndex(lookup.store, {
-      now: () => fixedNow
-    });
+    const index = createAccountCredentialPlacementIndex(lookup.store, { now: () => fixedNow });
     expect(await index.resolve(fixture.liveHash)).toBeNull();
-    expect(await index.resolve(fixture.nonExpiringHash)).toBeNull();
-    expect(await index.resolve(fixture.revokedHash)).toBeNull();
+    expect(await index.resolve(fixture.nonExpiringHash)).toMatchObject({ identityKey: 'user_b' });
+
+    await run();
+    expect(await index.resolve(fixture.liveHash)).toBeNull();
   });
 
   it('resolves two regions backfilling the same user without overwriting or bumping epoch', async () => {
@@ -383,12 +367,14 @@ describe('backfillAccountPlacements', () => {
         database: usDb,
         lookupStore: lookup.store,
         regionId: 'useast',
+        namespace: ACCOUNT_AUTH_NAMESPACE,
         now: () => fixedNow
       }),
       backfillAccountPlacements({
         database: euDb,
         lookupStore: lookup.store,
         regionId: 'euwest',
+        namespace: ACCOUNT_AUTH_NAMESPACE,
         now: () => fixedNow
       })
     ]);
@@ -424,6 +410,7 @@ describe('backfillAccountPlacements', () => {
       database,
       lookupStore: lookup.store,
       regionId: 'insouth',
+      namespace: ACCOUNT_AUTH_NAMESPACE,
       now: () => fixedNow
     });
 

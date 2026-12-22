@@ -7,8 +7,8 @@ const OBJECT_NAME_HEADER = 'x-lookup-object-name';
 /** Bindings of the placement backfill relay Worker. */
 export interface PlacementRelayEnv {
   AUTHFN_REGION_LOOKUP: CloudflareDurableObjectNamespace;
-  /** Random secret generated for one backfill run. */
-  PLACEMENT_RELAY_TOKEN: string;
+  /** SHA-256 (hex) of the run's bearer token, which only the CLI holds. */
+  PLACEMENT_RELAY_TOKEN_SHA256: string;
 }
 
 /**
@@ -20,7 +20,7 @@ export interface PlacementRelayEnv {
  */
 const placementRelay = {
   async fetch(request: Request, env: PlacementRelayEnv): Promise<Response> {
-    if (!isAuthorized(request.headers.get('authorization'), env.PLACEMENT_RELAY_TOKEN)) {
+    if (!isAuthorized(request.headers.get('authorization'), env.PLACEMENT_RELAY_TOKEN_SHA256)) {
       return new Response(null, { status: 401 });
     }
     if (request.method === 'GET') {
@@ -63,10 +63,17 @@ export function createPlacementRelayNamespace(
   };
 }
 
-function isAuthorized(header: string | null, token: string | undefined): boolean {
-  if (!header || !token) {
+/** SHA-256 of a relay token, in the form the relay Worker is configured with. */
+export function hashRelayToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function isAuthorized(header: string | null, tokenHash: string | undefined): boolean {
+  const token = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+  if (!token || !tokenHash) {
     return false;
   }
-  const digest = (value: string) => createHash('sha256').update(value).digest();
-  return timingSafeEqual(digest(header), digest(`Bearer ${token}`));
+  const given = Buffer.from(hashRelayToken(token));
+  const expected = Buffer.from(tokenHash);
+  return given.length === expected.length && timingSafeEqual(given, expected);
 }

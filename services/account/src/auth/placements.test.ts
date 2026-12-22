@@ -4,6 +4,7 @@ import {
   hashAuthFnCredential
 } from '@authfn/multi-region';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
 import {
   createAccountCredentialPlacementIndex,
   createAccountPlacementDirectory,
@@ -16,7 +17,8 @@ import {
   type MultiRegionAccountTestHarness
 } from '../testing/harness.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
 
 let multiRegion: MultiRegionAccountTestHarness | undefined;
 
@@ -232,7 +234,48 @@ describe('account-service identity and personal access token placements', () => 
     expect(rawEntry).not.toContain(secret);
   });
 
-  it('tombstones the identity placement and retires personal access token placements on account deletion', async () => {
+  it('lets an email sign up again after its identity placement could not be written', async () => {
+    multiRegion = createMultiRegionAccountHarness();
+    const { primary: us, regionLookupStore } = multiRegion;
+    const authority = us.regions[0]!.authority;
+    const email = `retry-user-${randomUUID()}@example.test`;
+    const signUp = async () => {
+      await callRegion(us, authority, '/auth/otp/send', { body: { email, purpose: 'sign-up' } });
+      const code = us.delivery.latest(email)?.code;
+      return callRegion(us, authority, '/auth/otp/verify', {
+        body: { email, purpose: 'sign-up', code, sessionMode: 'cookie' }
+      });
+    };
+
+    const write = regionLookupStore.setIfAbsent.bind(regionLookupStore);
+    const failing = vi.spyOn(regionLookupStore, 'setIfAbsent').mockImplementation(async (input) => {
+      if (input.key.startsWith('authfn:placement:')) throw new Error('lookup store unavailable');
+      return write(input);
+    });
+    expect((await signUp()).status).toBeGreaterThanOrEqual(500);
+    failing.mockRestore();
+
+    const retried = await signUp();
+    expect(retried.status).toBe(200);
+    const { data } = (await retried.json()) as { data: { session: { actorId: string } } };
+    expect(await createAccountPlacementDirectory(regionLookupStore).get(data.session.actorId))
+      .toMatchObject({ regionId: 'us', state: 'active' });
+  });
+
+  it('writes password hashes the previous AuthFn release can read', async () => {
+    multiRegion = createMultiRegionAccountHarness();
+    const { primary: us } = multiRegion;
+    await signUpPassword(us, us.regions[0]!.authority, `hash-user-${randomUUID()}@example.test`);
+    const [credential] = await us.database.findMany<{ passwordHash: string }>({
+      model: 'password_credentials',
+      where: [],
+      namespace: ACCOUNT_AUTH_NAMESPACE
+    });
+    expect(credential?.passwordHash).toMatch(/^scrypt\$16384\$8\$1\$/);
+  });
+
+  it('retires token placements on account deletion and tombstones the identity placement in its purge', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00.000Z') });
     multiRegion = createMultiRegionAccountHarness();
     const { primary: us, regionLookupStore } = multiRegion;
     const usAuthority = us.regions[0]!.authority;
@@ -257,11 +300,23 @@ describe('account-service identity and personal access token placements', () => 
       headers: user.headers
     });
     expect(deleted.status).toBe(200);
+    expect(await credentialIndex.resolve(hash)).toBeNull();
+
+    expect((await us.services.runAccountPurges()).waiting).toBe(1);
+    vi.setSystemTime(Date.now() + 16 * MINUTE_MS);
+    const failing = vi
+      .spyOn(regionLookupStore, 'compareAndSet')
+      .mockRejectedValue(new Error('lookup store unavailable'));
+    expect((await us.services.runAccountPurges()).retrying).toBe(1);
+    failing.mockRestore();
+    expect(await directory.get(user.userId)).toMatchObject({ state: 'active' });
+
+    vi.setSystemTime(Date.now() + 60 * MINUTE_MS);
+    expect((await us.services.runAccountPurges()).purged).toBe(1);
     expect(await directory.get(user.userId)).toMatchObject({
       identityKey: user.userId,
       state: 'tombstoned',
       epoch: 2
     });
-    expect(await credentialIndex.resolve(hash)).toBeNull();
   });
 });
