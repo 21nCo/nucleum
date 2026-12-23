@@ -5,15 +5,23 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 
+/**
+ * Resolves the origin a copied link opens on. `linkOrigin` comes from native
+ * apps whose account server must not follow the web address; it applies only
+ * when the build names no host, so a configured host keeps its port.
+ */
 function resolveLinkOrigin() {
   const { protocol, host } = window.location;
   if (protocol === "http:" || protocol === "https:") {
     return `${protocol}//${host}`;
   }
-  return (
-    resolveNativeConfigUrl("webOrigin")?.origin ??
-    `https://${resolveLaunchHost().replace(/^https?:\/\//, "")}`
-  );
+  const webOrigin = resolveNativeConfigUrl("webOrigin");
+  if (webOrigin) return webOrigin.origin;
+
+  const launchHost = resolveLaunchHost().replace(/^https?:\/\//, "");
+  const linkOrigin =
+    launchHost === host ? resolveNativeConfigUrl("linkOrigin") : null;
+  return linkOrigin?.origin ?? `https://${launchHost}`;
 }
 
 function resolveLinkForResource(resource: string) {

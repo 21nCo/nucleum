@@ -101,7 +101,9 @@ export async function peformAccountApiCall(
 }
 
 /** Reads a URL injected by the native app; null outside it or when invalid. */
-export function resolveNativeConfigUrl(key: "webOrigin" | "accountUrl") {
+export function resolveNativeConfigUrl(
+  key: "webOrigin" | "linkOrigin" | "accountUrl"
+) {
   if (typeof window === "undefined") return null;
   const value = window.__NUCLEUM_NATIVE_CONFIG__?.[key];
   if (!value) return null;

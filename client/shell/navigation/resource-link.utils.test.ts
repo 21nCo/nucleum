@@ -25,15 +25,16 @@ import {
   configureResourceActionHost,
   type ResourceActionHost
 } from "@nucleum/shared-state/resources/resource-action-host";
+import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { copyResourceLinkToClipboard } from "./resource-link.utils";
 
 const path = "/?page=node%3Afake-record&max=true";
 
-function visit(address: string, nativeConfig?: { webOrigin: string }) {
-  const { protocol, host } = new URL(address);
-  vi.stubGlobal("location", { protocol, host });
+function visit(address: string, nativeConfig?: NucleumNativeConfig) {
+  const { protocol, host, hostname } = new URL(address);
+  vi.stubGlobal("location", { protocol, host, hostname });
   vi.stubGlobal("window", {
-    location: { protocol, host },
+    location: { protocol, host, hostname },
     __NUCLEUM_NATIVE_CONFIG__: nativeConfig
   });
 }
@@ -99,7 +100,10 @@ describe("Copy link", () => {
 
   it.each([
     { build: "without a host setting", packagedHost: undefined },
-    { build: "with a different host setting", packagedHost: "other.example.test" }
+    {
+      build: "with a different host setting",
+      packagedHost: "other.example.test"
+    }
   ])("uses the native app's web address in a build $build", async (row) => {
     visit("tauri://localhost/index.html", {
       webOrigin: "https://web.example.test"
@@ -109,6 +113,38 @@ describe("Copy link", () => {
     expect(writeText.mock.calls).toEqual([[`https://web.example.test${path}`]]);
     expect(success.mock.calls).toEqual([["Link copied to clipboard"]]);
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      build: "without a host setting",
+      packagedHost: undefined,
+      expected: `https://web.example.test${path}`
+    },
+    {
+      build: "with a local host and port",
+      packagedHost: "local.example.test:8443",
+      expected: `https://local.example.test:8443${path}`
+    }
+  ])("copies the Mac app's link address in a build $build", async (row) => {
+    visit("tauri://localhost/index.html", {
+      linkOrigin: "https://web.example.test"
+    });
+    vi.stubEnv("VITE_HOST", row.packagedHost);
+    await runCopyLink();
+    expect(writeText.mock.calls).toEqual([[row.expected]]);
+    expect(success.mock.calls).toEqual([["Link copied to clipboard"]]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it("leaves the account server alone when the Mac app sends a link address", () => {
+    vi.stubEnv("VITE_HOST", undefined);
+    vi.stubEnv("VITE_ACCOUNT_BASE_URL", undefined);
+    vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", undefined);
+    visit("tauri://localhost/index.html", {
+      linkOrigin: "https://fakeproduct.21n.dev"
+    });
+    expect(resolveAccountBaseUrl("insouth")).toBe("http://localhost:3000");
   });
 
   it("confirms only after the clipboard accepts the link", async () => {
