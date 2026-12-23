@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { compile } from "svelte/compiler";
+import { normalizePath } from "vite";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,13 +13,18 @@ const require = createRequire(import.meta.url);
 /** Announces Svelte's version on `window`, which the apps do not need. */
 const optionalModules = new Set(["svelte/internal/disclose-version"]);
 
+/** Resolves a module to the ID Vite gives it, with forward slashes. */
+function resolveModuleId(specifier: string) {
+  return normalizePath(require.resolve(specifier));
+}
+
 /** Files of the Svelte modules a compiled component imports only to run them. */
 function resolveSetupModules(source: string, runes: boolean) {
   const { js } = compile(source, { generate: "client", runes });
   return [...js.code.matchAll(/^import ['"](svelte\/[^'"]+)['"]/gm)]
     .map(([, specifier]) => specifier)
     .filter((specifier) => !optionalModules.has(specifier))
-    .map((specifier) => require.resolve(specifier));
+    .map(resolveModuleId);
 }
 
 describe("production build tree-shaking", () => {
@@ -36,7 +42,7 @@ describe("production build tree-shaking", () => {
 
   it("drops the side effects of other modules", () => {
     expect(treeshakeOptions.moduleSideEffects).toBe(hasKeptSideEffects);
-    expect(hasKeptSideEffects(require.resolve("svelte/internal/client"))).toBe(
+    expect(hasKeptSideEffects(resolveModuleId("svelte/internal/client"))).toBe(
       false
     );
   });
