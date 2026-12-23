@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   checkNewViolations,
   config,
@@ -480,6 +481,32 @@ test("an explicit base with no common ancestor fails and names the commit", () =
       () => checkNewViolations(cwd, base),
       new RegExp(`${base} has no common ancestor with HEAD`)
     );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a missing common ancestor is blamed on shallow history only in a shallow checkout", () => {
+  const { cwd, git } = repoWith({ [`${app}A.svelte`]: "<p>a</p>\n" });
+  try {
+    git("branch", "feature");
+    git("commit", "-qm", "dev moves on", "--allow-empty");
+    const dev = git("rev-parse", "HEAD").trim();
+    const message = `Base commit ${dev} has no common ancestor with HEAD; cannot tell which violations this change adds.`;
+    git("checkout", "-q", "feature");
+    git("commit", "-qm", "feature moves on", "--allow-empty");
+    const clone = path.join(cwd, "clone");
+    const url = pathToFileURL(cwd).href;
+    git("clone", "-q", "--depth=1", "--no-single-branch", url, clone);
+    assert.throws(() => checkNewViolations(clone, "origin/dev"), {
+      message: `${message} This checkout has shallow history, which may hide the common ancestor: fetch more history (git fetch --unshallow) and run the check again.`
+    });
+    git("-C", clone, "fetch", "-q", "--unshallow");
+    assert.deepEqual(checkNewViolations(clone, "origin/dev"), []);
+
+    git("checkout", "-q", "--orphan", "unrelated");
+    git("commit", "-qm", "unrelated history");
+    assert.throws(() => checkNewViolations(cwd, dev), { message });
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
