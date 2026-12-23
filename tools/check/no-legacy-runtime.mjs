@@ -24,10 +24,13 @@ const ignoredDirectories = new Set([
   "test-results",
   "tmp"
 ]);
+const localEnvironmentFile = /^\.(?:env(?!\.example$)|dev\.vars)(?:\..+)?$/;
 const legacyPattern = new RegExp(patterns.join("|"));
 
 /**
  * Lists the regular files below a directory without following symbolic links.
+ * Local environment files are left out: they are not source, git ignores them,
+ * and a report would print their secrets.
  * Throws when a directory is missing or cannot be read.
  */
 function collectFiles(directory) {
@@ -38,7 +41,9 @@ function collectFiles(directory) {
         entry.name.startsWith(".") || ignoredDirectories.has(entry.name);
       return ignored ? [] : collectFiles(file);
     }
-    return entry.isFile() ? [file] : [];
+    return entry.isFile() && !localEnvironmentFile.test(entry.name)
+      ? [file]
+      : [];
   });
 }
 

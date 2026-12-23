@@ -112,6 +112,19 @@ test("skips other folders, generated folders and binary files", () => {
   });
 });
 
+for (const name of [".env", ".env.local", ".dev.vars", ".dev.vars.local"]) {
+  test(`does not print a line of the local environment file ${name}`, () => {
+    const files = {
+      [`services/account/${name}`]: "METRICS_URL=https://influx.example\n"
+    };
+    assert.deepEqual(runCheck({ files }), {
+      status: 0,
+      stdout: nothingFound,
+      stderr: ""
+    });
+  });
+}
+
 test("does not follow a folder link inside a source folder", () => {
   assert.deepEqual(
     runCheck({
