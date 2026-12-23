@@ -205,6 +205,8 @@ An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
 permanently deleted `file` records, and runs the purges of deleted accounts.
 
+Deleting an account also removes its public links.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from
