@@ -327,7 +327,7 @@ function domViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\.\s*)?document\s*\.\s*body\s*\.\s*(?:append|appendChild|prepend|insertBefore)\s*\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g
+      /(?<![\w$])(?<!\.\s*)(?:window\s*\??\.\s*)?document\s*\??\.\s*body\s*\??\.\s*(?:append|appendChild|prepend|insertBefore)\s*(?:\?\.\s*)?\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g
     ]
   ];
   return matchAll(patterns, text, at);

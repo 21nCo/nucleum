@@ -246,6 +246,39 @@ test("checks style tokens outside prose attributes, and portals after keywords",
   );
 });
 
+test("finds insertions into the page body written with optional chaining", () => {
+  const scan = (line) => scanSource(`${app}optional-chaining.ts`, line);
+  for (const [line, match] of [
+    ["document.body?.append(node);", "document.body?.append("],
+    ["document.body?.appendChild(node);", "document.body?.appendChild("],
+    ["document.body?.prepend(node);", "document.body?.prepend("],
+    ["document.body?.insertBefore(a, b);", "document.body?.insertBefore("],
+    ["document?.body.append(node);", "document?.body.append("],
+    ["window?.document.body.append(node);", "window?.document.body.append("],
+    ["document.body.append?.(node);", "document.body.append?.("],
+    [
+      "window?.document?.body?.append?.(node);",
+      "window?.document?.body?.append?.("
+    ]
+  ]) {
+    assert.deepEqual(
+      scan(line).violations.map(({ rule, match }) => ({ rule, match })),
+      [{ rule: "hand-rolled-overlay", match }],
+      line
+    );
+  }
+  for (const line of [
+    "pipWindow.document.body?.append(node);",
+    "pip?.document?.body?.append(node);",
+    'document.body?.classList.add("busy");',
+    "const add = document.body?.append;",
+    "// document.body?.append(node);",
+    "document.body?.append(node); // ui-kit-exempt: fake reason for this test"
+  ]) {
+    assert.deepEqual(scan(line).violations, [], line);
+  }
+});
+
 test("an escape comment covers a whole tag and counts once", () => {
   const source = [
     "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
