@@ -393,6 +393,98 @@ test("skips with a warning when the default base is missing", () => {
   }
 });
 
+const shared = `${app}Shared.svelte`;
+const other = `${app}Other.svelte`;
+const plain = "<p>shared</p>\n";
+const raw = "<button>shared</button>\n";
+for (const [change, before, devFiles] of [
+  [
+    "adds a new one and replaces an inherited one in another file",
+    { [shared]: plain, [other]: "<button>inherited</button>\n" },
+    { [shared]: `${plain}<button>new</button>\n`, [other]: "<Button />\n" }
+  ],
+  ["removes one", { [shared]: plain + raw }, { [shared]: plain }],
+  [
+    "adds one it took out of another file",
+    { [shared]: plain + raw },
+    { [shared]: plain, [`${app}Moved.svelte`]: raw }
+  ]
+]) {
+  /** Leaves `feature` checked out, cut just before dev's commit. */
+  const behindDev = () => {
+    const repo = repoWith(before);
+    repo.git("branch", "feature");
+    for (const [file, text] of Object.entries(devFiles))
+      write(repo.cwd, file, text);
+    repo.git("add", "-A");
+    repo.git("commit", "-qm", `dev ${change}`);
+    repo.git("checkout", "-q", "feature");
+    return repo;
+  };
+
+  test(`an explicit base reports nothing for a branch without its own button after dev ${change}`, () => {
+    const { cwd } = behindDev();
+    try {
+      assert.deepEqual(checkNewViolations(cwd, "dev"), []);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test(`an explicit base reports exactly the branch's own button after dev ${change}`, () => {
+    const { cwd, git } = behindDev();
+    try {
+      write(cwd, shared, `<button>own</button>\n${before[shared]}`);
+      git("commit", "-qam", "own button");
+      assert.deepEqual(
+        checkNewViolations(cwd, "dev").map(
+          ({ file, line, rule }) => `${file}:${line} ${rule}`
+        ),
+        [`${shared}:1 raw-control`]
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+}
+
+test("an explicit base that is an ancestor of HEAD is compared as it is", () => {
+  const { cwd, git, base } = repoWith({
+    [`${app}Old.svelte`]: "<button>old</button>\n"
+  });
+  try {
+    for (const name of ["First", "Second"]) {
+      write(cwd, `${app}${name}.svelte`, `<button>${name}</button>\n`);
+      git("add", "-A");
+      git("commit", "-qm", name);
+    }
+    const addedSince = (ref) =>
+      checkNewViolations(cwd, ref).map(({ file }) => file);
+    assert.deepEqual(addedSince(base), [
+      `${app}First.svelte`,
+      `${app}Second.svelte`
+    ]);
+    assert.deepEqual(addedSince("HEAD^"), [`${app}Second.svelte`]);
+    assert.deepEqual(addedSince("HEAD"), []);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("an explicit base with no common ancestor fails and names the commit", () => {
+  const { cwd, git, base } = repoWith({ [`${app}A.svelte`]: "<p>a</p>\n" });
+  try {
+    git("checkout", "-q", "--orphan", "unrelated");
+    git("commit", "-qm", "unrelated history");
+    assert.throws(
+      () => checkNewViolations(cwd, base),
+      new RegExp(`${base} has no common ancestor with HEAD`)
+    );
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("a proposal style built inside the kit passes when features use it through the component", () => {
   const { cwd, base } = repoWith({
     [`${kit}Button.svelte`]: '<button class="btn">{label}</button>\n',
