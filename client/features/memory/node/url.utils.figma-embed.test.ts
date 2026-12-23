@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+import {
+  resolveFigmaEmbedUrl,
+  resolveUrlData,
+  sanitizeAndResolve
+} from "@nucleum/features/memory/node/url.utils";
 
 describe("Figma embed links", () => {
   it.each([
@@ -40,5 +44,35 @@ describe("Figma embed links", () => {
     ]
   ])("converts a link with %s", (_case, url, embedUrl) => {
     expect(resolveUrlData(url)?.convertToEmbedUrl?.(url)).toBe(embedUrl);
+  });
+});
+
+describe("resolveFigmaEmbedUrl", () => {
+  it.each([
+    [
+      "HTTPS://FIGMA.com/design/AbC?node-id=1-2",
+      "https://embed.figma.com/design/AbC?node-id=1-2&embed-host=21n"
+    ],
+    [
+      "https://www.figma.com/board/abc/Name",
+      "https://embed.figma.com/board/abc/Name?embed-host=21n"
+    ]
+  ])("prepares %s from the embed field as an embed link", (input, embedUrl) => {
+    const sanitized = sanitizeAndResolve(input);
+    if (typeof sanitized === "string") throw new Error("Expected a link");
+    expect(resolveFigmaEmbedUrl(sanitized.url)).toBe(embedUrl);
+  });
+
+  it.each([
+    "https://embed.figma.com/design/abc?embed-host=21n",
+    "https://www.figma.com/community",
+    "https://notfigma.com/design/abc",
+    "https://www.canva.com/design/abc/def/view",
+    "https://replit.com/@example/demo",
+    "https://www.youtube.com/watch?v=abc",
+    "HTTPS://Example.com/Page",
+    "not a link"
+  ])("returns %s as it was passed", (url) => {
+    expect(resolveFigmaEmbedUrl(url)).toBe(url);
   });
 });

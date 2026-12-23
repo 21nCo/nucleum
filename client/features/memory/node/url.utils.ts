@@ -338,6 +338,16 @@ export function resolveUrlData(url: string) {
 }
 
 /**
+ * The embed link to save for a Figma file link, which loads in a live
+ * preview. Every other link, also one that is already a Figma embed link, is
+ * returned as it was passed.
+ */
+export function resolveFigmaEmbedUrl(url: string): string {
+  if (!isHostnameMatch(url.trim(), "figma.com")) return url;
+  return resolveUrlData(url)?.convertToEmbedUrl?.(url) ?? url;
+}
+
+/**
  * The link a live preview frame may load, or undefined: a full http or https
  * link whose site is listed as loading in a frame, and never one on the app's
  * own origin, since the frame keeps its page's origin so embeds such as Figma
