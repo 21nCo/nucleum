@@ -8,6 +8,7 @@ import { staticPlugin } from "@nucleum/static/vite-plugin.js";
 import { buildViteAliases, loadAliasMap } from "../../tools/alias-utils.mjs";
 import { devServerFsDeny } from "../../tools/dev-server-fs.mjs";
 import { highlightGrammarAliases } from "../../tools/highlight-grammar-aliases.mjs";
+import { treeshakeOptions } from "../../tools/treeshake-options.mjs";
 import { isIterbarDevServe } from "./iterbar-gate";
 
 const aliasConfig = buildViteAliases(loadAliasMap());
@@ -93,16 +94,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
             return false; // Keep G6 internal
           }
         },
-        treeshake: {
-          preset: "smallest",
-          propertyReadSideEffects: false,
-          tryCatchDeoptimization: false,
-          moduleSideEffects: (id) =>
-            id.includes("@antv/g6") ||
-            id.includes("/client/composition/configure-hosts.ts") ||
-            id.includes("/svelte/src/internal/flags/") ||
-            id.includes("/svelte/src/internal/init-operations.js")
-        }
+        treeshake: treeshakeOptions
       },
       chunkSizeWarningLimit: 1000
     },
