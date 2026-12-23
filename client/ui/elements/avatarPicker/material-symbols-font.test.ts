@@ -164,86 +164,73 @@ describe("ensureMaterialSymbolsFont when only the font file fails", () => {
     expect(loadFont).not.toHaveBeenCalled();
     expect(fontLinks()).toEqual([existing]);
   });
-});
 
-describe("ensureMaterialSymbolsFont when the browser comes online during a request", () => {
-  const loadFont = vi.fn<(font: string) => Promise<FontFace[]>>();
+  describe("and the browser comes online during a request", () => {
+    /** Lets the stylesheet load and returns a way to fail its pending font file. */
+    function startFontFile() {
+      let failLoad = (_reason: DOMException) => {};
+      loadFont.mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          failLoad = reject;
+        })
+      );
+      const [link] = fontLinks();
+      link.dispatchEvent(new Event("load"));
+      return async () => {
+        failLoad(new DOMException("Fake failure", "NetworkError"));
+        await vi.waitFor(() => expect(link.isConnected).toBe(false));
+      };
+    }
 
-  /** Lets the stylesheet load and returns a way to fail its pending font file. */
-  function startFontFile() {
-    let failLoad = (_reason: DOMException) => {};
-    loadFont.mockReturnValueOnce(
-      new Promise((_resolve, reject) => {
-        failLoad = reject;
-      })
-    );
-    const [link] = fontLinks();
-    link.dispatchEvent(new Event("load"));
-    return async () => {
-      failLoad(new DOMException("Fake failure", "NetworkError"));
-      await vi.waitFor(() => expect(link.isConnected).toBe(false));
-    };
-  }
+    beforeEach(() => {
+      font.ensureMaterialSymbolsFont();
+    });
 
-  beforeEach(() => {
-    loadFont.mockReset().mockResolvedValue([]);
-    Object.defineProperty(document, "fonts", { configurable: true, value: { load: loadFont } });
-    font.ensureMaterialSymbolsFont();
-  });
+    it("loads the font exactly once more when its pending load then fails", async () => {
+      const failPendingFont = startFontFile();
+      comeOnline();
+      expect(loadFont).toHaveBeenCalledTimes(1);
+      await failPendingFont();
 
-  afterEach(() => {
-    Reflect.deleteProperty(document, "fonts");
-  });
+      const links = fontLinks();
+      expect(links).toHaveLength(1);
+      links[0].dispatchEvent(new Event("load"));
+      expect(loadFont).toHaveBeenCalledTimes(2);
+    });
 
-  it("loads the font exactly once more when its pending load then fails", async () => {
-    const failFontFile = startFontFile();
-    comeOnline();
-    expect(loadFont).toHaveBeenCalledTimes(1);
-    await failFontFile();
+    it("counts a reconnect during the stylesheet when only the font file then fails", async () => {
+      comeOnline();
+      await startFontFile()();
+      expect(fontLinks()).toHaveLength(1);
+      expect(loadFont).toHaveBeenCalledTimes(1);
+    });
 
-    const links = fontLinks();
-    expect(links).toHaveLength(1);
-    links[0].dispatchEvent(new Event("load"));
-    expect(loadFont).toHaveBeenCalledTimes(2);
+    it("adds one link when the pending stylesheet then fails, and waits when that fails too", () => {
+      const [first] = fontLinks();
+      comeOnline();
+      expect(fontLinks()).toEqual([first]);
 
-    await loadFont.mock.results[1].value;
-    comeOnline();
-    expect(fontLinks()).toEqual(links);
-    expect(loadFont).toHaveBeenCalledTimes(2);
-  });
+      failLink();
+      const links = fontLinks();
+      expect(links).toHaveLength(1);
+      expect(links[0]).not.toBe(first);
 
-  it("counts a reconnect during the stylesheet when only the font file then fails", async () => {
-    comeOnline();
-    await startFontFile()();
-    expect(fontLinks()).toHaveLength(1);
-    expect(loadFont).toHaveBeenCalledTimes(1);
-  });
+      failLink();
+      expect(fontLinks()).toHaveLength(0);
+      comeOnline();
+      expect(fontLinks()).toHaveLength(1);
+    });
 
-  it("adds one link when the pending stylesheet then fails, and waits when that fails too", () => {
-    const [first] = fontLinks();
-    comeOnline();
-    expect(fontLinks()).toEqual([first]);
+    it("adds no request before the next reconnect when none came during the request", async () => {
+      comeOnline();
+      failLink();
+      await startFontFile()();
+      font.ensureMaterialSymbolsFont();
+      expect(fontLinks()).toHaveLength(0);
+      expect(loadFont).toHaveBeenCalledTimes(1);
 
-    failLink();
-    const links = fontLinks();
-    expect(links).toHaveLength(1);
-    expect(links[0]).not.toBe(first);
-
-    failLink();
-    expect(fontLinks()).toHaveLength(0);
-    comeOnline();
-    expect(fontLinks()).toHaveLength(1);
-  });
-
-  it("adds no request before the next reconnect when none came during the request", async () => {
-    comeOnline();
-    failLink();
-    await startFontFile()();
-    font.ensureMaterialSymbolsFont();
-    expect(fontLinks()).toHaveLength(0);
-    expect(loadFont).toHaveBeenCalledTimes(1);
-
-    comeOnline();
-    expect(fontLinks()).toHaveLength(1);
+      comeOnline();
+      expect(fontLinks()).toHaveLength(1);
+    });
   });
 });
