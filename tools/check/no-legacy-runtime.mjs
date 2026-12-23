@@ -42,8 +42,19 @@ function collectFiles(directory) {
   });
 }
 
+/**
+ * Lists the files of a source folder. Throws when the folder is a symbolic
+ * link, because the check would then read another tree in its place.
+ */
+function collectSourceFiles(folder) {
+  if (fs.lstatSync(folder).isSymbolicLink()) {
+    throw new Error(`Source folder is a symbolic link: ${folder}`);
+  }
+  return collectFiles(folder);
+}
+
 const references = [];
-for (const file of targets.flatMap(collectFiles)) {
+for (const file of targets.flatMap(collectSourceFiles)) {
   const source = fs.readFileSync(file, "utf8");
   if (source.includes("\0")) continue;
   for (const [index, line] of source.split(/\r?\n/).entries()) {

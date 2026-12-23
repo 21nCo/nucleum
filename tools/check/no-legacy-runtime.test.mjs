@@ -21,9 +21,15 @@ const found = "Legacy web data runtime references found.\n";
 
 /**
  * Runs the check with an empty PATH in a new temporary folder that holds the
- * given folders and files, and removes that folder afterwards.
+ * given folders and files, and removes that folder afterwards. Folder links are
+ * junctions on Windows, which need no extra rights there.
  */
-function runCheck({ folders = sourceFolders, files = {}, links = {} }) {
+function runCheck({
+  folders = sourceFolders,
+  files = {},
+  folderLinks = {},
+  fileLinks = {}
+}) {
   const root = mkdtempSync(path.join(tmpdir(), "no-legacy-runtime-"));
   try {
     for (const folder of folders) mkdirSync(path.join(root, folder));
@@ -31,8 +37,11 @@ function runCheck({ folders = sourceFolders, files = {}, links = {} }) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
       writeFileSync(path.join(root, file), content);
     }
-    for (const [link, target] of Object.entries(links)) {
-      symlinkSync(path.join(root, target), path.join(root, link));
+    for (const [link, target] of Object.entries(folderLinks)) {
+      symlinkSync(path.join(root, target), path.join(root, link), "junction");
+    }
+    for (const [link, target] of Object.entries(fileLinks)) {
+      symlinkSync(path.join(root, target), path.join(root, link), "file");
     }
     const { status, stdout, stderr } = spawnSync(process.execPath, [script], {
       cwd: root,
@@ -86,7 +95,7 @@ test("reads every source folder in order and any file ending", () => {
   });
 });
 
-test("skips other folders, generated folders, binary files and links", () => {
+test("skips other folders, generated folders and binary files", () => {
   const files = Object.fromEntries(
     [
       "docs/a.ts",
@@ -96,14 +105,49 @@ test("skips other folders, generated folders, binary files and links", () => {
     ].map((file) => [file, "flux.read(id)"])
   );
   files["client/a.bin"] = "flux.read(id)\n\0";
+  assert.deepEqual(runCheck({ files }), {
+    status: 0,
+    stdout: nothingFound,
+    stderr: ""
+  });
+});
+
+test("does not follow a folder link inside a source folder", () => {
   assert.deepEqual(
     runCheck({
-      files,
-      links: { "client/linked.ts": "docs/a.ts", "client/linked": "docs" }
+      files: { "docs/a.ts": "flux.read(id)" },
+      folderLinks: { "client/linked": "docs" }
     }),
     { status: 0, stdout: nothingFound, stderr: "" }
   );
 });
+
+test(
+  "does not follow a file link inside a source folder",
+  { skip: process.platform === "win32" && "file links need extra rights" },
+  () => {
+    assert.deepEqual(
+      runCheck({
+        files: { "docs/a.ts": "flux.read(id)" },
+        fileLinks: { "client/linked.ts": "docs/a.ts" }
+      }),
+      { status: 0, stdout: nothingFound, stderr: "" }
+    );
+  }
+);
+
+for (const linked of sourceFolders) {
+  test(`fails when the ${linked} folder is a link`, () => {
+    const result = runCheck({
+      folders: sourceFolders.filter((folder) => folder !== linked),
+      files: { "docs/a.ts": "export const total = 1;\n" },
+      folderLinks: { [linked]: "docs" }
+    });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /Source folder is a symbolic link/);
+  });
+}
 
 for (const missing of sourceFolders) {
   test(`fails when the ${missing} folder is missing`, () => {
