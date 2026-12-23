@@ -1,4 +1,4 @@
-import { render } from "@testing-library/svelte";
+import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Placement } from "@21n/ui/elements/direction.enum";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
@@ -156,17 +156,19 @@ describe("clipper write failures", () => {
     "shows one error when a typed page note is not saved and the pane %s",
     async (_name, closes) => {
       feedbackPane.toggle({ isUserInitiated: true });
-      const pane = render(FeedbackPane);
+      const pane = mount(FeedbackPane, { target: document.body });
+      flushSync();
       mocks.extensionDatafn.mockRejectedValue(failure);
       const { shown, unsubscribe } = countNoteErrors();
 
       const saved = mocks.noteBox.onDebouncedChange?.();
       if (closes) {
         feedbackPane.reset();
-        pane.unmount();
+        await unmount(pane);
       }
       await saved;
       unsubscribe();
+      if (!closes) await unmount(pane);
 
       expect(shown).toEqual([notesFailedFeedback]);
       expect(feedbackPane.get().isShown).toBe(true);
