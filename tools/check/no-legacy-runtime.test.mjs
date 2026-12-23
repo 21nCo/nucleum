@@ -112,7 +112,14 @@ test("skips other folders, generated folders and binary files", () => {
   });
 });
 
-for (const name of [".env", ".env.local", ".dev.vars", ".dev.vars.local"]) {
+for (const name of [
+  ".env",
+  ".env.local",
+  ".env.production.local",
+  ".dev.vars",
+  ".dev.vars.local",
+  ".dev.vars.production.local"
+]) {
   test(`does not print a line of the local environment file ${name}`, () => {
     const files = {
       [`services/account/${name}`]: "METRICS_URL=https://influx.example\n"
@@ -127,8 +134,26 @@ for (const name of [".env", ".env.local", ".dev.vars", ".dev.vars.local"]) {
 
 for (const file of [
   "client/.env.fixture.ts",
+  "client/.env.fixture.json",
   "client/.env.js",
-  "services/account/.dev.vars.fixture.mjs",
+  "client/.env.ts",
+  "client/.env.production",
+  "services/account/.dev.vars.ts",
+  "services/account/.dev.vars.fixture.mjs"
+]) {
+  test(`reports ${file} without the text of the line`, () => {
+    const files = {
+      [file]: "ID=1\nMETRICS_URL=https://influx.example/fake-credential\n"
+    };
+    assert.deepEqual(runCheck({ files }), {
+      status: 1,
+      stdout: `${file}:2:[text withheld]\n`,
+      stderr: found
+    });
+  });
+}
+
+for (const file of [
   "client/artifacts/a.ts",
   "apps/e2e-playwright/tests/artifacts/a.ts"
 ]) {

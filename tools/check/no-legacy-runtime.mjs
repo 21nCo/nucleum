@@ -25,23 +25,16 @@ const ignoredDirectories = new Set([
   "tmp"
 ]);
 const privateOutputDirectory = "apps/e2e-playwright/artifacts";
-const localEnvironmentFile = /^\.(?:env(?!\.example$)|dev\.vars)(?:\..+)?$/;
-const scriptFile = /\.(?:[cm]?[jt]s|[jt]sx|svelte)$/;
+const localEnvironmentFile = /^\.(?:env|dev\.vars)(?:(?:\..+)?\.local)?$/;
+const environmentFile = /^\.(?:env(?!\.example$)|dev\.vars)\./;
+const withheldText = "[text withheld]";
 const legacyPattern = new RegExp(patterns.join("|"));
-
-/**
- * Tells whether a file name is that of a local environment file. Source code
- * with such a name, as in .env.fixture.ts, is not one.
- */
-function isLocalEnvironmentFile(name) {
-  return localEnvironmentFile.test(name) && !scriptFile.test(name);
-}
 
 /**
  * Lists the regular files below a directory without following symbolic links.
  * Local environment files and the saved output of the Playwright runs are left
- * out: they are not source, git ignores them, and a report would print their
- * secrets or private page content.
+ * out: they are not source, git ignores them, and they hold secrets or private
+ * page content.
  * Throws when a directory is missing or cannot be read.
  */
 function collectFiles(directory) {
@@ -54,7 +47,9 @@ function collectFiles(directory) {
         file === privateOutputDirectory;
       return ignored ? [] : collectFiles(file);
     }
-    return entry.isFile() && !isLocalEnvironmentFile(entry.name) ? [file] : [];
+    return entry.isFile() && !localEnvironmentFile.test(entry.name)
+      ? [file]
+      : [];
   });
 }
 
@@ -69,13 +64,22 @@ function collectSourceFiles(folder) {
   return collectFiles(folder);
 }
 
+/**
+ * Gives the text to report for a matching line. The text of an environment file
+ * is withheld whatever its ending, because a mode can have any name and the line
+ * can hold a secret.
+ */
+function reportedText(file, line) {
+  return environmentFile.test(path.posix.basename(file)) ? withheldText : line;
+}
+
 const references = [];
 for (const file of targets.flatMap(collectSourceFiles)) {
   const source = fs.readFileSync(file, "utf8");
   if (source.includes("\0")) continue;
   for (const [index, line] of source.split(/\r?\n/).entries()) {
     if (legacyPattern.test(line)) {
-      references.push(`${file}:${index + 1}:${line}`);
+      references.push(`${file}:${index + 1}:${reportedText(file, line)}`);
     }
   }
 }
