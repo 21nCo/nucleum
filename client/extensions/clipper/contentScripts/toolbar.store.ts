@@ -1,5 +1,6 @@
 import { DatafnExtensionMethod } from "@nucleum/extensions/extension.store";
 import { extensionDatafn } from "@nucleum/extensions/extension.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { Placement } from "@21n/ui/elements/direction.enum";
 import { get, writable } from "svelte/store";
@@ -19,9 +20,12 @@ const toolbarStateStore = writable<ClipperToolbarStateValue>({
 });
 
 function saveToolbarState(patch: Partial<ClipperToolbarStateValue>) {
-  toolbarState.modify(patch).catch((error) => {
-    logger.error({ at: "toolbarState - save", patch, error });
-  });
+  toolbarState
+    .modify(patch)
+    .then(assertDatafnMutationSucceeded)
+    .catch((error) => {
+      logger.error({ at: "toolbarState - save", patch, error });
+    });
 }
 
 function refreshWebpage() {

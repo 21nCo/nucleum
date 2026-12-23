@@ -956,6 +956,19 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   }
 
   /**
+   * Saves a page note and rejects when the save fails, including when DataFn resolves with a failed result.
+   */
+  private async _persistPageNotes(id: IRecordId, notes: string) {
+    const response = (await this._persistNotes(id, notes)) as
+      | { ok?: boolean }
+      | undefined;
+    if (!response || response.ok === false) {
+      throw new Error("Page note save failed", { cause: response });
+    }
+    return response;
+  }
+
+  /**
    * Returns a check for whether the feedback pane still belongs to the page, and to any clip focused, when the check was made. Closing the pane keeps the context.
    */
   private _trackFeedbackContext() {
@@ -1000,7 +1013,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     this.previousValue = stringify(newValue);
     if (!objIsEmpty(changedProperties) && changedProperties.notes) {
       const isContextCurrent = this._trackFeedbackContext();
-      this._persistNotes(newValue.id, newValue.notes).catch((error) => {
+      this._persistPageNotes(newValue.id, newValue.notes).catch((error) => {
         this._logPageNotesFailure(error);
         if (isContextCurrent()) this._showPageNotesFailure();
       });
@@ -1008,18 +1021,18 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   }
 
   /**
-   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile on the same page. Side panel saves reject so the side panel shows its own error.
+   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile on the same page. Side panel saves reject so the side panel shows its own error. A save that succeeds after the page changed leaves the next page's note alone.
    */
   async persistPageNotes(
     notes: string,
     params?: { isFromSidePanel?: boolean }
   ) {
-    const webpage = this.get();
-    if (!webpage.id) return;
+    const { id } = this.get();
+    if (!id) return;
     const isContextCurrent = this._trackFeedbackContext();
     let response;
     try {
-      response = await this._persistNotes(webpage.id, notes);
+      response = await this._persistPageNotes(id, notes);
     } catch (error) {
       if (params?.isFromSidePanel) throw error;
       this._logPageNotesFailure(error);
@@ -1028,7 +1041,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       }
       return;
     }
-    if (!response) return;
+    if (this.get().id !== id) return response;
     this.update((n) => {
       n.notes = notes;
       return n;

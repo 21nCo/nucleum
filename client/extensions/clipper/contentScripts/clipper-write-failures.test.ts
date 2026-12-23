@@ -360,6 +360,93 @@ describe("clipper write failures", () => {
     expect(feedbackPane.get().isShown).toBe(false);
   });
 
+  describe("saves that resolve with a failed result", () => {
+    const cause = { message: "fake refused write" };
+
+    it("opens the feedback pane with one error when a changed page note is refused", async () => {
+      const refused = { ok: false, errors: [cause] };
+      mocks.extensionDatafn.mockResolvedValue(refused);
+      const { shown, unsubscribe } = countNoteErrors();
+
+      webpage.set({ ...page, clips: [], notes: "Fake note" });
+      await vi.advanceTimersByTimeAsync(0);
+      unsubscribe();
+
+      expect(shown).toEqual([notesFailedFeedback]);
+      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          error: expect.objectContaining({ cause: refused })
+        })
+      );
+    });
+
+    it("shows one error and keeps the old note when a typed page note is refused", async () => {
+      feedbackPane.toggle({ isUserInitiated: true });
+      const pane = mount(FeedbackPane, { target: document.body });
+      flushSync();
+      mocks.extensionDatafn.mockResolvedValue({ ok: false, errors: [cause] });
+      const { shown, unsubscribe } = countNoteErrors();
+
+      await mocks.noteBox.onDebouncedChange?.();
+      unsubscribe();
+      await unmount(pane);
+
+      expect(shown).toEqual([notesFailedFeedback]);
+      expect(webpage.get().notes).toBe("");
+      expect(mocks.logger.error).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["open", () => toolbarState.toggle(false), { isOpen: false }],
+      ["hidden", () => toolbarState.toggleVisibility(true), { isHidden: true }],
+      [
+        "position",
+        () => toolbarState.changePosition(Placement.Left),
+        { position: Placement.Left }
+      ]
+    ])(
+      "logs the cause once for the toolbar %s state",
+      async (_name, act, patch) => {
+        mocks.extensionDatafn.mockImplementation(async ({ method }) =>
+          method === "kvMerge" ? { ok: false, error: cause } : []
+        );
+
+        act();
+        await vi.advanceTimersByTimeAsync(200);
+
+        expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ patch, error: cause })
+        );
+      }
+    );
+  });
+
+  it("keeps a page note saved after a page change out of the next page", async () => {
+    let finishSave: (result: unknown) => void = () => {};
+    mocks.extensionDatafn.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSave = resolve;
+      })
+    );
+    const result = { ok: true };
+    const saved = webpage.persistPageNotes("Fake note");
+    webpage.set({
+      url: "https://example.test/next",
+      title: "Fake next page",
+      id: "node:fake-next",
+      clips: [],
+      notes: ""
+    });
+    const relay = vi.mocked(chrome.runtime.sendMessage);
+    relay.mockClear();
+
+    finishSave(result);
+
+    await expect(saved).resolves.toBe(result);
+    expect(webpage.get()).toMatchObject({ id: "node:fake-next", notes: "" });
+    expect(relay).not.toHaveBeenCalled();
+  });
+
   it("logs a failed sign-out relay and still completes the request", async () => {
     const response = new Response("{}", { status: 200 });
     vi.stubGlobal(
