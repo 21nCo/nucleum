@@ -26,7 +26,6 @@ const ignoredDirectories = new Set([
 ]);
 const privateOutputDirectory = "apps/e2e-playwright/artifacts";
 const localEnvironmentFile = /^\.(?:env|dev\.vars)(?:(?:\..+)?\.local)?$/;
-const environmentFile = /^\.(?:env(?!\.example$)|dev\.vars)\./;
 const withheldText = "[text withheld]";
 const legacyPattern = new RegExp(patterns.join("|"));
 
@@ -65,12 +64,12 @@ function collectSourceFiles(folder) {
 }
 
 /**
- * Gives the text to report for a matching line. The text of an environment file
- * is withheld whatever its ending, because a mode can have any name and the line
- * can hold a secret.
+ * Gives the text to report for a matching line. The text of every hidden file is
+ * withheld, because environment files and package manager settings can hold
+ * secrets and no list of their names is complete.
  */
 function reportedText(file, line) {
-  return environmentFile.test(path.posix.basename(file)) ? withheldText : line;
+  return path.posix.basename(file).startsWith(".") ? withheldText : line;
 }
 
 const references = [];

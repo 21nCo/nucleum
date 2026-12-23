@@ -85,7 +85,7 @@ test("reads every source folder in order and any file ending", () => {
   assert.deepEqual(runCheck({ files }), {
     status: 1,
     stdout: [
-      "client/.env.example:1:flux.read(id)",
+      "client/.env.example:1:[text withheld]",
       "shared/a.md:1:flux.read(id)",
       "apps/a.svelte:1:flux.read(id)",
       "services/a:1:flux.read(id)",
@@ -139,7 +139,11 @@ for (const file of [
   "client/.env.ts",
   "client/.env.production",
   "services/account/.dev.vars.ts",
-  "services/account/.dev.vars.fixture.mjs"
+  "services/account/.dev.vars.fixture.mjs",
+  "services/.ENV.local",
+  "services/.env.example",
+  "apps/.npmrc",
+  "apps/.yarnrc.yml"
 ]) {
   test(`reports ${file} without the text of the line`, () => {
     const files = {
