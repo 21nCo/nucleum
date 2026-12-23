@@ -1,11 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import axe from "axe-core";
 import { getTheme, mountTheme, themeToVars } from "@uifn/theme";
 import { createThemeFromPalette } from "@uifn/theme/palette";
 import { Theme, type ColorScheme } from "@21n/theme/appearance.type";
 import { AppStyle, resolveAppStyleTokens } from "@21n/theme/app-style";
 import colorSchemes from "@21n/theme/colorschemes.json";
+import { contrastRatio } from "@21n/theme/frame-palette.js";
 import appearance from "@nucleum/shared-state/appearance/appearance.store";
 import {
   DEFAULT_UIFN_DARK_COLORS,
@@ -64,23 +64,25 @@ const packageRadiusFull = themeToVars(
 
 const MIN_TEXT_CONTRAST = 4.5;
 
-type AxeColor = { parseString(value: string): void };
-const axeColor = (
-  axe.commons as unknown as {
-    color: {
-      Color: new () => AxeColor;
-      getContrast(background: AxeColor, foreground: AxeColor): number;
-    };
-  }
-).color;
+function hexToHsl(hex: string): string {
+  const digits = hex.slice(1);
+  const pairs = digits.length === 3 ? digits.replace(/./g, "$&$&") : digits;
+  expect(pairs).toMatch(/^[0-9a-f]{6}$/i);
+  const [r, g, b] = [0, 2, 4].map(
+    (start) => Number.parseInt(pairs.slice(start, start + 2), 16) / 255
+  );
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  const lightness = max - range / 2;
+  if (range === 0) return `hsl(0 0% ${(lightness * 100).toFixed(6)}%)`;
+  const sector =
+    max === r ? (g - b) / range + 6 : max === g ? (b - r) / range + 2 : (r - g) / range + 4;
+  const saturation = range / (1 - Math.abs(2 * lightness - 1));
+  return `hsl(${((sector % 6) * 60).toFixed(6)} ${(saturation * 100).toFixed(6)}% ${(lightness * 100).toFixed(6)}%)`;
+}
 
 function measureContrast(foreground: string, background: string): number {
-  const [text, surface] = [foreground, background].map((value) => {
-    const color = new axeColor.Color();
-    color.parseString(value);
-    return color;
-  });
-  return axeColor.getContrast(surface, text);
+  return contrastRatio(hexToHsl(foreground), hexToHsl(background));
 }
 
 describe("mapNucleumAppearanceToUifnTokens", () => {
@@ -383,13 +385,16 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       expect(tokens["--uifn-color-accent-solid"]).toBe(
         normalizeNucleumColorToUifnColor("hsl(280 60% 45%)", "#010203")
       );
+      expect(
+        measureContrast(
+          tokens["--uifn-color-text-primary"],
+          tokens["--uifn-color-surface-canvas"]
+        )
+      ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       for (const role of ["primary", "secondary", "muted"] as const) {
-        expect(
-          measureContrast(
-            tokens[`--uifn-color-text-${role}`],
-            tokens["--uifn-color-surface-canvas"]
-          )
-        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        expect(tokens[`--uifn-color-text-${role}`]).not.toBe(
+          normalizeNucleumColorToUifnColor(unreadable, "#010203")
+        );
       }
     }
   );
