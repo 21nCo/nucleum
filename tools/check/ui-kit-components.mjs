@@ -455,7 +455,10 @@ function gitIn(cwd) {
     });
 }
 
-/** Resolves the comparison commit: an explicit ref, else the merge base with the default branch. */
+/**
+ * Resolves the comparison commit: the merge base of `HEAD` with an explicit
+ * ref, else with the default branch. Throws when the two share no history.
+ */
 function resolveBase(git, base) {
   if (!base) {
     const refs = git(
@@ -464,14 +467,23 @@ function resolveBase(git, base) {
       config.baseRef
     ).split("\n");
     if (!refs.includes(config.baseRef)) return undefined;
-    base = git("merge-base", config.baseRef, "HEAD").trim();
+    base = config.baseRef;
   }
-  return git(
+  const commit = git(
     "rev-parse",
     "--verify",
     "--end-of-options",
     `${base}^{commit}`
   ).trim();
+  try {
+    return git("merge-base", commit, "HEAD").trim();
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    throw new Error(
+      `Base commit ${commit} has no common ancestor with HEAD; cannot tell which violations this change adds.`,
+      { cause: error }
+    );
+  }
 }
 
 /** Returns the current-file line ranges a diff adds, as [start, length] pairs. */
