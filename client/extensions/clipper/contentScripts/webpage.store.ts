@@ -959,13 +959,17 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
    * Logs a failed page note save and shows one error in the feedback pane, opening the pane when it is closed.
    */
   private _reportPageNotesFailure(error: unknown) {
-    logger.error({ at: "webpage - page notes save", error });
+    this._logPageNotesFailure(error);
     const message = "Notes failed to save";
     if (feedbackPane.get().isShown) {
       feedbackPane.setErrorFeedback({ message });
     } else {
       feedbackPane.focus(null, { message, type: AlertType.ERROR });
     }
+  }
+
+  private _logPageNotesFailure(error: unknown) {
+    logger.error({ at: "webpage - page notes save", error });
   }
 
   set(newValue: IWebpageStore) {
@@ -991,7 +995,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   }
 
   /**
-   * Saves the page note. A failure is shown in the feedback pane, except for side panel saves, which reject so the side panel shows its own error.
+   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile. Side panel saves reject so the side panel shows its own error.
    */
   async persistPageNotes(
     notes: string,
@@ -1004,7 +1008,8 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       response = await this._persistNotes(webpage.id, notes);
     } catch (error) {
       if (params?.isFromSidePanel) throw error;
-      this._reportPageNotesFailure(error);
+      this._logPageNotesFailure(error);
+      if (!feedbackPane.get().isShown) feedbackPane.toggle();
       return;
     }
     if (!response) return;

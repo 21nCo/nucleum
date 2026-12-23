@@ -1,9 +1,12 @@
+import { render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Placement } from "@21n/ui/elements/direction.enum";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 
 const mocks = vi.hoisted(() => ({
   extensionDatafn: vi.fn(),
+  noteBox: {} as { onDebouncedChange?: () => Promise<void> },
+  emptyComponent: () => ({ default: () => ({}) }),
   logger: {
     debug: vi.fn(),
     error: vi.fn(),
@@ -36,7 +39,47 @@ vi.mock("@21n/shared-utils/browser-environment", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   isExtensionEnvironment: () => true
 }));
+vi.mock(
+  "@nucleum/extensions/clipper/feedbackPane/FeedbackPaneBase.svelte",
+  () => ({
+    default: (anchor: Node, props: { children?: (anchor: Node) => void }) => {
+      props.children?.(anchor);
+      return {};
+    }
+  })
+);
+vi.mock(
+  "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte",
+  () => ({
+    default: (_anchor: Node, props: typeof mocks.noteBox) => {
+      mocks.noteBox.onDebouncedChange = props.onDebouncedChange;
+      return {};
+    }
+  })
+);
+vi.mock(
+  "@nucleum/extensions/clipper/LinkBoxOnClipper.svelte",
+  mocks.emptyComponent
+);
+vi.mock(
+  "@nucleum/features/memory/common/linkbox/LinkItems.svelte",
+  mocks.emptyComponent
+);
+vi.mock(
+  "@nucleum/shell/notifications/InlineFeedbackText.svelte",
+  mocks.emptyComponent
+);
+vi.mock("@21n/ui/compositions/files/FileView.svelte", mocks.emptyComponent);
+vi.mock(
+  "@nucleum/features/memory/node/thumbnail/NodeThumbnailTweetPreview.svelte",
+  mocks.emptyComponent
+);
+vi.mock(
+  "@nucleum/features/memory/node/thumbnail/NodeThumbnailSocialPostPreview.svelte",
+  mocks.emptyComponent
+);
 
+import FeedbackPane from "@nucleum/extensions/clipper/feedbackPane/feedbackPane.svelte";
 import { performHttpNetworkOperation } from "@nucleum/client/runtime/network/http-operation";
 import { feedbackPane } from "@nucleum/extensions/clipper/contentScripts/feedback-pane.store";
 import { toolbarState } from "@nucleum/extensions/clipper/contentScripts/toolbar.store";
@@ -47,12 +90,22 @@ const notesFailedFeedback = {
   message: "Notes failed to save",
   type: AlertType.ERROR
 };
-const page = { url: "https://example.test/", title: "Fake page", id: "node:fake" };
+const page = {
+  url: "https://example.test/",
+  title: "Fake page",
+  id: "node:fake"
+};
 
 function countNoteErrors() {
   const shown: unknown[] = [];
   const unsubscribe = feedbackPane.subscribe((state) => {
-    if (state.isShown && state.feedback) shown.push(state.feedback);
+    if (
+      state.isShown &&
+      typeof state.feedback === "object" &&
+      state.feedback.type === AlertType.ERROR
+    ) {
+      shown.push(state.feedback);
+    }
   });
   return { shown, unsubscribe };
 }
@@ -96,21 +149,34 @@ describe("clipper write failures", () => {
     );
   });
 
-  it("shows one error when a page note typed in the open pane is not saved", async () => {
-    feedbackPane.toggle({ isUserInitiated: true });
-    mocks.extensionDatafn.mockRejectedValue(failure);
-    const { shown, unsubscribe } = countNoteErrors();
+  it.each([
+    ["stays open", false],
+    ["closes during the save", true]
+  ])(
+    "shows one error when a typed page note is not saved and the pane %s",
+    async (_name, closes) => {
+      feedbackPane.toggle({ isUserInitiated: true });
+      const pane = render(FeedbackPane);
+      mocks.extensionDatafn.mockRejectedValue(failure);
+      const { shown, unsubscribe } = countNoteErrors();
 
-    await expect(webpage.persistPageNotes("Fake note")).resolves.toBeUndefined();
-    unsubscribe();
+      const saved = mocks.noteBox.onDebouncedChange?.();
+      if (closes) {
+        feedbackPane.reset();
+        pane.unmount();
+      }
+      await saved;
+      unsubscribe();
 
-    expect(shown).toEqual([notesFailedFeedback]);
-    expect(feedbackPane.get().isUserInitiated).toBe(true);
-    expect(webpage.get().notes).toBe("");
-    expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ error: failure })
-    );
-  });
+      expect(shown).toEqual([notesFailedFeedback]);
+      expect(feedbackPane.get().isShown).toBe(true);
+      expect(feedbackPane.get().isUserInitiated ?? false).toBe(!closes);
+      expect(webpage.get().notes).toBe("");
+      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ error: failure })
+      );
+    }
+  );
 
   it("leaves the error to the side panel when the page note came from there", async () => {
     mocks.extensionDatafn.mockRejectedValue(failure);
@@ -130,20 +196,23 @@ describe("clipper write failures", () => {
       () => toolbarState.changePosition(Placement.Left),
       { position: Placement.Left }
     ]
-  ])("logs a failed save of the toolbar %s state", async (_name, act, patch) => {
-    mocks.extensionDatafn.mockImplementation(async ({ method }) => {
-      if (method === "kvMerge") throw failure;
-      return [];
-    });
+  ])(
+    "logs a failed save of the toolbar %s state",
+    async (_name, act, patch) => {
+      mocks.extensionDatafn.mockImplementation(async ({ method }) => {
+        if (method === "kvMerge") throw failure;
+        return [];
+      });
 
-    act();
-    await vi.advanceTimersByTimeAsync(200);
+      act();
+      await vi.advanceTimersByTimeAsync(200);
 
-    expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ patch, error: failure })
-    );
-    expect(feedbackPane.get().isShown).toBe(false);
-  });
+      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ patch, error: failure })
+      );
+      expect(feedbackPane.get().isShown).toBe(false);
+    }
+  );
 
   it.each([
     ["opening the toolbar", () => toolbarState.toggle(true)],
@@ -180,7 +249,10 @@ describe("clipper write failures", () => {
 
   it("logs a failed sign-out relay and still completes the request", async () => {
     const response = new Response("{}", { status: 200 });
-    vi.stubGlobal("fetch", vi.fn(async () => response));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response)
+    );
 
     await expect(
       performHttpNetworkOperation({
