@@ -31,6 +31,7 @@ import {
 } from "@21n/ui/elements/contextMenu/context-menu.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { copyWithToast } from "@nucleum/shared-state/notifications/copy-feedback";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
@@ -183,8 +184,13 @@ export class ResourceActions<T extends IActionableResource> {
       value: ResourceActionType.COPY_LINK,
       icon: resolveResourceActionIcon(ResourceActionType.COPY_LINK),
       callback: async () => {
-        requireResourceActionHost().copyLink(this.resource.id);
-        toasts.success("Link copied to clipboard");
+        await copyWithToast(
+          () => requireResourceActionHost().copyLink(this.resource.id),
+          {
+            success: "Link copied to clipboard",
+            error: "Couldn't copy the link"
+          }
+        );
       }
     };
   }
