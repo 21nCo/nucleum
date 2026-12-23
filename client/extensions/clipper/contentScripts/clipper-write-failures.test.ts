@@ -229,6 +229,57 @@ describe("clipper write failures", () => {
     }
   );
 
+  it.each([
+    [
+      "a clip is focused",
+      () =>
+        feedbackPane.focus(
+          { id: "node:fake-clip" } as IClip,
+          clipSavedFeedback
+        ),
+      { isShown: true, feedback: clipSavedFeedback }
+    ],
+    ["the page changes", changePage, { isShown: false, feedback: "" }],
+    [
+      "the page address changes under an open pane",
+      () =>
+        webpage.set({
+          ...page,
+          url: "https://example.test/next",
+          clips: [],
+          notes: ""
+        }),
+      { isShown: true, feedback: "" }
+    ]
+  ])(
+    "shows no error for a typed page note that is not saved after %s",
+    async (_name, changeContext, expected) => {
+      feedbackPane.toggle({ isUserInitiated: true });
+      const pane = mount(FeedbackPane, { target: document.body });
+      flushSync();
+      const rejectSave = holdNextWrite();
+      const { shown, unsubscribe } = countNoteErrors();
+
+      const saved = mocks.noteBox.onDebouncedChange?.();
+      expect(feedbackPane.get().feedback).toEqual({
+        message: "Saving notes...",
+        type: AlertType.PROGRESS
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      changeContext();
+      rejectSave(failure);
+      await saved;
+      unsubscribe();
+      await unmount(pane);
+
+      expect(shown).toEqual([]);
+      expect(feedbackPane.get()).toMatchObject(expected);
+      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ error: failure })
+      );
+    }
+  );
+
   it("does not reopen the pane on the next page when a typed page note is not saved", async () => {
     const rejectSave = holdNextWrite();
     const saved = webpage.persistPageNotes("Fake note");
