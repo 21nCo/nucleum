@@ -334,7 +334,10 @@ function bodyInsertions(text, at) {
   return found;
 }
 
-/** Finds DOM calls that create raw controls, title tooltips or portals in comment-free text. */
+/**
+ * Finds DOM calls that create raw controls, title tooltips or portals in
+ * comment-free text, in source order.
+ */
 function domViolations(text, at) {
   const patterns = [
     [
@@ -348,7 +351,9 @@ function domViolations(text, at) {
     ],
     ["hand-rolled-overlay", /\buse:portal\b/g]
   ];
-  return [...matchAll(patterns, text, at), ...bodyInsertions(text, at)];
+  return [...matchAll(patterns, text, at), ...bodyInsertions(text, at)].sort(
+    (a, b) => a.offset - b.offset
+  );
 }
 
 /** Flags script lines that build a `fixed inset-0` class outside markup. */

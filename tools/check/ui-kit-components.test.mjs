@@ -279,6 +279,22 @@ test("finds insertions into the page body written with optional chaining", () =>
   }
 });
 
+test("reports page body overlays on one line in source order", () => {
+  const line =
+    "<div use:portal>{document.body.append(a)}{mount({ target: document.body })}{document.body?.prepend(b)}</div>";
+  assert.deepEqual(
+    scanSource(`${app}SourceOrder.svelte`, line).violations.map(
+      ({ match }) => match
+    ),
+    [
+      "use:portal",
+      "document.body.append(",
+      "target: document.body",
+      "document.body?.prepend("
+    ]
+  );
+});
+
 test("an escape comment covers a whole tag and counts once", () => {
   const source = [
     "<!-- ui-kit-exempt: native tooltip on a truncated name -->",
