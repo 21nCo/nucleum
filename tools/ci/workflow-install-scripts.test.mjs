@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
-import { parse } from "yaml";
 
-/** Returns the commands of one workflow job, one per line of its run steps. */
-function jobCommands(file, job) {
+const safeInstall = "npm ci --legacy-peer-deps --ignore-scripts";
+
+/** Returns the trimmed lines of one workflow job, without comment lines and `run:` keys. */
+function jobLines(file, job) {
   const url = new URL(`../../.github/workflows/${file}`, import.meta.url);
-  const steps = parse(fs.readFileSync(url, "utf8")).jobs[job].steps;
-  return steps.flatMap((step) => (step.run ?? "").replace(/\\\n/g, " ").split("\n"));
+  const [, rest] = fs.readFileSync(url, "utf8").split(`\n  ${job}:\n`);
+  assert.ok(rest, `${file} has no ${job} job`);
+  return rest
+    .split(/\n {0,2}[^\s#]/)[0]
+    .split("\n")
+    .map((line) => line.trim().replace(/^(?:- )?run:\s*/, ""))
+    .filter((line) => !line.startsWith("#"));
 }
 
 for (const [file, job] of [
@@ -15,18 +21,15 @@ for (const [file, job] of [
   ["tests.yml", "playwright-static-nucleum-smoke"]
 ]) {
   test(`${file} ${job} installs without running package scripts`, () => {
-    const installs = jobCommands(file, job).filter((line) =>
-      /\bnpm\s+(?:ci|install|i)\b/.test(line)
+    const installs = jobLines(file, job).filter((line) =>
+      /\bnpm\s(?:.*\s)?(?:ci|install|i)\b/.test(line)
     );
-    assert.ok(installs.length > 0, "the job has no npm install step");
-    for (const install of installs) {
-      assert.match(install, /\s--ignore-scripts(?:\s|$)/);
-    }
+    assert.deepEqual(installs, [safeInstall]);
   });
 }
 
 test("the static smoke job runs the installed Playwright, not npx", () => {
-  const commands = jobCommands("tests.yml", "playwright-static-nucleum-smoke");
-  assert.ok(commands.some((line) => /node_modules\/\.bin\/playwright install\b/.test(line)));
-  assert.deepEqual(commands.filter((line) => /\bnpx\b.*\bplaywright\b/.test(line)), []);
+  const lines = jobLines("tests.yml", "playwright-static-nucleum-smoke");
+  assert.ok(lines.includes("../../node_modules/.bin/playwright install --with-deps"));
+  assert.deepEqual(lines.filter((line) => /\bnpx\b/.test(line)), []);
 });
