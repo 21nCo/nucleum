@@ -4,6 +4,7 @@ import { ResourceErrorCode } from "@nucleum/schema/resource-error.enum";
 import { ResourceError } from "@nucleum/datafn/resource-error";
 import { DatafnExtensionMethod } from "@nucleum/extensions/extension.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { extensionDatafn } from "@nucleum/extensions/extension.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import type { CaptureOmittedFields, OmitFields, OmitForCapture, OmitForCaptureWithId } from "@nucleum/datafn/resource.type";
@@ -959,10 +960,10 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
    * Saves a page note and rejects when the save fails, including when DataFn resolves with a failed result.
    */
   private async _persistPageNotes(id: IRecordId, notes: string) {
-    const response = (await this._persistNotes(id, notes)) as
-      | { ok?: boolean }
-      | undefined;
-    if (!response || response.ok === false) {
+    const response = await this._persistNotes(id, notes);
+    try {
+      assertDatafnMutationSucceeded(response);
+    } catch {
       throw new Error("Page note save failed", { cause: response });
     }
     return response;
