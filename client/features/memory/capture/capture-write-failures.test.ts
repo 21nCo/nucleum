@@ -280,6 +280,24 @@ describe("Capture write failures", () => {
     expect(shownErrors()).toEqual([contentError]);
   });
 
+  it("only logs a content save scheduled before the draft was reset", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.captureMutate.mockRejectedValue(failure);
+      capture.onMdContentChanges(new CustomEvent("change"));
+      capture.reset();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mocks.captureMutate).toHaveBeenCalledTimes(1);
+    expect(shownErrors()).toEqual([]);
+    expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ error: failure })
+    );
+  });
+
   it("logs the reported errors when clearing the draft is refused", async () => {
     mocks.captureMutate.mockResolvedValue(refused);
 
@@ -288,9 +306,7 @@ describe("Capture write failures", () => {
 
     expect(shownErrors()).toEqual([cleanUpError]);
     expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        error: expect.objectContaining({ cause: refused })
-      })
+      expect.objectContaining({ cause: refused })
     );
   });
 

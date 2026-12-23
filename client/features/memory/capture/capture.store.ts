@@ -213,8 +213,15 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     assertDraftWritten(result);
   }
 
+  /** Logs the cause as its own field, since the debug sink drops it from errors. */
   private logDraftFailure(at: string, error: unknown) {
-    logger.error({ at: `CaptureStore.${at}`, captureId: this.id, error });
+    const cause = error instanceof Error ? error.cause : undefined;
+    logger.error({
+      at: `CaptureStore.${at}`,
+      captureId: this.id,
+      error,
+      cause
+    });
   }
 
   /**
@@ -516,12 +523,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
    *
-   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved or reset is only logged.
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved or reset is only logged, also when it was scheduled before that.
    */
-  async persistContent() {
+  async persistContent(version = this.draftVersion) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
-    const version = this.draftVersion;
     try {
       assertDraftWritten(
         await this.mergeDraft({
@@ -564,7 +570,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         ? e.detail.childrenWithStructure.length
         : 0
     });
-    this.debouncedPersistContent();
+    this.debouncedPersistContent(this.draftVersion);
     setTimeout(() => {
       this.refreshEmptyState();
     }, 100);
