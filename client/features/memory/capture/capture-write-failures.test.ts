@@ -64,9 +64,9 @@ const directLink: ICaptureLink = {
   toType: Resource.node,
   toSubType: NodeType.NODULAR_MARKDOWN
 };
-const contentError = "Could not save the draft";
-const linksError = "Could not save the draft links";
-const cleanUpError = "Saved, but could not clear the draft";
+const contentError = "Draft not saved. Keep this open and try again.";
+const linksError = "Links on this draft were not saved.";
+const cleanUpError = "Note saved, but its draft is still in your drafts.";
 
 const shownErrors = () =>
   get(toasts)
@@ -275,6 +275,18 @@ describe("Capture write failures", () => {
     await written;
 
     mocks.captureMutate.mockRejectedValue(failure);
+    await capture.persistContent();
+
+    expect(shownErrors()).toEqual([contentError]);
+  });
+
+  it("shows the first failed save again after a stored draft is reopened", async () => {
+    mocks.captureMutate.mockRejectedValue(failure);
+    await capture.persistContent();
+    toasts.reset();
+
+    capture.load(capture.get());
+    await capture.persistContent();
     await capture.persistContent();
 
     expect(shownErrors()).toEqual([contentError]);

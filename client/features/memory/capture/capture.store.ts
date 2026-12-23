@@ -165,7 +165,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** Whether the user already knows that the draft content is not being saved. */
   private isContentFailureShown = false;
 
-  /** Changes when the draft is saved or reset, so a late write can tell that it belongs to an earlier draft. */
+  /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
   private draftVersion = 0;
 
   constructor(capture: IRecordId) {
@@ -213,6 +213,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     assertDraftWritten(result);
   }
 
+  /** Turns pending writes into writes of an earlier draft and lets the next failed save show its error. */
+  private startDraftVersion() {
+    this.draftVersion += 1;
+    this.isContentFailureShown = false;
+  }
+
   /** Logs the cause as its own field, since the debug sink drops it from errors. */
   private logDraftFailure(at: string, error: unknown) {
     const cause = error instanceof Error ? error.cause : undefined;
@@ -228,7 +234,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * Shows changed links and saves them on the draft, reporting a failure
    * instead of rejecting. The links stay in the store after a failure, so they
    * are still saved with the note. Failures of one paste share one toast. A
-   * write that fails after the draft was saved or reset is only logged.
+   * write that fails after the draft was saved, reset or loaded again is only logged.
    */
   private async saveDraftLinks(links: ICaptureLink[]) {
     const version = this.draftVersion;
@@ -240,7 +246,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (version !== this.draftVersion) return;
       toasts.trigger({
         id: "capture-links-failure",
-        message: "Could not save the draft links",
+        message: "Links on this draft were not saved.",
         type: AlertType.ERROR
       });
     }
@@ -390,7 +396,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
+  /**
+   * Shows a stored draft. It starts a new draft version, so its first failed
+   * save is shown even when an earlier failure was.
+   */
   load(draft: ICapture) {
+    this.startDraftVersion();
     this.update((store) => {
       return {
         ...store,
@@ -404,8 +415,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   reset() {
     logger.log({ at: "CaptureStore.reset" });
     const seedStore = generateSeedStore();
-    this.isContentFailureShown = false;
-    this.draftVersion += 1;
+    this.startDraftVersion();
     this.update(() => {
       return {
         ...seedStore,
@@ -523,7 +533,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
    *
-   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved or reset is only logged, also when it was scheduled before that.
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that.
    */
   async persistContent(version = this.draftVersion) {
     const val = this.get();
@@ -541,7 +551,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.logDraftFailure("persistContent", error);
       if (version !== this.draftVersion || this.isContentFailureShown) return;
       this.isContentFailureShown = true;
-      toasts.error("Could not save the draft");
+      toasts.error("Draft not saved. Keep this open and try again.");
     }
   }
 
@@ -1203,7 +1213,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       await this.postSave(...args);
     } catch (error) {
       this.logDraftFailure("finishSave", error);
-      toasts.error("Saved, but could not clear the draft");
+      toasts.error("Note saved, but its draft is still in your drafts.");
     }
   }
 
