@@ -219,9 +219,9 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --ignore-scripts
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+        run: ../../node_modules/.bin/playwright install --with-deps
         working-directory: apps/e2e-playwright
       - name: Run Nucleum Playwright smoke against generated build
         env:
