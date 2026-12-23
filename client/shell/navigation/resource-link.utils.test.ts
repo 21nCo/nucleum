@@ -29,10 +29,13 @@ import { copyResourceLinkToClipboard } from "./resource-link.utils";
 
 const path = "/?page=node%3Afake-record&max=true";
 
-function visit(address: string) {
+function visit(address: string, nativeConfig?: { webOrigin: string }) {
   const { protocol, host } = new URL(address);
   vi.stubGlobal("location", { protocol, host });
-  vi.stubGlobal("window", { location: { protocol, host } });
+  vi.stubGlobal("window", {
+    location: { protocol, host },
+    __NUCLEUM_NATIVE_CONFIG__: nativeConfig
+  });
 }
 
 function runCopyLink() {
@@ -90,6 +93,20 @@ describe("Copy link", () => {
     vi.stubEnv("VITE_HOST", row.packagedHost);
     await runCopyLink();
     expect(writeText.mock.calls).toEqual([[row.expected]]);
+    expect(success.mock.calls).toEqual([["Link copied to clipboard"]]);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { build: "without a host setting", packagedHost: undefined },
+    { build: "with a different host setting", packagedHost: "other.example.test" }
+  ])("uses the native app's web address in a build $build", async (row) => {
+    visit("tauri://localhost/index.html", {
+      webOrigin: "https://web.example.test"
+    });
+    vi.stubEnv("VITE_HOST", row.packagedHost);
+    await runCopyLink();
+    expect(writeText.mock.calls).toEqual([[`https://web.example.test${path}`]]);
     expect(success.mock.calls).toEqual([["Link copied to clipboard"]]);
     expect(error).not.toHaveBeenCalled();
   });
