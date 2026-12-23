@@ -8,23 +8,37 @@ const MATERIAL_SYMBOLS_FONT = '24px "Material Symbols Rounded"';
 const requested = new Set<string>();
 
 /**
+ * How often the browser has come online since this module loaded. A request
+ * compares it with the count at its start to see a reconnect it was pending for.
+ */
+let reconnects = 0;
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    reconnects += 1;
+  });
+}
+
+/**
  * Appends the stylesheet link unless the document already has one. When the
  * stylesheet or the font file it names fails to load, the link is removed and
- * added again when the browser comes online. A failed font face never loads
- * again by itself; a new link makes a new face, which does. The font is loaded
- * by name because Safari sends no `loadingerror` event for a failed face.
+ * added again when the browser comes online, or at once if it came online while
+ * the request was pending. A failed font face never loads again by itself; a
+ * new link makes a new face, which does. The font is loaded by name because
+ * Safari sends no `loadingerror` event for a failed face.
  */
 function appendStylesheet(url: string, marker: string, fontValue: string) {
   if (document.querySelector(`link[href="${url}"]`)) return;
+  const reconnectsAtStart = reconnects;
   const link = document.createElement("link");
   link.rel = "stylesheet";
   link.href = url;
   link.dataset[marker] = "";
+  const retry = () => appendStylesheet(url, marker, fontValue);
   const retryWhenOnline = () => {
     link.remove();
-    window.addEventListener("online", () => appendStylesheet(url, marker, fontValue), {
-      once: true
-    });
+    if (reconnects > reconnectsAtStart) retry();
+    else window.addEventListener("online", retry, { once: true });
   };
   link.addEventListener("error", retryWhenOnline, { once: true });
   link.addEventListener(
