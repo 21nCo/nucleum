@@ -128,7 +128,7 @@
 </script>
 
 {#if $fullPageLoadingScreen.isShow}
-  <div class="fixed left-0 top-0 w-full h-full flex flex-col z-[100]">
+  <div class="fixed left-0 top-0 w-full h-full flex flex-col z-raised-overlay">
     <div
       class="h-full w-full flex flex-col gap-4 justify-center items-center bg-bgs1"
       transition:fly={{ y: 200, duration: 100 }}
@@ -177,7 +177,7 @@
 {#if isValidArrayWithData($toasts) && $view.isPortrait}
   <div
     class={cn(
-      "fixed bottom-0 left-0 mx-6 flex flex-col justify-center w-full gap-4 z-[100]",
+      "fixed bottom-0 left-0 mx-6 flex flex-col justify-center w-full gap-4 z-raised-overlay",
       {
         "mb-24": !$isPortraitMiniPlayerDocked && !$isPlayerShownInPage,
         "mb-[6.5rem]": $isPlayerShownInPage,
@@ -246,7 +246,7 @@
   <div
     id={RAISED_TOASTS_ID}
     class={cn(
-      "fixed top-0 left-0 z-[55] flex justify-center mt-1 px-2 pointer-events-none",
+      "fixed top-0 left-0 z-raised-toast flex justify-center mt-1 px-2 pointer-events-none",
       isRightDrawerOpen
         ? "right-[28rem] 2k:right-[32rem] app-framed:right-[calc(28rem+var(--app-shell-gap))] 2k:app-framed:right-[calc(32rem+var(--app-shell-gap))]"
         : "right-0"

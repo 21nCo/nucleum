@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
@@ -88,11 +89,11 @@
           >{isInEditMode ? "Close editor" : "Edit"}
         </Button>
       {:else}
-        <button
+        <UnstyledButton
           class="text-fgs3 text-b2 underline notouch:hover:text-aps1"
           onclick={() => {
             isInEditMode = !isInEditMode;
-          }}>{isInEditMode ? "close editor" : "edit"}</button
+          }}>{isInEditMode ? "close editor" : "edit"}</UnstyledButton
         >
       {/if}
       {#if isInEditMode}
