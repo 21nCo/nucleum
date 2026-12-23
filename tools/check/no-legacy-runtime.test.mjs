@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(
+  new URL("./no-legacy-runtime.mjs", import.meta.url)
+);
+const sourceFolders = ["client", "shared", "apps", "services"];
+const nothingFound = "No legacy web data runtime references found.\n";
+const found = "Legacy web data runtime references found.\n";
+
+/**
+ * Runs the check with an empty PATH in a new temporary folder that holds the
+ * given folders and files, and removes that folder afterwards.
+ */
+function runCheck({ folders = sourceFolders, files = {}, links = {} }) {
+  const root = mkdtempSync(path.join(tmpdir(), "no-legacy-runtime-"));
+  try {
+    for (const folder of folders) mkdirSync(path.join(root, folder));
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), content);
+    }
+    for (const [link, target] of Object.entries(links)) {
+      symlinkSync(path.join(root, target), path.join(root, link));
+    }
+    const { status, stdout, stderr } = spawnSync(process.execPath, [script], {
+      cwd: root,
+      encoding: "utf8",
+      env: { PATH: "" }
+    });
+    return { status, stdout, stderr };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("passes when no retired name is used", () => {
+  assert.deepEqual(
+    runCheck({ files: { "client/a.ts": "export const total = 1;\n" } }),
+    { status: 0, stdout: nothingFound, stderr: "" }
+  );
+});
+
+for (const line of [
+  'import { Flux } from "@21n/ui/compositions/flux";',
+  'import { flux } from "../flux";',
+  "const stores = resourceStores;",
+  "const value = kv.store;",
+  "const record = flux.read(id);"
+]) {
+  test(`reports the file and line of: ${line}`, () => {
+    assert.deepEqual(
+      runCheck({ files: { "client/deep/a.ts": `const id = 1;\n${line}\n` } }),
+      { status: 1, stdout: `client/deep/a.ts:2:${line}\n`, stderr: found }
+    );
+  });
+}
+
+test("reads every source folder in order and any file ending", () => {
+  const files = Object.fromEntries(
+    ["services/a", "apps/a.svelte", "shared/a.md", "client/.env.example"].map(
+      (file) => [file, "flux.read(id)"]
+    )
+  );
+  assert.deepEqual(runCheck({ files }), {
+    status: 1,
+    stdout: [
+      "client/.env.example:1:flux.read(id)",
+      "shared/a.md:1:flux.read(id)",
+      "apps/a.svelte:1:flux.read(id)",
+      "services/a:1:flux.read(id)",
+      ""
+    ].join("\n"),
+    stderr: found
+  });
+});
+
+test("skips other folders, generated folders, binary files and links", () => {
+  const files = Object.fromEntries(
+    [
+      "docs/a.ts",
+      "client/node_modules/a.ts",
+      "apps/one/.svelte-kit/a.ts",
+      "apps/one/build/a.ts"
+    ].map((file) => [file, "flux.read(id)"])
+  );
+  files["client/a.bin"] = "flux.read(id)\n\0";
+  assert.deepEqual(
+    runCheck({
+      files,
+      links: { "client/linked.ts": "docs/a.ts", "client/linked": "docs" }
+    }),
+    { status: 0, stdout: nothingFound, stderr: "" }
+  );
+});
+
+for (const missing of sourceFolders) {
+  test(`fails when the ${missing} folder is missing`, () => {
+    const result = runCheck({
+      folders: sourceFolders.filter((folder) => folder !== missing)
+    });
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, /ENOENT/);
+  });
+}
