@@ -19,6 +19,11 @@ describe("Figma embed links", () => {
       "https://embed.figma.com/design/abc?embed-host=21n"
     ],
     [
+      "a non-breaking space before and after it",
+      "\u00a0https://figma.com/design/abc\u00a0",
+      "https://embed.figma.com/design/abc?embed-host=21n"
+    ],
+    [
       "a default port",
       "http://figma.com:80/design/abc",
       "https://embed.figma.com/design/abc?embed-host=21n"

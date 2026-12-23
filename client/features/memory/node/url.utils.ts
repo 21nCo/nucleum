@@ -274,7 +274,7 @@ const urlMap = [
     customMessage:
       "Preview not available for this Figma URL. Please use the embed URL instead.",
     convertToEmbedUrl: (url: string) => {
-      const embedUrl = new URL(url).href.replace(
+      const embedUrl = new URL(url.trim()).href.replace(
         /^https?:\/\/(?:www\.|)?figma\.com/,
         "https://embed.figma.com"
       );
