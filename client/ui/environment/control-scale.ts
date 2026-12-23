@@ -19,21 +19,29 @@ export function getControlScaleStep(): number {
     : 0;
 }
 
-const sizeOrder = [Size.xs, Size.sm, Size.md, Size.lg] as const;
+const sizeOrder: readonly Size[] = [
+  Size.xxs,
+  Size.xs,
+  Size.sm,
+  Size.md,
+  Size.lg,
+  Size.xl,
+  Size.xxl
+];
 
-/** Steps `size` down by `step` sizes, not below `floor`; a size at or below `floor` stays as it is. */
+/**
+ * Steps `size` down by `step` sizes, not below `floor`; a size at or below
+ * `floor` stays as it is. `Size.full` is not on the scale, so as either
+ * argument it leaves `size` as it is.
+ */
 export function stepDownSize(
   size: Size,
   step: number,
   floor: Size = Size.xs
 ): Size {
-  const index = sizeOrder.indexOf(size as (typeof sizeOrder)[number]);
+  const index = sizeOrder.indexOf(size);
+  const floorIndex = sizeOrder.indexOf(floor);
   const whole = Number.isFinite(step) ? Math.floor(step) : 0;
-  if (index < 0 || whole <= 0) return size;
-  const floorIndex = Math.max(
-    0,
-    sizeOrder.indexOf(floor as (typeof sizeOrder)[number])
-  );
-  if (index <= floorIndex) return size;
+  if (floorIndex < 0 || index <= floorIndex || whole <= 0) return size;
   return sizeOrder[Math.max(floorIndex, index - whole)];
 }
