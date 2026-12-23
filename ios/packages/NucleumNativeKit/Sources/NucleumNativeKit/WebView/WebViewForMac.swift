@@ -42,7 +42,6 @@ struct WebViewForMac: NSViewRepresentable, WebViewHandlerDelegate {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore.default()
     configuration.userContentController.add(self.makeCoordinator(), name: "iOSNative")
-    // Not "webOrigin": the page also derives its account server from that key.
     if let nativeConfigScript = nativeConfigUserScript(["linkOrigin": LocalConfig.webOrigin]) {
       configuration.userContentController.addUserScript(nativeConfigScript)
     } else {
