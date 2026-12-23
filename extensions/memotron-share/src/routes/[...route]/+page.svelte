@@ -8,6 +8,7 @@
   import SheetDebugLogs from "@nucleum/extensions/SheetDebugLogs.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import { resolveContentTypeForFile } from "@nucleum/features/memory/capture/capture.utils";
+  import { parseNativeMessage } from "@nucleum/client/runtime/embed/native-message";
 
   let data: IPasteCaptureData | undefined = undefined;
   let nodeType: NodeType | undefined = undefined;
@@ -27,18 +28,14 @@
     NodeType.UNKNOWN
   ]);
 
-  async function handleMessageFromParent(event: any) {
+  async function handleMessageFromParent(event: MessageEvent) {
     try {
-      if (event?.data?.type === "SWIFT_MESSAGE") {
-        addToDebugLog("Received message from parent");
-        if (event?.data?.payload) {
-          const parsed = JSON.parse(event.data.payload);
-          addToDebugLog(`Parsed data: ${JSON.stringify(parsed)}`);
-          if (parsed.type === "SHARED_CONTENT") {
-            if (data) return;
-            await processShareData(parsed);
-          }
-        }
+      if (!parseNativeMessage(event)) return;
+      const parsed = JSON.parse(event.data.payload);
+      addToDebugLog(`Received message from parent: ${parsed.type}`);
+      if (parsed.type === "SHARED_CONTENT") {
+        if (data) return;
+        await processShareData(parsed);
       }
     } catch (e: any) {
       addToDebugLog(`Error: ${e.message}`);
