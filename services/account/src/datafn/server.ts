@@ -31,6 +31,8 @@ import {
   type AppScopeStore
 } from './app-scopes.js';
 
+const DEFAULT_LEGACY_RECEIPT_CUTOFF = '2027-01-15T00:00:00Z';
+
 export {
   resolveAccountUserNamespace,
   resolveAccountUserPrincipal
@@ -149,6 +151,8 @@ export function createSyncServer(
     };
   };
   const regionHeader = input.regionId ?? process.env.ACCOUNT_REGION_ID;
+  const legacyReceiptTransitionUntil =
+    process.env.DATAFN_LEGACY_RECEIPT_TRANSITION_UNTIL?.trim() || DEFAULT_LEGACY_RECEIPT_CUTOFF;
   const capturedFileDeletions = new WeakMap<object, CapturedFileDeletions>();
   const settleFileDeletions = async (
     hook: DatafnRouteHookInput<SyncContext>
@@ -167,6 +171,7 @@ export function createSyncServer(
   };
   return app.createServer<SyncContext>({
     database: input.database,
+    idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
     plugins: runtimePlugins,
     searchProvider: input.searchProvider ?? createSyncSearchProvider({
@@ -325,8 +330,8 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
  * request unauthenticated and marks its credential rejected; a 403 AuthFnError leaves it unauthenticated,
  * so DataFn answers 403. Any other error propagates.
  *
- * Adoption debt: duplicates DataFn's own mapping (DATA-101); removed with the
- * DataFn upgrade in TIDY-757.
+ * Keep this mapping until the DataFn release carrying DATA-101 is adopted
+ * in TIDY-592.
  */
 async function authenticateSyncRequest(
   auth: SyncAuthProvider,

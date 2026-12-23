@@ -138,6 +138,11 @@ export default {
         dividerHorizontal:
           "linear-gradient(90deg, rgba(209, 208, 208, 0.18) 0%, #D1D0D0 50.5%, rgba(209, 208, 208, 0.16) 100%)"
       },
+      zIndex: {
+        "app-loading": "200",
+        "raised-overlay": "100",
+        "raised-toast": "55"
+      },
       fontSize: {
         title: "5rem",
         "2xl": "2.6rem",

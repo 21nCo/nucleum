@@ -2,6 +2,7 @@
 
 <script lang="ts">
   import { page } from "$app/stores";
+  import FullScreenOverlay from "@21n/ui/elements/modal/FullScreenOverlay.svelte";
   import { requireActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
   import { resolveFullScreenOverlayPath } from "@nucleum/shell/overlays/full-screen-overlay";
 
@@ -11,8 +12,8 @@
 </script>
 
 {#if path}
-  <div
-    class="fixed inset-0 w-full h-full bg-bgs1 z-50"
+  <FullScreenOverlay
+    class="bg-bgs1"
     data-testid="overlay-layer"
     data-overlay={path}
     data-full-screen="true"
@@ -20,5 +21,5 @@
     {#key path}
       <ComponentResolver {path} params={{ isInline: false }} />
     {/key}
-  </div>
+  </FullScreenOverlay>
 {/if}

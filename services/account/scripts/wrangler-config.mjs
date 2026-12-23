@@ -172,6 +172,9 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('ACCOUNT_LATENCY_DEBUG', String(envConfig.latencyDebug === true)),
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
+    kv('BILLFN_ENABLED', String(envConfig.billingEnabled !== false)),
+    kv('BILLFN_REGION', regionId),
+    kv('BILLFN_DODO_ENVIRONMENT', environment === 'live' && envConfig.billfnDodoEnvironment === 'live_mode' ? 'live_mode' : 'test_mode'),
     kv('DATAFN_OPENSEARCH_INDEX_PREFIX', `nucleum_${environment}_${regionId}`),
     kv('ACCOUNT_AUTHORITY', accountAuthority(config, environment, regionId, config.accountDomain, options)),
     kv('ACCOUNT_COOKIE_DOMAIN', cookieDomain(envConfig, config.accountDomain)),
@@ -440,15 +443,23 @@ function resolveLocalHttpsPort(environment, options = {}) {
   return String(parsed);
 }
 
+/**
+ * Browser origins of the local product hosts on ports 443 and 8443, plus the
+ * given custom local HTTPS port.
+ */
+export function localBrowserOrigins(config, localHttpsPort) {
+  const hosts = productDomains(config).map((domain) => webHost(config, config.environments.local, domain));
+  const ports = new Set(['443', '8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
+  return [...ports].flatMap((port) => {
+    const suffix = port === '443' ? '' : `:${port}`;
+    return hosts.map((host) => `https://${host}${suffix}`);
+  });
+}
+
 function webOrigins(config, environment, envConfig, options = {}) {
-  const origins = productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
-  const localHttpsPort = resolveLocalHttpsPort(environment, options);
-  if (environment === 'local') {
-    const localPorts = new Set(['8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
-    for (const port of localPorts) {
-      origins.push(...productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}:${port}`));
-    }
-  }
+  const origins = environment === 'local'
+    ? localBrowserOrigins(config, resolveLocalHttpsPort(environment, options))
+    : productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
   if (envConfig.includeLocalWebOrigins && environment !== 'local') {
     origins.push(
       ...productDomains(config).flatMap((domain) => [
