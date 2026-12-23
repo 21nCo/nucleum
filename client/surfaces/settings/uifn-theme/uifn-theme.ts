@@ -22,10 +22,8 @@ import {
 /** Theme polarity supported by the UIfn token bridge. */
 export type UifnThemeMode = Theme;
 
-/** Color palette keys read from a Nucleum color scheme, including extended border and danger shades. */
+/** Color palette keys read from a Nucleum color scheme, including the extended danger shade. */
 export type NucleumBridgeColorPalette = ColorSchemeColors & {
-  bgs5?: string;
-  brs4?: string;
   ars3?: string;
 };
 
