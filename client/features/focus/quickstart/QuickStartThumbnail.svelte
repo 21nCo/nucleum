@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import {
@@ -19,6 +20,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
   import { hoverable } from "@21n/ui/actions/hover.action";
+  import { fromAction } from "svelte/attachments";
   import { isSameResource } from "@nucleum/datafn/resource.utils";
 
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -109,13 +111,13 @@
 </script>
 
 {#if layout === Layout.LIST}
-  <button
+  <UnstyledButton
     id={item.id.toString()}
-    use:hoverable={{
+    {@attach fromAction(hoverable, () => ({
       onHover: (val) => {
         isHovering = val;
       }
-    }}
+    }))}
     class={cn("relative cursor-pointer userdata", {})}
   >
     <CustomColorPropagator
@@ -201,7 +203,7 @@
     {#if isInEditMode}
       <UnpinAction onclick={unPin} />
     {/if}
-  </button>
+  </UnstyledButton>
 {:else}
   <!-- TODO - dark:bg-ccs3 isn't working due to bg-cc classes implementation. replacing `bg-ccs4 dark:bg-ccs3` with regular bg classes `bg-bgs1 dark:bg-bgs2` works -->
   <CustomColorPropagator
