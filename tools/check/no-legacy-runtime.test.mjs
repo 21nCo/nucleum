@@ -125,6 +125,30 @@ for (const name of [".env", ".env.local", ".dev.vars", ".dev.vars.local"]) {
   });
 }
 
+for (const file of [
+  "client/.env.fixture.ts",
+  "client/.env.js",
+  "services/account/.dev.vars.fixture.mjs",
+  "client/artifacts/a.ts",
+  "apps/e2e-playwright/tests/artifacts/a.ts"
+]) {
+  test(`reads the source file ${file}`, () => {
+    assert.deepEqual(runCheck({ files: { [file]: "flux.read(id)" } }), {
+      status: 1,
+      stdout: `${file}:1:flux.read(id)\n`,
+      stderr: found
+    });
+  });
+}
+
+test("does not print saved Playwright page content", () => {
+  const file = "apps/e2e-playwright/artifacts/run-1/failure.html";
+  assert.deepEqual(
+    runCheck({ files: { [file]: "<p>flux. example private note</p>\n" } }),
+    { status: 0, stdout: nothingFound, stderr: "" }
+  );
+});
+
 test("does not follow a folder link inside a source folder", () => {
   assert.deepEqual(
     runCheck({

@@ -24,13 +24,24 @@ const ignoredDirectories = new Set([
   "test-results",
   "tmp"
 ]);
+const privateOutputDirectory = "apps/e2e-playwright/artifacts";
 const localEnvironmentFile = /^\.(?:env(?!\.example$)|dev\.vars)(?:\..+)?$/;
+const scriptFile = /\.(?:[cm]?[jt]s|[jt]sx|svelte)$/;
 const legacyPattern = new RegExp(patterns.join("|"));
 
 /**
+ * Tells whether a file name is that of a local environment file. Source code
+ * with such a name, as in .env.fixture.ts, is not one.
+ */
+function isLocalEnvironmentFile(name) {
+  return localEnvironmentFile.test(name) && !scriptFile.test(name);
+}
+
+/**
  * Lists the regular files below a directory without following symbolic links.
- * Local environment files are left out: they are not source, git ignores them,
- * and a report would print their secrets.
+ * Local environment files and the saved output of the Playwright runs are left
+ * out: they are not source, git ignores them, and a report would print their
+ * secrets or private page content.
  * Throws when a directory is missing or cannot be read.
  */
 function collectFiles(directory) {
@@ -38,12 +49,12 @@ function collectFiles(directory) {
     const file = path.posix.join(directory, entry.name);
     if (entry.isDirectory()) {
       const ignored =
-        entry.name.startsWith(".") || ignoredDirectories.has(entry.name);
+        entry.name.startsWith(".") ||
+        ignoredDirectories.has(entry.name) ||
+        file === privateOutputDirectory;
       return ignored ? [] : collectFiles(file);
     }
-    return entry.isFile() && !localEnvironmentFile.test(entry.name)
-      ? [file]
-      : [];
+    return entry.isFile() && !isLocalEnvironmentFile(entry.name) ? [file] : [];
   });
 }
 
