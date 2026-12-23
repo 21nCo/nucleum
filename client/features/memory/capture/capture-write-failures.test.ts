@@ -49,7 +49,10 @@ import { ActiveCaptureStore } from "./capture.store";
 import type { ICaptureLink } from "./capture.type";
 
 const failure = new Error("fake write failure");
-const refused = { ok: false, error: failure };
+const refused = {
+  ok: false,
+  errors: [{ code: "INTERNAL", message: "fake refusal", path: "$" }]
+};
 const linked = {
   id: "node:linked",
   contentType: NodeType.NODULAR_MARKDOWN
@@ -81,6 +84,16 @@ function failOn(operation: "merge" | "delete") {
   );
 }
 
+function holdNextWrite() {
+  let reject: (error: Error) => void = () => undefined;
+  mocks.captureMutate.mockReturnValueOnce(
+    new Promise((_resolve, rejectWrite) => {
+      reject = rejectWrite;
+    })
+  );
+  return (error: Error) => reject(error);
+}
+
 describe("Capture write failures", () => {
   const unhandled = vi.fn();
   let capture: ActiveCaptureStore;
@@ -101,16 +114,20 @@ describe("Capture write failures", () => {
   });
 
   it.each([
-    ["rejects", () => mocks.captureMutate.mockRejectedValue(failure)],
-    ["is refused", () => mocks.captureMutate.mockResolvedValue(refused)]
+    ["rejects", () => mocks.captureMutate.mockRejectedValue(failure), failure],
+    [
+      "is refused",
+      () => mocks.captureMutate.mockResolvedValue(refused),
+      expect.objectContaining({ cause: refused })
+    ]
   ])(
     "shows one error until a save succeeds when a content save %s",
-    async (_name, fail) => {
+    async (_name, fail, error) => {
       fail();
       await capture.persistContent();
       expect(shownErrors()).toEqual([contentError]);
       expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ error: failure })
+        expect.objectContaining({ error })
       );
 
       toasts.reset();
@@ -123,6 +140,12 @@ describe("Capture write failures", () => {
       fail();
       await capture.persistContent();
       expect(shownErrors()).toEqual([contentError]);
+
+      mocks.captureMutate.mockResolvedValue({ ok: true });
+      await capture.persistContent();
+      fail();
+      await capture.persistContent();
+      expect(shownErrors()).toEqual([contentError, contentError]);
     }
   );
 
@@ -140,13 +163,13 @@ describe("Capture write failures", () => {
     {
       name: "a type is selected",
       run: () => capture.onTypeSelect("collection:typed" as IRecordId),
-      links: []
+      links: ["collection:typed"]
     },
     {
       name: "a mention is removed",
       before: [directLink],
       run: () => capture.removeMentionLink("root" as IRecordId, linked.id),
-      links: [linked.id]
+      links: []
     },
     {
       name: "a link is removed",
@@ -187,31 +210,89 @@ describe("Capture write failures", () => {
     expect(mocks.logger.error).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    ["content", () => capture.persistContent()],
-    ["link", () => capture.directLink(linked)]
-  ])(
-    "only logs a %s save that fails after the note was saved",
-    async (_name, run) => {
-      let reject: (error: Error) => void = () => undefined;
-      mocks.captureMutate.mockReturnValueOnce(
-        new Promise((_resolve, rejectWrite) => {
-          reject = rejectWrite;
-        })
-      );
-      const saved = run();
-      await settle();
-      capture.update((store) => ({ ...store, isAvoidSaveLeaks: true }));
+  it("keeps later changes when an earlier link removal is not saved", async () => {
+    capture.update((store) => ({ ...store, links: [directLink] }));
+    const rejectRemoval = holdNextWrite();
+    capture.removeMentionLink("root" as IRecordId, linked.id);
+    await capture.directLink({ ...linked, id: "node:newer" } as INodeThumb);
+    capture.update((store) => ({ ...store, label: "Newer title" }));
 
-      reject(failure);
-      await saved;
+    rejectRemoval(failure);
+    await settle();
+
+    expect(capture.get().links?.map((link) => link.to)).toEqual(["node:newer"]);
+    expect(capture.get().label).toBe("Newer title");
+    expect(shownErrors()).toEqual([linksError]);
+  });
+
+  describe.each([
+    ["saved", () => capture.saveMarkdownCapture()],
+    [
+      "saved and reset",
+      async () => {
+        await capture.saveMarkdownCapture();
+        await settle();
+        capture.reset();
+      }
+    ],
+    ["reset", async () => capture.reset()]
+  ])("a write that fails after the draft was %s", (_when, endDraft) => {
+    it.each([
+      ["content", () => capture.persistContent()],
+      ["link", () => capture.directLink(linked)],
+      [
+        "link removal",
+        async () => {
+          capture.update((store) => ({ ...store, links: [directLink] }));
+          capture.removeMentionLink("root" as IRecordId, linked.id);
+        }
+      ]
+    ])("is only logged for a %s save", async (_name, write) => {
+      const rejectWrite = holdNextWrite();
+      const written = write();
+      await settle();
+      await endDraft();
+      await settle();
+      const { isAvoidSaveLeaks } = capture.get();
+
+      rejectWrite(failure);
+      await written;
+      await settle();
 
       expect(shownErrors()).toEqual([]);
+      expect(capture.get().isAvoidSaveLeaks).toBe(isAvoidSaveLeaks);
       expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ error: failure })
       );
-    }
-  );
+    });
+  });
+
+  it("still shows the first error of a new draft after a late failure of the old one", async () => {
+    const rejectWrite = holdNextWrite();
+    const written = capture.persistContent();
+    capture.reset();
+    rejectWrite(failure);
+    await written;
+
+    mocks.captureMutate.mockRejectedValue(failure);
+    await capture.persistContent();
+
+    expect(shownErrors()).toEqual([contentError]);
+  });
+
+  it("logs the reported errors when clearing the draft is refused", async () => {
+    mocks.captureMutate.mockResolvedValue(refused);
+
+    await capture.saveMarkdownCapture();
+    await settle();
+
+    expect(shownErrors()).toEqual([cleanUpError]);
+    expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ cause: refused })
+      })
+    );
+  });
 
   it("returns and opens the saved note when its draft is not cleared", async () => {
     failOn("delete");

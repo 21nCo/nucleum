@@ -148,12 +148,25 @@ function generateSeedStore(): IActiveCapture {
 
 export type IActiveCaptureStore = InstanceType<typeof ActiveCaptureStore>;
 
+/** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
+function assertDraftWritten(result: unknown) {
+  if (!result) return;
+  try {
+    assertDatafnMutationSucceeded(result);
+  } catch {
+    throw new Error("Capture draft write failed", { cause: result });
+  }
+}
+
 export class ActiveCaptureStore extends ActiveResourceStore<
   ICapture,
   IActiveCapture
 > {
   /** Whether the user already knows that the draft content is not being saved. */
   private isContentFailureShown = false;
+
+  /** Changes when the draft is saved or reset, so a late write can tell that it belongs to an earlier draft. */
+  private draftVersion = 0;
 
   constructor(capture: IRecordId) {
     super(capture);
@@ -170,19 +183,22 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.update((prev) => ({ ...prev, ...val }));
     }
     try {
-      const result = await datafn.capture.mutate({
-        operation: "merge",
-        id: this.id.toString(),
-        record: {
-          id: this.id,
-          ...val
-        }
-      });
-      if (result) assertDatafnMutationSucceeded(result);
+      await this.mergeDraft(val);
     } catch (error) {
       if (previous) this.set(previous);
       throw error;
     }
+  }
+
+  private mergeDraft(val: Partial<ICapture>) {
+    return datafn.capture.mutate({
+      operation: "merge",
+      id: this.id.toString(),
+      record: {
+        id: this.id,
+        ...val
+      }
+    });
   }
 
   async delete() {
@@ -194,39 +210,32 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       operation: "delete",
       id: this.id.toString()
     });
-    if (result) assertDatafnMutationSucceeded(result);
+    assertDraftWritten(result);
   }
 
-  /**
-   * Logs a failed draft write and shows one error toast for it. The toast id
-   * is the operation, so failures of one paste do not stack up.
-   */
-  private reportDraftFailure(at: string, message: string, error: unknown) {
+  private logDraftFailure(at: string, error: unknown) {
     logger.error({ at: `CaptureStore.${at}`, captureId: this.id, error });
-    toasts.trigger({ id: `capture-${at}`, message, type: AlertType.ERROR });
   }
 
   /**
-   * Saves changed links on the draft and reports a failure instead of
-   * rejecting. Links kept in the store are still saved with the note. A write
-   * that fails after the note was saved is only logged.
+   * Shows changed links and saves them on the draft, reporting a failure
+   * instead of rejecting. The links stay in the store after a failure, so they
+   * are still saved with the note. Failures of one paste share one toast. A
+   * write that fails after the draft was saved or reset is only logged.
    */
-  private async saveDraftLinks(
-    links: ICaptureLink[],
-    params?: { isPreventBackPropagation?: boolean }
-  ) {
+  private async saveDraftLinks(links: ICaptureLink[]) {
+    const version = this.draftVersion;
+    this.update((store) => ({ ...store, links }));
     try {
-      await this.modify({ links }, params);
+      assertDraftWritten(await this.mergeDraft({ links }));
     } catch (error) {
-      if (this.get().isAvoidSaveLeaks) {
-        logger.error({ at: "CaptureStore.saveDraftLinks", error });
-        return;
-      }
-      this.reportDraftFailure(
-        "saveDraftLinks",
-        "Could not save the draft links",
-        error
-      );
+      this.logDraftFailure("saveDraftLinks", error);
+      if (version !== this.draftVersion) return;
+      toasts.trigger({
+        id: "capture-links-failure",
+        message: "Could not save the draft links",
+        type: AlertType.ERROR
+      });
     }
   }
 
@@ -389,6 +398,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     logger.log({ at: "CaptureStore.reset" });
     const seedStore = generateSeedStore();
     this.isContentFailureShown = false;
+    this.draftVersion += 1;
     this.update(() => {
       return {
         ...seedStore,
@@ -506,32 +516,26 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
    *
-   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the note was saved is only logged.
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved or reset is only logged.
    */
   async persistContent() {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
+    const version = this.draftVersion;
     try {
-      await this.modify(
-        {
+      assertDraftWritten(
+        await this.mergeDraft({
           body: val.body,
           childrenWithStructure: val.childrenWithStructure,
           rootStructure: val.rootStructure
-        },
-        { isPreventBackPropagation: true }
+        })
       );
-      this.isContentFailureShown = false;
+      if (version === this.draftVersion) this.isContentFailureShown = false;
     } catch (error) {
-      if (this.isContentFailureShown || this.get().isAvoidSaveLeaks) {
-        logger.error({ at: "CaptureStore.persistContent", error });
-        return;
-      }
+      this.logDraftFailure("persistContent", error);
+      if (version !== this.draftVersion || this.isContentFailureShown) return;
       this.isContentFailureShown = true;
-      this.reportDraftFailure(
-        "persistContent",
-        "Could not save the draft",
-        error
-      );
+      toasts.error("Could not save the draft");
     }
   }
 
@@ -677,10 +681,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     this.update((current) => ({
       ...current,
       isLinksExpanded: true,
-      isEmpty: false,
-      links
+      isEmpty: false
     }));
-    return this.saveDraftLinks(links, { isPreventBackPropagation: true });
+    return this.saveDraftLinks(links);
   }
 
   removeDLink(id: IRecordId) {
@@ -690,11 +693,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const modifiedLinks = store.links.filter(
       (link) => !isSameResource(link.to, id)
     );
-    this.update((current) => ({
-      ...current,
-      links: modifiedLinks
-    }));
-    void this.saveDraftLinks(modifiedLinks, { isPreventBackPropagation: true });
+    void this.saveDraftLinks(modifiedLinks);
   }
 
   async saveFile(
@@ -1197,12 +1196,15 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     try {
       await this.postSave(...args);
     } catch (error) {
-      this.reportDraftFailure(
-        "finishSave",
-        "Saved, but could not clear the draft",
-        error
-      );
+      this.logDraftFailure("finishSave", error);
+      toasts.error("Saved, but could not clear the draft");
     }
+  }
+
+  /** Stops further draft writes and turns pending ones into writes of an earlier draft. */
+  private markDraftSaved() {
+    this.draftVersion += 1;
+    this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
   }
 
   async postSave(
@@ -1233,7 +1235,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         });
       }
       onSaved(result);
-      this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
+      this.markDraftSaved();
       await this.deletePermanently();
       return;
     }
@@ -1272,7 +1274,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         (shouldOpenUponSave || shouldReturnToLinkedCollection),
       params?.source
     );
-    this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
+    this.markDraftSaved();
     await this.deletePermanently();
   }
 
