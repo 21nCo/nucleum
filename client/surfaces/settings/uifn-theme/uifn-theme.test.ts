@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import axe from "axe-core";
 import { getTheme, mountTheme, themeToVars } from "@uifn/theme";
 import { createThemeFromPalette } from "@uifn/theme/palette";
 import { Theme, type ColorScheme } from "@21n/theme/appearance.type";
@@ -15,14 +16,11 @@ import {
   DEFAULT_UIFN_THEME_MODE,
   DEFAULT_UIFN_THEME_NAME,
   DEFAULT_UIFN_TOKENS,
-  UIFN_FULL_RADIUS,
-  UIFN_MIN_TEXT_CONTRAST,
   createNucleumUifnTheme,
   mapNucleumAppearanceToUifnPalette,
   mapNucleumAppearanceToUifnTokens,
   normalizeNucleumColorToUifnColor,
-  resolveUifnThemeMode,
-  uifnContrastRatio
+  resolveUifnThemeMode
 } from "./uifn-theme";
 import UifnThemeBoundary from "./UifnThemeBoundary.svelte";
 
@@ -55,6 +53,35 @@ const packagePaletteKeys = Object.keys(
     }).light
   )
 ).sort();
+
+const packageRadiusFull = themeToVars(
+  createThemeFromPalette({
+    name: "package-defaults",
+    light: { canvas: "#ffffff", text: "#000000", accent: "#0000ff" },
+    dark: { canvas: "#000000", text: "#ffffff", accent: "#0000ff" }
+  }).light
+)["--uifn-radius-full"];
+
+const MIN_TEXT_CONTRAST = 4.5;
+
+type AxeColor = { parseString(value: string): void };
+const axeColor = (
+  axe.commons as unknown as {
+    color: {
+      Color: new () => AxeColor;
+      getContrast(background: AxeColor, foreground: AxeColor): number;
+    };
+  }
+).color;
+
+function measureContrast(foreground: string, background: string): number {
+  const [text, surface] = [foreground, background].map((value) => {
+    const color = new axeColor.Color();
+    color.parseString(value);
+    return color;
+  });
+  return axeColor.getContrast(surface, text);
+}
 
 describe("mapNucleumAppearanceToUifnTokens", () => {
   it("emits the complete @uifn/theme@0.0.14 token set for light and dark appearance", () => {
@@ -115,6 +142,12 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       ["--uifn-color-info-contrast", "--uifn-color-info-solid"]
     ] as const;
 
+    const ownColorTokens = [
+      ["--uifn-color-surface-canvas", "bgs1"],
+      ["--uifn-color-text-primary", "fgs1"],
+      ["--uifn-color-accent-solid", "aps1"]
+    ] as const;
+
     for (const scheme of allColorSchemes) {
       const tokens = mapNucleumAppearanceToUifnTokens({
         theme: scheme.isDark ? Theme.DARK : Theme.LIGHT,
@@ -125,9 +158,16 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
         expect(tokens[tokenName as `--uifn-${string}`]).toBeTruthy();
       }
       for (const [labelToken, fillToken] of semanticPairs) {
-        const ratio = uifnContrastRatio(tokens[labelToken], tokens[fillToken]);
-        expect(ratio).not.toBeNull();
-        expect(ratio!).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+        expect(
+          measureContrast(tokens[labelToken], tokens[fillToken])
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+      const schemeColors: Record<string, string | undefined> = scheme.colors;
+      for (const [tokenName, slot] of ownColorTokens) {
+        expect(schemeColors[slot], `${scheme.id} ${slot}`).toBeTruthy();
+        expect(tokens[tokenName], `${scheme.id} ${tokenName}`).toBe(
+          normalizeNucleumColorToUifnColor(schemeColors[slot], "#010203")
+        );
       }
     }
   });
@@ -179,29 +219,29 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     });
 
     expect(
-      uifnContrastRatio(
+      measureContrast(
         oxideTokens["--uifn-color-accent-contrast"],
         oxideTokens["--uifn-color-accent-solid"]
-      )!
-    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+      )
+    ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     expect(
-      uifnContrastRatio(
+      measureContrast(
         solarizedTokens["--uifn-color-accent-contrast"],
         solarizedTokens["--uifn-color-accent-solid"]
-      )!
-    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+      )
+    ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     expect(
-      uifnContrastRatio(
+      measureContrast(
         oxideTokens["--uifn-color-accent-text"],
         oxideTokens["--uifn-color-accent-subtle"]
-      )!
-    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+      )
+    ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
     expect(
-      uifnContrastRatio(
+      measureContrast(
         solarizedTokens["--uifn-color-accent-text"],
         solarizedTokens["--uifn-color-accent-subtle"]
-      )!
-    ).toBeGreaterThanOrEqual(UIFN_MIN_TEXT_CONTRAST);
+      )
+    ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
   });
 
   it("derives radius tokens from resolveAppStyleTokens and typeface preferences per mode", () => {
@@ -237,14 +277,14 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     expect(roundedDark["--uifn-radius-md"]).toBe(rounded["--app-control-radius"]);
     expect(roundedDark["--uifn-radius-lg"]).toBe(rounded["--app-panel-radius"]);
     expect(roundedDark["--uifn-radius-xl"]).toBe(rounded["--app-panel-radius"]);
-    expect(roundedDark["--uifn-radius-full"]).toBe(UIFN_FULL_RADIUS);
+    expect(roundedDark["--uifn-radius-full"]).toBe(packageRadiusFull);
 
     expect(semiLight["--uifn-radius-md"]).toBe(semi["--app-control-radius"]);
     expect(semiLight["--uifn-radius-lg"]).toBe(semi["--app-panel-radius"]);
 
     expect(boxedLight["--uifn-radius-md"]).toBe(boxed["--app-control-radius"]);
     expect(boxedLight["--uifn-radius-lg"]).toBe(boxed["--app-panel-radius"]);
-    expect(boxedLight["--uifn-radius-full"]).toBe(UIFN_FULL_RADIUS);
+    expect(boxedLight["--uifn-radius-full"]).toBe(packageRadiusFull);
 
     expect(roundedDark["--uifn-typography-family-sans"]).toBe(
       "Space Grotesk, system-ui, sans-serif"
@@ -316,6 +356,43 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
       normalizeNucleumColorToUifnColor(DEFAULT_UIFN_DARK_COLORS.aps1, "#000000")
     );
   });
+
+  it.each([
+    [Theme.LIGHT, "hsl(0 0% 100%)", "hsl(0 0% 85%)"],
+    [Theme.DARK, "hsl(0 0% 5%)", "hsl(0 0% 20%)"]
+  ])(
+    "replaces only the unreadable text colors of a %s scheme",
+    (theme, canvas, unreadable) => {
+      const tokens = mapNucleumAppearanceToUifnTokens({
+        theme,
+        colorScheme: {
+          isDark: theme === Theme.DARK,
+          colors: {
+            bgs1: canvas,
+            fgs1: unreadable,
+            fgs2: unreadable,
+            fgs3: unreadable,
+            aps1: "hsl(280 60% 45%)"
+          }
+        }
+      });
+
+      expect(tokens["--uifn-color-surface-canvas"]).toBe(
+        normalizeNucleumColorToUifnColor(canvas, "#010203")
+      );
+      expect(tokens["--uifn-color-accent-solid"]).toBe(
+        normalizeNucleumColorToUifnColor("hsl(280 60% 45%)", "#010203")
+      );
+      for (const role of ["primary", "secondary", "muted"] as const) {
+        expect(
+          measureContrast(
+            tokens[`--uifn-color-text-${role}`],
+            tokens["--uifn-color-surface-canvas"]
+          )
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    }
+  );
 
   it("falls back to DEFAULT_UIFN_FONT_FAMILY when typeface input is unsafe or invalid", () => {
     const tokens = mapNucleumAppearanceToUifnTokens({
