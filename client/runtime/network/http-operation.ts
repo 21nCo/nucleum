@@ -209,7 +209,17 @@ export async function performHttpNetworkOperation(params: {
       event: ExtensionEvent.TOKEN_NOT_FOUND,
       data: {}
     };
-    relayToSidePanel(message);
-    relayToContentScript(message);
+    void relayToSidePanel(message);
+    void relaySignOutToContentScript(message);
+  }
+
+  async function relaySignOutToContentScript(
+    message: Parameters<typeof relayToContentScript>[0]
+  ) {
+    try {
+      await relayToContentScript(message);
+    } catch (error) {
+      logger.error({ at: "Sign-out relay to content script failed", error });
+    }
   }
 }

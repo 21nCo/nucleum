@@ -50,6 +50,12 @@ export interface CreateAccountPurgesInput {
   getFiles: () => Promise<AccountPurgeFiles | null>;
   /** True while AuthFn still holds the account; a purge never runs for a live account. */
   accountExists: (principalId: string) => Promise<boolean>;
+  /**
+   * Tombstones the account's identity placement. A rejection keeps the purge
+   * queued but does not hold up the data cleanup, and a failed cleanup does
+   * not hold up the tombstone.
+   */
+  retireIdentityPlacement?: (principalId: string) => Promise<void>;
   /** Receives purge failures; it must not throw. */
   onError?: (error: unknown, context: { attempts: number }) => void;
   /** Clock override for tests. */
@@ -63,7 +69,8 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, and clears its pending file deletions. It is
+ * completed upload sessions, clears its pending file deletions and tombstones
+ * its identity placement. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
@@ -204,6 +211,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         });
         return 'waiting';
       }
+      const placement = await Promise.allSettled([input.retireIdentityPlacement?.(principalId)]);
       await eraseUntilEmpty(String(row.namespace));
       if (!(await deleteOwnedFiles(principalId, budget))) {
         await settleClaimed(database, claimed, { nextAttemptAt: now() });
@@ -213,6 +221,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
+      if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
     } catch (error) {

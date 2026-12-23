@@ -455,7 +455,11 @@ function gitIn(cwd) {
     });
 }
 
-/** Resolves the comparison commit: an explicit ref, else the merge base with the default branch. */
+/**
+ * Resolves the comparison commit: the merge base of `HEAD` with an explicit
+ * ref, else with the default branch. Throws when the two share no history, and
+ * asks for more history when the checkout is shallow and may be hiding it.
+ */
 function resolveBase(git, base) {
   if (!base) {
     const refs = git(
@@ -464,14 +468,28 @@ function resolveBase(git, base) {
       config.baseRef
     ).split("\n");
     if (!refs.includes(config.baseRef)) return undefined;
-    base = git("merge-base", config.baseRef, "HEAD").trim();
+    base = config.baseRef;
   }
-  return git(
+  const commit = git(
     "rev-parse",
     "--verify",
     "--end-of-options",
     `${base}^{commit}`
   ).trim();
+  try {
+    return git("merge-base", commit, "HEAD").trim();
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    const shallow =
+      git("rev-parse", "--is-shallow-repository").trim() === "true";
+    const hint = shallow
+      ? " This checkout has shallow history, which may hide the common ancestor: fetch more history (git fetch --unshallow) and run the check again."
+      : "";
+    throw new Error(
+      `Base commit ${commit} has no common ancestor with HEAD; cannot tell which violations this change adds.${hint}`,
+      { cause: error }
+    );
+  }
 }
 
 /** Returns the current-file line ranges a diff adds, as [start, length] pairs. */

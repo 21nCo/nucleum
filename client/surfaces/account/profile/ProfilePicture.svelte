@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import account from "@nucleum/client/runtime/account/account.store";
   import { isValidString } from "@21n/shared-utils/text.utils";
   import { onMount } from "svelte";
@@ -91,7 +92,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   {onclick}
   class={cn(" flex justify-center items-center bg-bgs3", {
     "rounded-full w-7 h-7 lp:w-6 lp:h-6": context === "topbar",
@@ -138,4 +139,4 @@
       alt="Profile"
     />
   {/if}
-</button>
+</UnstyledButton>

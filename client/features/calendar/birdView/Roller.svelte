@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { tooltip } from "@21n/ui/actions/popover.action";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import {
     Itemtype,
     type ProgrammedVerticalWheelEvent,
@@ -473,29 +475,29 @@
         style={`width:${yearPhaseMarkerGutterWidth}px;`}
       >
         {#each yearPhaseMarkers as yearPhase (yearPhase.label + yearPhase.startYear + yearPhase.endYear)}
-          <button
+          <UnstyledButton
             type="button"
             class="pointer-events-auto absolute block rounded-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-aps1"
             style={`top:${yearPhase.top}px;height:${yearPhase.height}px;width:${yearPhaseMarkerWidth}px;right:${yearPhase.lane * yearPhaseLaneWidth + 4}px;`}
             aria-label={yearPhase.accessibleText}
-            use:tooltip={{
+            {@attach fromAction(tooltip, () => ({
               text: yearPhase.tooltipText,
               delay: 150,
               isLarger: true,
               isAllowTextWrap: true
-            }}
+            }))}
           >
             <span
               class="absolute inset-y-0 left-0 right-0 rounded-l-md border-b border-l border-t border-fgs2/40"
             ></span>
             {#if yearPhase.emoji}
               <span
-                class="absolute left-1/2 top-1/2 z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-bgs2 text-[13px] leading-none"
+                class="absolute left-1/2 top-1/2 z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-bgs2 text-b3 leading-none"
               >
                 {yearPhase.emoji}
               </span>
             {/if}
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
     {/if}

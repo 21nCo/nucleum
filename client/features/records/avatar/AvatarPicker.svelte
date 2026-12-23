@@ -31,7 +31,7 @@
     loadPhosphorCatalog,
     type PhosphorCatalog
   } from "@21n/ui/elements/avatarPicker/phosphor-icons";
-  import { legacyMaterialCode } from "@21n/ui/elements/avatarPicker/icon-avatar";
+  import { createPhosphorIconAvatar } from "@21n/ui/elements/avatarPicker/icon-avatar";
   import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
@@ -78,20 +78,6 @@
     return category.charAt(0).toUpperCase() + category.slice(1);
   }
 
-  /**
-   * A catalog entry; the picker's Fill and colour apply when it is shown.
-   * `code` is null when no legacy icon matches, so saving it over an older
-   * avatar clears that avatar's Material code.
-   */
-  function phosphorPick(name: string) {
-    return {
-      type: AvatarType.ICON,
-      set: PHOSPHOR_ICON_SET,
-      name,
-      code: legacyMaterialCode(name) ?? null
-    } as PhosphorIconAvatar;
-  }
-
   function buildIconCategories(catalog: PhosphorCatalog) {
     const grouped: Record<string, PhosphorIconAvatar[][]> = {};
     for (const category of catalog.categories) {
@@ -101,7 +87,9 @@
       iconKeywords.set(icon.name, icon.keywords);
       const primary = icon.categories[0];
       if (!primary) continue;
-      grouped[categoryLabel(primary)].push([phosphorPick(icon.name)]);
+      grouped[categoryLabel(primary)].push([
+        createPhosphorIconAvatar(icon.name)
+      ]);
     }
     phosphorIconsWithCategories = {
       "Frequently Used": phosphorIconsWithCategories["Frequently Used"],
