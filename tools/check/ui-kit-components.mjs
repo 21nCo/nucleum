@@ -317,6 +317,23 @@ function matchAll(patterns, text, at) {
   return found;
 }
 
+/**
+ * Finds elements inserted into this page's body, with `.` or `?.`. The body of
+ * another document, such as `pipWindow.document.body`, is not reported.
+ */
+function bodyInsertions(text, at) {
+  const insertion =
+    /document\s*\??\.\s*body\s*\??\.\s*(?:append|appendChild|prepend|insertBefore)\s*(?:\?\.\s*)?\(/g;
+  const ownPage = /(?<![\w$])(?<!\.\s*)(?:window\s*\??\.\s*)?$/;
+  const found = [];
+  for (const { 0: call, index } of text.matchAll(insertion)) {
+    const owner = ownPage.exec(text.slice(0, index));
+    if (owner)
+      found.push(at("hand-rolled-overlay", owner.index, owner[0] + call));
+  }
+  return found;
+}
+
 /** Finds DOM calls that create raw controls, title tooltips or portals in comment-free text. */
 function domViolations(text, at) {
   const patterns = [
@@ -327,10 +344,11 @@ function domViolations(text, at) {
     ["title-tooltip", /setAttribute\(\s*["'`]title["'`]/g],
     [
       "hand-rolled-overlay",
-      /(?<![\w$])(?<!\.\s*)(?:window\s*\??\.\s*)?document\s*\??\.\s*body\s*\??\.\s*(?:append|appendChild|prepend|insertBefore)\s*(?:\?\.\s*)?\(|target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])|\buse:portal\b/g
-    ]
+      /target:\s*(?:window\s*\.\s*)?document\s*\.\s*body\b(?!\s*[.?[])/g
+    ],
+    ["hand-rolled-overlay", /\buse:portal\b/g]
   ];
-  return matchAll(patterns, text, at);
+  return [...matchAll(patterns, text, at), ...bodyInsertions(text, at)];
 }
 
 /** Flags script lines that build a `fixed inset-0` class outside markup. */
