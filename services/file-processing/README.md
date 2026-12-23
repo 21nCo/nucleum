@@ -12,7 +12,7 @@ container runs, and the account service runs in process on Node:
 
 | Processor | Reads | Writes |
 | --- | --- | --- |
-| `thumbnail` | PNG, JPEG, WebP, GIF, TIFF | `thumbnail-medium`: 512 px WebP |
+| `thumbnail` | PNG, JPEG, WebP, GIF, TIFF (up to five channels) | `thumbnail-medium`: 512 px WebP |
 | `pdf-preview` | PDF | `pdf-preview-page-1-medium`: the first page as 512 px WebP; a page sharp cannot render fails the run instead of recording a placeholder |
 | `heic-convert` | HEIC, HEIF | `converted`: PNG; `thumbnail-medium`: 512 px WebP |
 | `ocr` | images (HEIC and HEIF through their PNG) and PDFs (first 20 pages) | `ocr-text` |

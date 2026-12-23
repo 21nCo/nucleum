@@ -100,7 +100,8 @@ export default defineConfig(({ command, isPreview, mode }) => {
           moduleSideEffects: (id) =>
             id.includes("@antv/g6") ||
             id.includes("/client/composition/configure-hosts.ts") ||
-            id.includes("/svelte/src/internal/flags/")
+            id.includes("/svelte/src/internal/flags/") ||
+            id.includes("/svelte/src/internal/init-operations.js")
         }
       },
       chunkSizeWarningLimit: 1000
