@@ -42,6 +42,12 @@ struct WebViewForMac: NSViewRepresentable, WebViewHandlerDelegate {
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = WKWebsiteDataStore.default()
     configuration.userContentController.add(self.makeCoordinator(), name: "iOSNative")
+    // Only the web origin: the bundled page needs it to build shareable links.
+    if let nativeConfigScript = nativeConfigUserScript(["webOrigin": LocalConfig.webOrigin]) {
+      configuration.userContentController.addUserScript(nativeConfigScript)
+    } else {
+      Log.error(message: "Unable to serialize native web config")
+    }
     configuration.mediaTypesRequiringUserActionForPlayback = []
     configuration.allowsAirPlayForMediaPlayback = true
     if let preferences = configuration.preferences as? WKWebpagePreferences {
