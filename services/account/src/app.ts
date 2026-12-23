@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
   wrapWithRowLevelNamespace,
+  wrapWithSchema,
   type Adapter,
   type ConditionalKVStoreAdapter,
   type RuntimeStores,
@@ -24,9 +25,14 @@ import type {
   SocialOAuthPluginRuntimeConfig
 } from "@authfn/social-oauth";
 import type { Logger } from "@logfn/core";
+import type { BillFnInstance } from "@billfn/core";
 import type { FileFn, FileFnRuntime } from "@filefn/server";
 import type { StorageAdapter } from "@superfunctions/storage";
-import { createAccountAuth, type CreateAccountAuthInput } from "./auth.js";
+import {
+  createAccountAuth,
+  type CreateAccountAuthInput
+} from "./auth.js";
+import { resolveAccountAuthNamespace } from "./auth/constants.js";
 import { registerAccountAuthRoutes } from "./auth/routes.js";
 import {
   createAccountOtpDeliveryMessage,
@@ -47,10 +53,24 @@ import {
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
+import {
+  createAccountPurges,
+  type AccountPurgeRunResult
+} from "./datafn/account-purges.js";
+import {
+  createAccountPlacementDirectory,
+  tombstoneAccountIdentityPlacement
+} from "./lookup/placements.js";
 import { createAccountRequestObservationMiddleware } from "./http/observability.js";
 import type { AccountFileProcessing } from "./files/processing.js";
-import { createAccountFileFn } from "./files/server.js";
+import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
 import { registerAccountFileRoutes } from "./files/routes.js";
+import { registerAccountBillingRoutes } from "./billing/routes.js";
+import {
+  createAccountBillFn,
+  isAccountBillingEnabled,
+  type CreateAccountBillFnInput
+} from "./billing/server.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
@@ -67,6 +87,13 @@ export interface AccountInfra {
   logger: Logger;
   syncSearchProvider?: SearchProvider;
   files?: AccountFilesInfra;
+  billing?: AccountBillingInfra;
+}
+
+/** Regional database override and runtime settings used only when billing is requested. */
+export interface AccountBillingInfra {
+  database?: AccountSyncDatabaseProvider;
+  env: () => CreateAccountBillFnInput["env"] | Promise<CreateAccountBillFnInput["env"]>;
 }
 
 /**
@@ -124,6 +151,8 @@ export interface AccountServices {
   auth: AuthFnServer;
   getSyncServer: () => Promise<SyncServer>;
   getFileFn: () => Promise<FileFn | null>;
+  /** Returns the regional billing service when that runtime supplies it. */
+  getBillFn: () => Promise<BillFnInstance | null>;
   /**
    * Retries FileFn deletions still owed for permanently deleted `file`
    * records. DataFn requests already retry them in the background once a
@@ -131,6 +160,12 @@ export interface AccountServices {
    * it does nothing.
    */
   retryFileDeletions: (options?: { limit?: number }) => Promise<FileDeletionRetryResult>;
+  /**
+   * Runs the due purges of deleted accounts in this region: their DataFn
+   * data, change log and search entries, and their FileFn files. Account
+   * deletion records each purge first; the hourly cron calls this.
+   */
+  runAccountPurges: (options?: { limit?: number }) => Promise<AccountPurgeRunResult>;
   /**
    * The search provider the sync server indexes writes with, and the region
    * it tags them with, once `getSyncServer` has created that server; undefined
@@ -271,6 +306,7 @@ export function buildAccountServices(
           ...integrations.authRateLimit
         };
   const auth = createAccountAuth({
+    regionId,
     database: infra.database,
     stores: infra.stores,
     delivery:
@@ -287,7 +323,15 @@ export function buildAccountServices(
     oauthPlugin: integrations.oauthPlugin,
     twoFactorKeyResolver: integrations.twoFactorKeyResolver,
     rateLimit: authRateLimit,
-    observability
+    observability,
+    hooks: {
+      beforeAccountDelete: async (_ctx, deletion) => {
+        if (typeof deletion.userId !== "string" || deletion.userId.length === 0) {
+          throw new Error("Account deletion has no user id to purge");
+        }
+        await accountPurges.enqueue(deletion.userId);
+      }
+    }
   });
   let fileFn: Promise<FileFn | null> | undefined;
   const getFileFn = () => {
@@ -296,6 +340,14 @@ export function buildAccountServices(
       throw error;
     });
     return fileFn;
+  };
+  let billFn: Promise<BillFnInstance | null> | undefined;
+  const getBillFn = () => {
+    billFn ??= resolveBillFn(infra, regionId, auth).catch((error) => {
+      billFn = undefined;
+      throw error;
+    });
+    return billFn;
   };
   const createFileDeletions = (
     syncDatabase: Adapter
@@ -356,8 +408,45 @@ export function buildAccountServices(
       ? fileDeletions.retryDue(options)
       : { deleted: 0, kept: 0, retrying: 0 };
   };
+  const accountPurges = createAccountPurges({
+    database: () => resolveSyncDatabase(infra.syncDatabase),
+    regionId,
+    getSyncServer,
+    getFiles: async () =>
+      infra.files
+        ? {
+            fileFn: await getFileFn(),
+            owned: createAccountOwnedFiles(
+              await resolveSyncDatabase(infra.files.database)
+            )
+          }
+        : null,
+    accountExists: async (principalId) => {
+      const users = wrapWithSchema(infra.database, auth.getSchema());
+      const user = await users.findOne({
+        model: "users",
+        where: [{ field: "id", operator: "eq", value: principalId }],
+        namespace: resolveAccountAuthNamespace()
+      });
+      return user !== null;
+    },
+    retireIdentityPlacement: async (principalId) => {
+      if (!deployment.regionLookupStore) return;
+      await tombstoneAccountIdentityPlacement(
+        createAccountPlacementDirectory(deployment.regionLookupStore),
+        { userId: principalId, regionId }
+      );
+    },
+    onError: (error, context) => {
+      infra.logger.error("nucleus account purge failed", {
+        error,
+        attempts: context.attempts
+      });
+    }
+  });
   const close = async (): Promise<void> => {
     fileFn = undefined;
+    billFn = undefined;
     const current = syncServer;
     syncServer = undefined;
     if (!current) {
@@ -371,7 +460,9 @@ export function buildAccountServices(
     auth,
     getSyncServer,
     getFileFn,
+    getBillFn,
     retryFileDeletions,
+    runAccountPurges: (options) => accountPurges.runDue(options),
     getSyncSearchIndex: () =>
       syncSearchProvider
         ? {
@@ -411,6 +502,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     auth,
     getSyncServer,
     getFileFn,
+    getBillFn,
     regionId,
     corsOrigins,
     observability
@@ -505,6 +597,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     getSyncServer
   });
   registerAccountFileRoutes({ app, getFileFn });
+  registerAccountBillingRoutes(app, getBillFn);
   const interfaceServices: InterfaceApiServices = {
     authenticate: (request) => auth.provider.authenticate(request),
     getSyncServer,
@@ -551,6 +644,17 @@ async function resolveSyncDatabase(
   provider: AccountSyncDatabaseProvider
 ): Promise<Adapter> {
   return typeof provider === "function" ? await provider() : provider;
+}
+
+/** Resolves optional runtime settings and the regional BillFn database on demand. */
+async function resolveBillFn(infra: AccountInfra, regionId: string, auth: AuthFnServer) {
+  if (!infra.billing) return null;
+  const env = await infra.billing.env();
+  if (!isAccountBillingEnabled(env)) return null;
+  const database = infra.billing.database
+    ? await resolveSyncDatabase(infra.billing.database)
+    : infra.database;
+  return createAccountBillFn({ auth, env, database, regionId, logger: infra.logger });
 }
 
 function withNativeEmbedOrigins(origins: string[]): string[] {

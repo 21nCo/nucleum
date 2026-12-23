@@ -62,8 +62,13 @@ export function createInMemoryRegionLookupStore(
       records.clear();
     },
     records() {
-      return Array.from(records.values())
-        .map((value) => JSON.parse(value) as AuthFnRegionLookupRecord)
+      return Array.from(records.entries())
+        .filter(
+          ([key]) =>
+            !key.startsWith('authfn:placement:') &&
+            !key.startsWith('authfn:credential-placement:')
+        )
+        .map(([, value]) => JSON.parse(value) as AuthFnRegionLookupRecord)
         .map((record) => ({ ...record }));
     }
   };
