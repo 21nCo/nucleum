@@ -183,8 +183,12 @@ export class ResourceActions<T extends IActionableResource> {
       value: ResourceActionType.COPY_LINK,
       icon: resolveResourceActionIcon(ResourceActionType.COPY_LINK),
       callback: async () => {
-        requireResourceActionHost().copyLink(this.resource.id);
-        toasts.success("Link copied to clipboard");
+        try {
+          await requireResourceActionHost().copyLink(this.resource.id);
+          toasts.success("Link copied to clipboard");
+        } catch {
+          toasts.error("Couldn't copy the link");
+        }
       }
     };
   }

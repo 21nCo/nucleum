@@ -1,12 +1,14 @@
 import { copyToClipboard } from "@21n/shared-utils/clipboard";
+import { resolveLaunchHost } from "@nucleum/client/runtime/launch-context";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 
 function resolveLinkForResource(resource: string) {
+  const scheme = window.location.protocol === "http:" ? "http://" : "https://";
   return (
-    "http://" +
-    (import.meta.env?.VITE_HOST ?? window.location.host) +
+    scheme +
+    resolveLaunchHost().replace(/^https?:\/\//, "") +
     "/?" +
     new URLSearchParams({
       [AccessMode.PAGE]: resource,
@@ -15,8 +17,12 @@ function resolveLinkForResource(resource: string) {
   );
 }
 
-/** Copies the shell resource URL using the existing deployment host policy. */
-export function copyResourceLinkToClipboard(id: IRecordId) {
-  const link = resolveLinkForResource(id.toString());
-  copyToClipboard(link);
+/**
+ * Copies the resource URL with the page's own scheme, or https in packaged apps
+ * and extensions; the promise rejects when the browser refuses the copy.
+ */
+export async function copyResourceLinkToClipboard(
+  id: IRecordId
+): Promise<void> {
+  await copyToClipboard(resolveLinkForResource(id.toString()));
 }
