@@ -20,11 +20,12 @@
   (`<!-- ... -->` in markup, `//` in scripts and inside tags): it covers its own
   line, the next line and, when either is inside a tag, the whole tag. It compares
   with the merge base of `HEAD` and the given `--base` ref, and fails when the
-  two share no history. Without `--base` it uses `origin/dev`, and skips with
-  a warning when that ref is missing; CI runs it as the `ui-kit-components`
-  job of the UI kit components workflow. `npm run report:ui-kit-components`
-  lists every existing violation and counts every valid escape comment,
-  used or not (`--report --json` for JSON).
+  two share no history. Without `--base` it uses the `UI_KIT_BASE` environment
+  variable when set, else `origin/dev`. A missing `--base` or `UI_KIT_BASE` ref
+  fails; a missing `origin/dev` skips with a warning. CI runs it as the
+  `ui-kit-components` job of the UI kit components workflow.
+  `npm run report:ui-kit-components` lists every existing violation and counts
+  every valid escape comment, used or not (`--report --json` for JSON).
 - `node tools/check/architecture.mjs --graph`: observed resolved imports, including type-only and app-host edges.
 
 The owner matrix is acyclic; neither file-level cycles nor aggregate npm peer
