@@ -1,12 +1,14 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Placement } from "@21n/ui/elements/direction.enum";
+import type { IClip } from "@nucleum/features/memory/node/node.type";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 
 const mocks = vi.hoisted(() => ({
   extensionDatafn: vi.fn(),
   noteBox: {} as { onDebouncedChange?: () => Promise<void> },
-  emptyComponent: () => ({ default: () => ({}) }),
+  emptyComponent: () =>
+    import("../../../../tests/fixtures/components/EmptyStub.svelte"),
   logger: {
     debug: vi.fn(),
     error: vi.fn(),
@@ -90,6 +92,7 @@ const notesFailedFeedback = {
   message: "Notes failed to save",
   type: AlertType.ERROR
 };
+const clipSavedFeedback = { message: "Clip saved!", type: AlertType.SUCCESS };
 const page = {
   url: "https://example.test/",
   title: "Fake page",
@@ -108,6 +111,23 @@ function countNoteErrors() {
     }
   });
   return { shown, unsubscribe };
+}
+
+function holdNextWrite() {
+  let reject: (error: Error) => void = () => {};
+  mocks.extensionDatafn.mockReturnValueOnce(
+    new Promise((_resolve, rejectWrite) => {
+      reject = rejectWrite;
+    })
+  );
+  return (error: Error) => reject(error);
+}
+
+function changePage() {
+  webpage.onContextChange({
+    url: "https://example.test/next",
+    title: "Fake next page"
+  } as chrome.tabs.Tab);
 }
 
 describe("clipper write failures", () => {
@@ -179,6 +199,46 @@ describe("clipper write failures", () => {
       );
     }
   );
+
+  it.each([
+    ["page", changePage, { isShown: false, feedback: "" }],
+    [
+      "clip",
+      () =>
+        feedbackPane.focus(
+          { id: "node:fake-clip" } as IClip,
+          clipSavedFeedback
+        ),
+      { isShown: true, feedback: clipSavedFeedback }
+    ]
+  ])(
+    "keeps the feedback of the next %s when an earlier page note is not saved",
+    async (_name, changeContext, expected) => {
+      const rejectSave = holdNextWrite();
+      webpage.set({ ...page, clips: [], notes: "Fake note" });
+      await vi.advanceTimersByTimeAsync(0);
+      changeContext();
+
+      rejectSave(failure);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(feedbackPane.get()).toMatchObject(expected);
+      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ error: failure })
+      );
+    }
+  );
+
+  it("does not reopen the pane on the next page when a typed page note is not saved", async () => {
+    const rejectSave = holdNextWrite();
+    const saved = webpage.persistPageNotes("Fake note");
+    changePage();
+
+    rejectSave(failure);
+
+    await expect(saved).resolves.toBeUndefined();
+    expect(feedbackPane.get().isShown).toBe(false);
+  });
 
   it("leaves the error to the side panel when the page note came from there", async () => {
     mocks.extensionDatafn.mockRejectedValue(failure);

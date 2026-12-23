@@ -956,10 +956,21 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   }
 
   /**
-   * Logs a failed page note save and shows one error in the feedback pane, opening the pane when it is closed.
+   * Returns a check for whether the feedback pane still belongs to the page, and to any clip focused, when the check was made. Closing the pane keeps the context.
    */
-  private _reportPageNotesFailure(error: unknown) {
-    this._logPageNotesFailure(error);
+  private _trackFeedbackContext() {
+    const { url } = this.get();
+    const { focusedClip } = feedbackPane.get();
+    return () => {
+      const current = feedbackPane.get().focusedClip;
+      return this.get().url === url && (!current || current === focusedClip);
+    };
+  }
+
+  /**
+   * Shows one page note error in the feedback pane, opening the pane when it is closed.
+   */
+  private _showPageNotesFailure() {
     const message = "Notes failed to save";
     if (feedbackPane.get().isShown) {
       feedbackPane.setErrorFeedback({ message });
@@ -988,14 +999,16 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     this._set(newValue);
     this.previousValue = stringify(newValue);
     if (!objIsEmpty(changedProperties) && changedProperties.notes) {
-      this._persistNotes(newValue.id, newValue.notes).catch((error) =>
-        this._reportPageNotesFailure(error)
-      );
+      const isContextCurrent = this._trackFeedbackContext();
+      this._persistNotes(newValue.id, newValue.notes).catch((error) => {
+        this._logPageNotesFailure(error);
+        if (isContextCurrent()) this._showPageNotesFailure();
+      });
     }
   }
 
   /**
-   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile. Side panel saves reject so the side panel shows its own error.
+   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile on the same page. Side panel saves reject so the side panel shows its own error.
    */
   async persistPageNotes(
     notes: string,
@@ -1003,13 +1016,16 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   ) {
     const webpage = this.get();
     if (!webpage.id) return;
+    const isContextCurrent = this._trackFeedbackContext();
     let response;
     try {
       response = await this._persistNotes(webpage.id, notes);
     } catch (error) {
       if (params?.isFromSidePanel) throw error;
       this._logPageNotesFailure(error);
-      if (!feedbackPane.get().isShown) feedbackPane.toggle();
+      if (isContextCurrent() && !feedbackPane.get().isShown) {
+        feedbackPane.toggle();
+      }
       return;
     }
     if (!response) return;
