@@ -393,21 +393,42 @@ test("skips with a warning when the default base is missing", () => {
   }
 });
 
+const shared = `${app}Shared.svelte`;
 const plain = "<p>shared</p>\n";
 const raw = "<button>shared</button>\n";
-for (const [change, before, after] of [
-  ["adds", plain, plain + raw],
-  ["removes", plain + raw, plain]
+for (const [change, before, devFiles] of [
+  ["adds one", plain, { [shared]: plain + raw }],
+  ["removes one", plain + raw, { [shared]: plain }],
+  [
+    "adds one it took out of another file",
+    plain + raw,
+    { [shared]: plain, [`${app}Moved.svelte`]: raw }
+  ]
 ]) {
-  test(`an explicit base reports only the branch's own button after dev ${change} one`, () => {
-    const shared = `${app}Shared.svelte`;
-    const { cwd, git } = repoWith({ [shared]: before });
+  /** Leaves `feature` checked out, cut just before dev's commit. */
+  const behindDev = () => {
+    const repo = repoWith({ [shared]: before });
+    repo.git("branch", "feature");
+    for (const [file, text] of Object.entries(devFiles))
+      write(repo.cwd, file, text);
+    repo.git("add", "-A");
+    repo.git("commit", "-qm", `dev ${change}`);
+    repo.git("checkout", "-q", "feature");
+    return repo;
+  };
+
+  test(`an explicit base reports nothing for a branch without its own button after dev ${change}`, () => {
+    const { cwd } = behindDev();
     try {
-      git("branch", "feature");
-      write(cwd, shared, after);
-      git("commit", "-qam", `dev ${change} a button`);
-      git("checkout", "-q", "feature");
       assert.deepEqual(checkNewViolations(cwd, "dev"), []);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  test(`an explicit base reports exactly the branch's own button after dev ${change}`, () => {
+    const { cwd, git } = behindDev();
+    try {
       write(cwd, shared, `<button>own</button>\n${before}`);
       git("commit", "-qam", "own button");
       assert.deepEqual(
