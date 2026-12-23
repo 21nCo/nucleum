@@ -18,8 +18,9 @@
   above the base, so existing ones and moved (even unstaged) or edited lines
   pass. A genuine exception carries a `ui-kit-exempt: <reason>` comment
   (`<!-- ... -->` in markup, `//` in scripts and inside tags): it covers its own
-  line, the next line and, when either is inside a tag, the whole tag. Without
-  `--base` it compares with the merge base with `origin/dev`, and skips with
+  line, the next line and, when either is inside a tag, the whole tag. It compares
+  with the merge base of `HEAD` and the given `--base` ref, and fails when the
+  two share no history. Without `--base` it uses `origin/dev`, and skips with
   a warning when that ref is missing; CI runs it as the `ui-kit-components`
   job of the UI kit components workflow. `npm run report:ui-kit-components`
   lists every existing violation and counts every valid escape comment,
