@@ -232,6 +232,37 @@ describe('focus KV policy', () => {
     expect((await post(path, pointron, request)).status).toBe(403);
   });
 
+  it.each(['nucleum:read', 'nucleum:*'])('searches ordinary records but no KV value for %s without named resources', async (scope) => {
+    const isolated = createAccountTestHarness({ enableRateLimit: false });
+    const handle = (request: Request) => isolated.app.fetch(request);
+    try {
+      const owner = await signUpAccount(handle, 'search-focus@example.test');
+      const goal = {
+        resource: 'objective', version: 1, operation: 'insert', id: 'objective:test-search',
+        record: { label: privateSetting, type: 'goal', status: 'active' }, clientId: 'test-focus-search', mutationId: 'test-search-task'
+      };
+      await expectPostOkJson('/datafn/mutation', owner, goal, { ok: true, result: { ok: true } }, handle);
+      await seedKv(privateKey, { setting: privateSetting }, owner, handle);
+      const headers = await createAppKey(handle, owner, [scope]);
+      const search = async (actor: HeadersInit) => {
+        const body = await postOkBody(handle, '/datafn/search', actor, { query: privateSetting });
+        const { result } = JSON.parse(body) as { result: { results: { resource: string; id: string }[] } };
+        return result.results.map(({ id }) => id).sort();
+      };
+      expect(await search(owner)).toEqual([kvId(privateKey), goal.id]);
+      expect(await search(headers)).toEqual([goal.id]);
+      for (const selection of [
+        { resources: ['kv'] }, { resources: ['objective', 'kv'] },
+        { filters: { kv: {} } }, { temporalByResource: { kv: {} } }
+      ]) {
+        const denied = await postJson(handle, '/datafn/search', headers, { query: privateSetting, ...selection });
+        expect(denied.status, JSON.stringify(selection)).toBe(403);
+      }
+    } finally {
+      await isolated.services.close();
+    }
+  });
+
   it('counts only focus KV rows in a Nucleum reconcile response', async () => {
     const request = { clientId: 'test-focus-reader', resources: ['kv'] };
     await expectPostOkJson('/datafn/reconcile', writer, request, { result: { counts: { kv: 2 } } });
@@ -347,7 +378,7 @@ describe(toolName, () => {
 
     it.each(['pointron', 'nucleum'] as const)('returns a running target-focus countdown with a leftover end to %s', async (app) => {
       await seedKv(sessionKey, { ...running, isSessionRunning: false, type: 'COUNTUP', end: startedAt }, owner, handle);
-      const start = '2026-01-01T11:00:00.000Z';
+      const start = new Date(Date.now() - 60_000).toISOString();
       const target = {
         currentSessionId: 'session:target', isSessionRunning: true, type: 'COUNTDOWN',
         start, end: undefined, plannedDuration: 1500, composition: { type: 'Focus target' }
@@ -388,6 +419,43 @@ describe(toolName, () => {
             session: isRunning
               ? {
                 id: 'session:target', startedAt: start, type: 'PREDEFINED_INTERVALS',
+                plannedDurationSeconds: 1500, focusItemIds: null
+              }
+              : null
+          });
+        });
+      });
+    });
+
+    describe.each(['pointron', 'nucleum'] as const)('%s target-focus countdowns', (app) => {
+      const block = (id: string, type: number, duration: unknown) => ({ id, type, duration });
+      const focus = (id: string, duration: unknown) => block(id, 1, duration);
+      const pause = (duration: unknown) => block('break', 0, duration);
+      const whole = [focus('focus', 1500)];
+      const resumed = [focus('before', 600), pause(600), focus('focus', 900)];
+      const paused = [focus('before', 600), pause(0), focus('after', 900)];
+
+      it.each([
+        { name: 'is running before its length is over', startedSecondsAgo: 1380, intervals: whole, isRunning: true },
+        { name: 'is over once its length has passed', startedSecondsAgo: 1620, intervals: whole, isRunning: false },
+        { name: 'is running while a completed break extends it', startedSecondsAgo: 1980, intervals: resumed, isRunning: true },
+        { name: 'is over once its completed break has passed too', startedSecondsAgo: 2220, intervals: resumed, isRunning: false },
+        { name: 'is running during a break however long', startedSecondsAgo: 86_400, currentBlockId: 'break', intervals: paused, isRunning: true },
+        { name: 'is running while idle time extends it', startedSecondsAgo: 1620, totalIdle: 600, intervals: whole, isRunning: true },
+        { name: 'uses its planned length without usable intervals', startedSecondsAgo: 1620, intervals: [focus('focus', null)], isRunning: false }
+      ])('$name', async ({ startedSecondsAgo, currentBlockId = 'focus', totalIdle = 0, intervals, isRunning }) => {
+        const start = new Date(Date.now() - startedSecondsAgo * 1000).toISOString();
+        const end = isRunning ? startedAt : '2999-01-01T00:00:00.000Z';
+        await seedKv(sessionKey, {
+          ...running, type: 'COUNTDOWN', start, end, plannedDuration: 1500, totalIdle,
+          composition: { type: 'Focus target' }, currentBlockId, intervals
+        }, owner, handle);
+        const token = await createAppKey(handle, owner, [`${app}:read`]);
+        await connect(app, token, async (client) => {
+          expect((await client.callTool(toolName, {})).structuredContent).toEqual({
+            session: isRunning
+              ? {
+                id: running.currentSessionId, startedAt: start, type: 'COUNTDOWN',
                 plannedDurationSeconds: 1500, focusItemIds: null
               }
               : null

@@ -138,22 +138,31 @@ it('applies the focus key allowlist to routed transaction query steps', async ()
   });
 }, 60_000);
 
-it('requires explicit non-KV resources for Nucleum API-key search on Postgres', async () => {
+it('keeps KV out of Nucleum API-key search on Postgres', async () => {
   await withMigratedDatabase('focus_search', async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');
     await withSyncServer(database, async (handle) => {
+      const goal = {
+        resource: 'objective', version: 1, operation: 'insert', id: 'objective:test-search',
+        record: { label: privateKey, type: 'goal', status: 'active' }, clientId: 'test-postgres-focus', mutationId: 'test-search-task'
+      };
+      await expectPostOk(await postJson(handle, '/datafn/mutation', owner, goal));
       await postKvOk(handle, owner, privateKey, 'test-search-seed');
-      const path = '/datafn/search';
-      const query = { query: 'test document' };
+      const search = async (headers: HeadersInit, selection: object) => {
+        const response = await postJson(handle, '/datafn/search', headers, { query: privateKey, ...selection });
+        await expectPostOk(response);
+        const { result } = await response.json() as { result: { results: { id: string }[] } };
+        return result.results.map(({ id }) => id).sort();
+      };
+      expect(await search(owner, {})).toEqual([kvId(privateKey), goal.id]);
       for (const scope of ['nucleum:read', 'nucleum:*']) {
         const headers = await createAppKey(fetchApp, owner, [scope]);
-        for (const selection of [{}, { resources: [] }, { resources: ['kv'] }]) {
-          const result = await postJson(handle, path, headers, { ...query, ...selection });
-          expect(result.status, JSON.stringify({ scope, selection })).toBe(403);
-        }
-        await expectPostOk(await postJson(handle, path, headers, { ...query, resources: ['node'] }));
+        expect(await search(headers, {}), scope).toEqual([goal.id]);
+        expect(await search(headers, { resources: [] }), scope).toEqual([]);
+        expect(await search(headers, { resources: ['objective'] }), scope).toEqual([goal.id]);
+        const denied = await postJson(handle, '/datafn/search', headers, { query: privateKey, resources: ['kv'] });
+        expect(denied.status, scope).toBe(403);
       }
-      await expectPostOk(await postJson(handle, path, owner, query));
     });
   });
 }, 60_000);

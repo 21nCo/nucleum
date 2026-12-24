@@ -10,6 +10,9 @@ import { readAnnotations, SCOPES_METADATA, type CurrentFocusSession, type McpCal
 /** The composition type the Focus app stores for a "Target duration" timer. */
 const TARGET_FOCUS_COMPOSITION = 'Focus target';
 
+/** The block type the Focus app stores for a break. */
+const BREAK_BLOCK = 0;
+
 /** Reads only the two focus KV keys through DataFn's authenticated HTTP handler. */
 export async function readCurrentFocusSession(
   request: Request,
@@ -72,21 +75,25 @@ export async function readCurrentFocusSession(
 /**
  * When a timer that stops at a fixed time is over, in epoch milliseconds. The app
  * clears the running flag only while it is open, so a timer can outlive this.
- * Open-ended timers have no deadline, and breaks extend a target-focus countdown.
- * A timer with scheduled breaks is over once its saved intervals plus idle time
- * have passed. Ending a break early shortens its interval but not the saved `end`
- * or planned length, so those are used only when the intervals are unusable. The
- * app saves no `end` for target-focus timers, and KV merges keep the `end` of an
- * earlier session, so these fall back to the planned length instead.
+ * Open-ended timers have no deadline, and neither has a target-focus countdown
+ * while a break is running, because the break extends it until the user resumes.
+ * Any other target-focus timer, and any timer with scheduled breaks, is over once
+ * its saved intervals plus idle time have passed. Ending a break early shortens its
+ * interval but not the saved `end` or planned length, so those are used only when
+ * the intervals are unusable. The app saves no `end` for target-focus timers, and
+ * KV merges keep the `end` of an earlier session, so these fall back to the planned
+ * length instead.
  */
 function sessionDeadline(
-  { type, end, totalIdle, composition, intervals }: Record<string, unknown>,
+  { type, end, totalIdle, composition, intervals, currentBlockId }: Record<string, unknown>,
   startedAt: Date | undefined,
   duration: unknown
 ): number | undefined {
   if (type === 'COUNTUP') return;
   const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
-  if (type === 'PREDEFINED_INTERVALS' && startedAt) {
+  const isTargetCountdown = type === 'COUNTDOWN' && isTargetFocus;
+  if (isTargetCountdown && isBreakRunning(intervals, currentBlockId)) return;
+  if ((type === 'PREDEFINED_INTERVALS' || isTargetCountdown) && startedAt) {
     const seconds = intervalSeconds(intervals) ?? (isTargetFocus ? usableSeconds(duration) : undefined);
     if (seconds !== undefined) {
       const idle = storedNumber(totalIdle);
@@ -95,6 +102,12 @@ function sessionDeadline(
     }
   }
   return isTargetFocus ? undefined : resolveSessionDate(end)?.getTime();
+}
+
+/** Whether the block the timer is on is a break, as the app decides it. */
+function isBreakRunning(intervals: unknown, currentBlockId: unknown): boolean {
+  return Array.isArray(intervals) && intervals.some((interval) =>
+    isRecord(interval) && interval.id === currentBlockId && interval.type === BREAK_BLOCK);
 }
 
 /** Adds up the saved interval lengths, or returns undefined when any is unusable. */

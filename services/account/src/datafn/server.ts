@@ -18,6 +18,7 @@ import {
   type RuntimeStores
 } from '@superfunctions/db';
 import type { SuperfunctionObservability } from '@superfunctions/observability';
+import { resolveNucleumDatafnSearchResourceFields } from '@nucleum/schema';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
@@ -28,6 +29,7 @@ import {
   authorizeAppScopes,
   filterScopedResponseBody,
   hasFullAppAccess,
+  kvFreeSearchPlugin,
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
@@ -178,8 +180,15 @@ export async function createSyncServer(
     resourceRegion: input.regionId ?? process.env.ACCOUNT_REGION_ID
   });
   if (input.accountExists) requireLinkOwner(runtimePublicLinks, input.accountExists);
+  const searchProvider = input.searchProvider ?? createSyncSearchProvider({
+    observability: input.observability,
+    regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
+  });
   const runtimePlugins = [
     runtimePublicLinks,
+    kvFreeSearchPlugin(
+      searchProvider && Object.keys(resolveNucleumDatafnSearchResourceFields())
+    ),
     ...(input.stores?.directory && (input.regionId ?? process.env.ACCOUNT_REGION_ID)
       ? [
           datafnMultiRegionPlugin({
@@ -227,10 +236,7 @@ export async function createSyncServer(
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
     plugins: runtimePlugins,
-    searchProvider: input.searchProvider ?? createSyncSearchProvider({
-      observability: input.observability,
-      regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
-    }),
+    searchProvider,
     allowUnknownResources: false,
     context: async (request) => {
       const publicLinkToken = publicLinks.readToken(request);

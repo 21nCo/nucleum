@@ -8,6 +8,7 @@ import {
   relationFkFieldForOneMany,
   relationTargetEndpoint,
   resolveEndpointResource,
+  type DatafnPlugin,
   type DatafnRelationEndpoint,
   type DatafnSchema
 } from '@datafn/core';
@@ -103,14 +104,42 @@ export function appKvAuthorization(
     const parsed = parseDatafnRequest(action, payload, { schema });
     if (!parsed.ok) return false;
     const { selectors } = collectStructuralResourceSelectors(parsed.result);
-    const touchesKv = selectors.some((resource) => resource.toLowerCase() === Resource.kv);
-    if (action === 'search') return selectors.length > 0 && !touchesKv;
+    const named = action === 'search' ? [...selectors, ...searchOptionResources(payload)] : selectors;
+    const touchesKv = named.some((resource) => resource.toLowerCase() === Resource.kv);
+    if (action === 'search') return !touchesKv;
     if (!touchesKv) return true;
   }
   return {
     kvKeys: {
       read: focusSessionKeys(access.read),
       write: focusSessionKeys(access.write)
+    }
+  };
+}
+
+/** Resources named by a search's options, which the parser skips when `resources` is omitted. */
+function searchOptionResources(payload: unknown): string[] {
+  if (!isRecord(payload)) return [];
+  return [payload.filters, payload.temporalByResource]
+    .flatMap((option) => isRecord(option) ? Object.keys(option) : []);
+}
+
+/**
+ * Keeps KV rows out of an API-key search that names no resources. DataFn would
+ * otherwise search every resource, and its KV key policy does not cover search.
+ * `indexed` lists the resources the search provider indexes; without a provider
+ * DataFn searches the database, so every other resource is named instead.
+ */
+export function kvFreeSearchPlugin(indexed?: readonly string[]): DatafnPlugin {
+  return {
+    name: 'account-kv-free-search',
+    runsOn: ['server'],
+    beforeSearch: ({ schema, context }, search) => {
+      const session = isRecord(context) ? context.session : undefined;
+      if (!isRecord(session) || session.type !== 'api-key') return search;
+      if (!isRecord(search) || search.resources !== undefined) return search;
+      const resources = indexed ?? schema.resources.map(({ name }) => name);
+      return { ...search, resources: resources.filter((name) => name !== Resource.kv) };
     }
   };
 }
