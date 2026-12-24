@@ -2,6 +2,7 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import FullScreenOverlay from "@21n/ui/elements/modal/FullScreenOverlay.svelte";
   import { feedbackPane } from "@nucleum/extensions/clipper/contentScripts/feedback-pane.store";
   import LinkBoxOnClipper from "@nucleum/extensions/clipper/LinkBoxOnClipper.svelte";
   import LinkItems from "@nucleum/features/memory/common/linkbox/LinkItems.svelte";
@@ -148,7 +149,7 @@
     };
   }
 
-  function close(e?: PointerEvent) {
+  function close(e?: MouseEvent) {
     if (
       e &&
       e.target &&
@@ -167,82 +168,85 @@
   }
 </script>
 
-<button
-  class="overlay fixed inset-0 bg-black/20 z-50"
-  transition:fly={{
-    y: 10,
-    duration: 300
-  }}
-  onclick={close}
->
+<FullScreenOverlay role="presentation" onclick={close}>
   <div
-    class="absolute inset-x-0 mx-auto bottom-4 bg-bgs1 w-[40rem] max-w-full h-[30rem] p-4 rounded-md shadow-md"
+    class="overlay h-full w-full bg-black/20 cursor-pointer"
+    transition:fly={{
+      y: 10,
+      duration: 300
+    }}
   >
-    <div class="flex justify-between items-center gap-2 h-16 min-h-16">
-      <NodeTitle
-        node={_clip}
-        accessPoint={ResourceAccessPoint.CLIPPER}
-        onLabelChange={onLabelChanges}
-        onEditModeChange={(value) => {
-          _clip.isInEditMode = value;
-        }}
-      />
-      <div class="flex items-center gap-2">
-        {#if !_clip.isInEditMode}
-          <Button
-            icon="edit"
-            tooltip="Edit title"
-            style={ButtonStyle.OUTLINED}
-            onclick={() => {
-              _clip.isInEditMode = true;
-            }}
-          />
-        {/if}
-        <Button
-          icon="trash"
-          tooltip="Delete bookmark"
-          style={ButtonStyle.OUTLINED}
-          type={ButtonVariant.DANGER}
-          onclick={() => {
-            onAction({
-              action: "delete",
-              clipId: clip.id
-            });
-            close();
+    <div
+      role="dialog"
+      aria-label={_clip.label || "Untitled"}
+      class="absolute inset-x-0 mx-auto bottom-4 text-center cursor-auto bg-bgs1 w-[40rem] max-w-full h-[30rem] p-4 rounded-md shadow-md"
+    >
+      <div class="flex justify-between items-center gap-2 h-16 min-h-16">
+        <NodeTitle
+          node={_clip}
+          accessPoint={ResourceAccessPoint.CLIPPER}
+          onLabelChange={onLabelChanges}
+          onEditModeChange={(value) => {
+            _clip.isInEditMode = value;
           }}
         />
-        <Button
-          icon="cross"
-          tooltip="Close"
-          id="close-btn"
-          style={ButtonStyle.OUTLINED}
-          onclick={() => close()}
-        />
+        <div class="flex items-center gap-2">
+          {#if !_clip.isInEditMode}
+            <Button
+              icon="edit"
+              tooltip="Edit title"
+              style={ButtonStyle.OUTLINED}
+              onclick={() => {
+                _clip.isInEditMode = true;
+              }}
+            />
+          {/if}
+          <Button
+            icon="trash"
+            tooltip="Delete bookmark"
+            style={ButtonStyle.OUTLINED}
+            type={ButtonVariant.DANGER}
+            onclick={() => {
+              onAction({
+                action: "delete",
+                clipId: clip.id
+              });
+              close();
+            }}
+          />
+          <Button
+            icon="cross"
+            tooltip="Close"
+            id="close-btn"
+            style={ButtonStyle.OUTLINED}
+            onclick={() => close()}
+          />
+        </div>
       </div>
-    </div>
-    <div class="flex flex-col gap-2 w-full h-96">
-      <LinkBoxOnClipper onLink={onLinkAction} />
-      <LinkItems
-        links={_clip?.links}
-        nodeId={_clip?.id}
-        propertyValues={_clip?.propertyValues}
-        isWrapItems={true}
-        isExpandable={true}
-        accessPoint={ResourceAccessPoint.CLIPPER}
-        subContext="clipper-modal"
-        onUnlink={(e) => onLinkAction(e, "unlink")}
-        onPropertyChange={onPropertyChanges}
-      />
-      <div class="bg-bgs2 rounded-md flex-grow w-full py-1 px-2">
-        <InlineMarkdownTextInput
-          placeholder="Add notes"
-          bind:content={_clip.notes}
-          onDebouncedChange={onNotesChange}
+      <div class="flex flex-col gap-2 w-full h-96">
+        <LinkBoxOnClipper onLink={onLinkAction} />
+        <LinkItems
+          links={_clip?.links}
+          nodeId={_clip?.id}
+          propertyValues={_clip?.propertyValues}
+          isWrapItems={true}
+          isExpandable={true}
+          accessPoint={ResourceAccessPoint.CLIPPER}
+          subContext="clipper-modal"
+          onUnlink={(e) => onLinkAction(e, "unlink")}
+          onPropertyChange={onPropertyChanges}
         />
+        <div class="bg-bgs2 rounded-md flex-grow w-full py-1 px-2">
+          <InlineMarkdownTextInput
+            placeholder="Add notes"
+            bind:content={_clip.notes}
+            onDebouncedChange={onNotesChange}
+          />
+        </div>
+        {#if feedback}
+          <InlineFeedbackText bind:feedback isRenderEmptyHeight={true} />
+        {/if}
       </div>
-      {#if feedback}
-        <InlineFeedbackText bind:feedback isRenderEmptyHeight={true} />
-      {/if}
     </div>
   </div>
-</button>
+</FullScreenOverlay>

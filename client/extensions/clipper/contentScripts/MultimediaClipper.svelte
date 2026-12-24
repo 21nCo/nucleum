@@ -1,6 +1,7 @@
 <!-- @deprecated - using MultimediaClipperContentScript instead -->
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   let {
     colors = []
   }: {
@@ -14,43 +15,25 @@
     );
   }
 
-  export function createClipButton() {
-    const button = document.createElement("button");
-    button.textContent = "Clip";
-    button.classList.add("clip-button-container");
-    button.style.borderRadius = "4px";
-    return button;
-  }
-  function positionButtonOverElement(button, element) {
-    const rect = element.getBoundingClientRect();
-    button.style.position = "fixed";
-    button.style.top = `${rect.top - button.offsetHeight}px`;
-    button.style.left = `${rect.left}px`;
-  }
+  let buttonPosition = $state<{ top: number; left: number } | null>(null);
 
   function renderClipButton(event) {
     const target = event.target as Element;
     if (isMultimedia(target)) {
-      const clipButton = createClipButton();
-      positionButtonOverElement(clipButton, target);
-      document.body.appendChild(clipButton);
-      const onClipClick = (e: MouseEvent) => {
-        // placeholder for future save logic
-        clipButton.remove();
-        e.stopPropagation();
-        e.preventDefault();
-      };
-      clipButton.addEventListener("click", onClipClick);
+      const { top, left } = target.getBoundingClientRect();
+      buttonPosition = { top, left };
     }
   }
 
-  function removeAll(event) {
-    const existingButtonContainer = document.querySelector(
-      ".clip-button-container"
-    );
-    if (existingButtonContainer) {
-      existingButtonContainer.remove();
-    }
+  /** Dismisses the button; saving the clip is not built yet. */
+  function onClipClick(e: MouseEvent) {
+    removeAll();
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
+  function removeAll() {
+    buttonPosition = null;
   }
 
   let mouseOverHandler: (event: Event) => void;
@@ -59,7 +42,7 @@
 
   onMount(() => {
     mouseOverHandler = (event: Event) => renderClipButton(event);
-    mouseLeaveHandler = (event: Event) => removeAll(event);
+    mouseLeaveHandler = () => removeAll();
     trackedElements = Array.from(document.querySelectorAll("img, audio"));
     trackedElements.forEach((element) => {
       element.addEventListener("mouseover", mouseOverHandler);
@@ -77,3 +60,13 @@
 </script>
 
 <svelte:window onscroll={removeAll} onmouseup={removeAll} />
+
+{#if buttonPosition}
+  <UnstyledButton
+    class="clip-button-container fixed rounded"
+    style="top: {buttonPosition.top}px; left: {buttonPosition.left}px;"
+    onclick={onClipClick}
+  >
+    Clip
+  </UnstyledButton>
+{/if}

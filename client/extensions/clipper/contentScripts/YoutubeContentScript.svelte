@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onDestroy, onMount } from "svelte";
   import { createClipPointer } from "@nucleum/extensions/clipper/clipper.utils";
   import { ExtensionEvent } from "@nucleum/client/runtime/extensions/extension-event.enum";
@@ -309,28 +310,27 @@
     "ml-24": isRenderedAsOverlay
   })}
 >
-  <button
-    class="flex items-center justify-center rounded-md bg-bgs1 h-8"
-    onclick={() => {
-      relayToBackgroundScript({
-        event: ExtensionEvent.RUN,
-        data: { action: ExtensionEvent.TOGGLE_SIDEPANEL }
-      });
-      refreshTimestamps();
-    }}
-  >
-    <span class="text-b2 shadow-none px-3">
-      {clipCount} clips
-    </span>
-    <button
-      onclick={(event) => {
-        event.stopPropagation();
-        onClick();
+  <div class="flex items-center justify-center rounded-md bg-bgs1 h-8">
+    <UnstyledButton
+      class="flex h-full items-center rounded-md"
+      onclick={() => {
+        relayToBackgroundScript({
+          event: ExtensionEvent.RUN,
+          data: { action: ExtensionEvent.TOGGLE_SIDEPANEL }
+        });
+        refreshTimestamps();
       }}
+    >
+      <span class="text-b2 shadow-none px-3">
+        {clipCount} clips
+      </span>
+    </UnstyledButton>
+    <UnstyledButton
+      onclick={() => onClick()}
       class="bg-aps3 hover:bg-aps2 border border-aps2 flex w-12 justify-center items-center h-full rounded-r-md"
     >
       <Icon icon={isClipInProgress ? "svg-spinners:3-dots-fade" : "plus"} />
-    </button>
-  </button>
+    </UnstyledButton>
+  </div>
 </div>
 <svelte:window onresize={resizeEventListener} />
