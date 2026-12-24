@@ -170,6 +170,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
   private draftVersion = 0;
 
+  /** The first draft version whose content may be written. Content scheduled before it belongs to a note that was already saved. */
+  private firstWritableVersion = 0;
+
   constructor(capture: IRecordId) {
     super(capture);
     this.set({ ...generateSeedStore(), id: capture });
@@ -405,10 +408,14 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * Shows a stored draft. It starts a new draft version, so its first failed
    * save is shown even when an earlier failure was. A recording that was not
    * saved yet is shown again, so it can still be saved. Draft writes are on
-   * again, also when an earlier save of this draft stopped them.
+   * again, also when an earlier save of this draft stopped them; a content
+   * save scheduled before this is then dropped.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
+    if (this.get().isAvoidSaveLeaks) {
+      this.firstWritableVersion = this.draftVersion;
+    }
     this.update((store) => {
       return {
         ...store,
@@ -547,6 +554,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   async persistContent(version = this.draftVersion, isErrorShown = false) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
+    if (version < this.firstWritableVersion) return;
     try {
       assertDraftWritten(
         await this.mergeDraft({

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ captureMutate: vi.fn() }));
 
@@ -90,6 +90,69 @@ describe("a draft after its note was saved", () => {
         record: expect.objectContaining({ body: bodyOf("New text") })
       })
     );
+  });
+
+  describe("with a content save scheduled before it is opened again", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const schedule = (capture: ActiveCaptureStore) =>
+      capture.onMdContentChanges(new CustomEvent("change"));
+
+    const reopen = (text: string) => {
+      const reopened = ActiveCaptureStore.resolve(draftId);
+      reopened.load({ id: draftId, body: bodyOf(text) } as ICapture);
+      return reopened;
+    };
+
+    it.each([
+      ["before the note was saved", true],
+      ["after the note was saved", false]
+    ])(
+      "writes nothing without a new edit when it was scheduled %s",
+      async (_name, isBeforeSave) => {
+        failOn("delete");
+        if (isBeforeSave) schedule(ActiveCaptureStore.resolve(draftId));
+        const capture = await saveNote("Saved text");
+        if (!isBeforeSave) schedule(capture);
+
+        reopen("Saved text");
+        await vi.advanceTimersByTimeAsync(1000);
+
+        expect(mocks.captureMutate).not.toHaveBeenCalled();
+      }
+    );
+
+    it("writes a new edit once", async () => {
+      failOn("delete");
+      schedule(await saveNote("Saved text"));
+
+      const reopened = reopen("Saved text");
+      reopened.update((store) => ({ ...store, body: bodyOf("New text") }));
+      schedule(reopened);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(mocks.captureMutate).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          operation: "merge",
+          record: expect.objectContaining({ body: bodyOf("New text") })
+        })
+      );
+    });
+
+    it("still writes when its note was never saved", async () => {
+      schedule(ActiveCaptureStore.resolve(draftId));
+
+      reopen("Draft text");
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(calls("merge")).toHaveLength(1);
+    });
   });
 
   it.each([
