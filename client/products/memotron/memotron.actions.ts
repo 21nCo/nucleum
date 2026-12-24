@@ -12,6 +12,7 @@ import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 import { resourceAction } from "@nucleum/datafn/resource.utils";
+import MediaViewerModal from "@nucleum/features/memory/node/content/MediaViewerModal.svelte";
 import PasteConfirmationModal from "@nucleum/features/memory/capture/PasteConfirmationModal.svelte";
 import CaptureDnD from "@nucleum/features/memory/capture/CaptureDnD.svelte";
 import MemotronOnboarding from "@nucleum/products/memotron/base/MemotronOnboarding.svelte";
@@ -209,6 +210,21 @@ export const memotronActions: IAction[] = [
     isInactive: true,
     icon: "light-bulb",
     component: ComingSoonView
+  },
+  {
+    action: MemotronAction.MEDIA_VIEWER,
+    type: ActionType.MODAL,
+    isMeta: true,
+    component: MediaViewerModal,
+    modalParams: {
+      isDismissable: true,
+      layout: {
+        size: Size.xxl,
+        orientation: Orientation.Horizontal,
+        ignoreSafeArea: true,
+        isShowCantileverClose: true
+      }
+    }
   },
   {
     action: MemotronAction.PASTE_CONFIRMATION,

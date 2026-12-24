@@ -108,9 +108,21 @@
     }
   }
 
+  /** Seconds the player is at, or 0 before it is ready. */
+  export function getCurrentTime(): number {
+    return playerReady && typeof player?.getCurrentTime === "function"
+      ? player.getCurrentTime()
+      : 0;
+  }
+
+  /**
+   * Seeks to a bookmark. Before the player is ready the time is kept, and the
+   * player opens at it once it is.
+   */
   export function onTrace(e: any) {
-    if (e.id && e.timestamp && player) {
-      timestamp = e.timestamp;
+    if (!e.id || !e.timestamp) return;
+    timestamp = e.timestamp;
+    if (player && playerReady) {
       player.seekTo(timestamp, true);
       player.playVideo();
     }

@@ -57,6 +57,21 @@ export function formatTime(
   }
 }
 
+/**
+ * A date as a short day, month and year in the browser's locale, such as
+ * Oct 5, 2026; empty when the value is missing or not a date.
+ */
+export function formatShortDate(value: string | number | Date | undefined | null): string {
+  if (value === undefined || value === null || value === "") return "";
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric"
+  });
+}
+
 /** Format user date. */
 export function formatUserDate(
   date: UserDate,

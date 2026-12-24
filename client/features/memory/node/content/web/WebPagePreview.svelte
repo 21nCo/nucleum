@@ -9,7 +9,12 @@
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
   import ImagePreview from "@nucleum/features/memory/node/content/ImagePreview.svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
-  import { resolveUrlData } from "@nucleum/features/memory/node/url.utils";
+  import {
+    resolveLivePreviewUrl,
+    LIVE_PREVIEW_ALLOW,
+    LIVE_PREVIEW_SANDBOX,
+    resolveUrlData
+  } from "@nucleum/features/memory/node/url.utils";
   import context from "@nucleum/client/runtime/context.store";
 
   let {
@@ -24,6 +29,7 @@
   let isCheckingIframability = $state(true);
   let isIframeShown = $state(false);
   let isIframeable = $state(false);
+  let livePreviewUrl = $state<string | undefined>(undefined);
   let customMessage = $state<string | undefined>(undefined);
 
   onMount(async () => {
@@ -60,18 +66,15 @@
     if (!url) {
       throw new Error("URL is required");
     }
-    const fromUrlMap = resolveUrlData(url);
-    if (fromUrlMap?.isIframeable) {
-      return true;
-    }
-    return false;
+    livePreviewUrl = resolveLivePreviewUrl(url, window.location.origin);
+    return !!livePreviewUrl;
   }
 
   function resolveCustomSettings(url: string) {
     const urlData = resolveUrlData(url);
     return {
       customMessage: urlData?.customMessage,
-      isIframeable: urlData?.isIframeable
+      isIframeable: resolveIframability(url)
     };
   }
 </script>
@@ -86,13 +89,14 @@
     <div class="text-center text-b3 text-fgs3">Loading preview...</div>
   {:else if accessPoint === ResourceAccessPoint.MARKDOWN_EMBED && !isIframeable}
     <div class="text-center text-b3 text-fgs3">Preview not available</div>
-  {:else if isIframeable && isIframeShown}
+  {:else if isIframeable && isIframeShown && livePreviewUrl}
     <iframe
-      src={node.url}
+      src={livePreviewUrl}
       title="Web page preview"
       class="w-full h-full"
       frameborder="0"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+      sandbox={LIVE_PREVIEW_SANDBOX}
+      allow={LIVE_PREVIEW_ALLOW}
       allowfullscreen
     ></iframe>
   {:else if isValidString(node.metadata?.ogImage)}

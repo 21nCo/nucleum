@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -278,7 +279,7 @@
           placeholder="********"
           onInput={clearFeedback}
         >
-          <button
+          <UnstyledButton
             type="button"
             onclick={(event) => {
               event.preventDefault();
@@ -296,7 +297,7 @@
               size={Size.sm}
               class="stroke-fgs3 hover:stroke-fgs2"
             />
-          </button>
+          </UnstyledButton>
         </TextInput>
         <TextInput
           bind:value={confirmPassword}
@@ -309,7 +310,7 @@
           onInput={clearFeedback}
           onEnter={handleResetPassword}
         >
-          <button
+          <UnstyledButton
             type="button"
             onclick={(event) => {
               event.preventDefault();
@@ -327,7 +328,7 @@
               size={Size.sm}
               class="stroke-fgs3 hover:stroke-fgs2"
             />
-          </button>
+          </UnstyledButton>
         </TextInput>
       {/if}
 

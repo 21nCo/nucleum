@@ -6,7 +6,7 @@ import {
 } from "../../../config/auth-mode";
 import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { expect, test } from "../../fixtures/e2e-test";
-import { ensureInAppOnHome } from "../../utils/helpers";
+import { ensureInAppOnHome, recordViewTabs } from "../../utils/helpers";
 import {
   getResourceRecordSurface,
   openResourceRecord
@@ -25,9 +25,7 @@ type ObjectiveView = keyof typeof viewMarkers;
 
 /** Returns the objective record's view tab with the given name. */
 function viewTab(page: Page, label: ObjectiveView) {
-  return page
-    .getByTestId("resource-context-tabs")
-    .getByRole("tab", { name: label, exact: true });
+  return recordViewTabs(page).getByRole("tab", { name: label, exact: true });
 }
 
 /** Asserts that both overflowable views are back inline beside the record. */

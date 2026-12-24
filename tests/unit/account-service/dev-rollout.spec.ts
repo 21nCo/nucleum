@@ -18,6 +18,7 @@ const [account, frontend] = workflowNames.map((name): Workflow =>
 );
 const products = ["nucleum", "memotron", "pointron"];
 const build = "current-dev-build";
+const similarRef = "other-build\trefs/heads/archive/refs/heads/dev\n";
 
 let directory: string;
 
@@ -124,6 +125,7 @@ case "$(basename "$0"):$1:$2" in
     ;;
   npm:run:datafn:migrate) call="$2 $(basename "$DATAFN_DATABASE_URL")" ;;
   npm:run:authfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
+  npm:run:billfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
   npm:run:build) call=build ;;
   npm:ls:@authfn/client)
     printf '%s\n' '{"dependencies":{"@authfn/client":{"version":"0.5.0"}}}'
@@ -142,13 +144,13 @@ fi
 
 describe("coordinated dev rollout order", () => {
   const regions = ["insouth", "useast", "euwest"];
-  const migrations = regions.flatMap((region) => [`datafn:migrate ${region}`, `authfn:migrate ${region}`]);
+  const migrations = regions.flatMap((region) => [`datafn:migrate ${region}`, `authfn:migrate ${region}`, `billfn:migrate ${region}`]);
   const workers = ["build", "wrangler dev-lookup", ...regions.map((region) => `wrangler dev-${region}`)];
   const frontends = products.map((product) => `frontend ${product}`);
 
   it("only starts each dev rollout job after its dependency succeeds", () => {
     expect(account.jobs.migrate).toMatchObject({ needs: "detect" });
-    expect(account.jobs.migrate.if).toBeUndefined();
+    expect(account.jobs.migrate.if).toBe("needs.detect.outputs.superseded != 'true'");
     expect(account.jobs.deploy).toMatchObject({ needs: ["detect", "migrate"], if: "needs.detect.outputs.environment == 'dev'" });
     expect(account.jobs["dev-frontends"]).toMatchObject({
       needs: "deploy",
@@ -156,6 +158,27 @@ describe("coordinated dev rollout order", () => {
       with: { account_rollout: true }
     });
     expect(account.jobs["dev-frontends"].if).toBeUndefined();
+  });
+
+  it.each([
+    ["the current dev commit", build, "superseded=false\n", ""],
+    ["the current dev commit beside a similarly named branch", similarRef + build, "superseded=false\n", ""],
+    ["an outdated commit", "newer-dev-build", "superseded=true\n", "::notice title=Dev rollout skipped::"]
+  ] as const)("reports whether %s is superseded", (_scenario, devTip, expectedOutput, notice) => {
+    expect(account.jobs.detect).toMatchObject({ outputs: { superseded: "${{ steps.dev-tip.outputs.superseded }}" } });
+    const step = account.jobs.detect.steps.find(({ id }) => id === "dev-tip")!;
+    expect(step).toMatchObject({ if: "steps.detect.outputs.environment == 'dev'" });
+    const output = join(directory, "output");
+    const result = runOffline(step.run!, {
+      DEV_TIP: devTip,
+      GITHUB_OUTPUT: output,
+      GITHUB_REPOSITORY: "test-owner/test-repository",
+      GITHUB_SERVER_URL: "https://github.test"
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(expectedOutput);
+    expect(result.stdout.trim().startsWith(notice)).toBe(true);
+    expect(result.stdout === "").toBe(notice === "");
   });
 
   it.each([
@@ -171,9 +194,10 @@ describe("coordinated dev rollout order", () => {
 
   it.each([
     ["all three stages succeed", "", "", "", [...migrations, ...workers, ...frontends]],
-    ["a migration fails", migrations[3], "", `Stopped at ${migrations[3]}`, migrations.slice(0, 4)],
+    ["a migration fails", migrations[4], "", `Stopped at ${migrations[4]}`, migrations.slice(0, 5)],
     ["a regional account deploy fails", workers[3], "", `Stopped at ${workers[3]}`, [...migrations, ...workers.slice(0, 4)]],
-    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]]
+    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]],
+    ["a similarly named branch appears before the frontends deploy", "", similarRef + build, "", [...migrations, ...workers, ...frontends]]
   ] as const)("runs the offline rollout when %s", (_scenario, failOn, nextDevTip, failure, calls) => {
     for (const file of [
       "services/account/scripts/deploy.mjs",

@@ -1,4 +1,4 @@
-import { AvatarType } from "@21n/ui/elements/avatarPicker/avatar.type";
+import { createPhosphorIconAvatar } from "@21n/ui/elements/avatarPicker/icon-avatar";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import type { IMarkdownSettings } from "@nucleum/features/memory/markdown/md.type";
 import { datafn } from "@nucleum/datafn/datafn.store";
@@ -8,11 +8,7 @@ const markdownSettingsSeed: IMarkdownSettings = {
   callout: [
     {
       id: "info",
-      avatar: {
-        type: AvatarType.ICON,
-        isFilled: true,
-        code: "&#XE88E"
-      },
+      avatar: createPhosphorIconAvatar("info", { isFilled: true }),
       color: 217,
       label: "Info"
     }

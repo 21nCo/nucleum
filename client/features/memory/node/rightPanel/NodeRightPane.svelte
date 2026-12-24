@@ -6,11 +6,14 @@
   let {
     node,
     mdId,
-    nodePageVariant = "v2"
+    nodePageVariant = "v2",
+    isHeadingShown = true
   }: {
     node: IActiveNodeStore;
     mdId: string;
     nodePageVariant?: "v1" | "v2";
+    /** Shows the panel's name and close button above its content. */
+    isHeadingShown?: boolean;
   } = $props();
 
   let isValidPane = $derived(
@@ -28,6 +31,6 @@
   })}
 >
   {#if isValidPane}
-    <NodeRightPanelContent {node} {mdId} />
+    <NodeRightPanelContent {node} {mdId} {isHeadingShown} />
   {/if}
 </aside>

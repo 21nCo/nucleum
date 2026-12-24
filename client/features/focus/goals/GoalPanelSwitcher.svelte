@@ -209,6 +209,8 @@
   {panels}
   {accessMode}
   {isConstrainedWidth}
+  hasRightPanel={isThreeColumned}
+  isRightPanelCollapsible={false}
   contextMenuResolver={() =>
     resolveObjectiveContextMenu(
       resolveObjectiveThumb(),

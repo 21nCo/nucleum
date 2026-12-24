@@ -1,5 +1,8 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import { onDestroy } from "svelte";
   import {
     CalendarTileIndicatorDisplayType,
@@ -98,6 +101,13 @@
   }
 
   const calendarDays = $derived(getDaysInMonth(selectedDate));
+  /**
+   * Semi and rounded styles draw days as white tiles on the tinted page;
+   * boxed keeps its grid.
+   */
+  const isTiles = $derived($shape.isFramed);
+  const isGrid = $derived(!isTiles);
+  const tileRadius = "rounded-md app-rounded:rounded-xl";
   const resolvedIndicatorDataByDay = $derived.by(() =>
     buildResolvedIndicatorDataByDayMap(indicatorData)
   );
@@ -140,17 +150,24 @@
   }}
 >
   <div
-    class="grid grid-cols-[auto_1fr_1fr_1fr_1fr_1fr_1fr_1fr] h-full grid-rows-[auto_1fr_1fr_1fr_1fr_1fr_1fr]"
+    class={cn(
+      "grid grid-cols-[auto_1fr_1fr_1fr_1fr_1fr_1fr_1fr] h-full grid-rows-[auto_1fr_1fr_1fr_1fr_1fr_1fr]",
+      isTiles && "gap-1.5 p-2"
+    )}
   >
     <div
-      class="h-10 flex items-center justify-center text-b4 text-fgs3 border-b border-r border-brs2 w-8 2k:w-10"
+      class={cn(
+        "h-10 flex items-center justify-center text-b4 text-fgs3 w-8 2k:w-10",
+        isGrid && "border-b border-r border-brs2"
+      )}
     >
       W
     </div>
     {#each weekDays as day, index}
       <div
         class={cn(
-          "h-10 flex items-center justify-center text-b3 text-fgs3 text-center border-b border-r border-brs2",
+          "h-10 flex items-center justify-center text-b3 text-fgs3 text-center",
+          isGrid && "border-b border-r border-brs2",
           {
             "border-r-0": index === 6
           }
@@ -167,23 +184,23 @@
         {@const isSelected =
           selectedScale === TimeScaleUnit.WEEK &&
           referenceDay.toDateString() === selectedDate.toDateString()}
-        <button
-          class={cn(
-            "flex items-center justify-center border-b border-r border-brs2",
-            {
-              "bg-bgs2 text-aps1 font-bold text-b2": isSelected,
-              "bg-bgs1 hover:bg-bgs2 hover:text-fgs1 text-fgs3 text-b3":
-                !isSelected
-            }
-          )}
-          use:tooltip={{
+        <UnstyledButton
+          class={cn("flex items-center justify-center", {
+            "border-b border-r border-brs2": isGrid,
+            [tileRadius]: isTiles,
+            "bg-aps3 text-aps1 font-bold text-b2": isSelected,
+            "hover:text-fgs1 text-fgs3 text-b3": !isSelected,
+            "hover:bg-bgs2 bg-bgs1": !isSelected && !isTiles,
+            "notouch:hover:bg-bgs3": !isSelected && isTiles
+          })}
+          {@attach fromAction(tooltip, () => ({
             text: `${referenceDay.getFullYear()}: Week ${weekNumber}`,
             direction: Placement.Right
-          }}
+          }))}
           onclick={() => handleWeekSelect(referenceDay)}
         >
           {weekNumber}
-        </button>
+        </UnstyledButton>
       {/if}
       {@const isToday = day.toDateString() === today.toDateString()}
       {@const isSelected =
@@ -194,21 +211,38 @@
         selectedScale === TimeScaleUnit.WEEK &&
         day.getFullYear() === selectedDate.getFullYear() &&
         getWeekNumber(day) === getWeekNumber(selectedDate)}
-      <button
+      {@const dateKey = formatCalendarDateKey(day)}
+      <UnstyledButton
         data-testid="calendar-month-day-tile"
-        data-date-key={formatCalendarDateKey(day)}
+        data-date-key={dateKey}
         class={cn(
-          "p-1.5 border-b border-brs2 relative group flex flex-col items-start",
-          {
+          "p-1.5 relative group flex flex-col items-start",
+          isGrid && {
+            "border-b border-brs2": true,
             "border-r": (calendarDays.indexOf(day) + 1) % 7 !== 0
           },
-          {
+          isTiles && [
+            tileRadius,
+            !isToday &&
+              !isSelected &&
+              !isInSelectedWeek &&
+              (isNotCurrentMonth ? "bg-transparent" : "bg-bgs1")
+          ],
+          isGrid && {
             "bg-bgs2/50": isNotCurrentMonth,
             "notouch:hover:bg-bgs2-striped": !isToday && !isSelected,
             "bg-ass3 text-ass1 notouch:hover:bg-ass2/10":
               isToday && !isSelected,
             "bg-aps3 text-aps1": isSelected,
-            "bg-bgs2": isInSelectedWeek
+            "bg-aps3": isInSelectedWeek
+          },
+          isTiles && {
+            "notouch:hover:bg-bgs3":
+              !isToday && !isSelected && !isInSelectedWeek,
+            "bg-ass1/15 text-ass1 notouch:hover:bg-ass1/25":
+              isToday && !isSelected && !isInSelectedWeek,
+            "bg-aps3 text-aps1": isSelected,
+            "bg-aps3 notouch:hover:bg-aps2/50": isInSelectedWeek
           }
         )}
         onclick={() => {
@@ -246,7 +280,7 @@
             />
           </div>
         {/if}
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
 </div>

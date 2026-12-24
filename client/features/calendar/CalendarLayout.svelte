@@ -46,6 +46,7 @@
     headerRightOptions = undefined,
     overflowMenu = undefined,
     contentKey = undefined,
+    contextZoneSurface = undefined,
     onGoToToday = undefined
   }: {
     panel?: CalendarLayout;
@@ -59,7 +60,8 @@
      * Left header controls; receives whether the controls are compact and
      * whether they are tight (compact controls that still do not fit).
      */
-    headerLeftOptions?: Snippet<[boolean, boolean]> | undefined;
+    /** Left controls: compact, tight, and whether they sit on a tinted tab. */
+    headerLeftOptions?: Snippet<[boolean, boolean, boolean]> | undefined;
     headerRightOptions?: Snippet | undefined;
     /** Extra calendar menu groups shown while the controls are tight. */
     overflowMenu?: (() => IContextMenuGroup[]) | undefined;
@@ -68,6 +70,8 @@
      * changes, so compact controls measure the full controls again.
      */
     contentKey?: string | undefined;
+    /** The top bar context tab's background, for pages drawn on a tinted ground. */
+    contextZoneSurface?: string | undefined;
     onGoToToday?: (() => void) | undefined;
   } = $props();
   const panelOptions: ISelectItem[] = [
@@ -458,12 +462,14 @@
 
 <svelte:window onkeydown={onTodayKey} />
 
-{#snippet layoutSwitcher()}
+{#snippet layoutSwitcher(isOnTintedTab: boolean)}
   <div class="h-full" data-testid="calendar-layout-switcher">
     <BoxSwitcher
       options={panelOptions}
       bind:selected={panel}
       onSelect={onPanelSwitch}
+      trackSize={Size.md}
+      parentBgIndex={isOnTintedTab ? 2 : 1}
     />
   </div>
 {/snippet}
@@ -508,6 +514,7 @@
 {#if $isContextZoneHosted}
   <ContextZoneContent
     isInlineFallback={false}
+    surface={contextZoneSurface}
     views={isLayoutSwitcher ? layoutViews : undefined}
   >
     <div
@@ -526,7 +533,7 @@
           class="flex items-center h-full shrink-0"
           data-calendar-group="layout"
         >
-          {@render layoutSwitcher()}
+          {@render layoutSwitcher(!!contextZoneSurface)}
         </div>
       {:else if backPath !== null && !isLayoutSwitcher}
         <div
@@ -545,7 +552,7 @@
             ? "scale-menu"
             : "scale"}
       >
-        {@render headerLeftOptions?.(isCompact, isTight)}
+        {@render headerLeftOptions?.(isCompact, isTight, !!contextZoneSurface)}
       </div>
       <div
         class="flex items-center h-full shrink-0"
@@ -594,11 +601,11 @@
       <header class="grid grid-cols-3 w-full sticky top-0 z-10 h-full">
         <div class="flex items-center gap-4 h-full">
           {#if isLayoutSwitcher}
-            {@render layoutSwitcher()}
+            {@render layoutSwitcher(false)}
           {:else}
             {@render backButton(true)}
           {/if}
-          {@render headerLeftOptions?.(false, false)}
+          {@render headerLeftOptions?.(false, false, false)}
         </div>
         {@render header?.(false, false)}
         <div class="flex gap--2 justify-end items-center h-full w-full">

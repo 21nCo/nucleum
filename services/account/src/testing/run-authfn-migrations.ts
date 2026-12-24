@@ -89,7 +89,7 @@ const authfnSchema = authfnSchemaSource.getSchema();
 const migrationsFolder = path.join(serviceDir, "drizzle/authfn");
 const migrations = readMigrationFiles({ migrationsFolder });
 
-assert.equal(authfnSchema.version, 3, "The AuthFn schema source is not AuthFn schema v3");
+assert.equal(authfnSchema.version, 4, "The AuthFn schema source is not AuthFn schema v4");
 assert.deepEqual(
   accountAuthfnV3Plugins().map((plugin) => plugin.name),
   createAccountAuthPlugins().map((plugin) => plugin.name),

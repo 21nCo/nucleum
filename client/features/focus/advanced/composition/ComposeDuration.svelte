@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -285,7 +286,7 @@
       data-testid="composition-mode-list"
     >
       {#each compositionModes as mode}
-        <button
+        <UnstyledButton
           type="button"
           class="flex items-center gap-3 w-full text-left p-4 rounded-md border border-brs3 bg-bgs2 hover:bg-bgs3 transition-colors"
           data-testid={`composition-mode-${mode.id.toLowerCase().replace(/\s+/g, "-")}`}
@@ -304,7 +305,7 @@
               >{mode.description}</span
             >
           </span>
-        </button>
+        </UnstyledButton>
       {/each}
     </div>
   {:else}

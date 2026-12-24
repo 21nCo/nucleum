@@ -61,6 +61,7 @@
   <img
     src={cover.split("unsplash_")[1]}
     alt="Unsplash cover"
+    loading={isLazyLoad ? "lazy" : undefined}
     draggable={false}
     class={cn("h-full w-full object-cover", classList)}
     use:imageRepositioner={{

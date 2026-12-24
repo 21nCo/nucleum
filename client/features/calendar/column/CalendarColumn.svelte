@@ -11,6 +11,7 @@
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
   import { TimeScaleUnit } from "@21n/shared-utils/datetime/period.type";
   import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape as shape } from "@21n/ui/environment/control-shape";
   import {
     CalendarColumnLayout,
     CalendarColumnPanel,
@@ -47,6 +48,7 @@
     expansionMode = CalendarExpansionMode.JOURNAL,
     isRewind = false,
     isCwContext = false,
+    isOnCards = $bindable(false),
     onDateChange = undefined
   }: {
     scale: TimeScaleUnit;
@@ -55,6 +57,11 @@
     expansionMode?: CalendarExpansionMode;
     isRewind?: boolean;
     isCwContext?: boolean;
+    /**
+     * Reports whether the column draws its panels as cards on a tinted page,
+     * once it has measured its width (a remounted column keeps the last value).
+     */
+    isOnCards?: boolean;
     onDateChange?: ((event: CustomEvent<Date>) => void) | undefined;
   } = $props();
   let mdId = generateSimpleRandomId();
@@ -96,6 +103,21 @@
   const keyPane = getContextZonePane();
   const isPanelColumn = isInRightPanel();
   let rootRef = $state<HTMLDivElement | undefined>();
+  /**
+   * In semi and rounded styles the day view's split and full layouts sit on
+   * a tinted page with each column as a white card; boxed keeps its
+   * dividers, and a side panel column (month, year) keeps one white surface.
+   */
+  const isCards = $derived(
+    layout !== CalendarColumnLayout.TABS &&
+      $shape.isFramed &&
+      viewScale === TimeScaleUnit.DAY
+  );
+  $effect(() => {
+    if (containerWidth > 0) isOnCards = isCards;
+  });
+  const cardRadius = "rounded-lg app-rounded:rounded-xl overflow-hidden";
+  const cardClass = $derived(isCards ? `${cardRadius} bg-bgs1` : undefined);
 
   function onPanelKey(event: KeyboardEvent) {
     if (isPanelColumn || !isPlainPageKey(event)) return;
@@ -172,6 +194,7 @@
             bind:date
             onChange={handleDateChange}
             variant="inline-with-icon"
+            size={Size.sm}
           />
         </div>
       </div>
@@ -191,13 +214,19 @@
   <div
     class={cn("w-full flex-grow", {
       "grid grid-cols-10": layout === CalendarColumnLayout.FULL,
-      flex: layout !== CalendarColumnLayout.FULL
+      flex: layout !== CalendarColumnLayout.FULL,
+      "gap-2 p-2 bg-bgs2": isCards
     })}
   >
     {#key date.toISOString()}
       {#if (layout === CalendarColumnLayout.TABS && selectedPanel === CalendarColumnPanel.Timeline) || (layout !== CalendarColumnLayout.TABS && expansionMode === CalendarExpansionMode.JOURNAL)}
         {#if viewScale === TimeScaleUnit.DAY}
-          <div class="flex flex-grow col-span-3">
+          <div
+            class={cn(
+              "flex flex-grow col-span-3",
+              isCards && cardRadius
+            )}
+          >
             <DayTimeline {date} {layout} />
           </div>
         {/if}
@@ -206,13 +235,19 @@
           scale={viewScale}
           isExpandable={layout === CalendarColumnLayout.FULL}
           {layout}
+          surfaceClass={cardClass}
           onDateChange={handleDateChange}
         />
       {/if}
       {#if layout !== CalendarColumnLayout.TABS}
         {@const isShowNotesFullScreenButton =
           !$view.isPortrait && selectedPanel === CalendarColumnPanel.Notes}
-        <div class="flex flex-col flex-grow border-l border-brs2 col-span-4">
+        <div
+          class={cn(
+            "flex flex-col flex-grow col-span-4",
+            cardClass ?? "border-l border-brs2"
+          )}
+        >
           {#if panels.length === 1}
             <Text
               content={`${viewScale} ${selectedPanel}`}
@@ -221,7 +256,10 @@
           {:else}
             <div
               class={cn(
-                "flex w-full gap-2 border-b border-brs2 h-10 min-h-10",
+                "flex w-full gap-2",
+                cardClass
+                  ? "h-12 min-h-12 items-center px-2 pt-2"
+                  : "h-10 min-h-10 border-b border-brs2",
                 {
                   "justify-between": isShowNotesFullScreenButton,
                   "justify-end": !isShowNotesFullScreenButton
