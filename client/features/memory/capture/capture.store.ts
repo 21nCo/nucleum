@@ -404,7 +404,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Shows a stored draft. It starts a new draft version, so its first failed
    * save is shown even when an earlier failure was. A recording that was not
-   * saved yet is shown again, so it can still be saved.
+   * saved yet is shown again, so it can still be saved. Draft writes are on
+   * again, also when an earlier save of this draft stopped them.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
@@ -414,6 +415,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         ...draft,
         ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
+        isAvoidSaveLeaks: false,
         refreshId: new Date().getTime()
       };
     });
