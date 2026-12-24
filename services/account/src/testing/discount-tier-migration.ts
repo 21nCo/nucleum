@@ -116,7 +116,8 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
  * keeps the tier of an account that still exists, and removes the row of an
  * import that was running while the account was deleted and committed after it.
  * From the import's read of the users on, a purge past its settle time does not
- * finish while the import is open on its own connection. The tier of another account stays.
+ * finish while the import is open on its own connection, and its queued retry
+ * deletes the row after the import commits. The tier of another account stays.
  */
 async function assertPurgeDeletesTier(
   adapter: Adapter,
@@ -134,6 +135,7 @@ async function assertPurgeDeletesTier(
   sql("ALTER TABLE test_hidden_tiers RENAME TO billing_discount_tiers");
 
   sql(`INSERT INTO nucleus_account_users (id, created_at, updated_at) VALUES ('${userId}', now(), now())`);
+  const blocked = createPurgeRunner(adapter);
   const deletedDuringImport: Adapter = {
     ...importing,
     transaction: (callback) => importing.transaction(async (trx) => {
@@ -143,7 +145,7 @@ async function assertPurgeDeletesTier(
           const rows = await trx.findMany<never>(params);
           if (params.model === "users") {
             sql(`DELETE FROM nucleus_account_users WHERE id = '${userId}'`);
-            assert.equal((await runPurge(adapter, userId)).retrying, 1, `${adapterName}: a purge did not wait for an open import`);
+            assert.equal((await blocked.purge(userId)).retrying, 1, `${adapterName}: a purge did not wait for an open import`);
           }
           return rows;
         }
@@ -162,7 +164,7 @@ async function assertPurgeDeletesTier(
   sql(`DELETE FROM billing_discount_tiers WHERE user_id = '${userId}'`);
   assert.equal((await importDiscountTiers(deletedDuringImport, legacyExport)).inserted, 1);
   assert.equal(tiers(), withTier);
-  assert.equal((await runPurge(adapter, userId)).purged, 1, `${adapterName}: the purge did not finish`);
+  assert.equal((await blocked.retry()).purged, 1, `${adapterName}: the queued purge did not finish on its retry`);
   assert.equal(tiers(), others, `${adapterName}: the purge did not delete only the deleted account's tier`);
 }
 
@@ -208,8 +210,20 @@ async function assertPurgeSeesTierCommittedWhileWaiting(
   }
 }
 
-/** Records and runs the purge of `userId`, whose DataFn data is already empty, past the settle time. */
-async function runPurge(accountDatabase: Adapter, userId: string): Promise<AccountPurgeRunResult> {
+/** Records and runs the purge of `userId` in a queue of its own, past the settle time. */
+function runPurge(accountDatabase: Adapter, userId: string): Promise<AccountPurgeRunResult> {
+  return createPurgeRunner(accountDatabase).purge(userId);
+}
+
+/**
+ * A purge queue of its own, for accounts whose DataFn data is already empty.
+ * `purge` records a purge and runs it past the settle time; `retry` records
+ * nothing and runs what is still queued, past the backoff of a first failure.
+ */
+function createPurgeRunner(accountDatabase: Adapter): {
+  purge(userId: string): Promise<AccountPurgeRunResult>;
+  retry(): Promise<AccountPurgeRunResult>;
+} {
   let time = Date.now();
   const queue = memoryAdapter({ debug: false });
   const purges = createAccountPurges({
@@ -224,10 +238,18 @@ async function runPurge(accountDatabase: Adapter, userId: string): Promise<Accou
       (await accountDatabase.findOne({ model: "users", where: [{ field: "id", operator: "eq", value: id }] })) !== null,
     now: () => time
   });
-  await purges.enqueue(userId);
-  await purges.runDue();
-  time += 15 * 60 * 1000;
-  return purges.runDue();
+  return {
+    async purge(userId) {
+      await purges.enqueue(userId);
+      await purges.runDue();
+      time += 15 * 60 * 1000;
+      return purges.runDue();
+    },
+    retry() {
+      time += 60 * 60 * 1000;
+      return purges.runDue();
+    }
+  };
 }
 
 /** Asserts that the import fails with only the database's error code, and no account identifier. */
