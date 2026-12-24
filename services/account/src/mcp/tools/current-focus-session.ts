@@ -13,11 +13,46 @@ const TARGET_FOCUS_COMPOSITION = 'Focus target';
 /** The block type the Focus app stores for a break. */
 const BREAK_BLOCK = 0;
 
-/** Reads only the two focus KV keys through DataFn's authenticated HTTP handler. */
+type TimerType = CurrentFocusSession['type'];
+
+interface RunningSnapshot {
+  id: string;
+  type: TimerType;
+  startedAt: Date;
+  /** The planned length in seconds, or null for an open-ended timer. */
+  duration: number | null;
+}
+
+/** Reads the running session, or null when none is running or its time is over. */
 export async function readCurrentFocusSession(
   request: Request,
   services: Pick<InterfaceApiServices, 'getSyncServer'>
 ): Promise<CurrentFocusSession | null> {
+  const [storedSnapshot, storedItems] = await queryFocusKv(request, services);
+  const snapshot = kvValue(storedSnapshot);
+  if (snapshot == null) return null;
+  if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
+  if (!isRecord(snapshot)) throw invalidSnapshot();
+  const session = runningSnapshot(snapshot);
+  if (session === null) return null;
+  const deadline = sessionDeadline(snapshot, session);
+  if (deadline !== undefined && deadline <= Date.now()) return null;
+  const focusItems = kvValue(storedItems);
+  if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
+  return {
+    id: session.id,
+    type: session.type,
+    startedAt: session.startedAt.toISOString(),
+    plannedDurationSeconds: session.duration,
+    focusItemIds: activeFocusItemIds(focusItems, session.id)
+  };
+}
+
+/** Queries only the two focus KV keys through DataFn's authenticated HTTP handler. */
+async function queryFocusKv(
+  request: Request,
+  services: Pick<InterfaceApiServices, 'getSyncServer'>
+): Promise<unknown[]> {
   const server = await services.getSyncServer();
   const response = await server.router.handle(new Request(new URL('/datafn/query', request.url), {
     method: 'POST',
@@ -34,42 +69,32 @@ export async function readCurrentFocusSession(
     })))
   }));
   const envelope: unknown = await response.json().catch(() => null);
-  const unavailable = { code: 'focus_session_unavailable', message: 'Unable to read the focus session.' };
   if (!response.ok) {
     const retryAfter = response.headers.get('retry-after');
-    throw { ...unavailable, details: { status: response.status, ...(retryAfter ? { retryAfter } : {}) } };
+    throw unavailableSession({ status: response.status, ...(retryAfter ? { retryAfter } : {}) });
   }
   if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.result) ||
     envelope.result.length !== FOCUS_SESSION_KV_KEYS.length) {
-    throw unavailable;
+    throw unavailableSession();
   }
-  const snapshot = kvValue(envelope.result[0]);
-  if (snapshot == null) return null;
-  if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
-  if (!isRecord(snapshot)) throw invalidSnapshot();
+  return envelope.result;
+}
+
+/** Validates the saved fields of a running session, or returns null when none is running. */
+function runningSnapshot(snapshot: Record<string, unknown>): RunningSnapshot | null {
   const { currentSessionId: id, isSessionRunning, start, type, plannedDuration } = snapshot;
   if (isSessionRunning != null && typeof isSessionRunning !== 'boolean') throw invalidSnapshot();
   if (isSessionRunning !== true || id == null || id === '') return null;
-  if (typeof id !== 'string') throw invalidSnapshot();
   const startedAt = resolveSessionDate(start);
-  const duration = type === 'COUNTUP' ? null : storedNumber(plannedDuration);
-  const deadline = sessionDeadline(snapshot, startedAt, duration);
-  if (deadline !== undefined && deadline <= Date.now()) return null;
-  const focusItems = kvValue(envelope.result[1]);
-  if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
-  if (!startedAt ||
-    (type !== 'COUNTDOWN' && type !== 'COUNTUP' && type !== 'PREDEFINED_INTERVALS') ||
-    (duration !== null && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) ||
-    (type !== 'COUNTUP' && duration === null)) {
-    throw invalidSnapshot();
-  }
-  return {
-    id,
-    type,
-    startedAt: startedAt.toISOString(),
-    plannedDurationSeconds: duration,
-    focusItemIds: activeFocusItemIds(focusItems, id)
-  };
+  if (typeof id !== 'string' || !startedAt || !isTimerType(type)) throw invalidSnapshot();
+  if (type === 'COUNTUP') return { id, type, startedAt, duration: null };
+  const duration = usableSeconds(storedNumber(plannedDuration));
+  if (duration === undefined) throw invalidSnapshot();
+  return { id, type, startedAt, duration };
+}
+
+function isTimerType(value: unknown): value is TimerType {
+  return value === 'COUNTDOWN' || value === 'COUNTUP' || value === 'PREDEFINED_INTERVALS';
 }
 
 /**
@@ -85,23 +110,24 @@ export async function readCurrentFocusSession(
  * length instead.
  */
 function sessionDeadline(
-  { type, end, totalIdle, composition, intervals, currentBlockId }: Record<string, unknown>,
-  startedAt: Date | undefined,
-  duration: unknown
+  { end, totalIdle, composition, intervals, currentBlockId }: Record<string, unknown>,
+  { type, startedAt, duration }: RunningSnapshot
 ): number | undefined {
   if (type === 'COUNTUP') return;
   const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
   const isTargetCountdown = type === 'COUNTDOWN' && isTargetFocus;
   if (isTargetCountdown && isBreakRunning(intervals, currentBlockId)) return;
-  if ((type === 'PREDEFINED_INTERVALS' || isTargetCountdown) && startedAt) {
-    const seconds = intervalSeconds(intervals) ?? (isTargetFocus ? usableSeconds(duration) : undefined);
-    if (seconds !== undefined) {
-      const idle = storedNumber(totalIdle);
-      const idleSeconds = typeof idle === 'number' && Number.isFinite(idle) ? idle : 0;
-      return startedAt.getTime() + (seconds + idleSeconds) * 1000;
-    }
-  }
-  return isTargetFocus ? undefined : resolveSessionDate(end)?.getTime();
+  const plannedSeconds = isTargetFocus ? duration : null;
+  const seconds = type === 'PREDEFINED_INTERVALS' || isTargetCountdown
+    ? intervalSeconds(intervals) ?? plannedSeconds
+    : null;
+  if (seconds === null) return resolveSessionDate(end)?.getTime();
+  return startedAt.getTime() + (seconds + idleSeconds(totalIdle)) * 1000;
+}
+
+function idleSeconds(totalIdle: unknown): number {
+  const idle = storedNumber(totalIdle);
+  return typeof idle === 'number' && Number.isFinite(idle) ? idle : 0;
 }
 
 /** Whether the block the timer is on is a break, as the app decides it. */
@@ -151,6 +177,14 @@ function activeFocusItemIds(value: unknown, sessionId: string): string[] | null 
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function unavailableSession(details?: { status: number; retryAfter?: string }) {
+  return {
+    code: 'focus_session_unavailable',
+    message: 'Unable to read the focus session.',
+    ...(details ? { details } : {})
+  };
 }
 
 function invalidSnapshot() {

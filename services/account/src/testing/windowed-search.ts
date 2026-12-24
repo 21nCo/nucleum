@@ -18,6 +18,10 @@ function windowAround(at: number) {
   return { field: 'dateUnix', storage: 'unix-ms', range: { start: at - hour, end: at + hour } };
 }
 
+function sortIds(values: string[]) {
+  return [...values].sort((a, b) => a.localeCompare(b));
+}
+
 const filters = { task: { isChecked: { eq: false } } };
 const cases = [
   { name: 'filtered task', search: { filters, temporal: windowAround(insideAt) }, expected: [ids.note, ids.inside] },
@@ -56,13 +60,13 @@ export async function assertWindowedSearchMatchesCookie(
     const response = await postJson(handle, '/datafn/search', headers, { query: marker, ...search });
     await expectPostOk(response);
     const { result } = await response.json() as { result: { results: { id: string }[] } };
-    return result.results.map(({ id }) => id).sort();
+    return sortIds(result.results.map(({ id }) => id));
   };
   for (const scope of ['nucleum:read', 'nucleum:*']) {
     const headers = await createAppKey(handleAuth, owner, [scope]);
     for (const { name, search, expected } of cases) {
-      assert.deepEqual(await find(headers, search), [...expected].sort(), `${scope}: ${name}`);
-      assert.deepEqual(await find(owner, search), [...expected, ids.kv].sort(), `cookie: ${name}`);
+      assert.deepEqual(await find(headers, search), sortIds(expected), `${scope}: ${name}`);
+      assert.deepEqual(await find(owner, search), sortIds([...expected, ids.kv]), `cookie: ${name}`);
     }
   }
 }

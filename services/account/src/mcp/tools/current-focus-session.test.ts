@@ -526,6 +526,9 @@ describe(toolName, () => {
       { name: 'non-object snapshot', app: 'pointron', snapshot: 'test-invalid-snapshot', error: { code: 'invalid_focus_session' } },
       { name: 'non-boolean running flag', app: 'pointron', snapshot: { isSessionRunning: 'true' }, error: { code: 'invalid_focus_session' } },
       { name: 'timestamp that cannot be converted', app: 'pointron', snapshot: { ...running, start: [{ toString: null }], type: 'COUNTUP' }, error: { code: 'invalid_focus_session' } },
+      { name: 'timestamp in an array', app: 'pointron', snapshot: { ...running, start: [startedAt], type: 'COUNTUP' }, error: { code: 'invalid_focus_session' } },
+      { name: 'invalid start with a past end', app: 'pointron', snapshot: { ...running, start: 'invalid-date', type: 'COUNTDOWN', plannedDuration: 60, end: startedAt }, error: { code: 'invalid_focus_session' } },
+      { name: 'invalid planned length with a past end', app: 'nucleum', snapshot: { ...running, type: 'COUNTDOWN', plannedDuration: -1, end: startedAt }, error: { code: 'invalid_focus_session' } },
       { name: 'non-string running session ID', app: 'pointron', snapshot: { ...running, currentSessionId: 5 }, error: { code: 'invalid_focus_session' } }
     ])('classifies $name', async ({ app, snapshot, items, error }) => {
       if (snapshot !== undefined) await seedKv(sessionKey, snapshot, owner, handle);
