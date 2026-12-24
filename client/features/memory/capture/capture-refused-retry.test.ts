@@ -284,11 +284,17 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
   );
 
   it("Markdown files until every started save has ended", async () => {
-    let finish = () => {};
+    let isSecondStored = false;
     mocks.insertNodes
       .mockRejectedValueOnce(new NoteNotStoredError({ ok: false }))
       .mockImplementationOnce(
-        (nodes) => new Promise((resolve) => (finish = () => resolve(nodes)))
+        (nodes) =>
+          new Promise((resolve) =>
+            setTimeout(() => {
+              isSecondStored = true;
+              resolve(nodes);
+            })
+          )
       );
     const files = ["one.md", "two.md"].map((name) => ({
       file: Object.assign(new File(["fake"], name), {
@@ -296,14 +302,12 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
       }),
       contentType: NodeType.NODULAR_MARKDOWN
     }));
-    const saving = captureStore.saveMultipleFiles(files);
-    const refused = expect(saving).rejects.toBeInstanceOf(NoteNotStoredError);
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(captureStore.get().isSaving).toBe(true);
 
-    finish();
-    await refused;
+    await expect(captureStore.saveMultipleFiles(files)).rejects.toBeInstanceOf(
+      NoteNotStoredError
+    );
 
+    expect(isSecondStored).toBe(true);
     expect(captureStore.get().isSaving).toBe(false);
   });
 
