@@ -274,7 +274,7 @@ const urlMap = [
     customMessage:
       "Preview not available for this Figma URL. Please use the embed URL instead.",
     convertToEmbedUrl: (url: string) => {
-      const embedUrl = url.replace(
+      const embedUrl = new URL(url.trim()).href.replace(
         /^https?:\/\/(?:www\.|)?figma\.com/,
         "https://embed.figma.com"
       );
@@ -335,6 +335,16 @@ export function resolveUrlData(url: string) {
       ? !!safe.href && x.domain.test(safe.href)
       : safe.host === x.domain || safe.host.endsWith("." + x.domain)
   );
+}
+
+/**
+ * The embed link to save for a Figma file link, which loads in a live
+ * preview. Every other link, also one that is already a Figma embed link, is
+ * returned as it was passed.
+ */
+export function resolveFigmaEmbedUrl(url: string): string {
+  if (!isHostnameMatch(url.trim(), "figma.com")) return url;
+  return resolveUrlData(url)?.convertToEmbedUrl?.(url) ?? url;
 }
 
 /**

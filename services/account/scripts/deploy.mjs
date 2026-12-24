@@ -107,7 +107,7 @@ function verifyDevTip() {
     console.error('Could not read the current dev commit.');
     process.exit(1);
   }
-  if (result.stdout.split('\t', 1)[0] !== process.env.GITHUB_SHA) {
+  if (!result.stdout.split('\n').includes(`${process.env.GITHUB_SHA}\trefs/heads/dev`)) {
     console.error('Dev moved. Deploy from the current dev commit.');
     process.exit(1);
   }

@@ -103,8 +103,7 @@
   }
 
   async function onSave() {
-    await captureStore.save();
-    reset();
+    if (await captureStore.save()) reset();
   }
 
   function reset() {
@@ -133,8 +132,7 @@
   }
 
   async function handleCapture(e: Event) {
-    await captureStore.handleCapture(e);
-    reset();
+    if (await captureStore.handleCapture(e)) reset();
   }
 
   function focusWriter() {

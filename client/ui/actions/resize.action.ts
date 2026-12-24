@@ -213,11 +213,18 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
     return [line, pill];
   }
 
-  /** Moves a following grip pill to the pointer along the edge. */
-  function followPointer(handle: HTMLDivElement, event: MouseEvent) {
+  /**
+   * Moves a following grip pill to the pointer along the edge. A caller that
+   * changes the node's size passes bounds it read before that change, so the
+   * browser does not have to lay out the page again.
+   */
+  function followPointer(
+    handle: HTMLDivElement,
+    event: MouseEvent,
+    bounds: DOMRect = handle.getBoundingClientRect()
+  ) {
     const pill = handle.querySelector<HTMLElement>("[data-follow]");
     if (!pill) return;
-    const bounds = handle.getBoundingClientRect();
     const isVertical =
       handle.dataset.edge === "left" || handle.dataset.edge === "right";
     const length = isVertical ? bounds.height : bounds.width;
@@ -300,6 +307,11 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
     let newWidth = startWidth;
     let newHeight = startHeight;
 
+    const activeHandle = handles.find(
+      (handle) => handle.dataset.edge === activeEdge
+    );
+    const handleBounds = activeHandle?.getBoundingClientRect();
+
     switch (activeEdge) {
       case "left":
         newWidth = Math.max(minWidth, Math.min(maxWidth, startWidth - dx));
@@ -319,10 +331,7 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (
         break;
     }
 
-    const activeHandle = handles.find(
-      (handle) => handle.dataset.edge === activeEdge
-    );
-    if (activeHandle) followPointer(activeHandle, e);
+    if (activeHandle) followPointer(activeHandle, e, handleBounds);
 
     if (onResize) {
       if (newHeight === 0) return;

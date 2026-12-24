@@ -65,6 +65,13 @@ export type ICaptureCapture = ICaptureBase;
 type IResourcePropertiesForCapture = IResource & IResourceShareable;
 export type ICapture = ICaptureBase & IResourcePropertiesForCapture;
 
+/** A finished recording whose note was not stored, kept so it can be saved again. */
+export type IUnsavedRecording = {
+  data: Blob;
+  duration: number;
+  thumbnailBlob?: Blob;
+};
+
 export type IActiveCapture = IActiveResource &
   ICapture & {
     isEmpty?: boolean;
@@ -77,6 +84,9 @@ export type IActiveCapture = IActiveResource &
     linkQueryParam?: string | null;
     expandedType?: IRecordId | null;
     isProcessingClipboard?: boolean;
+    unsavedRecording?: IUnsavedRecording;
+    /** Files chosen in the upload view and not saved yet. A single file is here once its note was not stored. */
+    selectedFiles?: IMultiFileCaptureData;
   };
 
 export type ICaptureLink = {
@@ -89,8 +99,15 @@ export type ICaptureLink = {
   tags?: IRecordId[];
 };
 
+export type ICaptureFile = {
+  file: File;
+  contentType: NodeType;
+  /** The file's note once it is stored, so that saving the files again skips it. */
+  savedNode?: { id: IRecordId };
+};
+
 export type IMultiFileCaptureData = {
-  files: { file: File; contentType: NodeType }[];
+  files: ICaptureFile[];
   totalCount: number;
   sizeExceededCount: number;
 };

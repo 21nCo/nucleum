@@ -95,8 +95,9 @@ commit, `two_factor_enrollments`. Deploys check every selected region's
 DataFn and AuthFn database URL variables before migrating any region, and
 stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
-string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
-(the user may be followed by a colon and a password) with exactly one host, a
+string, so the URL must be
+`postgres://<user>:<password>@<host>[:<port>]/<database>`
+(the password and its colon may be left out) with exactly one host, a
 user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
 no percent-encoding), no control character in the user or password, and no
 fragment. The only query parameters accepted are `sslmode`,
@@ -205,6 +206,8 @@ An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
 permanently deleted `file` records, and runs the purges of deleted accounts.
 
+Deleting an account also removes its public links.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from
@@ -227,8 +230,16 @@ require a full-app-scope AuthFn session (`actorId` as the billing subject;
 cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
 regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
 the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
-403, because the pinned BillFn has no refund authorization of its own. Webhook
-bodies over 256 KiB answer 413 before signature verification.
+403, because the pinned BillFn has no refund authorization of its own. Checkout
+and plan changes are not open to customers yet: `/billfn/checkouts` answers 403
+for every price in the catalog, and `/billfn/subscriptions/change` always does.
+Webhook bodies over 256 KiB answer 413 before signature verification.
+
+The plans and prices are in `src/billing/catalog/catalog.ts`. The table
+`billing_discount_tiers` holds the first-purchase discount of each account that
+has one. `tsx scripts/import-discount-tiers.ts <legacy-tier-export.json>` loads it
+for the region that `DATABASE_URL` names, prints counts only, and changes nothing
+on a second run. No deploy runs it.
 
 BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
 `drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
@@ -361,7 +372,10 @@ domains. For the default `insouth` region:
 https://account-insouth-local.<product-domain> -> localhost:8787
 ```
 
-`dev:local` reads `services/account/.env.local`. For OTP testing, keep
+`dev:local` reads `services/account/.env.local`. A remote database URL must
+request verified TLS, normally with `sslmode=verify-full`; for local
+development, use a Postgres on `127.0.0.1`, as in `.env.example`. For OTP
+testing, keep
 `ACCOUNT_EMAIL_LOCAL_DELIVERY=true` if you want local outbox/console delivery
 instead of real SendFn delivery.
 
@@ -683,11 +697,14 @@ Pointron from the same commit. Each stage starts after the previous one
 succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,
 and `euwest`. Account releases must serve the existing frontends during the rollout.
 
-The dev phases check the current `dev` commit before writing. To retry, re-run
-the latest workflow run or start a fresh one; a run whose commit is no longer
-the `dev` head stops before it writes. Standalone manual dev frontend deploys
-share the rollout lock and check the current dev commit and AuthFn client
-version. Pre and live runs do not take that lock.
+A queued run whose commit is no longer the `dev` tip when it starts skips every
+deploy stage with a notice and deploys nothing. The dev phases also check the
+current `dev` commit before writing, so a run fails if `dev` moves during the
+rollout. Use the coordinated workflow for dev releases, and start a fresh run if
+the current `dev` commit has no active or successful rollout.
+Standalone manual dev frontend deploys share the rollout lock and check the
+current dev commit and AuthFn client version. Pre and live runs do not take that
+lock.
 
 `deploy:dev` refuses to migrate or deploy unless this workflow runs it on `dev`
 with `--phase=migrate` or `--phase=workers`. To check a build locally, use:
