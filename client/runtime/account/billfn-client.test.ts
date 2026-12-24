@@ -254,6 +254,40 @@ describe("mapEntitlementsToUserPlan", () => {
       )
     ).toThrow("Unknown BillFn plan key: fake-plan");
   });
+
+  it.each([
+    {
+      name: "a running trial",
+      status: "trialing",
+      grantStatus: "active",
+      grant: { id: "fake-trial", kind: "trial", expiresAt: EXPIRES_AT }
+    },
+    {
+      name: "an ended trial",
+      status: "inactive",
+      grantStatus: "expired",
+      grant: undefined
+    }
+  ] as const)(
+    "refuses $name of a plan the catalog no longer names",
+    ({ status, grantStatus, grant }) => {
+      const data = entitlementsOf(
+        {
+          planKey: "fake-plan",
+          status,
+          grant,
+          sourceEventId: "grant:fake-trial"
+        },
+        {
+          grants: [{ ...grantOf("trial", grantStatus), planKey: "fake-plan" }]
+        }
+      );
+
+      expect(() => mapEntitlementsToUserPlan(data, catalog)).toThrow(
+        "Unknown BillFn plan key: fake-plan"
+      );
+    }
+  );
 });
 
 describe("createNucleumBillFnClient", () => {

@@ -60,7 +60,7 @@ export function doesEntitlementGrantAccess(status: EntitlementStatus): boolean {
  * Maps an account's BillFn entitlements to the app's plan. The plan type comes
  * from the metadata the account service puts on each catalog plan. Returns
  * `undefined` for an account that never had a plan, and throws for a plan key
- * whose type the catalog does not name.
+ * whose type the catalog does not name, also when a trial supplies it.
  */
 export function mapEntitlementsToUserPlan(
   data: BillFnEntitlements,
@@ -68,6 +68,17 @@ export function mapEntitlementsToUserPlan(
 ): EntitledUserPlan | undefined {
   const { entitlements } = data;
   if (!entitlements) return undefined;
+  const catalogPlan = catalog.plans.find(
+    ({ planKey }) => planKey === entitlements.planKey
+  );
+  const planType = catalogPlan?.metadata?.planType;
+  if (
+    !catalogPlan ||
+    (planType !== PlanType.CLOUD_SYNC && planType !== PlanType.NUCLEUS)
+  ) {
+    throw new Error(`Unknown BillFn plan key: ${entitlements.planKey}`);
+  }
+
   const expiresAt = toDate(entitlements.expiresAt);
   const entitlement = {
     entitlementStatus: entitlements.status,
@@ -84,16 +95,6 @@ export function mapEntitlementsToUserPlan(
     };
   }
 
-  const catalogPlan = catalog.plans.find(
-    ({ planKey }) => planKey === entitlements.planKey
-  );
-  const planType = catalogPlan?.metadata?.planType;
-  if (
-    !catalogPlan ||
-    (planType !== PlanType.CLOUD_SYNC && planType !== PlanType.NUCLEUS)
-  ) {
-    throw new Error(`Unknown BillFn plan key: ${entitlements.planKey}`);
-  }
   const subscription =
     !entitlements.grant &&
     data.subscription?.planKey === entitlements.planKey
