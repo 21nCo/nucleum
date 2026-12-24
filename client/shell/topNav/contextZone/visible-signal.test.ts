@@ -355,6 +355,62 @@ describe("signalWhileVisible", () => {
   });
 });
 
+describe("a change that DataFn reads record by record", () => {
+  const recordSaved = { ...nodeSaved, action: "merge", ids: ["node:a"] };
+  const rows = (label: string) => [{ id: "node:a", label }] as any;
+
+  it("stays due until its read ends, however long that takes", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    view.source.emit(rows("optimistic"));
+    await nextFrame();
+    await nextFrame();
+    view.change(recordSaved);
+    await nextFrame();
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+    view.isVisible.set(true);
+    await nextFrame();
+    expect(view.source.readers.size).toBe(1);
+  });
+
+  it("lets go when covered between that read's end and the queued one", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    await nextFrame();
+    view.change(recordSaved);
+    await nextFrame();
+    view.source.emit(rows("b"));
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+  });
+
+  it("is no longer due once its value has arrived", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    await nextFrame();
+    view.source.emit(rows("b"));
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(1);
+  });
+
+  it("counts records held by id, and no record the view does not show", async () => {
+    const byId = follow({ "node:a": { label: "a" } } as any);
+    byId.change(recordSaved);
+    await nextFrame();
+    byId.isVisible.set(false);
+    expect(byId.source.readers.size).toBe(0);
+
+    const other = follow(rows("a"));
+    other.change({ ...recordSaved, ids: ["node:other"] });
+    await nextFrame();
+    other.isVisible.set(false);
+    expect(other.source.readers.size).toBe(1);
+  });
+});
+
 describe("untilVisible", () => {
   it("waits for the view, or for the abort", async () => {
     const isVisible = writable(false);

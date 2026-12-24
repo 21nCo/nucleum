@@ -56,13 +56,14 @@
     $appStore.product === Product.POINTRON ||
       $appStore.product === Product.NUCLEUM
   );
-  const focusSessionStore = $derived.by(() =>
-    toSvelteStore<any[]>(
+  const focusSessionStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore<any[]>(
       isFocusProduct
         ? signalWhileVisible<any>(
             () =>
               datafn.sessionLog.signal({
-                temporal: time.day("startUnix", dayDate),
+                temporal: time.day("startUnix", day),
                 select: ["*", "objective.*", "task.*", "session.*"],
                 sort: ["-startUnix"]
               }),
@@ -78,45 +79,49 @@
           )
         : datafn.emptySignal([]),
       { initialData: [] }
-    )
-  );
-  const createdActivityStore = $derived.by(() =>
-    toSvelteStore(
-      signalWhileVisible(() => createCreatedActivitySignal(dayDate), {
+    );
+  });
+  const createdActivityStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore(
+      signalWhileVisible(() => createCreatedActivitySignal(day), {
         isVisible,
         resources: resolveCreatedActivityResources()
       }),
       { initialData: [] }
-    )
-  );
-  const deletedActivityStore = $derived.by(() =>
-    toSvelteStore(
-      signalWhileVisible(() => createDeletedActivitySignal(dayDate), {
+    );
+  });
+  const deletedActivityStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore(
+      signalWhileVisible(() => createDeletedActivitySignal(day), {
         isVisible,
         resources: resolveCreatedActivityResources()
       }),
       { initialData: [] }
-    )
-  );
-  const accessLogStore = $derived.by(() =>
-    toSvelteStore<AccessLogRecord[]>(
+    );
+  });
+  const accessLogStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore<AccessLogRecord[]>(
       signalWhileVisible<any>(
         () =>
           datafn.accessLog.signal({
-            temporal: time.day("createdAt", dayDate),
+            temporal: time.day("createdAt", day),
             sort: ["-createdAt"]
           }),
         { isVisible, resources: [Resource.accessLog] }
       ),
       { initialData: [] }
-    )
-  );
-  const accessLogLabelStore = $derived.by(() =>
-    toSvelteDataStore(
+    );
+  });
+  const accessLogLabelStore = $derived.by(() => {
+    const ids = resolveAccessLogResourceIds($accessLogStore.data);
+    return toSvelteDataStore(
       signalWhileVisible<any>(
         () =>
           datafn.recordsByIdsSignal({
-            ids: resolveAccessLogResourceIds($accessLogStore.data),
+            ids,
             selectByResource: {
               [Resource.collection]: ["id", "label"],
               [Resource.event]: ["id", "label", "event"],
@@ -143,8 +148,8 @@
         }
       ),
       { initialData: {} as LabelRecordById }
-    )
-  );
+    );
+  });
   const focusLogs = $derived.by(() =>
     $focusSessionStore.data.map((log: any) => ({
       action: `○ Focus`,

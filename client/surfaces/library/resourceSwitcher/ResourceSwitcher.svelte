@@ -95,13 +95,14 @@
       )
     ];
   });
-  const countStore = $derived.by(() =>
-    toSvelteDataStore(
+  const countStore = $derived.by(() => {
+    const countedResources = isShowCount ? countResources : [];
+    return toSvelteDataStore(
       signalWhileVisible(
         () =>
           datafn.resourceCountsSignal(
             {
-              resources: isShowCount ? countResources : [],
+              resources: countedResources,
               queriesByResource: {
                 [Resource.node]: {
                   filters: {
@@ -122,8 +123,8 @@
         { isVisible, resources: countResources }
       ),
       { initialData: {} }
-    )
-  );
+    );
+  });
 
   function resolveCount(resource: Resource) {
     const countResource =

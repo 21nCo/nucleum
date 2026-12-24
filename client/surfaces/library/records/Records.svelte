@@ -105,15 +105,16 @@
       )
       .map((item) => item.id.toString())
   );
-  const collectionCountsStore = $derived.by(() =>
-    toSvelteDataStore(
+  const collectionCountsStore = $derived.by(() => {
+    const ids = collectionIds;
+    return toSvelteDataStore(
       signalWhileVisible(
         () =>
           datafn.relationCountsSignal(
             {
               resource: Resource.collection,
               relation: "items",
-              ids: collectionIds,
+              ids,
               targetFilters: {
                 isArchived: { $ne: true },
                 trashedAt: { $is_null: true },
@@ -128,8 +129,8 @@
         }
       ),
       { initialData: {} }
-    )
-  );
+    );
+  });
 
   function asNodeThumb(item: RecordItem): INodeThumb {
     return item as INodeThumb;

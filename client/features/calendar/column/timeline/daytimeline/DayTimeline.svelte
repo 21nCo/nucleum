@@ -28,13 +28,14 @@
   } = $props();
 
   const isVisible = resolveHostVisibility();
-  const sessionStore = $derived.by(() =>
-    toSvelteStore<ISessionThumb[]>(
+  const sessionStore = $derived.by(() => {
+    const temporal = time.day("startUnix", date);
+    return toSvelteStore<ISessionThumb[]>(
       signalWhileVisible<any>(
         () =>
           datafn.session.signal({
             select: ["*", "items.*#"],
-            temporal: time.day("startUnix", date),
+            temporal,
             sort: ["startUnix"]
           }),
         {
@@ -43,8 +44,8 @@
         }
       ),
       { initialData: [] }
-    )
-  );
+    );
+  });
   const eventStore = $derived(
     createCalendarEventsStore<ICalendarEvent>(
       datafn.temporal.resolveRangeSync({ scale: "day", at: date }),

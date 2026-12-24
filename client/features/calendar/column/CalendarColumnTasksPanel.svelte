@@ -30,19 +30,16 @@
   let isInSelectionMode = $state(false);
   const isVisible = resolveHostVisibility();
 
-  const taskStore = $derived.by(() =>
-    toSvelteStore(
+  const taskStore = $derived.by(() => {
+    const temporal = time.day("dateUnix", date);
+    return toSvelteStore(
       signalWhileVisible(
-        () =>
-          datafn.task.signal({
-            temporal: time.day("dateUnix", date),
-            select: ["*", "objective.*"]
-          }),
+        () => datafn.task.signal({ temporal, select: ["*", "objective.*"] }),
         { isVisible, resources: [Resource.task, Resource.objective] }
       ),
       { initialData: [] }
-    )
-  );
+    );
+  });
 
   const multiSelectContext = $derived({
     resource: Resource.task,

@@ -41,13 +41,14 @@
   } = $props();
   const isVisible = resolveHostVisibility();
   let selectedId = $state<string | undefined>(undefined);
-  const sessionStore = $derived.by(() =>
-    toSvelteStore<ISessionThumb[]>(
+  const sessionStore = $derived.by(() => {
+    const temporal = time.day("startUnix", date);
+    return toSvelteStore<ISessionThumb[]>(
       signalWhileVisible<any>(
         () =>
           datafn.session.signal({
             select: ["*", "items.*#"],
-            temporal: time.day("startUnix", date),
+            temporal,
             sort: ["startUnix"],
             metadata: {
               includeTrashed: true,
@@ -60,8 +61,8 @@
         }
       ),
       { initialData: [] }
-    )
-  );
+    );
+  });
   const sessions = $derived.by(() =>
     $sessionStore.data.map((session) => ({
       ...session,

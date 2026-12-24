@@ -70,19 +70,17 @@
     refreshTick;
     if (!isExpandableSubTypes || isConstrainedWidth) return undefined;
     const groupField = resolveGroupField(resource);
+    const filters = {
+      ...resolveBaseFilters(),
+      ...(resource === Resource.node ? { metaType: { $is_empty: true } } : {})
+    };
+    const metadata = resolveQueryMetadata();
     return toSvelteStore<{ groups?: any[] }>(
       signalWhileVisible<any>(
         () =>
           datafn.table(resource).signal({
-            filters: {
-              ...resolveBaseFilters(),
-              ...(resource === Resource.node
-                ? {
-                    metaType: { $is_empty: true }
-                  }
-                : {})
-            },
-            metadata: resolveQueryMetadata(),
+            filters,
+            metadata,
             groupBy: [groupField],
             aggregations: { total: { op: "count", field: "*" } }
           }),

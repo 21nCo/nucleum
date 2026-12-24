@@ -203,23 +203,25 @@
     metadata: resolveQueryMetadata(),
     sort: [...resolveSort(listQuery.resource), "id"]
   }));
-  const recordStore = $derived.by(() =>
-    toSvelteStore(
+  const recordStore = $derived.by(() => {
+    const { resource } = listQuery;
+    const request = listRequest;
+    return toSvelteStore(
       signalWhileVisible(
         () =>
-          datafn.table(listQuery.resource).signal({
-            ...listRequest,
+          datafn.table(resource).signal({
+            ...request,
             limit: PAGED_LIST_PAGE_SIZE
           }),
         {
           isVisible,
-          resources: resolveLibraryReadResources(listQuery.resource),
+          resources: resolveLibraryReadResources(resource),
           isCatchingUp
         }
       ),
       { initialData: [] as any[] }
-    )
-  );
+    );
+  });
   /** Later pages of the current list query; a new query starts a fresh pager. */
   const recordPager = $derived.by(() => {
     const table = datafn.table(listQuery.resource);
@@ -287,49 +289,46 @@
       rect && rect.top < window.innerHeight + 100 && rect.bottom > -100
     );
   }
-  const starredStore = $derived.by(() =>
-    !canStarLibraryResource(listQuery.resource)
-      ? readable({ data: [] as any[] })
-      : toSvelteStore(
-          signalWhileVisible(
-            () =>
-              datafn.table(listQuery.resource).signal({
-                select: resolveExpandedSelect(listQuery.resource),
-                filters: {
-                  ...listQuery.filters,
-                  isStarred: true
-                },
-                metadata: resolveQueryMetadata(),
-                sort: resolveSort(listQuery.resource)
-              }),
-            {
-              isVisible,
-              resources: resolveLibraryReadResources(listQuery.resource)
-            }
-          ),
-          { initialData: [] as any[] }
-        )
-  );
+  const starredStore = $derived.by(() => {
+    const { resource } = listQuery;
+    if (!canStarLibraryResource(resource))
+      return readable({ data: [] as any[] });
+    const query = {
+      select: resolveExpandedSelect(resource),
+      filters: { ...listQuery.filters, isStarred: true },
+      metadata: resolveQueryMetadata(),
+      sort: resolveSort(resource)
+    };
+    return toSvelteStore(
+      signalWhileVisible(() => datafn.table(resource).signal(query), {
+        isVisible,
+        resources: resolveLibraryReadResources(resource)
+      }),
+      { initialData: [] as any[] }
+    );
+  });
   const countQuery = $derived.by(() => listQuery);
   /** Counted by DataFn (count: true) rather than by downloading every row. */
-  const countStore = $derived.by(() =>
-    toSvelteStore(
+  const countStore = $derived.by(() => {
+    const { resource } = countQuery;
+    const query = resolveCountQuery(countQuery.filters);
+    return toSvelteStore(
       signalWhileVisible(
         () =>
           datafn.resourceCountsSignal(
             {
-              resources: [countQuery.resource],
+              resources: [resource],
               queriesByResource: {
-                [countQuery.resource]: resolveCountQuery(countQuery.filters)
+                [resource]: query
               }
             },
             datafnHeavyComputedSignalOptions
           ),
-        { isVisible, resources: [countQuery.resource] }
+        { isVisible, resources: [resource] }
       ),
       { initialData: {} as Record<string, number> }
-    )
-  );
+    );
+  });
   const displayedData = $derived(
     isSearchActive
       ? isSearchResultPending

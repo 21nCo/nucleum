@@ -142,23 +142,20 @@
     sort: ["id"],
     ...(signalQuery.temporal ? { temporal: signalQuery.temporal } : {})
   }));
-  const taskStore = $derived.by(() =>
-    toSvelteStore(
-      signalWhileVisible(
-        () =>
-          datafn.task.signal({
-            ...taskQuery,
-            limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
-          }),
-        {
-          isVisible,
-          resources: [Resource.task, Resource.objective],
-          isCatchingUp
-        }
-      ),
+  const taskStore = $derived.by(() => {
+    const query = {
+      ...taskQuery,
+      limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
+    };
+    return toSvelteStore(
+      signalWhileVisible(() => datafn.task.signal(query), {
+        isVisible,
+        resources: [Resource.task, Resource.objective],
+        isCatchingUp
+      }),
       { initialData: [] as ITaskThumb[] }
-    )
-  );
+    );
+  });
   /** Later pages of the current query; a new query starts a fresh pager. */
   const taskPager = $derived.by(() => {
     const query = taskQuery;
@@ -468,6 +465,8 @@
     offset?: number;
   }) {
     if (params.query?.trim()) {
+      const offset = params.offset ?? 0;
+      const searchLimit = params.limit && offset + params.limit;
       const result = await datafn.search({
         query: params.query.trim(),
         resources: [Resource.task],
@@ -479,15 +478,15 @@
           ? { temporalByResource: { [Resource.task]: params.temporal } }
           : {}),
         select: ["*", "objective.*"],
-        limit: params.limit,
-        limitPerResource: params.limit,
+        limit: searchLimit,
+        limitPerResource: searchLimit,
         source: "auto",
         prefix: true,
         fuzzy: 0.2
       });
-      return (result.results?.map((entry: any) => entry.data) ?? []).filter(
-        resolveStatusFilter()
-      );
+      return (result.results?.map((entry: any) => entry.data) ?? [])
+        .filter(resolveStatusFilter())
+        .slice(offset, searchLimit);
     }
     const result = await datafn.task.query({
       select: ["*", "objective.*"],

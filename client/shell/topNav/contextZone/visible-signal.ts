@@ -40,16 +40,36 @@ function afterDatafnFrame(run: () => void) {
   return () => cancel();
 }
 
-function changedResources(event: {
+type ChangeEvent = {
   type: string;
   resource?: string;
+  action?: string;
+  ids?: unknown;
   context?: unknown;
-}) {
+};
+
+function changedResources(event: ChangeEvent) {
   if (event.type === "mutation_applied") return [event.resource];
   if (event.type !== "sync_applied") return [];
   const context = event.context as
     { resources?: string[]; reclonedResources?: string[] } | undefined;
   return [...(context?.resources ?? []), ...(context?.reclonedResources ?? [])];
+}
+
+/**
+ * Whether DataFn may answer `event` by re-reading only the changed records of
+ * `value`: a merge of records it lists, or holds by id. DataFn reports no
+ * state for such a read, and changes made meanwhile wait behind it.
+ */
+function canReadRecordsOnly(event: ChangeEvent, value: unknown) {
+  if (event.action !== "merge" || !Array.isArray(event.ids)) return false;
+  if (!value || typeof value !== "object") return false;
+  const shownIds = new Set(
+    Array.isArray(value)
+      ? value.flatMap((record) => [record?.id, record?.resourceId])
+      : Object.keys(value)
+  );
+  return event.ids.some((id) => shownIds.has(id));
 }
 
 /**
@@ -94,7 +114,8 @@ const CATCH_UP_CHECK_MS = 100;
  * DataFn re-reads a signal whenever its first reader returns, changed or not,
  * so a hidden view stays subscribed until one of `resources` changes and
  * only then lets go, before DataFn re-runs the query a frame later. A change
- * DataFn has not read yet when the view gets hidden counts too. Returning
+ * DataFn has not finished reading when the view gets hidden counts too, if
+ * another could wait behind it. Returning
  * then reads once, and returning with nothing changed reads nothing. DataFn
  * finishes a read in flight without a reader. A view that let go follows
  * again only after DataFn has handled the changes made so far, or those would
@@ -114,6 +135,10 @@ export function signalWhileVisible<T>(
   let isCatchingUp = false;
   let isHeld = false;
   let isReadDue = false;
+  /** The change that is due may be read without DataFn reporting that read. */
+  let isRecordReadDue = false;
+  /** That read has started, so the next value is its result. */
+  let isRecordReadRunning = false;
   let reported = resolveReportedState();
   let unfollow: (() => void) | undefined;
   let cancelReturn: (() => void) | undefined;
@@ -159,20 +184,29 @@ export function signalWhileVisible<T>(
     cancelReadDue?.();
     cancelReadDue = undefined;
     isReadDue = false;
+    isRecordReadDue = false;
+    isRecordReadRunning = false;
   }
 
   /**
    * Marks a change that DataFn has yet to read. It starts that read in the
-   * next frame, or after the read in flight, whose end `receive` hears of.
+   * next frame, or after the read in flight, whose end `receive` hears of. A
+   * read that DataFn does not report stays due until its value arrives.
    */
-  function expectRead() {
+  function expectRead(isRecordRead: boolean) {
     clearReadDue();
     isReadDue = true;
-    if (!isReading()) cancelReadDue = afterDatafnFrame(clearReadDue);
+    isRecordReadDue = isRecordRead;
+    if (isReading()) return;
+    cancelReadDue = afterDatafnFrame(() => {
+      if (isRecordReadDue && !isReading()) isRecordReadRunning = true;
+      else clearReadDue();
+    });
   }
 
   function receive(next: T) {
-    if (isReadDue && !isReading()) expectRead();
+    if (isReadDue && !isReading())
+      expectRead(isRecordReadDue && !isRecordReadRunning);
     if (!isShown && isSettled) {
       isHeld = true;
       return;
@@ -232,10 +266,11 @@ export function signalWhileVisible<T>(
     });
   }
 
-  function onChange() {
+  function onChange(event: ChangeEvent) {
     if (cancelReturn) followAfterChanges();
     else if (!unfollow) return;
-    else if (isShown) expectRead();
+    else if (isShown)
+      expectRead(isRecordReadDue || canReadRecordsOnly(event, source?.get()));
     else letGo();
   }
 
@@ -246,7 +281,7 @@ export function signalWhileVisible<T>(
       stopEvents();
       stopEvents = client.subscribe((event) => {
         if (changedResources(event).some((x) => x && resources.includes(x)))
-          onChange();
+          onChange(event);
       });
     });
     return () => {

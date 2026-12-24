@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { createRawSnippet, mount, unmount, type Component } from "svelte";
+import { createRawSnippet, type Component } from "svelte";
+import { createClassComponent } from "svelte/legacy";
 import type { Writable } from "svelte/store";
 import { page } from "$app/stores";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -84,8 +85,8 @@ let slowReads: Promise<void> | undefined;
 let slowSearches: Promise<void> | undefined;
 let isFailingReads = false;
 /**
- * The records every search finds, in the shape the lists read; the test server
- * cannot search itself.
+ * The records every search finds, up to the limit it asks for, in the shape
+ * the lists read; the test server cannot search itself.
  */
 let foundIds: string[] = [];
 let lastActivityAt = 0;
@@ -108,21 +109,27 @@ async function readsDuring(action: () => unknown) {
   return [...reads];
 }
 
-/** Mounts a view in the base page layer, as the shell does. */
+/**
+ * Mounts a view in the base page layer, as the shell does, and returns how to
+ * change its props.
+ */
 function renderInBasePage<Props extends Record<string, unknown>>(
   component: Component<Props>,
   props: Props
 ) {
+  let setProps = (_: Partial<Props>) => {};
   const children = createRawSnippet(() => ({
     render: () => "<div></div>",
     setup: (target) => {
-      const view = mount(component, { target, props });
-      return () => unmount(view);
+      const view = createClassComponent({ component, target, props });
+      setProps = (next) => view.$set(next);
+      return () => view.$destroy();
     }
   }));
   render(ContextZonePaneScope, {
     props: { id: "base", layer: ContextZoneLayer.BASE, children }
   });
+  return setProps;
 }
 
 /** Saves the open records once, as typing in them does. */
@@ -175,7 +182,8 @@ beforeEach(async () => {
       if (pathname.endsWith("/search")) {
         searches += 1;
         await slowSearches;
-        const results = foundIds.map((id) => ({
+        const { limit } = (await request.json()) as { limit?: number };
+        const results = foundIds.slice(0, limit).map((id) => ({
           resource: id.split(":")[0],
           id,
           score: 1,
@@ -598,7 +606,7 @@ it(
     datafnRuntime.set({ mode: "sync-direct" } as any);
     showLibrary({ resource: Resource.task });
     await screen.findByText("First");
-    foundIds = Array.from({ length: 50 }, (_, index) => `task:found-${index}`);
+    foundIds = Array.from({ length: 52 }, (_, index) => `task:found-${index}`);
     await search("Found");
     await vi.waitFor(
       () => expect(screen.getAllByText(/^Found/)).toHaveLength(50),
@@ -608,7 +616,6 @@ it(
     const row = screen.getByText("Found task:found-0");
     const before = searches;
 
-    foundIds = ["task:found-50", "task:found-51"];
     contextZone.setVisibleLayers(PAGE_LAYERS);
     scrollToEnd();
     await untilQuiet(SEARCH_DELAY_MS);
@@ -620,6 +627,86 @@ it(
     );
     expect(searches).toBe(before + 1);
     expect(row.isConnected).toBe(true);
+  }
+);
+
+it(
+  "follows the date of calendar tasks first shown under an open page",
+  { timeout: 30_000 },
+  async () => {
+    const nextDay = new Date(2026, 0, 16);
+    await datafn.task.mutate({
+      operation: "insert",
+      id: "task:next-day",
+      record: {
+        id: "task:next-day",
+        label: "Next day",
+        dateUnix: nextDay.getTime()
+      }
+    });
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    const setProps = renderInBasePage(
+      CalendarColumnTasksPanel as Component<any>,
+      { date: day }
+    );
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await screen.findByText("First");
+
+    setProps({ date: nextDay });
+    await screen.findByText("Next day");
+    expect(screen.queryByText("First")).toBeNull();
+  }
+);
+
+it(
+  "follows the filters of a task list first shown under an open page",
+  { timeout: 30_000 },
+  async () => {
+    await datafn.task.mutate({
+      operation: "insert",
+      id: "task:archived",
+      record: {
+        id: "task:archived",
+        label: "Archived",
+        dateUnix: 0,
+        isArchived: true
+      }
+    });
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    showLibrary({ resource: Resource.task });
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await screen.findByText("First");
+
+    openUrl("/library/task?archived=true");
+    await screen.findByText("Archived");
+    expect(screen.queryByText("First")).toBeNull();
+  }
+);
+
+it(
+  "reads nothing while covered when a save waits behind a slow record read",
+  { timeout: 30_000 },
+  async () => {
+    showLibrary({ resource: Resource.relation });
+    await screen.findByText("First");
+    await untilQuiet();
+    let finishReads = () => {};
+    slowReads = new Promise((resolve) => (finishReads = resolve));
+    reads = [];
+    await saveOnce("Draft 1");
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    await untilQuiet();
+    await saveOnce("Draft 2");
+    await untilQuiet();
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    expect(await readsDuring(() => finishReads())).toEqual([]);
+
+    const returning = await readsDuring(() =>
+      contextZone.setVisibleLayers(BASE_LAYERS)
+    );
+    expect(returning.length).toBeGreaterThan(0);
+    expect(new Set(returning).size).toBe(returning.length);
+    await screen.findByText("Draft 2");
   }
 );
 
