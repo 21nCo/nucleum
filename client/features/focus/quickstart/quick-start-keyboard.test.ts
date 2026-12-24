@@ -2,6 +2,8 @@ import "fake-indexeddb/auto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuickStartThumbnail from "./QuickStartThumbnail.svelte";
+import { focusableElements } from "@21n/ui/actions/focus-trap.action";
+import { setupFocusKeyboard } from "../../../../tests/utils/focus-keyboard";
 import {
   activeSession,
   currentFocusItem
@@ -26,31 +28,13 @@ vi.mock("@nucleum/datafn/datafn.store", async (original) => {
 
 const item = { id: "objective:fake_a", label: "Fake objective", color: 2 };
 
-const keys = ["Enter", " "];
-
-/** Presses a key as a browser does: unless prevented, Enter and Space click the focused button. */
-async function press(key: string) {
-  const target = document.activeElement as HTMLElement;
-  const isAllowed = await fireEvent.keyDown(target, { key });
-  if (isAllowed) target.closest("button")?.click();
-  await fireEvent.keyUp(target, { key });
-}
-
-/** Stands in for the app's global shortcut, which cancels a Space that reaches the window. */
-function cancelSpace(event: KeyboardEvent) {
-  if (event.key === " ") event.preventDefault();
-}
-
-/** The elements Tab visits, in order. */
-function tabStops() {
-  return Array.from(
-    document.querySelectorAll<HTMLElement>("button, [tabindex]")
-  ).filter((element) => element.tabIndex >= 0);
-}
+const keys = ["{Enter}", " "];
 
 let quickStart: ReturnType<typeof vi.spyOn>;
 let finishSession: ReturnType<typeof vi.spyOn>;
 let openResource: ReturnType<typeof vi.spyOn>;
+
+const user = setupFocusKeyboard();
 
 function renderRow(props: Record<string, unknown> = {}) {
   const { container } = render(QuickStartThumbnail, {
@@ -60,12 +44,6 @@ function renderRow(props: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  window.addEventListener("keydown", cancelSpace);
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }));
   vi.spyOn(activeSession as any, "persist").mockResolvedValue(undefined);
   mutate.mockReset().mockResolvedValue(undefined);
   quickStart = vi
@@ -80,24 +58,25 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.removeEventListener("keydown", cancelSpace);
   currentFocusItem.set(undefined);
   activeSession.shallowReset();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe("Quick Start list row", () => {
   it("is one tab stop", async () => {
     const row = renderRow();
 
-    expect(tabStops()).toEqual([row]);
+    expect(focusableElements(document.body)).toEqual([row]);
+    await user.tab();
+    expect(document.activeElement).toBe(row);
   });
 
   it.each(keys)("starts focus once with '%s'", async (key) => {
-    renderRow().focus();
+    renderRow();
 
-    await press(key);
+    await user.tab();
+    await user.keyboard(key);
 
     expect(quickStart).toHaveBeenCalledExactlyOnceWith(item.id);
     expect(finishSession).not.toHaveBeenCalled();
@@ -117,20 +96,21 @@ describe("Quick Start list row", () => {
       { isQuickStartOn: true, isSessionRunning: true, start: new Date() },
       { isPersist: false }
     );
-    const row = renderRow();
+    renderRow();
     await waitFor(() => expect(screen.getByText("Now")).toBeTruthy());
 
-    row.focus();
-    await press(key);
+    await user.tab();
+    await user.keyboard(key);
 
     expect(finishSession).toHaveBeenCalledExactlyOnceWith({ isClose: true });
     expect(quickStart).not.toHaveBeenCalled();
   });
 
   it.each(keys)("opens the item in edit mode with '%s'", async (key) => {
-    renderRow({ isInEditMode: true }).focus();
+    renderRow({ isInEditMode: true });
 
-    await press(key);
+    await user.tab();
+    await user.keyboard(key);
 
     expect(openResource).toHaveBeenCalledExactlyOnceWith(
       item.id,

@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
-import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Presets from "./Presets.svelte";
 import PresetItem from "./PresetItem.svelte";
+import { focusableElements } from "@21n/ui/actions/focus-trap.action";
+import { setupFocusKeyboard } from "../../../../../tests/utils/focus-keyboard";
 import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
 import {
   BreakCompositionType,
@@ -29,41 +31,17 @@ const second = fakePreset("fake-preset-2", "Fake preset two");
 
 const presetIds = () => pointronPreferences.get().presets.map((x) => x.id);
 
-function presetButton(name: string) {
-  return screen
-    .getByText(name, { selector: "[role=button]" })
-    .closest("button") as HTMLButtonElement;
-}
+const presetName = (name: string) =>
+  screen.getByText(name, { selector: "[role=button]" });
 
-/** Presses a key as a browser does: unless prevented, Enter and Space click the focused button. */
-async function press(key: string) {
-  const target = document.activeElement as HTMLElement;
-  const isAllowed = await fireEvent.keyDown(target, { key });
-  if (isAllowed) target.closest("button")?.click();
-  await fireEvent.keyUp(target, { key });
-}
-
-/** Stands in for the app's global shortcut, which cancels a Space that reaches the window. */
-function cancelSpace(event: KeyboardEvent) {
-  if (event.key === " ") event.preventDefault();
-}
-
-/** The elements Tab visits, in order. */
-function tabStops() {
-  return Array.from(
-    document.querySelectorAll<HTMLElement>("button, [tabindex]")
-  ).filter((element) => element.tabIndex >= 0);
-}
+const presetButton = (name: string) =>
+  presetName(name).closest("button") as HTMLButtonElement;
 
 let originalPresets: SessionComposition[];
 
+const user = setupFocusKeyboard();
+
 beforeEach(() => {
-  window.addEventListener("keydown", cancelSpace);
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }));
   originalPresets = pointronPreferences.get().presets;
   const modify = pointronPreferences.modify;
   vi.spyOn(pointronPreferences, "modify").mockImplementation((changes) =>
@@ -73,10 +51,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.removeEventListener("keydown", cancelSpace);
   pointronPreferences.modify({ presets: originalPresets });
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe.each([
@@ -91,15 +67,22 @@ describe.each([
     });
     expect(firstDelete.parentElement?.closest("button")).toBeNull();
 
-    expect(tabStops().filter((x) => x instanceof HTMLButtonElement)).toEqual([
+    const stops = [
       presetButton("Fake preset one"),
+      presetName("Fake preset one"),
       firstDelete,
       presetButton("Fake preset two"),
+      presetName("Fake preset two"),
       secondDelete
-    ]);
+    ];
+    expect(focusableElements(document.body)).toEqual(stops);
+    for (const stop of stops) {
+      await user.tab();
+      expect(document.activeElement).toBe(stop);
+    }
   });
 
-  it.each(["Enter", " "])(
+  it.each(["{Enter}", " "])(
     "deletes only the focused preset with '%s'",
     async (key) => {
       const onEdit = vi.fn();
@@ -108,7 +91,7 @@ describe.each([
       });
 
       screen.getAllByRole("button", { name: "Delete preset" })[1].focus();
-      await press(key);
+      await user.keyboard(key);
 
       expect(presetIds()).toEqual([first.id]);
       await waitFor(() =>
@@ -119,19 +102,22 @@ describe.each([
     }
   );
 
-  it.each(["Enter", " "])("opens the focused preset with '%s'", async (key) => {
-    const onEdit = vi.fn();
-    render(Presets, {
-      props: { isInEditMode: true, isSettingsContext, onEdit }
-    });
+  it.each(["{Enter}", " "])(
+    "opens the focused preset with '%s'",
+    async (key) => {
+      const onEdit = vi.fn();
+      render(Presets, {
+        props: { isInEditMode: true, isSettingsContext, onEdit }
+      });
 
-    presetButton("Fake preset two").focus();
-    await press(key);
+      presetButton("Fake preset two").focus();
+      await user.keyboard(key);
 
-    expect(onEdit).toHaveBeenCalledOnce();
-    expect(onEdit.mock.calls[0][0].detail.id).toBe(second.id);
-    expect(presetIds()).toEqual([first.id, second.id]);
-  });
+      expect(onEdit).toHaveBeenCalledOnce();
+      expect(onEdit.mock.calls[0][0].detail.id).toBe(second.id);
+      expect(presetIds()).toEqual([first.id, second.id]);
+    }
+  );
 });
 
 it("offers no Delete button outside edit mode", () => {
