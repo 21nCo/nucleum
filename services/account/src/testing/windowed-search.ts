@@ -19,7 +19,10 @@ function windowAround(at: number) {
 }
 
 function sortIds(values: string[]) {
-  return [...values].sort((a, b) => a.localeCompare(b));
+  return [...values].sort((a, b) => {
+    if (a < b) return -1;
+    return a > b ? 1 : 0;
+  });
 }
 
 const filters = { task: { isChecked: { eq: false } } };
