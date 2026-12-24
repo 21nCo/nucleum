@@ -2,7 +2,6 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
-  const { writable } = require("svelte/store") as typeof import("svelte/store");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
     value: () => ({
@@ -12,14 +11,12 @@ const mocks = vi.hoisted(() => {
     })
   });
   return {
-    page: writable({ url: new URL("https://fake.example.test/account/login") }),
     prepareEmailAuth: vi.fn(),
     startPasswordReset: vi.fn(),
     startSocialSignIn: vi.fn()
   };
 });
 
-vi.mock("$app/stores", () => ({ page: mocks.page }));
 vi.mock("@nucleum/client/runtime/account/auth", () => ({
   authClient: async () => ({
     prepareEmailAuth: mocks.prepareEmailAuth,
