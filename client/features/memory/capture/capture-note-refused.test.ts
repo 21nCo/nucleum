@@ -46,7 +46,6 @@ import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
 import { CaptureMethod } from "./capture.type";
 
-const loggedErrors = vi.spyOn(logger, "error").mockReturnValue(undefined);
 const failure = new Error("fake write failure");
 const refused = {
   ok: false,
@@ -92,6 +91,7 @@ describe("Capture when the store does not take the note", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(logger, "error").mockReturnValue(undefined);
     mocks.captureMutate.mockReset().mockResolvedValue({ ok: true });
     mocks.nodeMutate.mockReset().mockResolvedValue({ ok: true });
     toasts.reset();
@@ -104,7 +104,10 @@ describe("Capture when the store does not take the note", () => {
     }));
   });
 
-  afterEach(() => toasts.reset());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    toasts.reset();
+  });
 
   describe.each(outcomes)("because it %s the write", (_name, fail, cause) => {
     beforeEach(() => fail());
@@ -128,7 +131,7 @@ describe("Capture when the store does not take the note", () => {
           record: expect.objectContaining({ body })
         })
       );
-      expect(loggedErrors).toHaveBeenCalledExactlyOnceWith(
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ cause })
       );
     });
