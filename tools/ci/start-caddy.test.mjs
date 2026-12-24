@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const script = fileURLToPath(new URL("start-caddy.sh", import.meta.url));
+
+const fakes = {
+  sudo: 'exec "$@"',
+  curl: `case "$*" in
+  */stop) echo stop >>"$FAKE_DIR/stops" ;;
+  *) [ -f "$FAKE_DIR/ready" ] ;;
+esac`,
+  caddy: `echo $$ >"$FAKE_DIR/pid"
+echo "fake caddy log: $FAKE_CADDY"
+case "$FAKE_CADDY" in
+  exits) exit 1 ;;
+  slow) sleep 2; touch "$FAKE_DIR/ready" ;;
+esac
+exec sleep 30`
+};
+
+/**
+ * Sources the script like a workflow step does, with fake commands, and reports what was left behind.
+ * The step may not signal Caddy, as with a `sudo` process that is fully root for a moment.
+ */
+function runStep(t, behaviour, limit) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "start-caddy-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, body] of Object.entries(fakes)) {
+    fs.writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
+  }
+  const step = `kill() { return 1; }
+source "$1" Caddyfile "$FAKE_DIR/log" "$2"
+ps -p "$CADDY_PID" >/dev/null
+echo "tests ran while Caddy served"`;
+  const started = Date.now();
+  const result = spawnSync("bash", ["-e", "-c", step, "step", script, String(limit)], {
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      FAKE_DIR: dir,
+      FAKE_CADDY: behaviour,
+      E2E_LOGIN_PASSWORD: "test-password"
+    },
+    encoding: "utf8",
+    timeout: 20000
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  assert.doesNotMatch(output, /test-password/);
+  const pid = Number(fs.readFileSync(path.join(dir, "pid"), "utf8"));
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, "Caddy was left running");
+  assert.ok(fs.existsSync(path.join(dir, "stops")), "the clean-up did not run");
+  return { status: result.status, output, seconds: (Date.now() - started) / 1000 };
+}
+
+test("waits for a slow Caddy, keeps it for the tests and stops it afterwards", (t) => {
+  const { status, output } = runStep(t, "slow", 15);
+  assert.equal(status, 0, output);
+  assert.match(output, /Caddy was ready after \d+ seconds\ntests ran while Caddy served/);
+});
+
+test("stops waiting as soon as Caddy has exited and prints its log", (t) => {
+  const { status, output, seconds } = runStep(t, "exits", 30);
+  assert.equal(status, 1, output);
+  assert.match(output, /The Caddy process has exited\. Caddy log:\nfake caddy log: exits/);
+  assert.doesNotMatch(output, /tests ran/);
+  assert.ok(seconds < 15, `took ${seconds} seconds`);
+});
+
+test("fails at the limit when Caddy never gets ready and prints its log", (t) => {
+  const { status, output, seconds } = runStep(t, "never", 2);
+  assert.equal(status, 1, output);
+  assert.match(output, /The Caddy process still runs after 2 seconds\. Caddy log:\nfake caddy log: never/);
+  assert.doesNotMatch(output, /tests ran/);
+  assert.ok(seconds >= 1 && seconds < 15, `took ${seconds} seconds`);
+});
