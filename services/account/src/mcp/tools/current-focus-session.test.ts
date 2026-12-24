@@ -316,8 +316,8 @@ describe(toolName, () => {
     afterEach(() => isolated.services.close());
 
     describe.each(['pointron', 'nucleum'] as const)('%s running sessions', (app) => {
-      const countdown = { type: 'COUNTDOWN', start: startedAt, plannedDuration: 1500, expectedDuration: 1500 };
-      const countup = { type: 'COUNTUP', start: Date.parse(startedAt), plannedDuration: 0, expectedDuration: null };
+      const countdown = { type: 'COUNTDOWN', start: startedAt, end: undefined, plannedDuration: 1500, expectedDuration: 1500 };
+      const countup = { type: 'COUNTUP', start: Date.parse(startedAt), end: undefined, plannedDuration: 0, expectedDuration: null };
 
       it.each([
         { ...countdown, name: 'matching countdown', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
