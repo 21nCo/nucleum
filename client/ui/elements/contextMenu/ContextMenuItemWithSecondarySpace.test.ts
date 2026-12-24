@@ -1,126 +1,95 @@
-import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import { fireEvent, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
-import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
-import type { IContextMenuGroup } from "@21n/ui/elements/contextMenu/context-menu.type";
+import {
+  awaitSubmenuItem,
+  deepActive,
+  documentScope,
+  expectEscapeReturnsToRow,
+  openMenu,
+  useSubmenuEnvironment
+} from "@21n/ui/elements/contextMenu/tests/submenu-keyboard";
 
 vi.mock("@21n/ui/elements/markdown/markdown.utils", () => ({
   renderMdAsHtml: (value: string) => value
 }));
 
-const submenu = (): IContextMenuGroup[] => [
-  {
-    group: "record",
-    items: [
-      { value: "star", label: "Star" },
-      { value: "archive", label: "Archive" }
-    ]
-  }
-];
-
-const menu = (isFocusedOnKeyboardOpen: boolean) => (): IContextMenuGroup[] => [
-  {
-    group: "main",
-    items: [
-      {
-        value: "actions",
-        label: "Actions",
-        secondStepComponent: {
-          isFocusedOnKeyboardOpen,
-          component: ContextMenu,
-          props: { menuResolver: submenu, heading: "Actions" }
-        }
-      }
-    ]
-  }
-];
-
 describe("Space on a closed context menu submenu", () => {
+  useSubmenuEnvironment();
+
+  const pageListener = vi.fn();
   beforeEach(() => {
-    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
-      {}
-    ] as unknown as DOMRectList);
-    vi.stubGlobal(
-      "matchMedia",
-      vi.fn(() => ({
-        matches: false,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn()
-      }))
-    );
-    for (const id of ["popovers", "secondary-popovers"]) {
-      const container = document.createElement("div");
-      container.id = id;
-      document.body.append(container);
-    }
+    pageListener.mockClear();
+    window.addEventListener("keydown", pageListener);
   });
+  afterEach(() => window.removeEventListener("keydown", pageListener));
 
-  afterEach(() => {
-    document.body.innerHTML = "";
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  /** Opens the menu and returns its focused Actions row. */
-  async function openMenu(isFocusedOnKeyboardOpen = true) {
-    const { component } = render(ContextMenuAction, {
-      props: { id: "spaceTest", menuResolver: menu(isFocusedOnKeyboardOpen) }
-    });
-    expect(component.show()).toBe(true);
-    const row = await waitFor(() => {
-      const element = document.querySelector<HTMLElement>(
-        '#popovers [data-context-menu-item-id="actions"]'
-      );
-      expect(element).not.toBeNull();
-      return element as HTMLElement;
-    });
-    row.focus();
-    return row;
+  /** Opens the submenu with Space, still held, and returns its first action. */
+  async function holdSpaceOnRow() {
+    const { root, row } = await openMenu(documentScope);
+    expect(await fireEvent.keyDown(row, { key: " " })).toBe(false);
+    const first = await awaitSubmenuItem(root);
+    await waitFor(() => expect(deepActive()).toBe(first));
+    return { root, row, first };
   }
-
-  const findStar = () =>
-    document.querySelector<HTMLElement>(
-      '#secondary-popovers [data-context-menu-item-id="star"]'
-    );
 
   it("opens it with focus on its first action, and Escape returns to the row", async () => {
-    const row = await openMenu();
+    const { root, row, first } = await holdSpaceOnRow();
 
-    await fireEvent.keyDown(row, { key: " " });
-    await waitFor(() => {
-      expect(findStar()).not.toBeNull();
-      expect(document.activeElement).toBe(findStar());
-    });
-
-    await fireEvent.keyDown(findStar() as HTMLElement, { key: "Escape" });
-    await waitFor(() => expect(findStar()).toBeNull());
-    await waitFor(() => expect(document.activeElement).toBe(row));
+    await fireEvent.keyUp(first, { key: " " });
+    await expectEscapeReturnsToRow(root, row, first);
   });
 
   it("claims Space, so the page neither scrolls nor runs a shortcut", async () => {
-    const row = await openMenu();
-    const pageListener = vi.fn();
-    window.addEventListener("keydown", pageListener);
+    await holdSpaceOnRow();
 
-    expect(await fireEvent.keyDown(row, { key: " " })).toBe(false);
-    window.removeEventListener("keydown", pageListener);
     expect(pageListener).not.toHaveBeenCalled();
   });
 
+  it("claims a held Space through its release after focus moved", async () => {
+    const { first } = await holdSpaceOnRow();
+
+    for (let press = 0; press < 2; press++)
+      expect(await fireEvent.keyDown(first, { key: " ", repeat: true })).toBe(
+        false
+      );
+    expect(await fireEvent.keyUp(first, { key: " " })).toBe(false);
+    expect(pageListener).not.toHaveBeenCalled();
+    expect(deepActive()).toBe(first);
+  });
+
+  it.each([
+    ["after the release", true],
+    ["when the release was never seen", false]
+  ])("leaves the next Space press alone %s", async (_name, isReleased) => {
+    const { first } = await holdSpaceOnRow();
+    if (isReleased) await fireEvent.keyUp(first, { key: " " });
+
+    expect(await fireEvent.keyDown(first, { key: " " })).toBe(true);
+    expect(pageListener).toHaveBeenCalledTimes(1);
+    expect(await fireEvent.keyUp(first, { key: " " })).toBe(true);
+  });
+
+  it("leaves other keys alone while Space is held", async () => {
+    const { first } = await holdSpaceOnRow();
+
+    await fireEvent.keyDown(first, { key: "a" });
+    expect(pageListener).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves Enter to the browser's own click", async () => {
-    const row = await openMenu();
+    const { root, row } = await openMenu(documentScope);
 
     expect(await fireEvent.keyDown(row, { key: "Enter" })).toBe(true);
-    expect(findStar()).toBeNull();
+    expect(root.querySelector("#secondary-popovers .popover")).toBeNull();
   });
 
   it.each([
     ["with a modifier", true, { shiftKey: true }],
     ["on a submenu that does not take focus", false, {}]
   ])("leaves Space alone %s", async (_name, isFocused, modifiers) => {
-    const row = await openMenu(isFocused);
+    const { root, row } = await openMenu(documentScope, isFocused);
 
     expect(await fireEvent.keyDown(row, { key: " ", ...modifiers })).toBe(true);
-    expect(findStar()).toBeNull();
+    expect(root.querySelector("#secondary-popovers .popover")).toBeNull();
   });
 });
