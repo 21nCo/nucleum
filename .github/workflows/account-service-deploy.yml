@@ -230,6 +230,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps --ignore-scripts
 
+      - name: Build file-processing base image
+        run: npm --workspace @21n/file-processing run image:base
+
       - name: Deploy account Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
