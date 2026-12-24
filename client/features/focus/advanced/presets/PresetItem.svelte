@@ -35,6 +35,7 @@
       | undefined;
   } = $props();
 
+  const isDeletable = $derived(isInEditMode && isExpandedVariant);
   // let isHovering: boolean = false;
   let totals = $derived(getTotalsFromComposition({ composition: preset, endTime: $activeSession.end }));
   function handleClick() {
@@ -47,9 +48,16 @@
     if (preset && preset.id) pointronPreferences.removePreset(preset.id);
     event.stopPropagation();
   }
+
+  /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
+  function keepSpaceKey(event: KeyboardEvent) {
+    if (event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopPropagation();
+  }
 </script>
 
-{#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
+{#snippet presetButton()}
   <UnstyledButton
     class={cn(
       "relative flex items-center gap-2 px-2 2k:px-3 py-4 rounded-md userdata",
@@ -60,10 +68,14 @@
         "hover:bg-bgs3": !isActive && !isInEditMode,
         "border border-brs2": !isInEditMode,
         "border border-dashed border-fgs2 hover:bg-bgs2": isInEditMode,
-        "max-w-md": isExpandedVariant && !isSettingsContext
+        "group-hover/preset:bg-bgs2": isDeletable,
+        "max-w-md": isExpandedVariant && !isSettingsContext,
+        "min-h-[calc(4rem+2px)] pr-12 2k:pr-[3.25rem]":
+          isDeletable && isSettingsContext
       }
     )}
     onclick={handleClick}
+    onkeydown={keepSpaceKey}
   >
     <span class="flex items-center gap-1 h-full min-w-0 flex-1">
       <Icon
@@ -105,20 +117,39 @@
         {isActive}
       />
     </span>
+  </UnstyledButton>
+{/snippet}
 
-    {#if isInEditMode && isExpandedVariant}
-      <span
-        class={cn("h-full flex items-center rounded-md", {
-          "absolute right-0 bg-gradient-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
-            !isSettingsContext
-        })}
+{#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
+  {#if isDeletable}
+    <div
+      class={cn("group/preset relative w-full", {
+        "max-w-md": !isSettingsContext
+      })}
+    >
+      {@render presetButton()}
+      <div
+        role="presentation"
+        onkeydown={keepSpaceKey}
+        class={cn(
+          "pointer-events-none absolute inset-y-px right-px flex items-center rounded-md",
+          {
+            "pr-2 2k:pr-3": isSettingsContext,
+            "bg-gradient-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
+              !isSettingsContext
+          }
+        )}
       >
         <Button
+          class="pointer-events-auto"
           icon="trash"
           onclick={deleteHandler}
           tooltip="Delete preset"
+          ariaLabel="Delete preset"
         />
-      </span>
-    {/if}
-  </UnstyledButton>
+      </div>
+    </div>
+  {:else}
+    {@render presetButton()}
+  {/if}
 {/if}

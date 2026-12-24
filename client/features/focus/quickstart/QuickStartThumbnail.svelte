@@ -102,6 +102,18 @@
     onUnpin?.(unpinEvent);
   }
 
+  /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
+  function keepSpaceKey(event: KeyboardEvent) {
+    if (event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopPropagation();
+  }
+
+  /** The colored row fills the list button, so it must not be a second tab stop for the same action. */
+  function keepSingleTabStop(button: HTMLButtonElement) {
+    button.querySelector(":scope > [tabindex]")?.removeAttribute("tabindex");
+  }
+
   function onTitleClick(e: MouseEvent) {
     if (!$context.isEmbed) {
       navigation.openResource(item.id, AccessMode.PAGE);
@@ -118,7 +130,10 @@
         isHovering = val;
       }
     }))}
+    {@attach keepSingleTabStop}
     class={cn("relative cursor-pointer userdata", {})}
+    onclick={toggleSession}
+    onkeydown={keepSpaceKey}
   >
     <CustomColorPropagator
       class={cn(
@@ -133,7 +148,6 @@
         }
       )}
       color={item.color}
-      onclick={toggleSession}
     >
       <div class="flex gap-2 items-center h-full flex-1 min-w-0">
         {#if !isActive && !isInEditMode}
