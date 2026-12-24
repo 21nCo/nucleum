@@ -3,6 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mock } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -113,8 +114,8 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
  * Asserts that the purge of a deleted account finishes without the table,
  * keeps the tier of an account that still exists, and removes the row of an
  * import that was running while the account was deleted and committed after it.
- * The tier of another account stays. An import that outlasts its limit is
- * rolled back.
+ * The tier of another account stays. An import that outlasts its limit, or
+ * stalls between its last check and its COMMIT, is rolled back.
  */
 async function assertPurgeDeletesTier(adapter: Adapter, sql: (input: string) => string, adapterName: string): Promise<void> {
   const userId = "test-purged-user";
@@ -156,6 +157,22 @@ async function assertPurgeDeletesTier(adapter: Adapter, sql: (input: string) => 
     clock.mock.restore();
   }
   assert.equal(tiers(), others, `${adapterName}: an import past its limit was not rolled back`);
+
+  const stalledBeforeCommit: Adapter = {
+    ...adapter,
+    transaction: (callback) => adapter.transaction(async (trx) => {
+      const { rawSql } = trx;
+      assert(rawSql, `${adapterName}: the transaction runs no raw SQL`);
+      const result = await callback({
+        ...trx,
+        rawSql: { ...rawSql, execute: (statement) => rawSql.execute(statement.replace(/\d+$/, "200")) }
+      });
+      await delay(1000);
+      return result;
+    })
+  };
+  await assert.rejects(importDiscountTiers(stalledBeforeCommit, legacyExport));
+  assert.equal(tiers(), others, `${adapterName}: an import that stalled before its commit was not rolled back`);
 
   await importDiscountTiers(adapter, legacyExport);
   const withTier = tiers();

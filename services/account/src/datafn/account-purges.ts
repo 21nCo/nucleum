@@ -344,9 +344,13 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 }
 
+const UNDEFINED_TABLE = '42P01';
+
 /**
  * Deletes the account's discount tier. A database without the table, whose
- * BillFn migrations have not run, holds nothing to delete.
+ * BillFn migrations have not run, holds nothing to delete. Any other failure is
+ * reduced to its code, because the message of a failed query quotes the user ID
+ * and the purge logs and stores what it throws.
  */
 async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
   try {
@@ -355,14 +359,30 @@ async function deleteDiscountTier(database: Adapter, userId: string): Promise<vo
       where: [{ field: 'userId', operator: 'eq', value: userId }]
     });
   } catch (error) {
-    if (!isUndefinedTable(error)) throw error;
+    const code = databaseErrorCode(error);
+    if (code === UNDEFINED_TABLE && (await isDiscountTierTableMissing(database))) return;
+    throw new Error(`The discount tier delete failed (${code ?? 'unknown'})`);
   }
 }
 
-/** Whether PostgreSQL refused a statement because its table does not exist. Drizzle keeps the code on the cause. */
-function isUndefinedTable(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  return ('code' in error && error.code === '42P01') || isUndefinedTable(error.cause);
+/**
+ * Whether reading the discount tier table fails because it does not exist. A
+ * delete can report a missing table for another one, such as a trigger's.
+ */
+async function isDiscountTierTableMissing(database: Adapter): Promise<boolean> {
+  try {
+    await database.findMany({ model: DISCOUNT_TIER_MODEL, where: [], limit: 1 });
+    return false;
+  } catch (error) {
+    return databaseErrorCode(error) === UNDEFINED_TABLE;
+  }
+}
+
+/** The database's code for a failed statement. Drizzle keeps the database's error as the cause of its own. */
+function databaseErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+  return databaseErrorCode(error.cause) ?? code;
 }
 
 /**

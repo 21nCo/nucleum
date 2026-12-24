@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Adapter } from "@superfunctions/db";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { describe, expect, it, vi } from "vitest";
+import { ACCOUNT_PURGE_SETTLE_MS } from "../../datafn/account-purges.js";
 import { DISCOUNT_TIER_MODEL } from "./discount-tiers.schema.js";
 import { importDiscountTiers, parseLegacyTierExport } from "./import-discount-tiers.js";
 
@@ -84,6 +85,31 @@ describe("legacy discount tier import", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("has PostgreSQL end an import that stalls before its commit, within the settle time of a purge", async () => {
+    const { database } = await createStore();
+    const steps: string[] = [];
+    await importDiscountTiers({
+      ...database,
+      transaction: (callback) => database.transaction((trx) => callback({
+        ...trx,
+        findMany: async (params) => {
+          steps.push(`read ${params.model}`);
+          return trx.findMany(params);
+        },
+        rawSql: {
+          dialect: "postgres",
+          query: async () => [],
+          execute: async (statement) => { steps.push(statement); }
+        }
+      }))
+    }, parseLegacyTierExport(fixture));
+
+    expect(steps.slice(1)).toEqual([`read ${DISCOUNT_TIER_MODEL}`, "read users"]);
+    const [, commitWait] = /^SET LOCAL idle_in_transaction_session_timeout = (\d+)$/.exec(steps[0]) ?? [];
+    expect(Number(commitWait)).toBeGreaterThan(0);
+    expect(10 * 60_000 + Number(commitWait)).toBeLessThan(ACCOUNT_PURGE_SETTLE_MS);
   });
 
   it.each([

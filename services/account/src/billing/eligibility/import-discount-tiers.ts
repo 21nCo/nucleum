@@ -36,10 +36,16 @@ export interface DiscountTierImportResult {
 const PAYMENT_FIELDS = ["transactionId", "paymentDate", "status"];
 const INSERT_BATCH_SIZE = 500;
 /**
- * The longest an import may take before it commits. It ends before the purge of
- * an account deleted meanwhile, so that purge also removes a row the import added.
+ * The longest an import may take until its last check. With `COMMIT_WAIT_MS` it
+ * ends before the purge of an account deleted meanwhile, so that purge also
+ * removes a row the import added.
  */
 const IMPORT_LIMIT_MS = ACCOUNT_PURGE_SETTLE_MS - 5 * 60 * 1000;
+/**
+ * The longest PostgreSQL waits for the import's next statement, its COMMIT
+ * included, before it ends the session and rolls the import back.
+ */
+const COMMIT_WAIT_MS = 4 * 60 * 1000;
 
 /**
  * Reads a legacy tier export: a JSON array with one
@@ -81,6 +87,8 @@ export function parseLegacyTierExport(json: string): LegacyTierExport {
  * keep theirs. A listed account that is not a user of this region's database
  * gets no row and counts as unmapped. An import that took longer than
  * `IMPORT_LIMIT_MS` is rolled back and fails with the code `IMPORT_TIMED_OUT`.
+ * One that stalls after that check, before its COMMIT, is rolled back by
+ * PostgreSQL after `COMMIT_WAIT_MS`. A memory database has no such limit.
  */
 export async function importDiscountTiers(
   database: Adapter,
@@ -88,6 +96,7 @@ export async function importDiscountTiers(
 ): Promise<DiscountTierImportResult> {
   return database.transaction(async (trx) => {
     const startedAt = Date.now();
+    await trx.rawSql?.execute(`SET LOCAL idle_in_transaction_session_timeout = ${COMMIT_WAIT_MS}`);
     const stored = await trx.findMany<{ userId: string; tier: number }>({ model: DISCOUNT_TIER_MODEL, where: [] });
     const current = new Map(stored.map(({ userId, tier }) => [userId, tier]));
     const users = await trx.findMany<{ id: string }>({ model: "users", where: [], select: ["id"] });

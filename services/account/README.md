@@ -241,9 +241,9 @@ The plans and prices are in `src/billing/catalog/catalog.ts`. The table
 `billing_discount_tiers` holds the first-purchase discount of each account that
 has one. `tsx scripts/import-discount-tiers.ts <legacy-tier-export.json>` loads it
 for the region that `DATABASE_URL` names, prints counts only, and changes nothing
-on a second run. An import that takes more than ten minutes is rolled back, so
-it never adds a row after the purge of an account deleted meanwhile. No deploy
-runs it.
+on a second run. An import that takes more than ten minutes, or then leaves its
+transaction idle for four, is rolled back, so it never adds a row after the
+purge of an account deleted meanwhile. No deploy runs it.
 
 BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
 `drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`

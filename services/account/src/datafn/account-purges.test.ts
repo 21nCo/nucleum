@@ -2,7 +2,7 @@ import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DISCOUNT_TIER_MODEL } from '../billing/eligibility/discount-tiers.schema.js';
 import { createAccountTestHarness } from '../testing/harness.js';
-import { createAccountPurges } from './account-purges.js';
+import { ACCOUNT_PURGES_MODEL, createAccountPurges } from './account-purges.js';
 import type { SyncServer } from './server.js';
 
 const SETTLE_MS = 16 * 60 * 1000;
@@ -45,6 +45,7 @@ describe('discount tier deletion in the account purge', () => {
     const clock = { time: Date.parse('2026-12-20T12:00:00.000Z') };
     const queue = memoryAdapter({ debug: false });
     const accountDatabase = memoryAdapter({ debug: false });
+    const onError = vi.fn();
     for (const [userId, tier] of [['user_gone', 35], ['user_other', 50]] as const) {
       await accountDatabase.create({ model: DISCOUNT_TIER_MODEL, data: { userId, tier } });
     }
@@ -57,6 +58,7 @@ describe('discount tier deletion in the account purge', () => {
       }) as unknown as SyncServer,
       getFiles: async () => null,
       accountExists: async () => accountExists,
+      onError,
       now: () => clock.time
     });
     const purge = async () => {
@@ -68,12 +70,12 @@ describe('discount tier deletion in the account purge', () => {
     const tierHolders = async () =>
       (await accountDatabase.findMany<{ userId: string }>({ model: DISCOUNT_TIER_MODEL, where: [] }))
         .map(({ userId }) => userId);
-    return { clock, accountDatabase, purges, purge, tierHolders };
+    return { clock, queue, accountDatabase, onError, purges, purge, tierHolders };
   }
 
-  /** A failed statement as Drizzle reports it, with PostgreSQL's error as its cause. */
+  /** A failed statement as Drizzle reports it: its parameters in the message, PostgreSQL's error as its cause. */
   function queryError(code: string): Error {
-    return new Error('Failed query', { cause: Object.assign(new Error('test database error'), { code }) });
+    return new Error('Failed query: delete\nparams: user_gone', { cause: Object.assign(new Error('test database error'), { code }) });
   }
 
   it('deletes only the row of the deleted account, and succeeds again without one', async () => {
@@ -98,12 +100,35 @@ describe('discount tier deletion in the account purge', () => {
     expect(await tierHolders()).toEqual(['user_other']);
   });
 
+  it('reports and stores only the code of a failed delete, never the account', async () => {
+    const { queue, accountDatabase, onError, purge } = await createFixture();
+    vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42501'));
+
+    expect((await purge()).retrying).toBe(1);
+    expect(onError).toHaveBeenCalledOnce();
+    const reported = onError.mock.calls[0][0] as Error;
+    expect(reported.message).toBe('The discount tier delete failed (42501)');
+    expect(reported.cause).toBeUndefined();
+    expect(reported.stack).not.toContain('user_gone');
+    const [row] = await queue.findMany<{ lastError: string }>({ model: ACCOUNT_PURGES_MODEL, where: [] });
+    expect(row.lastError).toBe('Error: The discount tier delete failed (42501)');
+  });
+
   it('finishes when the database has no discount tier table', async () => {
     const { accountDatabase, purge } = await createFixture();
     const deleteMany = vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42P01'));
+    vi.spyOn(accountDatabase, 'findMany').mockRejectedValueOnce(queryError('42P01'));
 
     expect((await purge()).purged).toBe(1);
     expect(deleteMany).toHaveBeenCalledOnce();
+  });
+
+  it('stays queued when the delete misses a table other than the discount tiers', async () => {
+    const { accountDatabase, purge, tierHolders } = await createFixture();
+    vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42P01'));
+
+    expect((await purge()).retrying).toBe(1);
+    expect(await tierHolders()).toContain('user_gone');
   });
 
   it('keeps the row of an account whose deletion did not go through', async () => {
