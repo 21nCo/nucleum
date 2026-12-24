@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { createDatafnServer, drainCommitEvents } from "@datafn/server";
+import { readMigrationFiles } from "drizzle-orm/migrator";
+import { createFileDeletionEvents, FILE_DELETION_EVENT_TYPE, FILE_DELETIONS_MODEL } from "../datafn/file-deletions.js";
+import { createNodeSyncDatabase } from "../db/datafn-node.js";
+import { startDatafnStorageServer, type DatafnStorageContext } from "./datafn-storage.js";
+import { startDisposablePostgres } from "./disposable-postgres.js";
+import {
+  fileTestMutation,
+  insertTestFile,
+  postAs,
+  startFileDeletionServer,
+  storedFileEvents,
+  TEST_COMMIT_EVENT_SECRET
+} from "./file-deletion-server.js";
+
+/**
+ * Verifies the file deletion commit events against the checked-in DataFn
+ * migrations on a disposable PostgreSQL: an event is stored only with a
+ * committed permanent delete, once per record however often or from however
+ * many servers it is attempted, never without its event, and one without an
+ * ownership mapping stays pending until a later drain can decide it.
+ */
+const actor = "test-owner";
+const namespace = `user:${actor}`;
+const migrations = readMigrationFiles({
+  migrationsFolder: fileURLToPath(new URL("../../drizzle/datafn", import.meta.url))
+});
+const postgres = await startDisposablePostgres();
+try {
+  for (const migration of migrations) postgres.sql("postgres", migration.sql.join(";\n"));
+  const first = createNodeSyncDatabase(postgres.url("postgres"));
+  const second = createNodeSyncDatabase(postgres.url("postgres"));
+  const servers = await Promise.all([first, second].map(({ adapter }) => startFileDeletionServer(adapter)));
+  const [server, competing] = servers;
+  const recordCount = (id: string) => postgres.sql("postgres", `SELECT count(*) FROM file WHERE id = '${id}';`);
+  const eventsFor = async (id: string) =>
+    (await storedFileEvents(first.adapter)).filter(({ recordId }) => recordId === id);
+  const insert = async (id: string) => {
+    assert.equal((await postAs(server, actor, "mutation", insertTestFile(id, `object_${id}`))).status, 200);
+    assert.equal(recordCount(id), "1");
+  };
+  const deleteAtomically = (id: string, ...after: object[]) =>
+    postAs(server, actor, "transact", {
+      atomic: true,
+      steps: [fileTestMutation("delete", id), ...after].map((mutation) => ({ mutation }))
+    });
+  try {
+    const committed = "file:committed";
+    await insert(committed);
+    assert.equal((await postAs(server, actor, "mutation", fileTestMutation("trash", committed))).status, 200);
+    assert.deepEqual(await eventsFor(committed), []);
+    const deletion = fileTestMutation("delete", committed);
+    for (const target of [server, server, competing]) {
+      assert.equal((await postAs(target, actor, "mutation", deletion)).status, 200);
+    }
+    await postAs(server, actor, "mutation", fileTestMutation("delete", committed));
+    assert.equal(recordCount(committed), "0");
+    const [event, ...extra] = await eventsFor(committed);
+    assert.deepEqual(extra, []);
+    assert.equal(event.type, FILE_DELETION_EVENT_TYPE);
+    assert.equal(event.namespace, namespace);
+    assert.deepEqual(event.payload, { fileId: `object_${committed}`, principalId: actor });
+    console.log("commit: trash owes nothing; repeated deletes store one event");
+
+    const rolledBack = "file:rolled-back";
+    await insert(rolledBack);
+    const failing = () => fileTestMutation("merge", "file:missing", { label: "missing" });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await deleteAtomically(rolledBack, failing());
+      assert.equal(((await response.json()) as { result?: { ok?: boolean } }).result?.ok ?? false, false);
+      assert.equal(recordCount(rolledBack), "1");
+      assert.deepEqual(await eventsFor(rolledBack), []);
+    }
+    assert.equal((await deleteAtomically(rolledBack)).status, 200);
+    assert.equal(recordCount(rolledBack), "0");
+    assert.equal((await eventsFor(rolledBack)).length, 1);
+    console.log("rollback: a rolled-back delete stores no event; its retry stores one");
+
+    const unstored = "file:unstored";
+    await insert(unstored);
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${unstored}');`);
+    const refused = fileTestMutation("delete", unstored);
+    await postAs(server, actor, "mutation", refused);
+    assert.equal(recordCount(unstored), "1");
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    assert.equal((await postAs(server, actor, "mutation", refused)).status, 200);
+    assert.equal(recordCount(unstored), "0");
+    assert.equal((await eventsFor(unstored)).length, 1);
+    console.log("outbox failure: the record survives until its event can be stored");
+
+    const contested = "file:contested";
+    await insert(contested);
+    await Promise.all([server, competing, server, competing].map((target) =>
+      postAs(target, actor, "mutation", fileTestMutation("delete", contested))));
+    assert.equal(recordCount(contested), "0");
+    assert.equal((await eventsFor(contested)).length, 1);
+    assert.equal((await first.adapter.findMany({ model: FILE_DELETIONS_MODEL, where: [] })).length, 0);
+    console.log("competing servers: one event, and no request-time row");
+
+    const unmapped = "file:unmapped";
+    await insert(unmapped);
+    const { plugin } = createFileDeletionEvents([TEST_COMMIT_EVENT_SECRET]);
+    const untracked = await startDatafnStorageServer(second.adapter, (config) =>
+      createDatafnServer<DatafnStorageContext>({ ...config, plugins: [plugin] }));
+    try {
+      await untracked.executor.mutate(fileTestMutation("delete", unmapped), { namespace });
+    } finally {
+      await untracked.close();
+    }
+    assert.equal(recordCount(unmapped), "0");
+    const pending = { fileId: `object_${unmapped}`, principalId: null };
+    assert.deepEqual((await eventsFor(unmapped)).map(({ payload }) => payload), [pending]);
+    const delivered: string[] = [];
+    const drain = (mapped: boolean) => drainCommitEvents(second.adapter, {
+      secret: TEST_COMMIT_EVENT_SECRET,
+      resolve: async ({ recordId }) =>
+        recordId === unmapped && !mapped ? { action: "defer", delayMs: 0 } : { action: "cleanup" },
+      deliver: async ({ recordId }) => { delivered.push(recordId); }
+    });
+    assert.equal((await drain(false)).deferred, 1);
+    assert.deepEqual(delivered.sort(), [committed, contested, rolledBack, unstored].sort());
+    assert.equal((await eventsFor(unmapped)).length, 1);
+    assert.equal((await drain(true)).delivered, 1);
+    assert.equal(delivered.at(-1), unmapped);
+    assert.deepEqual(await storedFileEvents(first.adapter), []);
+    console.log("missing mapping: the event stays pending and a later drain settles it");
+  } finally {
+    await Promise.allSettled(servers.map((target) => target.close()));
+    await Promise.allSettled([first.close(), second.close()]);
+  }
+} finally {
+  postgres.stop();
+}

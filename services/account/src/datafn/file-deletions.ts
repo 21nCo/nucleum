@@ -1,5 +1,10 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import type { DataFnAction } from '@datafn/server';
+import {
+  datafnCommitEventsPlugin,
+  type DataFnAction,
+  type DatafnCommitEventsPlugin
+} from '@datafn/server';
 import { FileFnError, type FileFn, type FileFnRuntime } from '@filefn/server';
 import {
   NotFoundError,
@@ -11,6 +16,9 @@ import { resolveAccountUserNamespace } from './namespace.js';
 
 /** Model of the pending FileFn deletion table in the regional sync database. */
 export const FILE_DELETIONS_MODEL = 'accountFileDeletions';
+
+/** Type of the DataFn commit event owed for a permanently deleted `file` record. */
+export const FILE_DELETION_EVENT_TYPE = 'file.record-deleted';
 
 const FILE_RESOURCE = 'file';
 const CAPTURE_LEASE_MS = 10 * 60 * 1000;
@@ -551,6 +559,94 @@ function writeMutations(
     else if (typeof step.operation === 'string') mutations.push({ slot, mutation: step });
   });
   return mutations;
+}
+
+/**
+ * Payload of a {@link FILE_DELETION_EVENT_TYPE} event. The event itself names
+ * the namespace and the deleted record. `principalId` is the account that
+ * deleted the record in its own namespace; null means no such account could be
+ * mapped, and the event must stay pending rather than delete anything.
+ */
+export type FileDeletionEventPayload = {
+  fileId: string;
+  principalId: string | null;
+};
+
+/**
+ * Schedules FileFn deletions as DataFn commit events, stored in the same
+ * database transaction as the record's deletion. It replaces
+ * {@link FileDeletionCascade.capture} and `settle` as the producer; a server
+ * runs one or the other, never both.
+ */
+export interface FileDeletionEvents {
+  /** Commit events plugin to install on the DataFn server. */
+  plugin: DatafnCommitEventsPlugin;
+  /** Runs one DataFn request, so its deletions carry the authority `authorize` sets. */
+  track<T>(request: () => Promise<T>): Promise<T>;
+  /**
+   * Names the account whose files the current request may delete. Null marks a
+   * caller `/files` would refuse, whose deletions owe nothing.
+   */
+  authorize(principalId: string | null): void;
+}
+
+/**
+ * Creates the commit event producer. `secret` seals each event; the first
+ * entry of a list seals new events and the others still verify older ones. An
+ * event that cannot be stored rolls the deletion back. A deletion with no
+ * authority, or by an account outside the record's namespace, is stored
+ * without a principal so it stays recoverable.
+ */
+export function createFileDeletionEvents(secret: readonly string[]): FileDeletionEvents {
+  const requests = new AsyncLocalStorage<{ principalId?: string | null }>();
+  return {
+    plugin: datafnCommitEventsPlugin({
+      resources: [FILE_RESOURCE],
+      secret,
+      async onDelete({ namespace, record, enqueueCommitEvent }) {
+        const { fileId } = record;
+        if (typeof fileId !== 'string' || fileId.length === 0) return;
+        const principalId = requests.getStore()?.principalId;
+        if (principalId === null) return;
+        const mapped = principalId !== undefined &&
+          resolveAccountUserNamespace(principalId) === namespace;
+        const payload: FileDeletionEventPayload = {
+          fileId,
+          principalId: mapped ? principalId : null
+        };
+        await enqueueCommitEvent({ type: FILE_DELETION_EVENT_TYPE, payload });
+      }
+    }),
+    track: (request) => requests.run({}, request),
+    authorize(principalId) {
+      const request = requests.getStore();
+      if (request) request.principalId = principalId;
+    }
+  };
+}
+
+/**
+ * Reads the file deletion producer from `FILEFN_DELETION_MODE`. Unset, blank
+ * or `request` keeps the request-time producer and returns undefined;
+ * `commit` returns the comma-separated secrets in
+ * `DATAFN_COMMIT_EVENT_SECRET`. Any other mode throws, and
+ * {@link createFileDeletionEvents} rejects a missing or short secret, so a
+ * misconfigured service fails instead of losing deletions.
+ */
+export function readCommitDeletionSecrets(
+  env: Record<string, string | undefined>
+): string[] | undefined {
+  const mode = env.FILEFN_DELETION_MODE?.trim().toLowerCase() || 'request';
+  if (mode === 'request') return undefined;
+  if (mode !== 'commit') {
+    throw new Error(
+      `FILEFN_DELETION_MODE must be request or commit; got ${JSON.stringify(mode)}`
+    );
+  }
+  return (env.DATAFN_COMMIT_EVENT_SECRET ?? '')
+    .split(',')
+    .map((secret) => secret.trim())
+    .filter(Boolean);
 }
 
 /** Exponential backoff after `attempts` failures: one minute doubling up to a day. */

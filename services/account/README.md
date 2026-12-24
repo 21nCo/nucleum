@@ -205,6 +205,17 @@ An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
 permanently deleted `file` records, and runs the purges of deleted accounts.
 
+`FILEFN_DELETION_MODE` selects how a permanently deleted `file` record
+schedules its FileFn deletion. `request` (the default) records it in
+`account_file_deletions` around the request. `commit` stores a DataFn commit
+event in `__datafn_commit_events` in the deletion's own transaction, sealed
+with `DATAFN_COMMIT_EVENT_SECRET` (at least 32 characters; a comma-separated
+list rotates, the first entry sealing new events). Only one producer runs at a
+time, and rows already in `account_file_deletions` are retried in both modes.
+Keep every shared environment on `request` until the commit event drain
+(TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
+events only accumulate.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from

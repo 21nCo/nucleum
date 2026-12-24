@@ -50,6 +50,7 @@ import type { SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
+  createFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -112,6 +113,11 @@ export interface AccountFilesInfra {
     | AccountFileProcessing
     | undefined
     | Promise<AccountFileProcessing | undefined>;
+  /**
+   * Secrets for scheduling file deletions as DataFn commit events; undefined
+   * (or no provider) keeps the request-time producer.
+   */
+  commitDeletionSecrets?: () => readonly string[] | undefined;
 }
 
 /** Deployment-specific configuration that varies per runtime (node, worker, tests). */
@@ -377,6 +383,7 @@ export function buildAccountServices(
         syncSearchProvider =
           infra.syncSearchProvider ??
           createSyncSearchProvider({ observability, regionId });
+        const deletionSecrets = infra.files?.commitDeletionSecrets?.();
         return createSyncServer({
           auth: {
             authenticate: (request) => auth.provider.authenticate(request),
@@ -389,7 +396,8 @@ export function buildAccountServices(
           searchProvider: syncSearchProvider,
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
-          fileDeletions: createFileDeletions(syncDatabase)
+          fileDeletions: createFileDeletions(syncDatabase),
+          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets)
         });
       })
       .catch((error) => {

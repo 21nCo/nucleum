@@ -22,7 +22,11 @@ import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
-import type { CapturedFileDeletions, FileDeletionCascade } from './file-deletions.js';
+import type {
+  CapturedFileDeletions,
+  FileDeletionCascade,
+  FileDeletionEvents
+} from './file-deletions.js';
 import {
   authorizeAppScopes,
   filterScopedResponseBody,
@@ -81,6 +85,11 @@ export interface CreateSyncServerInput {
    * touching FileFn.
    */
   fileDeletions?: FileDeletionCascade;
+  /**
+   * Schedules those deletions as DataFn commit events instead. `fileDeletions`
+   * then captures nothing and only retries the rows it already holds.
+   */
+  fileDeletionEvents?: FileDeletionEvents;
 }
 
 export type SyncServer = DatafnServer<SyncContext>;
@@ -108,7 +117,7 @@ export function sync(): SyncApp {
 
 export const syncApp = sync();
 
-export function createSyncServer(
+export async function createSyncServer(
   input: CreateSyncServerInput
 ): Promise<SyncServer> {
   const app = syncApp;
@@ -131,7 +140,8 @@ export function createSyncServer(
             directory: input.stores.directory
           })
         ]
-      : [])
+      : []),
+    ...(input.fileDeletionEvents ? [input.fileDeletionEvents.plugin] : [])
   ];
   const publicLinks = runtimePublicLinks;
   const scopedDatabase = wrapWithRowLevelNamespace(input.database, {
@@ -169,7 +179,7 @@ export function createSyncServer(
     if (hook.context.session) input.fileDeletions.sweep();
     return hook.response;
   };
-  return app.createServer<SyncContext>({
+  const server = await app.createServer<SyncContext>({
     database: input.database,
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
@@ -210,7 +220,10 @@ export function createSyncServer(
         }
         if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
-        if (input.fileDeletions && hasFullAppAccess(access)) {
+        const fullAccess = hasFullAppAccess(access);
+        if (input.fileDeletionEvents) {
+          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
+        } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
           );
@@ -252,6 +265,25 @@ export function createSyncServer(
     },
     observability: input.observability
   });
+  return input.fileDeletionEvents
+    ? trackFileDeletions(server, input.fileDeletionEvents)
+    : server;
+}
+
+/** Runs every HTTP and in-process write of `server` as a tracked request. */
+function trackFileDeletions(server: SyncServer, events: FileDeletionEvents): SyncServer {
+  const handle = (request: Request) => events.track(() => server.router.handle(request));
+  return {
+    ...server,
+    router: { ...server.router, handle, handler: handle },
+    executor: {
+      ...server.executor,
+      mutate: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.mutate<TResult>(payload, context)),
+      transact: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.transact<TResult>(payload, context))
+    }
+  };
 }
 
 /**
