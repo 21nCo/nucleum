@@ -6,6 +6,7 @@ import { authFnApiKeyPlugin } from '@authfn/api-keys';
 import { authFnEmailOtpPlugin } from '@authfn/email-otp';
 import { authFnMultiRegionPlugin } from '@authfn/multi-region';
 import { authFnNativeHandoffPlugin } from '@authfn/native-handoff';
+import { authFnOAuthProviderPlugin } from '@authfn/oauth-provider';
 import { authFnPasswordPlugin } from '@authfn/password';
 import { authFnSchemaPlugin } from '@authfn/schema-plugin';
 import { authFnSocialOAuthPlugin } from '@authfn/social-oauth';
@@ -40,14 +41,17 @@ export function accountAuthfnV3Plugins() {
 
 /**
  * AuthFn schema source for `superfunctions generate-schema --library authfn`:
- * AuthFn `getSchema()` for the account plugin set, with the account
- * `nucleus_account` table prefix. AuthFn tables live in the regional account
+ * AuthFn `getSchema()` for the account plugin set and the OAuth provider, with
+ * the account `nucleus_account` table prefix. The provider is listed here and
+ * not in `accountAuthfnV3Plugins()` because the service does not register it
+ * yet: its tables ship first, and the change that switches it on (TIDY-588)
+ * moves it into both plugin sets. AuthFn tables live in the regional account
  * database (`DATABASE_URL`). `authfn()` is side-effect free: it declares the
  * app for codegen and builds no server.
  */
 export const authfnSchemaSource = authfn({
   namespace: ACCOUNT_AUTH_NAMESPACE,
-  plugins: accountAuthfnV3Plugins()
+  plugins: authFnPlugins(...accountAuthfnV3Plugins(), authFnOAuthProviderPlugin())
 });
 
 /**
