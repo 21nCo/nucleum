@@ -711,6 +711,7 @@
           labelProps={{ label: "Due date" }}
           selected={dueDateFilter}
           size={Size.sm}
+          parentBgIndex={2}
           style={OptionSelectorStyle.TRAIN}
           onSelect={(event: CustomEvent<TaskDueDateFilter>) => {
             if (!event.detail) return;

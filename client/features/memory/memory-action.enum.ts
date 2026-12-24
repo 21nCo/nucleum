@@ -21,6 +21,8 @@ export enum MemotronAction {
   LIBRARY = "library",
   SEARCH = "search",
   PASTE_CONFIRMATION = "paste-confirmation",
+  /** Shows a media note's image or video at full size. */
+  MEDIA_VIEWER = "media-viewer",
   /**
    * @deprecated - use Action.ADD_ITEM_TO_COLLECTION instead
    */

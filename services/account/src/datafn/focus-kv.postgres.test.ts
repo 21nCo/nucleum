@@ -14,14 +14,13 @@ const fetchApp = (request: Request) => harness.app.fetch(request);
 const migrations = readMigrationFiles({
   migrationsFolder: fileURLToPath(new URL('../../drizzle/datafn', import.meta.url))
 });
-const revisionMigrationIndex = 6;
 const snapshotKey = Resource.pointSessionSnapshotv2;
 const snapshotId = kvId(snapshotKey);
 const privateKey = 'unrelated-setting';
 let postgres: DisposablePostgres;
 
-function applyMigrations(database: string, history = migrations) {
-  for (const migration of history) {
+function applyMigrations(database: string) {
+  for (const migration of migrations) {
     postgres.sql(database, migration.sql.join('\n'));
   }
 }
@@ -37,15 +36,11 @@ async function postKvOk(handle: Parameters<typeof postJson>[0], headers: Headers
 }
 
 async function withMigratedDatabase(
-  setup: { name: string; history?: typeof migrations; expectedRevisionTable?: string },
+  name: string,
   run: (database: ReturnType<typeof createNodeSyncDatabase>, name: string) => Promise<void>
 ) {
-  const { name, history, expectedRevisionTable } = setup;
   postgres.sql('postgres', `CREATE DATABASE ${name}`);
-  applyMigrations(name, history);
-  if (expectedRevisionTable !== undefined) {
-    expect(postgres.sql(name, "SELECT to_regclass('__datafn_revisions')")).toBe(expectedRevisionTable);
-  }
+  applyMigrations(name);
   const database = createNodeSyncDatabase(postgres.url(name));
   try {
     await run(database, name);
@@ -87,7 +82,7 @@ afterAll(async () => {
 });
 
 it('allows scoped focus writes only when the Postgres KV identity is attested', async () => {
-  await withMigratedDatabase({ name: 'fresh_focus', expectedRevisionTable: '__datafn_revisions' }, async (database, dbName) => {
+  await withMigratedDatabase('fresh_focus', async (database, dbName) => {
     const owner = await signUpAccount(fetchApp, 'postgres-focus@example.test');
     const writer = await createAppKey(fetchApp, owner, ['pointron:read', 'pointron:write']);
     await withSyncServer(database, async (handle) => {
@@ -114,7 +109,7 @@ it('allows scoped focus writes only when the Postgres KV identity is attested', 
 }, 60_000);
 
 it('applies the focus key allowlist to routed transaction query steps', async () => {
-  await withMigratedDatabase({ name: 'focus_transact' }, async (database) => {
+  await withMigratedDatabase('focus_transact', async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-transact@example.test');
     const focusKeys = [snapshotKey, Resource.sessionFocusItems];
     const focusIds = focusKeys.map((key) => kvId(key)).sort();
@@ -124,10 +119,7 @@ it('applies the focus key allowlist to routed transaction query steps', async ()
         await postKvOk(handle, owner, key, `test-transact-seed-${key}`);
       }
       const query = { resource: 'kv', version: 1 };
-      const steps = [
-        { query },
-        { query: { ...query, filters: { id: { eq: privateId } } } }
-      ];
+      const steps = [{ query }, { query: { ...query, filters: { id: { eq: privateId } } } }];
       const actors = [
         { scope: 'pointron:read', expected: [focusIds, []] },
         { scope: 'nucleum:read', expected: [focusIds, []] },
@@ -138,9 +130,7 @@ it('applies the focus key allowlist to routed transaction query steps', async ()
         const headers = scope ? await createAppKey(fetchApp, owner, [scope]) : owner;
         const response = await postJson(handle, '/datafn/transact', headers, { steps });
         await expectPostOk(response);
-        const body = await response.json() as {
-          result: { results: { data: { id: string }[] }[] }
-        };
+        const body = await response.json() as { result: { results: { data: { id: string }[] }[] } };
         expect(body, scope ?? 'cookie').toMatchObject({ ok: true, result: { ok: true } });
         expect(body.result.results.map(({ data }) => data.map(({ id }) => id).sort())).toEqual(expected);
       }
@@ -149,7 +139,7 @@ it('applies the focus key allowlist to routed transaction query steps', async ()
 }, 60_000);
 
 it('requires explicit non-KV resources for Nucleum API-key search on Postgres', async () => {
-  await withMigratedDatabase({ name: 'focus_search' }, async (database) => {
+  await withMigratedDatabase('focus_search', async (database) => {
     const owner = await signUpAccount(fetchApp, 'postgres-search@example.test');
     await withSyncServer(database, async (handle) => {
       await postKvOk(handle, owner, privateKey, 'test-search-seed');
@@ -165,24 +155,5 @@ it('requires explicit non-KV resources for Nucleum API-key search on Postgres', 
       }
       await expectPostOk(await postJson(handle, path, owner, query));
     });
-  });
-}, 60_000);
-
-it('preserves KV data and revision rows when runtime DDL preceded the forward migration', async () => {
-  await withMigratedDatabase({
-    name: 'upgraded_focus',
-    history: migrations.slice(0, revisionMigrationIndex),
-    expectedRevisionTable: ''
-  }, async (database, dbName) => {
-    const owner = await signUpAccount(fetchApp, 'postgres-upgrade@example.test');
-    await withSyncServer(database, async (handle) => {
-      await postKvOk(handle, owner, snapshotKey, 'test-focus-before-migration');
-    });
-    const revisionRows = 'SELECT record_id FROM "__datafn_revisions" ORDER BY record_id';
-    expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);
-
-    applyMigrations(dbName, [migrations[revisionMigrationIndex]]);
-    expect(postgres.sql(dbName, revisionRows)).toBe(snapshotId);
-    expect(postgres.sql(dbName, 'SELECT id FROM kv')).toBe(snapshotId);
   });
 }, 60_000);

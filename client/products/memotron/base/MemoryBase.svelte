@@ -12,20 +12,31 @@
   import { isRightDrawerOnFront } from "@21n/ui/actions/interaction-dom";
 
   /**
+   * Whether a paste lands in a text field. It reads the element the paste
+   * started from, not `event.target`: a paste inside a shadow root, such as
+   * a field in a dev overlay's custom element, reaches the window with the
+   * shadow host as its target.
+   */
+  function isPasteIntoTextField(event: ClipboardEvent) {
+    const origin = event.composedPath?.()[0] ?? event.target;
+    if (!(origin instanceof HTMLElement)) return false;
+    return (
+      origin.nodeName === "INPUT" ||
+      origin.nodeName === "TEXTAREA" ||
+      origin.isContentEditable ||
+      origin.classList.contains("text-input") ||
+      origin.classList.contains("inline-markdown")
+    );
+  }
+
+  /**
    * Offers to capture a paste from outside a text field. The app behind a
    * right-side drawer ignores paste and drag input.
    */
   function handlePaste(event: ClipboardEvent) {
     if (isRightDrawerOnFront()) return;
     try {
-      const target = event.target as HTMLElement;
-      if (
-        !$appStore.isDnDPageActive &&
-        target.nodeName !== "INPUT" &&
-        target.nodeName !== "TEXTAREA" &&
-        !target?.classList?.contains("text-input") &&
-        !target?.classList?.contains("inline-markdown")
-      ) {
+      if (!$appStore.isDnDPageActive && !isPasteIntoTextField(event)) {
         requireCommandHost().runAction(MemotronAction.PASTE_CONFIRMATION, {
           componentParams: {
             event

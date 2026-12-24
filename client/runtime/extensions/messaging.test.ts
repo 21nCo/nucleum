@@ -83,6 +83,29 @@ describe("client/runtime/extensions/messaging", () => {
     });
   });
 
+  it.each([
+    ["rejects", async () => Promise.reject(new Error("fake relay failure"))],
+    [
+      "throws",
+      () => {
+        throw new Error("fake relay failure");
+      }
+    ]
+  ])("logs the cause when the side panel send %s", async (_name, send) => {
+    chrome.runtime.sendMessage = vi.fn(send);
+
+    await expect(
+      relayToSidePanel({ event: "SIDE" as ExtensionEvent })
+    ).resolves.toBeUndefined();
+
+    expect(mockedModules.logger.debug).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: "SIDE",
+        error: expect.objectContaining({ message: "fake relay failure" })
+      })
+    );
+  });
+
   it("relays messages to background with timeout guard", async () => {
     const response = await relayToBackgroundScript({
       event: "BG" as ExtensionEvent,

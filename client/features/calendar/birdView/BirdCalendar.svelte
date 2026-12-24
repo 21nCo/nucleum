@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { setControlScaleStep } from "@21n/ui/environment/control-scale";
   import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
   import { OptionSelectorStyle } from "@21n/ui/elements/select/select.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -25,6 +26,7 @@
     panel?: CalendarLayout;
     scale?: TimeScaleUnit;
   } = $props();
+  setControlScaleStep(1);
   let selectedDate = $state(new Date());
   const isDev = import.meta.env?.DEV;
   let selectedPanel = $state(CalendarColumnPanel.Timeline);

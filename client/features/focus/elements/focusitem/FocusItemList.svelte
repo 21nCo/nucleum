@@ -134,7 +134,11 @@
   }
 
   async function onRemove(event: any) {
-    await activeSession.removeFocusItem(event.detail);
+    const id = event.detail;
+    focusItemsStore.removeFocusItem(id);
+    if ($currentFocusItem && isSameResource($currentFocusItem, id)) {
+      await activeSession.stopCurrentFocusItem();
+    }
   }
 
   async function onCreateObjective(event: any) {

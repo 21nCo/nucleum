@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import regions from "../../deployment/regions.json";
 import {
   decodeLegacyStringLiteral,
   isKnownRegion,
@@ -203,6 +204,17 @@ describe("database host by region", () => {
     expect(resolveDatabaseInstance("global")).toBe("db.db-test.example");
     expect(resolveDatabaseInstance("useast")).toBe("useast.db.db-test.example");
     expect(isKnownRegion("insouth")).toBe(true);
+  });
+
+  it.each(regions)("accepts the configured region $code", async ({ code }) => {
+    vi.stubEnv("DB_USER", "test-db-user");
+    vi.stubEnv("DB_PASS", "test-db-password");
+
+    expect(isKnownRegion(code)).toBe(true);
+    await performQueryOnRegionalDb("RETURN 1", { region: code, db: "abc" });
+    expect(sent.map(({ url }) => url.href)).toEqual([
+      `https://${code}.db.db-test.example/rpc`
+    ]);
   });
 
   it.each(["evil.example/?", "useast.evil.example#", "constructor", "__proto__", "USEAST"])(

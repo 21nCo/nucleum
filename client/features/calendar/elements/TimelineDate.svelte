@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
   import { selectedTimePeriod } from "@nucleum/features/calendar/calendar-selection.store";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -11,7 +12,7 @@
 </script>
 
 <Popover bind:this={ref}>
-  <button
+  <UnstyledButton
     class={cn("flex items-center", {
       "gap-2": size === Size.lg,
       "gap-1": size === Size.md || size === Size.sm
@@ -27,7 +28,7 @@
     >
       {parseAndFormatDate($selectedTimePeriod)}
     </span>
-  </button>
+  </UnstyledButton>
   {#snippet popover()}
     <AbsoluteTimeRangePopover
       isDatePickerMode={true}

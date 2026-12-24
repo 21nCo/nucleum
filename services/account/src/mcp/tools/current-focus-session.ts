@@ -41,12 +41,11 @@ export async function readCurrentFocusSession(
   if (snapshot == null) return null;
   if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
   if (!isRecord(snapshot)) throw invalidSnapshot();
-  const { currentSessionId: id, isSessionRunning, start, type, plannedDuration } = snapshot;
-  if ((isSessionRunning != null && typeof isSessionRunning !== 'boolean') ||
-    (id != null && typeof id !== 'string')) {
-    throw invalidSnapshot();
-  }
-  if (isSessionRunning !== true || id == null || id.length === 0) return null;
+  const { currentSessionId: id, isSessionRunning, start, end, type, plannedDuration } = snapshot;
+  if (isSessionRunning != null && typeof isSessionRunning !== 'boolean') throw invalidSnapshot();
+  if (isSessionRunning !== true || id == null || id === '') return null;
+  if (typeof id !== 'string') throw invalidSnapshot();
+  if (type !== 'COUNTUP' && hasPassed(end)) return null;
   const focusItems = kvValue(envelope.result[1]);
   if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
   const startedAt = resolveSessionDate(start);
@@ -66,6 +65,15 @@ export async function readCurrentFocusSession(
     plannedDurationSeconds: duration,
     focusItemIds: activeFocusItemIds(focusItems, id)
   };
+}
+
+/**
+ * Whether a stored deadline is over. The app saves `end` only for timers that
+ * stop at a fixed time, and clears the running flag only while it is open.
+ */
+function hasPassed(end: unknown): boolean {
+  const deadline = resolveSessionDate(end);
+  return deadline !== undefined && deadline.getTime() <= Date.now();
 }
 
 function kvValue(result: unknown): unknown {

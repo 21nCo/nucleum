@@ -2,6 +2,7 @@
   import { tick, untrack } from "svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -256,6 +257,7 @@
     dropPosition = null;
     nav.onDrop({ itemId: nav.draggedItemId!, targetId: item.id, position });
   }
+  const isGripShown = $derived(nav.isEditMode && !isEditing);
 </script>
 
 <li
@@ -297,6 +299,14 @@
     ondragleave={handleDragLeave}
     ondrop={handleDrop}
   >
+    {#if isGripShown}
+      <span
+        class="flex w-4 shrink-0 items-center justify-center cursor-grab"
+        aria-hidden="true"
+      >
+        <Icon icon="rearrange" size={Size.sm} class="stroke-fgs3" />
+      </span>
+    {/if}
     {#if isExpandable}
       <button
         type="button"
@@ -439,7 +449,7 @@
         <Button
           icon="trash"
           size={Size.sm}
-          type="danger"
+          style={ButtonStyle.GHOST}
           tooltip={isSection
             ? "Delete section"
             : isDivider

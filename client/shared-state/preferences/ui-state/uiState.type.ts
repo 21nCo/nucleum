@@ -44,6 +44,8 @@ export enum UIState {
   recentFocusItems = "recentFocusItems",
   focusItemsPickFromPanel = "focusItemsPickFromPanel",
   objectivePanelSelection = "objectivePanelSelection",
+  /** Whether resource pages hide their right panel at a wide width, on this device. */
+  resourceRightPanelCollapsed = "resourceRightPanelCollapsed",
   /**
    * Id of the focus session most recently closed on this device, so a reload or
    * another window does not reopen a session whose reset is still being written

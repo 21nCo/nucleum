@@ -2,19 +2,20 @@
   import { resolveCollectionContextMenu } from "../collection.store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { type ICollectionThumb } from "@nucleum/features/collections/collection.type";
-  import ResourceGridThumbnail from "@nucleum/features/records/ResourceGridThumbnail.svelte";
-  import Cover from "@nucleum/features/collections/thumbnail/Cover.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import {
     ResourceAccessPoint,
     ResourceAccessPointState
   } from "@nucleum/datafn/resource.type";
   import ResourceThumbnailBase from "@nucleum/features/records/ResourceThumbnailBase.svelte";
-  import CollectionThumbnailLabelRow from "@nucleum/features/collections/thumbnail/CollectionThumbnailLabelRow.svelte";
   import CollectionPropertyCount from "@nucleum/features/collections/counts/CollectionPropertyCount.svelte";
   import CollectionItemCount from "@nucleum/features/collections/counts/CollectionItemCount.svelte";
   import CollectionThumbnailLabel from "@nucleum/features/collections/thumbnail/CollectionThumbnailLabel.svelte";
   import CollectionThumbnailAvatar from "@nucleum/features/collections/thumbnail/CollectionThumbnailAvatar.svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import PreviewStackCard from "@nucleum/features/records/preview/PreviewStackCard.svelte";
+  import CollectionThumbCaption from "./CollectionThumbCaption.svelte";
+  import { collectionPreview } from "./collection-preview";
   let {
     item: itemProp,
     arrangement = Arrangement.LIST,
@@ -33,11 +34,26 @@
     onClick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
   let item = $state<ICollectionThumb | undefined>(itemProp);
+  let isSelected = $state(false);
+  let isGrid = $derived(
+    arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY
+  );
+  /** Rebuilt only when the collection or its resource changes, not on every edit. */
+  let previewId = $derived(isGrid ? item?.id?.toString() : undefined);
+  let previewResource = $derived(item?.resource ?? Resource.node);
+  let previewStore = $derived(collectionPreview(previewId, previewResource));
+  let preview = $derived($previewStore);
 
   $effect(() => {
     item = itemProp;
   });
 </script>
+
+{#snippet caption()}
+  {#if item}
+    <CollectionThumbCaption {item} {itemCount} {accessPointState} {size} />
+  {/if}
+{/snippet}
 
 {#if item}
   <ResourceThumbnailBase
@@ -45,10 +61,24 @@
     {item}
     {accessPoint}
     {arrangement}
+    bind:isSelected
   >
-    {#if arrangement === Arrangement.LIST}
+    {#if isGrid}
+      <PreviewStackCard
+        items={preview.items}
+        isLoading={preview.isLoading}
+        isFailed={preview.isFailed}
+        images={preview.images}
+        cover={item?.cover || undefined}
+        emptyText="Empty"
+        {caption}
+        {size}
+        {isSelected}
+        {onClick}
+      />
+    {:else if arrangement === Arrangement.LIST}
       <button
-        class="flex items-center h-16 gap-3 w-full rounded-md bg-bgs2 border border-transparent hover:border-bgs2 p-3"
+        class="userdata ph-no-capture flex items-center h-16 gap-3 w-full rounded-md bg-bgs2 border border-transparent hover:border-bgs2 p-3"
         onclick={onClick}
       >
         <CollectionThumbnailAvatar {item} size={Size.lg} />
@@ -77,38 +107,6 @@
           {/if}
         </div>
       </button>
-    {:else if arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY}
-      <ResourceGridThumbnail {item} {size} onclick={onClick}>
-        <!-- {#if item.type === CollectionType.TYPED || item.type === CollectionType.QUERY}
-        <div
-          class="absolute top-0 left-0 flex bg-bgs2 rounded-md px-2 py-1 m-2 text-b3"
-        >
-          {properCase(item.type)} collection
-        </div>
-      {/if} -->
-        <Cover {item} {arrangement} />
-        {#snippet bottom()}
-          <CollectionThumbnailLabelRow
-            item={item!}
-            {arrangement}
-            {accessPoint}
-            {itemCount}
-          />
-          <span class="flex gap-2">
-            {#if accessPointState === ResourceAccessPointState.DEFAULT}
-              <CollectionItemCount
-                item={item!}
-                count={itemCount}
-                isShowLabel={true}
-              />
-            {/if}
-            <CollectionPropertyCount
-              item={item!}
-              isShowLabel={size === Size.md}
-            />
-          </span>
-        {/snippet}
-      </ResourceGridThumbnail>
     {/if}
   </ResourceThumbnailBase>
 {/if}

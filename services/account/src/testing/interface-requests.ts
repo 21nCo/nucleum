@@ -10,20 +10,6 @@ export const ACCOUNT_TEST_ORIGIN = 'http://127.0.0.1:8787';
 
 type RequestHandler = (request: Request) => Response | Promise<Response>;
 
-/** Fields used by the MCP tool result assertions. */
-export interface ToolResult {
-  isError?: boolean;
-  structuredContent?: Record<string, unknown>;
-  content?: { type: string; text?: string }[];
-}
-
-/** Calls a tool and asserts that it returns success before exposing its structured content. */
-export async function callSuccessfulTool(client: McpFnTestClient, tool: string, args: Record<string, unknown>) {
-  const result = await client.callTool(tool, args) as ToolResult;
-  assert.notEqual(result.isError, true, JSON.stringify(result));
-  return result.structuredContent ?? {};
-}
-
 /** Sends a JSON POST through the account app or a mounted service handler. */
 export function postJson(handle: RequestHandler, path: string, headers: HeadersInit, body: unknown) {
   const requestHeaders = new Headers(headers);

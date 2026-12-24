@@ -16,6 +16,7 @@
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
+  import RightPanelSurface from "@nucleum/features/records/RightPanelSurface.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { resolveInPlaceResourceOpen } from "@nucleum/shared-state/resources/in-place-resource";
 
@@ -23,12 +24,19 @@
     objective,
     isConstrainedWidth = false,
     isThreeColumned = false,
+    isRightPanelShown = false,
+    hasPanelHeader = false,
     isCollectionsInTopBar = false,
     status = $bindable()
   }: {
     objective: IActiveObjectiveStore;
     isConstrainedWidth?: boolean;
+    /** The wide layout: the right panel takes all the space beside the sub-objectives panel. */
     isThreeColumned?: boolean;
+    /** Whether the Overview view shows its info column beside the tasks. */
+    isRightPanelShown?: boolean;
+    /** Whether a view switcher names and closes the open view, so views leave out their own heading. */
+    hasPanelHeader?: boolean;
     /** Whether the top bar holds the objective's title and collections. */
     isCollectionsInTopBar?: boolean;
     status?: IInlineStatus | undefined;
@@ -36,7 +44,7 @@
 
   const objectivePanel = $derived($objective?.panel);
   const objectiveId = $derived($objective?.id);
-  /** The three-column overview keeps its tasks while the side panel shows full properties. */
+  /** The Overview view shows the tasks; at the wide width with full properties beside them too. */
   const isOverviewLayout = $derived(
     objectivePanel === ResourcePanelType.OVERVIEW ||
       (isThreeColumned && objectivePanel === ResourcePanelType.PROPERTIES)
@@ -100,24 +108,27 @@
       {/if}
     </div>
   {/if}
-  {#if isThreeColumned && isOverviewLayout}
-    <div
-      class="flex flex-col bg-bgs2 border-l border-brs2 min-w-96 w-96 p-4 overflow-y-auto"
-      data-testid="objective-side-panel"
+  {#if isThreeColumned && isOverviewLayout && isRightPanelShown}
+    <RightPanelSurface
+      class="flex flex-col min-w-96 w-96 p-4 overflow-y-auto"
+      currentClass="bg-bgs2 border-l border-brs2"
+      testId="objective-side-panel"
     >
       {#if objectivePanel === ResourcePanelType.PROPERTIES}
         <div class="flex flex-col gap-4 h-full">
-          <div class="flex items-center justify-between gap-2">
-            <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
-            <Button
-              icon="x-circle"
-              tooltip="Close"
-              ariaLabel="Close"
-              size={Size.sm}
-              style={ButtonStyle.PLAIN}
-              onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
-            />
-          </div>
+          {#if !hasPanelHeader}
+            <div class="flex items-center justify-between gap-2">
+              <Text content="Properties" style={TextStyle.PANEL_HEADING_SMALL} />
+              <Button
+                icon="x-circle"
+                tooltip="Close"
+                ariaLabel="Close"
+                size={Size.sm}
+                style={ButtonStyle.PLAIN}
+                onclick={() => objective.switchPanel(ResourcePanelType.OVERVIEW)}
+              />
+            </div>
+          {/if}
           <PropertiesPane item={objective} resource={Resource.objective} />
         </div>
       {:else if peekedId && $peekedId}
@@ -134,6 +145,6 @@
       {:else}
         <ObjectiveInfoPanel {objective} />
       {/if}
-    </div>
+    </RightPanelSurface>
   {/if}
 </div>

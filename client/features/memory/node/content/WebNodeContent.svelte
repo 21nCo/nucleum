@@ -22,6 +22,11 @@
   export function onTrace(e: any) {
     youtubeVideoRef?.onTrace(e);
   }
+
+  /** Seconds a YouTube note's player is at; 0 for other web notes. */
+  export function getCurrentTime(): number {
+    return youtubeVideoRef?.getCurrentTime() ?? 0;
+  }
 </script>
 
 <div class="relative h-full w-full flex flex-col flex-col-reverse">

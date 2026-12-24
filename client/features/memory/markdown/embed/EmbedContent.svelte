@@ -40,6 +40,7 @@
   import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import {
     fetchYouTubeMetadata,
+    resolveFigmaEmbedUrl,
     resolveWebpageLabel,
     sanitizeAndResolve
   } from "@nucleum/features/memory/node/url.utils";
@@ -243,16 +244,17 @@
         toasts.error("Invalid URL");
         return;
       }
+      const url = resolveFigmaEmbedUrl(sanitized.url);
 
       if (body?.subType && body.subType !== NodeType.UNKNOWN) {
         if (sanitized.contentType !== body.subType) {
           toasts.error(`Invalid URL. Expected ${body.subType} URL`);
           return;
         }
-        dispatchUpdateEvent({ url: sanitized.url });
+        dispatchUpdateEvent({ url });
         return;
       }
-      const result = await createEmbeddedWebNode(sanitized);
+      const result = await createEmbeddedWebNode({ ...sanitized, url });
       if (!result || !("id" in result)) return;
       dispatchUpdateEvent({ id: result.id, subType: sanitized.contentType });
       _mediaBlock = result as unknown as INode;

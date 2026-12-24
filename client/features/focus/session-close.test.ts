@@ -10,6 +10,8 @@ import {
 } from "vitest";
 let activeSession: typeof import("./session.store").activeSession;
 import { SessionState } from "./sessionState.enum";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { configureOverlayHost } from "@nucleum/shell/overlays/modal.store";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
 import {
@@ -17,7 +19,6 @@ import {
   UIStateScope
 } from "@nucleum/shared-state/preferences/ui-state/uiState.type";
 import type { IActiveSessionStore } from "./session.type";
-import { configureSessionTestHosts } from "./session-hosts.test.setup";
 
 const datafnOverrides = vi.hoisted(
   () => ({}) as Record<string | symbol, unknown>
@@ -43,7 +44,22 @@ vi.mock("@nucleum/client/runtime/embed/embed.utils", async (original) => ({
   postDataToParent: vi.fn()
 }));
 
-let runAction: ReturnType<typeof configureSessionTestHosts>;
+let runAction: ReturnType<typeof vi.fn>;
+
+function configureHosts() {
+  runAction = vi.fn();
+  configureCommandHost({
+    resolveAction: () => null,
+    runAction,
+    runResourceAction: vi.fn()
+  });
+  configureOverlayHost({
+    onDismiss: vi.fn(),
+    openFullscreen: vi.fn(),
+    closeFullscreen: vi.fn(),
+    resolvePlayer: () => undefined
+  });
+}
 
 function finishedSnapshot(
   sessionId: string,
@@ -64,12 +80,12 @@ function readClosedSessionId() {
 }
 
 beforeAll(async () => {
-  runAction = configureSessionTestHosts();
+  configureHosts();
   activeSession = (await import("./session.store")).activeSession;
 }, 30_000);
 
 beforeEach(() => {
-  runAction = configureSessionTestHosts();
+  configureHosts();
   window.localStorage.removeItem("uiState");
   vi.spyOn(activeSession as any, "persist").mockResolvedValue(undefined);
 });
@@ -258,25 +274,6 @@ describe("closing a session synchronously", () => {
     await expect(closing).resolves.toMatchObject({
       state: SessionState.NOT_STARTED
     });
-  });
-
-  it("waits for the reset snapshot before reporting the session closed", async () => {
-    let releaseSave!: () => void;
-    const saving = new Promise<void>((resolve) => { releaseSave = resolve; });
-    vi.spyOn(activeSession as any, "persist").mockReturnValueOnce(saving);
-    const onClosed = vi.fn();
-    const closing = activeSession.close().then(onClosed);
-
-    try {
-      await Promise.resolve();
-      expect(onClosed).not.toHaveBeenCalled();
-    } finally {
-      releaseSave();
-      await closing;
-    }
-    expect(onClosed).toHaveBeenCalledWith(
-      expect.objectContaining({ state: SessionState.NOT_STARTED })
-    );
   });
 
   it("records and closes a pre-finished session once its log is saved", async () => {

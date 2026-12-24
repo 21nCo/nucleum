@@ -1,13 +1,6 @@
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
-import { resolveMinWidth } from "@nucleum/shell/layout.utils";
 import { headingNodeTypes } from "@nucleum/features/memory/node/node.type";
-
-/**
- * Width in rem that a node page needs to show its content beside an open side
- * panel: the 50rem content column, the 28rem panel, and their gap and padding.
- */
-export const NODE_CONTENT_WITH_PANEL_REM = 81;
 
 /** Whether the node shows a side panel next to its content. */
 export function isNodeSidePanelOpen(
@@ -37,66 +30,49 @@ export function isNodeContentShownNarrow(panel: string | undefined) {
   );
 }
 
-/**
- * Narrowest container width, in pixels, at which a node page keeps its wide
- * layout. Markdown and heading nodes lay out content between a gutter and a
- * table of contents; an open side panel needs room for the content column
- * and the panel. Below this width the node uses its constrained layout.
- */
-export function resolveNodeMinWidth(
-  node: {
-    contentType?: NodeType | string;
-    panel?: string;
-    isInFocusMode?: boolean;
-  },
-  remPx = 16
-) {
-  const isMarkdown =
-    node.contentType === NodeType.NODULAR_MARKDOWN ||
-    headingNodeTypes.includes(node.contentType as NodeType);
-  const columns = resolveMinWidth(isMarkdown ? 3 : 2);
-  if (!isNodeSidePanelOpen(node.panel, node.isInFocusMode)) return columns;
-  return Math.max(columns, NODE_CONTENT_WITH_PANEL_REM * remPx);
-}
-
-/** Width in rem of the overview side panel beside a note's content. */
+/** Width in rem of the right panel beside a note's content. */
 export const NODE_OVERVIEW_PANEL_REM = 28;
 
 /**
- * Narrowest the note's content column gets beside the overview panel, plus
- * the table of contents gutter and the gaps, in rem. The content column
- * shrinks from its reading width down to this before the panel gives way.
+ * Narrowest the note's content column gets beside the right panel, and the
+ * table of contents gutter beside a markdown or heading note, in rem.
  */
-const NODE_OVERVIEW_CONTENT_MIN_REM = 36;
-const NODE_OVERVIEW_GUTTER_REM = 7;
+const NODE_CONTENT_MIN_REM = 36;
+const NODE_TOC_GUTTER_REM = 7;
 
 /**
- * Whether a markdown or heading note shows its overview side panel (pinned
- * properties, side note, details) beside the content. It shows whenever no
- * other panel is open, outside focus mode, and the container fits the
- * narrowest content column, the panel and the gutter.
+ * Narrowest container width, in pixels, at which a note lays its right panel
+ * out beside its content: the narrowest content column and the 28rem panel,
+ * plus the table of contents gutter for markdown and heading notes. Below
+ * this width the note uses its narrow layout, with no right panel.
  */
-export function isNodeOverviewPanelShown(
-  node: {
-    contentType?: NodeType | string;
-    panel?: string;
-    isInFocusMode?: boolean;
-  },
-  containerWidth: number,
+export function resolveNodeMinWidth(
+  node: { contentType?: NodeType | string },
   remPx = 16
 ) {
   const isMarkdown =
     node.contentType === NodeType.NODULAR_MARKDOWN ||
     headingNodeTypes.includes(node.contentType as NodeType);
-  if (!isMarkdown || node.isInFocusMode) return false;
-  if (isNodeSidePanelOpen(node.panel)) return false;
   return (
-    containerWidth >=
-    (NODE_OVERVIEW_CONTENT_MIN_REM +
+    (NODE_CONTENT_MIN_REM +
       NODE_OVERVIEW_PANEL_REM +
-      NODE_OVERVIEW_GUTTER_REM) *
-      remPx
+      (isMarkdown ? NODE_TOC_GUTTER_REM : 0)) *
+    remPx
   );
+}
+
+/**
+ * Whether a note shows its right panel (its overview, or another view such
+ * as Links) beside the content: at the wide width, outside focus mode, and
+ * while the right panel isn't hidden.
+ */
+export function isNodeRightPanelShown(
+  node: { contentType?: NodeType | string; isInFocusMode?: boolean },
+  containerWidth: number,
+  params: { remPx?: number; isCollapsed?: boolean } = {}
+) {
+  if (node.isInFocusMode || params.isCollapsed) return false;
+  return containerWidth >= resolveNodeMinWidth(node, params.remPx ?? 16);
 }
 
 /** Width in rem of the table of contents listed inline beside a note. */

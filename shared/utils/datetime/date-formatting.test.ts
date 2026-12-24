@@ -5,6 +5,7 @@ import type { UserDate } from "@21n/shared-utils/datetime/user-date.type";
 import {
   formatDateRelativeToToday,
   formatDatetime,
+  formatShortDate,
   formatTime,
   formatUserDate,
   parseAndFormatDate
@@ -121,5 +122,22 @@ describe("shared/utils/datetime/date-formatting", () => {
   it("formats numeric datetime values", () => {
     const result = formatDatetime(preferences, Date.UTC(2024, 0, 1, 8, 0, 0));
     expect(result).toMatch(/Jan/);
+  });
+});
+
+describe("formatShortDate", () => {
+  it("formats a date with its day, short month and year", () => {
+    const date = new Date(2026, 9, 5, 12);
+    expect(formatShortDate(date)).toBe(
+      date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    );
+    expect(formatShortDate(date.toISOString())).toBe(formatShortDate(date));
+  });
+
+  it("returns an empty string for a missing or invalid date", () => {
+    expect(formatShortDate(undefined)).toBe("");
+    expect(formatShortDate(null)).toBe("");
+    expect(formatShortDate("")).toBe("");
+    expect(formatShortDate("not a date")).toBe("");
   });
 });

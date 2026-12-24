@@ -1,23 +1,54 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { McpFnTestClient } from '@mcpfn/testing';
+import { McpFnTestClient, authenticatedHttpTarget } from '@mcpfn/testing';
 import { interfaceApps, interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { createAccountTestHarness, type AccountTestHarness } from '../../testing/harness.js';
-import {
-  callSuccessfulTool as ok, createAppKey, mcpClientFor, postJson, signUpAccount, type ToolResult
-} from '../../testing/interface-requests.js';
+
+const base = 'http://127.0.0.1:8787';
 
 type Headers = Record<string, string>;
 type Body = Record<string, unknown>;
+
+interface ToolResult {
+  isError?: boolean;
+  structuredContent?: Body;
+  content?: { type: string; text?: string }[];
+}
 
 let harness: AccountTestHarness;
 let cookie: Headers;
 let sequence = 0;
 
-const fetchApp = (request: Request) => harness.app.fetch(request);
-const call = (path: string, headers: Headers, body: unknown) => postJson(fetchApp, path, headers, body);
-const createKey = (scopes: string[], owner = cookie) => createAppKey(fetchApp, owner, scopes);
-const withClient = mcpClientFor(fetchApp);
+async function call(path: string, headers: Headers, body: unknown): Promise<Response> {
+  return harness.app.fetch(new Request(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body)
+  }));
+}
+
+/** Builds a throwaway sign-up credential at runtime that meets the password policy. */
+function generateCredential(): string {
+  return [randomUUID().toUpperCase(), randomUUID(), '!'].join('');
+}
+
+async function signUp(email: string): Promise<Headers> {
+  const response = await call('/auth/sign-up/password', { origin: base }, {
+    email, password: generateCredential(), sessionMode: 'hybrid'
+  });
+  expect(response.status).toBe(200);
+  const cookies = response.headers.getSetCookie().map((entry) => entry.split(';')[0]);
+  const csrf = cookies.find((entry) => entry.startsWith('nucleus.csrf='))?.split('=')[1] ?? '';
+  expect(csrf).toBeTruthy();
+  return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
+}
+
+async function createKey(scopes: string[], owner: Headers = cookie): Promise<Headers> {
+  const response = await call('/auth/api-keys', owner, { name: scopes.join(' '), scopes });
+  expect(response.status).toBe(201);
+  const { data } = await response.json() as { data: { secret: string } };
+  return { authorization: `Bearer ${data.secret}` };
+}
 
 /** Seeds records straight through DataFn as the account `owner`, as the apps' sync does. */
 async function seed(owner: Headers, records: [resource: string, id: string, record: Body][]): Promise<void> {
@@ -26,6 +57,24 @@ async function seed(owner: Headers, records: [resource: string, id: string, reco
     return { resource, version: 1, operation: 'insert', id, record, clientId: 'mcp-tools-test', mutationId: `mcp-tools-${sequence}` };
   }));
   expect(response.status).toBe(200);
+}
+
+async function withClient<T>(app: InterfaceApp, headers: Headers, run: (client: McpFnTestClient) => Promise<T>): Promise<T> {
+  const client = await McpFnTestClient.connectTarget(authenticatedHttpTarget(`${base}/mcp/${app}`, {
+    credential: { kind: 'api-key', headers },
+    fetch: (input, init) => Promise.resolve(harness.app.fetch(new Request(input, init)))
+  }));
+  try {
+    return await run(client);
+  } finally {
+    await client.close();
+  }
+}
+
+async function ok(client: McpFnTestClient, tool: string, args: Body): Promise<Body> {
+  const result = await client.callTool(tool, args) as ToolResult;
+  expect(result.isError, JSON.stringify(result)).not.toBe(true);
+  return result.structuredContent ?? {};
 }
 
 async function failure(client: McpFnTestClient, tool: string, args: Body): Promise<Body> {
@@ -48,14 +97,14 @@ const appToken = (app: InterfaceApp, access: 'read' | 'write') => {
 
 beforeAll(async () => {
   harness = createAccountTestHarness({ enableRateLimit: false });
-  cookie = await signUpAccount(fetchApp, 'mcp-tools@example.test');
+  cookie = await signUp('mcp-tools@example.test');
   await seed(cookie, [
     ['node', 'node:quasar', { label: 'Quasar note', contentType: 'SIMPLE_TEXT' }],
     ['objective', 'objective:quasar', { label: 'Quasar goal', type: 'goal', status: 'active' }],
     ['task', 'task:quasar', { label: 'Quasar task', dateUnix: 1_700_000_000_000 }],
     ['collection', 'collection:quasar', { label: 'Quasar notes', type: 'list', resource: 'node' }]
   ]);
-  await seed(await signUpAccount(fetchApp, 'mcp-tools-other@example.test'), [
+  await seed(await signUp('mcp-tools-other@example.test'), [
     ['node', 'node:quasar-other', { label: 'Quasar elsewhere', contentType: 'SIMPLE_TEXT' }]
   ]);
 });

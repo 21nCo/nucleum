@@ -4,7 +4,8 @@
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
   import { onMount } from "svelte";
   import { activeSession } from "@nucleum/features/focus/session.store";
-  import { compareObjects } from "@21n/shared-utils/obj.utils";
+  import { compareObjects, deepCopy } from "@21n/shared-utils/obj.utils";
+  import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
   let {
     parentBackgroundIndex = 1,
     isExpandedVariant = true,
@@ -25,9 +26,10 @@
   let selectedPresetIndex = $state(-1);
   async function presetClickHandler(event: any) {
     const preset = event.detail.preset as SessionComposition;
+    selectedPresetIndex = resolveSelectedPresetIndex(preset);
     if (!isInEditMode) {
-      if (!(await activeSession.onPresetSelection(preset))) return;
-      selectedPresetIndex = resolveSelectedPresetIndex(preset);
+      advancedCompositionDraft.set(deepCopy(preset));
+      await activeSession.onPresetSelection(preset);
       const selectEvent = new CustomEvent<{ preset: SessionComposition }>(
         "select",
         {

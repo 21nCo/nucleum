@@ -5,11 +5,13 @@
   let {
     item,
     count = undefined,
+    isSubtle = false,
     isShowLabel = false
   }: {
     item: ICollectionThumb;
     count?: number | undefined;
     isShowLabel?: boolean;
+    isSubtle?: boolean;
   } = $props();
 
   function resolveLabel() {
@@ -20,5 +22,5 @@
 </script>
 
 {#if count}
-  <CountBadge {count} label={resolveLabel()} />
+  <CountBadge {count} label={resolveLabel()} {isSubtle} />
 {/if}

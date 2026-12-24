@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TextButton from '@21n/ui/elements/button/TextButton.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { apiRequest } from '$lib/api';
@@ -107,12 +108,11 @@
         <div class="flex items-center space-x-4">
           {#if user}
             <span class="text-sm text-gray-700">{user.name}</span>
-            <button
+            <TextButton
+              label="Logout"
               onclick={logout}
               class="text-sm text-gray-700 hover:text-gray-900"
-            >
-              Logout
-            </button>
+            />
           {/if}
         </div>
       </div>

@@ -132,18 +132,18 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --ignore-scripts
 
       - name: Validate frontend Cloudflare config
         run: npm --workspace @21n/frontend-deploy run check
 
       - name: Verify Cloudflare credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ needs.detect.outputs.environment == 'dev' && secrets.CLOUDFLARE_DEV_API_TOKEN || needs.detect.outputs.environment != 'dev' && secrets.CLOUDFLARE_API_TOKEN || '' }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ needs.detect.outputs.environment == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || needs.detect.outputs.environment != 'dev' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ needs.detect.outputs.environment == 'dev' && secrets.CLOUDFLARE_DEV_API_TOKEN || needs.detect.outputs.environment == 'pre' && secrets.CLOUDFLARE_DEPLOY_TOKEN_PRE || needs.detect.outputs.environment == 'live' && secrets.CLOUDFLARE_DEPLOY_TOKEN_LIVE || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ needs.detect.outputs.environment == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || needs.detect.outputs.environment != 'dev' && vars.CLOUDFLARE_ACCOUNT_ID || '' }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Missing Cloudflare token or account ID for ${{ needs.detect.outputs.environment }} (dev uses CLOUDFLARE_DEV_API_TOKEN / CLOUDFLARE_DEV_ACCOUNT_ID)" >&2
+            echo "Missing Cloudflare token or account ID for ${{ needs.detect.outputs.environment }} (dev uses CLOUDFLARE_DEV_API_TOKEN / CLOUDFLARE_DEV_ACCOUNT_ID; pre uses CLOUDFLARE_DEPLOY_TOKEN_PRE and live uses CLOUDFLARE_DEPLOY_TOKEN_LIVE, each with the environment variable CLOUDFLARE_ACCOUNT_ID)" >&2
             exit 1
           fi
 
@@ -151,7 +151,7 @@ jobs:
         if: needs.detect.outputs.environment == 'dev'
         run: |
           set -euo pipefail
-          current_dev=$(git ls-remote --exit-code origin refs/heads/dev | cut -f1)
+          current_dev=$(git ls-remote --exit-code origin refs/heads/dev | awk '$2 == "refs/heads/dev" { print $1; found = 1 } END { exit !found }')
           if [ "$GITHUB_SHA" != "$current_dev" ]; then
             echo "Dev moved. Deploy from the current dev commit." >&2
             exit 1
@@ -165,8 +165,8 @@ jobs:
 
       - name: Deploy frontend Worker assets
         env:
-          CLOUDFLARE_API_TOKEN: ${{ needs.detect.outputs.environment == 'dev' && secrets.CLOUDFLARE_DEV_API_TOKEN || needs.detect.outputs.environment != 'dev' && secrets.CLOUDFLARE_API_TOKEN || '' }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ needs.detect.outputs.environment == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || needs.detect.outputs.environment != 'dev' && secrets.CLOUDFLARE_ACCOUNT_ID || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ needs.detect.outputs.environment == 'dev' && secrets.CLOUDFLARE_DEV_API_TOKEN || needs.detect.outputs.environment == 'pre' && secrets.CLOUDFLARE_DEPLOY_TOKEN_PRE || needs.detect.outputs.environment == 'live' && secrets.CLOUDFLARE_DEPLOY_TOKEN_LIVE || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ needs.detect.outputs.environment == 'dev' && vars.CLOUDFLARE_DEV_ACCOUNT_ID || needs.detect.outputs.environment != 'dev' && vars.CLOUDFLARE_ACCOUNT_ID || '' }}
           DEPLOY_ENVIRONMENT: ${{ needs.detect.outputs.environment }}
           PRODUCT: ${{ matrix.product }}
         run: npm --workspace @21n/frontend-deploy run "deploy:$DEPLOY_ENVIRONMENT" -- "--products=$PRODUCT"

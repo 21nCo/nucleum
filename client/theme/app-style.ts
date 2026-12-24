@@ -34,8 +34,8 @@ const tokensByStyle: Record<AppStyle, AppStyleTokens> = {
   },
   [AppStyle.Rounded]: {
     "--app-control-radius": "9999px",
-    "--app-panel-radius": "1.75rem",
-    "--app-tab-radius": "1.75rem",
+    "--app-panel-radius": "1rem",
+    "--app-tab-radius": "1rem",
     "--app-shell-gap": "0.75rem"
   }
 };

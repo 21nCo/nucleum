@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { providePanelHeaderHost } from "@nucleum/features/records/panel-header-host.svelte";
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
   import view from "@21n/ui/environment/view.store";
   import {
@@ -46,6 +47,9 @@
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { createSubObjectivePeek } from "@nucleum/features/focus/goals/sub/sub-objective-peek";
 
+  /** Narrowest page that keeps the sub-objectives panel beside the body: the 24rem panel and a 24rem body. */
+  const OBJECTIVE_LEFT_PANEL_MIN_WIDTH = 768;
+
   let {
     id,
     accessPoint = ResourceAccessPoint.SELF,
@@ -57,6 +61,8 @@
     accessMode?: AccessMode;
     status?: IInlineStatus | undefined;
   } = $props();
+
+  const panelHeaderHost = providePanelHeaderHost();
 
   const isContextZoneHosted = contextZone.isHosted;
   /** Shown inside another page, such as an item opened in a space. */
@@ -79,12 +85,35 @@
   );
   let isReady = $state(false);
 
+  /**
+   * The phone layout: a portrait window, or a page too narrow for the
+   * sub-objectives panel beside the body. The objective then shows one view
+   * at a time, without the sub-objectives panel.
+   */
   const isConstrainedWidth = $derived(
-    ($container && $container.width < resolveMinWidth(2)) ?? false
+    $view.isPortrait ||
+      (($container && $container.width < OBJECTIVE_LEFT_PANEL_MIN_WIDTH) ??
+        false)
   );
+  /**
+   * The wide layout, measured on this page's own container so split views
+   * follow it too: the right panel fits beside the sub-objectives panel and
+   * the tasks. Between this and the phone layout the objective keeps its
+   * sub-objectives panel and switches its views from the top bar.
+   */
   const isThreeColumned = $derived(
-    ($container && $container.width >= resolveMinWidth(3)) ?? false
+    !isConstrainedWidth &&
+      (($container && $container.width >= resolveMinWidth(3)) ?? false)
   );
+  /**
+   * The view switcher on top of the right panel: at the wide width, all the
+   * space beside the sub-objectives panel.
+   */
+  const panelHeader = $derived(
+    isThreeColumned ? panelHeaderHost.header : undefined
+  );
+  /** The info column beside the tasks in the Overview view, always shown at the wide width. */
+  const isRightPanelShown = $derived(isThreeColumned);
 
   const tabs = $derived(
     resolvePanelOptions($objective, { isConstrainedWidth, isThreeColumned })
@@ -95,7 +124,7 @@
    * panel; its own page is a step further, from the peek's "Open page".
    */
   const isPeekEnabled = $derived(
-    isThreeColumned &&
+    isRightPanelShown &&
       ($objective?.panel === ResourcePanelType.OVERVIEW ||
         $objective?.panel === ResourcePanelType.PROPERTIES)
   );
@@ -144,9 +173,11 @@
       panel:
         panel ??
         resolvePreviouslySelectedView() ??
-        (isThreeColumned
-          ? ResourcePanelType.OVERVIEW
-          : ResourcePanelType.DEFAULT)
+        (isConstrainedWidth
+          ? ResourcePanelType.DEFAULT
+          : isThreeColumned
+            ? ResourcePanelType.OVERVIEW
+            : ResourcePanelType.TASKS)
     });
     isReady = true;
     return objective.afterInit();
@@ -204,10 +235,10 @@
       {#if !$objective || !isReady}
         <ResourcePageSkeleton shape="columns" />
       {:else if $objective}
-        <div class="flex w-full h-full overflow-auto">
+        <div class="relative flex w-full h-full overflow-auto">
           {#if !isConstrainedWidth}
             <aside
-              class="flex flex-col gap-4 border-r border-brs2 w-96 2k:w-[35rem]"
+              class="flex flex-col gap-4 w-96 2k:w-[35rem] border-r border-brs2"
             >
               <ObjectiveLeftPanel
                 {objective}
@@ -225,6 +256,9 @@
             {isThreeColumned}
           />
           <main class="flex flex-col flex-1 overflow-auto">
+            {#if panelHeader}
+              {@render panelHeader()}
+            {/if}
             {#if isConstrainedWidth && !isTitleInContextZone}
               <div
                 class={cn(
@@ -251,6 +285,8 @@
                 {objective}
                 {isConstrainedWidth}
                 {isThreeColumned}
+                {isRightPanelShown}
+                hasPanelHeader={!!panelHeader}
                 isCollectionsInTopBar={isTitleInContextZone}
                 bind:status
               />

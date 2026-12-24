@@ -7,7 +7,6 @@ import { requireCommandHost } from "@nucleum/shared-state/commands/command-host"
 import { Resource } from "@nucleum/datafn/resource.enum";
 import {
   type IActiveSessionStore,
-  type IFocusItemsStore,
   type ISessionInterval,
   BlockType,
   type ICurrentFocusItem
@@ -67,15 +66,12 @@ import {
 import { removeDuplicatesFilter } from "@nucleum/datafn/resource.utils";
 import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
-import { resolveSessionDate } from "@nucleum/schema/focus-session";
 import {
+  resolveSessionDate,
   resolveSessionNumber,
   normalizeSavedSessionStore
 } from "@nucleum/features/focus/session-snapshot";
-import {
-  fingerprintFocusItems,
-  FocusItemsStore
-} from "@nucleum/features/focus/session-items.store";
+import { FocusItemsStore } from "@nucleum/features/focus/session-items.store";
 
 /** @deprecated */
 export const todayFocusStore = initTodayFocus();
@@ -108,7 +104,6 @@ export const currentFocusItem = writable<ICurrentFocusItem | undefined>(
 
 const seedSessionStore: IActiveSessionStore = {
   currentSessionId: undefined,
-  focusItemsRecoveryFingerprint: null,
   isQuickStartOn: false,
   type: SessionType.COUNTUP,
   state: SessionState.NOT_STARTED,
@@ -148,19 +143,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private pendingFocusEdit?: {
-    sessionId: IActiveSessionStore["currentSessionId"];
-    result: Promise<boolean>;
-  };
-  private pendingFinish?: {
-    sessionId: IActiveSessionStore["currentSessionId"];
-    completion: Promise<IActiveSessionStore | undefined>;
-  };
-  private pendingStart?: Promise<boolean>;
-  private pendingQuickStart?: {
-    objectiveId: IRecordId;
-    result: Promise<boolean | undefined>;
-  };
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -223,7 +205,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   reset() {
     logger.log("session store reset");
     this.shallowReset();
-    currentFocusItem.set(undefined);
     modalEvent.hide(PointronEvent.SESSION_FINISHED);
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
@@ -661,129 +642,65 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         intervals[currentBlockIndex + 1].start = new Date().getTime();
       }
     }
-    this.modify(
-      {
-        intervals,
-        currentBlockId,
-        timeElapsed: 0,
-        state: SessionState.FOCUS_RUNNING,
-        isBreakReminderNotified: false
-      },
-      { isPersist: false }
-    );
-    this._resumeTimer({ isResetTimer: false });
-    await this.persist();
+    this.modify({
+      intervals,
+      currentBlockId,
+      state: SessionState.FOCUS_RUNNING,
+      isBreakReminderNotified: false
+    });
+    this._resumeTimer();
     return true;
   }
 
-  /** Queues the block save and any follow-on selection for the same session. */
-  private async saveCurrentFocusEdit(
-    edit: (
-      focus: ICurrentFocusItem | undefined
-    ) => Promise<{ clearFocus: boolean; afterSave?: () => Promise<void> } | false>,
-    props: { isPersist?: boolean; isSessionFinish?: boolean } = {}
+  /**
+   *
+   * Note: Not modifying `isQuickStartOn` state for finish session context as this is triggering refresh on QuickStart component and thus `isFinishingState` state on quick start thumbnail is being replaced which is not desirable.
+   * @param props
+   * @returns
+   */
+  private async _stopCurrentFocusItem(
+    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {
+      isPersist: false
+    }
   ) {
-    const sessionId = this.get().currentSessionId;
-    const previous = this.pendingFocusEdit;
-    const pending = Promise.resolve(previous?.result).then(async (saved) => {
-      if (
-        this.get().currentSessionId !== sessionId ||
-        (saved === false && previous?.sessionId === sessionId)
-      ) {
-        return false;
-      }
-      const focus = get(currentFocusItem);
-      const result = await edit(focus);
-      if (!result || this.get().currentSessionId !== sessionId) return false;
-      if (result.clearFocus && !(await this.clearEditedFocus(focus, sessionId, props))) {
-        return false;
-      }
-      if (this.get().currentSessionId !== sessionId) return false;
-      if (result.afterSave) await result.afterSave();
-      return this.get().currentSessionId === sessionId;
+    let session = this.get();
+    let currentFocus = get(currentFocusItem);
+    if (!currentFocus) return;
+    let end = props?.end ?? new Date().getTime();
+    await focusItemsStore.appendFocusBlock(currentFocus.id, {
+      start: currentFocus.start,
+      end
     });
-    this.pendingFocusEdit = { sessionId, result: pending };
-    try {
-      return await pending;
-    } finally {
-      if (this.pendingFocusEdit?.result === pending) {
-        this.pendingFocusEdit = undefined;
-      }
-    }
-  }
-
-  /** Clears the selection after its snapshot write so an earlier snapshot cannot restore it mid-save. */
-  private async clearEditedFocus(
-    focus: ICurrentFocusItem | undefined,
-    sessionId: IActiveSessionStore["currentSessionId"],
-    props: { isPersist?: boolean; isSessionFinish?: boolean }
-  ) {
-    if (!focus) return false;
-    const matchesFocus = (item: ICurrentFocusItem) =>
-      item.start === focus.start && isSameResource(item.id, focus.id);
-    const current = get(currentFocusItem);
-    if (!current || !matchesFocus(current)) return false;
-    const patch = {
-      currentFocusItem: undefined,
-      isQuickStartOn: props.isSessionFinish ? (this.get().isQuickStartOn ?? false) : false
-    };
-    if (props.isPersist) {
-      await this.persist(patch);
-      const savedFocus = get(currentFocusItem);
-      if (
-        this.get().currentSessionId !== sessionId ||
-        (savedFocus && !matchesFocus(savedFocus))
-      ) {
-        return false;
-      }
-    }
     currentFocusItem.set(undefined);
-    await this.modify(patch, { isPersist: false });
-    return true;
-  }
-
-  private _stopCurrentFocusItem(
-    props: {
-      isPersist?: boolean;
-      isSessionFinish?: boolean;
-      resolveEnd?: () => number;
-    } = {}
-  ) {
-    return this.saveCurrentFocusEdit(
-      (focus) => this.saveFocusBlock(focus, props.resolveEnd?.() ?? Date.now()),
-      props
+    return this.modify(
+      {
+        currentFocusItem: undefined,
+        isQuickStartOn: props?.isSessionFinish ? session.isQuickStartOn : false
+      },
+      {
+        isPersist: props.isPersist
+      }
     );
-  }
-
-  /** Saves the selection's elapsed block before the timer clears it. */
-  private async saveFocusBlock(
-    focus: ICurrentFocusItem | undefined,
-    end: number
-  ): Promise<{ clearFocus: boolean } | false> {
-    if (!focus) return { clearFocus: false };
-    const saved = await focusItemsStore.appendFocusBlock(focus.id, {
-      start: focus.start,
-      end: Math.max(focus.start, end)
-    });
-    return saved ? { clearFocus: true } : false;
   }
 
   /**
    * Closes the active session. A finished session's id is recorded on this
    * device before the reset snapshot is written, so a reload or another window
-   * that still reads the finished snapshot does not reopen it. Resolves after
-   * the reset writes for the snapshot and item list settle.
+   * that still reads the finished snapshot does not reopen it.
    */
   close(): Promise<IActiveSessionStore> {
-    return this.closeSession({ isMarkClosed: true });
+    return new Promise((resolve) =>
+      resolve(this.closeSession({ isMarkClosed: true }))
+    );
   }
 
   /**
-   * Dismisses the modal and records the closed id before awaiting the reset
-   * writes. Pass `isMarkClosed: false` when the session log was not saved, so
-   * this device does not suppress the finished modal for that session.
+   * Runs synchronously, so the modal is dismissed and the closed id is
+   * recorded before the caller continues. Pass `isMarkClosed: false` when the
+   * session log was not saved, so this device does not suppress the finished
+   * modal for that session.
    */
-  private async closeSession(params: { isMarkClosed: boolean }) {
+  private closeSession(params: { isMarkClosed: boolean }) {
     logger.log({ context: "session store close" });
     const current = this.get();
     if (
@@ -792,16 +709,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         current.state === SessionState.PRE_FINISHED)
     )
       this.markSessionClosed(current.currentSessionId);
-    const itemReset = focusItemsStore.reset(true);
-    const session = this.reset();
-    const sessionReset = this.modify(session);
+    focusItemsStore.reset(true);
+    let session = this.reset();
+    this.modify(session);
 
     appEvents.publish(PointronEvent.SESSION_CLOSED);
-    for (const result of await Promise.allSettled([itemReset, sessionReset])) {
-      if (result.status === "rejected") {
-        logger.error({ at: "closeSession", error: result.reason });
-      }
-    }
     return session;
   }
 
@@ -837,9 +749,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       !this.isClosedSession(savedSessionStore)
     ) {
       this.shallowReset();
-      if (savedSessionStore.state === SessionState.PRE_FINISHED) {
-        currentFocusItem.set(savedSessionStore.currentFocusItem);
-      }
       requireCommandHost().runAction(PointronEvent.SESSION_FINISHED);
       this.modify(savedSessionStore, { isPersist: false });
     } else {
@@ -982,46 +891,25 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     });
   }
 
-  /** The first finish request controls completion and closing for that session. */
   async finishSession(params?: {
     isClose?: boolean;
     isQuickStartSwitch?: boolean;
   }) {
-    const session = this.get();
-    const sessionId = session.currentSessionId;
-    const pending = this.pendingFinish;
-    if (pending && pending.sessionId === sessionId) return pending.completion;
-
-    const completion = this.completeSession(session, params);
-    this.pendingFinish = { sessionId, completion };
-    try {
-      return await completion;
-    } finally {
-      if (this.pendingFinish?.completion === completion) {
-        this.pendingFinish = undefined;
-      }
-    }
-  }
-
-  private async completeSession(
-    session: IActiveSessionStore,
-    params?: { isClose?: boolean; isQuickStartSwitch?: boolean }
-  ) {
+    let session = this.get();
+    let currentFocus = get(currentFocusItem);
     let finishedSession: IActiveSessionStore | undefined;
     let isLogged = false;
-    let finishedAt: Date | undefined;
-    const saved = await this._stopCurrentFocusItem({
-      isSessionFinish: true,
-      resolveEnd: () => {
-        finishedAt = this.resolveEffectiveFinishEnd(Date.now());
-        return finishedAt.getTime();
-      }
-    });
-    if (!saved || finishedAt === undefined) return;
-    const end = finishedAt;
     if (!session.isQuickStartOn)
       fullPageLoadingScreen.show("Finishing session...");
     try {
+      const now = new Date().getTime();
+      const end = this.resolveEffectiveFinishEnd(now);
+      if (currentFocus)
+        await this._stopCurrentFocusItem({
+          isSessionFinish: true,
+          end: end.getTime()
+        });
+
       finishedSession = this.resolveFinishedSession(end);
       this.modify(finishedSession, { isPersist: false });
       await sessionStore.finishFocus({ end: end.getTime() });
@@ -1030,7 +918,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       logger.error({ at: "finishSession", error: err });
     } finally {
       if (params?.isClose) {
-        await this.closeSession({ isMarkClosed: isLogged });
+        this.closeSession({ isMarkClosed: isLogged });
       } else if (!params?.isQuickStartSwitch) {
         this.shallowReset();
 
@@ -1050,52 +938,23 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return finishedSession ?? session;
   }
 
-  /** Saves the old focus block and installs the new selection in one queued edit. */
   async startTask(id: IRecordId) {
-    const pending = this.pendingFinish;
-    if (pending && pending.sessionId === this.get().currentSessionId) return;
-    await this.saveCurrentFocusEdit(async (focus) => {
-      const sessionId = this.get().currentSessionId;
-      if (!(await focusItemsStore.canSelect(id))) return { clearFocus: false };
-      if (this.get().currentSessionId !== sessionId) return false;
-      const end = this.resolveEffectiveFinishEnd(Date.now()).getTime();
-      const saved = await this.saveFocusBlock(focus, end);
-      return saved && { ...saved, afterSave: () => this.selectFocusItem(id) };
-    });
-  }
-
-  /** Persists the new selection before the next focus edit can begin. */
-  private async selectFocusItem(id: IRecordId) {
-    const { state } = this.get();
-    if (state === SessionState.PRE_FINISHED) return;
-    const newFocus = { start: Date.now(), id };
+    let session = this.get();
+    let currentFocus = get(currentFocusItem);
+    if (currentFocus) await this._stopCurrentFocusItem();
+    const newFocus = { start: new Date().getTime(), id };
     currentFocusItem.set(newFocus);
-    void this.modify({ currentFocusItem: newFocus }, { isPersist: false });
-    if (state === SessionState.BREAK_RUNNING) await this._resumeSession();
-    else await this.persist();
-  }
-
-  /** Stops the selection only after its active block is saved. */
-  stopCurrentFocusItem() {
-    return this._stopCurrentFocusItem({ isPersist: true });
-  }
-
-  /** Removes an item before clearing a selection affected by that removal. */
-  removeFocusItem(id: IRecordId) {
-    return this.saveCurrentFocusEdit(
-      async (focus) => {
-        const removed = await focusItemsStore.removeFocusItem(
-          id,
-          focus && { ...focus, end: Date.now() }
-        );
-        if (!removed) return false;
-        return {
-          clearFocus:
-            removed.removedFocus || (!!focus && isSameResource(focus.id, id))
-        };
-      },
-      { isPersist: true }
+    this.modify(
+      { currentFocusItem: newFocus },
+      { isPersist: session.state != SessionState.BREAK_RUNNING }
     );
+    if (session.state === SessionState.BREAK_RUNNING) {
+      await this._resumeSession();
+    }
+  }
+
+  async stopCurrentFocusItem() {
+    await this._stopCurrentFocusItem({ isPersist: true });
   }
 
   resumeTimer(isResetTimer: boolean = true) {
@@ -1226,42 +1085,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     }
   }
 
-  /** Starts the timer with the items left by all preceding list writes. */
-  startSession(isQuickStart: boolean = false): Promise<boolean> {
-    if (!isQuickStart && this.pendingQuickStart) {
-      return this.pendingQuickStart.result.catch(() => undefined).then(() => {
-        if (this.pendingQuickStart || this.get().state === SessionState.NOT_STARTED) {
-          return this.startSession();
-        }
-        return false;
-      });
-    }
-    if (this.pendingStart) return this.pendingStart;
-    const { currentSessionId } = this.get();
-    this.pendingStart = focusItemsStore
-      .withStableItems(() => {
-        const session = this.get();
-        if (session.isSessionRunning || session.currentSessionId !== currentSessionId) return false;
-        return this.startSessionWithItems(isQuickStart);
-      })
-      .finally(() => {
-        this.pendingStart = undefined;
-      });
-    return this.pendingStart;
-  }
-
-  /** Binds the item list and adds a buffer for the first predefined-interval tally. */
-  private async startSessionWithItems(isQuickStart: boolean) {
-    const sessionId = generateResourceId(Resource.session);
-    let focusItems: IFocusItemsStore;
-    let focusItemsRecoveryFingerprint: string | null;
-    do {
-      focusItems = focusItemsStore.get();
-      focusItemsRecoveryFingerprint = focusItems.sessionId
-        ? await fingerprintFocusItems(sessionId, focusItems)
-        : null;
-    } while (focusItemsStore.get() !== focusItems);
-
+  /**
+   *
+   * 1 ms buffer is added to currentFocus start to avoid task time calculation issue for predefined interval sessions. (The first item is not being shown with time incremented)
+   *
+   * @param isQuickStart
+   * @returns
+   */
+  async startSession(isQuickStart: boolean = false) {
     const advancedDraft = get(advancedCompositionDraft);
     if (!isQuickStart && advancedDraft) {
       this.modify(
@@ -1280,7 +1111,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (!get(context).isEmbed && Notification.permission !== "granted") {
       Notification.requestPermission();
     }
+    const sessionId = generateResourceId(Resource.session);
     let currentFocus = get(currentFocusItem);
+    let focusItems = focusItemsStore.get();
     if (!isQuickStart && focusItems.items.length > 0) {
       const item = focusItems.items.find(
         (x) => !x.tasks || x.tasks.length === 0
@@ -1293,26 +1126,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         currentFocusItem.set(currentFocus);
       }
     }
-    const saveItems = focusItemsStore.bindSession(sessionId);
     this.modify(
       {
         currentSessionId: sessionId,
-        focusItemsRecoveryFingerprint,
         isSessionRunning: true,
         start: new Date(),
-        timeElapsed: 0,
         state: SessionState.FOCUS_RUNNING,
         isBreakReminderNotified: false,
         currentFocusItem: currentFocus
       },
       { isPersist: false }
     );
-    this._resumeTimer({ isResetTimer: false });
-    try {
-      await Promise.all([saveItems, this.persist(undefined)]);
-    } catch (error) {
-      logger.error({ at: "saveStartedSession", error });
-    }
+    this._resumeTimer();
+    await this.persist(undefined);
     return true;
   }
 
@@ -1342,9 +1168,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     if (this.isCurrentFocusItem(objectiveId)) return;
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
-      if (await focusItemsStore.addObjective(objectiveId)) {
-        await this.startTask(objectiveId);
-      }
+      await focusItemsStore.addObjective(objectiveId);
+      await this.startTask(objectiveId);
     } else {
       await this.quickStart(objectiveId);
     }
@@ -1353,10 +1178,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
     if (this.isCurrentFocusItem(taskId)) return;
     try {
-      if (!(await focusItemsStore.addTask(taskId, objectiveId))) return;
+      await focusItemsStore.addTask(taskId, objectiveId);
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
-      if (!focusItemsStore.get().items.some(resourceInList(taskId))) return;
     }
     const session = this.get();
     if (!session.isSessionRunning) {
@@ -1365,40 +1189,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     await this.startTask(taskId);
   }
 
-  /** Queues the full Quick Focus switch and shares consecutive requests for the same objective. */
-  quickStart(objectiveId: IRecordId) {
-    const previous = this.pendingQuickStart;
-    if (previous && isSameResource(previous.objectiveId, objectiveId)) {
-      return previous.result;
-    }
-    const result = Promise.resolve(previous?.result)
-      .catch(() => undefined)
-      .then(() => this.switchQuickFocus(objectiveId))
-      .finally(() => {
-        if (this.pendingQuickStart?.result === result) {
-          this.pendingQuickStart = undefined;
-        }
-      });
-    this.pendingQuickStart = { objectiveId, result };
-    return result;
-  }
-
-  /** Finishes the previous session, stages the objective and saves the new session. */
-  private async switchQuickFocus(objectiveId: IRecordId) {
-    if (this.pendingStart) await this.pendingStart;
-    const session = this.get();
-    if (
-      (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) &&
-      !(await this.finishSession({ isQuickStartSwitch: true }))
-    ) return;
-    const n = this.reset();
-    void this.modify(n, { isPersist: false });
-    void focusItemsStore.reset();
+  /**
+   * Starts a quick start session for a given objective.
+   * @param objectiveId
+   */
+  async quickStart(objectiveId: IRecordId) {
+    if (this.get().isSessionRunning)
+      await activeSession.finishSession({ isQuickStartSwitch: true });
+    let n = this.reset();
+    focusItemsStore.reset();
     try {
-      if (!(await focusItemsStore.addObjective(objectiveId))) {
-        await this.persist();
-        return;
-      }
       let composition = {
         type: SessionCompositionType.COUNTUP,
         totalDuration: 0,
@@ -1423,33 +1223,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         },
         { isPersist: false }
       );
+      await focusItemsStore.addObjective(objectiveId);
       return this.startSession(true);
     } catch (err) {
       logger.error({ at: "quickStart", error: err });
     }
   }
 
-  /** Selects the composition only after successfully staging the preset's items. */
-  onPresetSelection(preset: SessionComposition) {
-    const requested = this.get();
-    const canApply = () => {
-      const current = this.get();
-      return current.currentSessionId === requested.currentSessionId &&
-        current.isSessionRunning === requested.isSessionRunning;
-    };
-    const applyPreset = () => {
-      this.modify({ composition: deepCopy(preset) }, { isPersist: false });
-      this.onComposeComplete();
-      advancedCompositionDraft.set(deepCopy(preset));
-    };
+  async onPresetSelection(preset: SessionComposition) {
+    this.modify({ composition: deepCopy(preset) }, { isPersist: false });
+    this.onComposeComplete();
     if (preset.objectives?.length) {
-      return focusItemsStore.resetToPresetObjectives(preset.objectives, canApply, applyPreset);
+      await focusItemsStore.resetToPresetObjectives(preset.objectives);
     }
-    return focusItemsStore.withStableItems(() => {
-      if (!canApply()) return false;
-      applyPreset();
-      return true;
-    });
   }
 
   async resetComposition() {
@@ -1553,15 +1339,8 @@ export const lastActiveObjectiveIdForEditing = writable<IRecordId | undefined>(
   undefined
 );
 
-export const focusItemsStore = new FocusItemsStore(
-  (id) => lastActiveObjectiveIdForEditing.set(id),
-  () => {
-    const session = activeSession.get();
-    if (session.isSessionRunning || session.state === SessionState.PRE_FINISHED) {
-      return session.currentSessionId;
-    }
-  },
-  () => activeSession.get().focusItemsRecoveryFingerprint
+export const focusItemsStore = new FocusItemsStore((id) =>
+  lastActiveObjectiveIdForEditing.set(id)
 );
 
 function addToRecentFocusItems(logs: ISessionLogCapture[]) {

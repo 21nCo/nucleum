@@ -166,11 +166,7 @@ describe('focus KV policy', () => {
         const body = await postOkBody(handle, '/datafn/query', headers, { resource: 'kv', version: 1, ...options });
         expectHidden(body, kvId(betweenKey), betweenValue);
         const { result } = JSON.parse(body) as {
-          result: {
-            data?: { id: string }[];
-            groups?: { id: string }[];
-            nextCursor?: Record<string, unknown> | null;
-          }
+          result: { data?: { id: string }[]; groups?: { id: string }[]; nextCursor?: Record<string, unknown> | null }
         };
         return result;
       };
@@ -209,10 +205,7 @@ describe('focus KV policy', () => {
   ])('denies $app KV writes with mismatched record IDs', async ({ scopes }) => {
     const headers = await createAppKey(fetchApp, cookie, scopes);
     const mutation = writeKv(sessionKey, { setting: 'test-denied-write' });
-    const mismatched = {
-      ...mutation,
-      record: { ...mutation.record, id: kvId(privateKey) }
-    };
+    const mismatched = { ...mutation, record: { ...mutation.record, id: kvId(privateKey) } };
     await expectKvWriteDenied(headers, mismatched);
   });
 
@@ -248,10 +241,8 @@ describe('focus KV policy', () => {
 
   it('leaves KV rows unchanged when Nucleum records a seed marker', async () => {
     const before = await readKv(cookie);
-    const request = {
-      clientId: 'test-focus-seed',
-      rows: { kv: [{ id: kvId(privateKey), value: { setting: 'test-seed-value' } }] }
-    };
+    const rows = { kv: [{ id: kvId(privateKey), value: { setting: 'test-seed-value' } }] };
+    const request = { clientId: 'test-focus-seed', rows };
     await expectPostOkJson('/datafn/seed', writer, request, { ok: true, result: { ok: true } });
     expect(await readKv(cookie)).toEqual(before);
   });
@@ -332,16 +323,15 @@ describe(toolName, () => {
         { ...countdown, name: 'matching countdown', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'a stored numeric duration', plannedDuration: '1500', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'a stored epoch wrapper', start: { epochMs: Date.parse(startedAt) }, itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
+        { ...countdown, name: 'a deadline still ahead', end: '2999-01-01T00:00:00.000Z', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
+        { ...countup, name: 'an old deadline on an open-ended timer', end: startedAt, itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countup, name: 'matching open-ended timer', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'legacy items without a session ID', itemSessionId: undefined, expectedIds: null },
         { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null }
-      ])('returns the session with $name', async ({ itemSessionId, expectedIds, expectedDuration, type, start, plannedDuration }) => {
-        await seedKv(sessionKey, { ...running, type, start, plannedDuration }, owner, handle);
-        await seedKv(itemsKey, {
-          sessionId: itemSessionId,
-          items: [{ id: 'task:test' }],
-          removedItems: [{ id: 'task:removed' }]
-        }, owner, handle);
+      ])('returns the session with $name', async ({ itemSessionId, expectedIds, expectedDuration, type, start, end, plannedDuration }) => {
+        await seedKv(sessionKey, { ...running, type, start, end, plannedDuration }, owner, handle);
+        const list = { items: [{ id: 'task:test' }], removedItems: [{ id: 'task:removed' }] };
+        await seedKv(itemsKey, { sessionId: itemSessionId, ...list }, owner, handle);
         const token = await createAppKey(handle, owner, [`${app}:read`]);
         await connect(app, token, async (client) => {
           const result = await client.callTool(toolName, {});
@@ -355,48 +345,23 @@ describe(toolName, () => {
       });
     });
 
-    it.each<{
-      name: string;
-      app: 'pointron' | 'nucleum';
-      snapshot?: unknown;
-      items?: unknown;
-      error: { code: string } | null;
-    }>([
+    type Case = { name: string; app: 'pointron' | 'nucleum'; snapshot?: unknown; items?: unknown; error: { code: string } | null };
+    it.each<Case>([
       { name: 'absent snapshot', app: 'pointron', error: null },
       { name: 'idle snapshot', app: 'nucleum', snapshot: { isSessionRunning: false }, error: null },
       { name: 'draft snapshot', app: 'nucleum', snapshot: { timeElapsed: 0 }, error: null },
-      {
-        name: 'snapshot without a session ID', app: 'nucleum',
-        snapshot: { isSessionRunning: true, currentSessionId: null, start: startedAt, type: 'COUNTUP' }, error: null
-      },
-      {
-        name: 'stopped snapshot', app: 'nucleum',
-        snapshot: { ...running, isSessionRunning: false }, error: null
-      },
-      {
-        name: 'plaintext draft with encrypted focus items', app: 'pointron',
-        snapshot: { timeElapsed: 0 }, items: encryptedValue, error: null
-      },
-      {
-        name: 'encrypted snapshot', app: 'pointron',
-        snapshot: encryptedValue, error: { code: 'end_to_end_encrypted' }
-      },
-      {
-        name: 'encrypted running session focus items', app: 'pointron',
-        snapshot: { ...running, type: 'COUNTUP' }, items: encryptedValue, error: { code: 'end_to_end_encrypted' }
-      },
-      {
-        name: 'non-object snapshot', app: 'pointron',
-        snapshot: 'test-invalid-snapshot', error: { code: 'invalid_focus_session' }
-      },
-      {
-        name: 'non-boolean running flag', app: 'pointron',
-        snapshot: { isSessionRunning: 'true' }, error: { code: 'invalid_focus_session' }
-      },
-      {
-        name: 'non-string running session ID', app: 'pointron',
-        snapshot: { ...running, currentSessionId: 5 }, error: { code: 'invalid_focus_session' }
-      }
+      { name: 'snapshot without a session ID', app: 'nucleum', snapshot: { isSessionRunning: true, currentSessionId: null, start: startedAt, type: 'COUNTUP' }, error: null },
+      { name: 'stopped snapshot', app: 'nucleum', snapshot: { ...running, isSessionRunning: false }, error: null },
+      { name: 'stopped snapshot with a malformed session ID', app: 'pointron', snapshot: { isSessionRunning: false, currentSessionId: 5 }, error: null },
+      { name: 'countdown past its deadline', app: 'pointron', snapshot: { ...running, type: 'COUNTDOWN', plannedDuration: 60, end: '2026-01-01T10:01:00.000Z' }, error: null },
+      { name: 'intervals past their deadline', app: 'nucleum', snapshot: { ...running, type: 'PREDEFINED_INTERVALS', plannedDuration: 60, end: { epochMs: Date.parse(startedAt) + 60_000 } }, error: null },
+      { name: 'plaintext draft with encrypted focus items', app: 'pointron', snapshot: { timeElapsed: 0 }, items: encryptedValue, error: null },
+      { name: 'encrypted snapshot', app: 'pointron', snapshot: encryptedValue, error: { code: 'end_to_end_encrypted' } },
+      { name: 'encrypted running session focus items', app: 'pointron', snapshot: { ...running, type: 'COUNTUP' }, items: encryptedValue, error: { code: 'end_to_end_encrypted' } },
+      { name: 'non-object snapshot', app: 'pointron', snapshot: 'test-invalid-snapshot', error: { code: 'invalid_focus_session' } },
+      { name: 'non-boolean running flag', app: 'pointron', snapshot: { isSessionRunning: 'true' }, error: { code: 'invalid_focus_session' } },
+      { name: 'timestamp that cannot be converted', app: 'pointron', snapshot: { ...running, start: [{ toString: null }], type: 'COUNTUP' }, error: { code: 'invalid_focus_session' } },
+      { name: 'non-string running session ID', app: 'pointron', snapshot: { ...running, currentSessionId: 5 }, error: { code: 'invalid_focus_session' } }
     ])('classifies $name', async ({ app, snapshot, items, error }) => {
       if (snapshot !== undefined) await seedKv(sessionKey, snapshot, owner, handle);
       if (items !== undefined) await seedKv(itemsKey, items, owner, handle);
@@ -407,10 +372,8 @@ describe(toolName, () => {
 
   it('preserves the DataFn status and retry delay in a tool error', async () => {
     const server = await harness.services.getSyncServer();
-    const handle = vi.spyOn(server.router, 'handle').mockResolvedValueOnce(new Response(null, {
-      status: 429,
-      headers: { 'retry-after': '15' }
-    }));
+    const handle = vi.spyOn(server.router, 'handle').mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { 'retry-after': '15' } }));
     try {
       await expectFocusResult('pointron', pointron, {
         code: 'focus_session_unavailable', details: { status: 429, retryAfter: '15' }

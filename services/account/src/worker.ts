@@ -4,6 +4,7 @@ import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
+import { isAccountBillingEnabled } from "./billing/server.js";
 import {
   createCloudflareFileDatabase,
   type AccountFileDatabase
@@ -19,6 +20,8 @@ import {
   runScheduledFileCleanup
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { runScheduledAccountPurges } from "./datafn/account-purges.js";
+import type { KvIdentityCheck } from "./datafn/server.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
@@ -45,11 +48,17 @@ const SECRETS_STORE_ENV_KEYS = new Set([
   "DATAFN_OPENSEARCH_API_KEY",
   "FILEFN_R2_ACCOUNT_ID",
   "FILEFN_R2_ACCESS_KEY_ID",
-  "FILEFN_R2_SECRET_ACCESS_KEY"
+  "FILEFN_R2_SECRET_ACCESS_KEY",
+  "BILLFN_DODO_API_KEY",
+  "BILLFN_DODO_WEBHOOK_SECRET",
+  "BILLFN_INTERNAL_TOKEN",
+  "BILLFN_OPS_TOKEN"
 ]);
 
 /** Name of the region's processing container instance. */
 const FILE_PROCESSING_CONTAINER_NAME = "file-processing";
+/** Checked once per isolate, which serves one sync database. */
+const syncKvIdentity: KvIdentityCheck = {};
 
 export default {
   async fetch(
@@ -85,7 +94,11 @@ export default {
     }).queue(batch);
   },
 
-  /** Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep. */
+  /**
+   * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
+   * then the purges of deleted accounts, each attempted even when the other
+   * fails.
+   */
   async scheduled(
     _controller: ScheduledController,
     env: AccountWorkerEnv,
@@ -93,7 +106,17 @@ export default {
   ): Promise<void> {
     const scope = await openWorkerScope(env, ctx);
     try {
-      await runScheduledFileCleanup(scope.services, scope.logger);
+      const failures: unknown[] = [];
+      for (const task of [runScheduledFileCleanup, runScheduledAccountPurges]) {
+        try {
+          await task(scope.services, scope.logger);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (failures.length > 0) {
+        throw new AggregateError(failures, "Scheduled account upkeep failed");
+      }
     } finally {
       await scope.close();
     }
@@ -146,8 +169,12 @@ async function openWorkerScope(
         syncDatabase ??= createCloudflareSyncDatabase(env);
         return syncDatabase.adapter;
       },
+      syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
+      billing: isAccountBillingEnabled(env)
+        ? { env: () => readWorkerBillingEnv(env) }
+        : undefined,
       files: {
         database: () => {
           fileDatabase ??= createCloudflareFileDatabase(env);
@@ -211,19 +238,29 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
-    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY") continue;
-    if (typeof value === "string") {
-      target[key] = value;
-      continue;
-    }
-
-    if (SECRETS_STORE_ENV_KEYS.has(key) && isSecretsStoreBinding(value)) {
-      const secret = await value.get();
-      if (secret) {
-        target[key] = secret;
-      }
+    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
+    const resolved = readWorkerEnvValue(key, value);
+    if (typeof resolved === "string") {
+      target[key] = resolved;
+    } else if (resolved) {
+      const secret = await resolved;
+      if (secret) target[key] = secret;
     }
   }
+}
+
+/** Resolves the billing bindings only for the request that uses them. */
+async function readWorkerBillingEnv(env: AccountWorkerEnv): Promise<Record<string, string | undefined>> {
+  const keys = Object.keys(env).filter((key) => key.startsWith("BILLFN_"));
+  return Object.fromEntries(await Promise.all(keys.map(async (key) => [
+    key, await readWorkerEnvValue(key, env[key])
+  ])));
+}
+
+/** Reads plain variables and the Worker bindings approved for Secrets Store resolution. */
+function readWorkerEnvValue(key: string, value: unknown): string | Promise<string> | undefined {
+  if (typeof value === "string") return value;
+  return SECRETS_STORE_ENV_KEYS.has(key) && isSecretsStoreBinding(value) ? value.get() : undefined;
 }
 
 function isSecretsStoreBinding(

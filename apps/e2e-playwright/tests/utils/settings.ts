@@ -106,3 +106,26 @@ export async function openSettings(page: Page) {
   await runCommand(page, "Settings");
   await assertSettingsShellVisible(page);
 }
+
+/** Opens the Appearance drawer from an open Settings page. */
+export async function openAppearanceDrawer(page: Page) {
+  await page
+    .getByTestId("settings-sidebar")
+    .getByRole("button", { name: /^Appearance$/i })
+    .click({ timeout: 5_000 });
+  const drawer = page.getByTestId("modal-appearance-settings");
+  await expect(drawer).toBeVisible({ timeout: 10_000 });
+  return drawer;
+}
+
+/** Selects `style` in the Appearance drawer, opening Settings if needed. */
+export async function selectAppStyle(page: Page, style: string) {
+  const drawer = page.getByTestId("modal-appearance-settings");
+  if (!(await drawer.isVisible())) {
+    await openSettings(page);
+    await openAppearanceDrawer(page);
+  }
+  const option = drawer.locator(`[data-app-style-option="${style}"]`);
+  await option.click();
+  await expect(option).toHaveAttribute("aria-pressed", "true");
+}

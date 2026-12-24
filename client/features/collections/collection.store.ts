@@ -125,6 +125,8 @@ export async function createDatafnCollection(input: {
       ? {
           avatar: {
             code: input.avatar.code,
+            set: input.avatar.set,
+            name: input.avatar.name,
             color: input.avatar.color,
             file: input.avatar.file,
             isFilled: input.avatar.isFilled,

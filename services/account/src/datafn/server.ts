@@ -20,7 +20,7 @@ import {
 import type { SuperfunctionObservability } from '@superfunctions/observability';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
-import { resolveAccountUserNamespace } from './namespace.js';
+import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
 import type { CapturedFileDeletions, FileDeletionCascade } from './file-deletions.js';
 import {
@@ -31,6 +31,8 @@ import {
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
+
+const DEFAULT_LEGACY_RECEIPT_CUTOFF = '2027-01-15T00:00:00Z';
 
 export {
   resolveAccountUserNamespace,
@@ -80,6 +82,60 @@ export interface CreateSyncServerInput {
    * touching FileFn.
    */
   fileDeletions?: FileDeletionCascade;
+  /** Looks up the owner account of a public link. */
+  accountExists?: (actorId: string) => Promise<boolean>;
+  /** Reuses a passed KV identity check between servers on one unchanged database. */
+  kvIdentity?: KvIdentityCheck;
+}
+
+/** Records that a database passed the KV identity check. */
+export interface KvIdentityCheck {
+  verified?: true;
+}
+
+/**
+ * Ties link resolution to the owner account. The plugin's own `resolve` is
+ * replaced because its resolve route calls it too.
+ */
+function requireLinkOwner(
+  publicLinks: DatafnPublicLinksPlugin<AuthFnSession>,
+  accountExists: (actorId: string) => Promise<boolean>
+): void {
+  const resolve = publicLinks.resolve.bind(publicLinks);
+  publicLinks.resolve = async (database, token) => {
+    const link = await resolve(database, token);
+    if (!link) return null;
+    const ownerId = readAccountUserId(link.namespace);
+    return ownerId && await accountExists(ownerId) ? link : null;
+  };
+}
+
+/**
+ * Removes every public link of a deleted account, and its directory entry,
+ * from the regional sync database.
+ */
+export async function removeAccountPublicLinks(input: {
+  database: Adapter;
+  directory?: RuntimeStores['directory'];
+  actorId: string;
+}): Promise<void> {
+  const publicLinks = createDatafnPublicLinksPlugin<AuthFnSession>({
+    getOwnerActorId: (session) => session.actorId,
+    getOwnerNamespace: (actorId) => resolveAccountUserNamespace(actorId),
+    directory: input.directory
+  });
+  await publicLinks.eraseNamespace?.({
+    database: scopeByNamespace(input.database),
+    namespace: resolveAccountUserNamespace(input.actorId)
+  });
+}
+
+function scopeByNamespace(database: Adapter): Adapter {
+  return wrapWithRowLevelNamespace(database, {
+    enabled: true,
+    columnName: '__ns',
+    mandatory: true
+  });
 }
 
 export type SyncServer = DatafnServer<SyncContext>;
@@ -121,6 +177,7 @@ export async function createSyncServer(
     directory: input.stores?.directory,
     resourceRegion: input.regionId ?? process.env.ACCOUNT_REGION_ID
   });
+  if (input.accountExists) requireLinkOwner(runtimePublicLinks, input.accountExists);
   const runtimePlugins = [
     runtimePublicLinks,
     ...(input.stores?.directory && (input.regionId ?? process.env.ACCOUNT_REGION_ID)
@@ -133,11 +190,7 @@ export async function createSyncServer(
       : [])
   ];
   const publicLinks = runtimePublicLinks;
-  const scopedDatabase = wrapWithRowLevelNamespace(input.database, {
-    enabled: true,
-    columnName: '__ns',
-    mandatory: true
-  });
+  const scopedDatabase = scopeByNamespace(input.database);
   const scopeStore = (session: AuthFnSession): AppScopeStore => {
     const namespace = resolveAccountUserNamespace(session.actorId);
     return {
@@ -150,6 +203,8 @@ export async function createSyncServer(
     };
   };
   const regionHeader = input.regionId ?? process.env.ACCOUNT_REGION_ID;
+  const legacyReceiptTransitionUntil =
+    process.env.DATAFN_LEGACY_RECEIPT_TRANSITION_UNTIL?.trim() || DEFAULT_LEGACY_RECEIPT_CUTOFF;
   const capturedFileDeletions = new WeakMap<object, CapturedFileDeletions>();
   const settleFileDeletions = async (
     hook: DatafnRouteHookInput<SyncContext>
@@ -168,7 +223,8 @@ export async function createSyncServer(
   };
   return app.createServer<SyncContext>({
     database: input.database,
-    databaseSupportsExactKvIds: await attestExactKvIds(input.database),
+    databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
+    idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
     plugins: runtimePlugins,
     searchProvider: input.searchProvider ?? createSyncSearchProvider({
@@ -257,7 +313,11 @@ export async function createSyncServer(
 }
 
 /** Checks the KV and change identity columns before enabling scoped writes and sync. */
-async function attestExactKvIds(database: Adapter): Promise<true | undefined> {
+async function attestExactKvIds(
+  database: Adapter,
+  check: KvIdentityCheck = {}
+): Promise<true | undefined> {
+  if (check.verified) return true;
   if (database.id === 'memory') return true;
   const sql = database.rawSql;
   if (database.id !== 'drizzle' || sql?.dialect !== 'postgres') return undefined;
@@ -269,7 +329,8 @@ async function attestExactKvIds(database: Adapter): Promise<true | undefined> {
         OR (a.attrelid = to_regclass('__datafn_changes') AND a.attname = 'record_id'))
       AND a.atttypid = 'text'::regtype AND c.collisdeterministic
   `);
-  return row?.verified === 2 ? true : undefined;
+  if (row?.verified === 2) check.verified = true;
+  return check.verified;
 }
 
 /**
@@ -348,8 +409,8 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
  * request unauthenticated and marks its credential rejected; a 403 AuthFnError leaves it unauthenticated,
  * so DataFn answers 403. Any other error propagates.
  *
- * Adoption debt: duplicates DataFn's own mapping (DATA-101); removed with the
- * DataFn upgrade in TIDY-757.
+ * Keep this mapping until the DataFn release carrying DATA-101 is adopted
+ * in TIDY-592.
  */
 async function authenticateSyncRequest(
   auth: SyncAuthProvider,

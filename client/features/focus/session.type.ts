@@ -6,8 +6,6 @@ import type { SessionType } from "@nucleum/features/focus/logs/log.type";
 
 export type IActiveSessionStore = {
   currentSessionId: IRecordId | undefined;
-  /** Fingerprint of the exact previous-owner list staged when this timer starts. */
-  focusItemsRecoveryFingerprint?: string | null;
   type: SessionType;
   state: SessionState;
   composition: SessionComposition;
@@ -127,8 +125,6 @@ export enum SessionUIContext {
 }
 
 export interface IFocusItemsStore {
-  /** The session owning the list, or null for a draft. Legacy lists omit it. */
-  sessionId?: string | null;
   /**
    * @deprecated - use items instead
    */

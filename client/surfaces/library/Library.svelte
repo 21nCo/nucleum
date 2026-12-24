@@ -322,6 +322,7 @@
   title={$isContextZoneHosted ? undefined : "Library"}
   {floatingButton}
   panelSize={Size.sm}
+  isFramedSidePanel={true}
   isNavActivated={selectedResource !== Resource.unknown &&
     $view.isConstrainedWidth}
   isHideRightSplit={!$view.isPortrait}

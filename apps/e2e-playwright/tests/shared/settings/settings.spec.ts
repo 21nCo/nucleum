@@ -24,6 +24,10 @@ const offlineTest = test.extend({
   storageState: { cookies: [], origins: [] }
 });
 
+const offlineSeededTest = seededTest.extend({
+  storageState: { cookies: [], origins: [] }
+});
+
 function isNucleumProject(projectName: string) {
   return projectName === Product.NUCLEUM;
 }
@@ -63,6 +67,17 @@ async function expectCalendarChordOpensFromLibrary(
   await page.keyboard.press("g");
   await page.keyboard.press("c");
   await expect(calendar).toBeVisible();
+}
+
+/** Starts an offline session in the test's own context and opens Calendar. */
+async function openCalendarOffline(page: import("@playwright/test").Page) {
+  await page.addInitScript(ensureOfflineSessionId);
+  await expect(async () => {
+    await page.goto("/calendar", { waitUntil: "domcontentloaded" });
+  }).toPass({ intervals: [250, 500, 1_000], timeout: 30_000 });
+  await expect(
+    page.getByTestId(/^calendar-layout-(classic|bird)$/)
+  ).toBeVisible({ timeout: 45_000 });
 }
 
 async function closeSettings(page: import("@playwright/test").Page) {
@@ -359,7 +374,10 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       section,
       perModeSwitch: section
         .getByTestId("toggle-per-mode-appearance")
-        .locator('input[type="checkbox"]'),
+        .getByRole("checkbox", {
+          name: "Different settings for dark mode",
+          exact: true
+        }),
       lightTab: section.getByRole("tab", { name: "Light mode" }),
       darkTab: section.getByRole("tab", { name: "Dark mode" }),
       familyPicker: section.getByTestId("color-scheme-family-picker"),
@@ -385,7 +403,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     } = getAppearanceModeControls(page);
     const list = page.getByTestId("color-scheme-family-list");
 
-    await perModeSwitch.setChecked(true, { force: true });
+    await perModeSwitch.setChecked(true);
     await lightTab.click({ timeout: 5_000 });
     await lightPicker.click({ timeout: 5_000 });
     await page
@@ -424,7 +442,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .filter({ hasText: name });
     await expect(chip).toHaveAttribute("aria-pressed", "true");
 
-    await perModeSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false);
     await expect(familyPicker).toContainText("Red", { timeout: 5_000 });
     await expect(lightPicker).toBeHidden();
     await expect(lightTab).toBeHidden();
@@ -477,7 +495,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       .click();
     await page.locator('[data-context-menu-item-id="delete"]').click();
     await expect(chip).toHaveCount(0);
-    await perModeSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false);
     await expect(familyPicker).toBeVisible({ timeout: 5_000 });
   });
 
@@ -500,7 +518,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     const search = list.getByTestId("color-scheme-search");
     const options = list.getByTestId("color-scheme-family-option");
 
-    await perModeSwitch.setChecked(true, { force: true });
+    await perModeSwitch.setChecked(true);
     await lightTab.click({ timeout: 5_000 });
     await expect(lightPicker).toBeVisible({ timeout: 10_000 });
 
@@ -533,7 +551,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await page.keyboard.press("Escape");
     await expect(list).toBeHidden({ timeout: 5_000 });
 
-    await perModeSwitch.setChecked(false, { force: true });
+    await perModeSwitch.setChecked(false);
     await expect(familyPicker).toContainText("Default", { timeout: 5_000 });
   });
 
@@ -557,7 +575,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     ];
 
     for (const { isPerMode, tab } of modes) {
-      await perModeSwitch.setChecked(isPerMode, { force: true });
+      await perModeSwitch.setChecked(isPerMode);
       if (tab) await tab.click({ timeout: 5_000 });
       const picker = section.getByRole("button", { name });
       await expect(picker).toBeVisible({ timeout: 5_000 });
@@ -620,7 +638,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     ];
 
     for (const { isPerMode, tab } of modes) {
-      await perModeSwitch.setChecked(isPerMode, { force: true });
+      await perModeSwitch.setChecked(isPerMode);
       if (tab) await tab.click({ timeout: 5_000 });
       const picker = section.getByRole("button", { name });
       await picker.focus();
@@ -670,9 +688,9 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await openAppearance(page);
 
     await page
-      .getByRole("checkbox", { name: "Sync theme with system" })
-      .first()
-      .setChecked(false, { force: true });
+      .getByTestId("modal-appearance-settings")
+      .getByRole("checkbox", { name: "Sync theme with system", exact: true })
+      .setChecked(false);
 
     const themeGroup = page.getByText("Theme", { exact: true }).first();
     await expect(themeGroup).toBeVisible({ timeout: 10_000 });
@@ -819,7 +837,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await closeSettings(page);
   });
 
-  test("Keyboard shortcuts: See hot keys - open, verify list, close modals, then run each hot key and verify", async ({
+  offlineTest("Keyboard shortcuts: See hot keys - open, verify list, close modals, then run each hot key and verify", async ({
     page
   }, testInfo) => {
     test.skip(
@@ -827,7 +845,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared hot-key matrix is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await openCalendarOffline(page);
 
     await openShortcutSettings(page);
 
@@ -1253,7 +1271,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await resetShortcutAndClose(page, "Search", defaultCombo);
   });
 
-  seededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
+  offlineSeededTest("Keyboard shortcuts: change Edit mode shortcut, verify it triggers, then reset to default", async ({
     page,
     seed
   }, testInfo) => {
@@ -1262,7 +1280,7 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
       "Shared shortcut-customization flow is not part of this product contract"
     );
     test.setTimeout(90_000);
-    await ensureInAppOnHome(page);
+    await openCalendarOffline(page);
     const panel = page.getByTestId("keyboard-shortcut-settings");
     const modifier = await browserShortcutModifier(page);
     const newCombo = `${modifier}+Shift+Alt+KeyE`;
