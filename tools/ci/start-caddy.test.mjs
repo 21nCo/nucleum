@@ -23,15 +23,19 @@ esac
 exec sleep 30`
 };
 
-/** Sources the script like a workflow step does, with fake commands, and reports what was left behind. */
+/**
+ * Sources the script like a workflow step does, with fake commands, and reports what was left behind.
+ * The step may not signal Caddy, as with a `sudo` process that is fully root for a moment.
+ */
 function runStep(t, behaviour, limit) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "start-caddy-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const [name, body] of Object.entries(fakes)) {
     fs.writeFileSync(path.join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   }
-  const step = `source "$1" Caddyfile "$FAKE_DIR/log" "$2"
-kill -0 "$CADDY_PID"
+  const step = `kill() { return 1; }
+source "$1" Caddyfile "$FAKE_DIR/log" "$2"
+ps -p "$CADDY_PID" >/dev/null
 echo "tests ran while Caddy served"`;
   const started = Date.now();
   const result = spawnSync("bash", ["-e", "-c", step, "step", script, String(limit)], {

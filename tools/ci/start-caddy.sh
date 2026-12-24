@@ -7,7 +7,7 @@ sudo caddy run --config "$1" --adapter caddyfile >"$2" 2>&1 &
 CADDY_PID=$!
 cleanup() {
   curl -fsS --max-time 5 -X POST http://127.0.0.1:2019/stop >/dev/null 2>&1 || true
-  if kill -0 "$CADDY_PID" 2>/dev/null; then
+  if ps -p "$CADDY_PID" >/dev/null 2>&1; then
     sudo kill "$CADDY_PID" >/dev/null 2>&1 || true
     wait "$CADDY_PID" >/dev/null 2>&1 || true
   fi
@@ -15,11 +15,13 @@ cleanup() {
 trap cleanup EXIT
 
 CADDY_STARTED=$SECONDS
-until curl -sf --max-time 1 http://127.0.0.1:2019/config/ >/dev/null; do
-  if ! kill -0 "$CADDY_PID" 2>/dev/null; then
+CADDY_LIMIT=${3:-60}
+until [ $((SECONDS - CADDY_STARTED)) -lt "$CADDY_LIMIT" ] &&
+  curl -sf --max-time 1 http://127.0.0.1:2019/config/ >/dev/null; do
+  if ! ps -p "$CADDY_PID" >/dev/null 2>&1; then
     CADDY_STATE="The Caddy process has exited"
-  elif [ $((SECONDS - CADDY_STARTED)) -ge "${3:-60}" ]; then
-    CADDY_STATE="The Caddy process still runs after ${3:-60} seconds"
+  elif [ $((SECONDS - CADDY_STARTED)) -ge "$CADDY_LIMIT" ]; then
+    CADDY_STATE="The Caddy process still runs after $CADDY_LIMIT seconds"
   else
     sleep 1
     continue
