@@ -386,6 +386,66 @@ describe("a change that DataFn reads record by record", () => {
     expect(view.source.readers.size).toBe(0);
   });
 
+  it.each([
+    ["before", true],
+    ["after", false]
+  ])(
+    "stays due through queued reads when a change shows %s it is heard of",
+    async (_, isShownFirst) => {
+      const view = follow(rows("a"));
+      const save = (label: string) => {
+        if (isShownFirst) view.source.emit(rows(label));
+        view.change(recordSaved);
+        if (!isShownFirst) view.source.emit(rows(label));
+      };
+      save("first");
+      await nextFrame();
+      save("second");
+      await nextFrame();
+      view.source.emit(rows("first read"));
+      await nextFrame();
+      await nextFrame();
+      view.change({ ...nodeSaved, action: "insert", ids: ["node:b"] });
+      await nextFrame();
+      await nextFrame();
+      view.isVisible.set(false);
+      expect(view.source.readers.size).toBe(0);
+    }
+  );
+
+  it("counts a change made just after the queued read could start", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    await nextFrame();
+    view.change(recordSaved);
+    await nextFrame();
+    view.source.emit(rows("first read"));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    view.change(recordSaved);
+    await nextFrame();
+    await nextFrame();
+    view.source.emit(rows("second read"));
+    await nextFrame();
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+  });
+
+  it("is no longer due once every queued read has ended", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    await nextFrame();
+    view.change(recordSaved);
+    await nextFrame();
+    view.source.emit(rows("first read"));
+    await nextFrame();
+    await nextFrame();
+    view.source.emit(rows("second read"));
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(1);
+  });
+
   it("is no longer due once its value has arrived", async () => {
     const view = follow(rows("a"));
     view.change(recordSaved);

@@ -713,6 +713,57 @@ it(
 );
 
 it(
+  "reads nothing while covered when a new record waits behind a second record read",
+  { timeout: 30_000 },
+  async () => {
+    showLibrary({ resource: Resource.relation });
+    await screen.findByText("First");
+    await untilQuiet();
+    /** Holds the next reads back until the returned function is called. */
+    const holdReads = () => {
+      let finish = () => {};
+      slowReads = new Promise((resolve) => (finish = resolve));
+      return finish;
+    };
+    /** Without the id in the record, DataFn re-reads only this record. */
+    const saveLabel = (label: string) =>
+      datafn.linkTag.mutate({
+        operation: "merge",
+        id: linkTagId,
+        record: { label }
+      });
+    const finishFirst = holdReads();
+    reads = [];
+    await saveLabel("Draft 1");
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    await untilQuiet();
+    await saveLabel("Draft 2");
+    await untilQuiet();
+    const finishSecond = holdReads();
+    reads = [];
+    finishFirst();
+    await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
+    await untilQuiet();
+    await datafn.linkTag.mutate({
+      operation: "insert",
+      id: "linkTag:added-relation",
+      record: { id: "linkTag:added-relation", label: "Added" }
+    });
+    await untilQuiet();
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    expect(await readsDuring(() => finishSecond())).toEqual([]);
+
+    const returning = await readsDuring(() =>
+      contextZone.setVisibleLayers(BASE_LAYERS)
+    );
+    expect(returning.length).toBeGreaterThan(0);
+    expect(new Set(returning).size).toBe(returning.length);
+    await screen.findByText("Draft 2");
+    await screen.findByText("Added");
+  }
+);
+
+it(
   "reads nothing while covered after a client switch",
   { timeout: 30_000 },
   async () => {

@@ -137,8 +137,13 @@ export function signalWhileVisible<T>(
   let isReadDue = false;
   /** The change that is due may be read without DataFn reporting that read. */
   let isRecordReadDue = false;
-  /** That read has started, so the next value is its result. */
+  /** That read has started. Changes made meanwhile wait behind it. */
   let isRecordReadRunning = false;
+  /** What waits behind it: another read of single records, or a full one. */
+  let queuedRead: "records" | "full" | undefined;
+  /** Set for a moment after a change, whose own value may come at once. */
+  let isChangeRecent = false;
+  let recordReadTimer: ReturnType<typeof setTimeout> | undefined;
   let reported = resolveReportedState();
   let unfollow: (() => void) | undefined;
   let cancelReturn: (() => void) | undefined;
@@ -186,6 +191,10 @@ export function signalWhileVisible<T>(
     isReadDue = false;
     isRecordReadDue = false;
     isRecordReadRunning = false;
+    queuedRead = undefined;
+    clearTimeout(recordReadTimer);
+    recordReadTimer = undefined;
+    isChangeRecent = false;
   }
 
   /**
@@ -200,13 +209,46 @@ export function signalWhileVisible<T>(
     if (isReading()) return;
     cancelReadDue = afterDatafnFrame(() => {
       if (isRecordReadDue && !isReading()) isRecordReadRunning = true;
+      else if (queuedRead) expectRead(true);
       else clearReadDue();
     });
   }
 
+  /** Queues a change behind the running record read. */
+  function queueRead(isRecordRead: boolean) {
+    if (isRecordRead) queuedRead = "records";
+    else queuedRead ??= "full";
+    clearTimeout(recordReadTimer);
+    isChangeRecent = true;
+    recordReadTimer = setTimeout(() => {
+      recordReadTimer = undefined;
+      isChangeRecent = false;
+    });
+  }
+
+  /**
+   * Ends the running record read on its value, and expects the read of what
+   * waits behind it. DataFn also shows a change at once, before it reads it.
+   * That value comes together with the change, before or after it is heard of
+   * here, so a value ends the read only if no change comes with it. The next
+   * record read counts as running at once, as DataFn may start it before the
+   * frame waited for here, and a change made from then on waits behind it.
+   */
+  function endRecordRead() {
+    if (isChangeRecent || recordReadTimer) return;
+    recordReadTimer = setTimeout(() => {
+      if (!queuedRead) return clearReadDue();
+      const isRecordRead = queuedRead === "records";
+      expectRead(isRecordRead);
+      isRecordReadRunning = isRecordRead;
+    });
+  }
+
   function receive(next: T) {
-    if (isReadDue && !isReading())
-      expectRead(isRecordReadDue && !isRecordReadRunning);
+    if (isReadDue && !isReading()) {
+      if (isRecordReadRunning) endRecordRead();
+      else expectRead(isRecordReadDue);
+    }
     if (!isShown && isSettled) {
       isHeld = true;
       return;
@@ -269,9 +311,12 @@ export function signalWhileVisible<T>(
   function onChange(event: ChangeEvent) {
     if (cancelReturn) followAfterChanges();
     else if (!unfollow) return;
-    else if (isShown)
-      expectRead(isRecordReadDue || canReadRecordsOnly(event, source?.get()));
-    else letGo();
+    else if (!isShown) letGo();
+    else {
+      const isRecordRead = canReadRecordsOnly(event, source?.get());
+      if (isRecordReadRunning) queueRead(isRecordRead);
+      else expectRead(isRecordReadDue || isRecordRead);
+    }
   }
 
   /** Listens for changes, again on every new client: each has its own events. */
