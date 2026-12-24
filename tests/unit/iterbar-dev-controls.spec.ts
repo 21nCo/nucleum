@@ -16,8 +16,14 @@ test.each([
   { command: "serve", mode: "development", isPreview: false, optIn: undefined, enabled: false },
   { command: "serve", mode: "development", isPreview: false, optIn: "0", enabled: false },
   { command: "serve", mode: "development", isPreview: false, optIn: "true", enabled: false },
+  { command: "serve", mode: "production", isPreview: true, optIn: undefined, enabled: false },
+  { command: "serve", mode: "production", isPreview: true, optIn: "0", enabled: false },
   { command: "serve", mode: "production", isPreview: true, optIn: "1", enabled: false },
-  { command: "build", mode: "production", isPreview: false, optIn: "1", enabled: false }
+  { command: "serve", mode: "production", isPreview: true, optIn: "true", enabled: false },
+  { command: "build", mode: "production", isPreview: false, optIn: undefined, enabled: false },
+  { command: "build", mode: "production", isPreview: false, optIn: "0", enabled: false },
+  { command: "build", mode: "production", isPreview: false, optIn: "1", enabled: false },
+  { command: "build", mode: "production", isPreview: false, optIn: "true", enabled: false }
 ] as const)(
   "Vite $command in $mode mode with preview=$isPreview and ITERBAR=$optIn sets Iterbar to $enabled",
   async ({ command, mode, isPreview, optIn, enabled }) => {
@@ -74,7 +80,7 @@ async function compileClientHook(enabled: boolean) {
   };
 }
 
-/** Evaluates the hook and returns the HMR callback before its asynchronous imports settle. */
+/** Evaluates the hook before its imports settle; like Vite, `hot` keeps only the last registered dispose callback. */
 function runClientHook({
   code,
   filename,
@@ -103,14 +109,15 @@ function runClientHook({
     ["./iterbar-dev-controls", devControls]
   ]);
   const imports: string[] = [];
-  let dispose: (() => void) | undefined;
+  const hot = {
+    current: undefined as (() => void) | undefined,
+    dispose(callback: () => void) {
+      hot.current = callback;
+    }
+  };
 
   runInNewContext(code, {
-    hot: {
-      dispose(callback: () => void) {
-        dispose = callback;
-      }
-    },
+    hot,
     require(specifier: string) {
       const module = modules.get(specifier);
       if (!module) throw new Error(`Unexpected hook import ${specifier}`);
@@ -119,37 +126,38 @@ function runClientHook({
     }
   }, filename);
 
-  return { dispose, imports, register, subscribe, unregister, unsubscribe };
+  return { hot, imports, register, subscribe, unregister, unsubscribe };
 }
 
 test("the disabled client hook loads only the Iterbar client entry point", async () => {
-  const { dispose, imports, register, subscribe } = runClientHook(await compileClientHook(false));
+  const { hot, imports, register, subscribe } = runClientHook(await compileClientHook(false));
   await setImmediate();
 
   expect(imports).toEqual(["@iterbar/vite/client"]);
-  expect(dispose).toBeUndefined();
+  expect(hot.current).toBeUndefined();
   expect(register).not.toHaveBeenCalled();
   expect(subscribe).not.toHaveBeenCalled();
 });
 
 test("the enabled client hook unregisters the controls and store subscription on HMR disposal", async () => {
-  const { dispose, imports, register, subscribe, unregister, unsubscribe } = runClientHook(
+  const { hot, imports, register, subscribe, unregister, unsubscribe } = runClientHook(
     await compileClientHook(true)
   );
+  expect(hot.current, "HMR disposal is registered synchronously").toBeTypeOf("function");
   await setImmediate();
 
   expect(imports[0]).toBe("@iterbar/vite/client");
   expect(register).toHaveBeenCalledTimes(3);
   expect(subscribe).toHaveBeenCalledOnce();
-  dispose?.();
+  hot.current?.();
   expect(unregister).toHaveBeenCalledTimes(3);
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
 test("the client hook ignores imports that resolve after HMR disposal", async () => {
-  const { dispose, imports, register, subscribe } = runClientHook(await compileClientHook(true));
-  expect(dispose, "HMR disposal is registered synchronously").toBeTypeOf("function");
-  dispose?.();
+  const { hot, imports, register, subscribe } = runClientHook(await compileClientHook(true));
+  expect(hot.current, "HMR disposal is registered synchronously").toBeTypeOf("function");
+  hot.current?.();
   await setImmediate();
 
   expect(imports).toContain("@nucleum/shared-state/app-context/app.store");
