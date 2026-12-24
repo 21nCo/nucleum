@@ -1,6 +1,7 @@
 import type { Adapter } from "@superfunctions/db";
 import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
 import { PlanType } from "@nucleum/schema/account/subscription";
+import { ACCOUNT_PURGE_SETTLE_MS } from "../../datafn/account-purges.js";
 import { isDiscountTier, type DiscountTier } from "../catalog/discount-tiers.js";
 import { DISCOUNT_TIER_MODEL } from "./discount-tiers.schema.js";
 
@@ -34,6 +35,11 @@ export interface DiscountTierImportResult {
 /** What only a legacy payment or its cancellation writes to a plan record. */
 const PAYMENT_FIELDS = ["transactionId", "paymentDate", "status"];
 const INSERT_BATCH_SIZE = 500;
+/**
+ * The longest an import may take before it commits. It ends before the purge of
+ * an account deleted meanwhile, so that purge also removes a row the import added.
+ */
+const IMPORT_LIMIT_MS = ACCOUNT_PURGE_SETTLE_MS - 5 * 60 * 1000;
 
 /**
  * Reads a legacy tier export: a JSON array with one
@@ -73,13 +79,15 @@ export function parseLegacyTierExport(json: string): LegacyTierExport {
  * in one transaction, so a repeated run changes nothing. A listed account that
  * no longer has a discount loses its row; accounts the export does not list
  * keep theirs. A listed account that is not a user of this region's database
- * gets no row and counts as unmapped.
+ * gets no row and counts as unmapped. An import that took longer than
+ * `IMPORT_LIMIT_MS` is rolled back and fails with the code `IMPORT_TIMED_OUT`.
  */
 export async function importDiscountTiers(
   database: Adapter,
   { accounts, unmapped }: LegacyTierExport
 ): Promise<DiscountTierImportResult> {
   return database.transaction(async (trx) => {
+    const startedAt = Date.now();
     const stored = await trx.findMany<{ userId: string; tier: number }>({ model: DISCOUNT_TIER_MODEL, where: [] });
     const current = new Map(stored.map(({ userId, tier }) => [userId, tier]));
     const users = await trx.findMany<{ id: string }>({ model: "users", where: [], select: ["id"] });
@@ -117,6 +125,9 @@ export async function importDiscountTiers(
       await trx.createMany({ model: DISCOUNT_TIER_MODEL, data: added.slice(start, start + INSERT_BATCH_SIZE) });
     }
     result.inserted = added.length;
+    if (Date.now() - startedAt > IMPORT_LIMIT_MS) {
+      throw Object.assign(new Error("The discount tier import took too long"), { code: "IMPORT_TIMED_OUT" });
+    }
     return result;
   });
 }

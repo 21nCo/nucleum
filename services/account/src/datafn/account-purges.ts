@@ -1,5 +1,6 @@
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
+import { DISCOUNT_TIER_MODEL } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
 import type { SyncServer } from './server.js';
 import {
@@ -13,8 +14,13 @@ import { resolveAccountUserNamespace } from './namespace.js';
 /** Model of the pending account purge table in the regional sync database. */
 export const ACCOUNT_PURGES_MODEL = 'accountPurges';
 
+/**
+ * How long a purge waits after a run first finds the account gone. Every write
+ * that may have started before the deletion must finish within it.
+ */
+export const ACCOUNT_PURGE_SETTLE_MS = 15 * 60 * 1000;
+
 const PURGE_LEASE_MS = 30 * 60 * 1000;
-const SETTLE_MS = 15 * 60 * 1000;
 const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
@@ -42,6 +48,8 @@ export interface AccountPurgeFiles {
 export interface CreateAccountPurgesInput {
   /** Unscoped regional sync database holding the purge and file-deletion tables. */
   database: () => Promise<Adapter>;
+  /** Regional account database, whose discount tier row of the account a purge deletes. */
+  accountDatabase?: Adapter;
   /** Region whose jobs this queue writes and runs. */
   regionId: string;
   /** The region's sync server, whose `eraseNamespace` removes the DataFn data and search entries. */
@@ -69,8 +77,8 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, clears its pending file deletions and tombstones
- * its identity placement. It is
+ * completed upload sessions, clears its pending file deletions, deletes its
+ * discount tier and tombstones its identity placement. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
@@ -203,11 +211,11 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       const goneAt = row.accountGoneAt === null || row.accountGoneAt === undefined
         ? null
         : Number(row.accountGoneAt);
-      if (goneAt === null || now() < goneAt + SETTLE_MS) {
+      if (goneAt === null || now() < goneAt + ACCOUNT_PURGE_SETTLE_MS) {
         const accountGoneAt = goneAt ?? now();
         await settleClaimed(database, claimed, {
           accountGoneAt,
-          nextAttemptAt: accountGoneAt + SETTLE_MS
+          nextAttemptAt: accountGoneAt + ACCOUNT_PURGE_SETTLE_MS
         });
         return 'waiting';
       }
@@ -221,6 +229,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
+      if (input.accountDatabase) await deleteDiscountTier(input.accountDatabase, principalId);
       if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
@@ -333,6 +342,27 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       return result;
     }
   };
+}
+
+/**
+ * Deletes the account's discount tier. A database without the table, whose
+ * BillFn migrations have not run, holds nothing to delete.
+ */
+async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
+  try {
+    await database.deleteMany({
+      model: DISCOUNT_TIER_MODEL,
+      where: [{ field: 'userId', operator: 'eq', value: userId }]
+    });
+  } catch (error) {
+    if (!isUndefinedTable(error)) throw error;
+  }
+}
+
+/** Whether PostgreSQL refused a statement because its table does not exist. Drizzle keeps the code on the cause. */
+function isUndefinedTable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return ('code' in error && error.code === '42P01') || isUndefinedTable(error.cause);
 }
 
 /**

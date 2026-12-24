@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
+import type { Adapter } from "@superfunctions/db";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DISCOUNT_TIER_MODEL } from "./discount-tiers.schema.js";
 import { importDiscountTiers, parseLegacyTierExport } from "./import-discount-tiers.js";
 
@@ -61,6 +62,28 @@ describe("legacy discount tier import", () => {
     expect(await importDiscountTiers(database, parseLegacyTierExport(upgraded)))
       .toMatchObject({ unmapped: 1, removed: 1, updated: 0, unchanged: 0 });
     expect(await rows()).toEqual({ "test-no-discount": 35 });
+  });
+
+  it("fails an import that a purge of a deleted account may not wait for", async () => {
+    const { database } = await createStore();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const takes = (minutes: number): Adapter => ({
+        ...database,
+        transaction: (callback) => database.transaction((trx) => callback({
+          ...trx,
+          findMany: async (params) => {
+            if (params.model === "users") vi.setSystemTime(Date.now() + minutes * 60_000);
+            return trx.findMany(params);
+          }
+        }))
+      });
+      await expect(importDiscountTiers(takes(9), parseLegacyTierExport(fixture))).resolves.toMatchObject({ inserted: 2 });
+      await expect(importDiscountTiers(takes(11), parseLegacyTierExport(fixture)))
+        .rejects.toMatchObject({ code: "IMPORT_TIMED_OUT" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
