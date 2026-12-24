@@ -20,6 +20,8 @@ env:
 
 jobs:
   app-checks:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'app-checks (on Depot CI)' || 'app-checks' }}
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -37,7 +39,7 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Check new inline comments
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
             BASE_SHA=HEAD^
@@ -51,10 +53,17 @@ jobs:
         run: npm run check:apps
       - name: Check committed OpenAPI specs (apifn check for memotron, pointron, nucleum)
         env:
-          BASE_REF: ${{ github.base_ref || github.ref_name }}
-        run: npm --workspace @21n/account-service run openapi:check -- --base "origin/${BASE_REF}"
+          BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref || github.ref_name) }}
+        run: |
+          if [[ "$BASE" == origin/gh-readonly-queue/* ]]; then
+            echo "::error::The merge queue's base commit is missing; the specs would be compared with themselves."
+            exit 1
+          fi
+          npm --workspace @21n/account-service run openapi:check -- --base "$BASE"
 
   vitest:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'vitest (on Depot CI)' || 'vitest' }}
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -89,6 +98,8 @@ jobs:
           retention-days: 14
 
   account-migrations:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'account-migrations (on Depot CI)' || 'account-migrations' }}
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -108,6 +119,7 @@ jobs:
         run: npm --workspace @21n/account-service run test:billfn:migrations
 
   playwright-smoke:
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     needs:
       - app-checks
@@ -198,6 +210,8 @@ jobs:
           retention-days: 14
 
   playwright-static-nucleum-smoke:
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'playwright-static-nucleum-smoke (on Depot CI)' || 'playwright-static-nucleum-smoke' }}
+    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     needs:
       - app-checks
@@ -215,9 +229,9 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --ignore-scripts
       - name: Install Playwright browsers
-        run: npx playwright install --with-deps
+        run: ../../node_modules/.bin/playwright install --with-deps
         working-directory: apps/e2e-playwright
       - name: Run Nucleum Playwright smoke against generated build
         env:

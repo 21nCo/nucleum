@@ -193,8 +193,9 @@
 
   async function onSave() {
     const source = captureSource;
-    await captureStore.save({ source });
-    resetCaptureAfterSave(source, reset);
+    if (await captureStore.save({ source })) {
+      resetCaptureAfterSave(source, reset);
+    }
   }
 
   function handleWebArtifactAdd({

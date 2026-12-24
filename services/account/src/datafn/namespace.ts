@@ -12,3 +12,11 @@ export function resolveAccountUserNamespace(actorId: string): string {
 export function resolveAccountUserPrincipal(actorId: string): string {
   return resolveAccountUserNamespace(actorId);
 }
+
+/**
+ * Reads the account actor id back from a DataFn user namespace, or null for any
+ * other namespace.
+ */
+export function readAccountUserId(namespace: string): string | null {
+  return namespace.startsWith('user:') ? namespace.slice('user:'.length) || null : null;
+}

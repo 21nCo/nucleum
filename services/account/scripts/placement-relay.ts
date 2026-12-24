@@ -1,13 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { constants } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createPlacementRelayNamespace, hashRelayToken } from '../src/lookup/backfill-relay.js';
+import { resolveWranglerBin } from './wrangler-bin.mjs';
 
 const READY_TIMEOUT_MS = 90_000;
 const STOP_TIMEOUT_MS = 10_000;
@@ -56,7 +56,7 @@ export async function startPlacementRelay(options: PlacementRelayOptions) {
     { mode: 0o600, flag: 'wx' }
   );
 
-  const wrangler = createRequire(import.meta.url).resolve('wrangler/bin/wrangler.js');
+  const wrangler = resolveWranglerBin();
   const child = spawn(
     process.execPath,
     [wrangler, 'dev', '--config', configPath, '--remote', '--ip', '127.0.0.1', '--port', String(port)],

@@ -8,6 +8,20 @@
       "when": 1797687723014,
       "tag": "0000_initial_billfn",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797725319000,
+      "tag": "0001_queue_billfn_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798072687783,
+      "tag": "0002_billing_discount_tiers",
+      "breakpoints": true
     }
   ]
 }
