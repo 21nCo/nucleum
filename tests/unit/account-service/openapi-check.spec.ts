@@ -223,8 +223,8 @@ describe("openapi:check (apifn check gate for the committed /v1 specs)", () => {
     const step = job!.steps.find((candidate) => candidate.run?.includes("openapi:check"))!;
 
     expect(job!.steps.find((candidate) => candidate.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
-    expect(step.run).toContain('--base "origin/${BASE_REF}"');
-    expect(step.env?.BASE_REF).toBe("${{ github.base_ref || github.ref_name }}");
+    expect(step.run).toContain('--base "$BASE"');
+    expect(step.env?.BASE).toBe("${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref || github.ref_name) }}");
     expect(step.run).not.toMatch(/--write|--allow-breaking|--spec-dir|--app/);
   });
 });
