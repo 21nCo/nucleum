@@ -428,6 +428,42 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     );
   });
 
+  it.each([
+    ["a repeated comma", "hsl(120,,50%,50%)"],
+    ["a repeated comma after a space", "hsl(120 50%,, 50%)"],
+    ["a comma then a space", "hsl(120, 50% 50%)"],
+    ["a space then a comma", "hsl(120 50%, 50%)"],
+    ["a missing separator", "hsl(120 50%50%)"],
+    ["a slash alpha after commas", "hsl(120, 50%, 50% / 1)"],
+    ["a comma alpha after spaces", "hsl(120 50% 50%, 1)"]
+  ])("falls back for only the field whose HSL color has %s", (_label, malformed) => {
+    expect(normalizeNucleumColorToUifnColor(malformed, "#010203")).toBe("#010203");
+
+    const tokens = mapNucleumAppearanceToUifnTokens({
+      theme: Theme.LIGHT,
+      colorScheme: {
+        isDark: false,
+        colors: { bgs1: "hsl(60 30% 98%)", fgs1: "hsl(280 40% 12%)", aps1: malformed }
+      }
+    });
+    expect(tokens["--uifn-color-accent-solid"]).toBe(
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_LIGHT_COLORS.aps1, "#010203")
+    );
+    expect(tokens["--uifn-color-surface-canvas"]).toBe(
+      normalizeNucleumColorToUifnColor("hsl(60 30% 98%)", "#010203")
+    );
+  });
+
+  it.each([
+    "hsl(120,50%,50%)",
+    "hsl( 120 , 50% , 50% )",
+    "hsla(120, 50%, 50%, 1)",
+    "hsl(120 50% 50%)",
+    "hsl(120deg 50% 50% / 100%)"
+  ])("converts the valid HSL form %s", (value) => {
+    expect(normalizeNucleumColorToUifnColor(value, "#010203")).toBe("#40bf40");
+  });
+
   it("uses the readable fgs2 shade for muted text when @uifn/theme rejects fgs3", () => {
     const [primary, secondary, unreadable] = (["fgs1", "fgs2", "fgs3"] as const).map(
       (slot) => normalizeNucleumColorToUifnColor(DEFAULT_UIFN_LIGHT_COLORS[slot], "#010203")

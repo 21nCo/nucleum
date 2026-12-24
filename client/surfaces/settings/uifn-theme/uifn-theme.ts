@@ -103,8 +103,10 @@ export const UIFN_LABEL_DARK = "#000000";
 
 const UNSAFE_CSS_VALUE_PATTERN = /[;{}\r\n<>[\]\\!]|\/\*/;
 const OPAQUE_HEX_PATTERN = /^#(?:[0-9a-f]{3}f?|[0-9a-f]{6}(?:ff)?)$/i;
-const HSL_PATTERN =
-  /^hsla?\(\s*(-?(?:\d+\.?\d*|\.\d+))(?:deg)?(?:[\s,]+)(\d+\.?\d*|\.\d+)%(?:[\s,]+)(\d+\.?\d*|\.\d+)%(?:\s*[,/]\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
+const HSL_COMMA_PATTERN =
+  /^hsla?\(\s*(-?(?:\d+\.?\d*|\.\d+))(?:deg)?\s*,\s*(\d+\.?\d*|\.\d+)%\s*,\s*(\d+\.?\d*|\.\d+)%(?:\s*,\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
+const HSL_SPACE_PATTERN =
+  /^hsla?\(\s*(-?(?:\d+\.?\d*|\.\d+))(?:deg)?\s+(\d+\.?\d*|\.\d+)%\s+(\d+\.?\d*|\.\d+)%(?:\s*\/\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
 
 function sanitizeCssValue(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
@@ -119,7 +121,7 @@ function isOpaqueAlpha(rawValue: string | undefined, percent: string | undefined
 }
 
 function opaqueHslToHex(value: string): string | null {
-  const match = HSL_PATTERN.exec(value);
+  const match = HSL_COMMA_PATTERN.exec(value) ?? HSL_SPACE_PATTERN.exec(value);
   if (!match || !isOpaqueAlpha(match[4], match[5])) return null;
   const degrees = Number(match[1]);
   if (!Number.isFinite(degrees)) return null;
