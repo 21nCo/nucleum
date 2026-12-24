@@ -35,6 +35,7 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   const nodeContext = getContext<any>(Context.NODE);
   const captureContext = getContext<any>(Context.CAPTURE);
   const captureStore = $derived.by<IActiveCaptureStore | undefined>(() => {
@@ -45,11 +46,14 @@
     return ActiveCaptureStore.resolve(id);
   });
   let {
+    blockId = undefined,
     linkInputValue = $bindable(""),
     subType,
     onLinkInput = undefined,
     onSelect = undefined
   }: {
+    /** The embed block, under which the capture store keeps a recording it could not store. */
+    blockId?: IRecordId | undefined;
     linkInputValue?: string;
     subType?: NodeType | undefined;
     onLinkInput?: ((event: CustomEvent<string>) => void) | undefined;
@@ -99,6 +103,14 @@
   let isSaveInProgress = $state(false);
   let isAudioCaptureInProgress = $state(false);
   let ref: HTMLElement | undefined = undefined;
+
+  const hasUnsavedRecording = $derived(
+    Boolean(blockId && $captureStore?.unsavedEmbedRecordings?.[blockId])
+  );
+
+  $effect.pre(() => {
+    if (hasUnsavedRecording) isAudioCaptureInProgress = true;
+  });
 
   const label = $derived(subType ? resolveLabel(subType) : undefined);
 
@@ -222,6 +234,7 @@
         {captureStore}
         accessPoint={ResourceAccessPoint.MARKDOWN_EMBED}
         creationContext={nodeContext?.id}
+        embedBlockId={blockId}
         onSaved={onAudioCaptureSave}
         onClear={() => (isAudioCaptureInProgress = false)}
       />

@@ -85,6 +85,8 @@ export type IActiveCapture = IActiveResource &
     expandedType?: IRecordId | null;
     isProcessingClipboard?: boolean;
     unsavedRecording?: IUnsavedRecording;
+    /** Recordings made in the note and not stored, by the id of their embed block. Kept in memory only. */
+    unsavedEmbedRecordings?: Record<IRecordId, IUnsavedRecording>;
     /** Files chosen in the upload view and not saved yet. A single file is here once its note was not stored. */
     selectedFiles?: IMultiFileCaptureData;
   };

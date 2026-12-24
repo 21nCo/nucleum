@@ -568,6 +568,7 @@
   </div>
 {:else if !$mdStore.params?.isReadOnly}
   <EmbedContentPlaceholder
+    blockId={id}
     subType={body?.subType && body.subType !== NodeType.UNKNOWN
       ? body.subType
       : undefined}

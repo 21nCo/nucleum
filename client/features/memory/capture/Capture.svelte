@@ -94,7 +94,9 @@
   });
   let rootElement = $state<HTMLElement | undefined>(undefined);
   const captureContext = {
-    id: captureId,
+    get id() {
+      return captureId;
+    },
     get source() {
       return captureSource;
     }
@@ -117,7 +119,6 @@
   );
 
   $effect(() => {
-    captureContext.id = captureId;
     captureStore = ActiveCaptureStore.resolve(captureId);
   });
 

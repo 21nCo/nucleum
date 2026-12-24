@@ -25,12 +25,15 @@
     captureStore,
     accessPoint = ResourceAccessPoint.CAPTURE,
     creationContext = undefined,
+    embedBlockId = undefined,
     onSaved = undefined,
     onClear = undefined
   }: {
     captureStore: IActiveCaptureStore;
     accessPoint?: ResourceAccessPoint;
     creationContext?: IRecordId | undefined;
+    /** Embed block the recording is made in; the capture store keeps a refused recording under it. */
+    embedBlockId?: IRecordId | undefined;
     onSaved?: ((result: any) => void) | undefined;
     onClear?: (() => void) | undefined;
   } = $props();
@@ -45,13 +48,14 @@
   let isShowPreview = $state(false);
   let error = $state<string | undefined>(undefined);
   let isSavingRecording = false;
-  let keptRecording = $state.raw<IUnsavedRecording | undefined>(undefined);
-  const unsavedRecording = $derived(
-    keptRecording ??
-      (accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
-        ? undefined
-        : $captureStore.unsavedRecording)
-  );
+  const unsavedRecording = $derived.by(() => {
+    if (accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED) {
+      return $captureStore.unsavedRecording;
+    }
+    return embedBlockId
+      ? $captureStore.unsavedEmbedRecordings?.[embedBlockId]
+      : undefined;
+  });
   const currentColors: any = retrieveCurrentColors($appearance);
 
   onDestroy(() => {
@@ -148,6 +152,9 @@
 
   async function saveRecording(recording: IUnsavedRecording) {
     if (isSavingRecording) return;
+    if (embedBlockId && captureStore.isSavingEmbedRecording(embedBlockId)) {
+      return;
+    }
     isSavingRecording = true;
     try {
       const result = await captureStore.saveAudioRecording(
@@ -156,17 +163,16 @@
         {
           isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
           creationContext,
+          embedBlockId,
           thumbnailBlob: recording.thumbnailBlob,
           source: captureSource()
         }
       );
-      keptRecording = undefined;
-      onSaved?.(result);
+      if (result || !unsavedRecording) onSaved?.(result);
     } catch (error) {
       const message = "Recording not saved. Keep this open and try again.";
       if (!captureStore.reportNoteNotStored(error, message)) throw error;
       cleanup();
-      keptRecording = recording;
     } finally {
       isSavingRecording = false;
     }
@@ -201,6 +207,7 @@
 
   function proceedToGoBack() {
     cleanup();
+    if (embedBlockId) captureStore.discardEmbedRecording(embedBlockId);
     onClear?.();
   }
 </script>
