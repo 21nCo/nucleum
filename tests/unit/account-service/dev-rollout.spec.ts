@@ -269,8 +269,13 @@ describe("coordinated dev rollout order", () => {
   });
 
   it("queues dev runs behind the rollout lock and keeps pre and live dispatches off it", () => {
-    const lock = (workflow: Workflow, eventName: string, ref: string, inputs: Record<string, unknown> = {}) =>
-      evaluate(workflow.concurrency.group, { github: { event_name: eventName, ref, run_id: "42" }, inputs });
+    const lock = (workflow: Workflow, eventName: string, ref: string, inputs: Record<string, unknown> = {}) => {
+      const context = {
+        github: { event_name: eventName, ref, run_id: "42" },
+        inputs
+      };
+      return evaluate(workflow.concurrency.group, context);
+    };
 
     expect(lock(account, "push", "refs/heads/dev")).toBe("nucleum-dev-rollout");
     for (const [workflow, release, ownGroup] of [
