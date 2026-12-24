@@ -30,6 +30,7 @@ import {
   CaptureMethod,
   type IActiveCapture,
   type ICapture,
+  type ICaptureFile,
   type ICaptureLink,
   type IPasteCaptureData
 } from "@nucleum/features/memory/capture/capture.type";
@@ -537,9 +538,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
    *
-   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that.
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that. So is one with `isErrorShown`, when the user was just told that the note was not saved.
    */
-  async persistContent(version = this.draftVersion) {
+  async persistContent(version = this.draftVersion, isErrorShown = false) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
     try {
@@ -554,6 +555,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     } catch (error) {
       this.logDraftFailure("persistContent", error);
       if (version !== this.draftVersion || this.isContentFailureShown) return;
+      if (isErrorShown) return;
       this.isContentFailureShown = true;
       toasts.error("Draft not saved. Keep this open and try again.");
     }
@@ -605,19 +607,32 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
+   * Whether the capture view in use saves its own recording, photo or files.
+   * Saving the empty text instead would close Capture and lose them.
+   */
+  private hasOwnSave() {
+    return [
+      CaptureMethod.AUDIO,
+      CaptureMethod.CAMERA,
+      CaptureMethod.UPLOAD
+    ].some((method) => method === this.get().method);
+  }
+
+  /**
    * Saves the markdown capture. `source` is the Capture that saves it, the
    * only surface the save closes. Returns false when the store did not take the
-   * note: Capture then keeps the text and the draft, and the caller must not
-   * reset it.
+   * note, or when a recording, photo or file is being captured: Capture then
+   * keeps its content and the draft, and the caller must not reset it.
    */
   async save(params?: { source?: CaptureSaveSource }) {
+    if (this.hasOwnSave()) return false;
     this.setIsSaving(true);
     try {
       await this.saveMarkdownCapture(params);
     } catch (error) {
       if (!this.reportNoteNotStored(error)) throw error;
       this.setIsSaving(false);
-      void this.persistContent();
+      void this.persistContent(this.draftVersion, true);
       return false;
     }
     const val = this.get();
@@ -635,7 +650,10 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     return true;
   }
 
-  /** Saves the picked file. Returns false when the store did not take its note. */
+  /**
+   * Saves the picked file. Returns false when the store did not take its note;
+   * a refused photo returns to the text, since the camera input has closed.
+   */
   async handleCapture(event: Event, params?: { source?: CaptureSaveSource }) {
     logger.log({ at: "Capture.svelte - handleCapture", event });
     try {
@@ -656,7 +674,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     } catch (e) {
       this.setIsSaving(false);
       const message = "File not saved. Please add it again.";
-      if (this.reportNoteNotStored(e, message)) return false;
+      if (this.reportNoteNotStored(e, message)) {
+        if (this.get().method === CaptureMethod.CAMERA) {
+          this.update((prev) => ({ ...prev, method: CaptureMethod.MARKDOWN }));
+        }
+        return false;
+      }
       logger.error({ at: "Capture.svelte - handleCapture", error: e });
     }
     return true;
@@ -909,7 +932,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   async saveMultipleFiles(
-    files: { file: File; contentType: NodeType }[],
+    files: ICaptureFile[],
     params?: {
       isEmbedContext?: boolean;
       creationContext?: IRecordId;
@@ -970,7 +993,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         if (!response) continue;
         if (!response[0].id) continue;
         const fileId = response[0].id;
-        const id = generateResourceId(Resource.node);
+        const id = (item.nodeId ??= generateResourceId(Resource.node));
         const metadata = await parseMetadata(item.file);
         const node = {
           id,

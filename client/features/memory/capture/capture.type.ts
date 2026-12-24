@@ -85,6 +85,8 @@ export type IActiveCapture = IActiveResource &
     expandedType?: IRecordId | null;
     isProcessingClipboard?: boolean;
     unsavedRecording?: IUnsavedRecording;
+    /** Files chosen in the upload view and not saved yet. A single file is here once its note was not stored. */
+    selectedFiles?: IMultiFileCaptureData;
   };
 
 export type ICaptureLink = {
@@ -97,8 +99,15 @@ export type ICaptureLink = {
   tags?: IRecordId[];
 };
 
+export type ICaptureFile = {
+  file: File;
+  contentType: NodeType;
+  /** Id of the file's note, kept so that saving it again does not add a second note. */
+  nodeId?: IRecordId;
+};
+
 export type IMultiFileCaptureData = {
-  files: { file: File; contentType: NodeType }[];
+  files: ICaptureFile[];
   totalCount: number;
   sizeExceededCount: number;
 };

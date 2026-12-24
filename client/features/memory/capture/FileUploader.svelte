@@ -58,76 +58,92 @@
     ".md"
   ].join(",");
 
-  let multipleFilesData = $state<IMultiFileCaptureData | undefined>(undefined);
   let error = $state<string | undefined>(undefined);
 
-  let isValidMultipleFiles = $state(false);
-  let refusedFile = $state.raw<File | undefined>(undefined);
+  const selectedFiles = $derived($captureStore.selectedFiles);
+  const hasMultipleFiles = $derived((selectedFiles?.totalCount ?? 0) > 1);
   const uploadProgressElementId = "node-embed-upload-progress";
+
+  /** Keeps the files in the store, since a host may remove this view while saving. */
+  function selectFiles(
+    store: IActiveCaptureStore,
+    files: IMultiFileCaptureData | undefined
+  ) {
+    store.update((prev) => ({ ...prev, selectedFiles: files }));
+  }
 
   async function handleDrop(
     all: File[],
     valid: File[],
     errors: { file: File; type: string }[]
   ) {
-    try {
-      error = undefined;
-      refusedFile = undefined;
-      if (errors && errors.length > 0) {
-        error = resolveFileUploadErrorMessage(errors, {
-          maxFileSizeMB: MAX_FILE_SIZE_MB
-        });
-        return;
+    error = undefined;
+    if (errors && errors.length > 0) {
+      error = resolveFileUploadErrorMessage(errors, {
+        maxFileSizeMB: MAX_FILE_SIZE_MB
+      });
+      return;
+    }
+    if (all.length === 1) {
+      selectFiles(captureStore, undefined);
+      await saveSingleFile(all[0]);
+    } else if (all.length > 1) {
+      const files = resolveMultipleFilesData(all, MAX_FILE_SIZE_MB);
+      if (files.sizeExceededCount > 0) {
+        error = `${files.sizeExceededCount} files exceed the maximum size of ${MAX_FILE_SIZE_MB} MB.`;
+      } else {
+        selectFiles(captureStore, files);
       }
-      if (all.length === 1) {
-        let file = all[0];
-        await captureStore.saveFile(file, undefined, {
-          source: captureSource(),
-          isErrorToastSuppressed: true
-        });
-      } else if (all.length > 1) {
-        multipleFilesData = resolveMultipleFilesData(all, MAX_FILE_SIZE_MB);
-        if (multipleFilesData && multipleFilesData.sizeExceededCount > 0) {
-          error = `${multipleFilesData.sizeExceededCount} files exceed the maximum size of ${MAX_FILE_SIZE_MB} MB.`;
-        } else {
-          isValidMultipleFiles = true;
-        }
-      }
-    } catch (e: any) {
-      if (captureStore.reportNoteNotStored(e)) {
-        refusedFile = all[0];
-        return;
-      }
-      logger.error({ at: "FileUploader.handleDrop", error: e });
-      error = "Something went wrong";
-    } finally {
-      $captureStore.isSaving = false;
     }
   }
 
-  function saveRefusedFile(e: MouseEvent) {
+  async function saveSingleFile(file: File) {
+    const store = captureStore;
+    error = undefined;
+    try {
+      await store.saveFile(file, undefined, {
+        source: captureSource(),
+        isErrorToastSuppressed: true
+      });
+      selectFiles(store, undefined);
+    } catch (e: any) {
+      if (store.reportNoteNotStored(e)) {
+        selectFiles(store, resolveMultipleFilesData([file], MAX_FILE_SIZE_MB));
+        return;
+      }
+      logger.error({ at: "FileUploader.saveSingleFile", error: e });
+      error = "Something went wrong";
+    } finally {
+      store.update((prev) => ({ ...prev, isSaving: false }));
+    }
+  }
+
+  function saveSelectedFile(e: MouseEvent) {
     e?.stopPropagation();
-    if (refusedFile) void handleDrop([refusedFile], [refusedFile], []);
+    if (selectedFiles) void saveSingleFile(selectedFiles.files[0].file);
   }
 
   async function saveAll(e: MouseEvent) {
     if (e) e.stopPropagation();
-    if (!multipleFilesData) return;
+    if (!selectedFiles) return;
+    const store = captureStore;
+    const { files } = selectedFiles;
     await wait(10);
     try {
-      await captureStore.saveMultipleFiles(multipleFilesData.files, {
+      await store.saveMultipleFiles(files, {
         uploadProgressId: uploadProgressElementId,
         source: captureSource()
       });
+      selectFiles(store, undefined);
     } catch (error) {
-      if (!captureStore.reportNoteNotStored(error)) throw error;
+      if (!store.reportNoteNotStored(error)) throw error;
     }
   }
   async function handleInsertIntoMd(e: MouseEvent) {
     if (e) e.stopPropagation();
-    if (!multipleFilesData) return;
+    if (!selectedFiles) return;
     clipboard.set({
-      multipleFiles: multipleFilesData
+      multipleFiles: selectedFiles
     });
     requireCommandHost().runAction(MemotronAction.CAPTURE_SECONDARY, {
       searchParams: {
@@ -144,7 +160,7 @@
   class="w-full h-full flex flex-col items-center justify-center"
   in:fly={{ duration: 300, y: 100 }}
 >
-  {#if $captureStore.isSaving && !isValidMultipleFiles}
+  {#if $captureStore.isSaving && !hasMultipleFiles}
     <EmptyStatusView
       isLoadingState={true}
       loadingText="Processing and uploading..."
@@ -178,11 +194,11 @@
               <span id={uploadProgressElementId} class="text-fgs3 text-b3"
               ></span>
             </div>
-          {:else if isValidMultipleFiles && multipleFilesData}
+          {:else if hasMultipleFiles}
             <div>
-              {multipleFilesData.files.length} files selected
+              {selectedFiles?.files.length} files selected
             </div>
-          {:else if refusedFile}
+          {:else if selectedFiles}
             <div>1 file selected</div>
           {:else}
             <div class="text-fgs1">
@@ -203,7 +219,7 @@
           <Divider />
         </div>
         <div class="flex mo:flex-col gap-3">
-          {#if isValidMultipleFiles}
+          {#if hasMultipleFiles}
             <Button
               label="Save all"
               isLoading={$captureStore.isSaving}
@@ -218,13 +234,13 @@
               parentBgIndex={2}
               onclick={handleInsertIntoMd}
             />
-          {:else if refusedFile}
+          {:else if selectedFiles}
             <Button
               label="Save"
               type={ButtonVariant.PRIMARY}
               icon="proceed"
               parentBgIndex={2}
-              onclick={saveRefusedFile}
+              onclick={saveSelectedFile}
             />
           {:else}
             <Button label="Select file" icon="upload" parentBgIndex={2} />

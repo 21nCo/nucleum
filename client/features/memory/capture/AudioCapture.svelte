@@ -44,9 +44,13 @@
   let record: RecordPlugin;
   let isShowPreview = $state(false);
   let error = $state<string | undefined>(undefined);
+  let isSavingRecording = false;
   let keptRecording = $state.raw<IUnsavedRecording | undefined>(undefined);
   const unsavedRecording = $derived(
-    keptRecording ?? $captureStore.unsavedRecording
+    keptRecording ??
+      (accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+        ? undefined
+        : $captureStore.unsavedRecording)
   );
   const currentColors: any = retrieveCurrentColors($appearance);
 
@@ -143,6 +147,8 @@
   }
 
   async function saveRecording(recording: IUnsavedRecording) {
+    if (isSavingRecording) return;
+    isSavingRecording = true;
     try {
       const result = await captureStore.saveAudioRecording(
         recording.data,
@@ -161,6 +167,8 @@
       if (!captureStore.reportNoteNotStored(error, message)) throw error;
       cleanup();
       keptRecording = recording;
+    } finally {
+      isSavingRecording = false;
     }
   }
 

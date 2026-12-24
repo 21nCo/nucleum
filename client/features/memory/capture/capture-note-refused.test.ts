@@ -4,19 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   captureMutate: vi.fn(),
   nodeMutate: vi.fn(),
-  openResource: vi.fn(),
-  logger: {
-    debug: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    log: vi.fn(),
-    warn: vi.fn()
-  }
+  openResource: vi.fn()
 }));
 
-vi.mock("@nucleum/client/runtime/logging/logger", () => ({
-  logger: mocks.logger
-}));
 vi.mock("@nucleum/shell/navigation/navigation", () => ({
   navigation: { closeResource: vi.fn(), openResource: mocks.openResource }
 }));
@@ -47,13 +37,16 @@ vi.mock("@nucleum/datafn/datafn.store", () => ({
   }
 }));
 
+import { logger } from "@nucleum/client/runtime/logging/logger";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
+import { CaptureMethod } from "./capture.type";
 
+const loggedErrors = vi.spyOn(logger, "error").mockReturnValue(undefined);
 const failure = new Error("fake write failure");
 const refused = {
   ok: false,
@@ -135,7 +128,7 @@ describe("Capture when the store does not take the note", () => {
           record: expect.objectContaining({ body })
         })
       );
-      expect(mocks.logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect(loggedErrors).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ cause })
       );
     });
@@ -217,5 +210,64 @@ describe("Capture when the store does not take the note", () => {
     expect(mocks.openResource).toHaveBeenCalledTimes(1);
     expect(draftDeletes()).toHaveLength(1);
     expect(shownErrors()).toEqual([]);
+  });
+
+  it("shows one error when the draft cannot be saved either", async () => {
+    mocks.nodeMutate.mockResolvedValue(refused);
+    mocks.captureMutate.mockResolvedValue(refused);
+
+    expect(await capture.save()).toBe(false);
+    await settle();
+
+    expect(mocks.captureMutate).toHaveBeenCalled();
+    expect(shownErrors()).toEqual([noteError]);
+  });
+
+  it.each([CaptureMethod.AUDIO, CaptureMethod.CAMERA, CaptureMethod.UPLOAD])(
+    "does not save an empty note from the shortcut during %s",
+    async (method) => {
+      capture.update((store) => ({ ...store, method }));
+
+      expect(await capture.save()).toBe(false);
+
+      expect(mocks.nodeMutate).not.toHaveBeenCalled();
+      expect(draftDeletes()).toEqual([]);
+      expect(shownErrors()).toEqual([]);
+    }
+  );
+
+  it("returns to the text after a refused photo", async () => {
+    mocks.nodeMutate.mockResolvedValue(refused);
+    capture.update((store) => ({ ...store, method: CaptureMethod.CAMERA }));
+    const event = {
+      target: { files: [textFile("image/jpeg", "fake.jpg")] }
+    } as unknown as Event;
+
+    expect(await capture.handleCapture(event)).toBe(false);
+
+    expect(capture.get()).toMatchObject({
+      method: CaptureMethod.MARKDOWN,
+      body
+    });
+  });
+
+  it("saves several files under the same notes when the user tries again", async () => {
+    const files = ["one.pdf", "two.pdf"].map((name) => ({
+      file: textFile("application/pdf", name),
+      contentType: NodeType.PDF
+    }));
+    mocks.nodeMutate.mockResolvedValueOnce([{ ok: true }, refused]);
+    await expect(capture.saveMultipleFiles(files)).rejects.toBeInstanceOf(
+      NoteNotStoredError
+    );
+
+    await capture.saveMultipleFiles(files);
+    await settle();
+
+    const [first, second] = mocks.nodeMutate.mock.calls.map(([mutations]) =>
+      mutations.map(({ id }: { id: string }) => id)
+    );
+    expect(new Set(first).size).toBe(2);
+    expect(second).toEqual(first);
   });
 });
