@@ -85,6 +85,10 @@
     valid: File[],
     errors: { file: File; type: string }[]
   ) {
+    if (captureStore.get().isSaving) {
+      error = "Something went wrong";
+      return;
+    }
     error = undefined;
     if (errors && errors.length > 0) {
       error = resolveFileUploadErrorMessage(errors, {
@@ -140,13 +144,15 @@
     if (!selectedFiles) return;
     const store = captureStore;
     const saved = selectedFiles;
+    error = undefined;
+    store.update((prev) => ({ ...prev, isSaving: true }));
     await wait(10);
     try {
-      await store.saveMultipleFiles(saved.files, {
+      const result = await store.saveMultipleFiles(saved.files, {
         uploadProgressId: uploadProgressElementId,
         source: captureSource()
       });
-      clearSaved(store, saved);
+      if (result) clearSaved(store, saved);
     } catch (error) {
       if (!store.reportNoteNotStored(error)) throw error;
     }

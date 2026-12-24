@@ -933,6 +933,22 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     return item.savedNode;
   }
 
+  /** Reports files that could not be read or uploaded, which stay selected. */
+  private isEveryFileSaved(files: ICaptureFile[]) {
+    const missing = files.filter((x) => x.contentType && !x.savedNode);
+    if (missing.length === 0) return true;
+    logger.error({
+      at: "CaptureStore.saveMultipleFiles",
+      missing: missing.length
+    });
+    toasts.error("Something went wrong. Please try again later.");
+    return false;
+  }
+
+  /**
+   * Saves each file as its own note. Outside a note, resolves to undefined and
+   * keeps Capture open when a file was not saved.
+   */
   async saveMultipleFiles(
     files: ICaptureFile[],
     params?: {
@@ -949,9 +965,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
       ) {
-        const result = await Promise.all(
+        const saves = await Promise.allSettled(
           files.map((item) => this.saveMarkdownFileOnce(item))
         );
+        const refused = saves.find((save) => save.status === "rejected");
+        if (refused) throw refused.reason;
+        if (!this.isEveryFileSaved(files)) return;
+        const result = files.map((item) => item.savedNode);
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -1027,6 +1047,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }
       const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
+        if (!this.isEveryFileSaved(files)) return;
         await this.saveLinksForMultiFileCapture(mediaNodesResult);
       }
       void this.finishSave(result, {
