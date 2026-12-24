@@ -106,6 +106,7 @@ import {
 } from "@nucleum/features/memory/capture/clipboard-content";
 import {
   insertCapturedNodes,
+  NoteNotStoredError,
   persistContentLinks
 } from "@nucleum/features/memory/capture/capture-persistence";
 
@@ -386,6 +387,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       void this.persistContent();
     } catch (e) {
       logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      if (e instanceof NoteNotStoredError) {
+        toasts.error("Failed to paste. Please try again.");
+      }
     } finally {
       this.update((store) => ({
         ...store,
@@ -587,12 +591,35 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
+   * Shows and logs that the note was not stored. Returns false, without doing
+   * either, for any other error.
+   */
+  reportNoteNotStored(
+    error: unknown,
+    message = "Note not saved. Keep this open and try again."
+  ) {
+    if (!(error instanceof NoteNotStoredError)) return false;
+    this.logDraftFailure("save", error);
+    toasts.error(message);
+    return true;
+  }
+
+  /**
    * Saves the markdown capture. `source` is the Capture that saves it, the
-   * only surface the save closes.
+   * only surface the save closes. Returns false when the store did not take the
+   * note: Capture then keeps the text and the draft, and the caller must not
+   * reset it.
    */
   async save(params?: { source?: CaptureSaveSource }) {
     this.setIsSaving(true);
-    await this.saveMarkdownCapture(params);
+    try {
+      await this.saveMarkdownCapture(params);
+    } catch (error) {
+      if (!this.reportNoteNotStored(error)) throw error;
+      this.setIsSaving(false);
+      void this.persistContent();
+      return false;
+    }
     const val = this.get();
     if (val.bulkQueryParam === "true" && val.linkQueryParam) {
       await this.setTypeFromLinkParam(val.linkQueryParam);
@@ -605,8 +632,10 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       });
     }
     this.setIsSaving(false);
+    return true;
   }
 
+  /** Saves the picked file. Returns false when the store did not take its note. */
   async handleCapture(event: Event, params?: { source?: CaptureSaveSource }) {
     logger.log({ at: "Capture.svelte - handleCapture", event });
     try {
@@ -617,7 +646,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         if (file) {
           await this.saveFile(file, undefined, { source: params?.source });
           this.setIsSaving(false);
-          return;
+          return true;
         }
       } else {
         logger.log({
@@ -625,9 +654,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         });
       }
     } catch (e) {
-      logger.error({ at: "Capture.svelte - handleCapture", error: e });
       this.setIsSaving(false);
+      if (this.reportNoteNotStored(e)) return false;
+      logger.error({ at: "Capture.svelte - handleCapture", error: e });
     }
+    return true;
   }
 
   addMentionLink(

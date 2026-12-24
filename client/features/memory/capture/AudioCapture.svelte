@@ -131,17 +131,22 @@
 
   async function onFinish() {
     const waveformBlob = await resolveWaveFormBlob();
-    const result = await captureStore.saveAudioRecording(
-      blobRefernce,
-      recordingDuration,
-      {
-        isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
-        creationContext,
-        thumbnailBlob: waveformBlob,
-        source: captureSource()
-      }
-    );
-    onSaved?.(result);
+    try {
+      const result = await captureStore.saveAudioRecording(
+        blobRefernce,
+        recordingDuration,
+        {
+          isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+          creationContext,
+          thumbnailBlob: waveformBlob,
+          source: captureSource()
+        }
+      );
+      onSaved?.(result);
+    } catch (error) {
+      const message = "Recording not saved. Please record it again.";
+      if (!captureStore.reportNoteNotStored(error, message)) throw error;
+    }
   }
 
   async function resolveWaveFormBlob() {

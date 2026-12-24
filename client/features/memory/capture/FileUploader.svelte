@@ -92,6 +92,7 @@
         }
       }
     } catch (e: any) {
+      if (captureStore.reportNoteNotStored(e)) return;
       logger.error({ at: "FileUploader.handleDrop", error: e });
       error = "Something went wrong";
     } finally {
@@ -103,10 +104,14 @@
     if (e) e.stopPropagation();
     if (!multipleFilesData) return;
     await wait(10);
-    await captureStore.saveMultipleFiles(multipleFilesData.files, {
-      uploadProgressId: uploadProgressElementId,
-      source: captureSource()
-    });
+    try {
+      await captureStore.saveMultipleFiles(multipleFilesData.files, {
+        uploadProgressId: uploadProgressElementId,
+        source: captureSource()
+      });
+    } catch (error) {
+      if (!captureStore.reportNoteNotStored(error)) throw error;
+    }
   }
   async function handleInsertIntoMd(e: MouseEvent) {
     if (e) e.stopPropagation();
