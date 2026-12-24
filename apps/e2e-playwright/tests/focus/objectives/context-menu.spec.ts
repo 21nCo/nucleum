@@ -53,8 +53,9 @@ async function dismissAnyModals(page: Page) {
   }
 }
 
-test.beforeEach(async ({ page, seed }) => {
+test.beforeEach(async ({ context, page, seed }) => {
   e2eSeed = seed;
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await blockGoogleAccountsNavigation(page);
 });
 
