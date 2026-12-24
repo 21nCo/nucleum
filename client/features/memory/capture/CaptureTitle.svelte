@@ -4,7 +4,6 @@
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { cn } from "@21n/ui/environment/presentation";
-  import { logger } from "@nucleum/client/runtime/logging/logger";
 
   let {
     captureStore,
@@ -18,19 +17,6 @@
 
   function focusBody() {
     onFocusBody?.();
-  }
-
-  function persistLabel() {
-    if ($captureStore.isSaving || $captureStore.isAvoidSaveLeaks) return;
-    logger.log({
-      at: "CaptureTitle.persistLabel",
-      captureId: $captureStore.id,
-      label: $captureStore.label
-    });
-    captureStore.modify(
-      { label: $captureStore.label },
-      { isPreventBackPropagation: true }
-    );
   }
 </script>
 
@@ -48,9 +34,11 @@
     placeholder="Title"
     isPreventDefaultOnEnter={true}
     onChange={() => {
-      captureStore.refreshEmptyState();
+      captureStore.onLabelChanges();
     }}
-    onDebouncedChange={persistLabel}
+    onDebouncedChange={() => {
+      void captureStore.persistLabel();
+    }}
     onEnter={() => {
       focusBody();
       captureStore.refreshEmptyState();

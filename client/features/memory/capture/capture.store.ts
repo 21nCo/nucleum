@@ -170,8 +170,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
   private draftVersion = 0;
 
-  /** The first draft version whose content may be written. Content scheduled before it belongs to a note that was already saved. */
+  /** The first draft version after the last save of the note. Work started in an earlier version belongs to that saved note. */
   private firstWritableVersion = 0;
+
+  /** The draft version the title was last edited in. */
+  private labelVersion = 0;
 
   constructor(capture: IRecordId) {
     super(capture);
@@ -222,6 +225,14 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   private startDraftVersion() {
     this.draftVersion += 1;
     this.isContentFailureShown = false;
+  }
+
+  /** Whether work started in `version` belongs to a saved note whose draft has been reset or opened again since. */
+  private isFromSavedNote(version: number) {
+    return (
+      version < this.firstWritableVersion &&
+      this.draftVersion >= this.firstWritableVersion
+    );
   }
 
   /** Logs the cause as its own field, since the debug sink drops it from errors. */
@@ -281,9 +292,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
-   * Handles clipboard event - insert into markdown option via global paste or file uploader
+   * Handles clipboard event - insert into markdown option via global paste or file uploader.
+   * A paste that finishes after its note was saved and the draft was reset or
+   * opened again is dropped, so it never replaces the content shown since.
    */
   async onClipboard() {
+    const version = this.draftVersion;
     try {
       const data = get(clipboard);
       logger.debug({
@@ -304,6 +318,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           isEmbedContext: true
         });
         if (!result || "error" in result) return;
+        if (this.isFromSavedNote(version)) return;
         result.forEach((x) => {
           const block: IBlock = {
             id: generateResourceId(Resource.node),
@@ -323,6 +338,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           isEmbedContext: true
         });
         if (!result || "error" in result) return;
+        if (this.isFromSavedNote(version)) return;
         newBlock = [
           {
             id: generateResourceId(Resource.node),
@@ -350,6 +366,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             "error" in saveResult
           )
             return;
+          if (this.isFromSavedNote(version)) return;
           newBlock = [
             {
               id: generateResourceId(Resource.node),
@@ -397,7 +414,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     } finally {
       this.update((store) => ({
         ...store,
-        isEmpty: false,
+        isEmpty: this.isFromSavedNote(version) ? store.isEmpty : false,
         isProcessingClipboard: false
       }));
       clipboard.set(null);
@@ -408,14 +425,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * Shows a stored draft. It starts a new draft version, so its first failed
    * save is shown even when an earlier failure was. A recording that was not
    * saved yet is shown again, so it can still be saved. Draft writes are on
-   * again, also when an earlier save of this draft stopped them; a content
-   * save scheduled before this is then dropped.
+   * again, also when an earlier save of this draft stopped them; work left
+   * over from the view that was saved is dropped.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
-    if (this.get().isAvoidSaveLeaks) {
-      this.firstWritableVersion = this.draftVersion;
-    }
     this.update((store) => {
       return {
         ...store,
@@ -554,7 +568,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   async persistContent(version = this.draftVersion, isErrorShown = false) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
-    if (version < this.firstWritableVersion) return;
+    if (this.isFromSavedNote(version)) return;
     try {
       assertDraftWritten(
         await this.mergeDraft({
@@ -571,6 +585,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.isContentFailureShown = true;
       toasts.error("Draft not saved. Keep this open and try again.");
     }
+  }
+
+  /** Notes the draft version of a title edit, so {@link persistLabel} can tell which view it was made in. */
+  onLabelChanges() {
+    this.labelVersion = this.draftVersion;
+    this.refreshEmptyState();
+  }
+
+  /** Saves the title on the draft, unless it was last edited before the note was saved. */
+  async persistLabel() {
+    const { id, label, isSaving, isAvoidSaveLeaks } = this.get();
+    if (isSaving || isAvoidSaveLeaks) return;
+    if (this.isFromSavedNote(this.labelVersion)) return;
+    logger.log({ at: "CaptureStore.persistLabel", captureId: id, label });
+    await this.modify({ label }, { isPreventBackPropagation: true });
   }
 
   private debouncedPersistContent = debouncer(this.persistContent, 1000);
@@ -1324,6 +1353,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** Stops further draft writes and turns pending ones into writes of an earlier draft. */
   private markDraftSaved() {
     this.draftVersion += 1;
+    this.firstWritableVersion = this.draftVersion + 1;
     this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
   }
 
