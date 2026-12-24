@@ -240,18 +240,20 @@
               )}
             >
               <!-- Double entry here to avoid keyboard adjustment issues on iOS Webview -->
-              <button
-                type="button"
-                aria-label="Focus capture editor"
-                class={cn("absolute w-full h-full", {
-                  "z-50": mode === undefined,
-                  "-z-10": mode === "capture"
-                })}
-                onclick={() => {
-                  focusWriter();
-                  if (!mode) setModeToCapture();
-                }}
-              ></button>
+              {#if $captureStore.method === CaptureMethod.MARKDOWN}
+                <button
+                  type="button"
+                  aria-label="Focus capture editor"
+                  class={cn("absolute w-full h-full", {
+                    "z-50": mode === undefined,
+                    "-z-10": mode === "capture"
+                  })}
+                  onclick={() => {
+                    focusWriter();
+                    if (!mode) setModeToCapture();
+                  }}
+                ></button>
+              {/if}
               {#if $captureStore.method === CaptureMethod.CAMERA && dev_iosCameraCaptureMethod === "input" && $context.isEmbed && $context.os === OperatingSystem.IOS}
                 <!-- <CameraCaptureUsingInput {captureStore} /> -->
                 <input

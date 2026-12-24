@@ -57,8 +57,8 @@
     class={cn(
       "relative flex gap-2 bg-fgs1 text-bgs1 shadow-md text--fgs2 items-center portrait:flex-1 portrait:min-w-0 portrait:mx-4 portrait:w-4/5 pr-2 rounded-md",
       {
-        "min-h-20 h-20": notification.message && notification.title,
-        "min-h-12 h-12": !notification.message || !notification.title,
+        "min-h-20": notification.message && notification.title,
+        "min-h-12": !notification.message || !notification.title,
         "w-96": notification.type !== AlertType.PROGRESS,
         "w-fit": notification.type === AlertType.PROGRESS
       }
@@ -74,7 +74,7 @@
       })}
     />
     <div
-      class={cn("flex h-full items-center min-w-0 flex-1", {
+      class={cn("flex items-center min-w-0 flex-1 py-1.5", {
         "gap-4": notification.type !== AlertType.PROGRESS,
         "gap-1 justify-center": notification.type === AlertType.PROGRESS
       })}
@@ -84,10 +84,10 @@
           <Icon icon="svg-spinners:90-ring-with-bg" class="stroke-bgs1" />
         {/if}
       </span>
-      <div class="flex flex-col gap-2 items-start truncate">
+      <div class="flex flex-col gap-2 items-start min-w-0">
         {#if notification.title}
           <div
-            class={cn("text-bgs2", {
+            class={cn("text-bgs2 truncate max-w-full", {
               "font-semibold": notification.message,
               "text-b2": !notification.message
             })}
@@ -97,7 +97,7 @@
         {/if}
         {#if notification.message}
           <div
-            class={cn({
+            class={cn("max-w-full break-words", {
               "text-b3": notification.title,
               "text-b2": !notification.title
             })}
