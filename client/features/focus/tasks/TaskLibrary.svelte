@@ -74,8 +74,12 @@
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import {
     createPagedListStore,
+    mergePagedRecords,
     PAGED_LIST_PAGE_SIZE
   } from "@nucleum/datafn/paged-list.store";
+  import { writable } from "svelte/store";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     objectiveId = undefined,
@@ -95,6 +99,8 @@
     onSubTypeChange?: (subType: string) => void;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
+  const isCatchingUp = writable(false);
   const instance = generateMiniRandomId();
   let tasks = $state<ITaskThumb[]>([]);
   let isLoadMoreVisible = $state(false);
@@ -115,6 +121,7 @@
   );
   let isRefreshing = $state(false);
   let isInSelectionMode = $state(false);
+  let isSearchOutdated = false;
   let isShowSearchBar = $state(false);
   let bulkEditChangeUnsub = $state<(() => void) | undefined>(undefined);
   const isSearchActive = $derived(Boolean(searchQuery.trim()));
@@ -132,10 +139,18 @@
   }));
   const taskStore = $derived.by(() =>
     toSvelteStore(
-      datafn.task.signal({
-        ...taskQuery,
-        limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
-      }),
+      signalWhileVisible(
+        () =>
+          datafn.task.signal({
+            ...taskQuery,
+            limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
+          }),
+        {
+          isVisible,
+          resources: [Resource.task, Resource.objective],
+          isCatchingUp
+        }
+      ),
       { initialData: [] as ITaskThumb[] }
     )
   );
@@ -149,11 +164,23 @@
       }
     });
   });
+  /**
+   * The later pages are re-read once the first page is up to date, so a list
+   * that catches up on return reads each of them once.
+   */
   $effect(() => {
-    if (!isPaged) return;
+    if (!isPaged || $isCatchingUp) return;
     const records = ($taskStore.data ?? []) as ITaskThumb[];
     taskPager.setFirstPage(records);
   });
+  const pagedTasks = $derived(
+    $isCatchingUp
+      ? mergePagedRecords(
+          ($taskStore.data ?? []) as ITaskThumb[],
+          $taskPager.items
+        )
+      : $taskPager.items
+  );
   /**
    * Loads the next page while the load-more marker is on screen, once the
    * first page and any page in flight have finished loading and more may
@@ -164,6 +191,7 @@
   $effect(() => {
     if (
       !isLoadMoreVisible ||
+      !$isVisible ||
       isSearchActive ||
       !isPaged ||
       $taskStore.loading ||
@@ -191,7 +219,7 @@
 
   const signalTasks = $derived.by(() =>
     normalizeTasks(
-      isPaged ? $taskPager.items : (($taskStore.data ?? []) as ITaskThumb[])
+      isPaged ? pagedTasks : (($taskStore.data ?? []) as ITaskThumb[])
     )
   );
   const displayedTasks = $derived(isSearchActive ? tasks : signalTasks);
@@ -337,9 +365,23 @@
     }
   });
 
+  /** Runs a search that came due while the list was covered. */
+  $effect(() => {
+    if (!$isVisible || !isSearchOutdated) return;
+    isSearchOutdated = false;
+    untrack(() => {
+      if (isSearchActive) refresh({ isInPlace: true });
+    });
+  });
+
+  /**
+   * Reloads the list, or loads its next page. A search waits while the list is
+   * covered, and with `isInPlace` keeps its results until the new ones arrive.
+   */
   async function refresh(params?: {
     isPagination?: boolean;
     scrollToDate?: boolean;
+    isInPlace?: boolean;
   }) {
     if (!isSearchActive) {
       if (params?.isPagination) taskPager.loadMore();
@@ -347,8 +389,13 @@
       if (params?.scrollToDate) scrollToDate();
       return;
     }
+    if (!$isVisible) {
+      isSearchOutdated = true;
+      return;
+    }
     try {
-      if (!params?.isPagination) {
+      const isKeepingResults = params?.isInPlace && tasks.length > 0;
+      if (!params?.isPagination && !isKeepingResults) {
         isRefreshing = true;
         tasks = [];
       }

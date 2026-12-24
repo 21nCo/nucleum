@@ -1,11 +1,23 @@
 <script lang="ts">
   type LabelledRecord = { id: string; label?: string };
 
-  /** Stands in for a record thumbnail or list and shows only the labels. */
-  let { item, data = [] }: { item?: LabelledRecord; data?: LabelledRecord[] } =
-    $props();
+  /** Stands in for a thumbnail, list or chart of records and shows only their labels. */
+  let {
+    item,
+    data = [],
+    rawData = []
+  }: {
+    item?: LabelledRecord;
+    data?: LabelledRecord[];
+    rawData?: { objectiveId: string; objectiveLabel?: string }[];
+  } = $props();
+
+  const records = $derived([
+    ...(item ? [item] : data),
+    ...rawData.map((x) => ({ id: x.objectiveId, label: x.objectiveLabel }))
+  ]);
 </script>
 
-{#each item ? [item] : data as record (record.id)}
+{#each records as record (record.id)}
   <span>{record.label}</span>
 {/each}

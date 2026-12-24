@@ -4,7 +4,7 @@
     createLibraryQuery,
     resolveLibraryReadResources
   } from "./library-query";
-  import { readable } from "svelte/store";
+  import { readable, writable } from "svelte/store";
   import {
     LIBRARY_DEFAULT_SUBTYPE,
     resolveLibrarySubTypeOptions
@@ -111,6 +111,7 @@
   } = $props();
 
   const isVisible = resolveHostVisibility();
+  const isCatchingUp = writable(false);
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -136,6 +137,7 @@
   let loadMoreMarker = $state<HTMLDivElement | undefined>(undefined);
   let isLoadMoreVisible = $state(false);
   let isSearchOutdated = false;
+  let isSearchPageDue = false;
 
   const {
     queryLibraryRecords,
@@ -207,7 +209,7 @@
         {
           isVisible,
           resources: resolveLibraryReadResources(listQuery.resource),
-          isCatchUpReported: true
+          isCatchingUp
         }
       ),
       { initialData: [] as any[] }
@@ -229,15 +231,15 @@
     });
   });
   /**
-   * The later pages are re-read once the first page has finished refreshing,
-   * so a list that catches up on return reads each of them once.
+   * The later pages are re-read once the first page is up to date, so a list
+   * that catches up on return reads each of them once.
    */
   $effect(() => {
-    if (isCustom || $recordStore.refreshing) return;
+    if (isCustom || $isCatchingUp) return;
     recordPager.setFirstPage($recordStore.data ?? []);
   });
   const pagedRecords = $derived(
-    $recordStore.refreshing
+    $isCatchingUp
       ? mergePagedRecords($recordStore.data ?? [], $recordPager.items)
       : $recordPager.items
   );
@@ -463,8 +465,7 @@
         event.resource === signalResource &&
         isSearchActive
       ) {
-        if ($isVisible) refresh();
-        else isSearchOutdated = true;
+        refresh();
       }
     });
   });
@@ -521,21 +522,32 @@
     }
   }
 
+  /** Runs a search that came due while the list was covered. */
   $effect(() => {
-    if (!$isVisible || !isSearchOutdated) return;
+    if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
+    const isNextPageOnly = !isSearchOutdated;
+    untrack(() => {
+      if (isSearchActive) refresh(isNextPageOnly, true);
+    });
     isSearchOutdated = false;
-    if (untrack(() => isSearchActive)) untrack(() => refresh(false, true));
+    isSearchPageDue = false;
   });
 
   /**
-   * Reloads the list, or loads its next page. With `isInPlace` a search keeps
-   * its results on screen until the new ones arrive, as many as it shows.
+   * Reloads the list, or loads its next page. A search waits while the list is
+   * covered. With `isInPlace` it keeps its results on screen until the new
+   * ones arrive: as many as it shows, and the next page if that is due too.
    */
   async function refresh(isPagination?: boolean, isInPlace = false) {
     if (isCustom) return;
     if (!isSearchActive) {
       if (isPagination) recordPager.loadMore();
       else recordPager.reset();
+      return;
+    }
+    if (!$isVisible) {
+      if (isPagination) isSearchPageDue = true;
+      else isSearchOutdated = true;
       return;
     }
 
@@ -571,7 +583,10 @@
       const newData = await queryLibraryRecords({
         filters,
         searchQuery: requestedSearchQuery,
-        limit: isInPlace ? Math.max(50, data.length) : 50,
+        limit:
+          isInPlace && !isPagination
+            ? Math.max(50, data.length + (isSearchPageDue ? 50 : 0))
+            : 50,
         offset: isPagination ? data.length : 0,
         signal
       });

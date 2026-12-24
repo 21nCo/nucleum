@@ -16,6 +16,7 @@
   import PreviewStackCard from "@nucleum/features/records/preview/PreviewStackCard.svelte";
   import CollectionThumbCaption from "./CollectionThumbCaption.svelte";
   import { collectionPreview } from "./collection-preview";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   let {
     item: itemProp,
     arrangement = Arrangement.LIST,
@@ -33,6 +34,7 @@
     itemCount?: number | undefined;
     onClick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
+  const isVisible = resolveHostVisibility();
   let item = $state<ICollectionThumb | undefined>(itemProp);
   let isSelected = $state(false);
   let isGrid = $derived(
@@ -41,7 +43,9 @@
   /** Rebuilt only when the collection or its resource changes, not on every edit. */
   let previewId = $derived(isGrid ? item?.id?.toString() : undefined);
   let previewResource = $derived(item?.resource ?? Resource.node);
-  let previewStore = $derived(collectionPreview(previewId, previewResource));
+  let previewStore = $derived(
+    collectionPreview(previewId, isVisible, previewResource)
+  );
   let preview = $derived($previewStore);
 
   $effect(() => {

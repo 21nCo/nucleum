@@ -1,5 +1,5 @@
 import type { DatafnSignal } from "@datafn/client";
-import type { Readable } from "svelte/store";
+import type { Readable, Writable } from "svelte/store";
 import { datafn } from "@nucleum/datafn/datafn.store";
 
 type VisibleSignalOptions = {
@@ -12,11 +12,33 @@ type VisibleSignalOptions = {
    */
   resources: readonly string[];
   /**
-   * Reports the read a returning view does as `refreshing`. Off by default,
-   * because views that replace their content while refreshing would flash.
+   * Set while a returning view reads what it missed, for views that read more
+   * once this query is up to date. `refreshing` stays false meanwhile, because
+   * views that replace their content while refreshing would flash.
    */
-  isCatchUpReported?: boolean;
+  isCatchingUp?: Writable<boolean>;
 };
+
+/**
+ * Runs `run` once DataFn has handled every change made before this call. It
+ * handles them in the next frame, or after 16 ms in a hidden browser tab, so
+ * this waits just as long and then for the next task.
+ */
+function afterDatafnFrame(run: () => void) {
+  let cancel = () => {};
+  const next = () => {
+    const timer = setTimeout(run);
+    cancel = () => clearTimeout(timer);
+  };
+  if (document.visibilityState === "hidden") {
+    const timer = setTimeout(next, 16);
+    cancel = () => clearTimeout(timer);
+  } else {
+    const frame = requestAnimationFrame(next);
+    cancel = () => cancelAnimationFrame(frame);
+  }
+  return () => cancel();
+}
 
 function changedResources(event: {
   type: string;
@@ -37,13 +59,15 @@ function changedResources(event: {
  * DataFn re-reads a signal whenever its first reader returns, changed or not,
  * so a hidden view stays subscribed until one of `resources` changes and
  * only then lets go, before DataFn re-runs the query a frame later. Returning
- * then reads once, and returning with nothing changed reads nothing. A first
- * read still in flight is followed until it settles. `createSignal` is called
- * again on return, because DataFn disposes signals that stay without a reader.
+ * then reads once, and returning with nothing changed reads nothing. DataFn
+ * finishes a first read in flight without a reader. A view that let go
+ * follows again only after DataFn has handled the changes made so far, or
+ * those would cause a second read. `createSignal` is called again then,
+ * because DataFn disposes signals that stay without a reader.
  */
 export function signalWhileVisible<T>(
   createSignal: () => DatafnSignal<T>,
-  { isVisible, resources, isCatchUpReported = false }: VisibleSignalOptions
+  { isVisible, resources, isCatchingUp: catchUpStore }: VisibleSignalOptions
 ): DatafnSignal<T> {
   const handlers = new Set<(value: T) => void>();
   let source = createSignal();
@@ -52,13 +76,39 @@ export function signalWhileVisible<T>(
   let isShown = true;
   let isCatchingUp = false;
   let isHeld = false;
+  let reported = resolveReportedState();
   let unfollow: (() => void) | undefined;
+  let cancelReturn: (() => void) | undefined;
   let stop: (() => void) | undefined;
+
+  function resolveReportedState() {
+    return {
+      refreshing: !isCatchingUp && source.refreshing,
+      error: source.error
+    };
+  }
+
+  function setCatchingUp(next: boolean) {
+    if (isCatchingUp === next) return;
+    isCatchingUp = next;
+    catchUpStore?.set(next);
+  }
 
   function publish(next: T) {
     isHeld = false;
     value = next ?? value;
+    reported = resolveReportedState();
     handlers.forEach((handler) => handler(value));
+  }
+
+  /** Whether the last read ended in a state the view has not heard of. */
+  function isStateOutdated() {
+    const state = resolveReportedState();
+    return (
+      !isCatchingUp &&
+      (state.refreshing !== reported.refreshing ||
+        state.error !== reported.error)
+    );
   }
 
   function receive(next: T) {
@@ -68,8 +118,8 @@ export function signalWhileVisible<T>(
     }
     if (isCatchingUp) {
       if (source.loading) return;
-      if (!source.refreshing) isCatchingUp = false;
-      if (next === value) return;
+      if (!source.refreshing) setCatchingUp(false);
+      if (next === value && !isStateOutdated()) return;
     }
     if (!source.loading) isSettled = true;
     publish(next);
@@ -86,21 +136,42 @@ export function signalWhileVisible<T>(
     isHeld = false;
   }
 
+  function cancelFollowing() {
+    cancelReturn?.();
+    cancelReturn = undefined;
+  }
+
+  function followAfterChanges() {
+    cancelFollowing();
+    cancelReturn = afterDatafnFrame(() => {
+      cancelReturn = undefined;
+      follow();
+    });
+  }
+
+  /**
+   * Follows the query and returns how to stop. Stopping reports the end of a
+   * catch-up a microtask later, because a view that swaps its query stops the
+   * old one while Svelte evaluates, when no state may change.
+   */
   function start() {
     follow();
     const stopEvents = datafn.subscribe((event) => {
-      if (isShown || !isSettled || !unfollow) return;
-      if (changedResources(event).some((x) => x && resources.includes(x))) {
-        letGo();
+      if (isShown && !cancelReturn) return;
+      if (!changedResources(event).some((x) => x && resources.includes(x))) {
+        return;
       }
+      if (cancelReturn) followAfterChanges();
+      else if (unfollow) letGo();
     });
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;
-      if (!next) return;
-      if (!unfollow) {
-        isCatchingUp = true;
-        follow();
+      if (!next) {
+        cancelFollowing();
+      } else if (!unfollow) {
+        setCatchingUp(true);
+        followAfterChanges();
       } else if (isHeld) {
         receive(source.get());
       }
@@ -108,9 +179,12 @@ export function signalWhileVisible<T>(
     return () => {
       stopVisibility();
       stopEvents();
+      cancelFollowing();
       letGo();
       isShown = true;
+      if (!isCatchingUp) return;
       isCatchingUp = false;
+      queueMicrotask(() => catchUpStore?.set(false));
     };
   }
 
@@ -128,13 +202,13 @@ export function signalWhileVisible<T>(
       };
     },
     get loading() {
-      return isCatchingUp ? false : source.loading;
+      return isCatchingUp && value !== undefined ? false : source.loading;
     },
     get error() {
       return source.error;
     },
     get refreshing() {
-      return isCatchingUp && !isCatchUpReported ? false : source.refreshing;
+      return !isCatchingUp && source.refreshing;
     },
     get nextCursor() {
       return source.nextCursor;
