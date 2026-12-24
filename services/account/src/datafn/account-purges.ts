@@ -343,11 +343,14 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
  * Deletes the account's discount tier. A database without the table, whose
  * BillFn migrations have not run, holds nothing to delete. The table lock waits
  * for a running discount tier import, which may still add the account's row, and
- * a purge that waits too long is retried. A failure is reported without its
- * error, because the message of a failed query quotes the user ID and the purge
- * logs and stores what it throws.
+ * a purge that waits too long is retried. Read committed isolation, whatever the
+ * database's default, lets the delete see a row committed during that wait; the
+ * memory adapter refuses an isolation level, so it gets none. A failure is
+ * reported without its error, because the message of a failed query quotes the
+ * user ID and the purge logs and stores what it throws.
  */
 async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
+  const { configurableIsolation } = database.capabilities.transactions;
   try {
     await database.transaction(async (trx) => {
       if (trx.rawSql) {
@@ -360,7 +363,7 @@ async function deleteDiscountTier(database: Adapter, userId: string): Promise<vo
         model: DISCOUNT_TIER_MODEL,
         where: [{ field: 'userId', operator: 'eq', value: userId }]
       });
-    });
+    }, configurableIsolation ? { isolationLevel: 'read_committed' } : undefined);
   } catch {
     throw new Error('The discount tier could not be deleted');
   }

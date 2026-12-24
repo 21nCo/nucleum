@@ -13,7 +13,7 @@ import { createCloudflareDatabase } from "../db/cloudflare";
 import { createNodeDatabase } from "../db/node";
 import { createAccountPurges, type AccountPurgeRunResult } from "../datafn/account-purges";
 import type { SyncServer } from "../datafn/server";
-import { onInterrupt, run, type DisposablePostgres } from "./disposable-postgres";
+import { onInterrupt, run, waitUntil, type DisposablePostgres } from "./disposable-postgres";
 
 const DATABASE = "discount_tiers_upgrade";
 const MIGRATION_TAG = "0002_billing_discount_tiers";
@@ -107,6 +107,7 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
       await Promise.all([database.close(), importing.close()]);
     }
   }
+  await assertPurgeSeesTierCommittedWhileWaiting(databaseUrl, sql);
   console.log(`${DATABASE}: the earlier BillFn history upgraded, and the fixture export imported once`);
 }
 
@@ -163,6 +164,48 @@ async function assertPurgeDeletesTier(
   assert.equal(tiers(), withTier);
   assert.equal((await runPurge(adapter, userId)).purged, 1, `${adapterName}: the purge did not finish`);
   assert.equal(tiers(), others, `${adapterName}: the purge did not delete only the deleted account's tier`);
+}
+
+/**
+ * Asserts that a purge which waits for an open import deletes the row that
+ * import commits, through both adapters, in a database whose transactions
+ * default to repeatable read.
+ */
+async function assertPurgeSeesTierCommittedWhileWaiting(
+  databaseUrl: string,
+  sql: (input: string) => string
+): Promise<void> {
+  const userId = "test-waiting-user";
+  const tierOf = () => sql(`SELECT tier FROM billing_discount_tiers WHERE user_id = '${userId}'`);
+  const isWaiting = () =>
+    sql("SELECT count(*) > 0 FROM pg_locks WHERE relation = 'billing_discount_tiers'::regclass AND NOT granted") === "t";
+  sql(`ALTER DATABASE ${DATABASE} SET default_transaction_isolation TO 'repeatable read'`);
+  try {
+    for (const [adapterName, open] of [
+      ["Node", () => createNodeDatabase(databaseUrl)],
+      ["Worker", () => createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } })]
+    ] as const) {
+      const database = open();
+      const importing = open();
+      try {
+        const [isolation] = await database.adapter.rawSql!.query("SHOW default_transaction_isolation");
+        assert.equal(isolation.default_transaction_isolation, "repeatable read");
+        let purge: Promise<AccountPurgeRunResult> | undefined;
+        await importing.adapter.transaction(async (trx) => {
+          await trx.rawSql!.execute("LOCK TABLE billing_discount_tiers IN ROW EXCLUSIVE MODE");
+          await trx.create({ model: DISCOUNT_TIER_MODEL, data: { userId, tier: 35 } });
+          purge = runPurge(database.adapter, userId);
+          assert(await waitUntil(isWaiting, 20), `${adapterName}: the purge did not wait for the import`);
+        });
+        assert.equal((await purge)?.purged, 1, `${adapterName}: the waiting purge did not finish`);
+        assert.equal(tierOf(), "", `${adapterName}: the waiting purge missed the tier the import committed`);
+      } finally {
+        await Promise.all([database.close(), importing.close()]);
+      }
+    }
+  } finally {
+    sql(`ALTER DATABASE ${DATABASE} RESET default_transaction_isolation`);
+  }
 }
 
 /** Records and runs the purge of `userId`, whose DataFn data is already empty, past the settle time. */

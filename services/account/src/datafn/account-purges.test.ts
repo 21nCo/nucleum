@@ -141,6 +141,18 @@ describe('discount tier deletion in the account purge', () => {
     expect(await tierHolders()).toEqual(holders);
   });
 
+  it('deletes with read committed isolation, whatever the default of the database', async () => {
+    const { accountDatabase, purge } = await createFixture();
+    const { capabilities, transaction: run } = accountDatabase;
+    Object.assign(accountDatabase, {
+      capabilities: { ...capabilities, transactions: { ...capabilities.transactions, configurableIsolation: true } }
+    });
+    const transaction = vi.spyOn(accountDatabase, 'transaction').mockImplementation((callback) => run(callback));
+
+    expect((await purge()).purged).toBe(1);
+    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: 'read_committed' });
+  });
+
   it('keeps the row of an account whose deletion did not go through', async () => {
     const { clock, purges, purge, tierHolders } = await createFixture(true);
 
