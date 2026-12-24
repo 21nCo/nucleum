@@ -363,7 +363,10 @@ domains. For the default `insouth` region:
 https://account-insouth-local.<product-domain> -> localhost:8787
 ```
 
-`dev:local` reads `services/account/.env.local`. For OTP testing, keep
+`dev:local` reads `services/account/.env.local`. A remote database URL must
+request verified TLS, normally with `sslmode=verify-full`; for local
+development, use a Postgres on `127.0.0.1`, as in `.env.example`. For OTP
+testing, keep
 `ACCOUNT_EMAIL_LOCAL_DELIVERY=true` if you want local outbox/console delivery
 instead of real SendFn delivery.
 

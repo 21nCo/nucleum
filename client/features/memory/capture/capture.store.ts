@@ -35,6 +35,7 @@ import {
 } from "@nucleum/features/memory/capture/capture.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import {
   generateMarkdownText,
@@ -98,6 +99,7 @@ import { isRecordId } from "@nucleum/datafn/resource.utils";
 import { debouncer } from "@21n/shared-utils/debounce";
 import { openPasteConfirmationModalFromClipboard } from "@nucleum/features/memory/capture/paste.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import {
   resolveClipboardBlockType,
   isMediaGridBlock
@@ -146,10 +148,26 @@ function generateSeedStore(): IActiveCapture {
 
 export type IActiveCaptureStore = InstanceType<typeof ActiveCaptureStore>;
 
+/** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
+function assertDraftWritten(result: unknown) {
+  if (!result) return;
+  try {
+    assertDatafnMutationSucceeded(result);
+  } catch {
+    throw new Error("Capture draft write failed", { cause: result });
+  }
+}
+
 export class ActiveCaptureStore extends ActiveResourceStore<
   ICapture,
   IActiveCapture
 > {
+  /** Whether the user already knows that the draft content is not being saved. */
+  private isContentFailureShown = false;
+
+  /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
+  private draftVersion = 0;
+
   constructor(capture: IRecordId) {
     super(capture);
     this.set({ ...generateSeedStore(), id: capture });
@@ -165,18 +183,22 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.update((prev) => ({ ...prev, ...val }));
     }
     try {
-      await datafn.capture.mutate({
-        operation: "merge",
-        id: this.id.toString(),
-        record: {
-          id: this.id,
-          ...val
-        }
-      });
+      await this.mergeDraft(val);
     } catch (error) {
       if (previous) this.set(previous);
       throw error;
     }
+  }
+
+  private mergeDraft(val: Partial<ICapture>) {
+    return datafn.capture.mutate({
+      operation: "merge",
+      id: this.id.toString(),
+      record: {
+        id: this.id,
+        ...val
+      }
+    });
   }
 
   async delete() {
@@ -184,10 +206,50 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   async deletePermanently() {
-    await datafn.capture.mutate({
+    const result = await datafn.capture.mutate({
       operation: "delete",
       id: this.id.toString()
     });
+    assertDraftWritten(result);
+  }
+
+  /** Turns pending writes into writes of an earlier draft and lets the next failed save show its error. */
+  private startDraftVersion() {
+    this.draftVersion += 1;
+    this.isContentFailureShown = false;
+  }
+
+  /** Logs the cause as its own field, since the debug sink drops it from errors. */
+  private logDraftFailure(at: string, error: unknown) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    logger.error({
+      at: `CaptureStore.${at}`,
+      captureId: this.id,
+      error,
+      cause
+    });
+  }
+
+  /**
+   * Shows changed links and saves them on the draft, reporting a failure
+   * instead of rejecting. The links stay in the store after a failure, so they
+   * are still saved with the note. Failures of one paste share one toast. A
+   * write that fails after the draft was saved, reset or loaded again is only logged.
+   */
+  private async saveDraftLinks(links: ICaptureLink[]) {
+    const version = this.draftVersion;
+    this.update((store) => ({ ...store, links }));
+    try {
+      assertDraftWritten(await this.mergeDraft({ links }));
+    } catch (error) {
+      this.logDraftFailure("saveDraftLinks", error);
+      if (version !== this.draftVersion) return;
+      toasts.trigger({
+        id: "capture-links-failure",
+        message: "Links on this draft were not saved.",
+        type: AlertType.ERROR
+      });
+    }
   }
 
   async init(params?: {
@@ -247,7 +309,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             }
           };
           newBlock = [...(newBlock ?? []), block];
-          this.addMentionLink("root", x as INodeThumb, {
+          void this.addMentionLink("root", x as INodeThumb, {
             location: block.id
           });
         });
@@ -266,7 +328,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             }
           }
         ];
-        this.addMentionLink("root", result as INodeThumb, {
+        void this.addMentionLink("root", result as INodeThumb, {
           location: newBlock[0].id
         });
       } else if (data.text) {
@@ -293,7 +355,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
               }
             }
           ];
-          this.addMentionLink("root", saveResult[0] as INodeThumb, {
+          void this.addMentionLink("root", saveResult[0] as INodeThumb, {
             location: newBlock[0].id
           });
         } else {
@@ -321,7 +383,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         body: val.body,
         refreshId: new Date().getTime()
       }));
-      this.persistContent();
+      void this.persistContent();
     } catch (e) {
       logger.error({ at: "Capture.svelte - onClipboard", error: e });
     } finally {
@@ -334,7 +396,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
+  /**
+   * Shows a stored draft. It starts a new draft version, so its first failed
+   * save is shown even when an earlier failure was.
+   */
   load(draft: ICapture) {
+    this.startDraftVersion();
     this.update((store) => {
       return {
         ...store,
@@ -348,6 +415,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   reset() {
     logger.log({ at: "CaptureStore.reset" });
     const seedStore = generateSeedStore();
+    this.startDraftVersion();
     this.update(() => {
       return {
         ...seedStore,
@@ -404,9 +472,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       };
     });
     const store = this.get();
-    this.modify({
-      links: [...(store.links ?? []), link]
-    });
+    void this.saveDraftLinks([...(store.links ?? []), link]);
   }
 
   refreshEmptyState(e?: CustomEvent) {
@@ -466,18 +532,27 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
+   *
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that.
    */
-  persistContent() {
+  async persistContent(version = this.draftVersion) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
-    this.modify(
-      {
-        body: val.body,
-        childrenWithStructure: val.childrenWithStructure,
-        rootStructure: val.rootStructure
-      },
-      { isPreventBackPropagation: true }
-    );
+    try {
+      assertDraftWritten(
+        await this.mergeDraft({
+          body: val.body,
+          childrenWithStructure: val.childrenWithStructure,
+          rootStructure: val.rootStructure
+        })
+      );
+      if (version === this.draftVersion) this.isContentFailureShown = false;
+    } catch (error) {
+      this.logDraftFailure("persistContent", error);
+      if (version !== this.draftVersion || this.isContentFailureShown) return;
+      this.isContentFailureShown = true;
+      toasts.error("Draft not saved. Keep this open and try again.");
+    }
   }
 
   private debouncedPersistContent = debouncer(this.persistContent, 1000);
@@ -505,7 +580,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         ? e.detail.childrenWithStructure.length
         : 0
     });
-    this.debouncedPersistContent();
+    this.debouncedPersistContent(this.draftVersion);
     setTimeout(() => {
       this.refreshEmptyState();
     }, 100);
@@ -579,9 +654,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       (link) =>
         !(isSameResource(link.from, from) && isSameResource(link.to, to))
     );
-    this.modify({
-      links: modifiedLinks
-    });
+    void this.saveDraftLinks(modifiedLinks);
   }
 
   async directLink(item: IRecordId | INodeThumb | ICollectionThumb) {
@@ -616,8 +689,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       linkType,
       toType: toType as typeof Resource.node | typeof Resource.collection,
       toSubType: ("contentType" in to ? to.contentType : to.type) as
-        | NodeType
-        | CollectionType,
+        NodeType | CollectionType,
       location: params?.location,
       tags: params?.linkTags
     };
@@ -625,17 +697,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     this.update((current) => ({
       ...current,
       isLinksExpanded: true,
-      isEmpty: false,
-      links
+      isEmpty: false
     }));
-    return this.modify(
-      {
-        links
-      },
-      {
-        isPreventBackPropagation: true
-      }
-    );
+    return this.saveDraftLinks(links);
   }
 
   removeDLink(id: IRecordId) {
@@ -645,18 +709,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const modifiedLinks = store.links.filter(
       (link) => !isSameResource(link.to, id)
     );
-    this.update((current) => ({
-      ...current,
-      links: modifiedLinks
-    }));
-    this.modify(
-      {
-        links: modifiedLinks
-      },
-      {
-        isPreventBackPropagation: true
-      }
-    );
+    void this.saveDraftLinks(modifiedLinks);
   }
 
   async saveFile(
@@ -679,7 +732,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         !params?.isEmbedContext
       ) {
         const result = await this.saveMarkdownFromMdFile(file);
-        this.postSave(result?.slice(0, 1), {
+        void this.finishSave(result?.slice(0, 1), {
           isOpenOnSave: params?.isOpenOnSave,
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -734,7 +787,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (!params?.isEmbedContext) {
         await this.saveLinks(id);
       }
-      this.postSave(result, {
+      void this.finishSave(result, {
         isOpenOnSave: params?.isOpenOnSave,
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
@@ -842,7 +895,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         const result = await this.saveMarkdownFromMdFiles(
           files.map((x) => x.file)
         );
-        this.postSave(result, {
+        void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
         });
@@ -911,7 +964,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (!params?.isEmbedContext) {
         await this.saveLinksForMultiFileCapture(nodes);
       }
-      this.postSave(result, {
+      void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
       });
@@ -993,7 +1046,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (!params?.isEmbedContext) {
         await this.saveLinks(id);
       }
-      this.postSave(result2, {
+      void this.finishSave(result2, {
         isOpenOnSave: params?.isOpenOnSave,
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
@@ -1085,7 +1138,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     ) {
       return result2;
     }
-    void this.postSave(result2, { source: params?.source });
+    void this.finishSave(result2, { source: params?.source });
   }
 
   async saveWebpage(
@@ -1142,11 +1195,32 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const result = await insertCapturedNodes(node, {
       context: captureAction
     });
-    this.postSave(result, {
+    void this.finishSave(result, {
       isOpenOnSave: params?.isOpenOnSave,
       isEmbedContext: params?.isEmbedContext
     });
     return Array.isArray(result) ? result?.[0] : result;
+  }
+
+  /**
+   * Runs {@link postSave} for a note that is already saved. A failure means the
+   * draft was not cleared, so it is reported as that and never as a failed note.
+   */
+  private async finishSave(
+    ...args: Parameters<ActiveCaptureStore["postSave"]>
+  ) {
+    try {
+      await this.postSave(...args);
+    } catch (error) {
+      this.logDraftFailure("finishSave", error);
+      toasts.error("Note saved, but its draft is still in your drafts.");
+    }
+  }
+
+  /** Stops further draft writes and turns pending ones into writes of an earlier draft. */
+  private markDraftSaved() {
+    this.draftVersion += 1;
+    this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
   }
 
   async postSave(
@@ -1177,7 +1251,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         });
       }
       onSaved(result);
-      this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
+      this.markDraftSaved();
       await this.deletePermanently();
       return;
     }
@@ -1216,7 +1290,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         (shouldOpenUponSave || shouldReturnToLinkedCollection),
       params?.source
     );
-    this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
+    this.markDraftSaved();
     await this.deletePermanently();
   }
 
@@ -1394,7 +1468,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       context: captureAction
     });
     await this.saveLinks(id);
-    void this.postSave(result.slice(0, 1), { source: params?.source });
+    void this.finishSave(result.slice(0, 1), { source: params?.source });
     return result;
   }
 
