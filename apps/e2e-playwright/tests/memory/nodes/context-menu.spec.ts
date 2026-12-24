@@ -424,6 +424,30 @@ test.describe("nodes - context menu (from library, from record page) @context-me
       await dismissAnyModals(page);
     });
 
+    test("Rename from record page context menu edits the title in the note body", async ({
+      page
+    }) => {
+      test.setTimeout(90_000);
+      await ensureInAppOnHome(page);
+
+      const nodeName = `E2E node rec rename ${Date.now()}`;
+      const node = await e2eSeed.memory.node({ label: nodeName });
+      await openNodesLibrary(page);
+      await getResourceThumbnail(page, node.id).click();
+      const bodyTitle = page.locator(`[id="title-${node.id}"]`);
+      await expect(bodyTitle).toHaveText(nodeName, { timeout: 10_000 });
+
+      await openRecordPageContextMenu(page);
+      await clickContextMenuItem(page, "rename");
+      await expect(bodyTitle).toBeFocused();
+
+      await page.keyboard.type(`${nodeName} new`);
+      await expect(bodyTitle).toHaveText(`${nodeName} new`);
+      await expect(page.getByTestId("node-context-title")).toHaveText(
+        `${nodeName} new`
+      );
+    });
+
     test("Star node from record page context menu", async ({ page }) => {
       test.setTimeout(90_000);
       await ensureInAppOnHome(page);

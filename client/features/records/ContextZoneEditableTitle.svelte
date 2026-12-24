@@ -30,6 +30,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
 
   let {
     store,
@@ -207,6 +208,17 @@
       queue.endSession();
       unregister();
     };
+  });
+
+  /** Opens the title for the menu's Rename, or returns to it when open. */
+  function startRename() {
+    if ($store.isInEditMode) void inputRef?.select();
+    else store.toggleEditMode(true);
+  }
+
+  $effect(() => {
+    if (isReadOnly) return;
+    return registerTitleRenamer(store.id, startRename);
   });
 
   function reportSaveFailure(error: unknown) {

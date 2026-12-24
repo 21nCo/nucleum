@@ -11,6 +11,9 @@ const TOP_BAR_PX = 48;
  */
 const visibility = writable<Map<string, boolean>>(new Map());
 
+/** The mounted block holding each body title, by the same key. */
+const elements = new Map<string, HTMLElement>();
+
 function setBodyTitleInView(id: string, isInView: boolean | undefined) {
   visibility.update((map) => {
     if (map.get(id) === isInView) return map;
@@ -32,12 +35,31 @@ export function bodyTitleInView(key: string) {
 }
 
 /**
+ * Focuses the title field of the body title under `key` and selects its
+ * text, to rename it. Returns false when no such field is mounted, such as
+ * for a read-only title.
+ */
+export function focusBodyTitle(key: string): boolean {
+  const field = elements
+    .get(key)
+    ?.querySelector<HTMLElement>('[contenteditable]:not([contenteditable="false"])');
+  if (!field) return false;
+  field.focus();
+  field.ownerDocument.getSelection()?.selectAllChildren(field);
+  return true;
+}
+
+/**
  * Svelte action on the block holding a body title (and the identity above
  * it): reports whether any of it is still on screen below the top bar, under
  * its `bodyTitleKey`.
  */
 export function observeBodyTitle(element: HTMLElement, id: string) {
   let current = id;
+  const forget = () => {
+    if (elements.get(current) === element) elements.delete(current);
+  };
+  elements.set(current, element);
   setBodyTitleInView(current, true);
   const observer = new IntersectionObserver(
     ([entry]) => setBodyTitleInView(current, entry?.isIntersecting ?? false),
@@ -47,12 +69,15 @@ export function observeBodyTitle(element: HTMLElement, id: string) {
   return {
     update(next: string) {
       if (next === current) return;
+      forget();
       setBodyTitleInView(current, undefined);
       current = next;
+      elements.set(current, element);
       setBodyTitleInView(current, true);
     },
     destroy() {
       observer.disconnect();
+      forget();
       setBodyTitleInView(current, undefined);
     }
   };

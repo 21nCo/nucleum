@@ -37,6 +37,7 @@ import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { startTitleRename } from "@nucleum/features/records/title-rename";
 
 type IActionableResource = IResource &
   Partial<
@@ -378,6 +379,21 @@ export class ResourceActions<T extends IActionableResource> {
       icon: "edit",
       callback: async () => {
         focus();
+      }
+    };
+  }
+  /**
+   * Rename item of an open resource: puts the cursor in the title the user
+   * can see. `paneId` is the pane it is open in, for a resource that also
+   * shows its title in the body.
+   */
+  rename(paneId?: string): IContextMenuItem {
+    return {
+      label: "Rename",
+      value: "rename",
+      icon: "edit",
+      callback: async () => {
+        startTitleRename(this.resource.id, paneId);
       }
     };
   }

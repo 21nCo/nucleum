@@ -51,6 +51,7 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import StarredMark from "@nucleum/features/records/identity/StarredMark.svelte";
+  import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
   import EditableTopBarTitle from "@nucleum/features/records/EditableTopBarTitle.svelte";
   import {
     isInPlaceResource,
@@ -193,6 +194,24 @@
   onMount(() =>
     registerCollectionTitleFinisher(collection.id.toString(), titleDraftState)
   );
+
+  let titleInputRef = $state<TextInput | undefined>(undefined);
+
+  /** Without a top bar title, as on a phone, Rename opens the body title. */
+  async function startBodyRename() {
+    $collection.isInEditMode = true;
+    await tick();
+    await titleInputRef?.select();
+  }
+
+  $effect(() => {
+    if (
+      isActionsInContextZone ||
+      accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+    )
+      return;
+    return registerTitleRenamer(collection.id, startBodyRename);
+  });
 
   function onAvatarChange() {
     collection.modify({ avatar: $collection.avatar });
@@ -472,6 +491,7 @@
         <TextInput
           size={Size.md}
           bind:value={titleDraft}
+          bind:this={titleInputRef}
           placeholder="Collection title"
           style={InputStyle.PLAIN}
           width="w-full"
