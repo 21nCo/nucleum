@@ -7,6 +7,9 @@ import type { InterfaceApiServices } from '../../api/router.js';
 import { FOCUS_SESSION_KV_KEYS } from '../../datafn/app-scopes.js';
 import { readAnnotations, SCOPES_METADATA, type CurrentFocusSession, type McpCaller } from './shared.js';
 
+/** The composition type the Focus app stores for a "Target duration" timer. */
+const TARGET_FOCUS_COMPOSITION = 'Focus target';
+
 /** Reads only the two focus KV keys through DataFn's authenticated HTTP handler. */
 export async function readCurrentFocusSession(
   request: Request,
@@ -41,11 +44,12 @@ export async function readCurrentFocusSession(
   if (snapshot == null) return null;
   if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
   if (!isRecord(snapshot)) throw invalidSnapshot();
-  const { currentSessionId: id, isSessionRunning, start, end, type, plannedDuration } = snapshot;
+  const { currentSessionId: id, isSessionRunning, start, end, type, plannedDuration, composition } = snapshot;
   if (isSessionRunning != null && typeof isSessionRunning !== 'boolean') throw invalidSnapshot();
   if (isSessionRunning !== true || id == null || id === '') return null;
   if (typeof id !== 'string') throw invalidSnapshot();
-  if (type !== 'COUNTUP' && hasPassed(end)) return null;
+  const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
+  if (type !== 'COUNTUP' && !isTargetFocus && hasPassed(end)) return null;
   const focusItems = kvValue(envelope.result[1]);
   if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
   const startedAt = resolveSessionDate(start);
@@ -68,8 +72,10 @@ export async function readCurrentFocusSession(
 }
 
 /**
- * Whether a stored deadline is over. The app saves `end` only for timers that
- * stop at a fixed time, and clears the running flag only while it is open.
+ * Whether a stored deadline is over. The app clears the running flag only while
+ * it is open, so a timer that stops at a fixed time can outlive its deadline.
+ * Open-ended and target-focus timers save no deadline of their own. KV merges
+ * keep the `end` of an earlier session for them, so callers must ignore it.
  */
 function hasPassed(end: unknown): boolean {
   const deadline = resolveSessionDate(end);

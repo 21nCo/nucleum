@@ -345,6 +345,27 @@ describe(toolName, () => {
       });
     });
 
+    it.each(['pointron', 'nucleum'] as const)('returns a running target-focus countdown with a leftover end to %s', async (app) => {
+      await seedKv(sessionKey, { ...running, isSessionRunning: false, type: 'COUNTUP', end: startedAt }, owner, handle);
+      const start = '2026-01-01T11:00:00.000Z';
+      const target = {
+        currentSessionId: 'session:target', isSessionRunning: true, type: 'COUNTDOWN',
+        start, end: undefined, plannedDuration: 1500, composition: { type: 'Focus target' }
+      };
+      await seedKv(sessionKey, target, owner, handle);
+      const stored = await readKv(owner, handle);
+      expect(stored.find(({ id }) => id === kvId(sessionKey))?.value).toMatchObject({ end: startedAt });
+      const token = await createAppKey(handle, owner, [`${app}:read`]);
+      await connect(app, token, async (client) => {
+        expect((await client.callTool(toolName, {})).structuredContent).toEqual({
+          session: {
+            id: target.currentSessionId, startedAt: start, type: 'COUNTDOWN',
+            plannedDurationSeconds: 1500, focusItemIds: null
+          }
+        });
+      });
+    });
+
     type Case = { name: string; app: 'pointron' | 'nucleum'; snapshot?: unknown; items?: unknown; error: { code: string } | null };
     it.each<Case>([
       { name: 'absent snapshot', app: 'pointron', error: null },
