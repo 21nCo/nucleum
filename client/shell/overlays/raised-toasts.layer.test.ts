@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => {
     cancel: () => undefined,
     finished: Promise.resolve()
   })) as never;
+  Element.prototype.getAnimations = () => [];
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as never;
   return {
     view: writable({ isConstrainedWidth: false, isPortrait: false })
   };
@@ -26,13 +32,18 @@ vi.mock("@nucleum/shared-state/resources/action-renderer", async () => {
     await import("../../../tests/fixtures/components/ActionRendererStub.svelte");
   return { requireActionRenderer: () => stub.default };
 });
+vi.mock(
+  "@nucleum/shell/topNav/TrailLeftIndicator.svelte",
+  () => import("../../../tests/fixtures/components/EmptyStub.svelte")
+);
 
 import { Placement } from "@21n/ui/elements/direction.enum";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { configureProductConfigHost } from "@nucleum/shared-state/product/product-config-host";
+import TopNav from "@nucleum/shell/topNav/TopNav.svelte";
 import modalEvent, { configureOverlayHost, player } from "./modal.store";
 import ModalLayer from "./ModalLayer.svelte";
-import { isToastRaisedAboveModal } from "./raised-toasts";
-import TopBarToastHostProbe from "../../../tests/fixtures/components/TopBarToastHostProbe.svelte";
 
 const raisedHost = () =>
   document.querySelector<HTMLElement>('[data-testid="modal-raised-toasts"]');
@@ -42,24 +53,50 @@ const modalShown = (path: string) =>
   document.querySelector(`[data-testid="modal-${path}"]`) !== null;
 
 const DRAWER = "appearance-settings";
-const TOP_BAR_HOST = '[data-testid="top-bar-toasts"]';
+const HOST = '[data-testid="top-bar-toasts"]';
+const TOP_BAR = '[data-testid="top-bar"]';
 
-/** Renders a top bar toast host that follows the same rule as `TopNav`. */
-function renderTopBarProbe() {
-  render(TopBarToastHostProbe, {
-    target: document.body,
-    props: { toasts, isRaised: isToastRaisedAboveModal }
-  });
+const hosts = () => document.querySelectorAll(HOST);
+const topBarHost = () => document.querySelector(`${TOP_BAR} ${HOST}`);
+
+/** Toast hosts in `node` and its descendants. */
+function hostsIn(node: Node) {
+  if (!(node instanceof Element)) return [];
+  return [
+    ...(node.matches(HOST) ? [node] : []),
+    ...node.querySelectorAll(HOST)
+  ];
 }
 
-/** Top bar toast hosts outside the raised host that `nodes` add. */
-function addedTopBarHosts(nodes: Iterable<Node>) {
-  return [...nodes].filter(
-    (node) =>
-      node instanceof HTMLElement &&
-      node.matches(TOP_BAR_HOST) &&
-      !node.closest('[data-testid="modal-raised-toasts"]')
-  );
+/**
+ * Records, until `stop`, every toast host inserted at any depth and the number
+ * of mounted hosts after each batch of changes.
+ */
+function watchHosts() {
+  const counts: number[] = [];
+  const inserted: ("top bar" | "raised")[] = [];
+  const record = (records: MutationRecord[]) => {
+    if (!records.length) return;
+    counts.push(hosts().length);
+    for (const { addedNodes, target } of records)
+      inserted.push(
+        ...[...addedNodes]
+          .flatMap(hostsIn)
+          .map(() =>
+            (target as Element).closest(TOP_BAR) ? "top bar" : "raised"
+          )
+      );
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return {
+    counts,
+    inserted,
+    stop: () => {
+      record(observer.takeRecords());
+      observer.disconnect();
+    }
+  };
 }
 
 async function raiseTwoToasts() {
@@ -203,46 +240,51 @@ describe("raised toasts in the modal layer", () => {
     await waitFor(() => expect(raisedHost()!.className).toContain("right-0"));
   });
 
-  it("keeps a single toast host while a modal opens and closes over toasts", async () => {
-    renderTopBarProbe();
-    render(ModalLayer, { target: document.body });
-    toasts.pause([toasts.success("Link copied")]);
-    await waitFor(() =>
-      expect(document.querySelectorAll(TOP_BAR_HOST)).toHaveLength(1)
-    );
-    const counts: number[] = [];
-    const observer = new MutationObserver(() =>
-      counts.push(document.querySelectorAll(TOP_BAR_HOST).length)
-    );
-    observer.observe(document.body, { childList: true, subtree: true });
-
-    modalEvent.notify({ path: "settings", isShow: true });
-    await waitFor(() => expect(raisedHost()).not.toBeNull());
-    modalEvent.hide("settings");
-    await waitFor(() => expect(raisedHost()).toBeNull());
-    observer.disconnect();
-
-    expect(counts.length).toBeGreaterThan(0);
-    expect(counts.every((count) => count === 1)).toBe(true);
-  });
-
-  it("never mounts the top bar toast host for a toast raised over an open modal", async () => {
-    renderTopBarProbe();
-    render(ModalLayer, { target: document.body });
-    modalEvent.notify({ path: "settings", isShow: true });
-    await waitFor(() => expect(modalShown("settings")).toBe(true));
-    const added: Node[] = [];
-    const observer = new MutationObserver((records) => {
-      for (const record of records)
-        added.push(...addedTopBarHosts(record.addedNodes));
+  describe("with the real TopNav", () => {
+    beforeEach(() => {
+      configureProductConfigHost({
+        appMenu: [],
+        appMenuPt: [],
+        homePath: "/",
+        homePathPt: "/"
+      });
+      configureCommandHost({
+        resolveAction: () => null,
+        runAction: vi.fn(),
+        runResourceAction: vi.fn()
+      });
+      render(TopNav, { target: document.body });
+      render(ModalLayer, { target: document.body });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
 
-    toasts.pause([toasts.success("Link copied")]);
-    await waitFor(() => expect(raisedHost()).not.toBeNull());
-    observer.disconnect();
+    it("moves the only toast host out of the top bar while a modal is open and back on close", async () => {
+      toasts.pause([toasts.success("Link copied")]);
+      await waitFor(() => expect(topBarHost()).not.toBeNull());
+      const watch = watchHosts();
 
-    expect(added).toEqual([]);
-    expect(document.querySelectorAll(TOP_BAR_HOST)).toHaveLength(1);
+      modalEvent.notify({ path: "settings", isShow: true });
+      await waitFor(() => expect(inRaised("top-bar-toasts")).not.toBeNull());
+      expect(topBarHost()).toBeNull();
+      modalEvent.hide("settings");
+      await waitFor(() => expect(topBarHost()).not.toBeNull());
+      expect(inRaised("top-bar-toasts")).toBeNull();
+      watch.stop();
+
+      expect(watch.inserted).toEqual(["raised", "top bar"]);
+      expect(watch.counts.every((count) => count === 1)).toBe(true);
+    });
+
+    it("never mounts a top bar host for a toast shown over an open modal", async () => {
+      modalEvent.notify({ path: "settings", isShow: true });
+      await waitFor(() => expect(modalShown("settings")).toBe(true));
+      const watch = watchHosts();
+
+      toasts.pause([toasts.success("Link copied")]);
+      await waitFor(() => expect(inRaised("top-bar-toasts")).not.toBeNull());
+      watch.stop();
+
+      expect(watch.inserted).toEqual(["raised"]);
+      expect(hosts()).toHaveLength(1);
+    });
   });
 });

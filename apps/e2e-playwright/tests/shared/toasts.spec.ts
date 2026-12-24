@@ -62,6 +62,7 @@ async function tabUntilFocused(page: Page, target: Locator, maxPresses = 80) {
  * Settings and the Appearance drawer.
  */
 async function carryTwoToastsIntoDrawer(page: Page, nodeIds: [string, string]) {
+  await holdToasts(page);
   await copyNodeLink(page, nodeIds[0]);
   await copyNodeLink(page, nodeIds[1]);
   const topBarCount = page
@@ -75,6 +76,7 @@ async function carryTwoToastsIntoDrawer(page: Page, nodeIds: [string, string]) {
   await raised.getByTestId("top-bar-toast-count").hover();
   const drawer = await openAppearanceDrawer(page);
   await raised.getByTestId("top-bar-toast-count").hover();
+  await page.clock.resume();
   return { raised, drawer };
 }
 
@@ -163,6 +165,7 @@ test.describe("toasts", () => {
     await enterApp(page, { width: 1440, height: 900 });
     const [firstId, secondId] = await seedNodesInLibrary(page, "modal");
 
+    await holdToasts(page);
     await copyNodeLink(page, firstId);
     await copyNodeLink(page, secondId);
 
@@ -181,6 +184,7 @@ test.describe("toasts", () => {
     await expect(raised).toBeVisible();
     await expect(page.getByTestId("top-bar-toasts")).toHaveCount(1);
     await raised.getByTestId("top-bar-toast-count").hover();
+    await page.clock.resume();
 
     const hoverStartedAt = Date.now();
     await expect(async () => {
@@ -227,6 +231,7 @@ test.describe("toasts", () => {
     await page.getByTestId("modal-close").first().click();
     await expect(page.getByTestId("settings-sidebar")).toBeHidden();
 
+    await holdToasts(page);
     await copyNodeLink(page, firstId);
     const latest = page
       .getByTestId("top-bar-toasts")
@@ -234,6 +239,7 @@ test.describe("toasts", () => {
     await expect(latest).toContainText(/link copied/i);
     await expect(raised).toBeHidden();
     await page.mouse.move(10, 600);
+    await page.clock.resume();
     await expect(latest).toBeHidden({ timeout: TOAST_DURATION_MS + 3_000 });
   });
 
@@ -242,6 +248,7 @@ test.describe("toasts", () => {
   }) => {
     await enterApp(page);
     const [nodeId] = await seedNodesInLibrary(page, "drawer", 1);
+    await holdToasts(page);
     await copyNodeLink(page, nodeId);
     await page
       .getByTestId("top-bar-toasts")
@@ -254,6 +261,7 @@ test.describe("toasts", () => {
     const drawer = await openAppearanceDrawer(page);
     const latest = raised.getByTestId("top-bar-toast-latest");
     await latest.hover();
+    await page.clock.resume();
     await expect(latest).toContainText(/link copied/i);
     await expect(page.getByTestId("top-bar-toasts")).toHaveCount(1);
 
