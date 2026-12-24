@@ -9,9 +9,10 @@
     checked?: boolean;
     width?: string;
   } = $props();
+  const inputId = $props.id();
 </script>
 
 <div class="flex w-full gap-2 items-center {width}">
-  <input type="checkbox" bind:checked />
-  <FormControlLabel props={{ label }} />
+  <input id={inputId} type="checkbox" bind:checked />
+  <FormControlLabel props={{ label }} forId={inputId} />
 </div>
