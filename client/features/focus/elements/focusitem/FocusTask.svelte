@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import {
     focusItemsStore,
     activeSession,
@@ -11,6 +12,7 @@
   } from "@nucleum/features/focus/session.type";
   import { SessionState } from "@nucleum/features/focus/sessionState.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import view from "@21n/ui/environment/view.store";
@@ -227,17 +229,18 @@
       {/if}
     </div>
     <div class="min-w-fit flex justify-center items-center">
-      <button
+      <UnstyledButton
+        type="button"
         class="flex items-center gap-1 text-b3"
         onclick={(event) => event.stopPropagation()}
-        use:popover={{
+        {@attach fromAction(popover, () => ({
           content: FocusTaskEstimatedTimePopover,
           isRenderAsModalForCW: true,
           componentProps: {
             estimatedTime: task.estimated,
             onChange: onEstimatedTimeChange
           }
-        }}
+        }))}
       >
         <Icon
           icon="ph:clock-countdown-light"
@@ -258,7 +261,7 @@
         {task.estimated && task.estimated != 0
           ? "/ " + formatSeconds(task.estimated)
           : ""}
-      </button>
+      </UnstyledButton>
     </div>
   </div>
   {#if isInEditMode || (context === "current" && !$activeSession.isSessionRunning)}
