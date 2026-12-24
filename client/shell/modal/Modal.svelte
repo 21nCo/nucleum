@@ -28,7 +28,7 @@
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
   import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
   import { RAISED_TOASTS_ID } from "@nucleum/shell/overlays/raised-toasts";
-  import { RIGHT_DRAWER_CLASSES } from "@nucleum/shell/modal/right-drawer";
+  import { RIGHT_DRAWER_CLASSES } from "@21n/theme/right-drawer.js";
   let {
     index = 0,
     show = $bindable(true),

@@ -24,7 +24,7 @@
   import ToastNotification from "@nucleum/shell/notifications/ToastNotification.svelte";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import ModalLayout from "@nucleum/shell/modal/ModalLayout.svelte";
-  import { RIGHT_DRAWER_CLASSES } from "@nucleum/shell/modal/right-drawer";
+  import { RIGHT_DRAWER_CLASSES } from "@21n/theme/right-drawer.js";
   import PageLoadingAnimation from "@21n/ui/elements/feedback/animations/PageLoadingAnimation.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed } from "@nucleum/client/runtime/context.type";

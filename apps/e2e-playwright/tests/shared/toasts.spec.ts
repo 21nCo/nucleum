@@ -41,10 +41,16 @@ async function copyNodeLink(page: Page, nodeId: string) {
 /**
  * Freezes the page clock, so toasts copied during setup cannot expire on a slow
  * host. The clock then moves only through `page.clock`.
+ *
+ * `pauseAt` rejects a time the page has already passed. Fixing the date first
+ * keeps the page at `now` however long the calls take, and setting the system
+ * time afterwards lets the date move again with `runFor` and `resume`.
  */
 async function holdToasts(page: Page) {
   const now = await page.evaluate(() => Date.now());
-  await page.clock.pauseAt(now + 1_000);
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(now);
+  await page.clock.setSystemTime(now);
 }
 
 /** Presses Tab until `target` has focus, failing after `maxPresses`. */
@@ -359,7 +365,7 @@ test.describe("toasts", () => {
     }
   });
 
-  test("a toast held past its duration by hover expires after the pointer leaves", async ({
+  test("a toast held past its duration by hover expires in its remaining time after the pointer leaves", async ({
     page
   }) => {
     await enterApp(page);
@@ -368,6 +374,10 @@ test.describe("toasts", () => {
     await copyNodeLink(page, nodeId);
     const topBarToasts = page.getByTestId("top-bar-toasts");
     const latest = topBarToasts.getByTestId("top-bar-toast-latest");
+    const elapsedMs = 1_500;
+    const remainingMs = TOAST_DURATION_MS - elapsedMs;
+    await expect(latest).toContainText(/link copied/i);
+    await page.clock.runFor(elapsedMs);
     await latest.hover();
     await expect(topBarToasts.getByTestId("top-bar-toast-dismiss")).toHaveCSS(
       "opacity",
@@ -383,7 +393,9 @@ test.describe("toasts", () => {
       "opacity",
       "0"
     );
-    await page.clock.runFor(TOAST_DURATION_MS);
+    await page.clock.runFor(remainingMs - 500);
+    await expect(latest).toContainText(/link copied/i);
+    await page.clock.runFor(500);
     await expect(latest).toBeHidden({ timeout: 1_000 });
   });
 });

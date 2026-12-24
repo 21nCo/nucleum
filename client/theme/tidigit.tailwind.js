@@ -9,6 +9,7 @@ import {
   resolveDarkFrameSource,
   splitFramePalette
 } from "./frame-palette.js";
+import { RIGHT_DRAWER_CLASSES } from "./right-drawer.js";
 
 const themes = [
   {
@@ -333,6 +334,9 @@ export default {
         "cursor-col-resize",
         "cursor-row-resize",
         "text-abg",
+        ...Object.values(RIGHT_DRAWER_CLASSES).flatMap((classes) =>
+          classes.split(" ")
+        ),
         {
           pattern: /(from|via|to)-(.+)/
         }
