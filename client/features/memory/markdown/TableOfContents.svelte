@@ -4,6 +4,7 @@
     IMarkdownStore
   } from "@nucleum/features/memory/markdown/md.type";
   import { onMount } from "svelte";
+  import { headingTextFromHtml } from "@nucleum/features/memory/markdown/markdown.utils";
   import { getMdStore } from "@nucleum/features/memory/markdown/markdown.store";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
@@ -152,7 +153,7 @@
     headingBlocks = blocks
       .filter((block: IBlock) => headingNodeTypes.includes(block.contentType))
       .map((block: IBlock) => ({
-        content: block.label ?? block.body,
+        content: headingTextFromHtml(String(block.label ?? block.body ?? "")),
         id: block.id,
         HEADING: Number(block.contentType.slice(-1)) - 1
       }));
@@ -222,6 +223,7 @@
               class="flex items-center py-0.5"
               use:tooltip={{
                 text: block.content,
+                isPlainText: true,
                 direction: Placement.Right
               }}
             >

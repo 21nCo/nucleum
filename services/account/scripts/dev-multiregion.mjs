@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { applyCloudflareCredentialAliases } from '../../../tools/cloudflare/credential-aliases.mjs';
 import { missingHyperdriveIds, missingSecretsStoreId, renderWranglerConfig } from './wrangler-config.mjs';
+import { resolveWranglerBin } from './wrangler-bin.mjs';
 
 const serviceRoot = path.resolve(import.meta.dirname, '..');
 const config = JSON.parse(fs.readFileSync(path.join(serviceRoot, 'config/environments.json'), 'utf8'));
@@ -49,7 +49,7 @@ if (credentialsEnv && !applyCloudflareCredentialAliases(credentialsEnv)) {
   process.exit(1);
 }
 const wranglerConfig = renderWranglerConfig(serviceRoot, config, environment);
-const wrangler = createRequire(import.meta.url).resolve('wrangler/bin/wrangler.js');
+const wrangler = resolveWranglerBin();
 const children = [];
 
 for (const regionId of regions) {
