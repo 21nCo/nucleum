@@ -205,6 +205,8 @@ An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
 permanently deleted `file` records, and runs the purges of deleted accounts.
 
+Deleting an account also removes its public links.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from
@@ -361,7 +363,10 @@ domains. For the default `insouth` region:
 https://account-insouth-local.<product-domain> -> localhost:8787
 ```
 
-`dev:local` reads `services/account/.env.local`. For OTP testing, keep
+`dev:local` reads `services/account/.env.local`. A remote database URL must
+request verified TLS, normally with `sslmode=verify-full`; for local
+development, use a Postgres on `127.0.0.1`, as in `.env.example`. For OTP
+testing, keep
 `ACCOUNT_EMAIL_LOCAL_DELIVERY=true` if you want local outbox/console delivery
 instead of real SendFn delivery.
 
