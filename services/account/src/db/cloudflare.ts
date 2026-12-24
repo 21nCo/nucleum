@@ -4,12 +4,17 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as authSchema from './generated/authfn-schema.js';
 import * as billfnSchema from './generated/billfn/billfn-schema.js';
+import { requireSecureRemotePostgresUrl } from './postgres-security.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
 
 export function createCloudflareDatabase(env: AccountWorkerEnv): { adapter: Adapter; close(): Promise<void> } {
-  const connectionString = env.ACCOUNT_DB?.connectionString ?? env.DATABASE_URL;
+  const hyperdriveConnectionString = env.ACCOUNT_DB?.connectionString;
+  const connectionString = hyperdriveConnectionString ?? env.DATABASE_URL;
   if (!connectionString) {
     throw new Error('ACCOUNT_DB Hyperdrive binding or DATABASE_URL is required');
+  }
+  if (hyperdriveConnectionString === undefined) {
+    requireSecureRemotePostgresUrl(connectionString);
   }
 
   const sql = postgres(connectionString, {
