@@ -366,6 +366,36 @@ describe(toolName, () => {
       });
     });
 
+    describe.each(['pointron', 'nucleum'] as const)('%s target-focus sessions with scheduled breaks', (app) => {
+      it.each([
+        { name: 'is running before its planned length is over', startedSecondsAgo: 60, totalIdle: 0, isRunning: true },
+        { name: 'is running while idle time extends it', startedSecondsAgo: 2000, totalIdle: 3600, isRunning: true },
+        { name: 'is over once its planned length has passed', startedSecondsAgo: 2000, totalIdle: 0, isRunning: false },
+        { name: 'is over once its idle time has passed too', startedSecondsAgo: 2000, totalIdle: 60, isRunning: false }
+      ])('$name', async ({ startedSecondsAgo, totalIdle, isRunning }) => {
+        const end = isRunning ? startedAt : '2999-01-01T00:00:00.000Z';
+        await seedKv(sessionKey, { ...running, isSessionRunning: false, type: 'COUNTUP', end }, owner, handle);
+        const start = new Date(Date.now() - startedSecondsAgo * 1000).toISOString();
+        await seedKv(sessionKey, {
+          currentSessionId: 'session:target', isSessionRunning: true, type: 'PREDEFINED_INTERVALS',
+          start, end: undefined, plannedDuration: 1500, totalIdle, composition: { type: 'Focus target' }
+        }, owner, handle);
+        const stored = await readKv(owner, handle);
+        expect(stored.find(({ id }) => id === kvId(sessionKey))?.value).toMatchObject({ end });
+        const token = await createAppKey(handle, owner, [`${app}:read`]);
+        await connect(app, token, async (client) => {
+          expect((await client.callTool(toolName, {})).structuredContent).toEqual({
+            session: isRunning
+              ? {
+                id: 'session:target', startedAt: start, type: 'PREDEFINED_INTERVALS',
+                plannedDurationSeconds: 1500, focusItemIds: null
+              }
+              : null
+          });
+        });
+      });
+    });
+
     type Case = { name: string; app: 'pointron' | 'nucleum'; snapshot?: unknown; items?: unknown; error: { code: string } | null };
     it.each<Case>([
       { name: 'absent snapshot', app: 'pointron', error: null },

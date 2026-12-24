@@ -44,18 +44,16 @@ export async function readCurrentFocusSession(
   if (snapshot == null) return null;
   if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
   if (!isRecord(snapshot)) throw invalidSnapshot();
-  const { currentSessionId: id, isSessionRunning, start, end, type, plannedDuration, composition } = snapshot;
+  const { currentSessionId: id, isSessionRunning, start, type, plannedDuration } = snapshot;
   if (isSessionRunning != null && typeof isSessionRunning !== 'boolean') throw invalidSnapshot();
   if (isSessionRunning !== true || id == null || id === '') return null;
   if (typeof id !== 'string') throw invalidSnapshot();
-  const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
-  if (type !== 'COUNTUP' && !isTargetFocus && hasPassed(end)) return null;
+  const startedAt = resolveSessionDate(start);
+  const duration = type === 'COUNTUP' ? null : storedNumber(plannedDuration);
+  const deadline = sessionDeadline(snapshot, startedAt, duration);
+  if (deadline !== undefined && deadline <= Date.now()) return null;
   const focusItems = kvValue(envelope.result[1]);
   if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
-  const startedAt = resolveSessionDate(start);
-  const duration = type === 'COUNTUP' ? null : typeof plannedDuration === 'string' && plannedDuration.trim() !== ''
-    ? Number(plannedDuration)
-    : plannedDuration;
   if (!startedAt ||
     (type !== 'COUNTDOWN' && type !== 'COUNTUP' && type !== 'PREDEFINED_INTERVALS') ||
     (duration !== null && (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0)) ||
@@ -72,14 +70,31 @@ export async function readCurrentFocusSession(
 }
 
 /**
- * Whether a stored deadline is over. The app clears the running flag only while
- * it is open, so a timer that stops at a fixed time can outlive its deadline.
- * Open-ended and target-focus timers save no deadline of their own. KV merges
- * keep the `end` of an earlier session for them, so callers must ignore it.
+ * When a timer that stops at a fixed time is over, in epoch milliseconds. The app
+ * clears the running flag only while it is open, so a timer can outlive this.
+ * Open-ended timers have no deadline, and breaks extend a target-focus countdown.
+ * The app saves no `end` for target-focus timers, and KV merges keep the `end` of
+ * an earlier session, so one with scheduled breaks uses its planned length plus
+ * idle time instead.
  */
-function hasPassed(end: unknown): boolean {
-  const deadline = resolveSessionDate(end);
-  return deadline !== undefined && deadline.getTime() <= Date.now();
+function sessionDeadline(
+  { type, end, totalIdle, composition }: Record<string, unknown>,
+  startedAt: Date | undefined,
+  duration: unknown
+): number | undefined {
+  if (type === 'COUNTUP') return;
+  const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
+  if (!isTargetFocus) return resolveSessionDate(end)?.getTime();
+  if (type !== 'PREDEFINED_INTERVALS' || !startedAt) return;
+  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) return;
+  const idle = storedNumber(totalIdle);
+  const idleSeconds = typeof idle === 'number' && Number.isFinite(idle) ? idle : 0;
+  return startedAt.getTime() + (duration + idleSeconds) * 1000;
+}
+
+/** Reads a number the app may have stored as text. */
+function storedNumber(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 }
 
 function kvValue(result: unknown): unknown {
