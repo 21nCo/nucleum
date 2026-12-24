@@ -5,7 +5,12 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 import { resourceInList } from "@nucleum/datafn/resource.utils";
 import type { IRecentsStore } from "@nucleum/shared-state/resources/recent.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
-import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  datafn,
+  datafnRuntime,
+  type NucleumDatafnRuntime
+} from "@nucleum/datafn/datafn.store";
+import { get } from "svelte/store";
 import { requireRecentsHost } from "./recent-host";
 
 /** Normalizes persisted timestamps and excludes invalid date values. */
@@ -49,10 +54,26 @@ function mergeRecentEntries(opened: RecentEntry[], loaded: RecentEntry[]) {
   ];
 }
 
+/** Separates the resources whose local table is ready from all others. */
+async function splitByReadiness(
+  resources: Resource[],
+  storage: NonNullable<NucleumDatafnRuntime["storage"]>
+): Promise<Resource[][]> {
+  const states = await Promise.all(
+    resources.map((resource) => storage.getHydrationState(resource))
+  );
+  return [
+    resources.filter((_, index) => states[index] === "ready"),
+    resources.filter((_, index) => states[index] !== "ready")
+  ];
+}
+
 /** Shared recent-record state, loaded on first use and ordered by timestamp. */
 export class RecentsStore extends ObservableStore<IRecentsStore> {
   private readonly LIMIT = 20;
   private loading: Promise<void> | undefined;
+  /** Records opened before or since a failed load, hidden until a retry. */
+  private openedBeforeRetry: RecentEntry[] | undefined;
   constructor() {
     super("records-recents");
     this.set({ recents: [], isInitialized: false });
@@ -64,34 +85,43 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   reset() {
     this.loading = undefined;
+    this.openedBeforeRetry = undefined;
     this.set({ recents: [], isInitialized: false });
   }
 
   /**
-   * Loads the recent records of all product resources in one request on first
-   * use. Later calls share that load. It never rejects: a failed load adds
-   * nothing and the next call tries again.
+   * Loads the recent records of all product resources on first use, with at
+   * most one request. Later calls share that load. It never rejects: a failed
+   * load leaves the list empty and keeps the opened records for the next call,
+   * which tries again. A load that misses some resources shows the others and
+   * is also tried again.
    */
   ensureLoaded(): Promise<void> {
     if (this.loading) return this.loading;
-    this.update((state) => ({ ...state, isInitialized: false }));
-    const request = this.queryAll();
-    const loading: Promise<void> = request.then(
-      (loaded) => {
+    const loading: Promise<void> = this.queryAll().then(
+      ({ entries, error }) => {
         if (this.loading !== loading) return;
+        if (error) {
+          logger.error({ at: "recentsStore.ensureLoaded" }, error);
+          this.loading = undefined;
+        }
         this.update((state) => ({
-          recents: mergeRecentEntries(state.recents, loaded),
+          recents: mergeRecentEntries(state.recents, entries),
           isInitialized: true
         }));
       },
       (error) => {
-        logger.error({ at: "recentsStore.ensureLoaded" }, error);
         if (this.loading !== loading) return;
+        logger.error({ at: "recentsStore.ensureLoaded" }, error);
         this.loading = undefined;
-        this.update((state) => ({ ...state, isInitialized: true }));
+        this.openedBeforeRetry = this.get().recents;
+        this.set({ recents: [], isInitialized: true });
       }
     );
     this.loading = loading;
+    const recents = this.openedBeforeRetry ?? this.get().recents;
+    this.openedBeforeRetry = undefined;
+    this.set({ recents, isInitialized: false });
     return loading;
   }
 
@@ -105,6 +135,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
         logger.error({ at: "recentsStore.refresh", resource }, error);
       }
     }
+    this.openedBeforeRetry = undefined;
     this.set({ recents, isInitialized: true });
   }
 
@@ -130,27 +161,43 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   add(record: any, params: { type: Resource; timestamp: Date }) {
     const timestamp = resolveTimestamp(params.timestamp);
     if (!timestamp) return;
-    this.update((x) => {
-      const filteredRecents = x.recents.filter(
-        (y) => !isSameResource(y.record, record)
-      );
-      return {
-        ...x,
-        recents: [
-          {
-            type: params.type,
-            timestamp,
-            record
-          },
-          ...filteredRecents
-        ]
-      };
-    });
+    const withRecord = (recents: RecentEntry[]) => [
+      { type: params.type, timestamp, record },
+      ...recents.filter((entry) => !isSameResource(entry.record, record))
+    ];
+    if (this.openedBeforeRetry) {
+      this.openedBeforeRetry = withRecord(this.openedBeforeRetry);
+      return;
+    }
+    this.update((state) => ({ ...state, recents: withRecord(state.recents) }));
   }
 
-  private async queryAll(): Promise<RecentEntry[]> {
+  /**
+   * Reads the tables that are ready on this device locally and all others in
+   * one request, because DataFn sends a whole array query to the server when
+   * one of its tables is not ready. Rejects only when nothing could be read.
+   */
+  private async queryAll(): Promise<{
+    entries: RecentEntry[];
+    error?: unknown;
+  }> {
     const resources = requireRecentsHost().resources() ?? [];
-    if (resources.length === 0) return [];
+    const storage = get(datafnRuntime)?.storage;
+    const batches = (
+      storage ? await splitByReadiness(resources, storage) : [resources]
+    ).filter((batch) => batch.length > 0);
+    const results = await Promise.allSettled(
+      batches.map((batch) => this.queryBatch(batch))
+    );
+    const loaded = results.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : []
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed && loaded.length === 0) throw failed.reason;
+    return { entries: loaded.flat(), error: failed?.reason };
+  }
+
+  private async queryBatch(resources: Resource[]): Promise<RecentEntry[]> {
     const results = (await datafn.query(
       resources.map((resource) => ({ resource, ...this.recentQuery() }))
     )) as Array<{ data?: any[] }>;

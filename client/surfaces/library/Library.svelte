@@ -213,10 +213,6 @@
     }
   });
 
-  $effect(() => {
-    if ($view.isConstrainedWidth) void recentsStore.ensureLoaded();
-  });
-
   $effect.pre(() => {
     const next = subPath;
     if (routed) return;
@@ -268,6 +264,18 @@
       window.removeEventListener("popstate", syncFromWindow);
     };
   });
+
+  /**
+   * Loads the recents only while their section is shown. Registered after the
+   * mount hook, which reads the path, so that opening a resource view directly
+   * loads nothing.
+   */
+  function loadShownRecents() {
+    if ($view.isConstrainedWidth && selectedResource === Resource.unknown) {
+      void recentsStore.ensureLoaded();
+    }
+  }
+  $effect(loadShownRecents);
 
   function onCreateResource(resource?: Resource) {
     requireCommandHost().runAction(

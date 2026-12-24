@@ -3,13 +3,23 @@ import { get } from "svelte/store";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const emptyComponent = vi.hoisted(() => () => ({ default: () => {} }));
+const reads = vi.hoisted(() => ({ query: vi.fn(), table: vi.fn() }));
 
-vi.mock("@nucleum/datafn/datafn.store", async (original) => ({
-  ...(await original<object>()),
-  initializeNucleumDatafn: vi
-    .fn()
-    .mockResolvedValue({ mode: "sync-direct", namespace: "fake-namespace" })
-}));
+vi.mock("@nucleum/datafn/datafn.store", async (original) => {
+  const actual = await original<{ datafn: object }>();
+  return {
+    ...actual,
+    datafn: new Proxy(actual.datafn, {
+      get: (client, key) =>
+        key === "query" || key === "table"
+          ? reads[key]
+          : Reflect.get(client, key)
+    }),
+    initializeNucleumDatafn: vi
+      .fn()
+      .mockResolvedValue({ mode: "sync-direct", namespace: "fake-namespace" })
+  };
+});
 vi.mock("@nucleum/persistence/device-id", async (original) => ({
   ...(await original<object>()),
   getDapId: vi.fn().mockResolvedValue("fake-device")
@@ -58,6 +68,8 @@ import UserBaseLayer from "./UserBaseLayer.svelte";
 beforeEach(() => {
   account.update((value) => ({ ...value, dataMode: UserDataMode.LOCAL }));
   context.update((value) => ({ ...value, isSheet: true }));
+  reads.query.mockResolvedValue([]);
+  reads.table.mockReturnValue({ query: reads.query });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -67,13 +79,13 @@ it("starts without reading recent records and drops those of an earlier session"
     { id: "node:earlier" },
     { type: Resource.node, timestamp: new Date(1000) }
   );
-  const query = vi.spyOn(datafn, "query").mockResolvedValue([]);
-  const table = vi.spyOn(datafn, "table");
+  expect(datafn.query).toBe(reads.query);
+  expect(datafn.table).toBe(reads.table);
   const onReady = vi.fn();
   render(UserBaseLayer, { onReady });
   await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
   expect(get(appLoadingState).isBaseLoaded).toBe(true);
-  expect(query).not.toHaveBeenCalled();
-  expect(table).not.toHaveBeenCalled();
+  expect(reads.query).not.toHaveBeenCalled();
+  expect(reads.table).not.toHaveBeenCalled();
   expect(recentsStore.get()).toEqual({ recents: [], isInitialized: false });
 });

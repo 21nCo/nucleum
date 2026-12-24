@@ -53,14 +53,18 @@
     results = [];
     selectedIndex = 0;
   }
+  let latestSearch = 0;
   const debouncedSearch = debouncer(searchResources, 500);
   $effect(() => {
     search;
     action;
     componentParams;
+    latestSearch++;
     debouncedSearch();
   });
+  /** Shows the results of the current input and ignores those of older ones. */
   async function searchResources() {
+    const currentSearch = latestSearch;
     try {
       resetSearch();
       if (!action.searchActionParams?.searchCallback) return;
@@ -71,6 +75,7 @@
           search,
           componentParams
         );
+        if (currentSearch !== latestSearch) return;
         results = Array.isArray(searchResults) ? searchResults : [];
       }
       isSearchInProgress = false;

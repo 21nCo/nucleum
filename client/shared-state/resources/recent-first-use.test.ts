@@ -6,11 +6,16 @@ import { RecentsStore } from "./recent.store";
 const mocks = vi.hoisted(() => ({
   query: vi.fn(),
   table: vi.fn(),
-  error: vi.fn()
+  error: vi.fn(),
+  runtime: { storage: undefined as unknown }
 }));
-vi.mock("@nucleum/datafn/datafn.store", () => ({
-  datafn: { query: mocks.query, table: mocks.table }
-}));
+vi.mock("@nucleum/datafn/datafn.store", async () => {
+  const { readable } = await import("svelte/store");
+  return {
+    datafn: { query: mocks.query, table: mocks.table },
+    datafnRuntime: readable(mocks.runtime)
+  };
+});
 vi.mock("@nucleum/client/runtime/logging/logger", () => ({
   logger: { log: vi.fn(), error: mocks.error }
 }));
@@ -19,6 +24,21 @@ const resources = [Resource.node, Resource.task, Resource.collection];
 
 function ids(store: RecentsStore) {
   return store.resolve().map((record) => record.id);
+}
+
+/** Fakes local tables that are ready except for the named resources. */
+function useLocalTables(hydrating: Resource[]) {
+  mocks.runtime.storage = {
+    getHydrationState: async (resource: Resource) =>
+      hydrating.includes(resource) ? "hydrating" : "ready"
+  };
+}
+
+/** Lists the resources of every array query that was sent. */
+function queriedResources() {
+  return mocks.query.mock.calls.map(([queries]) =>
+    queries.map((query: { resource: Resource }) => query.resource)
+  );
 }
 
 function deferredQuery() {
@@ -33,6 +53,7 @@ function deferredQuery() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.runtime.storage = undefined;
   configureRecentsHost({ resources: () => resources });
 });
 
@@ -128,6 +149,106 @@ describe("recent records on first use", () => {
     await retry;
     expect(mocks.query).toHaveBeenCalledTimes(2);
     expect(ids(store)).toEqual(["node:fake"]);
+  });
+
+  it("hides records opened before, during and after a failed load until a retry succeeds", async () => {
+    const open = (id: string, time: number) =>
+      store.add({ id }, { type: Resource.node, timestamp: new Date(time) });
+    mocks.query.mockRejectedValueOnce(new Error("query failed"));
+    const store = new RecentsStore();
+    open("node:before", 5000);
+    const load = store.ensureLoaded();
+    open("node:during", 6000);
+    await load;
+    expect(store.get()).toEqual({ recents: [], isInitialized: true });
+    open("node:after", 7000);
+    expect(store.resolve()).toEqual([]);
+
+    mocks.query.mockResolvedValueOnce([
+      { data: [{ id: "node:loaded", updatedAt: 1000 }] },
+      { data: [] },
+      { data: [] }
+    ]);
+    await store.ensureLoaded();
+    expect(ids(store)).toEqual([
+      "node:after",
+      "node:during",
+      "node:before",
+      "node:loaded"
+    ]);
+  });
+
+  it("reads ready tables apart from the one request for tables still hydrating", async () => {
+    useLocalTables([Resource.task]);
+    mocks.query.mockImplementation(
+      async (queries: { resource: Resource }[]) =>
+        queries.map(({ resource }) => ({
+          data: [{ id: `${resource}:fake`, updatedAt: 1000 }]
+        }))
+    );
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+    await store.ensureLoaded();
+    expect(queriedResources()).toEqual([
+      [Resource.node, Resource.collection],
+      [Resource.task]
+    ]);
+    expect(ids(store).sort()).toEqual([
+      "collection:fake",
+      "node:fake",
+      "task:fake"
+    ]);
+  });
+
+  it("shows ready tables when the request is refused and reads the rest later", async () => {
+    useLocalTables([Resource.task]);
+    mocks.query.mockImplementation(
+      async (queries: { resource: Resource }[]) => {
+        if (queries.some(({ resource }) => resource === Resource.task)) {
+          throw new Error("remote query refused");
+        }
+        return queries.map(({ resource }) => ({
+          data: [{ id: `${resource}:fake`, updatedAt: 1000 }]
+        }));
+      }
+    );
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+    expect(ids(store).sort()).toEqual(["collection:fake", "node:fake"]);
+    expect(mocks.error).toHaveBeenCalledOnce();
+
+    useLocalTables([]);
+    mocks.query.mockClear();
+    mocks.query.mockResolvedValue([
+      { data: [] },
+      { data: [{ id: "task:fake", updatedAt: 2000 }] },
+      { data: [] }
+    ]);
+    await store.ensureLoaded();
+    await store.ensureLoaded();
+    expect(queriedResources()).toEqual([resources]);
+    expect(ids(store)[0]).toBe("task:fake");
+  });
+
+  it("sends one request when a subscriber asks for the list as it changes", async () => {
+    mocks.query.mockResolvedValue([{ data: [] }, { data: [] }, { data: [] }]);
+    const store = new RecentsStore();
+    const stop = store.subscribe(({ isInitialized }) => {
+      if (!isInitialized) void store.ensureLoaded();
+    });
+    await store.ensureLoaded();
+    stop();
+    expect(mocks.query).toHaveBeenCalledOnce();
+  });
+
+  it("does not report the failure of a load from an earlier session", async () => {
+    mocks.query.mockRejectedValueOnce(new Error("query failed"));
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    store.reset();
+    await load;
+    expect(mocks.error).not.toHaveBeenCalled();
+    expect(store.get()).toEqual({ recents: [], isInitialized: false });
   });
 
   it("drops the records and the running load of an earlier session", async () => {
