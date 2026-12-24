@@ -216,6 +216,8 @@ Keep every shared environment on `request` until the commit event drain
 (TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
 events only accumulate.
 
+Deleting an account also removes its public links.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from

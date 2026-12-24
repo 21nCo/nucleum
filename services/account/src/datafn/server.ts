@@ -20,7 +20,7 @@ import {
 import type { SuperfunctionObservability } from '@superfunctions/observability';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
-import { resolveAccountUserNamespace } from './namespace.js';
+import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
 import type {
   CapturedFileDeletions,
@@ -90,6 +90,53 @@ export interface CreateSyncServerInput {
    * then captures nothing and only retries the rows it already holds.
    */
   fileDeletionEvents?: FileDeletionEvents;
+  /** Looks up the owner account of a public link. */
+  accountExists?: (actorId: string) => Promise<boolean>;
+}
+
+/**
+ * Ties link resolution to the owner account. The plugin's own `resolve` is
+ * replaced because its resolve route calls it too.
+ */
+function requireLinkOwner(
+  publicLinks: DatafnPublicLinksPlugin<AuthFnSession>,
+  accountExists: (actorId: string) => Promise<boolean>
+): void {
+  const resolve = publicLinks.resolve.bind(publicLinks);
+  publicLinks.resolve = async (database, token) => {
+    const link = await resolve(database, token);
+    if (!link) return null;
+    const ownerId = readAccountUserId(link.namespace);
+    return ownerId && await accountExists(ownerId) ? link : null;
+  };
+}
+
+/**
+ * Removes every public link of a deleted account, and its directory entry,
+ * from the regional sync database.
+ */
+export async function removeAccountPublicLinks(input: {
+  database: Adapter;
+  directory?: RuntimeStores['directory'];
+  actorId: string;
+}): Promise<void> {
+  const publicLinks = createDatafnPublicLinksPlugin<AuthFnSession>({
+    getOwnerActorId: (session) => session.actorId,
+    getOwnerNamespace: (actorId) => resolveAccountUserNamespace(actorId),
+    directory: input.directory
+  });
+  await publicLinks.eraseNamespace?.({
+    database: scopeByNamespace(input.database),
+    namespace: resolveAccountUserNamespace(input.actorId)
+  });
+}
+
+function scopeByNamespace(database: Adapter): Adapter {
+  return wrapWithRowLevelNamespace(database, {
+    enabled: true,
+    columnName: '__ns',
+    mandatory: true
+  });
 }
 
 export type SyncServer = DatafnServer<SyncContext>;
@@ -131,6 +178,7 @@ export async function createSyncServer(
     directory: input.stores?.directory,
     resourceRegion: input.regionId ?? process.env.ACCOUNT_REGION_ID
   });
+  if (input.accountExists) requireLinkOwner(runtimePublicLinks, input.accountExists);
   const runtimePlugins = [
     runtimePublicLinks,
     ...(input.stores?.directory && (input.regionId ?? process.env.ACCOUNT_REGION_ID)
@@ -144,11 +192,7 @@ export async function createSyncServer(
     ...(input.fileDeletionEvents ? [input.fileDeletionEvents.plugin] : [])
   ];
   const publicLinks = runtimePublicLinks;
-  const scopedDatabase = wrapWithRowLevelNamespace(input.database, {
-    enabled: true,
-    columnName: '__ns',
-    mandatory: true
-  });
+  const scopedDatabase = scopeByNamespace(input.database);
   const scopeStore = (session: AuthFnSession): AppScopeStore => {
     const namespace = resolveAccountUserNamespace(session.actorId);
     return {

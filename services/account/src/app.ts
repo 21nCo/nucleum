@@ -44,7 +44,7 @@ import {
   type AccountObservationEvent
 } from "./observability/events.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
-import { createSyncServer } from "./datafn/server.js";
+import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
 import type { SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
@@ -336,9 +336,30 @@ export function buildAccountServices(
           throw new Error("Account deletion has no user id to purge");
         }
         await accountPurges.enqueue(deletion.userId);
+      },
+      /** A failure is logged and left to the account purge. */
+      afterAccountDelete: async (_ctx, deletion) => {
+        try {
+          await removeAccountPublicLinks({
+            database: await resolveSyncDatabase(infra.syncDatabase),
+            directory: infra.stores.directory,
+            actorId: deletion.userId
+          });
+        } catch (error) {
+          infra.logger.error("nucleus account public link removal failed", { error });
+        }
       }
     }
   });
+  const accountExists = async (principalId: string): Promise<boolean> => {
+    const users = wrapWithSchema(infra.database, auth.getSchema());
+    const user = await users.findOne({
+      model: "users",
+      where: [{ field: "id", operator: "eq", value: principalId }],
+      namespace: resolveAccountAuthNamespace()
+    });
+    return user !== null;
+  };
   let fileFn: Promise<FileFn | null> | undefined;
   const getFileFn = () => {
     fileFn ??= resolveFileFn(infra, regionId, auth).catch((error) => {
@@ -397,7 +418,8 @@ export function buildAccountServices(
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
           fileDeletions: createFileDeletions(syncDatabase),
-          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets)
+          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
+          accountExists
         });
       })
       .catch((error) => {
@@ -429,15 +451,7 @@ export function buildAccountServices(
             )
           }
         : null,
-    accountExists: async (principalId) => {
-      const users = wrapWithSchema(infra.database, auth.getSchema());
-      const user = await users.findOne({
-        model: "users",
-        where: [{ field: "id", operator: "eq", value: principalId }],
-        namespace: resolveAccountAuthNamespace()
-      });
-      return user !== null;
-    },
+    accountExists,
     retireIdentityPlacement: async (principalId) => {
       if (!deployment.regionLookupStore) return;
       await tombstoneAccountIdentityPlacement(
