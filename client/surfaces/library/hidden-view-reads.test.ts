@@ -1,9 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { createRawSnippet, type Component } from "svelte";
-import { createClassComponent } from "svelte/legacy";
-import type { Writable } from "svelte/store";
+import { createRawSnippet, mount, unmount, type Component } from "svelte";
+import { fromStore, writable, type Writable } from "svelte/store";
 import { page } from "$app/stores";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
@@ -109,27 +108,21 @@ async function readsDuring(action: () => unknown) {
   return [...reads];
 }
 
-/**
- * Mounts a view in the base page layer, as the shell does, and returns how to
- * change its props.
- */
+/** Mounts a view in the base page layer, as the shell does. */
 function renderInBasePage<Props extends Record<string, unknown>>(
   component: Component<Props>,
   props: Props
 ) {
-  let setProps = (_: Partial<Props>) => {};
   const children = createRawSnippet(() => ({
     render: () => "<div></div>",
     setup: (target) => {
-      const view = createClassComponent({ component, target, props });
-      setProps = (next) => view.$set(next);
-      return () => view.$destroy();
+      const view = mount(component, { target, props });
+      return () => unmount(view);
     }
   }));
   render(ContextZonePaneScope, {
     props: { id: "base", layer: ContextZoneLayer.BASE, children }
   });
-  return setProps;
 }
 
 /** Saves the open records once, as typing in them does. */
@@ -645,14 +638,16 @@ it(
       }
     });
     contextZone.setVisibleLayers(PAGE_LAYERS);
-    const setProps = renderInBasePage(
-      CalendarColumnTasksPanel as Component<any>,
-      { date: day }
-    );
+    const shownDate = fromStore(writable(day));
+    renderInBasePage(CalendarColumnTasksPanel as Component<any>, {
+      get date() {
+        return shownDate.current;
+      }
+    });
     contextZone.setVisibleLayers(BASE_LAYERS);
     await screen.findByText("First");
 
-    setProps({ date: nextDay });
+    shownDate.current = nextDay;
     await screen.findByText("Next day");
     expect(screen.queryByText("First")).toBeNull();
   }
