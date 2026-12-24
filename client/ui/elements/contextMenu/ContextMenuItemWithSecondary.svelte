@@ -46,22 +46,25 @@
   }
 
   /**
-   * For a submenu that takes focus on a keyboard open: Right arrow opens a
-   * closed submenu like Enter does, and Enter, Space or Right arrow on a
-   * submenu already shown, such as by hover, move focus into it without
-   * toggling it.
+   * For a submenu that takes focus on a keyboard open: Space and Right arrow
+   * open a closed submenu like Enter does, and Enter, Space or Right arrow on
+   * a submenu already shown, such as by hover, move focus into it without
+   * toggling it. Enter opens through the browser's own click; Space cannot,
+   * because an app-wide key handler prevents that click, so the row keeps
+   * Space from that handler and its shortcuts.
    */
   function handleKeydown(event: KeyboardEvent) {
     if (!isFocusedOnKeyboardOpen || !keyboardOpenKeys.includes(event.key))
       return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
+    if (event.key === " ") event.stopPropagation();
     if (isSubmenuShown) {
       event.preventDefault();
       focusSubmenu();
       return;
     }
-    if (event.key !== "ArrowRight") return;
+    if (event.key === "Enter") return;
     event.preventDefault();
     rowRef?.click();
   }
