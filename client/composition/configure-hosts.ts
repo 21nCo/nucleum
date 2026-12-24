@@ -96,7 +96,8 @@ export function installApplicationHosts() {
     configureRecordRenderer(Records);
 
     configureRecentsHost({
-      resources: () => resolveProductResources(get(appStore).product)
+      resources: () =>
+        resolveProductResources(get(appStore).product, "search")
     });
 
     configureResourcePanelHost({

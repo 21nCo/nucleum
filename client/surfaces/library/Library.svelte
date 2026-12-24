@@ -213,6 +213,10 @@
     }
   });
 
+  $effect(() => {
+    if ($view.isConstrainedWidth) void recentsStore.ensureLoaded();
+  });
+
   $effect.pre(() => {
     const next = subPath;
     if (routed) return;

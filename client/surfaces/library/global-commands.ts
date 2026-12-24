@@ -123,6 +123,7 @@ export const libraryCommands = {
             activeResourceFilter
           );
         } else {
+          await recentsStore.ensureLoaded();
           return recentsStore.resolve({ type: resource });
         }
       },

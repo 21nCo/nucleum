@@ -246,6 +246,7 @@ export async function queryLinkingSearchResults(
   const collectionResource =
     params?.collectionResource ?? resolveCollectionResource(get(appStore).product);
   if (!isValidString(query)) {
+    await recentsStore.ensureLoaded();
     let items = [];
     if (params?.resource) {
       items = recentsStore.resolve({

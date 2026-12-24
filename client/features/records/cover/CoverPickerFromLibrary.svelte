@@ -21,15 +21,24 @@
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
 
-  let isLoading = false;
-  let searchQuery = "";
-  let imageNodes: any[] = [];
-  onMount(async () => {
-    imageNodes = await refresh();
-  });
+  let isLoading = $state(false);
+  let searchQuery = $state("");
+  let imageNodes = $state.raw<any[]>([]);
+  let latestRequest = 0;
+  onMount(refresh);
+
+  /** Shows the images of the latest request and ignores slower older ones. */
   async function refresh() {
+    const request = ++latestRequest;
+    isLoading = true;
+    const nodes = await queryImageNodes();
+    if (request !== latestRequest) return;
+    imageNodes = nodes;
+    isLoading = false;
+  }
+
+  async function queryImageNodes() {
     try {
-      isLoading = true;
       if (searchQuery) {
         const result = await datafn.search({
           query: searchQuery,
@@ -48,6 +57,7 @@
           .map((entry: any) => entry.data)
           .filter(activeResourceFilter);
       } else {
+        await recentsStore.ensureLoaded();
         const recentNodes = recentsStore.resolve({ type: Resource.node });
         return recentNodes.filter(
           (node) => node.contentType === NodeType.IMAGE
@@ -56,13 +66,7 @@
     } catch (error) {
       console.error("Error fetching images from library:", error);
       return [];
-    } finally {
-      isLoading = false;
     }
-  }
-
-  async function handleSearch(e: Event) {
-    imageNodes = await refresh();
   }
 </script>
 
@@ -73,7 +77,7 @@
       style={InputStyle.BORDERED}
       size={Size.sm}
       placeholder="Search Image nodes from library..."
-      onDebouncedChange={handleSearch}
+      onDebouncedChange={refresh}
     />
     {#if isLoading}
       <Icon icon="svg-spinners:90-ring-with-bg" class="stroke-fgs1" />

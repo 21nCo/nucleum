@@ -20,33 +20,87 @@ function resolveTimestamp(value: unknown): Date | null {
   return null;
 }
 
-/** Shared recent-record state with per-resource queries and timestamp ordering. */
+type RecentEntry = IRecentsStore["recents"][number];
+
+/** Dates records by their last update and drops those without a valid date. */
+function toRecentEntries(type: Resource, records: any[]): RecentEntry[] {
+  return records.flatMap((record) => {
+    const timestamp = resolveTimestamp(record.updatedAt);
+    return timestamp ? [{ type, record, timestamp }] : [];
+  });
+}
+
+/** Joins both lists, keeping the later entry of a record that is in both. */
+function mergeRecentEntries(opened: RecentEntry[], loaded: RecentEntry[]) {
+  const isSameEntry = (entry: RecentEntry, other: RecentEntry) =>
+    isSameResource(entry.record, other.record);
+  const current = opened.filter(
+    (entry) =>
+      !loaded.some(
+        (other) =>
+          isSameEntry(entry, other) && other.timestamp > entry.timestamp
+      )
+  );
+  return [
+    ...current,
+    ...loaded.filter(
+      (entry) => !current.some((other) => isSameEntry(entry, other))
+    )
+  ];
+}
+
+/** Shared recent-record state, loaded on first use and ordered by timestamp. */
 export class RecentsStore extends ObservableStore<IRecentsStore> {
   private readonly LIMIT = 20;
+  private loading: Promise<void> | undefined;
   constructor() {
     super("records-recents");
     this.set({ recents: [], isInitialized: false });
   }
 
+  /**
+   * Empties the list for a new session without sending a request. A load that
+   * is still running no longer changes the list.
+   */
+  reset() {
+    this.loading = undefined;
+    this.set({ recents: [], isInitialized: false });
+  }
+
+  /**
+   * Loads the recent records of all product resources in one request on first
+   * use. Later calls share that load. It never rejects: a failed load adds
+   * nothing and the next call tries again.
+   */
+  ensureLoaded(): Promise<void> {
+    if (this.loading) return this.loading;
+    this.update((state) => ({ ...state, isInitialized: false }));
+    const request = this.queryAll();
+    const loading: Promise<void> = request.then(
+      (loaded) => {
+        if (this.loading !== loading) return;
+        this.update((state) => ({
+          recents: mergeRecentEntries(state.recents, loaded),
+          isInitialized: true
+        }));
+      },
+      (error) => {
+        logger.error({ at: "recentsStore.ensureLoaded" }, error);
+        if (this.loading !== loading) return;
+        this.loading = undefined;
+        this.update((state) => ({ ...state, isInitialized: true }));
+      }
+    );
+    this.loading = loading;
+    return loading;
+  }
+
   async refresh(resources: Resource[]) {
-    let recents: { type: Resource; record: any; timestamp: Date }[] = [];
+    let recents: RecentEntry[] = [];
     for (const resource of resources) {
       try {
         const data = await this.recents(resource);
-        recents = [
-          ...recents,
-          ...data.flatMap((x) => {
-            const timestamp = resolveTimestamp(x.updatedAt);
-            if (!timestamp) return [];
-            return [
-              {
-                type: resource,
-                record: x,
-                timestamp
-              }
-            ];
-          })
-        ];
+        recents = [...recents, ...toRecentEntries(resource, data)];
       } catch (error) {
         logger.error({ at: "recentsStore.refresh", resource }, error);
       }
@@ -94,6 +148,28 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     });
   }
 
+  private async queryAll(): Promise<RecentEntry[]> {
+    const resources = requireRecentsHost().resources() ?? [];
+    if (resources.length === 0) return [];
+    const results = (await datafn.query(
+      resources.map((resource) => ({ resource, ...this.recentQuery() }))
+    )) as Array<{ data?: any[] }>;
+    return resources.flatMap((resource, index) =>
+      toRecentEntries(resource, results[index]?.data ?? [])
+    );
+  }
+
+  private recentQuery() {
+    return {
+      sort: ["-updatedAt"],
+      limit: this.LIMIT,
+      metadata: {
+        includeTrashed: false,
+        includeArchived: false
+      }
+    };
+  }
+
   private async recents(resource?: Resource) {
     let data: any[] = [];
     if (resource === Resource.everything) {
@@ -110,14 +186,9 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   }
 
   private async recentResources(resource: Resource) {
-    const queryResult = (await datafn.table(resource).query({
-      sort: ["-updatedAt"],
-      limit: this.LIMIT,
-      metadata: {
-        includeTrashed: false,
-        includeArchived: false
-      }
-    } as any)) as { data?: any[] };
+    const queryResult = (await datafn.table(resource).query(
+      this.recentQuery() as any
+    )) as { data?: any[] };
     const result = queryResult.data ?? [];
     logger.log({ at: "recentResources", resource, result });
     return result;
