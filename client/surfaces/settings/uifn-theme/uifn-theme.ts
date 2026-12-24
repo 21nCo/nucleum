@@ -121,7 +121,9 @@ function isOpaqueAlpha(rawValue: string | undefined, percent: string | undefined
 function opaqueHslToHex(value: string): string | null {
   const match = HSL_PATTERN.exec(value);
   if (!match || !isOpaqueAlpha(match[4], match[5])) return null;
-  const hue = (((Number(match[1]) % 360) + 360) % 360) / 30;
+  const degrees = Number(match[1]);
+  if (!Number.isFinite(degrees)) return null;
+  const hue = (((degrees % 360) + 360) % 360) / 30;
   const saturation = Math.min(100, Number(match[2])) / 100;
   const lightness = Math.min(100, Number(match[3])) / 100;
   const chroma = saturation * Math.min(lightness, 1 - lightness);

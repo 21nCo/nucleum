@@ -399,6 +399,35 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     }
   );
 
+  it.each([
+    ["positive", "9".repeat(400)],
+    ["negative", `-${"9".repeat(400)}`]
+  ])("falls back for only the field whose %s hue overflows a number", (_label, hue) => {
+    const overflowing = `hsl(${hue} 50% 50%)`;
+    expect(normalizeNucleumColorToUifnColor(overflowing, "#010203")).toBe("#010203");
+
+    const tokens = mapNucleumAppearanceToUifnTokens({
+      theme: Theme.LIGHT,
+      colorScheme: {
+        isDark: false,
+        colors: {
+          bgs1: "hsl(60 30% 98%)",
+          fgs1: "hsl(280 40% 12%)",
+          aps1: overflowing
+        }
+      }
+    });
+    expect(tokens["--uifn-color-accent-solid"]).toBe(
+      normalizeNucleumColorToUifnColor(DEFAULT_UIFN_LIGHT_COLORS.aps1, "#010203")
+    );
+    expect(tokens["--uifn-color-surface-canvas"]).toBe(
+      normalizeNucleumColorToUifnColor("hsl(60 30% 98%)", "#010203")
+    );
+    expect(tokens["--uifn-color-text-primary"]).toBe(
+      normalizeNucleumColorToUifnColor("hsl(280 40% 12%)", "#010203")
+    );
+  });
+
   it("falls back to DEFAULT_UIFN_FONT_FAMILY when typeface input is unsafe or invalid", () => {
     const tokens = mapNucleumAppearanceToUifnTokens({
       theme: Theme.LIGHT,
