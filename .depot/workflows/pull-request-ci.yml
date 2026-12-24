@@ -9,6 +9,9 @@
 # on GitHub and is reported under its job key, so every key ends in -job and only a job that runs for a pull request gets
 # the real name.
 #
+# A merge queue on dev tests each queued pull request on top of the ones ahead of it (merge_group) and needs the same names
+# on that commit, or nothing in the queue ever lands. Without a queue the event never happens.
+#
 # Never add the "edited" type: Depot keeps one result per job and commit, so a run started by a title or body edit replaces
 # the finished results. The cost: a pull request retargeted into dev has no result here, and cannot merge, until its next
 # push or until it is closed and reopened.
@@ -18,12 +21,14 @@ on:
   pull_request:
     branches: [dev]
     types: [opened, synchronize, reopened]
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push cancels the older run. A manual run has its own group.
+# A newer push cancels the older run. A manual run and every queue entry have their own group.
 concurrency:
   group: pull-request-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -35,8 +40,8 @@ env:
 
 jobs:
   app-checks-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'app-checks' || 'app-checks (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'app-checks' || 'app-checks (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
@@ -52,7 +57,7 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Check new inline comments
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
             BASE_SHA=HEAD^
@@ -66,12 +71,17 @@ jobs:
         run: npm run check:apps
       - name: Check committed OpenAPI specs (apifn check for memotron, pointron, nucleum)
         env:
-          BASE_REF: ${{ github.base_ref || github.ref_name }}
-        run: npm --workspace @21n/account-service run openapi:check -- --base "origin/${BASE_REF}"
+          BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref || github.ref_name) }}
+        run: |
+          if [[ "$BASE" == origin/gh-readonly-queue/* ]]; then
+            echo "::error::The merge queue's base commit is missing; the specs would be compared with themselves."
+            exit 1
+          fi
+          npm --workspace @21n/account-service run openapi:check -- --base "$BASE"
 
   vitest-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'vitest' || 'vitest (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'vitest' || 'vitest (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
@@ -103,8 +113,8 @@ jobs:
           retention-days: 14
 
   account-migrations-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'account-migrations' || 'account-migrations (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'account-migrations' || 'account-migrations (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -122,8 +132,8 @@ jobs:
         run: npm --workspace @21n/account-service run test:billfn:migrations
 
   playwright-smoke-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && format('playwright-smoke ({0}, {1}, {2}, {3})', matrix.product, matrix.workspace, matrix.port, matrix.domain) || 'playwright-smoke (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && format('playwright-smoke ({0}, {1}, {2}, {3})', matrix.product, matrix.workspace, matrix.port, matrix.domain) || 'playwright-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     strategy:
@@ -207,8 +217,8 @@ jobs:
           retention-days: 14
 
   playwright-static-nucleum-smoke-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'playwright-static-nucleum-smoke' || 'playwright-static-nucleum-smoke (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'playwright-static-nucleum-smoke' || 'playwright-static-nucleum-smoke (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
@@ -238,8 +248,8 @@ jobs:
           retention-days: 14
 
   ui-kit-components-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'ui-kit-components' || 'ui-kit-components (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'ui-kit-components' || 'ui-kit-components (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -253,7 +263,7 @@ jobs:
           node-version: 22
       - name: Check new raw controls and styling outside @21n/ui
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
             BASE_SHA=HEAD^
@@ -269,8 +279,8 @@ jobs:
         run: node tools/check/ui-kit-components.mjs --report >> "$GITHUB_STEP_SUMMARY"
 
   dry-run-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'SDK release dry-run' || 'SDK release dry-run (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'SDK release dry-run' || 'SDK release dry-run (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -292,8 +302,8 @@ jobs:
         run: bash packages/sdk-common/verify.sh "$RUNNER_TEMP/sdk-dist"
 
   reliability-and-privacy-job:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Architecture report / Reliability and privacy' || 'Architecture report / Reliability and privacy (not for merging)' }}
-    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) && 'Architecture report / Reliability and privacy' || 'Architecture report / Reliability and privacy (not for merging)' }}
+    if: github.event_name == 'workflow_dispatch' || vars.CI_PR_CHECKS_ON_DEPOT == 'true' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     continue-on-error: true
