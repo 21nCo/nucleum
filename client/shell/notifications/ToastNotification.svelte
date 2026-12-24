@@ -67,7 +67,7 @@
     onkeydown={stopPropagation}
   >
     <div
-      class={cn("h-3/4 rounded-full min-w-1 shrink-0", {
+      class={cn("self-stretch my-1.5 rounded-full min-w-1 shrink-0", {
         "bg-ags1": notification.type === AlertType.SUCCESS,
         "bg-ars1": notification.type === AlertType.ERROR,
         "bg-ass1": notification.type === AlertType.WARNING

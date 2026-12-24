@@ -134,6 +134,31 @@ describe("the capture area of the Memotron phone home", () => {
     await waitFor(() => expect(mocks.insertNodes).toHaveBeenCalledTimes(2));
   });
 
+  it("saves a file with the title entered in the upload view", async () => {
+    const { container, getByTestId, findByText } = await openUpload();
+    expect(getByTestId("phone-home-navigator")).toBeTruthy();
+    const title = container.querySelector<HTMLElement>("#capture-title")!;
+    const links = within(title.closest("header")!).getByRole("button");
+    await fireEvent.click(links);
+    expect(container.querySelector("header + div")).toBeTruthy();
+    title.textContent = "Fake title";
+    await fireEvent.keyUp(title, { key: "e" });
+
+    await fireEvent.change(
+      container.querySelector('input[type="file"][multiple]')!,
+      {
+        target: {
+          files: [new File(["fake"], "fake.pdf", { type: "application/pdf" })]
+        }
+      }
+    );
+
+    await findByText("1 file selected");
+    expect(mocks.insertNodes.mock.calls[0][0]).toMatchObject([
+      { label: "Fake title" }
+    ]);
+  });
+
   it("still focuses the text editor on a tap", async () => {
     const { findByTestId } = render(MemotronHomeOnMobile);
     const editor = await findByTestId("capture-editor");

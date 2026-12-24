@@ -155,7 +155,7 @@
 {:else}
   <PhoneHome isSlotExpanded={mode === "capture"}>
     {#snippet slot()}
-      {#if mode === "capture"}
+      {#if mode === "capture" || $captureStore.method === CaptureMethod.UPLOAD}
         <div
           class="flex items-center p-4"
           in:fly={{
