@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onMount, onDestroy, tick } from "svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { compareDates, isSameDay } from "@21n/shared-utils/datetime/date-arithmetic";
@@ -501,7 +502,7 @@
           )}
           id="year-{year}"
         >
-          <button
+          <UnstyledButton
             class={cn("year-label pt-2 w-full text-start group cursor-pointer")}
             onclick={() => handleYearSelect(year)}
           >
@@ -513,7 +514,7 @@
             >
               {year}
             </span>
-          </button>
+          </UnstyledButton>
           <div
             class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-x-1 gap-y-1"
           >
@@ -524,7 +525,7 @@
                 selectedScale === TimeScaleUnit.MONTH &&
                 selectedDate.getFullYear() === year &&
                 selectedDate.getMonth() === monthIndex}
-              <button
+              <UnstyledButton
                 class={cn(
                   "flex flex-col min-w-[240px] p-4 dp:p-6 transition-all duration-200 rounded-md",
                   {
@@ -566,7 +567,7 @@
                         isSameDay(selectedDate, date)}
                       {@const isCurrentDay = isToday(date)}
                       {@const isPastDay = isPastDate(date)}
-                      <button
+                      <UnstyledButton
                         class={cn(
                           "py-1 rounded-md app-rounded:rounded-full border flex flex-col items-center h-9 w-full",
                           {
@@ -596,13 +597,13 @@
                             isActive={isSelected}
                           />
                         {/if}
-                      </button>
+                      </UnstyledButton>
                     {:else}
                       <div class="py-0.5 text-fgs4"></div>
                     {/if}
                   {/each}
                 </div>
-              </button>
+              </UnstyledButton>
             {/each}
           </div>
         </div>

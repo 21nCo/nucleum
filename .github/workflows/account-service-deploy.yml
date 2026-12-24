@@ -39,6 +39,7 @@ jobs:
     outputs:
       environment: ${{ steps.detect.outputs.environment }}
       regions: ${{ steps.detect.outputs.regions }}
+      superseded: ${{ steps.dev-tip.outputs.superseded }}
     steps:
       - id: detect
         env:
@@ -122,10 +123,24 @@ jobs:
             exit 1
           fi
 
+      - name: Detect an outdated dev rollout
+        id: dev-tip
+        if: steps.detect.outputs.environment == 'dev'
+        run: |
+          set -euo pipefail
+          current_dev=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/dev | awk '$2 == "refs/heads/dev" { print $1; found = 1 } END { exit !found }')
+          if [ "$GITHUB_SHA" = "$current_dev" ]; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Dev rollout skipped::This commit is no longer the dev tip, so nothing was deployed. Dispatch this workflow on dev if the current commit has no active or successful rollout."
+          fi
+
   migrate:
     name: ${{ needs.detect.outputs.environment == 'dev' && 'Migrate dev databases' || 'Deploy account service' }}
     runs-on: ubuntu-latest
     needs: detect
+    if: needs.detect.outputs.superseded != 'true'
     concurrency:
       group: account-service-deploy-${{ needs.detect.outputs.environment }}
       cancel-in-progress: false
@@ -214,6 +229,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --legacy-peer-deps --ignore-scripts
+
+      - name: Build file-processing base image
+        run: npm --workspace @21n/file-processing run image:base
 
       - name: Deploy account Workers
         env:

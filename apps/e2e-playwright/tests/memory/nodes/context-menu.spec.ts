@@ -49,8 +49,9 @@ async function openRecordPageContextMenu(page: Page) {
 }
 
 test.describe("nodes - context menu (from library, from record page) @context-menu", () => {
-  test.beforeEach(async ({ page, seed }) => {
+  test.beforeEach(async ({ context, page, seed }) => {
     e2eSeed = seed;
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await blockExternalAuthRequests(page);
   });
 
