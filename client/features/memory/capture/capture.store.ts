@@ -655,7 +655,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }
     } catch (e) {
       this.setIsSaving(false);
-      if (this.reportNoteNotStored(e)) return false;
+      const message = "File not saved. Please add it again.";
+      if (this.reportNoteNotStored(e, message)) return false;
       logger.error({ at: "Capture.svelte - handleCapture", error: e });
     }
     return true;
@@ -1075,6 +1076,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         context: captureAction
       });
       if (!params?.isEmbedContext) {
+        this.update((prev) => ({ ...prev, unsavedRecording: undefined }));
         await this.saveLinks(id);
       }
       void this.finishSave(result2, {
@@ -1083,6 +1085,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         source: params?.source
       });
       return result2?.[0];
+    } catch (error) {
+      if (!params?.isEmbedContext && error instanceof NoteNotStoredError) {
+        const thumbnailBlob = params?.thumbnailBlob;
+        const unsavedRecording = { data, duration, thumbnailBlob };
+        this.update((prev) => ({ ...prev, unsavedRecording }));
+      }
+      throw error;
     } finally {
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }

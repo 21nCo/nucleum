@@ -198,7 +198,7 @@ describe("Capture when the store does not take the note", () => {
 
     expect(await capture.handleCapture(event)).toBe(false);
 
-    expect(shownErrors()).toEqual([noteError]);
+    expect(shownErrors()).toEqual(["File not saved. Please add it again."]);
     expect(capture.get().isSaving).toBe(false);
   });
 

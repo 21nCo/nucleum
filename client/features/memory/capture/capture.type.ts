@@ -65,6 +65,13 @@ export type ICaptureCapture = ICaptureBase;
 type IResourcePropertiesForCapture = IResource & IResourceShareable;
 export type ICapture = ICaptureBase & IResourcePropertiesForCapture;
 
+/** A finished recording whose note was not stored, kept so it can be saved again. */
+export type IUnsavedRecording = {
+  data: Blob;
+  duration: number;
+  thumbnailBlob?: Blob;
+};
+
 export type IActiveCapture = IActiveResource &
   ICapture & {
     isEmpty?: boolean;
@@ -77,6 +84,7 @@ export type IActiveCapture = IActiveResource &
     linkQueryParam?: string | null;
     expandedType?: IRecordId | null;
     isProcessingClipboard?: boolean;
+    unsavedRecording?: IUnsavedRecording;
   };
 
 export type ICaptureLink = {

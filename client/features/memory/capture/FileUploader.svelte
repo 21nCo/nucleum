@@ -62,6 +62,7 @@
   let error = $state<string | undefined>(undefined);
 
   let isValidMultipleFiles = $state(false);
+  let refusedFile = $state.raw<File | undefined>(undefined);
   const uploadProgressElementId = "node-embed-upload-progress";
 
   async function handleDrop(
@@ -71,6 +72,7 @@
   ) {
     try {
       error = undefined;
+      refusedFile = undefined;
       if (errors && errors.length > 0) {
         error = resolveFileUploadErrorMessage(errors, {
           maxFileSizeMB: MAX_FILE_SIZE_MB
@@ -92,12 +94,20 @@
         }
       }
     } catch (e: any) {
-      if (captureStore.reportNoteNotStored(e)) return;
+      if (captureStore.reportNoteNotStored(e)) {
+        refusedFile = all[0];
+        return;
+      }
       logger.error({ at: "FileUploader.handleDrop", error: e });
       error = "Something went wrong";
     } finally {
       $captureStore.isSaving = false;
     }
+  }
+
+  function saveRefusedFile(e: MouseEvent) {
+    e?.stopPropagation();
+    if (refusedFile) void handleDrop([refusedFile], [refusedFile], []);
   }
 
   async function saveAll(e: MouseEvent) {
@@ -172,6 +182,8 @@
             <div>
               {multipleFilesData.files.length} files selected
             </div>
+          {:else if refusedFile}
+            <div>1 file selected</div>
           {:else}
             <div class="text-fgs1">
               {#if $context.embed === Embed.HANDSET}
@@ -205,6 +217,14 @@
               icon="markdown"
               parentBgIndex={2}
               onclick={handleInsertIntoMd}
+            />
+          {:else if refusedFile}
+            <Button
+              label="Save"
+              type={ButtonVariant.PRIMARY}
+              icon="proceed"
+              parentBgIndex={2}
+              onclick={saveRefusedFile}
             />
           {:else}
             <Button label="Select file" icon="upload" parentBgIndex={2} />
