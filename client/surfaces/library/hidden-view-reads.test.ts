@@ -687,11 +687,18 @@ it(
     await untilQuiet();
     let finishReads = () => {};
     slowReads = new Promise((resolve) => (finishReads = resolve));
+    /** Without the id in the record, DataFn re-reads only this record. */
+    const saveLabel = (label: string) =>
+      datafn.linkTag.mutate({
+        operation: "merge",
+        id: linkTagId,
+        record: { label }
+      });
     reads = [];
-    await saveOnce("Draft 1");
+    await saveLabel("Draft 1");
     await vi.waitFor(() => expect(reads.length).toBeGreaterThan(0));
     await untilQuiet();
-    await saveOnce("Draft 2");
+    await saveLabel("Draft 2");
     await untilQuiet();
     contextZone.setVisibleLayers(PAGE_LAYERS);
     expect(await readsDuring(() => finishReads())).toEqual([]);
