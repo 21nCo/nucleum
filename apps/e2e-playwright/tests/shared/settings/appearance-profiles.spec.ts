@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { Resource } from "@nucleum/schema";
 import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
@@ -73,6 +73,47 @@ function appStyleOption(page: Page, style: string) {
   return page.locator(`[data-app-style-option="${style}"]`).first();
 }
 
+/** Returns the selected app style and a different one to switch to. */
+async function readAppStyles(page: Page) {
+  const originalStyle =
+    (await page
+      .locator('[data-testid="app-style-option"][aria-pressed="true"]')
+      .first()
+      .getAttribute("data-app-style-option")) ?? "boxed";
+  const otherStyle = originalStyle === "rounded" ? "boxed" : "rounded";
+  return { originalStyle, otherStyle };
+}
+
+async function saveNewProfile(page: Page, profiles: Locator, name: string) {
+  await profiles.getByTestId("appearance-profile-save-new").click();
+  await page.getByTestId("appearance-profile-name").fill(name);
+  await page.getByTestId("appearance-profile-name").press("Enter");
+}
+
+async function openProfileMenu(profiles: Locator, name: string) {
+  await profiles
+    .locator(`[data-profile-id]`)
+    .filter({ hasText: name })
+    .locator("..")
+    .getByTestId("appearance-profile-menu")
+    .click();
+}
+
+async function deleteProfile(page: Page, profiles: Locator, name: string) {
+  await openProfileMenu(profiles, name);
+  await page.locator('[data-context-menu-item-id="delete"]').click();
+}
+
+/** Selects the given app style again and closes Appearance. */
+async function restoreAppStyle(page: Page, style: string) {
+  await appStyleOption(page, style).click();
+  await expect(appStyleOption(page, style)).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await closeAppearance(page);
+}
+
 test.describe("settings - appearance profiles @settings", () => {
   test("save, modify, update, persist across reload, rename, and delete a profile", async ({
     page
@@ -82,21 +123,14 @@ test.describe("settings - appearance profiles @settings", () => {
     const name = `E2E profile ${Date.now()}`;
 
     let profiles = await openAppearanceProfiles(page);
-    const originalStyle =
-      (await page
-        .locator('[data-testid="app-style-option"][aria-pressed="true"]')
-        .first()
-        .getAttribute("data-app-style-option")) ?? "boxed";
-    const otherStyle = originalStyle === "rounded" ? "boxed" : "rounded";
+    const { originalStyle, otherStyle } = await readAppStyles(page);
 
     await profiles.getByTestId("appearance-profile-save-new").click();
     await page.getByTestId("appearance-profile-name").press("Escape");
     await expect(page.getByTestId("appearance-profile-name")).toBeHidden();
     await expect(profiles).toBeVisible();
 
-    await profiles.getByTestId("appearance-profile-save-new").click();
-    await page.getByTestId("appearance-profile-name").fill(name);
-    await page.getByTestId("appearance-profile-name").press("Enter");
+    await saveNewProfile(page, profiles, name);
     const chip = profiles
       .getByTestId("appearance-profile-option")
       .filter({ hasText: name });
@@ -131,12 +165,7 @@ test.describe("settings - appearance profiles @settings", () => {
     );
 
     const renamed = `${name} renamed`;
-    await profiles
-      .locator(`[data-profile-id]`)
-      .filter({ hasText: name })
-      .locator("..")
-      .getByTestId("appearance-profile-menu")
-      .click();
+    await openProfileMenu(profiles, name);
     await page.locator('[data-context-menu-item-id="rename"]').focus();
     await page.keyboard.press("Enter");
     const nameInput = page.getByTestId("appearance-profile-name");
@@ -176,13 +205,7 @@ test.describe("settings - appearance profiles @settings", () => {
     profiles = await reloadAppearanceProfiles(page);
     await expect(renamedChip).toHaveAttribute("aria-pressed", "true");
 
-    await profiles
-      .locator(`[data-profile-id]`)
-      .filter({ hasText: renamed })
-      .locator("..")
-      .getByTestId("appearance-profile-menu")
-      .click();
-    await page.locator('[data-context-menu-item-id="delete"]').click();
+    await deleteProfile(page, profiles, renamed);
     await expect(reloadedChip).toHaveCount(0);
     await expect(renamedChip).toHaveCount(0);
     await expectStoredAppearance(
@@ -194,12 +217,7 @@ test.describe("settings - appearance profiles @settings", () => {
     await reloadAppearanceProfiles(page);
     await expect(renamedChip).toHaveCount(0);
 
-    await appStyleOption(page, originalStyle).click();
-    await expect(appStyleOption(page, originalStyle)).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    await closeAppearance(page);
+    await restoreAppStyle(page, originalStyle);
   });
 
   test("command bar labels the applied profile and keeps unsaved edits when re-selected", async ({
@@ -210,16 +228,9 @@ test.describe("settings - appearance profiles @settings", () => {
     const name = `E2E cmd profile ${Date.now()}`;
 
     let profiles = await openAppearanceProfiles(page);
-    const originalStyle =
-      (await page
-        .locator('[data-testid="app-style-option"][aria-pressed="true"]')
-        .first()
-        .getAttribute("data-app-style-option")) ?? "boxed";
-    const otherStyle = originalStyle === "rounded" ? "boxed" : "rounded";
+    const { originalStyle, otherStyle } = await readAppStyles(page);
 
-    await profiles.getByTestId("appearance-profile-save-new").click();
-    await page.getByTestId("appearance-profile-name").fill(name);
-    await page.getByTestId("appearance-profile-name").press("Enter");
+    await saveNewProfile(page, profiles, name);
     const chip = profiles.getByTitle(name, { exact: true });
     await expect(chip).toHaveAttribute("aria-pressed", "true");
 
@@ -271,19 +282,8 @@ test.describe("settings - appearance profiles @settings", () => {
     );
     await expect(modifiedMessage).toBeVisible();
 
-    await profiles
-      .locator(`[data-profile-id]`)
-      .filter({ hasText: name })
-      .locator("..")
-      .getByTestId("appearance-profile-menu")
-      .click();
-    await page.locator('[data-context-menu-item-id="delete"]').click();
+    await deleteProfile(page, profiles, name);
     await expect(chip).toHaveCount(0);
-    await appStyleOption(page, originalStyle).click();
-    await expect(appStyleOption(page, originalStyle)).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    );
-    await closeAppearance(page);
+    await restoreAppStyle(page, originalStyle);
   });
 });
