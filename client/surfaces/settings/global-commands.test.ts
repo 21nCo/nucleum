@@ -103,13 +103,22 @@ describe("settingsCommands.switch_appearance_profile", () => {
   });
 
   it("moves the Applied badge when the applied profile changes while results are open", async () => {
-    render(AppearanceProfileSearchResultItem, {
-      item: { ...nightProfile, label: nightProfile.name }
-    });
-    const row = screen.getByTestId("appearance-profile-command-result");
-    expect(within(row).getAllByText("Night").length).toBeGreaterThan(0);
-    expect(within(row).getByText("Applied")).toBeTruthy();
-    expect(row.getAttribute("data-applied")).toBe("true");
+    for (const profile of [defaultProfile, nightProfile]) {
+      render(AppearanceProfileSearchResultItem, {
+        item: { ...profile, label: profile.name }
+      });
+    }
+    const [defaultRow, nightRow] = screen.getAllByTestId(
+      "appearance-profile-command-result"
+    );
+    expect(within(defaultRow).getAllByText("Default").length).toBeGreaterThan(
+      0
+    );
+    expect(within(defaultRow).queryByText("Applied")).toBeNull();
+    expect(defaultRow.getAttribute("data-applied")).toBe("false");
+    expect(within(nightRow).getAllByText("Night").length).toBeGreaterThan(0);
+    expect(within(nightRow).getByText("Applied")).toBeTruthy();
+    expect(nightRow.getAttribute("data-applied")).toBe("true");
 
     mocks.appearanceProfiles.set({
       profiles: [defaultProfile, nightProfile],
@@ -117,7 +126,9 @@ describe("settingsCommands.switch_appearance_profile", () => {
       isModified: false
     });
     await tick();
-    expect(within(row).queryByText("Applied")).toBeNull();
-    expect(row.getAttribute("data-applied")).toBe("false");
+    expect(within(nightRow).queryByText("Applied")).toBeNull();
+    expect(nightRow.getAttribute("data-applied")).toBe("false");
+    expect(within(defaultRow).getByText("Applied")).toBeTruthy();
+    expect(defaultRow.getAttribute("data-applied")).toBe("true");
   });
 });

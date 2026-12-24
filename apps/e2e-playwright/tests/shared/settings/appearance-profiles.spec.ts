@@ -46,6 +46,7 @@ async function expectStoredAppearance(
             ) as ({ name: string } | null)[];
             return {
               appStyle: stored?.appearance?.appStyle,
+              darkAppStyle: stored?.appearance?.darkAppStyle,
               profileNames: profiles.flatMap((profile) => profile?.name ?? [])
             };
           },
@@ -82,6 +83,17 @@ async function readAppStyles(page: Page) {
       .getAttribute("data-app-style-option")) ?? "boxed";
   const otherStyle = originalStyle === "rounded" ? "boxed" : "rounded";
   return { originalStyle, otherStyle };
+}
+
+/**
+ * Names the stored field the visible app style selector edits: dark mode has
+ * its own once it is set apart from light mode.
+ */
+async function readEditedAppStyleField(page: Page) {
+  const isEditingDark = await page
+    .getByTestId("color-scheme-dark-picker")
+    .isVisible();
+  return isEditingDark ? "darkAppStyle" : "appStyle";
 }
 
 async function saveNewProfile(page: Page, profiles: Locator, name: string) {
@@ -229,6 +241,7 @@ test.describe("settings - appearance profiles @settings", () => {
 
     let profiles = await openAppearanceProfiles(page);
     const { originalStyle, otherStyle } = await readAppStyles(page);
+    const styleField = await readEditedAppStyleField(page);
 
     await saveNewProfile(page, profiles, name);
     const chip = profiles.getByTitle(name, { exact: true });
@@ -242,7 +255,10 @@ test.describe("settings - appearance profiles @settings", () => {
     await expect(modifiedMessage).toBeVisible();
     await expectStoredAppearance(
       page,
-      { appStyle: otherStyle, profileNames: expect.arrayContaining([name]) },
+      {
+        [styleField]: otherStyle,
+        profileNames: expect.arrayContaining([name])
+      },
       "The new profile and the unsaved app style should be stored"
     );
     await reloadAppearanceProfiles(page);
