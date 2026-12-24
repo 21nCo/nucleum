@@ -3,9 +3,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { evaluate } from "../../utils/github-expression";
 
 type Workflow = {
   concurrency: { group: string; queue?: string; "cancel-in-progress"?: boolean };
@@ -270,11 +270,7 @@ describe("coordinated dev rollout order", () => {
 
   it("queues dev runs behind the rollout lock and keeps pre and live dispatches off it", () => {
     const lock = (workflow: Workflow, eventName: string, ref: string, inputs: Record<string, unknown> = {}) =>
-      runInNewContext(workflow.concurrency.group.replace(/^\$\{\{|\}\}$/g, ""), {
-        github: { event_name: eventName, ref, run_id: "42" },
-        inputs,
-        format: (template: string, value: string) => template.replace("{0}", value)
-      });
+      evaluate(workflow.concurrency.group, { github: { event_name: eventName, ref, run_id: "42" }, inputs });
 
     expect(lock(account, "push", "refs/heads/dev")).toBe("nucleum-dev-rollout");
     for (const [workflow, release, ownGroup] of [

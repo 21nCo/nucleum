@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { evaluate, type GitHubExpressionContext as Context } from "../utils/github-expression";
 
 type Step = { name?: string; if?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> };
 type Job = {
@@ -21,7 +22,6 @@ type Workflow = {
   env?: Record<string, string>;
   jobs: Record<string, Job>;
 };
-type Context = { github: Record<string, unknown>; vars: Record<string, string>; matrix?: Record<string, unknown> };
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path: string) => parse(readFileSync(join(root, path), "utf8")) as Workflow;
@@ -47,20 +47,6 @@ const mergeNames = [
   "SDK release dry-run",
   "Architecture report / Reliability and privacy"
 ];
-
-/** Evaluates the subset of GitHub expressions these workflows use; a missing property is an empty string. */
-function evaluate(expression: string, context: Context): unknown {
-  const lookup = (path: string) =>
-    path.split(".").reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], context) ?? "";
-  const format = (text: string, ...values: unknown[]) =>
-    text.replace(/\{(\d)\}/g, (_, index) => String(values[Number(index)]));
-  const source = expression
-    .replace(/^\$\{\{|\}\}$/g, "")
-    .replace(/'[^']*'|\b(?:github|vars|matrix)(?:\.\w+)+/g, (token) =>
-      token.startsWith("'") ? token : `lookup("${token}")`
-    );
-  return new Function("lookup", "format", `return (${source});`)(lookup, format);
-}
 
 const pullRequest = (action: string, base = "dev", head = "21nCo/nucleum") => ({
   event_name: "pull_request",

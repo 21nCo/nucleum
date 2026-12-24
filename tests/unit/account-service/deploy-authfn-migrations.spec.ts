@@ -7,38 +7,48 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const serviceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../services/account");
 
+const workflowEnv = {
+  GITHUB_ACTIONS: "true",
+  GITHUB_REF: "refs/heads/dev",
+  GITHUB_SHA: "test-dev-commit",
+  GITHUB_WORKFLOW_REF: "test-owner/test-repo/.github/workflows/account-service-deploy.yml@refs/heads/dev",
+  CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+  CLOUDFLARE_API_TOKEN: "test-api-token"
+};
+
 /**
- * Runs `scripts/deploy.mjs` with stub `git`, `npm` and `wrangler` executables
- * first on PATH. A real dev deploy runs as the coordinated workflow does: the
- * migrate phase, then the workers phase if it succeeded. Dry runs, pre and live
- * are one call without a phase.
- * The `npm` and `wrangler` stubs record their arguments and the database URL
- * they received, and exit 1 when their arguments contain `STUB_FAIL`.
+ * Runs `scripts/deploy.mjs` once with stub `git`, `npm` and `wrangler`
+ * executables first on PATH. The `npm` and `wrangler` stubs record their
+ * arguments and the database URL they received, and exit 1 when their arguments
+ * contain `STUB_FAIL`.
  */
-function deploy(binDir: string, args: string[], env: Record<string, string>) {
-  const run = (phase: string[]) => spawnSync(process.execPath, ["scripts/deploy.mjs", ...args, ...phase], {
+function runDeployScript(binDir: string, args: string[], env: Record<string, string>) {
+  const result = spawnSync(process.execPath, ["scripts/deploy.mjs", ...args], {
     cwd: serviceRoot,
     encoding: "utf8",
     env: {
       PATH: `${binDir}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}/usr/bin:/bin`,
       CI: "true",
-      GITHUB_ACTIONS: "true",
-      GITHUB_REF: "refs/heads/dev",
-      GITHUB_SHA: "test-dev-commit",
-      GITHUB_WORKFLOW_REF: "test-owner/test-repo/.github/workflows/account-service-deploy.yml@refs/heads/dev",
-      CLOUDFLARE_ACCOUNT_ID: "test-account-id",
-      CLOUDFLARE_API_TOKEN: "test-api-token",
       ACCOUNT_DEV_SECRETS_STORE_ID: "test-secrets-store-id",
       STUB_LOG: path.join(binDir, "calls.log"),
       ...env
     }
   });
-  const phased = args[0] === "dev" && !args.includes("--dry-run");
-  let result = run(phased ? ["--phase=migrate"] : []);
-  if (phased && result.status === 0) result = run(["--phase=workers"]);
   const logFile = path.join(binDir, "calls.log");
   const calls = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean) : [];
   return { ...result, calls };
+}
+
+/**
+ * Runs a real dev deploy as the coordinated workflow does: the migrate phase,
+ * then the workers phase if it succeeded. Dry runs, pre and live are one call
+ * without a phase or any workflow variables.
+ */
+function deploy(binDir: string, args: string[], env: Record<string, string>) {
+  if (args[0] !== "dev" || args.includes("--dry-run")) return runDeployScript(binDir, args, env);
+  const phase = (name: string) => runDeployScript(binDir, [...args, `--phase=${name}`], { ...workflowEnv, ...env });
+  const migrated = phase("migrate");
+  return migrated.status === 0 ? phase("workers") : migrated;
 }
 
 const databaseEnv = {
@@ -148,5 +158,46 @@ describe.skipIf(process.platform === "win32")("account deploy AuthFn migrations"
     expect(result.status).not.toBe(0);
     expect(result.calls.filter((call) => call.startsWith("npm run billfn:migrate"))).toHaveLength(1);
     expect(result.calls.some((call) => call.startsWith("wrangler"))).toBe(false);
+  });
+
+  it.each([
+    ["on a local machine", {}],
+    ["in the coordinated workflow", workflowEnv]
+  ])("refuses a real dev deploy without a phase %s", (_scenario, env) => {
+    const result = runDeployScript(binDir, ["dev", "--regions=insouth,useast"], { ...databaseEnv, ...env });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Dev account deploys run only as --phase=migrate|workers");
+    expect(result.calls).toEqual([]);
+  });
+
+  it("builds a dev dry run without workflow variables", () => {
+    const result = runDeployScript(binDir, ["dev", "--regions=insouth", "--dry-run"], {});
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toEqual([
+      expect.stringMatching(/^npm run build /),
+      expect.stringMatching(/^wrangler deploy .*--env dev-lookup --dry-run /),
+      expect.stringMatching(/^wrangler deploy .*--env dev-insouth --dry-run /)
+    ]);
+  });
+
+  it.each([
+    ["pre", ["datafn:migrate", "authfn:migrate"]],
+    ["live", ["datafn:migrate", "authfn:migrate", "billfn:migrate"]]
+  ])("migrates and deploys %s in one call without a phase or workflow variables", (environment, histories) => {
+    const result = runDeployScript(binDir, [environment, "--regions=insouth"], {
+      ...databaseEnv,
+      TODO_LIVE_INSOUTH_HYPERDRIVE_ID: "test-insouth-account",
+      TODO_LIVE_INSOUTH_SYNC_HYPERDRIVE_ID: "test-insouth-sync"
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.calls).toEqual([
+      ...histories.map((history) => expect.stringContaining(`npm run ${history} `)),
+      expect.stringMatching(/^npm run build /),
+      expect.stringMatching(new RegExp(`^wrangler deploy .*--env ${environment}-lookup `)),
+      expect.stringMatching(new RegExp(`^wrangler deploy .*--env ${environment}-insouth `))
+    ]);
   });
 });

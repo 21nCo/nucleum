@@ -417,13 +417,12 @@ Because the local Workers read the dev regional databases, those databases
 must already carry the AuthFn schema of your checkout. A deploy to dev applies
 the committed history; when your branch adds AuthFn migrations that dev has
 not received yet (for example new two-factor columns), queries against the
-older schema fail. Apply the additive history to a dev region first with
-`DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> npm --workspace
-@21n/account-service run authfn:migrate`, or merge the migration to `dev` and
-let the [coordinated rollout](#coordinated-dev-rollout) finish, before running
-`dev:worker:*`. When that dev database is reached through a pinned CA, also
-set `AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the
-region's `AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does.
+older schema fail. Merge the migration to `dev` and let the
+[coordinated rollout](#coordinated-dev-rollout) finish before running
+`dev:worker:*`. Do not run `authfn:migrate` against a dev region yourself. To
+try an unmerged migration, apply it to your own local database with
+`authfn:migrate:local` and use the
+[local single-region backend](#local-app-against-local-single-region-backend).
 
 Those resources live in the 21n-dev account, so the local Workers need
 `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID`. The script
@@ -668,8 +667,8 @@ Worker can reach it, so the script runs a token-guarded relay Worker on
 loopback through `wrangler dev --remote` for the length of the run; nothing is
 deployed. It takes the same Cloudflare credentials as `dev:worker:*`. For a dev
 database reached through a pinned CA, also set
-`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM`, as for
-`authfn:migrate`. Without
+`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the region's
+`AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does. Without
 `--environment` the script writes to the DynamoDB table in
 `AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
 only, and running it again changes nothing. `conflicts` counts users whose
@@ -735,6 +734,11 @@ approval, in this order:
    Remove Workers edit access from every other member and token. The remaining
    holders can still bypass this workflow until local remote development moves to
    a separate account.
+
+The cutover does not cover the databases. Anyone holding a dev database URL can
+still run a migration script directly, so do not use those URLs for migrations
+that the workflow applies. FileFn migrations are not part of the rollout and are
+still applied by hand, as described under [Files](#files).
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it
