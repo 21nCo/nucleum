@@ -48,6 +48,8 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore } from "@datafn/svelte";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   type RecordItem =
     | INodeThumb
     | ICollection
@@ -86,6 +88,7 @@
     visibleProps?: IProperty[];
     onClick?: ((event: CustomEvent<RecordItem>) => void) | undefined;
   } = $props();
+  const isVisible = resolveHostVisibility();
   let parentBgIndex = 1;
   let multiSelectContext = $derived({
     resource,
@@ -104,18 +107,25 @@
   );
   const collectionCountsStore = $derived.by(() =>
     toSvelteDataStore(
-      datafn.relationCountsSignal(
+      signalWhileVisible(
+        () =>
+          datafn.relationCountsSignal(
+            {
+              resource: Resource.collection,
+              relation: "items",
+              ids: collectionIds,
+              targetFilters: {
+                isArchived: { $ne: true },
+                trashedAt: { $is_null: true },
+                isAncestorInactive: { $ne: true }
+              }
+            },
+            datafnHeavyComputedSignalOptions
+          ),
         {
-          resource: Resource.collection,
-          relation: "items",
-          ids: collectionIds,
-          targetFilters: {
-            isArchived: { $ne: true },
-            trashedAt: { $is_null: true },
-            isAncestorInactive: { $ne: true }
-          }
-        },
-        datafnHeavyComputedSignalOptions
+          isVisible,
+          resources: [Resource.collection, Resource.node, Resource.objective]
+        }
       ),
       { initialData: {} }
     )

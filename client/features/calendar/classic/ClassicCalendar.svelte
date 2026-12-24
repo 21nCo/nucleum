@@ -26,6 +26,9 @@
   import YearView from "@nucleum/features/calendar/classic/YearView.svelte";
   import { toSvelteStore } from "@datafn/svelte";
   import { untrack } from "svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   import {
     areIndicatorDataEqual,
     createClassicCalendarIndicatorSignal,
@@ -40,6 +43,7 @@
     selectedView?: TimeScaleUnit;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   let selectedDate = $state(new Date());
   setControlScaleStep(1);
   let selectedScale = $state<TimeScaleUnit>(TimeScaleUnit.DAY);
@@ -103,11 +107,18 @@
     const resources = resourcesForIndicators;
     return toSvelteStore(
       () =>
-        createClassicCalendarIndicatorSignal({
-          resources,
-          date,
-          scale
-        }),
+        signalWhileVisible(
+          () =>
+            createClassicCalendarIndicatorSignal({
+              resources,
+              date,
+              scale
+            }),
+          {
+            isVisible,
+            resources: [Resource.task, Resource.session, Resource.node]
+          }
+        ),
       {
         initialData: [],
         defer: { strategy: "idle", delayMs: 500 },

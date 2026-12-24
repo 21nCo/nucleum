@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { canStarLibraryResource, createLibraryQuery } from "./library-query";
+  import {
+    canStarLibraryResource,
+    createLibraryQuery,
+    resolveLibraryReadResources
+  } from "./library-query";
   import { readable } from "svelte/store";
   import {
     LIBRARY_DEFAULT_SUBTYPE,
@@ -82,8 +86,11 @@
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
   import {
     createPagedListStore,
+    mergePagedRecords,
     PAGED_LIST_PAGE_SIZE
   } from "@nucleum/datafn/paged-list.store";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     resource,
@@ -103,6 +110,7 @@
     onSubTypeChange?: (subType: string) => void;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -127,6 +135,7 @@
   let resolvedSearchSignature = $state("");
   let loadMoreMarker = $state<HTMLDivElement | undefined>(undefined);
   let isLoadMoreVisible = $state(false);
+  let isSearchOutdated = false;
 
   const {
     queryLibraryRecords,
@@ -189,10 +198,18 @@
   }));
   const recordStore = $derived.by(() =>
     toSvelteStore(
-      datafn.table(listQuery.resource).signal({
-        ...listRequest,
-        limit: PAGED_LIST_PAGE_SIZE
-      }),
+      signalWhileVisible(
+        () =>
+          datafn.table(listQuery.resource).signal({
+            ...listRequest,
+            limit: PAGED_LIST_PAGE_SIZE
+          }),
+        {
+          isVisible,
+          resources: resolveLibraryReadResources(listQuery.resource),
+          isCatchUpReported: true
+        }
+      ),
       { initialData: [] as any[] }
     )
   );
@@ -211,10 +228,19 @@
       }
     });
   });
+  /**
+   * The later pages are re-read once the first page has finished refreshing,
+   * so a list that catches up on return reads each of them once.
+   */
   $effect(() => {
-    if (isCustom) return;
+    if (isCustom || $recordStore.refreshing) return;
     recordPager.setFirstPage($recordStore.data ?? []);
   });
+  const pagedRecords = $derived(
+    $recordStore.refreshing
+      ? mergePagedRecords($recordStore.data ?? [], $recordPager.items)
+      : $recordPager.items
+  );
   /**
    * Loads the next page while the load-more marker is on screen, once the
    * first page and any page in flight have finished loading and more may
@@ -226,6 +252,7 @@
   $effect(() => {
     if (
       !isLoadMoreVisible ||
+      !$isVisible ||
       isCustom ||
       isSearchActive ||
       $recordStore.loading ||
@@ -256,15 +283,22 @@
     !canStarLibraryResource(listQuery.resource)
       ? readable({ data: [] as any[] })
       : toSvelteStore(
-          datafn.table(listQuery.resource).signal({
-            select: resolveExpandedSelect(listQuery.resource),
-            filters: {
-              ...listQuery.filters,
-              isStarred: true
-            },
-            metadata: resolveQueryMetadata(),
-            sort: resolveSort(listQuery.resource)
-          }),
+          signalWhileVisible(
+            () =>
+              datafn.table(listQuery.resource).signal({
+                select: resolveExpandedSelect(listQuery.resource),
+                filters: {
+                  ...listQuery.filters,
+                  isStarred: true
+                },
+                metadata: resolveQueryMetadata(),
+                sort: resolveSort(listQuery.resource)
+              }),
+            {
+              isVisible,
+              resources: resolveLibraryReadResources(listQuery.resource)
+            }
+          ),
           { initialData: [] as any[] }
         )
   );
@@ -272,14 +306,18 @@
   /** Counted by DataFn (count: true) rather than by downloading every row. */
   const countStore = $derived.by(() =>
     toSvelteStore(
-      datafn.resourceCountsSignal(
-        {
-          resources: [countQuery.resource],
-          queriesByResource: {
-            [countQuery.resource]: resolveCountQuery(countQuery.filters)
-          }
-        },
-        datafnHeavyComputedSignalOptions
+      signalWhileVisible(
+        () =>
+          datafn.resourceCountsSignal(
+            {
+              resources: [countQuery.resource],
+              queriesByResource: {
+                [countQuery.resource]: resolveCountQuery(countQuery.filters)
+              }
+            },
+            datafnHeavyComputedSignalOptions
+          ),
+        { isVisible, resources: [countQuery.resource] }
       ),
       { initialData: {} as Record<string, number> }
     )
@@ -289,7 +327,7 @@
       ? isSearchResultPending
         ? []
         : data
-      : normalizeLibraryRecords($recordPager.items)
+      : normalizeLibraryRecords(pagedRecords)
   );
   const displayedStarredData = $derived(
     isSearchActive
@@ -403,16 +441,16 @@
     pageSub = page.subscribe(async (p) => {
       let isRefreshNeeded = false;
       if (p.url.searchParams.get(AppSearchParam.STARRED)) {
+        isRefreshNeeded = !isStarFilterSelected;
         isStarFilterSelected = true;
-        isRefreshNeeded = true;
       } else if (isStarFilterSelected) {
         isStarFilterSelected = false;
         isRefreshNeeded = true;
       }
 
       if (p.url.searchParams.get(AppSearchParam.ARCHIVED)) {
+        isRefreshNeeded ||= !isArchivedFilterSelected;
         isArchivedFilterSelected = true;
-        isRefreshNeeded = true;
       } else if (isArchivedFilterSelected) {
         isArchivedFilterSelected = false;
         isRefreshNeeded = true;
@@ -425,7 +463,8 @@
         event.resource === signalResource &&
         isSearchActive
       ) {
-        refresh();
+        if ($isVisible) refresh();
+        else isSearchOutdated = true;
       }
     });
   });
@@ -482,7 +521,17 @@
     }
   }
 
-  async function refresh(isPagination?: boolean) {
+  $effect(() => {
+    if (!$isVisible || !isSearchOutdated) return;
+    isSearchOutdated = false;
+    if (untrack(() => isSearchActive)) untrack(() => refresh(false, true));
+  });
+
+  /**
+   * Reloads the list, or loads its next page. With `isInPlace` a search keeps
+   * its results on screen until the new ones arrive, as many as it shows.
+   */
+  async function refresh(isPagination?: boolean, isInPlace = false) {
     if (isCustom) return;
     if (!isSearchActive) {
       if (isPagination) recordPager.loadMore();
@@ -513,7 +562,7 @@
       resolvedSearchSignature = requestedSearchSignature;
       return;
     }
-    if (isPagination !== true) {
+    if (isPagination !== true && !isInPlace) {
       isRefreshing = true;
       data = [];
     }
@@ -522,7 +571,7 @@
       const newData = await queryLibraryRecords({
         filters,
         searchQuery: requestedSearchQuery,
-        limit: 50,
+        limit: isInPlace ? Math.max(50, data.length) : 50,
         offset: isPagination ? data.length : 0,
         signal
       });

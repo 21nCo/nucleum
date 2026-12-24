@@ -20,6 +20,8 @@
   import { rootNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore, toSvelteStore } from "@datafn/svelte";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   import { properCase } from "@21n/shared-utils/text.utils";
 
   type ActivityLog = {
@@ -46,6 +48,7 @@
   type LabelRecordById = Record<string, LabelRecord>;
 
   let { date }: { date: Date } = $props();
+  const isVisible = resolveHostVisibility();
   const dayDate = $derived(
     new Date(date.getFullYear(), date.getMonth(), date.getDate())
   );
@@ -56,47 +59,89 @@
   const focusSessionStore = $derived.by(() =>
     toSvelteStore<any[]>(
       isFocusProduct
-        ? datafn.sessionLog.signal({
-            temporal: time.day("startUnix", dayDate),
-            select: ["*", "objective.*", "task.*", "session.*"],
-            sort: ["-startUnix"]
-          })
+        ? signalWhileVisible<any>(
+            () =>
+              datafn.sessionLog.signal({
+                temporal: time.day("startUnix", dayDate),
+                select: ["*", "objective.*", "task.*", "session.*"],
+                sort: ["-startUnix"]
+              }),
+            {
+              isVisible,
+              resources: [
+                Resource.sessionLog,
+                Resource.objective,
+                Resource.task,
+                Resource.session
+              ]
+            }
+          )
         : datafn.emptySignal([]),
       { initialData: [] }
     )
   );
   const createdActivityStore = $derived.by(() =>
-    toSvelteStore(createCreatedActivitySignal(dayDate), { initialData: [] })
+    toSvelteStore(
+      signalWhileVisible(() => createCreatedActivitySignal(dayDate), {
+        isVisible,
+        resources: resolveCreatedActivityResources()
+      }),
+      { initialData: [] }
+    )
   );
   const deletedActivityStore = $derived.by(() =>
-    toSvelteStore(createDeletedActivitySignal(dayDate), { initialData: [] })
+    toSvelteStore(
+      signalWhileVisible(() => createDeletedActivitySignal(dayDate), {
+        isVisible,
+        resources: resolveCreatedActivityResources()
+      }),
+      { initialData: [] }
+    )
   );
   const accessLogStore = $derived.by(() =>
     toSvelteStore<AccessLogRecord[]>(
-      datafn.accessLog.signal({
-        temporal: time.day("createdAt", dayDate),
-        sort: ["-createdAt"]
-      }),
+      signalWhileVisible<any>(
+        () =>
+          datafn.accessLog.signal({
+            temporal: time.day("createdAt", dayDate),
+            sort: ["-createdAt"]
+          }),
+        { isVisible, resources: [Resource.accessLog] }
+      ),
       { initialData: [] }
     )
   );
   const accessLogLabelStore = $derived.by(() =>
     toSvelteDataStore(
-      datafn.recordsByIdsSignal({
-        ids: resolveAccessLogResourceIds($accessLogStore.data),
-        selectByResource: {
-          [Resource.collection]: ["id", "label"],
-          [Resource.event]: ["id", "label", "event"],
-          [Resource.node]: ["id", "label"],
-          [Resource.objective]: ["id", "label"],
-          [Resource.space]: ["id", "label"],
-          [Resource.task]: ["id", "label"]
-        },
-        metadata: {
-          includeArchived: true,
-          includeTrashed: true
+      signalWhileVisible<any>(
+        () =>
+          datafn.recordsByIdsSignal({
+            ids: resolveAccessLogResourceIds($accessLogStore.data),
+            selectByResource: {
+              [Resource.collection]: ["id", "label"],
+              [Resource.event]: ["id", "label", "event"],
+              [Resource.node]: ["id", "label"],
+              [Resource.objective]: ["id", "label"],
+              [Resource.space]: ["id", "label"],
+              [Resource.task]: ["id", "label"]
+            },
+            metadata: {
+              includeArchived: true,
+              includeTrashed: true
+            }
+          }),
+        {
+          isVisible,
+          resources: [
+            Resource.collection,
+            Resource.event,
+            Resource.node,
+            Resource.objective,
+            Resource.space,
+            Resource.task
+          ]
         }
-      }),
+      ),
       { initialData: {} as LabelRecordById }
     )
   );

@@ -25,6 +25,20 @@ export function canStarLibraryResource(resource: Resource | string) {
   );
 }
 
+/**
+ * Resources whose changes re-run a library list of `resource`: its own and
+ * the related ones `resolveExpandedSelect` reads.
+ */
+export function resolveLibraryReadResources(resource: Resource): Resource[] {
+  if (resource === Resource.collection)
+    return [resource, Resource.property, Resource.view];
+  if (resource === Resource.node)
+    return [resource, Resource.file, Resource.collection];
+  if (resource === Resource.objective) return [resource, Resource.task];
+  if (resource === Resource.task) return [resource, Resource.objective];
+  return [resource];
+}
+
 /** Live view inputs keep reactive query policy owned by the library surface. */
 interface LibraryQueryContext {
   readonly resource: Resource;
