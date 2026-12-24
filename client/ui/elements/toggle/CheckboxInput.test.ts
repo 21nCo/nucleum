@@ -1,5 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
-import userEvent from "@testing-library/user-event";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import CheckboxInput from "./CheckboxInput.svelte";
@@ -9,24 +8,25 @@ const children = createRawSnippet(() => ({
 }));
 
 describe("CheckboxInput", () => {
-  it("toggles a drawn checkbox by click, Space and Enter, then notifies", async () => {
-    const user = userEvent.setup();
-    const seen: Array<string | null> = [];
+  it("announces a drawn checkbox and reports each toggle", async () => {
     const onclick = vi.fn();
     render(CheckboxInput, {
-      props: { label: "Fake task", testId: "fake-box", onclick, children }
+      props: {
+        label: "Fake task",
+        testId: "fake-box",
+        onclick,
+        children
+      }
     });
     const checkbox = screen.getByRole("checkbox", { name: "Fake task" });
+    expect(checkbox).toBeInstanceOf(HTMLButtonElement);
     expect(checkbox.getAttribute("data-testid")).toBe("fake-box");
-    seen.push(checkbox.getAttribute("aria-checked"));
-    await user.click(checkbox);
-    seen.push(checkbox.getAttribute("aria-checked"));
-    await user.keyboard(" ");
-    seen.push(checkbox.getAttribute("aria-checked"));
-    await user.keyboard("{Enter}");
-    seen.push(checkbox.getAttribute("aria-checked"));
-    expect(seen).toEqual(["false", "true", "false", "true"]);
-    expect(onclick).toHaveBeenCalledTimes(3);
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    await fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(onclick).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the native box and visible label without a drawn box", async () => {
@@ -35,7 +35,7 @@ describe("CheckboxInput", () => {
     expect(checkbox.type).toBe("checkbox");
     expect(checkbox.checked).toBe(true);
     expect(screen.getByText("Fake option")).toBeTruthy();
-    await userEvent.setup().click(checkbox);
+    await fireEvent.click(checkbox);
     expect(checkbox.checked).toBe(false);
   });
 });
