@@ -30,6 +30,7 @@ import {
   CaptureMethod,
   type IActiveCapture,
   type ICapture,
+  type ICaptureFile,
   type ICaptureLink,
   type IPasteCaptureData
 } from "@nucleum/features/memory/capture/capture.type";
@@ -106,6 +107,7 @@ import {
 } from "@nucleum/features/memory/capture/clipboard-content";
 import {
   insertCapturedNodes,
+  NoteNotStoredError,
   persistContentLinks
 } from "@nucleum/features/memory/capture/capture-persistence";
 
@@ -386,6 +388,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       void this.persistContent();
     } catch (e) {
       logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      if (e instanceof NoteNotStoredError) {
+        toasts.error("Failed to paste. Please try again.");
+      }
     } finally {
       this.update((store) => ({
         ...store,
@@ -398,7 +403,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Shows a stored draft. It starts a new draft version, so its first failed
-   * save is shown even when an earlier failure was.
+   * save is shown even when an earlier failure was. A recording that was not
+   * saved yet is shown again, so it can still be saved.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
@@ -406,6 +412,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return {
         ...store,
         ...draft,
+        ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
         refreshId: new Date().getTime()
       };
@@ -533,9 +540,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Notes: isAvoidSaveLeaks is used to prevent save after delete action of capture. This is happening when using shortcut to save which is in turn triggering keyboard events -> onContentChange -> persist or persistLabel.
    *
-   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that.
+   * A failed save is logged and never rejects. Typing saves again and again, so the error shows once until a save succeeds. A save that fails after the draft was saved, reset or loaded again is only logged, also when it was scheduled before that. So is one with `isErrorShown`, when the user was just told that the note was not saved.
    */
-  async persistContent(version = this.draftVersion) {
+  async persistContent(version = this.draftVersion, isErrorShown = false) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
     try {
@@ -550,6 +557,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     } catch (error) {
       this.logDraftFailure("persistContent", error);
       if (version !== this.draftVersion || this.isContentFailureShown) return;
+      if (isErrorShown) return;
       this.isContentFailureShown = true;
       toasts.error("Draft not saved. Keep this open and try again.");
     }
@@ -587,12 +595,48 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
+   * Shows and logs that the note was not stored. Returns false, without doing
+   * either, for any other error.
+   */
+  reportNoteNotStored(
+    error: unknown,
+    message = "Note not saved. Keep this open and try again."
+  ) {
+    if (!(error instanceof NoteNotStoredError)) return false;
+    this.logDraftFailure("save", error);
+    toasts.error(message);
+    return true;
+  }
+
+  /**
+   * Whether the capture view in use saves its own recording, photo or files.
+   * Saving the empty text instead would close Capture and lose them.
+   */
+  private hasOwnSave() {
+    return [
+      CaptureMethod.AUDIO,
+      CaptureMethod.CAMERA,
+      CaptureMethod.UPLOAD
+    ].some((method) => method === this.get().method);
+  }
+
+  /**
    * Saves the markdown capture. `source` is the Capture that saves it, the
-   * only surface the save closes.
+   * only surface the save closes. Returns false when the store did not take the
+   * note, or when a recording, photo or file is being captured: Capture then
+   * keeps its content and the draft, and the caller must not reset it.
    */
   async save(params?: { source?: CaptureSaveSource }) {
+    if (this.hasOwnSave()) return false;
     this.setIsSaving(true);
-    await this.saveMarkdownCapture(params);
+    try {
+      await this.saveMarkdownCapture(params);
+    } catch (error) {
+      if (!this.reportNoteNotStored(error)) throw error;
+      this.setIsSaving(false);
+      void this.persistContent(this.draftVersion, true);
+      return false;
+    }
     const val = this.get();
     if (val.bulkQueryParam === "true" && val.linkQueryParam) {
       await this.setTypeFromLinkParam(val.linkQueryParam);
@@ -605,8 +649,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       });
     }
     this.setIsSaving(false);
+    return true;
   }
 
+  /**
+   * Saves the picked file. Returns false when the store did not take its note;
+   * a refused photo returns to the text, since the camera input has closed.
+   */
   async handleCapture(event: Event, params?: { source?: CaptureSaveSource }) {
     logger.log({ at: "Capture.svelte - handleCapture", event });
     try {
@@ -617,7 +666,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         if (file) {
           await this.saveFile(file, undefined, { source: params?.source });
           this.setIsSaving(false);
-          return;
+          return true;
         }
       } else {
         logger.log({
@@ -625,9 +674,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         });
       }
     } catch (e) {
-      logger.error({ at: "Capture.svelte - handleCapture", error: e });
       this.setIsSaving(false);
+      const message = "File not saved. Please add it again.";
+      if (this.reportNoteNotStored(e, message)) {
+        if (this.get().method === CaptureMethod.CAMERA) {
+          this.update((prev) => ({ ...prev, method: CaptureMethod.MARKDOWN }));
+        }
+        return false;
+      }
+      logger.error({ at: "Capture.svelte - handleCapture", error: e });
     }
+    return true;
   }
 
   addMentionLink(
@@ -869,15 +926,31 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     return result;
   }
 
-  async saveMarkdownFromMdFiles(files: File[]) {
-    const results = await Promise.all(
-      files.map((file) => this.saveMarkdownFromMdFile(file))
-    );
-    return results.map((x) => x?.[0]);
+  private async saveMarkdownFileOnce(item: ICaptureFile) {
+    if (item.savedNode) return item.savedNode;
+    const result = await this.saveMarkdownFromMdFile(item.file);
+    item.savedNode = result?.[0];
+    return item.savedNode;
   }
 
+  /** Reports files that could not be read or uploaded, which stay selected. */
+  private isEveryFileSaved(files: ICaptureFile[]) {
+    const missing = files.filter((x) => x.contentType && !x.savedNode);
+    if (missing.length === 0) return true;
+    logger.error({
+      at: "CaptureStore.saveMultipleFiles",
+      missing: missing.length
+    });
+    toasts.error("Something went wrong. Please try again later.");
+    return false;
+  }
+
+  /**
+   * Saves each file as its own note. Outside a note, resolves to undefined and
+   * keeps Capture open when a file was not saved.
+   */
   async saveMultipleFiles(
-    files: { file: File; contentType: NodeType }[],
+    files: ICaptureFile[],
     params?: {
       isEmbedContext?: boolean;
       creationContext?: IRecordId;
@@ -892,16 +965,22 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
       ) {
-        const result = await this.saveMarkdownFromMdFiles(
-          files.map((x) => x.file)
+        const saves = await Promise.allSettled(
+          files.map((item) => this.saveMarkdownFileOnce(item))
         );
+        const refused = saves.find((save) => save.status === "rejected");
+        if (refused) throw refused.reason;
+        if (!this.isEveryFileSaved(files)) return;
+        const result = files.map((item) => item.savedNode);
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
         });
         return result;
       }
-      let nodes: INodeCapture<IMediaNode>[] = [];
+      const pending: { item: ICaptureFile; node: INodeCapture<IMediaNode> }[] =
+        [];
+      const mediaNodesResult: { id: IRecordId }[] = [];
       let mdNodesResult: any[] = [];
       const captureStore = this.get();
       const collections = params?.isEmbedContext
@@ -922,8 +1001,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           item.contentType === NodeType.NODULAR_MARKDOWN &&
           !params?.isEmbedContext
         ) {
-          const result = await this.saveMarkdownFromMdFile(item.file);
-          mdNodesResult.push(result?.[0]);
+          mdNodesResult.push(await this.saveMarkdownFileOnce(item));
+          continue;
+        }
+        if (item.savedNode) {
+          mediaNodesResult.push(item.savedNode);
           continue;
         }
         const response = await fileUpload.uploadFileV2(
@@ -955,14 +1037,18 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             ? (params?.creationContext ?? this.get().nodeId)
             : undefined
         } as INodeCapture<IMediaNode>;
-        nodes.push(node);
+        pending.push({ item, node });
       }
-      const mediaNodesResult = await insertCapturedNodes(nodes, {
-        context: captureAction
-      });
-      const result = [...(mediaNodesResult ?? []), ...(mdNodesResult ?? [])];
+      for (const { item, node } of pending) {
+        [item.savedNode] = await insertCapturedNodes(node, {
+          context: captureAction
+        });
+        mediaNodesResult.push(item.savedNode);
+      }
+      const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
-        await this.saveLinksForMultiFileCapture(nodes);
+        if (!this.isEveryFileSaved(files)) return;
+        await this.saveLinksForMultiFileCapture(mediaNodesResult);
       }
       void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,
@@ -1044,6 +1130,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         context: captureAction
       });
       if (!params?.isEmbedContext) {
+        this.update((prev) => ({ ...prev, unsavedRecording: undefined }));
         await this.saveLinks(id);
       }
       void this.finishSave(result2, {
@@ -1052,6 +1139,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         source: params?.source
       });
       return result2?.[0];
+    } catch (error) {
+      if (!params?.isEmbedContext && error instanceof NoteNotStoredError) {
+        const thumbnailBlob = params?.thumbnailBlob;
+        const unsavedRecording = { data, duration, thumbnailBlob };
+        this.update((prev) => ({ ...prev, unsavedRecording }));
+      }
+      throw error;
     } finally {
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }
