@@ -100,35 +100,45 @@ describe('discount tier deletion in the account purge', () => {
     expect(await tierHolders()).toEqual(['user_other']);
   });
 
-  it('reports and stores only the code of a failed delete, never the account', async () => {
+  it('reports and stores a failed delete without the account', async () => {
     const { queue, accountDatabase, onError, purge } = await createFixture();
     vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42501'));
 
     expect((await purge()).retrying).toBe(1);
     expect(onError).toHaveBeenCalledOnce();
     const reported = onError.mock.calls[0][0] as Error;
-    expect(reported.message).toBe('The discount tier delete failed (42501)');
+    expect(reported.message).toBe('The discount tier could not be deleted');
     expect(reported.cause).toBeUndefined();
     expect(reported.stack).not.toContain('user_gone');
     const [row] = await queue.findMany<{ lastError: string }>({ model: ACCOUNT_PURGES_MODEL, where: [] });
-    expect(row.lastError).toBe('Error: The discount tier delete failed (42501)');
+    expect(row.lastError).toBe('Error: The discount tier could not be deleted');
   });
 
-  it('finishes when the database has no discount tier table', async () => {
-    const { accountDatabase, purge } = await createFixture();
-    const deleteMany = vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42P01'));
-    vi.spyOn(accountDatabase, 'findMany').mockRejectedValueOnce(queryError('42P01'));
-
-    expect((await purge()).purged).toBe(1);
-    expect(deleteMany).toHaveBeenCalledOnce();
-  });
-
-  it('stays queued when the delete misses a table other than the discount tiers', async () => {
+  it.each([
+    { name: 'finishes without the table', missing: true, purged: 1, locks: 0, holders: ['user_gone', 'user_other'] },
+    { name: 'locks the table before it deletes the row', missing: false, purged: 1, locks: 1, holders: ['user_other'] },
+    { name: 'stays queued while an import holds the table', missing: false, lockError: '55P03', purged: 0, locks: 1, holders: ['user_gone', 'user_other'] }
+  ])('on PostgreSQL $name', async ({ missing, lockError, purged, locks, holders }) => {
     const { accountDatabase, purge, tierHolders } = await createFixture();
-    vi.spyOn(accountDatabase, 'deleteMany').mockRejectedValueOnce(queryError('42P01'));
+    const locked: string[] = [];
+    const { transaction } = accountDatabase;
+    vi.spyOn(accountDatabase, 'transaction').mockImplementation((callback) => transaction((trx) => callback({
+      ...trx,
+      rawSql: {
+        dialect: 'postgres',
+        query: async () => [{ missing }],
+        execute: async (statement) => {
+          if (!statement.startsWith('LOCK TABLE')) return;
+          expect(await trx.findMany({ model: DISCOUNT_TIER_MODEL, where: [] })).toHaveLength(2);
+          locked.push(statement);
+          if (lockError) throw queryError(lockError);
+        }
+      }
+    })));
 
-    expect((await purge()).retrying).toBe(1);
-    expect(await tierHolders()).toContain('user_gone');
+    expect((await purge()).purged).toBe(purged);
+    expect(locked).toHaveLength(locks);
+    expect(await tierHolders()).toEqual(holders);
   });
 
   it('keeps the row of an account whose deletion did not go through', async () => {

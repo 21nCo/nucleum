@@ -1,6 +1,6 @@
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
-import { DISCOUNT_TIER_MODEL } from '../billing/eligibility/discount-tiers.schema.js';
+import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
 import type { SyncServer } from './server.js';
 import {
@@ -14,13 +14,8 @@ import { resolveAccountUserNamespace } from './namespace.js';
 /** Model of the pending account purge table in the regional sync database. */
 export const ACCOUNT_PURGES_MODEL = 'accountPurges';
 
-/**
- * How long a purge waits after a run first finds the account gone. Every write
- * that may have started before the deletion must finish within it.
- */
-export const ACCOUNT_PURGE_SETTLE_MS = 15 * 60 * 1000;
-
 const PURGE_LEASE_MS = 30 * 60 * 1000;
+const SETTLE_MS = 15 * 60 * 1000;
 const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
@@ -211,11 +206,11 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       const goneAt = row.accountGoneAt === null || row.accountGoneAt === undefined
         ? null
         : Number(row.accountGoneAt);
-      if (goneAt === null || now() < goneAt + ACCOUNT_PURGE_SETTLE_MS) {
+      if (goneAt === null || now() < goneAt + SETTLE_MS) {
         const accountGoneAt = goneAt ?? now();
         await settleClaimed(database, claimed, {
           accountGoneAt,
-          nextAttemptAt: accountGoneAt + ACCOUNT_PURGE_SETTLE_MS
+          nextAttemptAt: accountGoneAt + SETTLE_MS
         });
         return 'waiting';
       }
@@ -344,45 +339,31 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 }
 
-const UNDEFINED_TABLE = '42P01';
-
 /**
  * Deletes the account's discount tier. A database without the table, whose
- * BillFn migrations have not run, holds nothing to delete. Any other failure is
- * reduced to its code, because the message of a failed query quotes the user ID
- * and the purge logs and stores what it throws.
+ * BillFn migrations have not run, holds nothing to delete. The table lock waits
+ * for a running discount tier import, which may still add the account's row, and
+ * a purge that waits too long is retried. A failure is reported without its
+ * error, because the message of a failed query quotes the user ID and the purge
+ * logs and stores what it throws.
  */
 async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
   try {
-    await database.deleteMany({
-      model: DISCOUNT_TIER_MODEL,
-      where: [{ field: 'userId', operator: 'eq', value: userId }]
+    await database.transaction(async (trx) => {
+      if (trx.rawSql) {
+        const [table] = await trx.rawSql.query(`SELECT to_regclass('${DISCOUNT_TIER_TABLE}') IS NULL AS missing`);
+        if (table.missing === true) return;
+        await trx.rawSql.execute("SET LOCAL lock_timeout = '5s'");
+        await trx.rawSql.execute(`LOCK TABLE ${DISCOUNT_TIER_TABLE} IN SHARE ROW EXCLUSIVE MODE`);
+      }
+      await trx.deleteMany({
+        model: DISCOUNT_TIER_MODEL,
+        where: [{ field: 'userId', operator: 'eq', value: userId }]
+      });
     });
-  } catch (error) {
-    const code = databaseErrorCode(error);
-    if (code === UNDEFINED_TABLE && (await isDiscountTierTableMissing(database))) return;
-    throw new Error(`The discount tier delete failed (${code ?? 'unknown'})`);
+  } catch {
+    throw new Error('The discount tier could not be deleted');
   }
-}
-
-/**
- * Whether reading the discount tier table fails because it does not exist. A
- * delete can report a missing table for another one, such as a trigger's.
- */
-async function isDiscountTierTableMissing(database: Adapter): Promise<boolean> {
-  try {
-    await database.findMany({ model: DISCOUNT_TIER_MODEL, where: [], limit: 1 });
-    return false;
-  } catch (error) {
-    return databaseErrorCode(error) === UNDEFINED_TABLE;
-  }
-}
-
-/** The database's code for a failed statement. Drizzle keeps the database's error as the cause of its own. */
-function databaseErrorCode(error: unknown): string | undefined {
-  if (!(error instanceof Error)) return undefined;
-  const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
-  return databaseErrorCode(error.cause) ?? code;
 }
 
 /**

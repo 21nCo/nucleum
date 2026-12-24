@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { mock } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
@@ -13,7 +11,7 @@ import { DISCOUNT_TIER_MODEL } from "../billing/eligibility/discount-tiers.schem
 import { importDiscountTiers, parseLegacyTierExport } from "../billing/eligibility/import-discount-tiers";
 import { createCloudflareDatabase } from "../db/cloudflare";
 import { createNodeDatabase } from "../db/node";
-import { ACCOUNT_PURGE_SETTLE_MS, createAccountPurges, type AccountPurgeRunResult } from "../datafn/account-purges";
+import { createAccountPurges, type AccountPurgeRunResult } from "../datafn/account-purges";
 import type { SyncServer } from "../datafn/server";
 import { onInterrupt, run, type DisposablePostgres } from "./disposable-postgres";
 
@@ -97,14 +95,16 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
       await database.close();
     }
   }
-  for (const [adapterName, database] of [
-    ["Node", createNodeDatabase(databaseUrl)],
-    ["Worker", createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } })]
+  for (const [adapterName, open] of [
+    ["Node", () => createNodeDatabase(databaseUrl)],
+    ["Worker", () => createCloudflareDatabase({ ACCOUNT_DB: { connectionString: databaseUrl } })]
   ] as const) {
+    const database = open();
+    const importing = open();
     try {
-      await assertPurgeDeletesTier(database.adapter, sql, adapterName);
+      await assertPurgeDeletesTier(database.adapter, importing.adapter, sql, adapterName);
     } finally {
-      await database.close();
+      await Promise.all([database.close(), importing.close()]);
     }
   }
   console.log(`${DATABASE}: the earlier BillFn history upgraded, and the fixture export imported once`);
@@ -114,10 +114,15 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
  * Asserts that the purge of a deleted account finishes without the table,
  * keeps the tier of an account that still exists, and removes the row of an
  * import that was running while the account was deleted and committed after it.
- * The tier of another account stays. An import that outlasts its limit, or
- * stalls between its last check and its COMMIT, is rolled back.
+ * From the import's read of the users on, a purge past its settle time does not
+ * finish while the import is open on its own connection. The tier of another account stays.
  */
-async function assertPurgeDeletesTier(adapter: Adapter, sql: (input: string) => string, adapterName: string): Promise<void> {
+async function assertPurgeDeletesTier(
+  adapter: Adapter,
+  importing: Adapter,
+  sql: (input: string) => string,
+  adapterName: string
+): Promise<void> {
   const userId = "test-purged-user";
   const tiers = () => sql("SELECT user_id || ' ' || tier FROM billing_discount_tiers ORDER BY user_id");
   const others = tiers();
@@ -129,51 +134,24 @@ async function assertPurgeDeletesTier(adapter: Adapter, sql: (input: string) => 
 
   sql(`INSERT INTO nucleus_account_users (id, created_at, updated_at) VALUES ('${userId}', now(), now())`);
   const deletedDuringImport: Adapter = {
-    ...adapter,
-    transaction: (callback) => adapter.transaction(async (trx) => {
-      const result = await callback(trx);
-      sql(`DELETE FROM nucleus_account_users WHERE id = '${userId}'`);
+    ...importing,
+    transaction: (callback) => importing.transaction(async (trx) => {
+      const result = await callback({
+        ...trx,
+        findMany: async (params) => {
+          const rows = await trx.findMany<never>(params);
+          if (params.model === "users") {
+            sql(`DELETE FROM nucleus_account_users WHERE id = '${userId}'`);
+            assert.equal((await runPurge(adapter, userId)).retrying, 1, `${adapterName}: a purge did not wait for an open import`);
+          }
+          return rows;
+        }
+      });
       assert.equal(tiers(), others, `${adapterName}: the import committed before the deletion`);
       return result;
     })
   };
   const legacyExport = { accounts: [{ userId, tier: 35 as const }], unmapped: 0 };
-  const start = Date.now();
-  const slowInsert: Adapter = {
-    ...adapter,
-    transaction: (callback) => adapter.transaction((trx) => callback({
-      ...trx,
-      createMany: async (params) => {
-        const created = await trx.createMany(params);
-        clock.mock.mockImplementation(() => start + ACCOUNT_PURGE_SETTLE_MS);
-        return created;
-      }
-    }))
-  };
-  const clock = mock.method(Date, "now", () => start);
-  try {
-    await assert.rejects(importDiscountTiers(slowInsert, legacyExport), { code: "IMPORT_TIMED_OUT" });
-  } finally {
-    clock.mock.restore();
-  }
-  assert.equal(tiers(), others, `${adapterName}: an import past its limit was not rolled back`);
-
-  const stalledBeforeCommit: Adapter = {
-    ...adapter,
-    transaction: (callback) => adapter.transaction(async (trx) => {
-      const { rawSql } = trx;
-      assert(rawSql, `${adapterName}: the transaction runs no raw SQL`);
-      const result = await callback({
-        ...trx,
-        rawSql: { ...rawSql, execute: (statement) => rawSql.execute(statement.replace(/\d+$/, "200")) }
-      });
-      await delay(1000);
-      return result;
-    })
-  };
-  await assert.rejects(importDiscountTiers(stalledBeforeCommit, legacyExport));
-  assert.equal(tiers(), others, `${adapterName}: an import that stalled before its commit was not rolled back`);
-
   await importDiscountTiers(adapter, legacyExport);
   const withTier = tiers();
   assert.match(withTier, /^test-purged-user 35$/m);
@@ -205,7 +183,7 @@ async function runPurge(accountDatabase: Adapter, userId: string): Promise<Accou
   });
   await purges.enqueue(userId);
   await purges.runDue();
-  time += ACCOUNT_PURGE_SETTLE_MS;
+  time += 15 * 60 * 1000;
   return purges.runDue();
 }
 

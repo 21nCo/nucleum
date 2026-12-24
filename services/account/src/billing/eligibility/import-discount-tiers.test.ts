@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { Adapter } from "@superfunctions/db";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
-import { describe, expect, it, vi } from "vitest";
-import { ACCOUNT_PURGE_SETTLE_MS } from "../../datafn/account-purges.js";
+import { describe, expect, it } from "vitest";
 import { DISCOUNT_TIER_MODEL } from "./discount-tiers.schema.js";
 import { importDiscountTiers, parseLegacyTierExport } from "./import-discount-tiers.js";
 
@@ -63,53 +61,6 @@ describe("legacy discount tier import", () => {
     expect(await importDiscountTiers(database, parseLegacyTierExport(upgraded)))
       .toMatchObject({ unmapped: 1, removed: 1, updated: 0, unchanged: 0 });
     expect(await rows()).toEqual({ "test-no-discount": 35 });
-  });
-
-  it("fails an import that a purge of a deleted account may not wait for", async () => {
-    const { database } = await createStore();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const takes = (minutes: number): Adapter => ({
-        ...database,
-        transaction: (callback) => database.transaction((trx) => callback({
-          ...trx,
-          findMany: async (params) => {
-            if (params.model === "users") vi.setSystemTime(Date.now() + minutes * 60_000);
-            return trx.findMany(params);
-          }
-        }))
-      });
-      await expect(importDiscountTiers(takes(9), parseLegacyTierExport(fixture))).resolves.toMatchObject({ inserted: 2 });
-      await expect(importDiscountTiers(takes(11), parseLegacyTierExport(fixture)))
-        .rejects.toMatchObject({ code: "IMPORT_TIMED_OUT" });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("has PostgreSQL end an import that stalls before its commit, within the settle time of a purge", async () => {
-    const { database } = await createStore();
-    const steps: string[] = [];
-    await importDiscountTiers({
-      ...database,
-      transaction: (callback) => database.transaction((trx) => callback({
-        ...trx,
-        findMany: async (params) => {
-          steps.push(`read ${params.model}`);
-          return trx.findMany(params);
-        },
-        rawSql: {
-          dialect: "postgres",
-          query: async () => [],
-          execute: async (statement) => { steps.push(statement); }
-        }
-      }))
-    }, parseLegacyTierExport(fixture));
-
-    expect(steps.slice(1)).toEqual([`read ${DISCOUNT_TIER_MODEL}`, "read users"]);
-    const [, commitWait] = /^SET LOCAL idle_in_transaction_session_timeout = (\d+)$/.exec(steps[0]) ?? [];
-    expect(Number(commitWait)).toBeGreaterThan(0);
-    expect(10 * 60_000 + Number(commitWait)).toBeLessThan(ACCOUNT_PURGE_SETTLE_MS);
   });
 
   it.each([
