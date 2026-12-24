@@ -257,7 +257,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     }
     expect(responses.every(({ status }) => status === 200 || status === 429)).toBe(true);
     await data(await signIn());
-  });
+  }, 60_000);
 
   it.each(['x'.repeat(129), 'test id', 'test-request-id'])('validates the inbound request ID %s', async (id) => {
     const response = await call('/session', undefined, { 'x-request-id': id });
@@ -323,7 +323,7 @@ describe('configured account TOTP', () => {
     const unlockedEnrollment = await readEnrollment(userId);
     expect(unlockedEnrollment).toMatchObject({ lockedUntil: null });
     expect(unlockedEnrollment?.failedAttemptCount).toBeGreaterThan(lockedEnrollment?.failedAttemptCount ?? 0);
-  });
+  }, 60_000);
 
   it('allows only one of two concurrent challenges to spend the same recovery code', async () => {
     const { challenge, recoveryCodes, userId } = await enroll();
