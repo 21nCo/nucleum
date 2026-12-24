@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -34,6 +35,7 @@
   import { parseAndFormatDate } from "@21n/shared-utils/datetime/date-formatting";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import {
     removeDuplicatesFilter,
@@ -795,10 +797,16 @@
         "mx-4": accessPoint === ResourceAccessPoint.LIBRARY
       })}
     >
-      <button
+      <UnstyledButton
+        type="button"
         class="w-32 flex items-center justify-center gap-2 text-b2 text-fgs2 font-medium tabular-nums h-full whitespace-nowrap cw:py-1 py-2 cw:px-2 px-4 rounded-l-md bg-bgs2 hover:bg-bgs3-striped border-r border-brs2"
-        bind:this={dateSelectionPopoverRef}
-        use:popover={{
+        {@attach (node: HTMLButtonElement) => {
+          dateSelectionPopoverRef = node;
+          return () => {
+            dateSelectionPopoverRef = undefined;
+          };
+        }}
+        {@attach fromAction(popover, () => ({
           content: CalendarRangePopover,
           placement: Placement.BottomCenter,
           id: "date-picker-popover",
@@ -808,7 +816,7 @@
             selectedDate: selectedDate,
             onDateChange: onDateSelectionChange
           }
-        }}
+        }))}
       >
         {selectedSubType === TaskSubTypeForSwitcher.BY_DATE &&
         isSameDay(viewDate, selectedDate)
@@ -818,7 +826,7 @@
                 isSameDay(viewDate, selectedDate))
             ? parseAndFormatDate(viewDate, "mmm-yyyy")
             : parseAndFormatDate(viewDate, "yyyy")}
-      </button>
+      </UnstyledButton>
       <div class="flex-grow h-full">
         <DatePickerRow
           isDateMode={selectedSubType === TaskSubTypeForSwitcher.BY_DATE}
