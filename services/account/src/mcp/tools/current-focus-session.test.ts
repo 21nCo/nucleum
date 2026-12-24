@@ -7,6 +7,7 @@ import { createAccountTestHarness } from '../../testing/harness.js';
 import {
   ACCOUNT_TEST_ORIGIN, createAppKey, expectPostOk, kvMergeMutation, mcpClientFor, postJson, signUpAccount
 } from '../../testing/interface-requests.js';
+import { assertWindowedSearchMatchesCookie } from '../../testing/windowed-search.js';
 
 const toolName = 'current_focus_session';
 const sessionKey = Resource.pointSessionSnapshotv2;
@@ -258,6 +259,16 @@ describe('focus KV policy', () => {
         const denied = await postJson(handle, '/datafn/search', headers, { query: privateSetting, ...selection });
         expect(denied.status, JSON.stringify(selection)).toBe(403);
       }
+    } finally {
+      await isolated.services.close();
+    }
+  });
+
+  it('applies a time window like a cookie search when an API key names no resources', async () => {
+    const isolated = createAccountTestHarness({ enableRateLimit: false });
+    const handle = (request: Request) => isolated.app.fetch(request);
+    try {
+      await assertWindowedSearchMatchesCookie(handle, await signUpAccount(handle, 'window-focus@example.test'));
     } finally {
       await isolated.services.close();
     }

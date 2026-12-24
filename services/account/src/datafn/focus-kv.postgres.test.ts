@@ -7,6 +7,7 @@ import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import { createAppKey, expectPostOk, kvMergeMutation, postJson, signUpAccount } from '../testing/interface-requests.js';
+import { assertWindowedSearchMatchesCookie } from '../testing/windowed-search.js';
 import { createSyncServer } from './server.js';
 
 const harness = createAccountTestHarness();
@@ -164,5 +165,12 @@ it('keeps KV out of Nucleum API-key search on Postgres', async () => {
         expect(denied.status, scope).toBe(403);
       }
     });
+  });
+}, 60_000);
+
+it('applies a time window like a cookie search when an API key names no resources on Postgres', async () => {
+  await withMigratedDatabase('focus_window_search', async (database) => {
+    const owner = await signUpAccount(fetchApp, 'postgres-window@example.test');
+    await withSyncServer(database, (handle) => assertWindowedSearchMatchesCookie(handle, owner, fetchApp));
   });
 }, 60_000);

@@ -139,7 +139,28 @@ export function kvFreeSearchPlugin(indexed?: readonly string[]): DatafnPlugin {
       if (!isRecord(session) || session.type !== 'api-key') return search;
       if (!isRecord(search) || search.resources !== undefined) return search;
       const resources = indexed ?? schema.resources.map(({ name }) => name);
-      return { ...search, resources: resources.filter((name) => name !== Resource.kv) };
+      return {
+        ...keepWindowOnFilteredResources(search),
+        resources: resources.filter((name) => name !== Resource.kv)
+      };
+    }
+  };
+}
+
+/**
+ * Moves a top-level `temporal` window onto the filtered resources. DataFn limits
+ * it to them only while `resources` is omitted, so naming the resources would
+ * otherwise also drop records of the unfiltered ones.
+ */
+function keepWindowOnFilteredResources(search: Record<string, unknown>): Record<string, unknown> {
+  const { temporal, ...rest } = search;
+  const filtered = isRecord(search.filters) ? Object.keys(search.filters) : [];
+  if (!temporal || filtered.length === 0) return search;
+  return {
+    ...rest,
+    temporalByResource: {
+      ...Object.fromEntries(filtered.map((name) => [name, temporal])),
+      ...(isRecord(search.temporalByResource) ? search.temporalByResource : {})
     }
   };
 }
