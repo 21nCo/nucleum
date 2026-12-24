@@ -73,23 +73,44 @@ export async function readCurrentFocusSession(
  * When a timer that stops at a fixed time is over, in epoch milliseconds. The app
  * clears the running flag only while it is open, so a timer can outlive this.
  * Open-ended timers have no deadline, and breaks extend a target-focus countdown.
- * The app saves no `end` for target-focus timers, and KV merges keep the `end` of
- * an earlier session, so one with scheduled breaks uses its planned length plus
- * idle time instead.
+ * A timer with scheduled breaks is over once its saved intervals plus idle time
+ * have passed. Ending a break early shortens its interval but not the saved `end`
+ * or planned length, so those are used only when the intervals are unusable. The
+ * app saves no `end` for target-focus timers, and KV merges keep the `end` of an
+ * earlier session, so these fall back to the planned length instead.
  */
 function sessionDeadline(
-  { type, end, totalIdle, composition }: Record<string, unknown>,
+  { type, end, totalIdle, composition, intervals }: Record<string, unknown>,
   startedAt: Date | undefined,
   duration: unknown
 ): number | undefined {
   if (type === 'COUNTUP') return;
   const isTargetFocus = isRecord(composition) && composition.type === TARGET_FOCUS_COMPOSITION;
-  if (!isTargetFocus) return resolveSessionDate(end)?.getTime();
-  if (type !== 'PREDEFINED_INTERVALS' || !startedAt) return;
-  if (typeof duration !== 'number' || !Number.isFinite(duration) || duration < 0) return;
-  const idle = storedNumber(totalIdle);
-  const idleSeconds = typeof idle === 'number' && Number.isFinite(idle) ? idle : 0;
-  return startedAt.getTime() + (duration + idleSeconds) * 1000;
+  if (type === 'PREDEFINED_INTERVALS' && startedAt) {
+    const seconds = intervalSeconds(intervals) ?? (isTargetFocus ? usableSeconds(duration) : undefined);
+    if (seconds !== undefined) {
+      const idle = storedNumber(totalIdle);
+      const idleSeconds = typeof idle === 'number' && Number.isFinite(idle) ? idle : 0;
+      return startedAt.getTime() + (seconds + idleSeconds) * 1000;
+    }
+  }
+  return isTargetFocus ? undefined : resolveSessionDate(end)?.getTime();
+}
+
+/** Adds up the saved interval lengths, or returns undefined when any is unusable. */
+function intervalSeconds(intervals: unknown): number | undefined {
+  if (!Array.isArray(intervals) || intervals.length === 0) return;
+  let total = 0;
+  for (const interval of intervals) {
+    const seconds = isRecord(interval) ? usableSeconds(storedNumber(interval.duration)) : undefined;
+    if (seconds === undefined) return;
+    total += seconds;
+  }
+  return total;
+}
+
+function usableSeconds(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 /** Reads a number the app may have stored as text. */

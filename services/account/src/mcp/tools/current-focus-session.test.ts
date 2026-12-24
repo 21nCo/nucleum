@@ -396,6 +396,41 @@ describe(toolName, () => {
       });
     });
 
+    describe.each(['pointron', 'nucleum'] as const)('%s sessions with saved intervals', (app) => {
+      const future = '2999-01-01T00:00:00.000Z';
+      const target = { type: 'Focus target' };
+      const pomodoro = { type: 'Pomodoro' };
+      const intervals = (...durations: unknown[]) => durations.map((duration, index) => ({ id: `block:${index}`, duration }));
+      const shortened = intervals(600, 60, 600);
+
+      it.each([
+        { name: 'target focus is over after a shortened break', composition: target, end: future, intervals: shortened, isRunning: false },
+        { name: 'other intervals are over after a shortened break', composition: pomodoro, end: future, intervals: shortened, isRunning: false },
+        { name: 'durations stored as text are added up', composition: target, end: future, intervals: intervals('600', '60', '600'), isRunning: false },
+        { name: 'idle time extends the shortened intervals', composition: target, end: startedAt, intervals: shortened, totalIdle: 600, isRunning: true },
+        { name: 'full intervals are still running', composition: pomodoro, end: startedAt, intervals: intervals(600, 300, 600), isRunning: true },
+        { name: 'target focus without intervals uses its planned length', composition: target, end: startedAt, intervals: [], isRunning: true },
+        { name: 'target focus with an unusable interval uses its planned length', composition: target, end: startedAt, intervals: intervals(600, null), isRunning: true },
+        { name: 'other intervals with an unusable duration use the saved end', composition: pomodoro, end: startedAt, intervals: intervals(600, -1, 1800), isRunning: false }
+      ])('$name', async ({ composition, end, intervals: saved, totalIdle = 0, isRunning }) => {
+        const start = new Date(Date.now() - 1380_000).toISOString();
+        await seedKv(sessionKey, {
+          ...running, type: 'PREDEFINED_INTERVALS', start, end, plannedDuration: 1500, totalIdle, composition, intervals: saved
+        }, owner, handle);
+        const token = await createAppKey(handle, owner, [`${app}:read`]);
+        await connect(app, token, async (client) => {
+          expect((await client.callTool(toolName, {})).structuredContent).toEqual({
+            session: isRunning
+              ? {
+                id: running.currentSessionId, startedAt: start, type: 'PREDEFINED_INTERVALS',
+                plannedDurationSeconds: 1500, focusItemIds: null
+              }
+              : null
+          });
+        });
+      });
+    });
+
     type Case = { name: string; app: 'pointron' | 'nucleum'; snapshot?: unknown; items?: unknown; error: { code: string } | null };
     it.each<Case>([
       { name: 'absent snapshot', app: 'pointron', error: null },
