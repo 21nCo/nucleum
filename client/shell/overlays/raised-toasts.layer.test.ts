@@ -57,7 +57,10 @@ const HOST = '[data-testid="top-bar-toasts"]';
 const TOP_BAR = '[data-testid="top-bar"]';
 
 const hosts = () => document.querySelectorAll(HOST);
-const topBarHost = () => document.querySelector(`${TOP_BAR} ${HOST}`);
+
+/** Waits out a frame, in which `TopNav` measures the room it has for toasts. */
+const nextFrame = () =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
 
 /** Toast hosts in `node` and its descendants. */
 function hostsIn(node: Node) {
@@ -240,8 +243,15 @@ describe("raised toasts in the modal layer", () => {
     await waitFor(() => expect(raisedHost()!.className).toContain("right-0"));
   });
 
-  describe("with the real TopNav", () => {
-    beforeEach(() => {
+  describe.each([
+    { width: 0, zone: "top-bar-actions-zone" },
+    { width: 1200, zone: "top-bar-context-zone" }
+  ])("with the real TopNav hosting toasts in $zone", ({ width, zone }) => {
+    const topBarHost = () =>
+      document.querySelector(`${TOP_BAR} [data-testid="${zone}"] ${HOST}`);
+
+    beforeEach(async () => {
+      vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(width);
       configureProductConfigHost({
         appMenu: [],
         appMenuPt: [],
@@ -255,7 +265,10 @@ describe("raised toasts in the modal layer", () => {
       });
       render(TopNav, { target: document.body });
       render(ModalLayer, { target: document.body });
+      await nextFrame();
     });
+
+    afterEach(() => vi.restoreAllMocks());
 
     it("moves the only toast host out of the top bar while a modal is open and back on close", async () => {
       toasts.pause([toasts.success("Link copied")]);
@@ -264,7 +277,7 @@ describe("raised toasts in the modal layer", () => {
 
       modalEvent.notify({ path: "settings", isShow: true });
       await waitFor(() => expect(inRaised("top-bar-toasts")).not.toBeNull());
-      expect(topBarHost()).toBeNull();
+      expect(hosts()).toHaveLength(1);
       modalEvent.hide("settings");
       await waitFor(() => expect(topBarHost()).not.toBeNull());
       expect(inRaised("top-bar-toasts")).toBeNull();
