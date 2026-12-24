@@ -3,7 +3,7 @@ import { Resource } from "@nucleum/schema";
 import { isStaticE2EBuild } from "../../../config/e2e.config";
 import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
-import { openSettings } from "../../utils/settings";
+import { openSettings, selectAppStyle } from "../../utils/settings";
 
 async function openAppearanceProfiles(page: Page) {
   await openSettings(page);
@@ -118,11 +118,7 @@ async function deleteProfile(page: Page, profiles: Locator, name: string) {
 
 /** Selects the given app style again and closes Appearance. */
 async function restoreAppStyle(page: Page, style: string) {
-  await appStyleOption(page, style).click();
-  await expect(appStyleOption(page, style)).toHaveAttribute(
-    "aria-pressed",
-    "true"
-  );
+  await selectAppStyle(page, style);
   await closeAppearance(page);
 }
 
@@ -247,7 +243,7 @@ test.describe("settings - appearance profiles @settings", () => {
     const chip = profiles.getByTitle(name, { exact: true });
     await expect(chip).toHaveAttribute("aria-pressed", "true");
 
-    await appStyleOption(page, otherStyle).click();
+    await selectAppStyle(page, otherStyle);
     const modified = profiles.getByTestId("appearance-profile-modified");
     const modifiedMessage = modified.getByText(`You changed '${name}'`, {
       exact: true
