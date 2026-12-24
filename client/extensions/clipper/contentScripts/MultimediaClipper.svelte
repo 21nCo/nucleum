@@ -2,6 +2,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FullScreenOverlay from "@21n/ui/elements/modal/FullScreenOverlay.svelte";
   let {
     colors = []
   }: {
@@ -62,11 +63,13 @@
 <svelte:window onscroll={removeAll} onmouseup={removeAll} />
 
 {#if buttonPosition}
-  <UnstyledButton
-    class="clip-button-container fixed rounded"
-    style="top: {buttonPosition.top}px; left: {buttonPosition.left}px;"
-    onclick={onClipClick}
-  >
-    Clip
-  </UnstyledButton>
+  <FullScreenOverlay class="pointer-events-none">
+    <UnstyledButton
+      class="clip-button-container pointer-events-auto absolute rounded"
+      style="top: {buttonPosition.top}px; left: {buttonPosition.left}px;"
+      onclick={onClipClick}
+    >
+      Clip
+    </UnstyledButton>
+  </FullScreenOverlay>
 {/if}

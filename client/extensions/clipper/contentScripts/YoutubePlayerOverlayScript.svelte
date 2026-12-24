@@ -255,7 +255,10 @@
     </UnstyledButton>
     {#if !_isAdPlaying}
       <UnstyledButton
-        onclick={() => onClick()}
+        onclick={(event) => {
+          event.stopPropagation();
+          onClick();
+        }}
         class="bg-aps3 hover:bg-aps2 border border-aps2 flex w-12 justify-center items-center h-full rounded-r-md"
       >
         <Icon

@@ -13,6 +13,7 @@ vi.mock(
 );
 
 import { createClipButton } from "@nucleum/extensions/clipper/clipper.utils";
+import { viewportOverlayClass } from "@21n/ui/elements/modal/overlay-classes";
 import MultimediaClipper from "./MultimediaClipper.svelte";
 import VideoTimelineClipItem from "./parts/VideoTimelineClipItem.svelte";
 
@@ -97,6 +98,28 @@ describe("clip buttons placed on a host page", () => {
     expect(document.querySelectorAll("button")).toHaveLength(1);
     click("Clip");
     expect(button("Clip")).toBeUndefined();
+  });
+
+  it("places the button in the shared overlay, which lets the page through", () => {
+    const image = document.createElement("img");
+    image.getBoundingClientRect = () => ({ top: 40, left: 25 }) as DOMRect;
+    document.body.append(image);
+    mounted = mount(MultimediaClipper, { target: document.body });
+    flushSync();
+
+    image.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    flushSync();
+    const clipButton = button("Clip")!;
+    const overlay = clipButton.parentElement!;
+    expect(overlay.className).toContain(viewportOverlayClass);
+    expect(overlay.classList).toContain("pointer-events-none");
+    expect(clipButton.classList).toContain("pointer-events-auto");
+    expect(clipButton.style.top).toBe("40px");
+    expect(clipButton.style.left).toBe("25px");
+
+    image.dispatchEvent(new MouseEvent("mouseleave"));
+    flushSync();
+    expect(overlay.isConnected).toBe(false);
   });
 
   it("returns a detached button holding the clip icon", () => {

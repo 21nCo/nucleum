@@ -74,7 +74,7 @@
   bind:this={elementRef}
 >
   <UnstyledButton
-    class="absolute inset-0 z-10"
+    class="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aps1"
     aria-label={`${formatSeconds(clip.body.timestamp, TimeFormat.CLOCK)} ${clip.label || "Untitled"}`}
     onclick={() => {
       seek(clip.body.timestamp);
