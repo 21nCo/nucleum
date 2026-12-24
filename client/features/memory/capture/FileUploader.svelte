@@ -72,6 +72,14 @@
     store.update((prev) => ({ ...prev, selectedFiles: files }));
   }
 
+  /** Clears the files that were saved, unless others were chosen meanwhile. */
+  function clearSaved(
+    store: IActiveCaptureStore,
+    saved: IMultiFileCaptureData | undefined
+  ) {
+    if (store.get().selectedFiles === saved) selectFiles(store, undefined);
+  }
+
   async function handleDrop(
     all: File[],
     valid: File[],
@@ -99,13 +107,17 @@
 
   async function saveSingleFile(file: File) {
     const store = captureStore;
+    const retried = selectedFiles;
     error = undefined;
     try {
-      await store.saveFile(file, undefined, {
+      const saved = await store.saveFile(file, undefined, {
         source: captureSource(),
         isErrorToastSuppressed: true
       });
-      selectFiles(store, undefined);
+      if (retried && !(saved && "id" in saved)) {
+        throw new Error("The selected file was not saved");
+      }
+      clearSaved(store, retried);
     } catch (e: any) {
       if (store.reportNoteNotStored(e)) {
         selectFiles(store, resolveMultipleFilesData([file], MAX_FILE_SIZE_MB));
@@ -127,14 +139,14 @@
     if (e) e.stopPropagation();
     if (!selectedFiles) return;
     const store = captureStore;
-    const { files } = selectedFiles;
+    const saved = selectedFiles;
     await wait(10);
     try {
-      await store.saveMultipleFiles(files, {
+      await store.saveMultipleFiles(saved.files, {
         uploadProgressId: uploadProgressElementId,
         source: captureSource()
       });
-      selectFiles(store, undefined);
+      clearSaved(store, saved);
     } catch (error) {
       if (!store.reportNoteNotStored(error)) throw error;
     }

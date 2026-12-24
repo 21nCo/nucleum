@@ -102,8 +102,8 @@ export type ICaptureLink = {
 export type ICaptureFile = {
   file: File;
   contentType: NodeType;
-  /** Id of the file's note, kept so that saving it again does not add a second note. */
-  nodeId?: IRecordId;
+  /** The file's note once it is stored, so that saving the files again skips it. */
+  savedNode?: { id: IRecordId };
 };
 
 export type IMultiFileCaptureData = {

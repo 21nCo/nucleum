@@ -199,6 +199,47 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
     expect(captureStore.get().selectedFiles?.files[0].file).toBe(files[2]);
   });
 
+  it("a Markdown file that cannot be read on the next try", async () => {
+    const { findByText, getByRole, getByText } = render(FileUploader, {
+      captureStore
+    });
+    const file = Object.assign(
+      new File(["fake"], "fake.md", { type: "text/markdown" }),
+      {
+        text: vi.fn(async () => "Fake text")
+      }
+    );
+    await mocks.onDrop?.([file], [file], []);
+    await findByText("1 file selected");
+
+    file.text.mockRejectedValue(new Error("fake read failure"));
+    await fireEvent.click(getByRole("button", { name: "Save" }));
+    await findByText("Something went wrong");
+
+    getByText("1 file selected");
+  });
+
+  it("a file refused while an earlier choice is still being saved", async () => {
+    const { findByText, getByRole } = render(FileUploader, { captureStore });
+    const files = ["one.pdf", "two.pdf", "three.pdf"].map(
+      (name) => new File(["fake"], name, { type: "application/pdf" })
+    );
+    await mocks.onDrop?.(files.slice(0, 2), files.slice(0, 2), []);
+    await findByText("2 files selected");
+    let finish = () => {};
+    const saveAll = vi
+      .spyOn(captureStore, "saveMultipleFiles")
+      .mockReturnValue(new Promise((resolve) => (finish = () => resolve([]))));
+    await fireEvent.click(getByRole("button", { name: "Save all" }));
+    await waitFor(() => expect(saveAll).toHaveBeenCalled());
+
+    await mocks.onDrop?.([files[2]], [files[2]], []);
+    finish();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(captureStore.get().selectedFiles?.files[0].file).toBe(files[2]);
+  });
+
   it("a recording in a note once, however often Save is clicked", async () => {
     await expect(
       captureStore.saveAudioRecording(recording, 3)

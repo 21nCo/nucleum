@@ -403,7 +403,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Shows a stored draft. It starts a new draft version, so its first failed
-   * save is shown even when an earlier failure was.
+   * save is shown even when an earlier failure was. A recording that was not
+   * saved yet is shown again, so it can still be saved.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
@@ -411,6 +412,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return {
         ...store,
         ...draft,
+        ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
         refreshId: new Date().getTime()
       };
@@ -924,11 +926,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     return result;
   }
 
-  async saveMarkdownFromMdFiles(files: File[]) {
-    const results = await Promise.all(
-      files.map((file) => this.saveMarkdownFromMdFile(file))
-    );
-    return results.map((x) => x?.[0]);
+  private async saveMarkdownFileOnce(item: ICaptureFile) {
+    if (item.savedNode) return item.savedNode;
+    const result = await this.saveMarkdownFromMdFile(item.file);
+    item.savedNode = result?.[0];
+    return item.savedNode;
   }
 
   async saveMultipleFiles(
@@ -947,8 +949,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
       ) {
-        const result = await this.saveMarkdownFromMdFiles(
-          files.map((x) => x.file)
+        const result = await Promise.all(
+          files.map((item) => this.saveMarkdownFileOnce(item))
         );
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
@@ -956,7 +958,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         });
         return result;
       }
-      let nodes: INodeCapture<IMediaNode>[] = [];
+      const pending: { item: ICaptureFile; node: INodeCapture<IMediaNode> }[] =
+        [];
+      const mediaNodesResult: { id: IRecordId }[] = [];
       let mdNodesResult: any[] = [];
       const captureStore = this.get();
       const collections = params?.isEmbedContext
@@ -977,8 +981,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           item.contentType === NodeType.NODULAR_MARKDOWN &&
           !params?.isEmbedContext
         ) {
-          const result = await this.saveMarkdownFromMdFile(item.file);
-          mdNodesResult.push(result?.[0]);
+          mdNodesResult.push(await this.saveMarkdownFileOnce(item));
+          continue;
+        }
+        if (item.savedNode) {
+          mediaNodesResult.push(item.savedNode);
           continue;
         }
         const response = await fileUpload.uploadFileV2(
@@ -993,7 +1000,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         if (!response) continue;
         if (!response[0].id) continue;
         const fileId = response[0].id;
-        const id = (item.nodeId ??= generateResourceId(Resource.node));
+        const id = generateResourceId(Resource.node);
         const metadata = await parseMetadata(item.file);
         const node = {
           id,
@@ -1010,14 +1017,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             ? (params?.creationContext ?? this.get().nodeId)
             : undefined
         } as INodeCapture<IMediaNode>;
-        nodes.push(node);
+        pending.push({ item, node });
       }
-      const mediaNodesResult = await insertCapturedNodes(nodes, {
-        context: captureAction
-      });
-      const result = [...(mediaNodesResult ?? []), ...(mdNodesResult ?? [])];
+      for (const { item, node } of pending) {
+        [item.savedNode] = await insertCapturedNodes(node, {
+          context: captureAction
+        });
+        mediaNodesResult.push(item.savedNode);
+      }
+      const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
-        await this.saveLinksForMultiFileCapture(nodes);
+        await this.saveLinksForMultiFileCapture(mediaNodesResult);
       }
       void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,

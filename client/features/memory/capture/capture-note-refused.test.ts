@@ -44,7 +44,7 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
-import { CaptureMethod } from "./capture.type";
+import { CaptureMethod, type ICapture } from "./capture.type";
 
 const failure = new Error("fake write failure");
 const refused = {
@@ -254,23 +254,48 @@ describe("Capture when the store does not take the note", () => {
     });
   });
 
-  it("saves several files under the same notes when the user tries again", async () => {
-    const files = ["one.pdf", "two.pdf"].map((name) => ({
-      file: textFile("application/pdf", name),
-      contentType: NodeType.PDF
-    }));
-    mocks.nodeMutate.mockResolvedValueOnce([{ ok: true }, refused]);
-    await expect(capture.saveMultipleFiles(files)).rejects.toBeInstanceOf(
-      NoteNotStoredError
-    );
+  it.each([
+    ["files", ["one.pdf", "two.pdf", "three.pdf"]],
+    ["Markdown files", ["one.md", "two.md"]],
+    ["files of both kinds", ["one.md", "two.pdf", "three.pdf"]]
+  ])(
+    "stores each of several %s once when the user tries again",
+    async (_kind, names) => {
+      const stored: string[] = [];
+      let refusals = 1;
+      mocks.nodeMutate.mockImplementation(async (mutations) => {
+        if (mutations[0].operation !== "insert") return { ok: true };
+        if (stored.length > 0 && refusals-- > 0) return refused;
+        stored.push(mutations[0].record.label);
+        return { ok: true };
+      });
+      const files = names.map((name) => ({
+        file: textFile("application/pdf", name),
+        contentType: name.endsWith(".md")
+          ? NodeType.NODULAR_MARKDOWN
+          : NodeType.PDF
+      }));
+      await expect(capture.saveMultipleFiles(files)).rejects.toBeInstanceOf(
+        NoteNotStoredError
+      );
+      await settle();
 
-    await capture.saveMultipleFiles(files);
-    await settle();
+      const result = await capture.saveMultipleFiles(files);
 
-    const [first, second] = mocks.nodeMutate.mock.calls.map(([mutations]) =>
-      mutations.map(({ id }: { id: string }) => id)
-    );
-    expect(new Set(first).size).toBe(2);
-    expect(second).toEqual(first);
+      expect(result).toHaveLength(names.length);
+      expect(stored.sort()).toEqual([...names].sort());
+    }
+  );
+
+  it("offers a recording that was not saved when its draft is opened again", async () => {
+    mocks.nodeMutate.mockResolvedValue(refused);
+    await expect(
+      capture.saveAudioRecording(new Blob(["fake"]), 1)
+    ).rejects.toBeInstanceOf(NoteNotStoredError);
+
+    capture.load({ method: CaptureMethod.MARKDOWN } as ICapture);
+
+    expect(capture.get().method).toBe(CaptureMethod.AUDIO);
+    expect(capture.get().unsavedRecording).toBeDefined();
   });
 });
