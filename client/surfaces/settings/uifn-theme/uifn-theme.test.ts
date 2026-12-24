@@ -428,6 +428,57 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     );
   });
 
+  it("uses the readable fgs2 shade for muted text when @uifn/theme rejects fgs3", () => {
+    const [primary, secondary, unreadable] = (["fgs1", "fgs2", "fgs3"] as const).map(
+      (slot) => normalizeNucleumColorToUifnColor(DEFAULT_UIFN_LIGHT_COLORS[slot], "#010203")
+    );
+    const input = { theme: Theme.LIGHT, colorScheme: lightBlueScheme };
+    const palette = mapNucleumAppearanceToUifnPalette(input);
+    const rejectedPalette = { ...palette, textMuted: unreadable };
+
+    expect(() =>
+      createThemeFromPalette({
+        name: DEFAULT_UIFN_THEME_NAME,
+        light: rejectedPalette,
+        dark: rejectedPalette
+      })
+    ).toThrow("Palette colors do not meet the contrast budget.");
+
+    const tokens = mapNucleumAppearanceToUifnTokens(input);
+    expect(tokens["--uifn-color-text-primary"]).toBe(primary);
+    expect(tokens["--uifn-color-text-muted"]).toBe(secondary);
+    expect(tokens["--uifn-color-text-secondary"]).toBe(secondary);
+    expect(secondary).not.toBe(primary);
+  });
+
+  it.each(allColorSchemes.map((scheme) => [scheme.id, scheme] as const))(
+    "keeps a readable muted shade from %s instead of its primary text",
+    (_id, scheme) => {
+      const input = {
+        theme: scheme.isDark ? Theme.DARK : Theme.LIGHT,
+        colorScheme: scheme
+      };
+      const { textMuted } = mapNucleumAppearanceToUifnPalette(input);
+      const tokens = mapNucleumAppearanceToUifnTokens(input);
+      const schemeColors: Record<string, string | undefined> = scheme.colors;
+      const mutedShades = ["fgs3", "fgs2"].map((slot) =>
+        normalizeNucleumColorToUifnColor(schemeColors[slot], "#010203")
+      );
+
+      expect(mutedShades).toContain(textMuted);
+      expect(tokens["--uifn-color-text-muted"]).toBe(textMuted);
+      expect(tokens["--uifn-color-text-muted"]).not.toBe(
+        tokens["--uifn-color-text-primary"]
+      );
+      expect(
+        measureContrast(
+          tokens["--uifn-color-text-muted"],
+          tokens["--uifn-color-surface-canvas"]
+        )
+      ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+    }
+  );
+
   it("falls back to DEFAULT_UIFN_FONT_FAMILY when typeface input is unsafe or invalid", () => {
     const tokens = mapNucleumAppearanceToUifnTokens({
       theme: Theme.LIGHT,
