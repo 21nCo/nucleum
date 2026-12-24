@@ -314,6 +314,7 @@
             hierarchy={parentHierarchyDerived}
             slice={3}
             truncateLength={15}
+            onclick={clickHandler}
           />
         </div>
         <UnstyledButton
