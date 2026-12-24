@@ -393,9 +393,9 @@ test.describe("toasts", () => {
       "opacity",
       "0"
     );
-    await page.clock.runFor(remainingMs - 500);
+    await page.clock.runFor(remainingMs - 1);
     await expect(latest).toContainText(/link copied/i);
-    await page.clock.runFor(500);
+    await page.clock.runFor(1);
     await expect(latest).toBeHidden({ timeout: 1_000 });
   });
 });

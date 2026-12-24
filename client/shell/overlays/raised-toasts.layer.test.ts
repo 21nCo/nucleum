@@ -1,5 +1,13 @@
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi
+} from "vitest";
 
 const mocks = vi.hoisted(() => {
   const { writable } = require("svelte/store") as typeof import("svelte/store");
@@ -73,7 +81,8 @@ function hostsIn(node: Node) {
 
 /**
  * Records, until `stop`, every toast host inserted at any depth and the number
- * of mounted hosts after each batch of changes.
+ * of mounted hosts after each batch of changes. A test that fails before `stop`
+ * still disconnects the observer when it finishes.
  */
 function watchHosts() {
   const counts: number[] = [];
@@ -92,6 +101,7 @@ function watchHosts() {
   };
   const observer = new MutationObserver(record);
   observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
   return {
     counts,
     inserted,
