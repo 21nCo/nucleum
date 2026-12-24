@@ -6,10 +6,10 @@ import { get, writable } from "svelte/store";
 const seedHighlighters: IHighlightStore = {
   highlighters: [
     { id: "1", label: "Red", color: "#be8686" },
-    { id: "2", label: "Orange", color: "#f6e05e" },
-    { id: "3", label: "Yellow", color: "#88c0d0" },
+    { id: "2", label: "Yellow", color: "#f6e05e" },
+    { id: "3", label: "Blue", color: "#88c0d0" },
     { id: "4", label: "Green", color: "#a3be8c" },
-    { id: "5", label: "Cyan", color: "#d08770" }
+    { id: "5", label: "Orange", color: "#d08770" }
   ]
 };
 
