@@ -115,9 +115,9 @@ export async function assertDiscountTierMigration(pg: DisposablePostgres, servic
  * Asserts that the purge of a deleted account finishes without the table,
  * keeps the tier of an account that still exists, and removes the row of an
  * import that was running while the account was deleted and committed after it.
- * From the import's read of the users on, a purge past its settle time does not
- * finish while the import is open on its own connection, and its queued retry
- * deletes the row after the import commits. The tier of another account stays.
+ * From the import's read of the users on, a purge past its settle time waits for
+ * the table lock of the import, which is open on its own connection, and gives up;
+ * its queued retry deletes the row after the import commits. The tier of another account stays.
  */
 async function assertPurgeDeletesTier(
   adapter: Adapter,
@@ -145,7 +145,9 @@ async function assertPurgeDeletesTier(
           const rows = await trx.findMany<never>(params);
           if (params.model === "users") {
             sql(`DELETE FROM nucleus_account_users WHERE id = '${userId}'`);
-            assert.equal((await blocked.purge(userId)).retrying, 1, `${adapterName}: a purge did not wait for an open import`);
+            const purge = blocked.purge(userId);
+            assert(await waitUntil(() => isWaiting(sql), 20), `${adapterName}: a purge did not wait for an open import`);
+            assert.equal((await purge).retrying, 1, `${adapterName}: a purge finished during an open import`);
           }
           return rows;
         }
@@ -179,8 +181,6 @@ async function assertPurgeSeesTierCommittedWhileWaiting(
 ): Promise<void> {
   const userId = "test-waiting-user";
   const tierOf = () => sql(`SELECT tier FROM billing_discount_tiers WHERE user_id = '${userId}'`);
-  const isWaiting = () =>
-    sql("SELECT count(*) > 0 FROM pg_locks WHERE relation = 'billing_discount_tiers'::regclass AND NOT granted") === "t";
   sql(`ALTER DATABASE ${DATABASE} SET default_transaction_isolation TO 'repeatable read'`);
   try {
     for (const [adapterName, open] of [
@@ -197,7 +197,7 @@ async function assertPurgeSeesTierCommittedWhileWaiting(
           await trx.rawSql!.execute("LOCK TABLE billing_discount_tiers IN ROW EXCLUSIVE MODE");
           await trx.create({ model: DISCOUNT_TIER_MODEL, data: { userId, tier: 35 } });
           purge = runPurge(database.adapter, userId);
-          assert(await waitUntil(isWaiting, 20), `${adapterName}: the purge did not wait for the import`);
+          assert(await waitUntil(() => isWaiting(sql), 20), `${adapterName}: the purge did not wait for the import`);
         });
         assert.equal((await purge)?.purged, 1, `${adapterName}: the waiting purge did not finish`);
         assert.equal(tierOf(), "", `${adapterName}: the waiting purge missed the tier the import committed`);
@@ -208,6 +208,11 @@ async function assertPurgeSeesTierCommittedWhileWaiting(
   } finally {
     sql(`ALTER DATABASE ${DATABASE} RESET default_transaction_isolation`);
   }
+}
+
+/** Whether a transaction is waiting for a lock on the discount tier table. */
+function isWaiting(sql: (input: string) => string): boolean {
+  return sql("SELECT count(*) > 0 FROM pg_locks WHERE relation = 'billing_discount_tiers'::regclass AND NOT granted") === "t";
 }
 
 /** Records and runs the purge of `userId` in a queue of its own, past the settle time. */
