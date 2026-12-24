@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { get, writable } from "svelte/store";
 import type { DatafnSignal } from "@datafn/client";
 import { datafn } from "@nucleum/datafn/datafn.store";
-import { signalWhileVisible } from "./visible-signal";
+import { signalWhileVisible, untilVisible } from "./visible-signal";
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
-  datafn: { subscribe: vi.fn() }
+  datafn: { subscribeClient: vi.fn() }
 }));
 
 type Listener = Parameters<typeof datafn.subscribe>[0];
+type ClientListener = Parameters<typeof datafn.subscribeClient>[0];
 
 /** A signal whose value, state and readers the test controls. */
 function createSource(initial?: string) {
@@ -61,18 +62,32 @@ function nextFrame() {
 }
 
 /** Follows a source through `signalWhileVisible` and records what it shows. */
-function follow(initial?: string) {
+function follow(initial?: string, isVisibleFirst = true) {
   let publish: Listener = () => {};
+  let switchTo: ClientListener = () => {};
   const stopEvents = vi.fn();
-  vi.mocked(datafn.subscribe).mockImplementation((listener: Listener) => {
-    publish = listener;
-    return stopEvents;
-  });
+  const client = {
+    subscribe: (listener: Listener) => {
+      publish = listener;
+      return () => {
+        if (publish === listener) publish = () => {};
+        stopEvents();
+      };
+    }
+  } as unknown as Parameters<ClientListener>[0];
+  vi.mocked(datafn.subscribeClient).mockImplementation(
+    (listener: ClientListener) => {
+      switchTo = listener;
+      listener(client);
+      return () => {};
+    }
+  );
   const source = createSource(initial);
-  const isVisible = writable(true);
+  const createSignal = vi.fn(() => source.signal);
+  const isVisible = writable(isVisibleFirst);
   const isCatchingUp = writable(false);
   const shown: string[] = [];
-  const signal = signalWhileVisible(() => source.signal, {
+  const signal = signalWhileVisible(createSignal, {
     isVisible,
     resources: ["node", "file"],
     isCatchingUp
@@ -80,13 +95,19 @@ function follow(initial?: string) {
   const stop = signal.subscribe((value) => shown.push(value));
   return {
     source,
+    createSignal,
     isVisible,
     isCatchingUp,
     shown,
     signal,
     stop,
     stopEvents,
-    change: (event: object) => publish(event as Parameters<Listener>[0])
+    change: (event: object) => publish(event as Parameters<Listener>[0]),
+    /** Switches to a new client, which stops the events of the last one. */
+    switchClient: () => {
+      publish = () => {};
+      switchTo(client);
+    }
   };
 }
 
@@ -240,6 +261,77 @@ describe("signalWhileVisible", () => {
     expect(get(view.isCatchingUp)).toBe(false);
   });
 
+  it("lets go when it gets hidden before a change was read", async () => {
+    const view = follow("a");
+    view.change(nodeSaved);
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+    view.isVisible.set(true);
+    await nextFrame();
+    expect(view.source.readers.size).toBe(1);
+  });
+
+  it("lets go when a change still waits for the read in flight", async () => {
+    const view = follow("a");
+    view.source.state.refreshing = true;
+    view.change(nodeSaved);
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+  });
+
+  it("keeps following when the change was read before it got hidden", async () => {
+    const view = follow("a");
+    view.change(nodeSaved);
+    await nextFrame();
+    view.source.emit("b");
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(1);
+  });
+
+  it("hears of changes after a client switch", () => {
+    const view = follow("a");
+    view.isVisible.set(false);
+    view.switchClient();
+    expect(view.source.readers.size).toBe(1);
+    view.change(nodeSaved);
+    expect(view.source.readers.size).toBe(0);
+  });
+
+  it("creates its source only once it is visible", async () => {
+    const view = follow(undefined, false);
+    view.change(nodeSaved);
+    await nextFrame();
+    expect(view.createSignal).not.toHaveBeenCalled();
+    expect(view.signal.loading).toBe(true);
+    view.isVisible.set(true);
+    await nextFrame();
+    view.source.emit("a");
+    expect(view.shown).toEqual(["a"]);
+    expect(view.signal.loading).toBe(false);
+    expect(get(view.isCatchingUp)).toBe(false);
+  });
+
+  it("ends a catch-up that failed without a report, and retries it", async () => {
+    const view = follow("a");
+    view.isVisible.set(false);
+    view.change(nodeSaved);
+    view.isVisible.set(true);
+    view.source.state.refreshing = true;
+    await nextFrame();
+    const error = { code: "INTERNAL", message: "Failed" };
+    Object.assign(view.source.state, { refreshing: false, error });
+    await vi.waitFor(() => expect(get(view.isCatchingUp)).toBe(false));
+    expect(view.signal.get()).toBe("a");
+    expect(view.shown).toEqual(["a", "a"]);
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+    view.isVisible.set(true);
+    await nextFrame();
+    expect(view.source.readers.size).toBe(1);
+  });
+
   it("ends the catch-up when it is stopped", async () => {
     const view = follow("a");
     view.isVisible.set(false);
@@ -260,5 +352,23 @@ describe("signalWhileVisible", () => {
     view.isVisible.set(false);
     view.isVisible.set(true);
     expect(view.source.readers.size).toBe(0);
+  });
+});
+
+describe("untilVisible", () => {
+  it("waits for the view, or for the abort", async () => {
+    const isVisible = writable(false);
+    const aborter = new AbortController();
+    const done: string[] = [];
+    void untilVisible(isVisible).then(() => done.push("visible"));
+    void untilVisible(isVisible, aborter.signal).then(() => done.push("abort"));
+    await Promise.resolve();
+    expect(done).toEqual([]);
+    aborter.abort();
+    await Promise.resolve();
+    expect(done).toEqual(["abort"]);
+    isVisible.set(true);
+    await Promise.resolve();
+    expect(done).toEqual(["abort", "visible"]);
   });
 });

@@ -79,7 +79,10 @@
   } from "@nucleum/datafn/paged-list.store";
   import { writable } from "svelte/store";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
-  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
+  import {
+    canReadLaterPages,
+    signalWhileVisible
+  } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     objectiveId = undefined,
@@ -101,6 +104,7 @@
 
   const isVisible = resolveHostVisibility();
   const isCatchingUp = writable(false);
+  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   const instance = generateMiniRandomId();
   let tasks = $state<ITaskThumb[]>([]);
   let isLoadMoreVisible = $state(false);
@@ -122,6 +126,7 @@
   let isRefreshing = $state(false);
   let isInSelectionMode = $state(false);
   let isSearchOutdated = false;
+  let isSearchPageDue = false;
   let isShowSearchBar = $state(false);
   let bulkEditChangeUnsub = $state<(() => void) | undefined>(undefined);
   const isSearchActive = $derived(Boolean(searchQuery.trim()));
@@ -158,6 +163,7 @@
   const taskPager = $derived.by(() => {
     const query = taskQuery;
     return createPagedListStore<ITaskThumb>({
+      canRead: canReadPages,
       fetchPage: async ({ offset, limit }) => {
         const result = await datafn.task.query({ ...query, limit, offset });
         return (result.data ?? []) as ITaskThumb[];
@@ -344,8 +350,8 @@
       }
 
       if (p.url.searchParams.get(AppSearchParam.ARCHIVED)) {
+        isRefreshNeeded ||= !isArchivedFilterSelected;
         isArchivedFilterSelected = true;
-        isRefreshNeeded = true;
       } else if (isArchivedFilterSelected) {
         isArchivedFilterSelected = false;
         isRefreshNeeded = true;
@@ -367,16 +373,19 @@
 
   /** Runs a search that came due while the list was covered. */
   $effect(() => {
-    if (!$isVisible || !isSearchOutdated) return;
-    isSearchOutdated = false;
+    if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
+    const isPagination = !isSearchOutdated;
     untrack(() => {
-      if (isSearchActive) refresh({ isInPlace: true });
+      if (isSearchActive) refresh({ isPagination, isInPlace: true });
     });
+    isSearchOutdated = false;
+    isSearchPageDue = false;
   });
 
   /**
    * Reloads the list, or loads its next page. A search waits while the list is
-   * covered, and with `isInPlace` keeps its results until the new ones arrive.
+   * covered. With `isInPlace` it keeps its results until the new ones arrive:
+   * as many as it shows, and the next page if that is due too.
    */
   async function refresh(params?: {
     isPagination?: boolean;
@@ -390,7 +399,8 @@
       return;
     }
     if (!$isVisible) {
-      isSearchOutdated = true;
+      if (params?.isPagination) isSearchPageDue = true;
+      else isSearchOutdated = true;
       return;
     }
     try {
@@ -403,7 +413,9 @@
       const limit =
         selectedSubType !== TaskSubTypeForSwitcher.BY_MONTH &&
         selectedSubType !== TaskSubTypeForSwitcher.BY_DATE
-          ? 50
+          ? isKeepingResults && !params?.isPagination
+            ? Math.max(50, tasks.length + (isSearchPageDue ? 50 : 0))
+            : 50
           : undefined;
       let result = await queryTasks({
         filters: taskQuery.filters,

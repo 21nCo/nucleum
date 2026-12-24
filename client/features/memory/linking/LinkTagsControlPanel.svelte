@@ -23,6 +23,8 @@
   import { toSvelteStore } from "@datafn/svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     accessPoint = null
@@ -33,9 +35,13 @@
   let errorMessage = $state<string | null>(null);
   let isAddFocused = $state(false);
   const linkTagStore = toSvelteStore<ILinkTag[]>(
-    datafn.linkTag.signal({
-      select: ["id", "label", "group", "updatedAt", "createdAt"]
-    }),
+    signalWhileVisible<any>(
+      () =>
+        datafn.linkTag.signal({
+          select: ["id", "label", "group", "updatedAt", "createdAt"]
+        }),
+      { isVisible: resolveHostVisibility(), resources: [Resource.linkTag] }
+    ),
     { initialData: [] }
   );
   const linkTags = $derived($linkTagStore.data);

@@ -1,5 +1,5 @@
 import type { DatafnSignal } from "@datafn/client";
-import type { Readable, Writable } from "svelte/store";
+import { derived, get, type Readable, type Writable } from "svelte/store";
 import { datafn } from "@nucleum/datafn/datafn.store";
 
 type VisibleSignalOptions = {
@@ -53,38 +53,82 @@ function changedResources(event: {
 }
 
 /**
- * A signal that does not re-read while its view is hidden. The hidden view
- * keeps its last value, and shows a newer one once it is visible again.
+ * Whether a paged list may read its later pages: while it is visible and its
+ * first page has caught up, which decides whether they are read again.
+ */
+export function canReadLaterPages(
+  isVisible: Readable<boolean>,
+  isCatchingUp: Readable<boolean>
+): Readable<boolean> {
+  return derived(
+    [isVisible, isCatchingUp],
+    ([visible, catchingUp]) => visible && !catchingUp
+  );
+}
+
+/** Resolves once the view is visible, or once `signal` is aborted. */
+export function untilVisible(isVisible: Readable<boolean>, signal?: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    let stop = () => {};
+    const finish = () => {
+      signal?.removeEventListener("abort", finish);
+      queueMicrotask(() => stop());
+      resolve();
+    };
+    if (signal?.aborted) return finish();
+    signal?.addEventListener("abort", finish);
+    stop = isVisible.subscribe((visible) => {
+      if (visible) finish();
+    });
+  });
+}
+
+/** How often a returning view checks whether its read ended without a value. */
+const CATCH_UP_CHECK_MS = 100;
+
+/**
+ * A signal that does not read while its view is hidden. The hidden view keeps
+ * its last value, and shows a newer one once it is visible again. A view that
+ * is hidden from the start reads first when it is shown.
  *
  * DataFn re-reads a signal whenever its first reader returns, changed or not,
  * so a hidden view stays subscribed until one of `resources` changes and
- * only then lets go, before DataFn re-runs the query a frame later. Returning
+ * only then lets go, before DataFn re-runs the query a frame later. A change
+ * DataFn has not read yet when the view gets hidden counts too. Returning
  * then reads once, and returning with nothing changed reads nothing. DataFn
- * finishes a first read in flight without a reader. A view that let go
- * follows again only after DataFn has handled the changes made so far, or
- * those would cause a second read. `createSignal` is called again then,
- * because DataFn disposes signals that stay without a reader.
+ * finishes a read in flight without a reader. A view that let go follows
+ * again only after DataFn has handled the changes made so far, or those would
+ * cause a second read. `createSignal` starts a read, so it is called only for
+ * a visible view, and again on every return, because DataFn disposes signals
+ * that stay without a reader.
  */
 export function signalWhileVisible<T>(
   createSignal: () => DatafnSignal<T>,
   { isVisible, resources, isCatchingUp: catchUpStore }: VisibleSignalOptions
 ): DatafnSignal<T> {
   const handlers = new Set<(value: T) => void>();
-  let source = createSignal();
-  let value = source.get();
-  let isSettled = value !== undefined && !source.loading;
-  let isShown = true;
+  let isShown = get(isVisible);
+  let source = isShown ? createSignal() : undefined;
+  let value = source?.get() as T;
+  let isSettled = value !== undefined && !source?.loading;
   let isCatchingUp = false;
   let isHeld = false;
+  let isReadDue = false;
   let reported = resolveReportedState();
   let unfollow: (() => void) | undefined;
   let cancelReturn: (() => void) | undefined;
+  let cancelReadDue: (() => void) | undefined;
+  let catchUpTimer: ReturnType<typeof setInterval> | undefined;
   let stop: (() => void) | undefined;
+
+  function isReading() {
+    return Boolean(source?.loading || source?.refreshing);
+  }
 
   function resolveReportedState() {
     return {
-      refreshing: !isCatchingUp && source.refreshing,
-      error: source.error
+      refreshing: !isCatchingUp && Boolean(source?.refreshing),
+      error: source?.error ?? null
     };
   }
 
@@ -111,26 +155,65 @@ export function signalWhileVisible<T>(
     );
   }
 
+  function clearReadDue() {
+    cancelReadDue?.();
+    cancelReadDue = undefined;
+    isReadDue = false;
+  }
+
+  /**
+   * Marks a change that DataFn has yet to read. It starts that read in the
+   * next frame, or after the read in flight, whose end `receive` hears of.
+   */
+  function expectRead() {
+    clearReadDue();
+    isReadDue = true;
+    if (!isReading()) cancelReadDue = afterDatafnFrame(clearReadDue);
+  }
+
   function receive(next: T) {
+    if (isReadDue && !isReading()) expectRead();
     if (!isShown && isSettled) {
       isHeld = true;
       return;
     }
     if (isCatchingUp) {
-      if (source.loading) return;
-      if (!source.refreshing) setCatchingUp(false);
+      if (source?.loading) return;
+      if (!source?.refreshing) endCatchUp();
       if (next === value && !isStateOutdated()) return;
     }
-    if (!source.loading) isSettled = true;
+    if (!source?.loading) isSettled = true;
     publish(next);
+  }
+
+  /** Ends a catch-up. One that failed is still due the next time it is shown. */
+  function endCatchUp() {
+    clearInterval(catchUpTimer);
+    setCatchingUp(false);
+    if (!source?.error) return;
+    clearReadDue();
+    isReadDue = true;
+  }
+
+  /** DataFn does not report a failed re-read, so a catch-up looks for its end. */
+  function watchCatchUp() {
+    clearInterval(catchUpTimer);
+    catchUpTimer = setInterval(() => {
+      if (isReading()) return;
+      clearInterval(catchUpTimer);
+      if (source) receive(source.get());
+    }, CATCH_UP_CHECK_MS);
   }
 
   function follow() {
     source = createSignal();
     unfollow = source.subscribe(receive);
+    if (isCatchingUp) watchCatchUp();
   }
 
   function letGo() {
+    clearInterval(catchUpTimer);
+    clearReadDue();
     unfollow?.();
     unfollow = undefined;
     isHeld = false;
@@ -149,39 +232,56 @@ export function signalWhileVisible<T>(
     });
   }
 
+  function onChange() {
+    if (cancelReturn) followAfterChanges();
+    else if (!unfollow) return;
+    else if (isShown) expectRead();
+    else letGo();
+  }
+
+  /** Listens for changes, again on every new client: each has its own events. */
+  function listenForChanges() {
+    let stopEvents = () => {};
+    const stopClient = datafn.subscribeClient((client) => {
+      stopEvents();
+      stopEvents = client.subscribe((event) => {
+        if (changedResources(event).some((x) => x && resources.includes(x)))
+          onChange();
+      });
+    });
+    return () => {
+      stopClient();
+      stopEvents();
+    };
+  }
+
   /**
-   * Follows the query and returns how to stop. Stopping reports the end of a
-   * catch-up a microtask later, because a view that swaps its query stops the
-   * old one while Svelte evaluates, when no state may change.
+   * Follows the query while visible and returns how to stop. Stopping reports
+   * the end of a catch-up a microtask later, because a view that swaps its
+   * query stops the old one while Svelte evaluates, when no state may change.
    */
   function start() {
-    follow();
-    const stopEvents = datafn.subscribe((event) => {
-      if (isShown && !cancelReturn) return;
-      if (!changedResources(event).some((x) => x && resources.includes(x))) {
-        return;
-      }
-      if (cancelReturn) followAfterChanges();
-      else if (unfollow) letGo();
-    });
+    isShown = get(isVisible);
+    if (isShown) follow();
+    const stopChanges = listenForChanges();
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;
       if (!next) {
         cancelFollowing();
+        if (isReadDue) letGo();
       } else if (!unfollow) {
         setCatchingUp(true);
         followAfterChanges();
-      } else if (isHeld) {
+      } else if (isHeld && source) {
         receive(source.get());
       }
     });
     return () => {
       stopVisibility();
-      stopEvents();
+      stopChanges();
       cancelFollowing();
       letGo();
-      isShown = true;
       if (!isCatchingUp) return;
       isCatchingUp = false;
       queueMicrotask(() => catchUpStore?.set(false));
@@ -202,22 +302,25 @@ export function signalWhileVisible<T>(
       };
     },
     get loading() {
-      return isCatchingUp && value !== undefined ? false : source.loading;
+      if (value === undefined && (!source || cancelReturn)) return true;
+      return isCatchingUp && value !== undefined
+        ? false
+        : Boolean(source?.loading);
     },
     get error() {
-      return source.error;
+      return source?.error ?? null;
     },
     get refreshing() {
-      return !isCatchingUp && source.refreshing;
+      return !isCatchingUp && Boolean(source?.refreshing);
     },
     get nextCursor() {
-      return source.nextCursor;
+      return source?.nextCursor ?? null;
     },
     dispose() {
       stop?.();
       stop = undefined;
       handlers.clear();
-      source.dispose();
+      source?.dispose();
     }
   };
 }

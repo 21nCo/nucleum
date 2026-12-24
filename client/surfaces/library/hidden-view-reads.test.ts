@@ -2,6 +2,8 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet, mount, unmount, type Component } from "svelte";
+import type { Writable } from "svelte/store";
+import { page } from "$app/stores";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -39,10 +41,12 @@ const observers = vi.hoisted(() => {
     Object.assign(new EventTarget(), { cancel() {} }) as unknown as Animation;
   return callbacks;
 });
-vi.mock(
-  "$app/stores",
-  () => import("../../../tests/fixtures/sveltekit/stores")
-);
+vi.mock("$app/stores", async () => {
+  const { writable } = await import("svelte/store");
+  return {
+    page: writable({ url: new URL("https://local.nucleum.app/") })
+  };
+});
 vi.mock(
   "@nucleum/features/memory/node/thumbnail/NodeThumbnail.svelte",
   () => import("../../../tests/fixtures/components/RecordLabelStub.svelte")
@@ -66,6 +70,8 @@ const noteId = "node:covered-note";
 const taskId = "task:covered-task";
 const objectiveId = "objective:covered-objective";
 const collectionId = "collection:covered-collection";
+const linkTagId = "linkTag:covered-relation";
+const spaceId = "space:covered-space";
 const sessionId = "session:covered-session";
 const day = new Date(2026, 0, 15);
 
@@ -74,6 +80,14 @@ let reads: string[] = [];
 let searches = 0;
 /** Holds queries back, as a slow connection does. */
 let slowReads: Promise<void> | undefined;
+/** Holds searches back in the same way. */
+let slowSearches: Promise<void> | undefined;
+let isFailingReads = false;
+/**
+ * The records every search finds, in the shape the lists read; the test server
+ * cannot search itself.
+ */
+let foundIds: string[] = [];
 let lastActivityAt = 0;
 
 /** Waits until no request has started for `quietMs`. */
@@ -113,7 +127,7 @@ function renderInBasePage<Props extends Record<string, unknown>>(
 
 /** Saves the open records once, as typing in them does. */
 async function saveOnce(label: string) {
-  for (const id of [noteId, taskId, objectiveId]) {
+  for (const id of [noteId, taskId, objectiveId, linkTagId]) {
     await datafn.table(id.split(":")[0]).mutate({
       operation: "merge",
       id,
@@ -130,6 +144,13 @@ async function save(count: number) {
   }
 }
 
+/** Changes the address, as opening or closing a page does. */
+function openUrl(path: string) {
+  (page as unknown as Writable<{ url: URL }>).set({
+    url: new URL(path, "https://local.nucleum.app/")
+  });
+}
+
 /** Reports the end of the list as scrolled into view. */
 function scrollToEnd() {
   const entry = { isIntersecting: true } as IntersectionObserverEntry;
@@ -142,17 +163,32 @@ beforeEach(async () => {
   reads = [];
   searches = 0;
   slowReads = undefined;
+  slowSearches = undefined;
+  isFailingReads = false;
+  foundIds = [];
+  openUrl("/");
   disconnect = await connectDatafnRemote(
     "user:hidden-view-reads-test",
     async (request: Request) => {
       lastActivityAt = performance.now();
       const { pathname } = new URL(request.url);
-      if (pathname.endsWith("/search")) searches += 1;
+      if (pathname.endsWith("/search")) {
+        searches += 1;
+        await slowSearches;
+        const results = foundIds.map((id) => ({
+          resource: id.split(":")[0],
+          id,
+          score: 1,
+          data: { id, label: `Found ${id}` }
+        }));
+        return Response.json({ results });
+      }
       if (pathname.endsWith("/query")) {
         const query = await request.text();
         if (JSON.parse(query).resource === "kv") return;
         reads.push(query);
         await slowReads;
+        if (isFailingReads) throw new Error("No connection");
       }
     }
   );
@@ -183,6 +219,11 @@ beforeEach(async () => {
       status: "NOT_STARTED"
     }
   });
+  await datafn.linkTag.mutate({
+    operation: "insert",
+    id: linkTagId,
+    record: { id: linkTagId, label: "First" }
+  });
   await datafn.collection.mutate({
     operation: "insert",
     id: collectionId,
@@ -193,6 +234,23 @@ beforeEach(async () => {
       resource: Resource.node
     }
   });
+  await datafn.space.mutate({
+    operation: "insert",
+    id: spaceId,
+    record: {
+      id: spaceId,
+      label: "Space",
+      items: [
+        {
+          id: "covered-item",
+          type: "resource",
+          resourceId: noteId,
+          resourceType: Resource.node,
+          label: "Stored"
+        }
+      ]
+    }
+  } as any);
   await datafn.node.mutate({
     operation: "relate",
     id: noteId,
@@ -277,6 +335,15 @@ const views = [
       })
   },
   {
+    name: "Library space previews",
+    show: () =>
+      showLibrary({ resource: Resource.space, arrangement: Arrangement.GRID })
+  },
+  {
+    name: "Library relations",
+    show: () => showLibrary({ resource: Resource.relation })
+  },
+  {
     name: "Calendar tasks",
     show: () =>
       renderInBasePage(CalendarColumnTasksPanel as Component<any>, {
@@ -356,6 +423,33 @@ describe.each(views)(
       await screen.findByText("Draft 1");
     });
 
+    it("reads nothing when it is covered right after a save", async () => {
+      show();
+      await screen.findByText("First");
+      const covered = await readsDuring(async () => {
+        await saveOnce("Draft 1");
+        contextZone.setVisibleLayers(PAGE_LAYERS);
+      });
+      expect(covered).toEqual([]);
+
+      const returning = await readsDuring(() =>
+        contextZone.setVisibleLayers(BASE_LAYERS)
+      );
+      expect(new Set(returning).size).toBe(returning.length);
+      expect(returning.length).toBeGreaterThan(0);
+      await screen.findByText("Draft 1");
+    });
+
+    it("starts to read only once it is shown", async () => {
+      contextZone.setVisibleLayers(PAGE_LAYERS);
+      expect(await readsDuring(show)).toEqual([]);
+      const returning = await readsDuring(() =>
+        contextZone.setVisibleLayers(BASE_LAYERS)
+      );
+      expect(new Set(returning).size).toBe(returning.length);
+      await screen.findByText("First");
+    });
+
     it("reads nothing on return when nothing changed", async () => {
       show();
       await screen.findByText("First");
@@ -427,11 +521,7 @@ it.each([
     showLibrary({ arrangement: Arrangement.LIST, ...props });
     await screen.findByText("First");
     await untilQuiet();
-    if (!screen.queryByPlaceholderText(/^Search/)) {
-      await fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    }
-    const box = await screen.findByPlaceholderText(/^Search/);
-    await fireEvent.input(box, { target: { value: "First" } });
+    await search("First");
     contextZone.setVisibleLayers(PAGE_LAYERS);
     await untilQuiet(SEARCH_DELAY_MS);
     scrollToEnd();
@@ -464,5 +554,148 @@ it(
     await screen.findByText("Draft 2");
     expect(screen.getByTestId("resource-records-container")).toBe(list);
     expect(list.scrollTop).toBe(240);
+  }
+);
+
+/** Opens the search box if it is closed, and types `text` in it. */
+async function search(text: string) {
+  if (!screen.queryByPlaceholderText(/^Search/)) {
+    await fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  }
+  const box = await screen.findByPlaceholderText(/^Search/);
+  await fireEvent.input(box, { target: { value: text } });
+}
+
+it(
+  "counts the results of a search that ended while covered once on return",
+  { timeout: 30_000 },
+  async () => {
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+    await screen.findByText("First");
+    await untilQuiet();
+    let finishSearch = () => {};
+    slowSearches = new Promise((resolve) => (finishSearch = resolve));
+    foundIds = [noteId];
+    await search("First");
+    await vi.waitFor(() => expect(searches).toBe(1), { timeout: 5_000 });
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    expect(await readsDuring(() => finishSearch())).toEqual([]);
+
+    const returning = await readsDuring(() =>
+      contextZone.setVisibleLayers(BASE_LAYERS)
+    );
+    expect(returning).toHaveLength(1);
+    expect(JSON.parse(returning[0]).count).toBe(true);
+    expect(searches).toBe(1);
+  }
+);
+
+it(
+  "adds the next page of found tasks that came due while covered",
+  { timeout: 30_000 },
+  async () => {
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    showLibrary({ resource: Resource.task });
+    await screen.findByText("First");
+    foundIds = Array.from({ length: 50 }, (_, index) => `task:found-${index}`);
+    await search("Found");
+    await vi.waitFor(
+      () => expect(screen.getAllByText(/^Found/)).toHaveLength(50),
+      { timeout: 5_000 }
+    );
+    await untilQuiet();
+    const row = screen.getByText("Found task:found-0");
+    const before = searches;
+
+    foundIds = ["task:found-50", "task:found-51"];
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    scrollToEnd();
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(before);
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(
+      () => expect(screen.getAllByText(/^Found/)).toHaveLength(52),
+      { timeout: 5_000 }
+    );
+    expect(searches).toBe(before + 1);
+    expect(row.isConnected).toBe(true);
+  }
+);
+
+it(
+  "reads nothing while covered after a client switch",
+  { timeout: 30_000 },
+  async () => {
+    views[0].show();
+    await screen.findByText("First");
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    await datafn.switchContext({});
+    expect(await readsDuring(() => save(3))).toEqual([]);
+
+    const returning = await readsDuring(() =>
+      contextZone.setVisibleLayers(BASE_LAYERS)
+    );
+    expect(new Set(returning).size).toBe(returning.length);
+    await screen.findByText("Draft 3");
+  }
+);
+
+it.each([Resource.node, Resource.task])(
+  "keeps the %s list when its read on return fails, and tries again",
+  { timeout: 30_000 },
+  async (resource) => {
+    showLibrary({ resource, arrangement: Arrangement.LIST });
+    await screen.findByText("First");
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    await save(1);
+    isFailingReads = true;
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await untilQuiet(SEARCH_DELAY_MS);
+    screen.getByText("Draft 1");
+
+    isFailingReads = false;
+    const retried = await readsDuring(async () => {
+      contextZone.setVisibleLayers(PAGE_LAYERS);
+      contextZone.setVisibleLayers(BASE_LAYERS);
+    });
+    expect(retried.length).toBeGreaterThan(0);
+    expect(new Set(retried).size).toBe(retried.length);
+    screen.getByText("Draft 1");
+  }
+);
+
+it(
+  "keeps the later pages of archived tasks when a page opens over them",
+  { timeout: 30_000 },
+  async () => {
+    await datafn.task.mutate(
+      Array.from({ length: 60 }, (_, index) => ({
+        operation: "insert",
+        id: `task:archived-${index}`,
+        record: {
+          id: `task:archived-${index}`,
+          label: `Row ${index}`,
+          dateUnix: 0,
+          isArchived: true
+        }
+      })) as any
+    );
+    openUrl("/library/task?archived=true");
+    showLibrary({ resource: Resource.task });
+    await vi.waitFor(() =>
+      expect(screen.getAllByText(/^Row/)).toHaveLength(50)
+    );
+    await readsDuring(scrollToEnd);
+    expect(screen.getAllByText(/^Row/)).toHaveLength(60);
+
+    const reopened = await readsDuring(() => {
+      contextZone.setVisibleLayers(PAGE_LAYERS);
+      openUrl("/library/task?archived=true&page=note");
+      openUrl("/library/task?archived=true");
+      contextZone.setVisibleLayers(BASE_LAYERS);
+    });
+    expect(reopened).toEqual([]);
+    expect(screen.getAllByText(/^Row/)).toHaveLength(60);
   }
 );

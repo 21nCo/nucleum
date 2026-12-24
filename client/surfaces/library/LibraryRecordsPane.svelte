@@ -90,7 +90,11 @@
     PAGED_LIST_PAGE_SIZE
   } from "@nucleum/datafn/paged-list.store";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
-  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
+  import {
+    canReadLaterPages,
+    signalWhileVisible,
+    untilVisible
+  } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     resource,
@@ -112,6 +116,7 @@
 
   const isVisible = resolveHostVisibility();
   const isCatchingUp = writable(false);
+  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   let arrangement = $state<Arrangement | null>(arrangementProp);
   let searchQuery = $state("");
   let isStarFilterSelected = $state(false);
@@ -220,6 +225,7 @@
     const table = datafn.table(listQuery.resource);
     const request = listRequest;
     return createPagedListStore<any>({
+      canRead: canReadPages,
       fetchPage: async ({ offset, limit }) => {
         const result = await table.query({
           ...request,
@@ -668,6 +674,18 @@
       }
 
       isRefreshingTotalCount = true;
+      await untilVisible(isVisible, signal);
+      if (
+        isSearchOutdated ||
+        (request &&
+          !isLatestSearchRequest(
+            request.runId,
+            request.searchSignature,
+            request.signal
+          ))
+      ) {
+        return;
+      }
       const nextTotalCount = await queryLibraryRecordCount({
         filters,
         subType: !isGenericSubType()
