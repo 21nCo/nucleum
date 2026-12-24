@@ -16,6 +16,8 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { clientStorage } from "@nucleum/persistence/client-storage";
   import { pingParent } from "@nucleum/client/runtime/embed/embed.utils";
+  import { parseNativeMessage } from "@nucleum/client/runtime/embed/native-message";
+  import { takeUrlToken } from "@nucleum/extensions/sheet-url-token";
   import SheetDebugLogs from "@nucleum/extensions/SheetDebugLogs.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -37,7 +39,7 @@
   let isInitialized: boolean = false;
   let isAuthenticating: boolean = false;
   let error: string | undefined = undefined;
-  let token = new URLSearchParams(window.location.search).get("token");
+  let token = takeUrlToken();
   let debugLog: string[] = [];
   let tokenCheckTimeout: ReturnType<typeof setTimeout> | undefined;
   view.refresh(window.innerWidth, window.innerHeight);
@@ -88,19 +90,13 @@
     }
   }
 
-  async function handleMessageFromParent(event: any) {
+  async function handleMessageFromParent(event: MessageEvent) {
     try {
-      if (event?.data?.type === "SWIFT_MESSAGE") {
-        if (event?.data?.payload) {
-          if (typeof event.data.payload !== "string") return;
-          if (!event.data.payload.trim().startsWith("{")) return;
-          const parsed = JSON.parse(event.data.payload);
-          if (parsed.type === "SHARE_EXTENSION_AUTH_TOKEN" && parsed.token) {
-            addToDebugLog("Received auth token");
-            token = parsed.token;
-            await authenticateWithToken(parsed.token);
-          }
-        }
+      const parsed = parseNativeMessage(event);
+      if (parsed?.type === "SHARE_EXTENSION_AUTH_TOKEN" && parsed.token) {
+        addToDebugLog("Received auth token");
+        token = parsed.token;
+        await authenticateWithToken(parsed.token);
       }
     } catch (e: any) {
       logger.error(e);

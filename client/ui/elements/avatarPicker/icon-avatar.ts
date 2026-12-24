@@ -1,3 +1,7 @@
+import {
+  AvatarType,
+  type PhosphorIconAvatar
+} from "@21n/ui/elements/avatarPicker/avatar.type";
 import { avatarIconText } from "@21n/ui/elements/avatarPicker/avatar-code";
 import { LEGACY_MATERIAL_ICONS } from "@21n/ui/elements/avatarPicker/legacy-material-icons";
 import {
@@ -75,4 +79,24 @@ export function legacyMaterialCode(phosphorName: string): string | undefined {
   return codePoint === undefined
     ? undefined
     : `&#X${codePoint.toString(16).toUpperCase()}`;
+}
+
+/**
+ * Builds the stored avatar for a Phosphor icon. `code` is null when no legacy
+ * icon matches, so saving it over an older avatar clears that avatar's
+ * Material code. `isFilled` is left out unless given, as in picker entries,
+ * where the picker's own Fill setting applies.
+ */
+export function createPhosphorIconAvatar(
+  name: string,
+  options: { isFilled?: boolean } = {}
+): PhosphorIconAvatar {
+  const { isFilled } = options;
+  return {
+    type: AvatarType.ICON,
+    set: PHOSPHOR_ICON_SET,
+    name,
+    code: legacyMaterialCode(name) ?? null,
+    ...(isFilled === undefined ? {} : { isFilled })
+  } as PhosphorIconAvatar;
 }

@@ -27,6 +27,7 @@
     style="padding-left: {block.HEADING > 0 ? block.HEADING * 20 : 4}px;"
     use:tooltip={{
       isEnableOnlyOnTruncate: true,
+      isPlainText: true,
       text: block.content
     }}
   >

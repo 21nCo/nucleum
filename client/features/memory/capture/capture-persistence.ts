@@ -9,6 +9,7 @@ import { type ICollectionItemPropertyValue } from "@nucleum/features/collections
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import context from "@nucleum/client/runtime/context.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 
 type CaptureRelationMutation = {
   operation: "relate";
@@ -105,7 +106,34 @@ export async function persistContentLinks(links: any[] = []) {
   );
 }
 
-/** Inserts captured nodes and their associated collection/property relations. */
+/** Thrown when the store rejects or refuses captured nodes, with its answer as the cause. */
+export class NoteNotStoredError extends Error {
+  constructor(cause: unknown) {
+    super("Captured nodes were not stored", { cause });
+    this.name = "NoteNotStoredError";
+  }
+}
+
+async function assertNodesStored(write: Promise<unknown>) {
+  let result: unknown;
+  try {
+    result = await write;
+  } catch (error) {
+    throw new NoteNotStoredError(error);
+  }
+  if (!result) return;
+  try {
+    assertDatafnMutationSucceeded(result);
+  } catch {
+    throw new NoteNotStoredError(result);
+  }
+}
+
+/**
+ * Inserts captured nodes and their associated collection/property relations.
+ * Throws {@link NoteNotStoredError} when the store does not take the nodes, so
+ * a caller never treats them as saved.
+ */
 export async function insertCapturedNodes(
   input: INodeCapture<any> | INodeCapture<any>[],
   params?: { context?: string }
@@ -128,7 +156,7 @@ export async function insertCapturedNodes(
     ...node,
     id: node.id ?? generateResourceId(Resource.node)
   }));
-  await datafn.node.mutate(
+  const insertion = datafn.node.mutate(
     nodes.map((node) => {
       const { collections, propertyValues, ...record } =
         node as INodeCapture<any> & {
@@ -146,6 +174,7 @@ export async function insertCapturedNodes(
       };
     })
   );
+  await assertNodesStored(insertion);
   const relationMutations = nodes
     .map((node): CaptureRelationMutation | undefined => {
       const relations: Record<string, unknown> = {};

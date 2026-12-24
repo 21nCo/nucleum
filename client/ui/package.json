@@ -32,8 +32,11 @@
     "@21n/theme": "*"
   },
   "devDependencies": {
+    "@playwright/test": "^1.49.0",
     "@storybook/svelte": "10.6.10",
+    "@sveltejs/vite-plugin-svelte": "^6.2.4",
     "@testing-library/svelte": "5.4.2",
-    "heic2any": "0.0.4"
+    "heic2any": "0.0.4",
+    "vite": "7.3.8"
   }
 }
