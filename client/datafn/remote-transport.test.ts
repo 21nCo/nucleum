@@ -38,19 +38,20 @@ let isAnswerLost: boolean;
 
 /** Connects as `user:first`, with offline storage once this device holds its own copy of the records. */
 async function connect(isOfflinabilityEnabled = true) {
-  const { storage } = await initializeNucleumDatafn({
+  const runtime = await initializeNucleumDatafn({
     product: Product.NUCLEUM,
     account: { dataMode: UserDataMode.CLOUD, userId: "first" },
     dapId: "batch-device",
     env,
     isOfflinabilityEnabled
   });
-  if (!isOfflinabilityEnabled) return;
+  if (!isOfflinabilityEnabled) return runtime;
   await vi.waitFor(async () => {
-    expect(await storage?.getHydrationState("kv")).toBe("ready");
-    expect(await storage?.getHydrationState("node")).toBe("ready");
+    expect(await runtime.storage?.getHydrationState("kv")).toBe("ready");
+    expect(await runtime.storage?.getHydrationState("node")).toBe("ready");
     expect(get(nucleumDatafnStatus).status).toBe("ready");
   }, 4000);
+  return runtime;
 }
 
 const saveList = () => datafn.kv.set(Resource.navigatorHistory, list);
@@ -262,5 +263,26 @@ describe("a batch with offline storage on", () => {
       expect(get(nucleumDatafnStatus).pendingChanges).toBe(0);
     }, 4000);
     expect(sentWith(LIST_ID)).toHaveLength(1);
+  });
+
+  it("is sent after 30 days when it was never marked as sent", async () => {
+    const runtime = await connect();
+    const mutation = {
+      resource: "kv", version: 1, operation: "merge", id: LIST_ID, record: { value: list },
+      clientId: "batch-device", mutationId: "unmarked"
+    };
+    await runtime.storage?.changelogAppend({
+      clientId: mutation.clientId,
+      mutationId: mutation.mutationId,
+      timestampMs: Date.now() - MAX_AGE_MS - 60_000,
+      mutation
+    });
+    await destroyNucleumDatafn();
+    expect(batches).toEqual([]);
+
+    await connect();
+    await vi.waitFor(() => expect(sentWith(LIST_ID)).toHaveLength(1), 4000);
+    expect(sentWith(LIST_ID)[0]).toMatchObject({ account: "user:first", status: 200 });
+    expect((await stored("kv", LIST_ID)).value).toEqual(list);
   });
 });
