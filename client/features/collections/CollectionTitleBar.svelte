@@ -146,6 +146,7 @@
   let rightPartWidth = $state(0);
 
   let isMiniSearch = $derived(rightPartWidth < 530);
+  let isMiniSearchOpen = $derived(isMiniSearch && isSearchFocused);
   let isDetailsBesideTitleRenderable = $derived(
     !isConstrainedWidth && (!isMiniSearch || (isMiniSearch && !isSearchFocused))
   );
@@ -420,7 +421,9 @@
       grid: !isConstrainedWidth
     },
     !isConstrainedWidth && {
-      "grid-cols-[auto_1fr]": !$collection.isInEditMode,
+      "grid-cols-[auto_1fr]": !$collection.isInEditMode && !isMiniSearchOpen,
+      "grid-cols-[minmax(0,auto)_minmax(50%,1fr)]":
+        !$collection.isInEditMode && isMiniSearchOpen,
       "grid-cols-[1fr_auto]": $collection.isInEditMode
     }
   )}
