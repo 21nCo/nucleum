@@ -479,6 +479,7 @@
     if (refreshResetTimeout) {
       clearTimeout(refreshResetTimeout);
     }
+    debouncedSearch.cancel();
     if (bulkEditChangeUnsub) bulkEditChangeUnsub();
     if (bulkEditStore.matchesContext(multiSelectContext)) {
       bulkEditStore.clear();
@@ -666,26 +667,30 @@
         return;
       }
 
+      /** Waits while the list is covered; a newer or due search counts itself. */
+      const isCountWanted = async () => {
+        await untilVisible(isVisible, signal);
+        return (
+          !isSearchOutdated &&
+          (!request ||
+            isLatestSearchRequest(
+              request.runId,
+              request.searchSignature,
+              request.signal
+            ))
+        );
+      };
       isRefreshingTotalCount = true;
-      await untilVisible(isVisible, signal);
-      if (
-        isSearchOutdated ||
-        (request &&
-          !isLatestSearchRequest(
-            request.runId,
-            request.searchSignature,
-            request.signal
-          ))
-      ) {
-        return;
-      }
+      if (!(await isCountWanted())) return;
       const nextTotalCount = await queryLibraryRecordCount({
         filters,
         subType: !isGenericSubType()
           ? (selectedSubType.toUpperCase() as NodeType | CollectionType)
           : undefined,
-        signal
+        signal,
+        canCountRows: isCountWanted
       });
+      if (nextTotalCount === undefined) return;
       if (
         request &&
         !isLatestSearchRequest(

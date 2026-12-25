@@ -131,6 +131,9 @@ export function untilVisible(isVisible: Readable<boolean>, signal?: AbortSignal)
 /** How often a returning view checks whether its read ended without a value. */
 const CATCH_UP_CHECK_MS = 100;
 
+/** How long changes in a row may put off the read of a returning view. */
+const MAX_FOLLOW_DELAY_MS = 500;
+
 /**
  * A signal that does not read while its view is hidden. The hidden view keeps
  * its last value, and shows a newer one once it is visible again. A view that
@@ -144,7 +147,8 @@ const CATCH_UP_CHECK_MS = 100;
  * then reads once, and returning with nothing changed reads nothing. DataFn
  * finishes a read in flight without a reader. A view that let go follows
  * again only after DataFn has handled the changes made so far, or those would
- * cause a second read. `createSignal` starts a read, so it is called only for
+ * cause a second read; changes that keep coming put it off only for a moment.
+ * `createSignal` starts a read, so it is called only for
  * a visible view, and again on every return, because DataFn disposes signals
  * that stay without a reader.
  */
@@ -172,6 +176,7 @@ export function signalWhileVisible<T>(
   let reported = resolveReportedState();
   let unfollow: (() => void) | undefined;
   let cancelReturn: (() => void) | undefined;
+  let returnedAt = 0;
   let cancelReadDue: (() => void) | undefined;
   let catchUpTimer: ReturnType<typeof setInterval> | undefined;
   let stop: (() => void) | undefined;
@@ -339,8 +344,10 @@ export function signalWhileVisible<T>(
   }
 
   function onChange(event: ChangeEvent) {
-    if (cancelReturn) followAfterChanges();
-    else if (!unfollow) return;
+    if (cancelReturn) {
+      if (performance.now() - returnedAt < MAX_FOLLOW_DELAY_MS)
+        followAfterChanges();
+    } else if (!unfollow) return;
     else if (!isShown) letGo();
     else {
       const isRecordRead = canReadRecordsOnly(event, source?.get());
@@ -366,6 +373,7 @@ export function signalWhileVisible<T>(
         if (isReadDue) letGo();
       } else if (!unfollow) {
         setCatchingUp(true);
+        returnedAt = performance.now();
         followAfterChanges();
       } else if (isHeld && source) {
         receive(source.get());

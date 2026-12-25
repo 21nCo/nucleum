@@ -21,36 +21,44 @@ function createSource(initial?: string) {
     error: null as DatafnSignal<string>["error"],
     nextCursor: null
   };
+  /** The signals that got a reader, in that order. */
+  const followed: DatafnSignal<string>[] = [];
   return {
     readers,
     state,
+    followed,
     emit(value: string, patch: Partial<typeof state> = {}) {
       Object.assign(state, { loading: false, refreshing: false }, patch, {
         value
       });
       readers.forEach((reader) => reader(value));
     },
-    signal: {
-      get: () => state.value,
-      subscribe(reader: (value: string) => void) {
-        readers.add(reader);
-        if (state.value !== undefined) reader(state.value);
-        return () => void readers.delete(reader);
-      },
-      get loading() {
-        return state.loading;
-      },
-      get refreshing() {
-        return state.refreshing;
-      },
-      get error() {
-        return state.error;
-      },
-      get nextCursor() {
-        return state.nextCursor;
-      },
-      dispose: () => readers.clear()
-    } as DatafnSignal<string>
+    /** A new signal each time, as DataFn makes once it disposed the last one. */
+    createSignal() {
+      const signal = {
+        get: () => state.value,
+        subscribe(reader: (value: string) => void) {
+          followed.push(signal);
+          readers.add(reader);
+          if (state.value !== undefined) reader(state.value);
+          return () => void readers.delete(reader);
+        },
+        get loading() {
+          return state.loading;
+        },
+        get refreshing() {
+          return state.refreshing;
+        },
+        get error() {
+          return state.error;
+        },
+        get nextCursor() {
+          return state.nextCursor;
+        },
+        dispose: () => readers.clear()
+      } as DatafnSignal<string>;
+      return signal;
+    }
   };
 }
 
@@ -63,27 +71,32 @@ function nextFrame() {
 
 /** Follows a source through `signalWhileVisible` and records what it shows. */
 function follow(initial?: string, isVisibleFirst = true) {
-  let publish: Listener = () => {};
   let switchTo: ClientListener = () => {};
   const stopEvents = vi.fn();
-  const client = {
-    subscribe: (listener: Listener) => {
-      publish = listener;
-      return () => {
-        if (publish === listener) publish = () => {};
-        stopEvents();
-      };
-    }
-  } as unknown as Parameters<ClientListener>[0];
+  /** A client with its own events. */
+  const createClient = () => {
+    const listeners = new Set<Listener>();
+    const client = {
+      subscribe: (listener: Listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+          stopEvents();
+        };
+      }
+    } as unknown as Parameters<ClientListener>[0];
+    return { client, listeners };
+  };
+  let current = createClient();
   vi.mocked(datafn.subscribeClient).mockImplementation(
     (listener: ClientListener) => {
       switchTo = listener;
-      listener(client);
+      listener(current.client);
       return () => {};
     }
   );
   const source = createSource(initial);
-  const createSignal = vi.fn(() => source.signal);
+  const createSignal = vi.fn(source.createSignal);
   const isVisible = writable(isVisibleFirst);
   const isCatchingUp = writable(false);
   const shown: string[] = [];
@@ -102,11 +115,16 @@ function follow(initial?: string, isVisibleFirst = true) {
     signal,
     stop,
     stopEvents,
-    change: (event: object) => publish(event as Parameters<Listener>[0]),
-    /** Switches to a new client, which stops the events of the last one. */
+    change: (event: object) =>
+      current.listeners.forEach((listener) =>
+        listener(event as Parameters<Listener>[0])
+      ),
+    /** Switches to a new client and returns the listeners left on the last one. */
     switchClient: () => {
-      publish = () => {};
-      switchTo(client);
+      const { listeners } = current;
+      current = createClient();
+      switchTo(current.client);
+      return listeners;
     }
   };
 }
@@ -135,9 +153,14 @@ describe("signalWhileVisible", () => {
     expect(view.source.readers.size).toBe(1);
     view.change(event);
     expect(view.source.readers.size).toBe(0);
+    const created = view.createSignal.mock.calls.length;
     view.isVisible.set(true);
     await nextFrame();
     expect(view.source.readers.size).toBe(1);
+    expect(view.createSignal).toHaveBeenCalledTimes(created + 1);
+    expect(view.source.followed.at(-1)).toBe(
+      view.createSignal.mock.results.at(-1)?.value
+    );
     view.source.emit("b");
     expect(view.shown).toEqual(["a", "b"]);
   });
@@ -203,6 +226,21 @@ describe("signalWhileVisible", () => {
     expect(view.source.readers.size).toBe(0);
     await nextFrame();
     expect(view.source.readers.size).toBe(1);
+  });
+
+  it("follows again although changes keep coming", async () => {
+    const view = follow("a");
+    view.isVisible.set(false);
+    view.change(nodeSaved);
+    view.isVisible.set(true);
+    const saving = setInterval(() => view.change(nodeSaved), 1);
+    try {
+      await vi.waitFor(() => expect(view.source.readers.size).toBe(1), {
+        timeout: 3_000
+      });
+    } finally {
+      clearInterval(saving);
+    }
   });
 
   it("does not follow when it gets hidden again right after its return", async () => {
@@ -293,7 +331,7 @@ describe("signalWhileVisible", () => {
   it("hears of changes after a client switch", () => {
     const view = follow("a");
     view.isVisible.set(false);
-    view.switchClient();
+    expect(view.switchClient().size).toBe(0);
     expect(view.source.readers.size).toBe(1);
     view.change(nodeSaved);
     expect(view.source.readers.size).toBe(0);

@@ -14,7 +14,10 @@
 
   const records = $derived([
     ...(item ? [item] : data),
-    ...rawData.map((x) => ({ id: x.objectiveId, label: x.objectiveLabel }))
+    ...rawData.map((x, index) => ({
+      id: `${x.objectiveId}-${index}`,
+      label: x.objectiveLabel
+    }))
   ]);
 </script>
 

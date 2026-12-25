@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet, mount, unmount, type Component } from "svelte";
 import { fromStore, writable, type Writable } from "svelte/store";
 import { page } from "$app/stores";
@@ -767,6 +767,41 @@ it(
 );
 
 it(
+  "does not add a relation twice that was added while covered",
+  { timeout: 30_000 },
+  async () => {
+    showLibrary({ resource: Resource.relation });
+    await screen.findByText("First");
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    await datafn.linkTag.mutate({
+      operation: "insert",
+      id: "linkTag:added-relation",
+      record: { id: "linkTag:added-relation", label: "Added", group: "" }
+    });
+    await untilQuiet();
+    let finishReads = () => {};
+    slowReads = new Promise((resolve) => (finishReads = resolve));
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await untilQuiet();
+    expect(screen.queryByText("Added")).toBeNull();
+    await fireEvent.input(
+      screen.getByPlaceholderText("Type relation or group:relation"),
+      { target: { value: "Added" } }
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await untilQuiet();
+    finishReads();
+    await screen.findByText("Added");
+    await untilQuiet();
+
+    const saved = await datafn.linkTag.query({ select: ["id", "label"] });
+    expect(
+      (saved.data as { label: string }[]).filter((x) => x.label === "Added")
+    ).toHaveLength(1);
+  }
+);
+
+it(
   "reads nothing while covered after a client switch",
   { timeout: 30_000 },
   async () => {
@@ -832,9 +867,10 @@ it(
     await readsDuring(scrollToEnd);
     expect(screen.getAllByText(/^Row/)).toHaveLength(60);
 
-    const reopened = await readsDuring(() => {
+    const reopened = await readsDuring(async () => {
       contextZone.setVisibleLayers(PAGE_LAYERS);
       openUrl("/library/task?archived=true&page=note");
+      await untilQuiet();
       openUrl("/library/task?archived=true");
       contextZone.setVisibleLayers(BASE_LAYERS);
     });
@@ -1003,6 +1039,17 @@ describe.each([
     await untilQuiet(SEARCH_DELAY_MS);
     expect(searches).toBe(0);
     screen.getByText(`Found ${droppedId}`);
+  });
+
+  it("does not run after the list is gone", async () => {
+    await datafn.node.mutate({
+      operation: "merge",
+      id: noteId,
+      record: { id: noteId, label: "Draft 1" }
+    });
+    cleanup();
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
   });
 
   it("shares one search between saves beside the open page", async () => {

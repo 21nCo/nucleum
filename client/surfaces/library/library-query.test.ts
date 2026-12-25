@@ -56,6 +56,22 @@ describe("library record counts", () => {
     expect(query.mock.calls[1][0].count).toBeUndefined();
   });
 
+  it.each([
+    [false, undefined, 1],
+    [true, 1, 2]
+  ])(
+    "counts matching rows only if that is still wanted (%s)",
+    async (isWanted, expected, requests) => {
+      query.mockResolvedValue({ data: [{ id: "task:1" }] });
+      const count = await libraryQuery(false).queryLibraryRecordCount({
+        filters: {},
+        canCountRows: async () => isWanted
+      });
+      expect(count).toBe(expected);
+      expect(query).toHaveBeenCalledTimes(requests);
+    }
+  );
+
   it("counts only archived records in the archived view", async () => {
     await libraryQuery(true).queryLibraryRecordCount({ filters: {} });
     const input = query.mock.calls[0][0];

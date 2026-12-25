@@ -26,7 +26,6 @@
   import YearView from "@nucleum/features/calendar/classic/YearView.svelte";
   import { toSvelteStore } from "@datafn/svelte";
   import { untrack } from "svelte";
-  import { Resource } from "@nucleum/datafn/resource.enum";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   import {
@@ -34,7 +33,10 @@
     createClassicCalendarIndicatorSignal,
     resolveIndicatorPeriodKey
   } from "@nucleum/features/calendar/classic/indicator/classicCalendarIndicator.signal";
-  import { resolveIndicatorResources } from "@nucleum/features/calendar/classic/indicator/classicCalendarIndicator.utils";
+  import {
+    resolveIndicatorReadResources,
+    resolveIndicatorResources
+  } from "@nucleum/features/calendar/classic/indicator/classicCalendarIndicator.utils";
   let {
     panel = $bindable(CalendarLayout.Classic),
     selectedView = $bindable(TimeScaleUnit.YEAR)
@@ -116,7 +118,7 @@
             }),
           {
             isVisible,
-            resources: [Resource.task, Resource.session, Resource.node]
+            resources: resolveIndicatorReadResources(resources)
           }
         ),
       {
