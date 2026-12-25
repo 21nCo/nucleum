@@ -177,8 +177,8 @@ describe("deleting the last preset with the keyboard", () => {
     );
   });
 
-  it("moves focus to the emptied list in settings", async () => {
-    const { container } = render(PresetSettings);
+  it("moves focus to the control after the list in settings", async () => {
+    render(PresetSettings);
 
     screen.getByRole("button", { name: "Delete preset" }).focus();
     await user.keyboard("{Enter}");
@@ -186,7 +186,9 @@ describe("deleting the last preset with the keyboard", () => {
     await waitFor(() =>
       expect(screen.queryAllByText("Fake preset one")).toHaveLength(0)
     );
-    expect(document.activeElement).toBe(container.firstElementChild);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add new preset" })
+    );
   });
 });
 

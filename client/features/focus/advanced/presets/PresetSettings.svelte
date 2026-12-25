@@ -2,16 +2,34 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import Presets from "@nucleum/features/focus/advanced/presets/Presets.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import {
+    ButtonStyle,
+    ButtonVariant
+  } from "@21n/ui/elements/button/button.type";
+  import { Size } from "@21n/ui/elements/size.enum";
 
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
+  function showEditor(id: string = "") {
+    requireCommandHost().runAction(PointronAction.EDIT_PRESET, {
+      componentParams: { id }
+    });
+  }
   function handleEdit(event: any) {
     if (!event.detail?.id) return;
-    requireCommandHost().runAction(PointronAction.EDIT_PRESET, {
-      componentParams: { id: event.detail.id }
-    });
+    showEditor(event.detail.id);
   }
 </script>
 
 <div class="w-full h-full overflow-y-auto flex flex-col gap-2 dp:gap-3">
   <Presets isInEditMode={true} onEdit={handleEdit} isSettingsContext={true} />
+  <Button
+    class="shrink-0 self-center"
+    onclick={() => showEditor()}
+    type={ButtonVariant.PRIMARY}
+    style={ButtonStyle.OUTLINED}
+    size={Size.sm}
+    label="Add new preset"
+    icon="plus"
+  />
 </div>

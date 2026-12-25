@@ -56,8 +56,8 @@
 
   /**
    * Moves focus off this row before it is deleted: to the next preset, else the previous one, else another
-   * control in the list's container, else that container. It never lands on another Delete button, so a held
-   * key deletes one preset.
+   * control in the list's container (Add new preset). It never lands on another Delete button, so a held key
+   * deletes one preset.
    */
   function focusNearestControl() {
     const list = row?.parentElement;
@@ -68,8 +68,7 @@
     const control =
       neighbor?.querySelector("button") ??
       focusableElements(list).find((element) => !row?.contains(element));
-    if (!control) list.tabIndex = -1;
-    (control ?? list).focus();
+    control?.focus();
   }
 
   /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
