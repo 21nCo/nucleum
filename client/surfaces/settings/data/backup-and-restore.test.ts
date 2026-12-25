@@ -601,18 +601,29 @@ async function captureForCleanBrowser() {
 }
 
 /**
- * user-a on a cleared browser with two backups of a capture: one with its
- * record, and `ownBackup`, taken once the record was deleted.
+ * Leaves user-a on a cleared browser with two backups of the capture: one
+ * with its record, and `ownBackup`, taken once the record was deleted.
  */
-async function captureWithDeletedRecord() {
-  const captured = await captureOffline();
-  const records = await datafn.exportData();
+async function backUpAroundDelete(
+  captured: Awaited<ReturnType<typeof captureOffline>>
+) {
   const backup = await backupFile();
   await deleteRecord(captured.record.id);
   const ownBackup = await backupFile();
   await clearBrowser();
   await bootData(cloudAccount("user-a"));
-  return { ...captured, records, backup, ownBackup };
+  return { ...captured, backup, ownBackup };
+}
+
+async function captureWithDeletedRecord() {
+  return backUpAroundDelete(await captureOffline());
+}
+
+/** As captureWithDeletedRecord, also exporting the records before the delete. */
+async function captureAndExportWithDeletedRecord() {
+  const captured = await captureOffline();
+  const records = await datafn.exportData();
+  return { ...(await backUpAroundDelete(captured)), records };
 }
 
 /**
@@ -2866,12 +2877,7 @@ describe("restore sessions, generations and publication of queued files", () => 
     preflight.during = async () => {
       if (++restores > 1) return;
       await bootData(cloudAccount("user-b"));
-      getDirectory = failingWrites((path) =>
-        path[2]?.startsWith("settled-")
-          ? new DOMException("The quota is exceeded", "QuotaExceededError")
-          : undefined
-      );
-      await restoreBackup(backup, { triggerCloneUp: () => false });
+      await restoreLeavingUnsettled(backup);
       getDirectory = opfs.getDirectory;
     };
 
@@ -5086,12 +5092,7 @@ describe("delivery evidence, stale timers and reclaiming of queued files", () =>
     const { record, entry, backup } = await captureAndBackUp();
     await clearBrowser();
     await bootData(cloudAccount("user-b"));
-    getDirectory = failingWrites((path) =>
-      path[2]?.startsWith("settled-")
-        ? new DOMException("The quota is exceeded", "QuotaExceededError")
-        : undefined
-    );
-    await restoreBackup(backup, { triggerCloneUp: () => false });
+    await restoreLeavingUnsettled(backup);
     getDirectory = opfs.getDirectory;
     expect(opfs.list(QUEUE_A)).toEqual([entry]);
     expireHoldAndGrace();
@@ -5243,12 +5244,7 @@ describe("delivery evidence, stale timers and reclaiming of queued files", () =>
     const backup = await backupFile();
     await clearBrowser();
     await bootData(cloudAccount("user-a"));
-    getDirectory = failingWrites((path) =>
-      path[2]?.startsWith("settled-")
-        ? new DOMException("The quota is exceeded", "QuotaExceededError")
-        : undefined
-    );
-    await restoreBackup(backup, { triggerCloneUp: () => false });
+    await restoreLeavingUnsettled(backup);
     expect(opfs.list(QUEUE_A, entry).some((n) => n.startsWith("own-"))).toBe(
       true
     );
@@ -5511,12 +5507,7 @@ describe("binding, protection, delivery and retries of restored queued files", (
       const backupTwo = await backupFile();
       await clearBrowser();
       await bootData(cloudAccount("user-a"));
-      getDirectory = failingWrites((path) =>
-        path[2]?.startsWith("settled-")
-          ? new DOMException("The quota is exceeded", "QuotaExceededError")
-          : undefined
-      );
-      await restoreBackup(backupOne, { triggerCloneUp: () => false });
+      await restoreLeavingUnsettled(backupOne);
       getDirectory = opfs.getDirectory;
       expect(opfs.list(QUEUE_A)).toEqual([entry]);
       await bootData(cloudAccount("user-b"));
@@ -5751,7 +5742,7 @@ describe("binding, protection, delivery and retries of restored queued files", (
 
   it("keeps a file a restore into another account kept protected for its records once that restore is cut short after their import, also once every hold and its grace ended", async () => {
     const { record, entry, records, backup, ownBackup } =
-      await captureWithDeletedRecord();
+      await captureAndExportWithDeletedRecord();
     await restoreLeavingUnsettled(ownBackup);
     getDirectory = opfs.getDirectory;
     await bootData(cloudAccount("user-b"));
@@ -6137,7 +6128,7 @@ describe("confirmed removal, recoverable binding and foreign protection of queue
     "a restore into another account cut short once it staged and %s, once that account's replay finds its hold expired",
     async (_, isSaved) => {
       const { entry, records, backup, ownBackup } =
-        await captureWithDeletedRecord();
+        await captureAndExportWithDeletedRecord();
       await restoreLeavingUnsettled(ownBackup);
       getDirectory = opfs.getDirectory;
       await bootData(cloudAccount("user-b"));
@@ -6846,12 +6837,7 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
     let restores = 0;
     preflight.during = async () => {
       if (++restores > 1) return;
-      getDirectory = failingWrites((path) =>
-        path[2]?.startsWith("settled-")
-          ? new DOMException("The quota is exceeded", "QuotaExceededError")
-          : undefined
-      );
-      await restoreBackup(backup, { triggerCloneUp: () => false });
+      await restoreLeavingUnsettled(backup);
       expect(foreignRows()).toHaveLength(1);
       vi.spyOn(Date, "now").mockReturnValue(
         Date.now() + RESTORE_HOLD_LIFETIME_MS + UNCOMMITTED_GRACE_MS + 1_000
@@ -7116,7 +7102,7 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
     ) => Promise<void>
   ) {
     const { record, records, backup, ownBackup } =
-      await captureWithDeletedRecord();
+      await captureAndExportWithDeletedRecord();
     await restoreLeavingUnsettled(ownBackup);
     getDirectory = opfs.getDirectory;
     await bootData(cloudAccount(userId));
@@ -7666,15 +7652,7 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
     const rows = foreignRows();
     expect(rows).toHaveLength(1);
     const state = { isReferenced: true };
-    const references = (): QueuedFileReferences => ({
-      owner: { userId: "user-a", baseUrl: AUTHORITY_URL },
-      isCurrent: () => true,
-      sync: async () => true,
-      isReferenced: async () => state.isReferenced,
-      discard: async (fileId) => {
-        sdk.deleted.push(fileId);
-      }
-    });
+    const references = userAReferences(() => state.isReferenced);
     await root.getDirectoryHandle(UPLOAD_LOG, { create: true });
     getDirectory = failingWrites(
       failAdoption,
