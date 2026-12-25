@@ -178,6 +178,10 @@ jobs:
             exit 1
           fi
 
+      - name: Build file-processing base image
+        if: needs.detect.outputs.environment != 'dev'
+        run: npm --workspace @21n/file-processing run image:base
+
       - name: ${{ needs.detect.outputs.environment == 'dev' && 'Apply regional database migrations' || 'Deploy account service' }}
         env:
           DEPLOY_ENVIRONMENT: ${{ needs.detect.outputs.environment }}

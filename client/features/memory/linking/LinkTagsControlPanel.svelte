@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
@@ -211,12 +212,13 @@
       />
     </div>
     {#if $view.isConstrainedWidth}
-      <button
+      <UnstyledButton
+        aria-label="Add"
         class="w-14 h-full flex justify-center items-center bg-bgs2 rounded-md"
         onclick={() => save()}
       >
         <Icon icon="plus" />
-      </button>
+      </UnstyledButton>
     {:else}
       <Button
         icon="plus"

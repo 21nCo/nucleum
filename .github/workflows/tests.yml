@@ -117,6 +117,8 @@ jobs:
         run: npm --workspace @21n/account-service run test:authfn:migrations
       - name: BillFn migration history (disposable Docker PostgreSQL)
         run: npm --workspace @21n/account-service run test:billfn:migrations
+      - name: DataFn focus KV isolation (disposable Docker PostgreSQL)
+        run: npm --workspace @21n/account-service run test:datafn:postgres
 
   playwright-smoke:
     if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
