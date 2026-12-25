@@ -106,6 +106,8 @@ function isTimerType(value: unknown): value is TimerType {
  * the intervals are unusable. The app saves no `end` for target-focus timers, and
  * KV merges keep the `end` of an earlier session, so these fall back to the planned
  * length instead.
+ * A deadline that is not a finite number, from an unreadable saved `end` or a length
+ * that overflows, makes the snapshot invalid. A missing `end` means no deadline.
  */
 function sessionDeadline(
   { end, totalIdle, composition, intervals, currentBlockId }: Record<string, unknown>,
@@ -119,8 +121,12 @@ function sessionDeadline(
   const seconds = type === 'PREDEFINED_INTERVALS' || isTargetCountdown
     ? intervalSeconds(intervals) ?? plannedSeconds
     : null;
-  if (seconds === null) return resolveSessionDate(end)?.getTime();
-  return startedAt.getTime() + (seconds + idleSeconds(totalIdle)) * 1000;
+  if (seconds === null && end == null) return;
+  const deadline = seconds === null
+    ? resolveSessionDate(end)?.getTime() ?? Number.NaN
+    : startedAt.getTime() + (seconds + idleSeconds(totalIdle)) * 1000;
+  if (!Number.isFinite(deadline)) throw invalidSnapshot();
+  return deadline;
 }
 
 function idleSeconds(totalIdle: unknown): number {
