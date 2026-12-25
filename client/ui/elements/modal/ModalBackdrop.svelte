@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
-  import { fade } from "svelte/transition";
+  import { fade, type FadeParams } from "svelte/transition";
   import { viewportOverlayClass } from "./overlay-classes";
 
   /** Places modal content on a fading backdrop without managing dismissal or focus. */
@@ -8,8 +8,12 @@
     children,
     class: className,
     fillsViewport = true,
+    fadeParams = { duration: 100 },
     ...attributes
-  }: HTMLAttributes<HTMLDivElement> & { fillsViewport?: boolean } = $props();
+  }: HTMLAttributes<HTMLDivElement> & {
+    fillsViewport?: boolean;
+    fadeParams?: FadeParams;
+  } = $props();
 </script>
 
 <div
@@ -19,7 +23,7 @@
     fillsViewport ? viewportOverlayClass : "fixed z-50",
     className
   ]}
-  transition:fade={{ duration: 100 }}
+  transition:fade={fadeParams}
 >
   {@render children?.()}
 </div>
