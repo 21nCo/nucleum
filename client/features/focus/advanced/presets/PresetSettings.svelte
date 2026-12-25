@@ -21,7 +21,9 @@
   }
 </script>
 
-<div class="w-full h-full overflow-y-auto flex flex-col gap-2 dp:gap-3">
+<div
+  class="-mx-px w-[calc(100%+2px)] h-full overflow-y-auto flex flex-col gap-2 dp:gap-3 p-px"
+>
   <Presets isInEditMode={true} onEdit={handleEdit} isSettingsContext={true} />
   <Button
     class="shrink-0 self-center"
