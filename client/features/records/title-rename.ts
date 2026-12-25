@@ -1,11 +1,31 @@
 import { get } from "svelte/store";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
+import { isTrashedResource } from "@nucleum/datafn/resource.utils";
 import { updateActiveResource } from "@nucleum/shared-state/resources/active-resource.store";
 import {
   bodyTitleInView,
   bodyTitleKey,
   focusBodyTitle
 } from "@nucleum/features/records/identity/body-title-visibility";
+
+/** Whether an open resource, its title included, takes no edits: in read mode, locked, archived or in trash. */
+export function isTitleReadOnly(resource: object | null | undefined) {
+  const state = resource as
+    | {
+        isInReadOnlyMode?: boolean;
+        isLocked?: boolean;
+        isArchived?: boolean;
+        trashedAt?: unknown;
+      }
+    | null
+    | undefined;
+  return (
+    !!state?.isInReadOnlyMode ||
+    !!state?.isLocked ||
+    !!state?.isArchived ||
+    isTrashedResource(state)
+  );
+}
 
 /** How the mounted editable titles start renaming, by record, newest last. */
 const renamers = new Map<string, (() => void)[]>();

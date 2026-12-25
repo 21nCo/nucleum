@@ -15,6 +15,7 @@
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
   import { isMediaTitlePanelShown } from "@nucleum/features/memory/node/node-layout";
+  import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
   import { cn } from "@21n/ui/environment/presentation";
   import view from "@21n/ui/environment/view.store";
   let {
@@ -36,6 +37,7 @@
     isMediaTitlePanelShown({
       isConstrainedWidth,
       isInEditMode: !!$node?.isInEditMode,
+      isReadOnly: isTitleReadOnly($node),
       isTitleInTopBar: isResourceInContextZone(
         $isContextZoneHosted,
         $view,

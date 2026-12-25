@@ -33,9 +33,9 @@ import {
   isSameResource,
   isRecordId,
   removeDuplicatesFilter,
-  determineResourceType,
-  isTrashedResource
+  determineResourceType
 } from "@nucleum/datafn/resource.utils";
+import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -379,11 +379,9 @@ export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
 /**
  * Keeps the title a node had when its edit mode turned on for as long as it
- * stays on. The title fields write what is typed into the shared node, so one
- * that replaces another while renaming finds the original title only here.
+ * stays on, for Cancel in a field that opened after an earlier one had saved.
  */
-function keepLabelBeforeEdit(node: IActiveNode | undefined) {
-  if (!node) return;
+function keepLabelBeforeEdit(node: IActiveNode) {
   if (!node.isInEditMode) delete node.labelBeforeEdit;
   else if (!("labelBeforeEdit" in node)) node.labelBeforeEdit = node.label;
 }
@@ -399,7 +397,33 @@ export class ActiveNodeStore extends CollectibleStore<
   constructor(node: IRecordId) {
     super(node);
     this.eventStore = resolveActiveNodeEventStore(node.toString());
-    this.subscribe(keepLabelBeforeEdit);
+    this.subscribe((node: IActiveNode | undefined) => {
+      if (!node) return;
+      keepLabelBeforeEdit(node);
+      if (!node.isInEditMode) this.saveLeftTitleDraft();
+    });
+  }
+
+  /** The title typed in a body field so far, handed over to another editor. */
+  takeTitleDraft() {
+    const node = this.get();
+    const draft = node?.titleDraft;
+    delete node?.titleDraft;
+    return draft;
+  }
+
+  /**
+   * Saves a typed title that edit mode closed over, such as from the menu's
+   * Exit edit mode. Save and Cancel in the field leave none behind.
+   */
+  private saveLeftTitleDraft() {
+    const draft = this.takeTitleDraft();
+    const node = this.get();
+    if (draft === undefined || draft === node.label || isTitleReadOnly(node))
+      return;
+    this.modify({ label: draft }).catch((error) => {
+      logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
+    });
   }
 
   /**
@@ -1099,17 +1123,6 @@ class NodeActions {
   }
 }
 
-/** Whether a note, its title included, takes no edits: in read mode, locked, archived or in trash. */
-function isNoteReadOnly(node: INode) {
-  const activeNode = node as Partial<IActiveNode>;
-  return (
-    !!activeNode.isInReadOnlyMode ||
-    !!activeNode.isLocked ||
-    !!activeNode.isArchived ||
-    isTrashedResource(activeNode)
-  );
-}
-
 /** Modes of an open note whose menu offers Edit: a page and either split. */
 const NOTE_EDIT_ACCESS_MODES: ReadonlySet<AccessMode | undefined> = new Set([
   AccessMode.PAGE,
@@ -1138,7 +1151,7 @@ function canFocusNoteEditor(
     NOTE_EDIT_ACCESS_MODES.has(accessMode) &&
     pane.isContentView &&
     (pane.contentState === undefined || pane.contentState === "ready") &&
-    !isNoteReadOnly(node)
+    !isTitleReadOnly(node)
   );
 }
 
@@ -1209,9 +1222,7 @@ export function resolveNodeContextMenu(
   });
   const nodeActions = new NodeActions(node);
   const paneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
-  const renameItems = isNoteReadOnly(node)
-    ? []
-    : [resourceActions.rename(paneId)];
+  const renameItems = resourceActions.rename(paneId);
   const isMediaNode = node.contentType !== NodeType.NODULAR_MARKDOWN;
   if (accessPoint === ResourceAccessPoint.CLIPPER) {
     return [

@@ -96,4 +96,12 @@ describe("isMediaTitlePanelShown", () => {
   ])("for media %s", (_name, state, isShown) => {
     expect(isMediaTitlePanelShown({ ...renaming, ...state })).toBe(isShown);
   });
+
+  it("shows no title field for media that takes no edits", () => {
+    const state = { ...renaming, isRightPanelShown: false, isReadOnly: true };
+    expect(isMediaTitlePanelShown(state)).toBe(false);
+    expect(isMediaTitlePanelShown({ ...state, isConstrainedWidth: true })).toBe(
+      true
+    );
+  });
 });

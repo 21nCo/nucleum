@@ -4,6 +4,8 @@ import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
+import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
+import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
 
 const NODE_ID = "node:fake-image" as unknown as IRecordId;
 const STORED = "Stored title";
@@ -148,5 +150,92 @@ describe("Renaming a media item in its title field", () => {
     startTitleRename(NODE_ID);
     await waitFor(() => expect(document.activeElement).toBe(input));
     expect(input.value).toBe("Half typed");
+  });
+
+  const close = () =>
+    finishEditMode(NODE_ID.toString(), () => store.toggleEditMode(false));
+
+  it("saves what was typed when edit mode is closed elsewhere", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Closed title");
+    expect(store.get().label).toBe(STORED);
+
+    await close();
+    expect(savedLabels()).toEqual(["Closed title"]);
+    expect(store.get()).toMatchObject({
+      label: "Closed title",
+      isInEditMode: false
+    });
+  });
+
+  it("saves what was typed when the menu exits edit mode", async () => {
+    startTitleRename(NODE_ID);
+    await type(showTitlePanel(), "Closed title");
+    store.toggleEditMode(false);
+    await waitFor(() => expect(savedLabels()).toEqual(["Closed title"]));
+    expect(store.get().label).toBe("Closed title");
+  });
+
+  it("stays open with what was typed when the save fails, and saves on a retry", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Retried title");
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    await close();
+    expect(store.get()).toMatchObject({ label: STORED, isInEditMode: true });
+    expect((await field(panel)).value).toBe("Retried title");
+
+    await close();
+    expect(savedLabels()).toEqual(["Retried title", "Retried title"]);
+    expect(store.get()).toMatchObject({
+      label: "Retried title",
+      isInEditMode: false
+    });
+  });
+
+  it("closes without a save when nothing was typed", async () => {
+    startTitleRename(NODE_ID);
+    await field(showTitlePanel());
+    await close();
+    expect(mutate).not.toHaveBeenCalled();
+    expect(store.get().isInEditMode).toBe(false);
+  });
+
+  const showTopBarTitle = () =>
+    render(ContextZoneEditableTitle, {
+      props: {
+        store,
+        label: STORED,
+        placeholder: "Enter title",
+        inputLabel: "Title",
+        renameLabel: "Rename",
+        testId: "example-title"
+      }
+    }) as unknown as Shown;
+
+  it("saves what was typed on Enter after the top bar title replaced the field", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Moved title");
+    panel.unmount();
+
+    const input = await field(showTopBarTitle());
+    await waitFor(() => expect(input.value).toBe("Moved title"));
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    expect(savedLabels()).toEqual(["Moved title"]);
+    expect(store.get().label).toBe("Moved title");
+  });
+
+  it("keeps the stored title on Cancel after the top bar title replaced the field", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Moved title");
+    panel.unmount();
+
+    await cancel(showTopBarTitle());
+    expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false });
+    expect(mutate).not.toHaveBeenCalled();
   });
 });

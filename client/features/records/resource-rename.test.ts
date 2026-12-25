@@ -106,6 +106,32 @@ describe("Rename in the menu of an open resource", () => {
     );
   });
 
+  it.each([
+    ["locked", { isLocked: true }],
+    ["archived", { isArchived: true }],
+    ["in trash", { trashedAt: new Date(0) }]
+  ])("is left out of an objective that is %s", (_name, state) => {
+    const menu = resolveObjectiveContextMenu(
+      { ...objective(), ...state } as unknown as IObjectiveThumb,
+      ResourceAccessPoint.SELF
+    );
+    expect(hasRename(menu)).toBe(false);
+  });
+
+  it.each([
+    ["archived", undefined, { isArchived: true }],
+    ["in trash", undefined, { trashedAt: new Date(0) }],
+    ["typed and archived", CollectionType.TYPED, { isArchived: true }],
+    ["typed and in trash", CollectionType.TYPED, { trashedAt: new Date(0) }]
+  ])("is left out of a collection that is %s", (_name, type, state) => {
+    const menu = resolveCollectionContextMenu(
+      { ...collection(type), ...state } as unknown as ICollection,
+      ResourceAccessPoint.SELF,
+      PAGE
+    );
+    expect(hasRename(menu)).toBe(false);
+  });
+
   it("is left out of the menus of list items", () => {
     const point = ResourceAccessPoint.BROWSER;
     expect(hasRename(resolveNodeContextMenu(note(), point))).toBe(false);

@@ -51,13 +51,16 @@ export function isMediaOverviewOpen(panel: string | undefined) {
 export function isMediaTitlePanelShown(state: {
   isConstrainedWidth: boolean;
   isInEditMode: boolean;
+  /** Whether the title takes no edits, so there is no field to show. */
+  isReadOnly?: boolean;
   isTitleInTopBar: boolean;
   /** Whether the right panel sits beside the content. */
   isRightPanelShown: boolean;
   panel: string | undefined;
 }) {
   if (state.isConstrainedWidth) return true;
-  if (!state.isInEditMode || state.isTitleInTopBar) return false;
+  if (!state.isInEditMode || state.isReadOnly || state.isTitleInTopBar)
+    return false;
   return !state.isRightPanelShown || !isMediaOverviewOpen(state.panel);
 }
 

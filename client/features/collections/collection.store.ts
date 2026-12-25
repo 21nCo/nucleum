@@ -569,7 +569,7 @@ export function resolveCollectionContextMenu(
       danger: moreGroup.items,
       edit: [
         resourceActions.edit(accessPoint),
-        resourceActions.rename(),
+        ...resourceActions.rename(),
         ...(!collection.resource || collection.resource === Resource.node
           ? [captureToggle]
           : []),
@@ -598,7 +598,7 @@ export function resolveCollectionContextMenu(
     danger: moreGroup.items,
     edit: [
       resourceActions.edit(accessPoint),
-      resourceActions.rename(),
+      ...resourceActions.rename(),
       {
         value: "convert",
         icon: "convert",

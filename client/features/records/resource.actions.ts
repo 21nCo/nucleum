@@ -37,7 +37,10 @@ import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
-import { startTitleRename } from "@nucleum/features/records/title-rename";
+import {
+  isTitleReadOnly,
+  startTitleRename
+} from "@nucleum/features/records/title-rename";
 
 type IActionableResource = IResource &
   Partial<
@@ -383,19 +386,22 @@ export class ResourceActions<T extends IActionableResource> {
     };
   }
   /**
-   * Rename item of an open resource: puts the cursor in the title the user
-   * can see. `paneId` is the pane it is open in, for a resource that also
-   * shows its title in the body.
+   * Rename item of an open resource, or none while its title is read-only:
+   * puts the cursor in the title the user can see. `paneId` is the pane it is
+   * open in, for a resource that also shows its title in the body.
    */
-  rename(paneId?: string): IContextMenuItem {
-    return {
-      label: "Rename",
-      value: "rename",
-      icon: "edit",
-      callback: async () => {
-        startTitleRename(this.resource.id, paneId);
+  rename(paneId?: string): IContextMenuItem[] {
+    if (isTitleReadOnly(this.resource)) return [];
+    return [
+      {
+        label: "Rename",
+        value: "rename",
+        icon: "edit",
+        callback: async () => {
+          startTitleRename(this.resource.id, paneId);
+        }
       }
-    };
+    ];
   }
   toggleReadMode(): IContextMenuItem {
     return {

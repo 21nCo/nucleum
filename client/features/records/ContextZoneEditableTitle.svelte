@@ -13,6 +13,8 @@
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
+    /** Title typed in a body field this title replaces, not saved yet. */
+    takeTitleDraft?(): string | undefined;
   };
 </script>
 
@@ -85,9 +87,10 @@
     queue.endSession();
     if (!isEditing) return;
     untrack(() => {
-      draft = $store.label ?? "";
+      const typed = store.takeTitleDraft?.();
+      draft = typed ?? $store.label ?? "";
       isCancelled = false;
-      isDirty = false;
+      isDirty = typed !== undefined;
       void tick().then(() => inputRef?.select());
     });
   });
