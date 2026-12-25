@@ -88,8 +88,8 @@ let isFailingReads = false;
  * the lists read; the test server cannot search itself.
  */
 let foundIds: string[] = [];
-/** Whether the found records are archived. */
-let isFoundArchived = false;
+/** Further fields of the found records, such as whether they are archived. */
+let foundFields: Record<string, unknown> = {};
 let lastActivityAt = 0;
 
 /** Waits until no request has started for `quietMs`. */
@@ -168,7 +168,7 @@ beforeEach(async () => {
   slowSearches = undefined;
   isFailingReads = false;
   foundIds = [];
-  isFoundArchived = false;
+  foundFields = {};
   openUrl("/");
   disconnect = await connectDatafnRemote(
     "user:hidden-view-reads-test",
@@ -183,7 +183,7 @@ beforeEach(async () => {
           resource: id.split(":")[0],
           id,
           score: 1,
-          data: { id, label: `Found ${id}`, isArchived: isFoundArchived }
+          data: { id, label: `Found ${id}`, ...foundFields }
         }));
         return Response.json({ results });
       }
@@ -866,7 +866,7 @@ describe("a search for archived tasks", { timeout: 30_000 }, () => {
     showLibrary({ resource: Resource.task });
     await screen.findByText(`Found ${renamedId}`);
     foundIds = [renamedId, keptId];
-    isFoundArchived = true;
+    foundFields = { isArchived: true };
     await search("Found");
     await vi.waitFor(() => expect(searches).toBe(1), { timeout: 5_000 });
     await untilQuiet(SEARCH_DELAY_MS);
@@ -895,6 +895,28 @@ describe("a search for archived tasks", { timeout: 30_000 }, () => {
     expect(row.isConnected).toBe(true);
   });
 
+  it("runs once on return after an objective was archived while covered", async () => {
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    openUrl("/library/task?archived=true&page=objective");
+    foundIds = [keptId];
+    await datafn.objective.mutate({
+      operation: "merge",
+      id: objectiveId,
+      record: { id: objectiveId, isArchived: true }
+    });
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
+    screen.getByText(`Found ${renamedId}`);
+
+    openUrl("/library/task?archived=true");
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() =>
+      expect(screen.queryByText(`Found ${renamedId}`)).toBeNull()
+    );
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(1);
+  });
+
   it("does not run on return when nothing changed", async () => {
     contextZone.setVisibleLayers(PAGE_LAYERS);
     openUrl("/library/task?archived=true&page=task");
@@ -921,5 +943,83 @@ describe("a search for archived tasks", { timeout: 30_000 }, () => {
     await untilQuiet(SEARCH_DELAY_MS);
     expect(searches).toBe(2);
     screen.getByText(`Found ${keptId}`);
+  });
+});
+
+describe.each([
+  { filter: "archived", fields: { isArchived: true } },
+  { filter: "starred", fields: { isStarred: true } }
+])("a search for $filter notes", { timeout: 30_000 }, ({ filter, fields }) => {
+  const droppedId = "node:found-dropped";
+  const keptId = "node:found-kept";
+  const url = `/library/node?${filter}=true`;
+
+  /** The element around the found notes, which a reload replaces. */
+  const foundList = () =>
+    [...screen.getByTestId("resource-records-container").children].find(
+      (part) => part.contains(screen.getByText(`Found ${keptId}`))
+    );
+
+  beforeEach(async () => {
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    openUrl(url);
+    showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+    foundIds = [droppedId, keptId];
+    foundFields = fields;
+    await search("Found");
+    await screen.findByText(`Found ${droppedId}`, {}, { timeout: 5_000 });
+    await untilQuiet(SEARCH_DELAY_MS);
+    searches = 0;
+  });
+
+  it("runs once on return after notes were synced while covered", async () => {
+    const list = foundList();
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    openUrl(`${url}&page=node`);
+    foundIds = [keptId];
+    const sync = { clientId: "found-notes", tables: [Resource.node] };
+    await datafn.sync.clone(sync);
+    await datafn.sync.clone(sync);
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
+    screen.getByText(`Found ${droppedId}`);
+
+    openUrl(url);
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() =>
+      expect(screen.queryByText(`Found ${droppedId}`)).toBeNull()
+    );
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(1);
+    expect(list?.isConnected).toBe(true);
+  });
+
+  it("does not run on return when nothing changed", async () => {
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    openUrl(`${url}&page=node`);
+    await untilQuiet();
+    openUrl(url);
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
+    screen.getByText(`Found ${droppedId}`);
+  });
+
+  it("shares one search between saves beside the open page", async () => {
+    const list = foundList();
+    foundIds = [keptId];
+    for (const label of ["Draft 1", "Draft 2", "Draft 3"])
+      await datafn.node.mutate({
+        operation: "merge",
+        id: noteId,
+        record: { id: noteId, label }
+      });
+    await vi.waitFor(
+      () => expect(screen.queryByText(`Found ${droppedId}`)).toBeNull(),
+      { timeout: 5_000 }
+    );
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(1);
+    expect(list?.isConnected).toBe(true);
   });
 });

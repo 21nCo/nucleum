@@ -147,6 +147,8 @@
     sort: ["id"],
     ...(signalQuery.temporal ? { temporal: signalQuery.temporal } : {})
   }));
+  /** Resources whose changes re-run the list, and an archived search. */
+  const readResources = [Resource.task, Resource.objective];
   const taskStore = $derived.by(() => {
     const query = {
       ...taskQuery,
@@ -155,7 +157,7 @@
     return toSvelteStore(
       signalWhileVisible(() => datafn.task.signal(query), {
         isVisible,
-        resources: [Resource.task, Resource.objective],
+        resources: readResources,
         isCatchingUp
       }),
       { initialData: [] as ITaskThumb[] }
@@ -361,7 +363,7 @@
       if (isRefreshNeeded) await refresh();
     });
 
-    const stopChanges = subscribeToChanges([Resource.task], () => {
+    const stopChanges = subscribeToChanges(readResources, () => {
       if (isArchivedFilterSelected && isSearchActive)
         refresh({ isInPlace: true });
     });

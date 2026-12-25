@@ -93,6 +93,7 @@
   import {
     canReadLaterPages,
     signalWhileVisible,
+    subscribeToChanges,
     untilVisible
   } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
@@ -203,6 +204,10 @@
     metadata: resolveQueryMetadata(),
     sort: [...resolveSort(listQuery.resource), "id"]
   }));
+  /** Resources whose changes re-run the list, and a search of it. */
+  const readResources = $derived(
+    resolveLibraryReadResources(listQuery.resource)
+  );
   const recordStore = $derived.by(() => {
     const { resource } = listQuery;
     const request = listRequest;
@@ -215,7 +220,7 @@
           }),
         {
           isVisible,
-          resources: resolveLibraryReadResources(resource),
+          resources: readResources,
           isCatchingUp
         }
       ),
@@ -302,7 +307,7 @@
     return toSvelteStore(
       signalWhileVisible(() => datafn.table(resource).signal(query), {
         isVisible,
-        resources: resolveLibraryReadResources(resource)
+        resources: readResources
       }),
       { initialData: [] as any[] }
     );
@@ -432,7 +437,6 @@
   );
 
   let pageSub: any;
-  let datafnChangeUnsub: (() => void) | undefined;
   onMount(async () => {
     bulkEditChangeUnsub = bulkEditStore.count.subscribe((count) => {
       if (count === 0) {
@@ -464,20 +468,10 @@
       }
       if (isRefreshNeeded) await refresh();
     });
-    datafnChangeUnsub = datafn.subscribe((event) => {
-      if (
-        event.type === "mutation_applied" &&
-        event.resource === signalResource &&
-        isSearchActive
-      ) {
-        refresh();
-      }
-    });
   });
 
   onDestroy(() => {
     if (pageSub) pageSub();
-    if (datafnChangeUnsub) datafnChangeUnsub();
     if (abortController) {
       abortController.abort();
       abortController = null;
@@ -715,6 +709,16 @@
   }
 
   const debouncedSearch = debouncer(refresh, 500);
+
+  /** Several changes in a row share one search. */
+  $effect(() => {
+    if (isCustom) return;
+    return subscribeToChanges(readResources, () => {
+      if (!isSearchActive) return;
+      if ($isVisible) debouncedSearch(false, true);
+      else refresh(false, true);
+    });
+  });
 
   $effect(() => {
     if (!subType) return;
