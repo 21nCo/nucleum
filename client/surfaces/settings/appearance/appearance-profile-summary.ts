@@ -1,11 +1,5 @@
-import { AppStyle } from "@21n/theme/app-style";
-
-/** Display names of the app styles, as the Appearance settings label them. */
-export const APP_STYLE_LABELS: Record<AppStyle, string> = {
-  [AppStyle.Boxed]: "Boxed",
-  [AppStyle.Semi]: "Semi-rounded",
-  [AppStyle.Rounded]: "Rounded"
-};
+import type { AppStyle } from "@21n/theme/app-style";
+import { APP_STYLE_LABELS } from "./app-style-labels";
 
 function capitalise(label: string) {
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -40,5 +34,5 @@ export function resolveAppearanceProfileSummary(parts: {
     pairLabel(parts.typeface, parts.darkTypeface ?? parts.typeface)
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" \u00B7 ");
 }
