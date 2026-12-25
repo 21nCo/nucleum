@@ -40,6 +40,8 @@ import { onInterrupt, run, startDisposablePostgres, waitUntil, type DisposablePo
  *   terminated mid-history rolls back and the next run completes, and two
  *   overlapping runs (the second shown waiting on the advisory lock) both
  *   succeed and journal each migration once;
+ * - on a database whose journal ends at 0001, with rows, the run adds the
+ *   OAuth provider tables, ends with that same schema and keeps the rows;
  * - on a `db:push` v2 database, a run held after its last statement locks
  *   only the two tables v3 changes, so sign-in session writes go on, and a
  *   statement that outlasts `statement_timeout` fails the run, which changes
@@ -55,10 +57,10 @@ import { onInterrupt, run, startDisposablePostgres, waitUntil, type DisposablePo
  *   parsed user (or is unencrypted where TLS is expected) stops before the
  *   advisory lock and before any DDL.
  *
- * Pass case names (`fresh`, `pushed_v2`, `pushed_locks`, `statement_timeout`,
- * `lock_held`, `stopped`, `concurrent`, `role_schema`, `role_schema_pushed`,
- * `role_search_path_shadow`, `session_target`) to
- * run only those cases. On SIGINT or SIGTERM the runner kills its
+ * Pass case names (`fresh`, `pushed_v2`, `before_oauth_provider`,
+ * `pushed_locks`, `statement_timeout`, `lock_held`, `stopped`, `concurrent`,
+ * `role_schema`, `role_schema_pushed`, `role_search_path_shadow`,
+ * `session_target`) to run only those cases. On SIGINT or SIGTERM the runner kills its
  * `authfn:migrate` and psql children and removes the container before it exits.
  */
 const serviceDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -625,6 +627,28 @@ async function pushedV2Case(pg: DisposablePostgres): Promise<void> {
 }
 
 /**
+ * A database whose journal ends at 0001, with rows: the state every deployed
+ * database is in before the OAuth provider tables. The run adds the later
+ * migrations, ends with the same schema as a fresh database and keeps the rows.
+ */
+async function beforeOAuthProviderCase(pg: DisposablePostgres): Promise<void> {
+  const deployed = database(pg, "before_oauth_provider");
+  const rows = pushV2WithRows(pg, deployed);
+  const applied = migrations.slice(0, 2);
+  deployed.sql(`${applied.flatMap((migration) => migration.sql).join("\n")}
+    CREATE SCHEMA drizzle;
+    CREATE TABLE ${journal} (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at bigint);
+    INSERT INTO ${journal} (hash, created_at) VALUES ${applied.map((migration) => `('${migration.hash}', ${migration.folderMillis})`).join(", ")};`);
+  const providerTables = () => publicTables(deployed).filter((name) => name.startsWith("nucleus_account_oauth_provider_"));
+  assert.deepEqual(providerTables(), [], "before_oauth_provider: the provider tables exist before their migration");
+  await migrate(deployed);
+  assertSchema(deployed);
+  assertRowsKept(deployed, rows);
+  await assertSecondRunAppliesNothing(deployed);
+  console.log(`before_oauth_provider: the run adds ${providerTables().length} provider tables after 0001 and keeps the ${rows.length} sample rows`);
+}
+
+/**
  * On a database `db:push` built at v2, the run is held at its journal insert,
  * after 0001 ran. Its backend then holds locks only on otp_challenges (the
  * new index) and two_factor_enrollments (the new columns): 0000 locks no
@@ -937,6 +961,7 @@ async function sessionTargetCase(pg: DisposablePostgres): Promise<void> {
 const cases: Record<string, (pg: DisposablePostgres) => Promise<void>> = {
   fresh: freshCase,
   pushed_v2: pushedV2Case,
+  before_oauth_provider: beforeOAuthProviderCase,
   pushed_locks: pushedLocksCase,
   statement_timeout: statementTimeoutCase,
   lock_held: lockHeldCase,

@@ -22,6 +22,7 @@ import {
 import { createAccountFileStorage } from "./files/storage.js";
 import { runScheduledAccountPurges } from "./datafn/account-purges.js";
 import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
+import type { KvIdentityCheck } from "./datafn/server.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
@@ -58,6 +59,8 @@ const SECRETS_STORE_ENV_KEYS = new Set([
 
 /** Name of the region's processing container instance. */
 const FILE_PROCESSING_CONTAINER_NAME = "file-processing";
+/** Checked once per isolate, which serves one sync database. */
+const syncKvIdentity: KvIdentityCheck = {};
 
 export default {
   async fetch(
@@ -168,6 +171,7 @@ async function openWorkerScope(
         syncDatabase ??= createCloudflareSyncDatabase(env);
         return syncDatabase.adapter;
       },
+      syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
       billing: isAccountBillingEnabled(env)

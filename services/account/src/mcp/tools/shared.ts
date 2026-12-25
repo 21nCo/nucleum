@@ -16,6 +16,16 @@ export interface McpApiCall {
   idempotencyKey?: string;
 }
 
+/** The persisted details of the running timer, with duration in seconds. */
+export interface CurrentFocusSession {
+  id: string;
+  type: 'COUNTDOWN' | 'COUNTUP' | 'PREDEFINED_INTERVALS';
+  startedAt: string;
+  plannedDurationSeconds: number | null;
+  /** Null when the stored focus items cannot be tied to this session. */
+  focusItemIds: string[] | null;
+}
+
 /**
  * The trusted context of one MCP request: the app, the scopes the caller's
  * token holds for it, and ways to call that app's v1 API as the caller.
@@ -27,6 +37,8 @@ export interface McpCaller {
   callApi(call: McpApiCall): Promise<Response>;
   /** Stores records together through the v1 API's `createRecordSet`, which has no route. */
   createRecordSet(write: RecordSetWrite): Promise<Response>;
+  /** Reads the running focus session through DataFn as the authenticated caller. */
+  readFocusSession(): Promise<CurrentFocusSession | null>;
 }
 
 /** Tool argument that carries the v1 API's `Idempotency-Key`. */
