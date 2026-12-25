@@ -15,12 +15,27 @@
     isHovering?: boolean;
     isWithoutToolbarContext?: boolean;
     /**
-     * Puts the pane itself in the tab order and shows the browser's focus ring on it, for content that has no control to focus.
+     * Puts the pane itself in the tab order, shows the browser's focus ring on it and describes it by its content, for content that has no control to focus.
+     * A focused pane stays this way until focus leaves it, also when this turns off.
      */
     isTabStop?: boolean;
     onHover?: ((event: CustomEvent<boolean>) => void) | undefined;
     children?: Snippet;
   } = $props();
+
+  const contentId = $props.id();
+  let paneRef: HTMLDivElement;
+  let isFocusedAsTabStop = $state(false);
+  const isInTabOrder = $derived(isTabStop || isFocusedAsTabStop);
+
+  /**
+   * Moves focus from a control inside the pane to the pane itself, for a control that is about to be disabled.
+   */
+  export function takeFocusFromContent() {
+    const root = paneRef.getRootNode();
+    if (!(root instanceof Document || root instanceof ShadowRoot)) return;
+    if (paneRef.contains(root.activeElement)) paneRef.focus();
+  }
 
   let isPointerHovering = false;
   let isFocusWithin = false;
@@ -50,12 +65,14 @@
    * Counts only focus the browser shows as keyboard focus, so a click inside the pane does not keep it open after the pointer leaves.
    */
   function onFocusIn(event: FocusEvent) {
+    isFocusedAsTabStop = isInTabOrder && event.target === event.currentTarget;
     isFocusWithin =
       event.target instanceof Element && event.target.matches(":focus-visible");
     updateHoveringState();
   }
 
   function onFocusOut(event: FocusEvent) {
+    isFocusedAsTabStop = false;
     const container = event.currentTarget;
     if (
       container instanceof HTMLElement &&
@@ -99,9 +116,11 @@
 </script>
 
 <div
+  bind:this={paneRef}
   role="dialog"
   aria-label="Memotron clipper"
-  tabindex={isTabStop ? 0 : -1}
+  aria-describedby={isInTabOrder ? contentId : undefined}
+  tabindex={isInTabOrder ? 0 : -1}
   onmouseover={onMouseOver}
   onmouseleave={onMouseLeave}
   onfocus={onFocusIn}
@@ -113,7 +132,7 @@
   class={cn(
     "fixed w-96 min-h-80 h-fit max-h-[40rem] mo:max-h-full flex flex-col items-center justify-center gap-4 p-4 text-center bg-bgs1 shadow-md rounded-md border border-brs2",
     {
-      "outline-none": !isTabStop,
+      "outline-none": !isInTabOrder,
       "inset-y-0 my-auto":
         $toolbarState.position === Placement.Right ||
         $toolbarState.position === Placement.Left,
@@ -135,5 +154,7 @@
   in:fly={resolveFlyParams($toolbarState.position)}
   out:scale
 >
-  {@render children?.()}
+  <div id={contentId} class="contents">
+    {@render children?.()}
+  </div>
 </div>
