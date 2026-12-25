@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import FormLabelTooltip from "@21n/ui/elements/text/formLabel/FormLabelTooltip.svelte";
@@ -72,7 +74,7 @@
         {/if}
       </span>
       {#each groupOptions as option}
-        <button
+        <UnstyledButton
           class={cn(
             "relative flex items-center justify-between gap-2 px-3 py-2 rounded-md w-full",
             {
@@ -80,11 +82,11 @@
               "hover:bg-bgs2": !option.isDisabled
             }
           )}
-          use:tooltip={{
+          {@attach fromAction(tooltip, () => ({
             disabled: !option.tooltip,
             text: option.tooltip,
             direction: Placement.Bottom
-          }}
+          }))}
           onclick={() => {
             if (option.isDisabled) return;
             onSelect(option.value);
@@ -105,7 +107,7 @@
           {#if option.badge}
             <Badge text={option.badge} />
           {/if}
-        </button>
+        </UnstyledButton>
       {/each}
     </div>
   {/each}

@@ -14,6 +14,16 @@
   import { formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
   import Icon from "@21n/ui/elements/Icon.svelte";
 
+  let pane: FeedbackPaneBase;
+  const isSyncing = $derived($syncStore.status === SyncStatus.SYNCING);
+
+  /**
+   * The only button is disabled during a sync, so the pane takes over its focus.
+   */
+  $effect.pre(() => {
+    if (isSyncing) pane?.takeFocusFromContent();
+  });
+
   onMount(() => {
     logger.log({ at: "SyncPane onMount", syncStore: $syncStore });
   });
@@ -34,10 +44,10 @@
   }
 </script>
 
-<FeedbackPaneBase>
+<FeedbackPaneBase bind:this={pane} isTabStop={isSyncing}>
   <div class="flex flex-col gap-3 h-40 justify-between">
     <div class="flex w-full justify-center items-center">{resolveLabel()}</div>
-    {#if $syncStore.status === SyncStatus.SYNCING}
+    {#if isSyncing}
       <div class="w-full flex justify-center text-fgs2 text-b3">
         {#if $syncStore.progress}
           {Math.floor($syncStore.progress)}%
@@ -64,9 +74,9 @@
         size={Size.sm}
         type={ButtonVariant.PRIMARY}
         label={resolveButtonLabel($syncStore.status)}
-        isDisabled={$syncStore.status === SyncStatus.SYNCING}
+        isDisabled={isSyncing}
         onclick={() => {
-          if ($syncStore.status === SyncStatus.SYNCING) return;
+          if (isSyncing) return;
           appEvents.publish(ClipperExtensionEvent.START_SYNC);
         }}
       />

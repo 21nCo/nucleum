@@ -1,8 +1,10 @@
-import { defineProject } from "vitest/config";
+import { defineProject, type UserWorkspaceConfig } from "vitest/config";
 
 import { alias, basePlugins, baseSetupFile, repoRoot } from "../vitest.base";
 
-export default defineProject({
+export const accountPostgresTests = "services/account/src/**/*.postgres.test.ts";
+
+export const accountProject = {
   root: repoRoot,
   plugins: basePlugins,
   resolve: { alias },
@@ -10,9 +12,17 @@ export default defineProject({
     dir: repoRoot,
     globals: true,
     environment: "node",
-    name: "account",
     setupFiles: [baseSetupFile],
-    include: ["services/account/src/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/.turbo/**", "**/dist/**"]
+  }
+} satisfies UserWorkspaceConfig;
+
+export default defineProject({
+  ...accountProject,
+  test: {
+    ...accountProject.test,
+    name: "account",
+    include: ["services/account/src/**/*.test.ts"],
+    exclude: [...accountProject.test.exclude, accountPostgresTests]
   }
 });

@@ -72,7 +72,6 @@ async function write(
   const result = await device.kv.merge(Resource.globalPreferences, patch);
   expect(result.ok).toBe(true);
   await device.sync.schedulePush();
-  // schedulePush only queues the push, so wait until the server acknowledged it.
   await vi.waitFor(async () =>
     expect((await device.sync.refreshStatus()).pendingChanges).toBe(0)
   );

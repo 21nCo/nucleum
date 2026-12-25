@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { activeSession } from "@nucleum/features/focus/session.store";
   import {
     SessionCompositionType,
@@ -9,10 +10,12 @@
   import { getTotalsFromComposition } from "@nucleum/features/focus/composition.utils";
   import { formatSeconds } from "@21n/ui/elements/time/duration-format";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import PresetDurationText from "@nucleum/features/focus/advanced/presets/PresetDurationText.svelte";
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
   import { abg, cn } from "@21n/ui/environment/presentation";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { focusableElements } from "@21n/ui/actions/focus-trap.action";
   import TextWithHoverTooltip from "@21n/ui/elements/text/TextWithHoverTooltip.svelte";
   let {
     preset,
@@ -34,6 +37,9 @@
       | undefined;
   } = $props();
 
+  const isDeletable = $derived(isInEditMode && isExpandedVariant);
+  const isSettingsRow = $derived(isDeletable && isSettingsContext);
+  let row = $state<HTMLElement>();
   // let isHovering: boolean = false;
   let totals = $derived(getTotalsFromComposition({ composition: preset, endTime: $activeSession.end }));
   function handleClick() {
@@ -42,16 +48,36 @@
     });
     onClick?.(clickEvent);
   }
-  function deleteHandler(event: any) {
-    if (preset && preset.id) pointronPreferences.removePreset(preset.id);
+  /** A click from a key press has no click count; it moves focus on while the row is still mounted. */
+  function deleteHandler(event: MouseEvent) {
     event.stopPropagation();
+    if (!preset.id) return;
+    if (event.detail === 0) focusNearestControl();
+    pointronPreferences.removePreset(preset.id);
+  }
+
+  /**
+   * Moves focus off this row before it is deleted: to the next preset, else the previous one, else another
+   * control in the list's container (Add new preset). It never lands on another Delete button, so a held key
+   * deletes one preset.
+   */
+  function focusNearestControl() {
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const neighbor = [row.nextElementSibling, row.previousElementSibling].find(
+      (sibling) => sibling?.hasAttribute("data-preset-row")
+    );
+    const control =
+      neighbor?.querySelector("button") ??
+      focusableElements(list).find((element) => !row?.contains(element));
+    control?.focus();
   }
 </script>
 
-{#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
-  <button
+{#snippet presetButton()}
+  <UnstyledButton
     class={cn(
-      "relative flex items-center gap-2 px-2 2k:px-3 py-4 rounded-md userdata",
+      "relative flex items-center gap-2 px-2 2k:px-3 rounded-md userdata",
       {
         [abg(isActive, parentBackgroundIndex)]: !isInEditMode,
         "w-full": isExpandedVariant,
@@ -59,12 +85,20 @@
         "hover:bg-bgs3": !isActive && !isInEditMode,
         "border border-brs2": !isInEditMode,
         "border border-dashed border-fgs2 hover:bg-bgs2": isInEditMode,
-        "max-w-md": isExpandedVariant && !isSettingsContext
+        "group-hover/preset:bg-bgs2": isDeletable,
+        "max-w-md": isExpandedVariant && !isSettingsContext,
+        "py-4": !isSettingsRow,
+        "pr-12 2k:pr-12": isSettingsRow
       }
     )}
     onclick={handleClick}
+    onkeydown={keepSpaceKey}
   >
-    <span class="flex items-center gap-1 h-full min-w-0 flex-1">
+    <span
+      class={cn("flex items-center gap-1 h-full min-w-0 flex-1", {
+        "min-h-16": isSettingsRow
+      })}
+    >
       <Icon
         icon={preset.type === SessionCompositionType.POMODORO
           ? "pomodoro"
@@ -96,7 +130,11 @@
         </span>
       {/if}
     </span>
-    <span class="flex justify--end items-center h-full shrink-0">
+    <span
+      class={cn("flex justify--end items-center h-full shrink-0", {
+        "2k:mr-1": isSettingsRow
+      })}
+    >
       <PresetDurationText
         {preset}
         {isExpandedVariant}
@@ -104,20 +142,41 @@
         {isActive}
       />
     </span>
+  </UnstyledButton>
+{/snippet}
 
-    {#if isInEditMode && isExpandedVariant}
-      <span
-        class={cn("h-full flex items-center rounded-md", {
-          "absolute right-0 bg-gradient-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
-            !isSettingsContext
-        })}
+{#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
+  {#if isDeletable}
+    <div
+      bind:this={row}
+      data-preset-row
+      class={cn("group/preset relative w-full", {
+        "max-w-md": !isSettingsContext
+      })}
+    >
+      {@render presetButton()}
+      <div
+        role="presentation"
+        onkeydown={keepSpaceKey}
+        class={cn(
+          "pointer-events-none absolute inset-y-px right-px flex items-center rounded-md",
+          {
+            "pr-2 2k:pr-3": isSettingsContext,
+            "bg-gradient-to-l from-bgs1 via-bgs1 to-transparent pr-3 pl-10":
+              !isSettingsContext
+          }
+        )}
       >
         <Button
+          class="pointer-events-auto"
           icon="trash"
           onclick={deleteHandler}
           tooltip="Delete preset"
+          ariaLabel="Delete preset"
         />
-      </span>
-    {/if}
-  </button>
+      </div>
+    </div>
+  {:else}
+    {@render presetButton()}
+  {/if}
 {/if}

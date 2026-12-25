@@ -1,4 +1,10 @@
+<script module lang="ts">
+  /** Shared by all rows: a press during a finish can lose the session it starts or log time twice. */
+  let isFinishPending = false;
+</script>
+
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import {
@@ -19,6 +25,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
   import { hoverable } from "@21n/ui/actions/hover.action";
+  import { fromAction } from "svelte/attachments";
   import { isSameResource } from "@nucleum/datafn/resource.utils";
 
   import { AccessMode } from "@nucleum/datafn/resource.type";
@@ -69,17 +76,34 @@
     focusTime = Number.isFinite(resolvedFocusTime) ? resolvedFocusTime : 0;
   });
 
+  /** Ends a switch when its finish leaves the session running; quickStart would finish it again. */
   async function toggleSession(e: MouseEvent) {
     if (isInEditMode || e.altKey) {
       navigation.openResource(item.id, AccessMode.PAGE);
       return;
     }
+    if (isFinishPending) return;
     if (isActive) {
       isFinishingState = true;
-      await activeSession.finishSession({ isClose: true });
+      await finishSession({ isClose: true });
+      return;
+    }
+    if (activeSession.get().isSessionRunning) {
+      await finishSession({ isQuickStartSwitch: true });
+      if (activeSession.get().isSessionRunning) return;
+    }
+    await activeSession.quickStart(item.id);
+  }
+
+  async function finishSession(
+    params: Parameters<typeof activeSession.finishSession>[0]
+  ) {
+    isFinishPending = true;
+    try {
+      await activeSession.finishSession(params);
+    } finally {
       isFinishingState = false;
-    } else {
-      await activeSession.quickStart(item.id);
+      isFinishPending = false;
     }
   }
 
@@ -100,6 +124,13 @@
     onUnpin?.(unpinEvent);
   }
 
+  /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
+  function keepSpaceKey(event: KeyboardEvent) {
+    if (event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopPropagation();
+  }
+
   function onTitleClick(e: MouseEvent) {
     if (!$context.isEmbed) {
       navigation.openResource(item.id, AccessMode.PAGE);
@@ -109,16 +140,19 @@
 </script>
 
 {#if layout === Layout.LIST}
-  <button
+  <UnstyledButton
     id={item.id.toString()}
-    use:hoverable={{
+    {@attach fromAction(hoverable, () => ({
       onHover: (val) => {
         isHovering = val;
       }
-    }}
+    }))}
     class={cn("relative cursor-pointer userdata", {})}
+    onclick={toggleSession}
+    onkeydown={keepSpaceKey}
   >
     <CustomColorPropagator
+      role="presentation"
       class={cn(
         "flex justify-between gap-2 h-16 min-h-[4rem] w-full items-center rounded-md  z-10",
         {
@@ -131,7 +165,6 @@
         }
       )}
       color={item.color}
-      onclick={toggleSession}
     >
       <div class="flex gap-2 items-center h-full flex-1 min-w-0">
         {#if !isActive && !isInEditMode}
@@ -201,7 +234,7 @@
     {#if isInEditMode}
       <UnpinAction onclick={unPin} />
     {/if}
-  </button>
+  </UnstyledButton>
 {:else}
   <!-- TODO - dark:bg-ccs3 isn't working due to bg-cc classes implementation. replacing `bg-ccs4 dark:bg-ccs3` with regular bg classes `bg-bgs1 dark:bg-bgs2` works -->
   <CustomColorPropagator

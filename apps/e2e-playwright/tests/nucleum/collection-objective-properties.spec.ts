@@ -146,7 +146,7 @@ test.describe("objective collection property views", () => {
     await openSeededCollection(page, fixture);
 
     const searchButton = page
-      .locator('button[title^="Search this collection"]')
+      .getByRole("button", { name: /^Search this collection/ })
       .first();
     await expect(searchButton).toBeVisible({ timeout: 20_000 });
     await searchButton.click({ timeout: 5_000 });

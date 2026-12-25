@@ -20,6 +20,7 @@
   import { isValidString, truncateString } from "@21n/shared-utils/text.utils";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import InlineLink from "@nucleum/features/memory/markdown/content/inline/InlineLink.svelte";
+  import { escapeStoredTags, indexInText, replaceFirstInText, replaceInText, sanitizeInlineEditorHtml } from "@nucleum/features/memory/markdown/content/inline-editor-html";
   import { resolvePasteContents } from "@nucleum/features/memory/capture/capture.utils";
   import { MAX_FILE_SIZE_MB } from "@nucleum/shared-state/files/file.constants";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -160,9 +161,16 @@
 
   onMount(() => {
     customCaret = document.getElementById("customcaret");
-    innerHTML = content ? replaceInlineStylePatterns(content) : "";
-    renderMentionPlaceholders();
-    const hasLinks = renderInlineLinkPlaceholders();
+    const stored = content ? replaceInlineStylePatterns(escapeStoredTags(content)) : "";
+    const withMentions = stored.replace(
+      inlinePattern(InlineType.MENTION).regex,
+      inlinePattern(InlineType.MENTION).replacement
+    );
+    const linkPattern = inlinePattern(InlineType.LINK);
+    const hasLinks = withMentions.search(linkPattern.regex) >= 0;
+    innerHTML = sanitizeInlineEditorHtml(
+      withMentions.replace(linkPattern.regex, linkPattern.replacement)
+    );
     setTimeout(() => {
       renderMentions(true);
       if (hasLinks) renderInlineLinks(true);
@@ -232,50 +240,30 @@
     return roots;
   }
 
-  function renderMentionPlaceholders() {
-    const pattern = inlineLinkPatterns.find(
-      (pattern) => pattern.type === InlineType.MENTION
-    );
-    if (!pattern) return;
-    innerHTML = innerHTML.replace(pattern.regex, pattern.replacement);
+  function inlinePattern(type: InlineType) {
+    return inlineLinkPatterns.find((pattern) => pattern.type === type)!;
   }
 
-  function renderInlineLinkPlaceholders(isNewInsert?: boolean) {
-    const pattern = inlineLinkPatterns.find(
-      (pattern) => pattern.type === InlineType.LINK
+  /** Fills a placeholder template from one match and sanitises the result. */
+  function fillPlaceholder(template: string, label: string, target: string) {
+    return sanitizeInlineEditorHtml(
+      template.replace(/\$([12])/g, (_placeholder, group: string) =>
+        group === "1" ? label : target
+      )
     );
-    if (!pattern) return;
-    if (isNewInsert) {
-      innerHTML = blockRef.innerHTML;
-    }
-    const matches = pattern.regex.exec(innerHTML);
-    if (!matches) return;
-    innerHTML = innerHTML.replace(pattern.regex, pattern.replacement);
+  }
+
+  function insertInlineLinkPlaceholders() {
+    const pattern = inlinePattern(InlineType.LINK);
+    innerHTML = blockRef.innerHTML;
+    const replaced = replaceInText(innerHTML, pattern.regex, (_match, label, target) =>
+      fillPlaceholder(pattern.replacement, label, target)
+    );
+    if (replaced === innerHTML) return;
+    innerHTML = replaced;
     return true;
   }
 
-  /**
-   * @deprecated - use renderInlineLinkPlaceholders + renderInlineLinks instead
-   */
-  function renderInlineLinksv1() {
-    console.log("renderInlineLinks", innerHTML);
-    const inlineLinkPattern = inlineLinkPatterns.find(
-      (pattern) => pattern.type === InlineType.LINK
-    );
-    if (inlineLinkPattern) {
-      const matches = inlineLinkPattern.regex.exec(innerHTML);
-      if (matches) {
-        newInlineSpanId = generateSimpleRandomId();
-        innerHTML = innerHTML.replace(
-          inlineLinkPattern.regex,
-          inlineLinkPattern.replacement +
-            `<span id="${newInlineSpanId}">&#8203;</span>`
-        );
-        return true;
-      }
-    }
-    return false;
-  }
   export function focus(params?: { xOffset?: number; isBottom?: boolean }) {
     logger.log({ at: "InlineMarkdownTextInput - focus", params, id });
     const element = blockRef;
@@ -334,7 +322,7 @@
   }
 
   export function replace(target: string, replacement: string) {
-    innerHTML = innerHTML.replace(target, replacement);
+    innerHTML = replaceFirstInText(innerHTML, target, sanitizeInlineEditorHtml(replacement));
   }
   export function addMention(
     item: { id: IRecordId; label?: string; name?: string },
@@ -349,14 +337,14 @@
       triggerKey + (searchQuery ?? ""),
       `[${label ?? "Unknown"}](resource=${item.id})`
     );
-    const mentionRegexPattern = inlineLinkPatterns.find(
-      (pattern) => pattern.type === InlineType.MENTION
-    );
-    innerHTML = innerHTML.replace(
+    innerHTML = replaceFirstInText(
+      innerHTML,
       triggerKey + (searchQuery ?? ""),
-      mentionRegexPattern?.replacement
-        .replace("$1", label ?? "Unknown")
-        .replace("$2", item.id.toString()) ?? ""
+      fillPlaceholder(
+        inlinePattern(InlineType.MENTION).replacement,
+        label ?? "Unknown",
+        item.id.toString()
+      )
     );
     setTimeout(() => {
       renderMentions();
@@ -401,7 +389,7 @@
   }
 
   export function set(content: string) {
-    innerHTML = content;
+    innerHTML = sanitizeInlineEditorHtml(escapeStoredTags(content));
   }
   export function removeSlashText() {
     innerHTML = innerHTML.split("/")[0];
@@ -409,7 +397,7 @@
     dispatchChangeEvent();
   }
   export function addCharacter(character: string) {
-    innerHTML = innerHTML + character;
+    innerHTML = innerHTML + sanitizeInlineEditorHtml(character);
     content = blockRef.textContent;
     dispatchChangeEvent();
   }
@@ -490,6 +478,10 @@
         const label = el.getAttribute("data-label")
           ? el.getAttribute("data-label")
           : "";
+        if (!href) {
+          el.replaceWith(label || (el.textContent ?? ""));
+          return;
+        }
         const nodes = renderInlineComponent(InlineLink, {
           href: href ?? "",
           label: label ?? ""
@@ -1092,7 +1084,7 @@
     if (event.key === "Backspace" || !(event.key === ")")) {
       return false;
     }
-    const hasPlaceholders = renderInlineLinkPlaceholders(true);
+    const hasPlaceholders = insertInlineLinkPlaceholders();
     if (!hasPlaceholders) return;
     setTimeout(() => {
       renderInlineLinks();
@@ -1133,7 +1125,9 @@
       inlineCaretResolutionMethod ===
         InlineCaretResolutionMethod.CURRENT_NODE_UNSCOPED
     ) {
-      matches = findInlineStylingPatterns(innerHTML);
+      matches = findInlineStylingPatterns(innerHTML).filter(
+        ({ match }) => indexInText(innerHTML, match[0]) >= 0
+      );
     } else if (
       currentNodeContent &&
       inlineCaretResolutionMethod ===
@@ -1166,9 +1160,8 @@
         // );
         const newNode = document.createElement("span");
         newNode.id = generateUID();
-        newNode.innerHTML = currentNodeContent.replace(
-          pattern.regex,
-          replacementWithNewSpan
+        newNode.innerHTML = sanitizeInlineEditorHtml(
+          currentNodeContent.replace(pattern.regex, replacementWithNewSpan)
         );
         parent.replaceChild(newNode, currentNodeReinitUsingParent);
       } else if (
@@ -1178,11 +1171,8 @@
         //replace innerHTML part of the pattern with a new span with id
         const newNode = document.createElement("span");
         newNode.id = generateUID();
-        newNode.innerHTML = match[0].replace(
-          pattern.regex,
-          replacementWithNewSpan
-        );
-        innerHTML = innerHTML.replace(match[0], newNode.outerHTML);
+        newNode.innerHTML = match[0].replace(pattern.regex, replacementWithNewSpan);
+        innerHTML = replaceFirstInText(innerHTML, match[0], newNode.outerHTML);
       }
       restoreCaretPosition();
       isNewSpanInserted = false;
@@ -1237,7 +1227,7 @@
       label = truncateString(label ?? "", 30);
       const urlText = `[${label}](${data.text})`;
       pasteText(urlText);
-      const hasPlaceholders = renderInlineLinkPlaceholders(true);
+      const hasPlaceholders = insertInlineLinkPlaceholders();
       if (!hasPlaceholders) return;
       setTimeout(() => {
         renderInlineLinks();

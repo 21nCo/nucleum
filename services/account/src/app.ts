@@ -44,12 +44,13 @@ import {
   type AccountObservationEvent
 } from "./observability/events.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
-import { createSyncServer } from "./datafn/server.js";
+import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
-import type { SyncServer } from "./datafn/server.js";
+import type { KvIdentityCheck, SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
+  createFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -71,6 +72,10 @@ import {
   isAccountBillingEnabled,
   type CreateAccountBillFnInput
 } from "./billing/server.js";
+import {
+  registerDiagnosticsRoutes,
+  type DiagnosticReportStore
+} from "./support/diagnostics-routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
@@ -86,8 +91,11 @@ export interface AccountInfra {
   stores: RuntimeStores;
   logger: Logger;
   syncSearchProvider?: SearchProvider;
+  syncKvIdentity?: KvIdentityCheck;
   files?: AccountFilesInfra;
   billing?: AccountBillingInfra;
+  /** Keeps diagnostic reports; without it `/support/diagnostics` answers 503. */
+  diagnosticReports?: DiagnosticReportStore;
 }
 
 /** Regional database override and runtime settings used only when billing is requested. */
@@ -112,6 +120,11 @@ export interface AccountFilesInfra {
     | AccountFileProcessing
     | undefined
     | Promise<AccountFileProcessing | undefined>;
+  /**
+   * Secrets for scheduling file deletions as DataFn commit events; undefined
+   * (or no provider) keeps the request-time producer.
+   */
+  commitDeletionSecrets?: () => readonly string[] | undefined;
 }
 
 /** Deployment-specific configuration that varies per runtime (node, worker, tests). */
@@ -250,7 +263,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
  * The sync database with the current sync write's checks run inside each
  * transaction it opens, after the transaction's work and before it commits.
  */
-function withSyncWriteChecks(database: Adapter): Adapter {
+export function withSyncWriteChecks(database: Adapter): Adapter {
   return new Proxy(database, {
     get(target, property) {
       if (property !== "transaction") {
@@ -258,14 +271,17 @@ function withSyncWriteChecks(database: Adapter): Adapter {
         // Bound to the adapter itself, whose methods may use private state.
         return typeof value === "function" ? value.bind(target) : value;
       }
-      return <R>(callback: (trx: TransactionAdapter) => Promise<R>): Promise<R> =>
+      return <R>(
+        callback: (trx: TransactionAdapter) => Promise<R>,
+        options?: Parameters<Adapter["transaction"]>[1]
+      ): Promise<R> =>
         target.transaction(async (trx) => {
           const result = await callback(trx);
           const check = syncWriteChecks.getStore();
           // Only the reads below run on the transaction, which lacks transaction() and close().
           if (check) await check(namespacedReads(trx as unknown as Adapter));
           return result;
-        });
+        }, options);
     }
   });
 }
@@ -330,9 +346,30 @@ export function buildAccountServices(
           throw new Error("Account deletion has no user id to purge");
         }
         await accountPurges.enqueue(deletion.userId);
+      },
+      /** A failure is logged and left to the account purge. */
+      afterAccountDelete: async (_ctx, deletion) => {
+        try {
+          await removeAccountPublicLinks({
+            database: await resolveSyncDatabase(infra.syncDatabase),
+            directory: infra.stores.directory,
+            actorId: deletion.userId
+          });
+        } catch (error) {
+          infra.logger.error("nucleus account public link removal failed", { error });
+        }
       }
     }
   });
+  const accountExists = async (principalId: string): Promise<boolean> => {
+    const users = wrapWithSchema(infra.database, auth.getSchema());
+    const user = await users.findOne({
+      model: "users",
+      where: [{ field: "id", operator: "eq", value: principalId }],
+      namespace: resolveAccountAuthNamespace()
+    });
+    return user !== null;
+  };
   let fileFn: Promise<FileFn | null> | undefined;
   const getFileFn = () => {
     fileFn ??= resolveFileFn(infra, regionId, auth).catch((error) => {
@@ -377,6 +414,7 @@ export function buildAccountServices(
         syncSearchProvider =
           infra.syncSearchProvider ??
           createSyncSearchProvider({ observability, regionId });
+        const deletionSecrets = infra.files?.commitDeletionSecrets?.();
         return createSyncServer({
           auth: {
             authenticate: (request) => auth.provider.authenticate(request),
@@ -389,7 +427,10 @@ export function buildAccountServices(
           searchProvider: syncSearchProvider,
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
-          fileDeletions: createFileDeletions(syncDatabase)
+          fileDeletions: createFileDeletions(syncDatabase),
+          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
+          accountExists,
+          kvIdentity: infra.syncKvIdentity
         });
       })
       .catch((error) => {
@@ -410,6 +451,7 @@ export function buildAccountServices(
   };
   const accountPurges = createAccountPurges({
     database: () => resolveSyncDatabase(infra.syncDatabase),
+    accountDatabase: infra.database,
     regionId,
     getSyncServer,
     getFiles: async () =>
@@ -421,15 +463,7 @@ export function buildAccountServices(
             )
           }
         : null,
-    accountExists: async (principalId) => {
-      const users = wrapWithSchema(infra.database, auth.getSchema());
-      const user = await users.findOne({
-        model: "users",
-        where: [{ field: "id", operator: "eq", value: principalId }],
-        namespace: resolveAccountAuthNamespace()
-      });
-      return user !== null;
-    },
+    accountExists,
     retireIdentityPlacement: async (principalId) => {
       if (!deployment.regionLookupStore) return;
       await tombstoneAccountIdentityPlacement(
@@ -496,6 +530,7 @@ export function buildAccountServices(
 /**
  * Registers the production HTTP surface (CORS, latency logging, health,
  * OpenAPI, sync, and auth routes) onto an app for the given services.
+ * Diagnostic reports come before latency logging, which must not see them.
  */
 export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   const {
@@ -540,6 +575,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
           "x-datafn-sync-cursor",
           "x-filefn-client-version",
           "x-idempotency-key",
+          "x-nucleum-account",
           "idempotency-key",
           "x-upload-session-token",
           "mcp-protocol-version"
@@ -571,6 +607,16 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
       })
     );
   }
+
+  registerDiagnosticsRoutes({
+    app,
+    auth,
+    store: services.infra.diagnosticReports,
+    stores: services.infra.stores,
+    regionId,
+    logger,
+    resolveClientIp: services.deployment.resolveClientIp
+  });
 
   app.use(
     "*",

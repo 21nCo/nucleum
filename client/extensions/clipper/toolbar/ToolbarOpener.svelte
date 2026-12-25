@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { hoverable } from "@21n/ui/actions/hover.action";
   import SubAtomLogo from "@nucleum/composition/SubAtomLogo.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
@@ -28,7 +30,7 @@
       $toolbarState.position === Placement.Bottom
   })}
 >
-  <button
+  <UnstyledButton
     class={cn(
       "flex items-center gap-1 h-fit bg-bgs2 text-fgs1 border-y border-brs3 shadow-md px-1",
       {
@@ -43,11 +45,11 @@
       }
     )}
     {onclick}
-    use:hoverable={{
+    {@attach fromAction(hoverable, () => ({
       onHover: (isHoveringParam) => {
         isHovering = isHoveringParam;
       }
-    }}
+    }))}
   >
     {#if $toolbarState.position === Placement.Right || $toolbarState.position === Placement.Bottom}
       <SubAtomLogo subatom="memotron" size={Size.sm} />
@@ -71,5 +73,5 @@
     {#if $toolbarState.position === Placement.Left}
       <SubAtomLogo subatom="memotron" size={Size.sm} />
     {/if}
-  </button>
+  </UnstyledButton>
 </div>
