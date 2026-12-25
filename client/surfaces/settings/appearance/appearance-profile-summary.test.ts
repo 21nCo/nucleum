@@ -11,7 +11,7 @@ describe("resolveAppearanceProfileSummary", () => {
         appStyle: AppStyle.Rounded,
         typeface: "Urbanist"
       })
-    ).toBe("Ember · Rounded · Urbanist");
+    ).toBe("Ember \u00B7 Rounded \u00B7 Urbanist");
   });
 
   it("names both schemes when they differ", () => {
@@ -22,7 +22,7 @@ describe("resolveAppearanceProfileSummary", () => {
         appStyle: AppStyle.Semi,
         typeface: "Sen"
       })
-    ).toBe("Blue / Oxide · Semi-rounded · Sen");
+    ).toBe("Blue / Oxide \u00B7 Semi-rounded \u00B7 Sen");
   });
 
   it("names both styles and fonts when dark mode has its own", () => {
@@ -35,7 +35,7 @@ describe("resolveAppearanceProfileSummary", () => {
         typeface: "Sen",
         darkTypeface: "Inter"
       })
-    ).toBe("Lilac · Boxed / Rounded · Sen / Inter");
+    ).toBe("Lilac \u00B7 Boxed / Rounded \u00B7 Sen / Inter");
   });
 
   it("leaves out missing parts", () => {

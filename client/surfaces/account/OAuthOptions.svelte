@@ -163,6 +163,8 @@
         />
       {:else}
         <UnstyledButton
+          type="button"
+          aria-label={"Continue with " + properCase(provider)}
           class="w-12 h-12 rounded-full flex items-center justify-center bg-bgs2 hover:bg-bgs2-striped"
           onclick={() => onClick(provider)}
         >
