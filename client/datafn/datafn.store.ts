@@ -232,7 +232,7 @@ export async function initializeNucleumDatafn(
     ? await resolveDatafnRemoteUrl(input.account)
     : null;
   const candidateHttp = candidateRemoteUrl
-    ? await createNucleumDatafnHttpOptions()
+    ? await createNucleumDatafnHttpOptions({ account: namespace })
     : undefined;
   const hasRemoteSettingsAuthority = Boolean(
     candidateRemoteUrl && candidateHttp && !input.isOffline
