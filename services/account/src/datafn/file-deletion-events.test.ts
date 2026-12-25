@@ -139,7 +139,7 @@ describe('file deletion producer selection', () => {
   });
 
   it('refuses an unknown mode and a missing or short secret', () => {
-    expect(() => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'both' })).toThrow('FILEFN_DELETION_MODE must be request or commit');
+    expect(() => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'both' })).toThrow(/^FILEFN_DELETION_MODE must be request or commit$/);
     const missing = readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'commit' });
     expect(() => createFileDeletionEvents(missing ?? [])).toThrow(/secret/);
     expect(() => createFileDeletionEvents(['short'])).toThrow(/secret/);
