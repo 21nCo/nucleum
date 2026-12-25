@@ -3,7 +3,7 @@
   import { toolbarState } from "@nucleum/extensions/clipper/contentScripts/toolbar.store";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { cn } from "@21n/ui/environment/presentation";
-  import { hoverable } from "@21n/ui/actions/hover.action";
+  import { resolveHoverState } from "@21n/ui/actions/interaction-dom";
   import { fly, scale } from "svelte/transition";
   let {
     isHovering = $bindable(false),
@@ -16,6 +16,48 @@
     onHover?: ((event: CustomEvent<boolean>) => void) | undefined;
     children?: Snippet;
   } = $props();
+
+  let isPointerHovering = false;
+  let isFocusWithin = false;
+
+  /**
+   * Syncs the pane's active hover or focus state and notifies listeners on changes.
+   */
+  function updateHoveringState() {
+    const nextHovering = isPointerHovering || isFocusWithin;
+    if (nextHovering === isHovering) return;
+    isHovering = nextHovering;
+    onHover?.(new CustomEvent<boolean>("hover", { detail: nextHovering }));
+  }
+
+  function onMouseOver(event: MouseEvent) {
+    if (!resolveHoverState(event)) return;
+    isPointerHovering = true;
+    updateHoveringState();
+  }
+
+  function onMouseLeave() {
+    isPointerHovering = false;
+    updateHoveringState();
+  }
+
+  function onFocusIn() {
+    isFocusWithin = true;
+    updateHoveringState();
+  }
+
+  function onFocusOut(event: FocusEvent) {
+    const container = event.currentTarget;
+    if (
+      container instanceof HTMLElement &&
+      event.relatedTarget instanceof Node &&
+      container.contains(event.relatedTarget)
+    ) {
+      return;
+    }
+    isFocusWithin = false;
+    updateHoveringState();
+  }
 
   /**
    * To prevent default shortcuts interfering with the feedback pane linking or notes.
@@ -51,12 +93,12 @@
   role="dialog"
   aria-label="Memotron clipper"
   tabindex="-1"
-  use:hoverable={{
-    onHover: (e) => {
-      isHovering = e;
-      onHover?.(new CustomEvent<boolean>("hover", { detail: e }));
-    }
-  }}
+  onmouseover={onMouseOver}
+  onmouseleave={onMouseLeave}
+  onfocus={onFocusIn}
+  onblur={onFocusOut}
+  onfocusin={onFocusIn}
+  onfocusout={onFocusOut}
   onkeydown={onKey}
   onkeyup={onKey}
   class={cn(
