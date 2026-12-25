@@ -639,9 +639,7 @@ export function readCommitDeletionSecrets(
   const mode = env.FILEFN_DELETION_MODE?.trim().toLowerCase() || 'request';
   if (mode === 'request') return undefined;
   if (mode !== 'commit') {
-    throw new Error(
-      `FILEFN_DELETION_MODE must be request or commit; got ${JSON.stringify(mode)}`
-    );
+    throw new Error('FILEFN_DELETION_MODE must be request or commit');
   }
   return (env.DATAFN_COMMIT_EVENT_SECRET ?? '')
     .split(',')

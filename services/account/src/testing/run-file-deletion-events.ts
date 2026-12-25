@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createDatafnServer, drainCommitEvents } from "@datafn/server";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+import { withSyncWriteChecks } from "../app.js";
 import { createFileDeletionEvents, FILE_DELETION_EVENT_TYPE, FILE_DELETIONS_MODEL } from "../datafn/file-deletions.js";
 import { createNodeSyncDatabase } from "../db/datafn-node.js";
 import { startDatafnStorageServer, type DatafnStorageContext } from "./datafn-storage.js";
@@ -20,7 +21,10 @@ import {
  * migrations on a disposable PostgreSQL: an event is stored only with a
  * committed permanent delete, once per record however often or from however
  * many servers it is attempted, never without its event, and one without an
- * ownership mapping stays pending until a later drain can decide it.
+ * ownership mapping stays pending until a later drain can decide it. The
+ * servers use the wrapped adapter of the account service, on a database that
+ * defaults to repeatable read, so competing deletes need the isolation level
+ * DataFn asks for.
  */
 const actor = "test-owner";
 const namespace = `user:${actor}`;
@@ -30,9 +34,10 @@ const migrations = readMigrationFiles({
 const postgres = await startDisposablePostgres();
 try {
   for (const migration of migrations) postgres.sql("postgres", migration.sql.join(";\n"));
+  postgres.sql("postgres", "ALTER DATABASE postgres SET default_transaction_isolation = 'repeatable read';");
   const first = createNodeSyncDatabase(postgres.url("postgres"));
   const second = createNodeSyncDatabase(postgres.url("postgres"));
-  const servers = await Promise.all([first, second].map(({ adapter }) => startFileDeletionServer(adapter)));
+  const servers = await Promise.all([first, second].map(({ adapter }) => startFileDeletionServer(withSyncWriteChecks(adapter))));
   const [server, competing] = servers;
   const recordCount = (id: string) => postgres.sql("postgres", `SELECT count(*) FROM file WHERE id = '${id}';`);
   const eventsFor = async (id: string) =>
@@ -92,8 +97,11 @@ try {
 
     const contested = "file:contested";
     await insert(contested);
-    await Promise.all([server, competing, server, competing].map((target) =>
-      postAs(target, actor, "mutation", fileTestMutation("delete", contested))));
+    const answers = await Promise.all([server, competing, server, competing].map(async (target) => {
+      const response = await postAs(target, actor, "mutation", fileTestMutation("delete", contested));
+      return ((await response.json()) as { result?: { ok?: boolean } }).result?.ok;
+    }));
+    assert.deepEqual(answers, [true, true, true, true]);
     assert.equal(recordCount(contested), "0");
     assert.equal((await eventsFor(contested)).length, 1);
     assert.equal((await first.adapter.findMany({ model: FILE_DELETIONS_MODEL, where: [] })).length, 0);

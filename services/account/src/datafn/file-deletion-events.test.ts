@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
+import { withSyncWriteChecks } from '../app.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import {
   fileTestMutation,
@@ -115,6 +116,16 @@ describe('file deletion commit events', () => {
   });
 });
 
+describe('sync database transactions', () => {
+  it('keep the isolation level DataFn asks for', async () => {
+    const database = memoryAdapter({ debug: false });
+    const transaction = vi.spyOn(database, 'transaction').mockResolvedValue(undefined);
+    const options = { isolationLevel: 'read_committed' } as const;
+    await withSyncWriteChecks(database).transaction(async () => undefined, options);
+    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), options);
+  });
+});
+
 describe('file deletion producer selection', () => {
   const secret = TEST_COMMIT_EVENT_SECRET;
 
@@ -128,7 +139,7 @@ describe('file deletion producer selection', () => {
   });
 
   it('refuses an unknown mode and a missing or short secret', () => {
-    expect(() => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'both' })).toThrow(/FILEFN_DELETION_MODE/);
+    expect(() => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'both' })).toThrow('FILEFN_DELETION_MODE must be request or commit');
     const missing = readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'commit' });
     expect(() => createFileDeletionEvents(missing ?? [])).toThrow(/secret/);
     expect(() => createFileDeletionEvents(['short'])).toThrow(/secret/);

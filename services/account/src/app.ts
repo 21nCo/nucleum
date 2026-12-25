@@ -256,7 +256,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
  * The sync database with the current sync write's checks run inside each
  * transaction it opens, after the transaction's work and before it commits.
  */
-function withSyncWriteChecks(database: Adapter): Adapter {
+export function withSyncWriteChecks(database: Adapter): Adapter {
   return new Proxy(database, {
     get(target, property) {
       if (property !== "transaction") {
@@ -264,14 +264,17 @@ function withSyncWriteChecks(database: Adapter): Adapter {
         // Bound to the adapter itself, whose methods may use private state.
         return typeof value === "function" ? value.bind(target) : value;
       }
-      return <R>(callback: (trx: TransactionAdapter) => Promise<R>): Promise<R> =>
+      return <R>(
+        callback: (trx: TransactionAdapter) => Promise<R>,
+        options?: Parameters<Adapter["transaction"]>[1]
+      ): Promise<R> =>
         target.transaction(async (trx) => {
           const result = await callback(trx);
           const check = syncWriteChecks.getStore();
           // Only the reads below run on the transaction, which lacks transaction() and close().
           if (check) await check(namespacedReads(trx as unknown as Adapter));
           return result;
-        });
+        }, options);
     }
   });
 }
