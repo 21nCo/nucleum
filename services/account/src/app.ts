@@ -72,6 +72,10 @@ import {
   isAccountBillingEnabled,
   type CreateAccountBillFnInput
 } from "./billing/server.js";
+import {
+  registerDiagnosticsRoutes,
+  type DiagnosticReportStore
+} from "./support/diagnostics-routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
@@ -89,6 +93,8 @@ export interface AccountInfra {
   syncSearchProvider?: SearchProvider;
   files?: AccountFilesInfra;
   billing?: AccountBillingInfra;
+  /** Keeps diagnostic reports; without it `/support/diagnostics` answers 503. */
+  diagnosticReports?: DiagnosticReportStore;
 }
 
 /** Regional database override and runtime settings used only when billing is requested. */
@@ -624,6 +630,15 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   });
   registerAccountFileRoutes({ app, getFileFn });
   registerAccountBillingRoutes(app, getBillFn);
+  registerDiagnosticsRoutes({
+    app,
+    auth,
+    store: services.infra.diagnosticReports,
+    stores: services.infra.stores,
+    regionId,
+    logger,
+    resolveClientIp: services.deployment.resolveClientIp
+  });
   const interfaceServices: InterfaceApiServices = {
     authenticate: (request) => auth.provider.authenticate(request),
     getSyncServer,
