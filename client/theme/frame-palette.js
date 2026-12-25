@@ -110,6 +110,61 @@ export function resolveDarkFrameSource(scheme, schemes) {
 }
 
 /**
+ * Unrounded RGB channels (0 to 255) of an `hsl(h s% l%)` colour, or undefined
+ * when the value is not in that form. Colour schemes write plain unsigned
+ * numbers with percentages up to 100, and only those are read. The order of
+ * the arithmetic matches the themer's, so both write the same digits for the
+ * same colour.
+ *
+ * @param {string | undefined} value
+ * @returns {[number, number, number] | undefined}
+ */
+function hslToRgb(value) {
+  const match =
+    /^hsl\(\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/.exec(
+      value ?? ""
+    );
+  if (!match) return undefined;
+  if (Number(match[2]) > 100 || Number(match[3]) > 100) return undefined;
+  const hue = (((Number(match[1]) % 360) + 360) % 360) / 360;
+  const saturation = Number(match[2]) / 100;
+  const lightness = Number(match[3]) / 100;
+  const high =
+    lightness < 0.5
+      ? lightness * (1 + saturation)
+      : lightness + saturation - lightness * saturation;
+  const low = 2 * lightness - high;
+  const channel = (/** @type {number} */ offset) => {
+    let position = hue + offset;
+    if (position < 0) position += 1;
+    if (position > 1) position -= 1;
+    if (6 * position < 1) return (low + (high - low) * 6 * position) * 255;
+    if (2 * position < 1) return high * 255;
+    if (3 * position < 2) {
+      return (low + (high - low) * (2 / 3 - position) * 6) * 255;
+    }
+    return low * 255;
+  };
+  return [channel(1 / 3), channel(0), channel(-1 / 3)];
+}
+
+/**
+ * Converts an `hsl(h s% l%)` colour to the comma-separated RGB triplet the
+ * themer writes for `--colors-*` variables.
+ *
+ * @param {string} value
+ * @returns {string}
+ * @throws {Error} When the value is not in that form.
+ */
+export function toRgbTriplet(value) {
+  const rgb = hslToRgb(value);
+  if (!rgb) {
+    throw new Error(`Expected an hsl(h s% l%) colour, found "${value}"`);
+  }
+  return rgb.join(", ");
+}
+
+/**
  * Relative luminance of an `hsl(h s% l%)` colour, or undefined when the value
  * is not in that form.
  *
@@ -117,16 +172,13 @@ export function resolveDarkFrameSource(scheme, schemes) {
  * @returns {number | undefined}
  */
 export function hslLuminance(value) {
-  const match = /^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%/.exec(value ?? "");
-  if (!match) return undefined;
-  const [h, s, l] = [Number(match[1]), Number(match[2]) / 100, Number(match[3]) / 100];
-  const a = s * Math.min(l, 1 - l);
-  const channel = (/** @type {number} */ n) => {
-    const k = (n + h / 30) % 12;
-    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  const rgb = hslToRgb(value);
+  if (!rgb) return undefined;
+  const [red, green, blue] = rgb.map((channel) => {
+    const c = channel / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 /**
