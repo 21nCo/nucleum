@@ -116,6 +116,22 @@
     initializeCaptureStore();
   }
 
+  /**
+   * Keeps what was entered for saved files from being saved with the next
+   * capture. The new `refreshId` empties the title field, which reads its
+   * value only when it is shown.
+   */
+  function clearFileDetails(store: IActiveCaptureStore) {
+    store.update((prev) => ({
+      ...prev,
+      label: "",
+      links: [],
+      propertyValues: [],
+      expandedType: null,
+      refreshId: new Date().getTime()
+    }));
+  }
+
   function onInlineToastEvent(event: CustomEvent<InlineToast>) {
     haptic("success");
     inlineToast = event.detail;
@@ -168,15 +184,17 @@
             easing: quintOut
           }}
         >
-          <CaptureTopBar
-            {captureStore}
-            isHomeContext={true}
-            onFocusBody={() => {
-              writerRef?.focus();
-            }}
-            {onClear}
-            {onSave}
-          />
+          {#key $captureStore.refreshId}
+            <CaptureTopBar
+              {captureStore}
+              isHomeContext={true}
+              onFocusBody={() => {
+                writerRef?.focus();
+              }}
+              {onClear}
+              {onSave}
+            />
+          {/key}
         </div>
       {/if}
 
@@ -271,7 +289,11 @@
                   class="hidden"
                 />
               {:else if $captureStore.method === CaptureMethod.UPLOAD && !($context.isEmbed && $context.os === OperatingSystem.IOS)}
-                <FileUploader {captureStore} {onClear} />
+                <FileUploader
+                  {captureStore}
+                  {onClear}
+                  onFilesSaved={clearFileDetails}
+                />
               {:else}
                 {#key $captureStore.refreshId}
                   <Writer

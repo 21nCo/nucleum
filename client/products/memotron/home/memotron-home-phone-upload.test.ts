@@ -37,6 +37,14 @@ import {
   insertNodes,
   upload
 } from "@nucleum/features/memory/capture/capture-refusal.test.setup";
+import {
+  ActiveCaptureStore,
+  type IActiveCaptureStore
+} from "@nucleum/features/memory/capture/capture.store";
+import {
+  CollectionType,
+  type ICollectionThumb
+} from "@nucleum/features/collections/collection.type";
 import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
@@ -186,6 +194,119 @@ describe("the capture area of the Memotron phone home", () => {
       { label: "Fake title" }
     ]);
   });
+
+  /** Enters a title, a link and a property for the files that are added next. */
+  async function enterDetails(
+    container: HTMLElement,
+    store: IActiveCaptureStore
+  ) {
+    const title = container.querySelector<HTMLElement>("#capture-title")!;
+    title.textContent = "Fake title";
+    await fireEvent.keyUp(title, { key: "e" });
+    await store.directLink({
+      id: "collection:fake",
+      type: CollectionType.TYPED
+    } as ICollectionThumb);
+    await store.updateProperty({ id: "property:fake", value: "Fake value" });
+  }
+
+  async function addFiles(container: HTMLElement, names: string[]) {
+    await fireEvent.change(
+      container.querySelector('input[type="file"][multiple]')!,
+      {
+        target: {
+          files: names.map(
+            (name) => new File(["fake"], name, { type: "application/pdf" })
+          )
+        }
+      }
+    );
+  }
+
+  const entered = {
+    collections: ["collection:fake"],
+    propertyValues: [{ id: "property:fake", value: "Fake value" }]
+  };
+  const savedNodes = () =>
+    insertNodes.mock.calls.map(([nodes]) => nodes).flat();
+
+  it.each([
+    ["a file", ["one.pdf"], "Fake title"],
+    ["several files", ["one.pdf", "two.pdf"], "one.pdf"]
+  ])(
+    "gives the next file none of the details saved with %s",
+    async (_which, names, label) => {
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      const { container, findByRole, findByText } = await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      const writeDraft = vi.spyOn(
+        store as unknown as { mergeDraft: () => Promise<unknown> },
+        "mergeDraft"
+      );
+      const removeDraft = vi.spyOn(store, "deletePermanently");
+      await enterDetails(container, store);
+
+      await addFiles(container, names);
+      if (names.length > 1) {
+        await fireEvent.click(await findByRole("button", { name: "Save all" }));
+      }
+      await waitFor(() => expect(savedNodes()).toHaveLength(names.length));
+      expect(savedNodes()[0]).toMatchObject({ ...entered, label });
+
+      await findByText("Select file");
+      await waitFor(() =>
+        expect(container.querySelector("#capture-title")!.textContent).toBe("")
+      );
+      expect(removeDraft).toHaveBeenCalledOnce();
+      expect(writeDraft.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        removeDraft.mock.invocationCallOrder[0]
+      );
+
+      await addFiles(container, ["next.pdf"]);
+      await waitFor(() => expect(savedNodes()).toHaveLength(names.length + 1));
+      expect(savedNodes().at(-1)).toMatchObject({
+        label: "next.pdf",
+        collections: [],
+        propertyValues: []
+      });
+    }
+  );
+
+  it.each([
+    ["refused", () => undefined, "1 file selected"],
+    [
+      "not uploaded",
+      () => upload.mockResolvedValueOnce(undefined),
+      "Select file"
+    ]
+  ])(
+    "keeps the details of a file that was %s for the next try",
+    async (_how, fail, shown) => {
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      const { container, findByText } = await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      await enterDetails(container, store);
+      fail();
+
+      await addFiles(container, ["one.pdf"]);
+
+      await waitFor(() => expect(upload).toHaveBeenCalledOnce());
+      await findByText(shown);
+      await waitFor(() =>
+        expect(container.querySelector("#capture-title")!.textContent).toBe(
+          "Fake title"
+        )
+      );
+      expect(store.get()).toMatchObject({
+        label: "Fake title",
+        links: [{ to: "collection:fake" }],
+        propertyValues: entered.propertyValues
+      });
+    }
+  );
 
   it("still focuses the text editor on a tap", async () => {
     const { findByTestId } = render(MemotronHomeOnMobile);
