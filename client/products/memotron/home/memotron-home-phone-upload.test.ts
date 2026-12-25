@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => {
   Element.prototype.animate = (() => ({
     cancel: () => undefined,
-    finished: Promise.resolve()
+    set onfinish(finish: () => void) {
+      queueMicrotask(() => finish());
+    }
   })) as never;
   globalThis.matchMedia = (() => ({
     matches: false,
@@ -133,6 +135,47 @@ describe("the capture area of the Memotron phone home", () => {
 
     await waitFor(() => expect(mocks.insertNodes).toHaveBeenCalledTimes(2));
   });
+
+  it.each([
+    ["a refused file", ["one.pdf"], "1 file selected"],
+    ["several files", ["one.pdf", "two.pdf"], "2 files selected"]
+  ])(
+    "offers no other capture or page while %s can still be saved",
+    async (_which, names, shown) => {
+      const {
+        container,
+        findByText,
+        findByTestId,
+        queryByText,
+        queryByTestId
+      } = await openUpload();
+      await fireEvent.change(
+        container.querySelector('input[type="file"][multiple]')!,
+        {
+          target: {
+            files: names.map(
+              (name) => new File(["fake"], name, { type: "application/pdf" })
+            )
+          }
+        }
+      );
+      await findByText(shown);
+
+      expect(queryByText("Record")).toBeNull();
+      await waitFor(() =>
+        expect(queryByTestId("phone-home-navigator")).toBeNull()
+      );
+      expect(container.querySelector("#capture-title")).toBeTruthy();
+
+      const uploader = (await findByText(shown)).closest(".border-dashed")!;
+      const [goBack] = within(uploader as HTMLElement).getAllByRole("button");
+      await fireEvent.click(goBack);
+
+      await findByText("Record");
+      await findByTestId("phone-home-navigator");
+      expect(queryByText(shown)).toBeNull();
+    }
+  );
 
   it("saves a file with the title entered in the upload view", async () => {
     const { container, getByTestId, findByText } = await openUpload();
