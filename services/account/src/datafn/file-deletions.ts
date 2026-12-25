@@ -25,7 +25,7 @@ export const FILE_DELETION_EVENT_TYPE = 'file.record-deleted';
 
 const FILE_RESOURCE = 'file';
 const RECEIPTS_TABLE = '__datafn_idempotency';
-const RECEIPT_EFFECTS_FIELD = 'nucleumFileEffects';
+const REPLACED_FILES_KEY = 'nucleum-replaced-files';
 const COMMIT_EVENTS_TABLE = '__datafn_commit_events';
 const COUNT_PAGE_SIZE = 1000;
 const CAPTURE_LEASE_MS = 10 * 60 * 1000;
@@ -589,13 +589,15 @@ export interface FileDeletionEvents {
   /** Commit events plugin to install on the DataFn server. */
   plugin: DatafnCommitEventsPlugin;
   /**
-   * The database to give the DataFn server: it notes which files the applied
-   * writes of each request replaced, and keeps that with DataFn's receipt of
-   * each write, so a retry that DataFn answers from receipts still knows it.
+   * The database to give the DataFn server: a write that replaces the file of
+   * a record its request also deletes keeps the replaced file, in the write's
+   * own transaction, until a deletion of that record commits.
    */
   observe(database: Adapter): Adapter;
-  /** Runs one DataFn request, so its deletions know its account and its earlier writes. */
+  /** Runs one DataFn request, so its writes know its account and which records it deletes. */
   track<T>(request: () => Promise<T>): Promise<T>;
+  /** Reads which records the payload of the current request deletes. */
+  expect(action: DataFnAction, payload: unknown): void;
   /**
    * Names the account whose files the current request may delete. Null marks a
    * caller `/files` would refuse, such as an app-scoped token: its deletions
@@ -604,51 +606,35 @@ export interface FileDeletionEvents {
   authorize(principalId: string | null): void;
 }
 
-/** What an applied write did to a `file` record: the FileFn id it replaced, or null for a deletion. */
-interface FileEffect {
-  recordId: string;
-  replaced: string | null;
-}
-
 /** The DataFn request running in the current async context. */
 interface FileDeletionRequest {
   principalId?: string | null;
-  /** Effects of the writes committed so far, in order, with those of replayed receipts. */
-  effects: FileEffect[];
-}
-
-/** One open database transaction. Its effects join the request's once it commits. */
-interface FileWriteTransaction {
-  effects: FileEffect[];
-  /** Effects no receipt holds yet; the next one written is that of the write that caused them. */
-  unrecorded: FileEffect[];
+  /** Ids of the `file` records the request asks to delete. */
+  deletes: Set<string>;
 }
 
 /**
  * Creates the commit event producer. `secret` seals each event; the first
  * entry of a list seals new events and the others still verify older ones. A
  * deletion stores one event for the record's `fileId` and one for each file
- * an applied write of the same request replaced on the record. An event that
+ * an applied write replaced on the record in a request that also asked to
+ * delete it, even when a later request makes the deletion. An event that
  * cannot be stored rolls the deletion back. A deletion with no authority, or
  * by an account outside the record's namespace, is stored without a principal
  * so it stays recoverable.
  */
 export function createFileDeletionEvents(secret: readonly string[]): FileDeletionEvents {
   const requests = new AsyncLocalStorage<FileDeletionRequest>();
-  const transactions = new AsyncLocalStorage<FileWriteTransaction>();
+  const transactions = new AsyncLocalStorage<TransactionAdapter>();
   return {
     plugin: datafnCommitEventsPlugin({
       resources: [FILE_RESOURCE],
       secret,
       async onDelete({ namespace, id, record, enqueueCommitEvent }) {
-        const request = requests.getStore();
-        const transaction = transactions.getStore();
-        const owed = new Set(replacedFileIds(id, [
-          ...(request?.effects ?? []),
-          ...(transaction?.effects ?? [])
-        ]));
+        const trx = transactions.getStore();
+        const owed = new Set(trx ? await takeReplacedFiles(trx, namespace, id) : []);
         if (isFileId(record.fileId)) owed.add(record.fileId);
-        const principalId = request?.principalId;
+        const principalId = requests.getStore()?.principalId;
         const mapped = typeof principalId === 'string' &&
           resolveAccountUserNamespace(principalId) === namespace;
         for (const fileId of owed) {
@@ -658,27 +644,20 @@ export function createFileDeletionEvents(secret: readonly string[]): FileDeletio
           };
           await enqueueCommitEvent({ type: FILE_DELETION_EVENT_TYPE, payload });
         }
-        if (transaction) addEffect(transaction, { recordId: id, replaced: null });
       }
     }),
     observe: (database) => withOverrides(database, {
-      internal: withOverrides(database.internal, {
-        findOne: async (table, where) => readReceipt(
-          table, await database.internal.findOne(table, where), requests.getStore()?.effects
-        )
-      }),
-      transaction: async (callback, options) => {
-        let current: FileWriteTransaction | undefined;
-        const result = await database.transaction((trx) => {
-          const transaction: FileWriteTransaction = { effects: [], unrecorded: [] };
-          current = transaction;
-          return transactions.run(transaction, () => callback(observeWrites(trx, transaction)));
-        }, options);
-        requests.getStore()?.effects.push(...(current?.effects ?? []));
-        return result;
-      }
+      transaction: (callback, options) => database.transaction((trx) => {
+        const deletes = requests.getStore()?.deletes;
+        return transactions.run(trx, () =>
+          callback(deletes?.size ? keepReplacedFiles(trx, deletes) : trx));
+      }, options)
     }),
-    track: (request) => requests.run({ effects: [] }, request),
+    track: (request) => requests.run({ deletes: new Set() }, request),
+    expect(action, payload) {
+      const deletes = requests.getStore()?.deletes;
+      for (const { recordId } of fileRecordDeletions(action, payload)) deletes?.add(recordId);
+    },
     authorize(principalId) {
       const request = requests.getStore();
       if (request) request.principalId = principalId;
@@ -686,87 +665,73 @@ export function createFileDeletionEvents(secret: readonly string[]): FileDeletio
   };
 }
 
-/** The transaction handle, noting each file its writes replace and storing that with their receipts. */
-function observeWrites(
+/** The transaction handle, keeping each file its writes replace on a record in `deletes`. */
+function keepReplacedFiles(
   trx: TransactionAdapter,
-  transaction: FileWriteTransaction
+  deletes: ReadonlySet<string>
 ): TransactionAdapter {
-  const noteReplaced = async (
+  const keep = async (
     { model, where, namespace }: Pick<UpdateParams, 'model' | 'where' | 'namespace'>,
     data: Record<string, unknown>
   ): Promise<void> => {
-    if (model !== FILE_RESOURCE || data.fileId === undefined) return;
+    if (model !== FILE_RESOURCE || data.fileId === undefined || !namespace) return;
     const record = await trx.findOne<Record<string, unknown>>({ model, where, namespace });
-    if (record && isFileId(record.fileId) && record.fileId !== data.fileId) {
-      addEffect(transaction, { recordId: String(record.id), replaced: record.fileId });
-    }
+    if (!record || !isFileId(record.fileId) || record.fileId === data.fileId) return;
+    const recordId = String(record.id);
+    if (deletes.has(recordId)) await addReplacedFile(trx, namespace, recordId, record.fileId);
   };
   return withOverrides(trx, {
     update: async (params) => {
-      await noteReplaced(params, params.data);
+      await keep(params, params.data);
       return trx.update(params);
     },
     upsert: async (params) => {
-      await noteReplaced(params, params.update);
+      await keep(params, params.update);
       return trx.upsert(params);
-    },
-    internal: withOverrides(trx.internal, {
-      findOne: async (table, where) =>
-        readReceipt(table, await trx.internal.findOne(table, where), transaction.effects),
-      create: (table, data) => trx.internal.create(table, writeReceipt(table, data, transaction)),
-      update: (table, where, data) =>
-        trx.internal.update(table, where, writeReceipt(table, data, transaction))
-    })
+    }
   });
 }
 
-function addEffect(transaction: FileWriteTransaction, effect: FileEffect): void {
-  transaction.effects.push(effect);
-  transaction.unrecorded.push(effect);
+/**
+ * Finds the row that keeps a record's replaced files. It lives in DataFn's
+ * receipt table, which an account's erasure clears; DataFn hashes the ids of
+ * its own receipts, so the two never meet.
+ */
+function replacedFilesRow(namespace: string, recordId: string) {
+  const id = `${REPLACED_FILES_KEY}:${JSON.stringify([namespace, recordId])}`;
+  return { id, where: [{ field: 'id', op: 'eq' as const, value: id }] };
 }
 
-/** The files `effects` replaced on a record since its last deletion among them. */
-function replacedFileIds(recordId: string, effects: FileEffect[]): string[] {
-  const replaced = effects
-    .filter((effect) => effect.recordId === recordId)
-    .map((effect) => effect.replaced);
-  return replaced.slice(replaced.lastIndexOf(null) + 1).filter(isFileId);
-}
-
-/** Adds the effects of the write a receipt answers for, so both are stored in its transaction. */
-function writeReceipt(
-  table: string,
-  data: Record<string, unknown>,
-  transaction: FileWriteTransaction
-): Record<string, unknown> {
-  if (table !== RECEIPTS_TABLE || transaction.unrecorded.length === 0) return data;
-  const result = parseReceipt(data.result);
-  if (result?.ok !== true) return data;
-  const effects = transaction.unrecorded.splice(0);
-  return { ...data, result: JSON.stringify({ ...result, [RECEIPT_EFFECTS_FIELD]: effects }) };
-}
-
-/** Moves the effects of a stored write into `effects`; DataFn gets its receipt as it wrote it. */
-function readReceipt(
-  table: string,
-  row: Record<string, unknown> | null,
-  effects: FileEffect[] | undefined
-): Record<string, unknown> | null {
-  if (table !== RECEIPTS_TABLE || !row) return row;
-  const { [RECEIPT_EFFECTS_FIELD]: stored, ...result } = parseReceipt(row.result) ?? {};
-  if (!Array.isArray(stored)) return row;
-  effects?.push(...(stored as FileEffect[]));
-  return { ...row, result: JSON.stringify(result) };
-}
-
-function parseReceipt(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'string') return null;
-  try {
-    const result: unknown = JSON.parse(value);
-    return isRecord(result) ? result : null;
-  } catch {
-    return null;
+async function addReplacedFile(
+  trx: TransactionAdapter,
+  namespace: string,
+  recordId: string,
+  fileId: string
+): Promise<void> {
+  const { id, where } = replacedFilesRow(namespace, recordId);
+  const row = await trx.internal.findOne(RECEIPTS_TABLE, where);
+  const files = new Set(row ? (JSON.parse(String(row.result)) as string[]) : []).add(fileId);
+  const data = { result: JSON.stringify([...files]), created_at: new Date().toISOString() };
+  if (row) {
+    await trx.internal.update(RECEIPTS_TABLE, where, data);
+  } else {
+    await trx.internal.create(RECEIPTS_TABLE, {
+      id, namespace, client_id: null, mutation_id: null, ...data
+    });
   }
+}
+
+/** Removes and returns a record's replaced files, in the transaction that deletes the record. */
+async function takeReplacedFiles(
+  trx: TransactionAdapter,
+  namespace: string,
+  recordId: string
+): Promise<string[]> {
+  const { where } = replacedFilesRow(namespace, recordId);
+  const row = await trx.internal.findOne(RECEIPTS_TABLE, where);
+  if (!row) return [];
+  await trx.internal.delete(RECEIPTS_TABLE, where);
+  return JSON.parse(String(row.result)) as string[];
 }
 
 /** `target` with some members replaced; the others run on the target itself, which may use private state. */

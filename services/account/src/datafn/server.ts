@@ -264,6 +264,7 @@ export async function createSyncServer(
       };
     },
     authorize: async (ctx, action, payload) => {
+      if (MUTATING_DATAFN_ACTIONS.has(action)) input.fileDeletionEvents?.expect(action, payload);
       if (ctx.session) {
         if (ctx.session.actorType !== 'user') return false;
         const access = resolveAppScopeAccess(ctx.session);

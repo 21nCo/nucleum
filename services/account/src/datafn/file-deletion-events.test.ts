@@ -195,16 +195,73 @@ describe('file deletion commit events', () => {
     expect((await pendingFiles(recordId)).map((event) => event.fileId)).toEqual(['file_test_a', 'file_test_b', fileId]);
   });
 
-  it('answers a repeated write without the replaced file it keeps with the receipt', async () => {
+  const keptRows = async () => (await database.internal.findMany('__datafn_idempotency', []))
+    .filter(({ id }) => String(id).startsWith('nucleum-replaced-files:'));
+  const failNextEvent = () => {
+    const transaction = database.transaction.bind(database);
+    const failing = vi.spyOn(database, 'transaction').mockImplementation((callback, options) =>
+      transaction((trx) => callback(new Proxy(trx, {
+        get(target, property) {
+          if (property !== 'internal') return Reflect.get(target, property, target);
+          return { ...target.internal, create: async (table: string, data: Record<string, unknown>) => {
+            if (table === '__datafn_commit_events') throw new Error('test outbox unavailable');
+            return target.internal.create(table, data);
+          } };
+        }
+      })), options));
+    return () => failing.mockRestore();
+  };
+
+  it.each(routes.slice(0, 2))('stores each file when only the failed deletion of a %s is sent again', async (route, wrap) => {
+    const deletion = fileTestMutation('delete', recordId);
+    const restore = failNextEvent();
+    await postAs(server, actor, route, wrap([
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      deletion
+    ]));
+    restore();
+    expect(await database.findMany({ model: 'file', where: [] })).toEqual([
+      expect.objectContaining({ fileId: 'file_test_b' })
+    ]);
+    expect(await storedFileEvents(database)).toEqual([]);
+    expect(await keptRows()).toHaveLength(1);
+    expect((await postAs(server, actor, route, wrap([deletion]))).status).toBe(200);
+    expect(await pendingFiles(recordId)).toEqual([
+      { fileId: 'file_test_b', principalId: actor },
+      { fileId, principalId: actor }
+    ]);
+    expect(await keptRows()).toEqual([]);
+  });
+
+  it('keeps no replaced file for a request that does not delete the record', async () => {
+    await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { fileId: 'file_test_b' }));
+    expect(await keptRows()).toEqual([]);
+    await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId));
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+  });
+
+  it('ignores a write DataFn refuses because its receipt belongs to another record', async () => {
     const merge = fileTestMutation('merge', recordId, { fileId: 'file_test_b' });
     await postAs(server, actor, 'mutation', merge);
-    const receipts = await database.internal.findMany('__datafn_idempotency', []);
-    expect(receipts.filter(({ result }) => String(result).includes(fileId))).toHaveLength(1);
-    const repeated = await postAs(server, actor, 'mutation', merge);
-    expect(repeated.status).toBe(200);
-    const body = await repeated.text();
-    expect(JSON.parse(body)).toMatchObject({ result: { ok: true, deduped: true } });
-    expect(body).not.toContain(fileId);
+    const response = await postAs(server, actor, 'push', routes[0][1]([
+      { ...merge, id: replacing },
+      fileTestMutation('delete', recordId)
+    ]), undefined, { 'x-test-api-key': 'yes' });
+    const { result } = (await response.json()) as { result: { errors: { code: string }[] } };
+    expect(result.errors).toEqual([expect.objectContaining({ code: 'CONFLICT' })]);
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+  });
+
+  it('ignores the files an earlier transact replaced when only its identified step is sent again', async () => {
+    const { clientId: _client, mutationId: _mutation, ...anonymous } =
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' });
+    const identified = fileTestMutation('merge', recordId, { fileId: 'file_test_c' });
+    expect((await postAs(server, actor, 'transact', routes[2][1]([anonymous, identified]))).status).toBe(200);
+    expect((await postAs(server, actor, 'transact', routes[2][1]([
+      identified,
+      fileTestMutation('delete', recordId)
+    ]))).status).toBe(200);
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_c', principalId: actor }]);
   });
 
   it.each(routes.slice(0, 2))('stores no event for a file a refused %s write names', async (route, wrap) => {

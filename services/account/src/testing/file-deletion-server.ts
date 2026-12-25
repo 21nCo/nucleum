@@ -20,10 +20,13 @@ export function startFileDeletionServer(
   fileDeletions?: FileDeletionCascade
 ): Promise<SyncServer> {
   const authenticate = (request: Request) =>
-    Promise.resolve(fileTestSession(
-      request.headers.get("x-test-actor") ?? "",
-      request.headers.get("x-test-scopes")?.split(" ")
-    ));
+    Promise.resolve({
+      ...fileTestSession(
+        request.headers.get("x-test-actor") ?? "",
+        request.headers.get("x-test-scopes")?.split(" ")
+      ),
+      ...(request.headers.has("x-test-api-key") && { type: "api-key" })
+    } as AuthFnSession);
   return createSyncServer({
     auth: { authenticate, authorizeMutation: authenticate },
     database,
@@ -64,20 +67,22 @@ export function insertTestFile(id: string, fileId: string) {
   return fileTestMutation("insert", id, fileTestRecord(fileId));
 }
 
-/** Posts `body` to a DataFn route of `server` as `actorId`. */
+/** Posts `body` to a DataFn route of `server` as `actorId`; an `x-test-api-key` header makes it an API-key session. */
 export function postAs(
   server: SyncServer,
   actorId: string,
   route: "push" | "mutation" | "transact",
   body: unknown,
-  scopes?: string[]
+  scopes?: string[],
+  headers?: Record<string, string>
 ): Promise<Response> {
   return server.router.handle(new Request(`http://account.test/datafn/${route}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-test-actor": actorId,
-      ...(scopes && { "x-test-scopes": scopes.join(" ") })
+      ...(scopes && { "x-test-scopes": scopes.join(" ") }),
+      ...headers
     },
     body: JSON.stringify(body)
   }));
