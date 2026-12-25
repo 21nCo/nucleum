@@ -1,3 +1,5 @@
+import { createRawSnippet, mount } from "svelte";
+import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import type { OmitForCapture } from "@nucleum/datafn/resource.type";
 import { type INode } from "@nucleum/features/memory/node/node.type";
@@ -30,13 +32,21 @@ export function extractVideoId(url: string) {
  * @returns
  */
 export function createClipButton(controlElement: HTMLElement) {
-  const clipButton = document.createElement("button");
-  clipButton.className = "ytclip";
-  clipButton.innerHTML = `
+  const host = document.createElement("div");
+  mount(UnstyledButton, {
+    target: host,
+    props: {
+      class: "ytclip",
+      children: createRawSnippet(() => ({
+        render: () => `
                           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
                            <path d="M15.8103 5.45252L20.6058 5.00266C20.9096 4.97418 21.0723 5.17793 20.9688 5.45836C20.9688 5.45836 13.6738 17.2629 13.076 18.1115C12.4782 18.9602 11.9535 19.5909 10.8974 18.1115C9.84133 16.6322 3.03079 5.45836 3.03079 5.45836C2.92804 5.17793 3.09079 4.97418 3.39455 5.00266L8.19013 5.45252C8.49388 5.481 8.82314 5.73222 8.92364 6.01265C8.92364 6.01265 11.5 10.9796 12.0133 10.9796C12.5266 10.9796 15.0767 6.01338 15.0767 6.01338C15.1772 5.73222 15.5057 5.481 15.8103 5.45252Z" fill="white"/>
                           </svg>
-                          `;
+                          `
+      }))
+    }
+  });
+  const clipButton = host.querySelector("button")!;
 
   const controlHeight = controlElement.offsetHeight;
   clipButton.style.padding = "0";

@@ -2,6 +2,7 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import ModalBackdrop from "@21n/ui/elements/modal/ModalBackdrop.svelte";
   import { feedbackPane } from "@nucleum/extensions/clipper/contentScripts/feedback-pane.store";
   import LinkBoxOnClipper from "@nucleum/extensions/clipper/LinkBoxOnClipper.svelte";
   import LinkItems from "@nucleum/features/memory/common/linkbox/LinkItems.svelte";
@@ -9,6 +10,7 @@
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import NodeTitle from "@nucleum/features/memory/node/title/NodeTitle.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
   import { resumeVideo } from "@nucleum/extensions/clipper/parsers/shared/video.utils";
   import InlineFeedbackText from "@nucleum/shell/notifications/InlineFeedbackText.svelte";
@@ -148,14 +150,8 @@
     };
   }
 
-  function close(e?: PointerEvent) {
-    if (
-      e &&
-      e.target &&
-      (!(e.target as HTMLElement).classList.contains("overlay") ||
-        e.detail === 0)
-    )
-      return;
+  function close(e?: MouseEvent) {
+    if (e && (e.target !== e.currentTarget || e.detail === 0)) return;
     feedbackPane.closeModalClip();
     if (
       _clip.isResumeVideoOnClose &&
@@ -167,16 +163,21 @@
   }
 </script>
 
-<button
-  class="overlay fixed inset-0 bg-black/20 z-50"
-  transition:fly={{
-    y: 10,
-    duration: 300
-  }}
+<ModalBackdrop
+  class="bg-black/20 cursor-pointer"
+  fadeParams={{ duration: 300, easing: cubicOut }}
+  role="presentation"
   onclick={close}
 >
   <div
-    class="absolute inset-x-0 mx-auto bottom-4 bg-bgs1 w-[40rem] max-w-full h-[30rem] p-4 rounded-md shadow-md"
+    role="dialog"
+    aria-label={_clip.label || "Untitled"}
+    class="absolute inset-x-0 mx-auto bottom-4 text-center cursor-auto bg-bgs1 w-[40rem] max-w-full h-[30rem] p-4 rounded-md shadow-md"
+    transition:fly={{
+      y: 10,
+      duration: 300,
+      opacity: 1
+    }}
   >
     <div class="flex justify-between items-center gap-2 h-16 min-h-16">
       <NodeTitle
@@ -245,4 +246,4 @@
       {/if}
     </div>
   </div>
-</button>
+</ModalBackdrop>

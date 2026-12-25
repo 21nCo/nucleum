@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { toolbarState } from "@nucleum/extensions/clipper/contentScripts/toolbar.store";
@@ -17,7 +18,7 @@
     "right-0 inset-y-0 h-full": position === Placement.Right
   })}
 >
-  <button
+  <UnstyledButton
     class={cn(
       "flex items-center justify-center p-2 text-center m-4 border rounded-md ",
       {
@@ -46,5 +47,5 @@
     <span class="bg-fgs2 p-2 rounded-md text-bgs2">
       Move here to stick toolbar to the {position.toLowerCase()}
     </span>
-  </button>
+  </UnstyledButton>
 </div>
