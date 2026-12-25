@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveCollectionContextMenu } from "../collection.store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { type ICollectionThumb } from "@nucleum/features/collections/collection.type";
@@ -81,7 +82,7 @@
         {onClick}
       />
     {:else if arrangement === Arrangement.LIST}
-      <button
+      <UnstyledButton
         class="userdata ph-no-capture flex items-center h-16 gap-3 w-full rounded-md bg-bgs2 border border-transparent hover:border-bgs2 p-3"
         onclick={onClick}
       >
@@ -110,7 +111,7 @@
             </span>
           {/if}
         </div>
-      </button>
+      </UnstyledButton>
     {/if}
   </ResourceThumbnailBase>
 {/if}
