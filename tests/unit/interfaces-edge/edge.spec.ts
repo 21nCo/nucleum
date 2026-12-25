@@ -200,6 +200,27 @@ describe("routing by token placement", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each([
+    ["https://api.memotron.example", "/v1/memotron/notes/fake-note"],
+    ["https://mcp.memotron.example", "/mcp/memotron"]
+  ])("adds the stable metadata to a 403 without a challenge from %s", async (origin, path) => {
+    const body = { status: 403, code: "forbidden", detail: "This token may not reach that record." };
+    answers.beta = () => Response.json(body, {
+      status: 403,
+      headers: { "content-type": "application/problem+json" }
+    });
+    const response = await send(`${origin}${path}`);
+    const challenge = response.headers.get("www-authenticate") ?? "";
+    expect(challenge).toMatch(/^Bearer /);
+    expect(challenge).toContain(`resource_metadata="${origin}/.well-known/oauth-protected-resource${path}"`);
+    expect(challenge).toContain('error="access_denied"');
+    expect(challenge).not.toContain("scope");
+    expect(response.headers.get("content-type")).toBe("application/problem+json");
+    await expectProblem(response.clone(), 403, "forbidden");
+    expect(await response.json()).toEqual(body);
+    expect(calls).toHaveLength(1);
+  });
+
   it("follows a placement that moved, retrying once", async () => {
     expect((await send("https://api.memotron.example/v1/memotron/notes")).status).toBe(200);
     await directory.compareAndSet({

@@ -53,9 +53,17 @@ export function resourceMetadata(site: EdgeSite, resource: string): Record<strin
   return metadata;
 }
 
+const CHALLENGE_DESCRIPTIONS: Record<string, string> = {
+  invalid_token: 'The access token is missing or not valid.',
+  insufficient_scope: 'The access token lacks a required scope.'
+};
+
 /**
  * The `WWW-Authenticate` value that sends a client to the metadata of the
- * stable URL it requested, query included.
+ * stable URL it requested, query included. It keeps the reason in the region's
+ * challenge. A 403 without one is no scope problem, such as a record the token
+ * may not reach, so it is `access_denied`: a client would answer
+ * `insufficient_scope` by asking for more scopes.
  */
 export function stableChallenge(
   site: EdgeSite,
@@ -68,10 +76,12 @@ export function stableChallenge(
   );
   const metadataUrl = protectedResourceMetadataUrl(`${site.origin}${pathname}`);
   metadataUrl.search = search;
+  const error = params.get('error') ?? (status === 401 ? 'invalid_token' : 'access_denied');
   const response = bearerChallengeResponse(status, metadataUrl, {
-    error: params.get('error') ?? (status === 401 ? 'invalid_token' : 'insufficient_scope'),
+    error,
     description: params.get('error_description')
-      ?? (status === 401 ? 'The access token is missing or not valid.' : 'The access token lacks a required scope.'),
+      ?? CHALLENGE_DESCRIPTIONS[error]
+      ?? 'The request was refused. The response body gives the reason.',
     scope: params.get('scope')
   });
   return response.headers.get('www-authenticate') ?? 'Bearer';

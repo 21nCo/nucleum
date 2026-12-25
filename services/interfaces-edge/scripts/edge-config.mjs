@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readAccountConfig } from '../../account/scripts/cloudflare-sync.mjs';
 import {
   accountAuthority,
   INTERFACES_ROUTING_KEYRING,
@@ -103,9 +104,8 @@ export function renderEdgeConfig(accountConfig, edgeConfig, environment, options
 
 /** Writes an environment's config to `.wrangler/` and returns its path. */
 export function writeEdgeConfig(environment, { includeRoutes = false } = {}) {
-  const readJson = (file) => JSON.parse(fs.readFileSync(path.join(serviceRoot, file), 'utf8'));
-  const accountConfig = readJson('../account/config/environments.json');
-  const edgeConfig = readJson('config/edge.json');
+  const accountConfig = readAccountConfig(path.resolve(serviceRoot, '../account'));
+  const edgeConfig = JSON.parse(fs.readFileSync(path.join(serviceRoot, 'config/edge.json'), 'utf8'));
   const missingStore = missingSecretsStoreId(accountConfig, environment);
   if (missingStore) throw new Error(missingStore);
   const source = renderEdgeConfig(accountConfig, edgeConfig, environment, {

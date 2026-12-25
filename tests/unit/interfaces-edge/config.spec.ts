@@ -155,4 +155,19 @@ describe("interfaces edge Worker", () => {
     expect(error).toHaveBeenCalledOnce();
     error.mockRestore();
   });
+
+  it.each([
+    ["a config that names its origins but no regions", { corsOrigins: ["https://web.memotron.app"] }, "https://web.memotron.app"],
+    ["a config whose origins are not a list", { corsOrigins: "https://web.memotron.app" }, null]
+  ])("answers 503 with the CORS headers it can for %s", async (_name, config, allowed) => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const env = { INTERFACES_EDGE_CONFIG: JSON.stringify(config) };
+    const from = (origin: string) => worker.fetch(new Request(url, { headers: { origin } }), env);
+    const response = await from("https://web.memotron.app");
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("30");
+    expect(response.headers.get("access-control-allow-origin")).toBe(allowed);
+    expect((await from("https://other.example")).headers.get("access-control-allow-origin")).toBeNull();
+    error.mockRestore();
+  });
 });

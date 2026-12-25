@@ -44,6 +44,16 @@ export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
   return config as EdgeConfig;
 }
 
+/** The browser origins a config allows, or none when it cannot be read. Reads them from a config that cannot route too. */
+export function readableCorsOrigins(raw: string | undefined): string[] {
+  try {
+    const origins = (JSON.parse(raw ?? 'null') as Partial<EdgeConfig> | null)?.corsOrigins;
+    return Array.isArray(origins) && origins.every((origin) => typeof origin === 'string') ? origins : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The sites of a config, by their stable origin. */
 export function edgeSites(config: EdgeConfig): Map<string, EdgeSite> {
   return new Map(config.apps.flatMap(({ app, mcpHost, apiHost, authorities }) =>

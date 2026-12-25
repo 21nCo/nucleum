@@ -184,10 +184,11 @@ async function withinDeadline(answer: Promise<Response>): Promise<Response> {
 }
 
 /**
- * Points the Bearer challenge of a 401 or 403 at the stable metadata. Every
- * 401 about a token carries a challenge, so one without it is the region
- * refusing the edge's routing assertion: a deployment fault answered 502, as
- * a client must not discard a good token over it.
+ * Gives a 401 or 403 a Bearer challenge that names the stable metadata, and
+ * keeps the region's status, body and reason. Every 401 about a token carries
+ * a challenge, so one without it is the region refusing the edge's routing
+ * assertion: a deployment fault answered 502, as a client must not discard a
+ * good token over it.
  */
 function withStableChallenge(
   site: EdgeSite,
@@ -198,12 +199,11 @@ function withStableChallenge(
   const { status } = response;
   if (status !== 401 && status !== 403) return response;
   const challenge = response.headers.get('www-authenticate') ?? '';
-  if (/^bearer\b/i.test(challenge)) {
+  if (status === 403 || /^bearer\b/i.test(challenge)) {
     const headers = new Headers(response.headers);
     headers.set('www-authenticate', stableChallenge(site, url, status, challenge));
     return new Response(response.body, { status, headers });
   }
-  if (status === 403) return response;
   log?.('A region refused the interfaces edge', { app: site.app, kind: site.kind });
   return new ApiProblem(502, 'region_refused', 'Your home region refused the request.').toResponse();
 }

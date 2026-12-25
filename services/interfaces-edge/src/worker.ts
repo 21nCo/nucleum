@@ -1,11 +1,13 @@
+import { Hono } from 'hono';
 import { ApiProblem } from '../../account/src/api/problem.js';
+import { registerAccountCors } from '../../account/src/http/cors.js';
 import { createAccountCloudflareLookupStore } from '../../account/src/lookup/cloudflare-do.js';
 import {
   createAccountCredentialPlacementIndex,
   createAccountPlacementDirectory
 } from '../../account/src/lookup/placements.js';
 import type { CloudflareSecretsStoreBinding } from '../../account/src/worker-env.js';
-import { parseEdgeConfig } from './config.js';
+import { parseEdgeConfig, readableCorsOrigins } from './config.js';
 import { createInterfacesEdge } from './edge.js';
 
 /** The Worker's bindings, as `scripts/edge-config.mjs` renders them. */
@@ -55,6 +57,16 @@ function createHandler(env: InterfacesEdgeEnv): EdgeHandler {
   });
 }
 
+/** Answers 503 to every request, readable by the allowed origins as far as the config still names them. */
+function createUnconfiguredHandler(env: InterfacesEdgeEnv): EdgeHandler {
+  const app = new Hono();
+  registerAccountCors(app, readableCorsOrigins(env.INTERFACES_EDGE_CONFIG));
+  app.all('*', () => new ApiProblem(503, 'unavailable', 'This service is not configured.', {}, {
+    'retry-after': '30'
+  }).toResponse());
+  return async (request) => app.fetch(request);
+}
+
 /** The interfaces edge Worker: every app's stable MCP and API hosts. */
 export default {
   async fetch(request: Request, env: InterfacesEdgeEnv): Promise<Response> {
@@ -64,9 +76,7 @@ export default {
         handler = createHandler(env);
       } catch (error) {
         console.error('Interfaces edge is not configured', { error: error instanceof Error ? error.name : typeof error });
-        return new ApiProblem(503, 'unavailable', 'This service is not configured.', {}, {
-          'retry-after': '30'
-        }).toResponse();
+        return createUnconfiguredHandler(env)(request);
       }
       handlers.set(env, handler);
     }
