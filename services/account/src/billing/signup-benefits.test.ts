@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import type { Logger } from "@logfn/core";
 import { buildAccountServices, registerCoreRoutes, type AccountServices } from "../app.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
+import { ACCOUNT_TEST_ORIGIN, postJson } from "../testing/interface-requests.js";
 import { DISCOUNT_TIER_MODEL } from "./eligibility/discount-tiers.schema.js";
 import { createSignupBenefits, type GrantSignupBenefits } from "./signup-benefits.js";
 
-const authority = "http://signup.account.test";
 const email = "new-account@example.test";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -24,7 +24,7 @@ describe("signup benefits", () => {
   let logError: MockInstance<Logger["error"]>;
 
   beforeEach(() => {
-    harness = createAccountTestHarness({ authority, enableRateLimit: false });
+    harness = createAccountTestHarness({ authority: ACCOUNT_TEST_ORIGIN, enableRateLimit: false });
     billingEnv = {};
     logError = vi.spyOn(harness.services.infra.logger, "error");
     services = buildAccountServices({
@@ -48,11 +48,8 @@ describe("signup benefits", () => {
   });
 
   async function post<T>(path: string, body: Record<string, unknown>, token?: string): Promise<T> {
-    const response = await app.request(new URL(path, authority), {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify(body)
-    });
+    const headers: HeadersInit = token ? { authorization: `Bearer ${token}` } : {};
+    const response = await postJson((request) => app.request(request), path, headers, body);
     const answer = await response.json() as { data: T };
     expect(response.status, JSON.stringify(answer)).toBe(200);
     return answer.data;
@@ -77,7 +74,7 @@ describe("signup benefits", () => {
   async function signUpWithGoogle() {
     const { stateId } = await post<{ stateId: string }>("/auth/social/start", { provider: "google" });
     const callback = await app.request(new URL(
-      `/auth/social/callback/google?code=test-new-account&state=${encodeURIComponent(stateId)}`, authority
+      `/auth/social/callback/google?code=test-new-account&state=${encodeURIComponent(stateId)}`, ACCOUNT_TEST_ORIGIN
     ));
     expect(callback.status).toBe(200);
     const { data } = await callback.json() as { data: { session: { actorId: string } } };
@@ -86,6 +83,12 @@ describe("signup benefits", () => {
 
   const bootstrap = ({ token }: SignedUp) => post("/auth/nucleus/bootstrap", {}, token);
   const tiers = () => harness.database.findMany<{ userId: string; tier: number }>({ model: DISCOUNT_TIER_MODEL, where: [] });
+  /**
+   * Stores a tier for the test user beforehand. The trial race needs one, because the memory adapter
+   * has no unique user ID for tiers; signup-benefits.postgres.test.ts races the discount itself.
+   */
+  const storeTier = (tier: number) =>
+    harness.database.create({ model: DISCOUNT_TIER_MODEL, data: { userId: "test-user", tier } });
   const trials = () =>
     harness.database.findMany<{ id: string; startsAt: string; expiresAt: string }>({
       model: "entitlementGrants", where: [], namespace: "billfn"
@@ -133,6 +136,7 @@ describe("signup benefits", () => {
   it("accepts a trial that a simultaneous event granted first", async () => {
     const billing = (await services.getBillFn())!;
     const create = vi.spyOn(billing.services.grants, "create");
+    await storeTier(35);
     await Promise.all([grantSignupBenefits("test-user"), grantSignupBenefits("test-user")]);
     expect(create).toHaveBeenCalledTimes(2);
     await expectBenefits("test-user");
@@ -140,7 +144,7 @@ describe("signup benefits", () => {
   });
 
   it("keeps the 50% discount an account already has", async () => {
-    await harness.database.create({ model: DISCOUNT_TIER_MODEL, data: { userId: "test-user", tier: 50 } });
+    await storeTier(50);
     await grantSignupBenefits("test-user");
     await expectBenefits("test-user", 50);
   });
