@@ -130,7 +130,7 @@ describe("signup benefits", () => {
     expect(await tiers()).toEqual([]);
   });
 
-  it("leaves one trial and one discount when two events arrive at the same moment", async () => {
+  it("accepts a trial that a simultaneous event granted first", async () => {
     const billing = (await services.getBillFn())!;
     const create = vi.spyOn(billing.services.grants, "create");
     await Promise.all([grantSignupBenefits("test-user"), grantSignupBenefits("test-user")]);
