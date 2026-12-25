@@ -15,7 +15,7 @@
     isHovering?: boolean;
     isWithoutToolbarContext?: boolean;
     /**
-     * Puts the pane itself in the tab order, for content that has no control to focus.
+     * Puts the pane itself in the tab order and shows the browser's focus ring on it, for content that has no control to focus.
      */
     isTabStop?: boolean;
     onHover?: ((event: CustomEvent<boolean>) => void) | undefined;
@@ -111,8 +111,9 @@
   onkeydown={onKey}
   onkeyup={onKey}
   class={cn(
-    "fixed w-96 min-h-80 h-fit max-h-[40rem] mo:max-h-full flex flex-col items-center justify-center gap-4 p-4 text-center outline-none bg-bgs1 shadow-md rounded-md border border-brs2",
+    "fixed w-96 min-h-80 h-fit max-h-[40rem] mo:max-h-full flex flex-col items-center justify-center gap-4 p-4 text-center bg-bgs1 shadow-md rounded-md border border-brs2",
     {
+      "outline-none": !isTabStop,
       "inset-y-0 my-auto":
         $toolbarState.position === Placement.Right ||
         $toolbarState.position === Placement.Left,

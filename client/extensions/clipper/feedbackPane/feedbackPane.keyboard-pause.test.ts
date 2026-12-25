@@ -320,6 +320,7 @@ describe("feedback pane keyboard pause", () => {
       openPane();
       const dialog = mountPane();
       expect(dialog.tabIndex).toBe(0);
+      expect(dialog.classList.contains("outline-none")).toBe(false);
       expect(dialog.querySelector("a, button, input, [tabindex]")).toBeNull();
 
       vi.advanceTimersByTime(2000);
@@ -355,5 +356,6 @@ describe("feedback pane keyboard pause", () => {
     flushSync();
     expect(getControl("fake-link-item-1")).toBeTruthy();
     expect(dialog.tabIndex).toBe(-1);
+    expect(dialog.classList.contains("outline-none")).toBe(true);
   });
 });
