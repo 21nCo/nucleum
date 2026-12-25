@@ -26,6 +26,11 @@ const valid = {
 
 type Headers = Record<string, string>;
 
+/** Builds a throwaway sign-up credential at runtime that meets the password policy. */
+function generateCredential(): string {
+  return [randomUUID().toUpperCase(), randomUUID(), "!"].join("");
+}
+
 describe("POST /support/diagnostics", () => {
   let harness: AccountTestHarness;
   let app: Hono;
@@ -67,7 +72,7 @@ describe("POST /support/diagnostics", () => {
     const response = await app.request(new URL("/auth/sign-up/password", authority), {
       method: "POST",
       headers: { "content-type": "application/json", origin: authority },
-      body: JSON.stringify({ email, password: `Fake-${randomUUID()}!`, sessionMode: "bearer" })
+      body: JSON.stringify({ email, password: generateCredential(), sessionMode: "bearer" })
     });
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { token: string } };
@@ -83,7 +88,7 @@ describe("POST /support/diagnostics", () => {
     const response = await app.request(new URL("/auth/sign-up/password", authority), {
       method: "POST",
       headers: { "content-type": "application/json", origin: authority },
-      body: JSON.stringify({ email, password: `Fake-${randomUUID()}!`, sessionMode: "cookie" })
+      body: JSON.stringify({ email, password: generateCredential(), sessionMode: "cookie" })
     });
     expect(response.status).toBe(200);
     const cookies = cookiePairs(response);
