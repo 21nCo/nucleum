@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -364,14 +365,14 @@
             />
             <div class="flex items-center flex-wrap w-full gap-2">
               {#each derivedCollections as collection}
-                <button
+                <UnstyledButton
                   class="flex items-center gap-2 hover:text-aps1 px-2 py-0.5 border border-brs3 hover:border-aps1 rounded-md"
                   onclick={() => {
                     onGoto(collection.id, collection.label);
                   }}
                 >
                   <CollectionTitleLabelPart item={collection} />
-                </button>
+                </UnstyledButton>
               {/each}
             </div>
           </div>
