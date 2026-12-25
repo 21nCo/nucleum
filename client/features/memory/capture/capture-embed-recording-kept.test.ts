@@ -62,6 +62,7 @@ vi.mock("wavesurfer.js/dist/plugins/record", () => ({
     create: () => {
       const handlers: Record<string, (value: unknown) => void> = {};
       let isRecording = false;
+      let isPaused = false;
       return {
         on: (name: string, handler: (value: unknown) => void) => {
           handlers[name] = handler;
@@ -70,12 +71,16 @@ vi.mock("wavesurfer.js/dist/plugins/record", () => ({
           isRecording = true;
           handlers["record-progress"](3000);
         },
+        pauseRecording: () => {
+          isPaused = true;
+        },
         stopRecording: () => {
           isRecording = false;
+          isPaused = false;
           handlers["record-end"](mocks.finishedRecordings.shift());
         },
         isRecording: () => isRecording,
-        isPaused: () => false,
+        isPaused: () => isPaused,
         unAll: () => undefined,
         destroy: () => undefined
       };
@@ -112,6 +117,9 @@ const first = "node:first-embed" as IRecordId;
 const second = "node:second-embed" as IRecordId;
 const noteRefusal =
   "The recording in this note is not saved. Save or discard it first.";
+const runningRefusal =
+  "A recording in this note is still running. Finish it first.";
+const pausedRefusal = "A recording in this note is paused. Finish it first.";
 const recordingRefusal = "Recording not saved. Keep this open and try again.";
 const embedBlock = (id: IRecordId) => ({
   id,
@@ -374,9 +382,14 @@ describe("a recording in a note that the store refused", () => {
     }
   );
 
-  it("holds the note while it is still running, until it is stored or discarded", async () => {
+  it("says what holds the note while it is running, paused and being saved, until it is stored", async () => {
     const recording = new Blob(["fake recording"]);
+    let finish = () => {};
     insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    insertNodes.mockImplementationOnce(
+      (nodes) =>
+        new Promise((resolve) => (finish = () => resolve([nodes].flat())))
+    );
     const embed = showEmbed(first);
     mocks.finishedRecordings.push(recording);
     await fireEvent.click(
@@ -385,10 +398,20 @@ describe("a recording in a note that the store refused", () => {
     await embed.press("Start");
     await embed.view.findByRole("button", { name: "Finish" });
     expect(await capture.save()).toBe(false);
-    expect(shownErrors()).toEqual([noteRefusal]);
+    expect(shownErrors()).toEqual([runningRefusal]);
+
+    await fireEvent.click(embed.view.getByRole("button", { name: "Pause" }));
+    await embed.view.findByText("Resume");
+    expect(await capture.save()).toBe(false);
+    expect(shownErrors()).toEqual([pausedRefusal]);
     expect(insertNodes).not.toHaveBeenCalled();
 
     await fireEvent.click(embed.view.getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    expect(await capture.save()).toBe(false);
+    expect(shownErrors()).toEqual([noteRefusal]);
+
+    finish();
     await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
     expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
     embed.unmount();

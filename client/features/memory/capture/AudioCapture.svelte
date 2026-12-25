@@ -49,6 +49,7 @@
   let error = $state<string | undefined>(undefined);
   let isSavingRecording = false;
   let isRecordingUnsaved = $state(false);
+  let isRecordingFinished = $state(false);
   const unsavedRecording = $derived.by(() => {
     if (accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED) {
       return $captureStore.unsavedRecording;
@@ -64,7 +65,9 @@
       isRecordingUnsaved &&
       accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
     ) {
-      return captureStore.holdForRunningEmbedRecording();
+      return captureStore.holdForEmbedRecorder(
+        isRecordingFinished ? PlayActionState.STOPPED : recordingState
+      );
     }
   });
 
@@ -84,6 +87,7 @@
       createWaveSurferForLiveVisualizer();
       record.startRecording().then(() => {
         recordingState = PlayActionState.RUNNING;
+        isRecordingFinished = false;
         isRecordingUnsaved = true;
       });
     }, 10);
@@ -150,6 +154,7 @@
 
     record.on("record-end", (blob: Blob) => {
       blobRefernce = blob;
+      isRecordingFinished = true;
       onFinish();
     });
   }

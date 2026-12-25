@@ -38,6 +38,7 @@ import {
 import account from "@nucleum/client/runtime/account/account.store";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { PlayActionState } from "@nucleum/shared-state/events/event.enum";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import {
   generateMarkdownText,
@@ -174,8 +175,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** The latest recording being saved for each embed block. */
   private savingEmbedRecordings = new Map<IRecordId, IUnsavedRecording>();
 
-  /** The embed recorders that are recording right now, one token each. */
-  private runningEmbedRecordings = new Set<symbol>();
+  /** The state of each embed recorder whose recording is not stored or kept yet. */
+  private embedRecorders = new Map<symbol, PlayActionState>();
 
   /** Recordings given up while they were being saved. */
   private discardedRecordings = new WeakSet<Blob>();
@@ -657,13 +658,14 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Holds the note while an embed is recording, since a save removes the
-   * recorder and with it the recording. Returns the function that ends the hold.
+   * recorder and with it the recording. `state` is running, paused, or stopped
+   * for a finished recording. Returns the function that ends the hold.
    */
-  holdForRunningEmbedRecording() {
+  holdForEmbedRecorder(state: PlayActionState) {
     const recorder = Symbol();
-    this.runningEmbedRecordings.add(recorder);
+    this.embedRecorders.set(recorder, state);
     return () => {
-      this.runningEmbedRecordings.delete(recorder);
+      this.embedRecorders.delete(recorder);
     };
   }
 
@@ -691,14 +693,31 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
-   * Whether an embed in the note has a recording that is not stored yet, also
-   * one that is still running. One whose embed was deleted or filled with
+   * Why the note cannot be saved yet because of a recording in it, as the
+   * message for the user. Undefined when no recording holds the note.
+   */
+  private resolveEmbedRecordingHold() {
+    const states = [...this.embedRecorders.values()];
+    if (states.includes(PlayActionState.RUNNING)) {
+      return "A recording in this note is still running. Finish it first.";
+    }
+    if (states.includes(PlayActionState.PAUSED)) {
+      return "A recording in this note is paused. Finish it first.";
+    }
+    if (states.length > 0 || this.hasUnsavedEmbedRecording()) {
+      return "The recording in this note is not saved. Save or discard it first.";
+    }
+    return undefined;
+  }
+
+  /**
+   * Whether an embed in the note has a finished recording that is not stored
+   * yet. One whose embed was deleted or filled with
    * something else does not count, since the user can no longer reach it. An
    * embed that still has the reference it had at the recording does count:
    * that one did not resolve, so the embed still offers the recording.
    */
   private hasUnsavedEmbedRecording() {
-    if (this.runningEmbedRecordings.size > 0) return true;
     const { body, unsavedEmbedRecordings } = this.get();
     if (!body || !("blocks" in body)) return false;
     return body.blocks.some((block) => {
@@ -721,13 +740,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    */
   async save(params?: { source?: CaptureSaveSource }) {
     if (this.hasOwnSave()) return false;
-    if (this.hasUnsavedEmbedRecording()) {
-      toasts.trigger({
-        id: "capture-unsaved-embed-recording",
-        message:
-          "The recording in this note is not saved. Save or discard it first.",
-        type: AlertType.ERROR
-      });
+    const recordingHold = this.resolveEmbedRecordingHold();
+    if (recordingHold) {
+      const id = "capture-unsaved-embed-recording";
+      toasts.dismiss(id);
+      toasts.trigger({ id, message: recordingHold, type: AlertType.ERROR });
       return false;
     }
     this.setIsSaving(true);
