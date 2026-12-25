@@ -337,9 +337,12 @@ describe("a save of opened pages", () => {
     app.open("a:0");
     await wait(3 * SECOND);
     app.open("a:1");
+    await wait(1550);
     server.isUnreachable = true;
-    await wait(1600);
+    await wait(100);
     server.isUnreachable = false;
+    expect(saves()).toHaveLength(2);
+    expect(storedIds()).toEqual(["a:0"]);
     other.navigatorHistory.recordResource("b:0");
     other.hide();
     await wait(SECOND);
