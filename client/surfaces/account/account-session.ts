@@ -1,5 +1,6 @@
 import { goto } from "@nucleum/client/runtime/navigation/navigation-request";
 import { navigation } from "@nucleum/shell/navigation/navigation";
+import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
 import { type IUserPlan } from "@nucleum/schema/account/subscription";
 import {
   UserDataMode,
@@ -155,6 +156,7 @@ async function signOut(params?: {
 }) {
   try {
     await stopUploadReplayForSession();
+    await navigatorHistory.saveBeforeSignOut().catch(() => undefined);
     try {
       await destroyNucleumDatafn();
     } catch (error) {
