@@ -397,8 +397,8 @@
    * Reloads the list, or loads its next page. A search waits while the list is
    * covered. With `isInPlace` it keeps its results until the new ones arrive:
    * as many as it shows, and the next page if that is due too. Such a search
-   * runs after the ones in flight, so several changes share one, and yields to
-   * a newer search.
+   * runs after the ones in flight, so several changes share one. Every search
+   * and page yields to a newer search.
    */
   async function refresh(params?: {
     isPagination?: boolean;
@@ -449,7 +449,7 @@
         limit,
         offset: params?.isPagination ? tasks.length : undefined
       });
-      if (isReplay && currentSearch !== lastSearch) return;
+      if (currentSearch !== lastSearch) return;
       if (isValidArray(result)) {
         result = normalizeTasks(result);
         if (params?.isPagination)
@@ -464,7 +464,7 @@
       if (params?.scrollToDate) scrollToDate();
     } catch (e) {
       logger.error({ at: "TaskLibrary - refresh", e });
-      if (isReplay && currentSearch !== lastSearch) return;
+      if (currentSearch !== lastSearch) return;
       isRefreshing = false;
       toasts.error("Failed to refresh tasks. Please try again.");
     } finally {

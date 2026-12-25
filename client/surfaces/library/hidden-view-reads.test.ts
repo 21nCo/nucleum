@@ -80,7 +80,9 @@ let reads: string[] = [];
 let searches = 0;
 /** Holds queries back, as a slow connection does. */
 let slowReads: Promise<void> | undefined;
-/** Holds searches back in the same way. */
+/** Holds answers back that the server has already worked out. */
+let slowAnswers: Promise<void> | undefined;
+/** Holds searches back in the same way as queries. */
 let slowSearches: Promise<void> | undefined;
 let isFailingReads = false;
 /**
@@ -165,6 +167,7 @@ beforeEach(async () => {
   reads = [];
   searches = 0;
   slowReads = undefined;
+  slowAnswers = undefined;
   slowSearches = undefined;
   isFailingReads = false;
   foundIds = [];
@@ -194,7 +197,8 @@ beforeEach(async () => {
         await slowReads;
         if (isFailingReads) throw new Error("No connection");
       }
-    }
+    },
+    () => slowAnswers
   );
   contextZone.setVisibleLayers(BASE_LAYERS);
   await datafn.node.mutate({
@@ -596,6 +600,128 @@ it(
 );
 
 it(
+  "stops counting found notes when the search on return fails",
+  { timeout: 30_000 },
+  async () => {
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    showLibrary({ resource: Resource.node, arrangement: Arrangement.LIST });
+    await screen.findByText("First");
+    await untilQuiet();
+    let finishSearch = () => {};
+    slowSearches = new Promise((resolve) => (finishSearch = resolve));
+    foundIds = [noteId];
+    await search("Found");
+    await vi.waitFor(() => expect(searches).toBe(1), { timeout: 5_000 });
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    finishSearch();
+    await screen.findByText(`Found ${noteId}`);
+    await saveOnce("Draft 1");
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(screen.queryByText(/containing "Found"/)).toBeNull();
+
+    const failure = Promise.reject(new Error("No connection"));
+    failure.catch(() => {});
+    slowSearches = failure;
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() => expect(searches).toBe(2));
+    await screen.findByText(/containing "Found"/);
+    screen.getByText(`Found ${noteId}`);
+  }
+);
+
+describe("an older request for found tasks", { timeout: 30_000 }, () => {
+  const olderIds = Array.from({ length: 52 }, (_, index) => `task:old-${index}`);
+  const newerId = "task:newer";
+
+  /** Holds the next searches back until one of the returned functions is called. */
+  function holdSearches() {
+    let finish = () => {};
+    let fail = () => {};
+    slowSearches = new Promise((resolve, reject) => {
+      finish = resolve;
+      fail = () => reject(new Error("No connection"));
+    });
+    return { finish, fail };
+  }
+
+  beforeEach(async () => {
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    showLibrary({ resource: Resource.task });
+    await screen.findByText("First");
+    foundIds = olderIds;
+  });
+
+  /** Leaves the next page, due since the list was covered, in flight. */
+  async function startNextPage() {
+    await search("Found");
+    await vi.waitFor(
+      () => expect(screen.getAllByText(/^Found/)).toHaveLength(50),
+      { timeout: 5_000 }
+    );
+    await untilQuiet();
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    scrollToEnd();
+    await untilQuiet();
+    const older = holdSearches();
+    const before = searches;
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() => expect(searches).toBe(before + 1));
+    return older;
+  }
+
+  /** Leaves an ordinary search in flight. */
+  async function startSearch() {
+    const older = holdSearches();
+    const before = searches;
+    await search("Found");
+    await vi.waitFor(() => expect(searches).toBe(before + 1), {
+      timeout: 5_000
+    });
+    return older;
+  }
+
+  it.each([
+    { kind: "next page", start: startNextPage },
+    { kind: "search", start: startSearch }
+  ])("adds nothing to a newer search as a $kind", async ({ start }) => {
+    const older = await start();
+    slowSearches = undefined;
+    foundIds = [newerId];
+    await search("Found task");
+    await screen.findByText(`Found ${newerId}`, {}, { timeout: 5_000 });
+
+    foundIds = olderIds;
+    older.finish();
+    await untilQuiet();
+    expect(screen.getAllByText(/^Found/)).toHaveLength(1);
+    screen.getByText(`Found ${newerId}`);
+  });
+
+  it.each([
+    { kind: "next page", start: startNextPage },
+    { kind: "search", start: startSearch }
+  ])("leaves a newer search loading when it fails as a $kind", async ({ start }) => {
+    const older = await start();
+    const newer = holdSearches();
+    const before = searches;
+    await search("Found task");
+    await vi.waitFor(() => expect(searches).toBe(before + 1), {
+      timeout: 5_000
+    });
+    screen.getByText("Loading");
+
+    older.fail();
+    await untilQuiet();
+    screen.getByText("Loading");
+
+    foundIds = [newerId];
+    newer.finish();
+    await screen.findByText(`Found ${newerId}`);
+    expect(screen.queryByText("Loading")).toBeNull();
+  });
+});
+
+it(
   "adds the next page of found tasks that came due while covered",
   { timeout: 30_000 },
   async () => {
@@ -800,6 +926,87 @@ it(
     ).toHaveLength(1);
   }
 );
+
+describe("group renames while relations catch up", { timeout: 30_000 }, () => {
+  const groupedId = "linkTag:grouped-relation";
+
+  /** Renames the group on screen, which still has its old name. */
+  async function renameGroup(name: string) {
+    const card = screen.getByText("Old:").closest(".userdata") as HTMLElement;
+    await fireEvent.mouseOver(card);
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Edit group name" })
+    );
+    const box = await screen.findByPlaceholderText("Edit group name");
+    await fireEvent.input(box, { target: { value: name } });
+    await fireEvent.keyUp(box, { key: "Enter" });
+    await screen.findByText("Old:");
+  }
+
+  async function savedGroup() {
+    const saved = await datafn.linkTag.query({ select: ["id", "group"] });
+    return (saved.data as { id: string; group?: string }[]).find(
+      (tag) => tag.id === groupedId
+    )?.group;
+  }
+
+  /**
+   * Leaves the list behind, with its own read held back. With `isNewRead` the
+   * unread signal is dropped first, as DataFn does after five minutes, and the
+   * list shows no change until its new read has ended.
+   */
+  async function returnWithSlowRead(isNewRead = false) {
+    await datafn.linkTag.mutate({
+      operation: "insert",
+      id: groupedId,
+      record: { id: groupedId, label: "Grouped", group: "old" }
+    });
+    showLibrary({ resource: Resource.relation });
+    await screen.findByText("Old:");
+    await untilQuiet();
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    await saveOnce("Draft 1");
+    await untilQuiet();
+    if (isNewRead) {
+      datafn.linkTag
+        .signal({ select: ["id", "label", "group", "updatedAt", "createdAt"] })
+        .dispose();
+    }
+    let finish = () => {};
+    slowReads = new Promise((resolve) => (finish = resolve));
+    reads = [];
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    slowReads = undefined;
+    return finish;
+  }
+
+  it("saves the last name when the first rename is already saved", async () => {
+    const finishList = await returnWithSlowRead(true);
+    await renameGroup("first");
+    await vi.waitFor(async () => expect(await savedGroup()).toBe("first"));
+    await renameGroup("second");
+    await vi.waitFor(async () => expect(await savedGroup()).toBe("second"));
+    finishList();
+    await screen.findByText("Second:");
+  });
+
+  it("saves the last name when the first rename still reads its tags", async () => {
+    const finishList = await returnWithSlowRead();
+    let finishLookup = () => {};
+    slowAnswers = new Promise((resolve) => (finishLookup = resolve));
+    await renameGroup("first");
+    await untilQuiet();
+    slowAnswers = undefined;
+    await renameGroup("second");
+    await untilQuiet();
+    finishLookup();
+    await untilQuiet();
+    expect(await savedGroup()).toBe("second");
+    finishList();
+    await screen.findByText("Second:");
+  });
+});
 
 it(
   "reads nothing while covered after a client switch",
@@ -1062,6 +1269,30 @@ describe.each([
     expect(searches).toBe(0);
     screen.getByText(`Found ${droppedId}`);
   });
+
+  it.each([
+    { name: "again while covered", changesWhileCovered: 1 },
+    { name: "only just before it was covered", changesWhileCovered: 0 }
+  ])(
+    "runs once when notes changed $name and the list returns at once",
+    async ({ changesWhileCovered }) => {
+      const saveNote = (label: string) =>
+        datafn.node.mutate({
+          operation: "merge",
+          id: noteId,
+          record: { id: noteId, label }
+        });
+      foundIds = [keptId];
+      await saveNote("Draft 1");
+      contextZone.setVisibleLayers(PAGE_LAYERS);
+      for (let index = 0; index < changesWhileCovered; index += 1)
+        await saveNote(`Covered ${index}`);
+      contextZone.setVisibleLayers(BASE_LAYERS);
+      await untilQuiet(SEARCH_DELAY_MS);
+      expect(searches).toBe(1);
+      expect(screen.queryByText(`Found ${droppedId}`)).toBeNull();
+    }
+  );
 
   it("does not run after the list is gone", async () => {
     await datafn.node.mutate({

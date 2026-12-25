@@ -522,12 +522,17 @@
     }
   }
 
-  /** Runs a search that came due while the list was covered. */
+  /**
+   * Runs a search that came due while the list was covered. It also covers the
+   * changes a delayed search still waits for, unless it only adds a page.
+   */
   $effect(() => {
     if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
     const isNextPageOnly = !isSearchOutdated;
     untrack(() => {
-      if (isSearchActive) refresh(isNextPageOnly, true);
+      if (!isSearchActive) return;
+      if (!isNextPageOnly) debouncedSearch.cancel();
+      refresh(isNextPageOnly, true);
     });
     isSearchOutdated = false;
     isSearchPageDue = false;
@@ -623,6 +628,7 @@
       console.timeEnd(refreshTimerLabel);
     } catch (e) {
       isRefreshing = false;
+      if (runId === searchRefreshRunId) isRefreshingTotalCount = false;
       if (e instanceof Error && e.message === "Operation aborted") {
         logger.log({ at: "Library - refresh - aborted", e });
       } else {

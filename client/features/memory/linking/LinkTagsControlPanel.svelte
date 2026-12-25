@@ -49,6 +49,9 @@
     { initialData: [] }
   );
   const linkTags = $derived($linkTagStore.data);
+  const isListBehind = $derived($isCatchingUp || Boolean($linkTagStore.error));
+  let groupedTagsRead: Promise<ILinkTag[]> | undefined;
+  let lastGroupLookup: Promise<unknown> = Promise.resolve();
   const groups = $derived.by(() =>
     resolveLinkTagGroups(linkTags).filter((group): group is ILinkTagGroup =>
       Boolean(group)
@@ -86,14 +89,46 @@
    * until it has caught up after being covered, so they are read again then.
    */
   async function readCurrentTags() {
-    if (!$isCatchingUp && !$linkTagStore.error) return linkTags;
+    if (!isListBehind) return linkTags;
     const result = await datafn.linkTag.query(linkTagQuery);
     return (result.data ?? []) as ILinkTag[];
   }
 
+  /**
+   * The tags for changes of whole groups. Those changes name the groups on
+   * screen, so all of them made while the list is behind share one read: a
+   * later read would no longer find tags the first change moved to another
+   * group.
+   */
+  function readGroupedTags() {
+    if (!isListBehind) return readCurrentTags();
+    if (!groupedTagsRead) {
+      const read = readCurrentTags();
+      groupedTagsRead = read;
+      read.catch(() => {
+        if (groupedTagsRead === read) groupedTagsRead = undefined;
+      });
+    }
+    return groupedTagsRead;
+  }
+
+  /** A read is shared only until the list shows something newer. */
+  $effect(() => {
+    void [linkTags, isListBehind, $isCatchingUp];
+    groupedTagsRead = undefined;
+  });
+
+  /**
+   * The tags of a group as submitted now. It resolves after the lookups
+   * submitted before it, so changes of groups are saved in that order.
+   */
   async function resolveGroupItems(groupName: string) {
+    const read = readGroupedTags();
+    const turn = Promise.allSettled([lastGroupLookup, read]);
+    lastGroupLookup = turn;
+    await turn;
     return (
-      resolveLinkTagGroups(await readCurrentTags()).find(
+      resolveLinkTagGroups(await read).find(
         (group) => group.group === groupName
       )?.items ?? []
     );

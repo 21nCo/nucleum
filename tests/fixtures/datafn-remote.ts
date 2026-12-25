@@ -6,13 +6,15 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 /**
  * Connects Nucleum's DataFn client to an in-memory server without a local
  * copy, so every read is a request, as on a new device. `onRequest` sees each
- * request before the server does, and may answer it instead.
+ * request before the server does, and may answer it instead. `beforeAnswer`
+ * runs once the server has handled a request, and holds its answer back.
  */
 export async function connectDatafnRemote(
   namespace: string,
   onRequest: (
     request: Request
-  ) => void | Response | Promise<void | Response> = () => {}
+  ) => void | Response | Promise<void | Response> = () => {},
+  beforeAnswer: () => void | Promise<void> = () => {}
 ) {
   const server = await createDatafnServer({
     schema: nucleumDatafnSchema,
@@ -36,7 +38,10 @@ export async function connectDatafnRemote(
         fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
           const request = new Request(input, init);
           const answer = await onRequest(request.clone());
-          return answer ?? server.router.handle(request);
+          if (answer) return answer;
+          const handled = await server.router.handle(request);
+          await beforeAnswer();
+          return handled;
         }
       }
     }
