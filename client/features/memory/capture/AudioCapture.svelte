@@ -15,6 +15,7 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import type { IActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import type { IUnsavedRecording } from "@nucleum/features/memory/capture/capture.type";
   import InlineErrorMessage from "@21n/ui/elements/text/InlineErrorMessage.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
@@ -43,6 +44,14 @@
   let record: RecordPlugin;
   let isShowPreview = $state(false);
   let error = $state<string | undefined>(undefined);
+  let isSavingRecording = false;
+  let keptRecording = $state.raw<IUnsavedRecording | undefined>(undefined);
+  const unsavedRecording = $derived(
+    keptRecording ??
+      (accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+        ? undefined
+        : $captureStore.unsavedRecording)
+  );
   const currentColors: any = retrieveCurrentColors($appearance);
 
   onDestroy(() => {
@@ -130,18 +139,37 @@
   }
 
   async function onFinish() {
-    const waveformBlob = await resolveWaveFormBlob();
-    const result = await captureStore.saveAudioRecording(
-      blobRefernce,
-      recordingDuration,
-      {
-        isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
-        creationContext,
-        thumbnailBlob: waveformBlob,
-        source: captureSource()
-      }
-    );
-    onSaved?.(result);
+    await saveRecording({
+      data: blobRefernce,
+      duration: recordingDuration,
+      thumbnailBlob: await resolveWaveFormBlob()
+    });
+  }
+
+  async function saveRecording(recording: IUnsavedRecording) {
+    if (isSavingRecording) return;
+    isSavingRecording = true;
+    try {
+      const result = await captureStore.saveAudioRecording(
+        recording.data,
+        recording.duration,
+        {
+          isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
+          creationContext,
+          thumbnailBlob: recording.thumbnailBlob,
+          source: captureSource()
+        }
+      );
+      keptRecording = undefined;
+      onSaved?.(result);
+    } catch (error) {
+      const message = "Recording not saved. Keep this open and try again.";
+      if (!captureStore.reportNoteNotStored(error, message)) throw error;
+      cleanup();
+      keptRecording = recording;
+    } finally {
+      isSavingRecording = false;
+    }
   }
 
   async function resolveWaveFormBlob() {
@@ -155,7 +183,7 @@
   }
 
   function onGoBack() {
-    if (recordingState !== PlayActionState.NOT_STARTED) {
+    if (recordingState !== PlayActionState.NOT_STARTED || unsavedRecording) {
       confirmationNotification.notify({
         title: "Are you sure you want to go back?",
         message: "You will lose your recording.",
@@ -199,6 +227,10 @@
           {formatSeconds(recordingDuration, TimeFormat.CLOCK)}
         </p>
       </div>
+    {:else if unsavedRecording}
+      <p class="m-auto text-h1 font-medium text-fgs2">
+        {formatSeconds(unsavedRecording.duration, TimeFormat.CLOCK)}
+      </p>
     {/if}
   </div>
   {#if $view.isConstrainedWidth || recordingState === PlayActionState.NOT_STARTED}
@@ -219,7 +251,15 @@
             : undefined}
           style={ButtonStyle.PLAIN}
         />
-        {#if recordingState === PlayActionState.NOT_STARTED}
+        {#if unsavedRecording}
+          <PlayerControl
+            onclick={() => saveRecording(unsavedRecording)}
+            icon="save"
+            type={ButtonVariant.PRIMARY}
+            label="Save"
+            size={Size.lg}
+          />
+        {:else if recordingState === PlayActionState.NOT_STARTED}
           <PlayerControl
             onclick={startRecording}
             icon="microphone"

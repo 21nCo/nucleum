@@ -171,14 +171,26 @@ describe("appearance profiles", () => {
   });
 
   it("treats legacy numeric scheme ids and a missing app style as equal to their normalized form", () => {
-    const stored = snapshotAppearance(seedAppearance);
+    const { appStyle: _, ...seedSnapshot } = snapshotAppearance(seedAppearance);
+    const legacySettings = {
+      ...seedSnapshot,
+      lightColorSchemeId: 42 as unknown as string
+    };
+    const expected = {
+      ...seedSnapshot,
+      lightColorSchemeId: "42",
+      appStyle: AppStyle.Boxed
+    };
+    const profiles = resolveAppearanceProfiles({
+      appearanceProfiles: {
+        legacy: { ...roundedDark, settings: legacySettings }
+      }
+    });
+
     expect(
-      isAppearanceDifferent(stored, {
-        ...stored,
-        appStyle: undefined,
-        lightColorSchemeId: Number(stored.lightColorSchemeId) as never
-      })
-    ).toBe(Number.isNaN(Number(stored.lightColorSchemeId)));
+      profiles.find((profile) => profile.id === "legacy")?.settings
+    ).toEqual(expected);
+    expect(isAppearanceDifferent(legacySettings, expected)).toBe(false);
   });
 
   it("saves a new profile and marks it applied in one patch, keeping the other profiles", () => {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import CollectionItems from "@nucleum/features/collections/CollectionItems.svelte";
@@ -60,7 +61,7 @@
     onDrop: handleDrop
   }}
 >
-  <button
+  <UnstyledButton
     class="label flex justify-between gap-2 w-full p-1 rounded-md"
     onclick={() => {
       isCollapsed = !isCollapsed;
@@ -74,7 +75,7 @@
       icon={!isCollapsed ? "chevron-down" : "chevron-up"}
       size={Size.sm}
     />
-  </button>
+  </UnstyledButton>
   {#if !isCollapsed}
     <div class="w-full flex flex-col gap-4">
       <CollectionItems

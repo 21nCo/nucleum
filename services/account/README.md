@@ -95,8 +95,9 @@ commit, `two_factor_enrollments`. Deploys check every selected region's
 DataFn and AuthFn database URL variables before migrating any region, and
 stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
-string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
-(the user may be followed by a colon and a password) with exactly one host, a
+string, so the URL must be
+`postgres://<user>:<password>@<host>[:<port>]/<database>`
+(the password and its colon may be left out) with exactly one host, a
 user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
 no percent-encoding), no control character in the user or password, and no
 fragment. The only query parameters accepted are `sslmode`,
@@ -205,6 +206,19 @@ An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
 permanently deleted `file` records, and runs the purges of deleted accounts.
 
+`FILEFN_DELETION_MODE` selects how a permanently deleted `file` record
+schedules its FileFn deletion. `request` (the default) records it in
+`account_file_deletions` around the request. `commit` stores a DataFn commit
+event in `__datafn_commit_events` in the deletion's own transaction, sealed
+with `DATAFN_COMMIT_EVENT_SECRET` (at least 32 characters; a comma-separated
+list rotates, the first entry sealing new events). Only one producer runs at a
+time, and rows already in `account_file_deletions` are retried in both modes.
+Keep every shared environment on `request` until the commit event drain
+(TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
+events only accumulate.
+
+Deleting an account also removes its public links.
+
 Deleting an account first records a purge in the regional sync database
 (`account_purges`); if that write fails, the deletion is refused. The cron
 runs a purge fifteen minutes after it first finds the account gone from
@@ -213,7 +227,9 @@ purge whose account still exists a day later is dropped. A purge erases
 the account's DataFn namespace without change-log tombstones (records,
 change log, revisions, grants and public links, and their search entries),
 deletes every FileFn file the account owns with its stored objects and its
-completed upload sessions, and clears its pending file deletions. Open
+completed upload sessions, clears its pending file deletions, and deletes its
+row in `billing_discount_tiers` (a database without that table has nothing to
+delete). Open
 upload sessions are left to FileFn's expiry sweep. A purge that fails
 part-way is retried with backoff until a DataFn erase and an owner-scoped
 FileFn read both report nothing left. Each run deletes at most 200 files
@@ -227,8 +243,17 @@ require a full-app-scope AuthFn session (`actorId` as the billing subject;
 cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
 regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
 the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
-403, because the pinned BillFn has no refund authorization of its own. Webhook
-bodies over 256 KiB answer 413 before signature verification.
+403, because the pinned BillFn has no refund authorization of its own. Checkout
+and plan changes are not open to customers yet: `/billfn/checkouts` answers 403
+for every price in the catalog, and `/billfn/subscriptions/change` always does.
+Webhook bodies over 256 KiB answer 413 before signature verification.
+
+The plans and prices are in `src/billing/catalog/catalog.ts`. The table
+`billing_discount_tiers` holds the first-purchase discount of each account that
+has one. `tsx scripts/import-discount-tiers.ts <legacy-tier-export.json>` loads it
+for the region that `DATABASE_URL` names, prints counts only, and changes nothing
+on a second run. The purge of an account deleted during an import waits for the
+import to end, so the import never leaves a row behind. No deploy runs it.
 
 BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
 `drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
@@ -361,7 +386,10 @@ domains. For the default `insouth` region:
 https://account-insouth-local.<product-domain> -> localhost:8787
 ```
 
-`dev:local` reads `services/account/.env.local`. For OTP testing, keep
+`dev:local` reads `services/account/.env.local`. A remote database URL must
+request verified TLS, normally with `sslmode=verify-full`; for local
+development, use a Postgres on `127.0.0.1`, as in `.env.example`. For OTP
+testing, keep
 `ACCOUNT_EMAIL_LOCAL_DELIVERY=true` if you want local outbox/console delivery
 instead of real SendFn delivery.
 
@@ -403,12 +431,12 @@ Because the local Workers read the dev regional databases, those databases
 must already carry the AuthFn schema of your checkout. A deploy to dev applies
 the committed history; when your branch adds AuthFn migrations that dev has
 not received yet (for example new two-factor columns), queries against the
-older schema fail. Apply the additive history to a dev region first with
-`DATABASE_URL=<that region's AUTHFN_<REGION>_DATABASE_URL> npm --workspace
-@21n/account-service run authfn:migrate`, or deploy dev, before running
-`dev:worker:*`. When that dev database is reached through a pinned CA, also
-set `AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the
-region's `AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does.
+older schema fail. Merge the migration to `dev` and let the
+[coordinated rollout](#coordinated-dev-rollout) finish before running
+`dev:worker:*`. Do not run `authfn:migrate` against a dev region yourself. To
+try an unmerged migration, apply it to your own local database with
+`authfn:migrate:local` and use the
+[local single-region backend](#local-app-against-local-single-region-backend).
 
 Those resources live in the 21n-dev account, so the local Workers need
 `CLOUDFLARE_DEV_ACCOUNT_ID` and `ACCOUNT_DEV_SECRETS_STORE_ID`. The script
@@ -416,10 +444,8 @@ passes the account ID to Wrangler as `CLOUDFLARE_ACCOUNT_ID`. It uses
 `CLOUDFLARE_DEV_API_TOKEN` as `CLOUDFLARE_API_TOKEN` when that is set, and
 otherwise falls back to your `wrangler login` session. It removes any other
 Cloudflare credential variables (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`,
-`CLOUDFLARE_EMAIL`, `CF_*`) first. Manual `deploy:dev` runs (outside CI,
-except `--dry-run`) require both `CLOUDFLARE_DEV_ACCOUNT_ID` and
-`CLOUDFLARE_DEV_API_TOKEN` (no `wrangler login` fallback) and are mapped the
-same way.
+`CLOUDFLARE_EMAIL`, `CF_*`) first. `deploy:dev` does not deploy from a local
+machine; see [Coordinated dev rollout](#coordinated-dev-rollout).
 
 You can run one local region when needed:
 
@@ -535,9 +561,11 @@ key stable wherever the same encrypted enrollments are used. Authenticator
 operations require a usable key. Password sign-in for accounts without TOTP
 continues to work when the key is unavailable.
 
-Before enabling authenticator enrollment in pre or live, obtain separate owner
-approval for environment access, key provisioning and deployment. Keep enrollment
-restricted to the rollout test until all Workers sharing storage are verified.
+The account service does not yet restrict who can enroll an authenticator: any
+signed-in user can enroll on a Worker that resolves the key. Do not bind the key
+in pre or live until enrollment is limited to test accounts in code. After that,
+obtain separate owner approval for environment access, key provisioning and
+deployment, then:
 
 1. Verify the resolved account database and AuthFn namespace for every regional
    Worker that can read the enrollments, including pre and live. Follow each
@@ -599,8 +627,10 @@ The CI path expects Superfunctions/AuthFn/ApiFn packages to be published on the
 public npm registry. It intentionally does not clone or authenticate against a
 private Superfunctions repository.
 
+Dev deploys only through the [coordinated rollout](#coordinated-dev-rollout).
+Pre and live deploy from their release tags; the scripts are:
+
 ```bash
-npm --workspace @21n/account-service run deploy:dev
 npm --workspace @21n/account-service run deploy:pre
 npm --workspace @21n/account-service run deploy:live
 ```
@@ -651,8 +681,8 @@ Worker can reach it, so the script runs a token-guarded relay Worker on
 loopback through `wrangler dev --remote` for the length of the run; nothing is
 deployed. It takes the same Cloudflare credentials as `dev:worker:*`. For a dev
 database reached through a pinned CA, also set
-`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM`, as for
-`authfn:migrate`. Without
+`AUTHFN_DEPLOY_ENVIRONMENT=dev` and `AUTHFN_DEV_ROOT_CA_PEM` to the region's
+`AUTHFN_<REGION>_ROOT_CA_PEM`, as `deploy.mjs` does. Without
 `--environment` the script writes to the DynamoDB table in
 `AUTHFN_REGION_LOOKUP_TABLE`, as the Node service does. The run prints counts
 only, and running it again changes nothing. `conflicts` counts users whose
@@ -680,10 +710,49 @@ Pointron from the same commit. Each stage starts after the previous one
 succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,
 and `euwest`. Account releases must serve the existing frontends during the rollout.
 
-The dev phases check the current `dev` commit before writing. Use the
-coordinated workflow for dev releases and start a fresh run if `dev` has moved.
+A queued run whose commit is no longer the `dev` tip when it starts skips every
+deploy stage with a notice and deploys nothing. The dev phases also check the
+current `dev` commit before writing, so a run fails if `dev` moves during the
+rollout. Use the coordinated workflow for dev releases, and start a fresh run if
+the current `dev` commit has no active or successful rollout.
 Standalone manual dev frontend deploys share the rollout lock and check the
-current dev commit and AuthFn client version.
+current dev commit and AuthFn client version. Pre and live runs do not take that
+lock.
+
+`deploy:dev` refuses to migrate or deploy unless this workflow runs it on `dev`
+with `--phase=migrate` or `--phase=workers`. To check a build locally, use:
+
+```bash
+npm --workspace @21n/account-service run deploy:dev -- --dry-run
+```
+
+These checks live in the checked-out code. A re-run of a workflow run from
+before they existed uses its original workflow and scripts, and anyone holding
+the dev Cloudflare token can call Wrangler directly. Closing both needs a
+credential cutover, which has not been done. Each step needs separate owner
+approval, in this order:
+
+1. Create a new dev Cloudflare token for CI and store it under a new secret name
+   in the `dev` GitHub environment, limited to the `dev` branch. Give it every
+   permission the workflows that read `CLOUDFLARE_DEV_API_TOKEN` use: the Worker
+   deploy permissions under [Deployments](#deployments), Workers Routes edit for
+   Frontend Cloudflare Routes, and D1 edit for Debug Sink Deploy.
+2. Merge a change that points all of those workflows at the new name. Before
+   going on, verify one coordinated rollout, one dev route sync and one debug
+   sink deploy with the new token.
+3. Delete the old GitHub secret and revoke the old token in Cloudflare. Old runs
+   then have no working credential.
+4. Decide who may still write Workers in the 21n-dev account. `dev:worker:*` and
+   `placements:backfill` run `wrangler dev --remote`, which uploads a preview
+   Worker, so their token or `wrangler login` session can probably also deploy.
+   Remove Workers edit access from every other member and token. The remaining
+   holders can still bypass this workflow until local remote development moves to
+   a separate account.
+
+The cutover does not cover the databases. Anyone holding a dev database URL can
+still run a migration script directly, so do not use those URLs for migrations
+that the workflow applies. FileFn migrations are not part of the rollout and are
+still applied by hand, as described under [Files](#files).
 
 After the rollout, reload tabs opened on the older build and verify **Set
 password** in each product. A stale tab can still receive HTTP 409 until it

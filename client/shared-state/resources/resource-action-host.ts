@@ -5,7 +5,8 @@ import type { BulkEditStore } from "./bulkedit.store";
 
 /** Application interactions required by shared resource menu and bulk actions. */
 export interface ResourceActionHost {
-  copyLink(id: IRecordId): void;
+  /** Rejects when the link could not be copied. */
+  copyLink(id: IRecordId): Promise<void>;
   open(
     id: IRecordId,
     mode: AccessMode | undefined,

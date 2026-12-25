@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { evaluate } from "../../utils/github-expression";
 
 type Workflow = {
   concurrency: { group: string; queue?: string; "cancel-in-progress"?: boolean };
@@ -18,6 +19,7 @@ const [account, frontend] = workflowNames.map((name): Workflow =>
 );
 const products = ["nucleum", "memotron", "pointron"];
 const build = "current-dev-build";
+const similarRef = "other-build\trefs/heads/archive/refs/heads/dev\n";
 
 let directory: string;
 
@@ -146,10 +148,48 @@ describe("coordinated dev rollout order", () => {
   const migrations = regions.flatMap((region) => [`datafn:migrate ${region}`, `authfn:migrate ${region}`, `billfn:migrate ${region}`]);
   const workers = ["build", "wrangler dev-lookup", ...regions.map((region) => `wrangler dev-${region}`)];
   const frontends = products.map((product) => `frontend ${product}`);
+  const deployFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Deploy frontend Worker assets")!.run!;
+  const verifyFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Verify dev frontend source and CSRF client")!.run!;
+  const migrateStage = account.jobs.migrate.steps.find(({ name }) => name?.includes("Apply regional database migrations"))!.run!;
+  const workersStage = account.jobs.deploy.steps.find(({ name }) => name === "Deploy account Workers")!.run!;
+  const frontendStage = (product: string) => `export PRODUCT=${product}\n${verifyFrontend}\n${deployFrontend}`;
+  const directDeploy = "npm --workspace @21n/account-service run deploy:dev --";
+  const accountWorkflowRef = "test-owner/test-repo/.github/workflows/account-service-deploy.yml@refs/heads/dev";
+  const rolloutEnv: Record<string, string> = {
+    ...Object.fromEntries(regions.flatMap((region) => ["DATAFN", "AUTHFN"].map((prefix) => [
+      `${prefix}_${region.toUpperCase()}_DATABASE_URL`, `postgres://127.0.0.1:1/${region}`
+    ]))),
+    CI: "true", GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/dev",
+    GITHUB_WORKFLOW_REF: accountWorkflowRef,
+    ACCOUNT_DEV_SECRETS_STORE_ID: "test-secrets-store-id",
+    CLOUDFLARE_API_TOKEN: "test-api-token", CLOUDFLARE_ACCOUNT_ID: "test-account-id",
+    CLOUDFLARE_DEV_API_TOKEN: "", CLOUDFLARE_DEV_ACCOUNT_ID: "",
+    DEPLOY_ENVIRONMENT: "dev", DEPLOY_REGIONS: regions.join(",")
+  };
+
+  /** Runs every write stage of the coordinated dev workflow offline, in job order. */
+  function runRollout(env: Record<string, string> = {}) {
+    for (const file of [
+      "services/account/scripts/deploy.mjs",
+      "services/account/scripts/wrangler-config.mjs",
+      "services/account/config/environments.json",
+      "tools/cloudflare/credential-aliases.mjs"
+    ]) {
+      const target = join(directory, file);
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(join(root, file), target);
+    }
+    const phases = [migrateStage, workersStage, ...products.map(frontendStage)];
+    return runOffline(phases.map((phase) => `(\n${phase}\n)`).join("\n"), { ...rolloutEnv, ...env });
+  }
+
+  function rolloutLog() {
+    return readFileSync(join(directory, "rollout.log"), "utf8").trim().split("\n");
+  }
 
   it("only starts each dev rollout job after its dependency succeeds", () => {
     expect(account.jobs.migrate).toMatchObject({ needs: "detect" });
-    expect(account.jobs.migrate.if).toBeUndefined();
+    expect(account.jobs.migrate.if).toBe("needs.detect.outputs.superseded != 'true'");
     expect(account.jobs.deploy).toMatchObject({ needs: ["detect", "migrate"], if: "needs.detect.outputs.environment == 'dev'" });
     expect(account.jobs["dev-frontends"]).toMatchObject({
       needs: "deploy",
@@ -157,6 +197,27 @@ describe("coordinated dev rollout order", () => {
       with: { account_rollout: true }
     });
     expect(account.jobs["dev-frontends"].if).toBeUndefined();
+  });
+
+  it.each([
+    ["the current dev commit", build, "superseded=false\n", ""],
+    ["the current dev commit beside a similarly named branch", similarRef + build, "superseded=false\n", ""],
+    ["an outdated commit", "newer-dev-build", "superseded=true\n", "::notice title=Dev rollout skipped::"]
+  ] as const)("reports whether %s is superseded", (_scenario, devTip, expectedOutput, notice) => {
+    expect(account.jobs.detect).toMatchObject({ outputs: { superseded: "${{ steps.dev-tip.outputs.superseded }}" } });
+    const step = account.jobs.detect.steps.find(({ id }) => id === "dev-tip")!;
+    expect(step).toMatchObject({ if: "steps.detect.outputs.environment == 'dev'" });
+    const output = join(directory, "output");
+    const result = runOffline(step.run!, {
+      DEV_TIP: devTip,
+      GITHUB_OUTPUT: output,
+      GITHUB_REPOSITORY: "test-owner/test-repository",
+      GITHUB_SERVER_URL: "https://github.test"
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(output, "utf8")).toBe(expectedOutput);
+    expect(result.stdout.trim().startsWith(notice)).toBe(true);
+    expect(result.stdout === "").toBe(notice === "");
   });
 
   it.each([
@@ -174,40 +235,59 @@ describe("coordinated dev rollout order", () => {
     ["all three stages succeed", "", "", "", [...migrations, ...workers, ...frontends]],
     ["a migration fails", migrations[4], "", `Stopped at ${migrations[4]}`, migrations.slice(0, 5)],
     ["a regional account deploy fails", workers[3], "", `Stopped at ${workers[3]}`, [...migrations, ...workers.slice(0, 4)]],
-    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]]
+    ["dev moves after the account deploy", "", "newer-dev-build", "Dev moved", [...migrations, ...workers]],
+    ["a similarly named branch appears before the frontends deploy", "", similarRef + build, "", [...migrations, ...workers, ...frontends]]
   ] as const)("runs the offline rollout when %s", (_scenario, failOn, nextDevTip, failure, calls) => {
-    for (const file of [
-      "services/account/scripts/deploy.mjs",
-      "services/account/scripts/wrangler-config.mjs",
-      "services/account/config/environments.json",
-      "tools/cloudflare/credential-aliases.mjs"
-    ]) {
-      const target = join(directory, file);
-      mkdirSync(dirname(target), { recursive: true });
-      copyFileSync(join(root, file), target);
-    }
-    const deployFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Deploy frontend Worker assets")!.run!;
-    const verifyFrontend = frontend.jobs.deploy.steps.find(({ name }) => name === "Verify dev frontend source and CSRF client")!.run!;
-    const phases = [
-      account.jobs.migrate.steps.find(({ name }) => name?.includes("Apply regional database migrations"))!.run!,
-      account.jobs.deploy.steps.find(({ name }) => name === "Deploy account Workers")!.run!,
-      ...products.map((product) => `export PRODUCT=${product}\n${verifyFrontend}\n${deployFrontend}`)
-    ];
-    const script = phases.map((phase) => `(\n${phase}\n)`).join("\n");
-    const databaseEnv = Object.fromEntries(regions.flatMap((region) => ["DATAFN", "AUTHFN"].map((prefix) => [
-      `${prefix}_${region.toUpperCase()}_DATABASE_URL`, `postgres://127.0.0.1:1/${region}`
-    ])));
-    const result = runOffline(script, {
-      ...databaseEnv,
-      CI: "true", GITHUB_ACTIONS: "true", GITHUB_REF: "refs/heads/dev",
-      ACCOUNT_DEV_SECRETS_STORE_ID: "test-secrets-store-id",
-      CLOUDFLARE_API_TOKEN: "test-api-token", CLOUDFLARE_ACCOUNT_ID: "test-account-id",
-      CLOUDFLARE_DEV_API_TOKEN: "", CLOUDFLARE_DEV_ACCOUNT_ID: "",
-      DEPLOY_ENVIRONMENT: "dev", DEPLOY_REGIONS: regions.join(","),
-      FAIL_ON: failOn, NEXT_DEV_TIP: nextDevTip
-    });
+    const result = runRollout({ FAIL_ON: failOn, NEXT_DEV_TIP: nextDevTip });
     expect(result.status, result.stderr).toBe(failure ? 1 : 0);
     if (failure) expect(result.stderr).toContain(failure);
-    expect(readFileSync(join(directory, "rollout.log"), "utf8").trim().split("\n")).toEqual(calls);
+    expect(rolloutLog()).toEqual(calls);
+  });
+
+  const staleRun = { GITHUB_SHA: "older-dev-build" };
+  const coordinatedOnly = "Dev account deploys run only as --phase=migrate|workers";
+  it.each([
+    ["a stale frontend retry", frontendStage("nucleum"), staleRun, "Dev moved"],
+    ["a stale migration retry", migrateStage, staleRun, "Dev moved"],
+    ["a stale account Worker retry", workersStage, staleRun, "Dev moved"],
+    ["a direct account deploy from a local machine", directDeploy,
+      { CI: "", GITHUB_ACTIONS: "", GITHUB_REF: "", GITHUB_WORKFLOW_REF: "", CLOUDFLARE_DEV_API_TOKEN: "test-api-token", CLOUDFLARE_DEV_ACCOUNT_ID: "test-account-id" },
+      coordinatedOnly],
+    ["a direct account deploy without a phase in the workflow", directDeploy, {}, coordinatedOnly],
+    ["a workers phase started by another workflow", workersStage,
+      { GITHUB_WORKFLOW_REF: accountWorkflowRef.replace("account-service-deploy", "other") }, coordinatedOnly]
+  ] as const)("keeps a completed rollout in place after %s", (_scenario, script, env, failure) => {
+    const rollout = runRollout();
+    expect(rollout.status, rollout.stderr).toBe(0);
+    const completed = rolloutLog();
+    expect(completed).toEqual([...migrations, ...workers, ...frontends]);
+
+    const result = runOffline(script, { ...rolloutEnv, ...env });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain(failure);
+    expect(rolloutLog().filter((call) => call !== "build")).toEqual(completed.filter((call) => call !== "build"));
+  });
+
+  it("queues dev runs behind the rollout lock and keeps pre and live dispatches off it", () => {
+    const lock = (workflow: Workflow, eventName: string, ref: string, inputs: Record<string, unknown> = {}) => {
+      const context = {
+        github: { event_name: eventName, ref, run_id: "42" },
+        inputs
+      };
+      return evaluate(workflow.concurrency.group, context);
+    };
+
+    expect(lock(account, "push", "refs/heads/dev")).toBe("nucleum-dev-rollout");
+    for (const [workflow, release, ownGroup] of [
+      [account, "backend", "account-service-run-42"],
+      [frontend, "frontend", "frontend-cloudflare-run-42"]
+    ] as const) {
+      expect(lock(workflow, "workflow_dispatch", "refs/heads/dev", { environment: "dev" })).toBe("nucleum-dev-rollout");
+      for (const environment of ["pre", "live"]) {
+        for (const ref of ["refs/heads/dev", `refs/tags/${release}-${environment}-test`]) {
+          expect(lock(workflow, "workflow_dispatch", ref, { environment })).toBe(ownGroup);
+        }
+      }
+    }
   });
 });

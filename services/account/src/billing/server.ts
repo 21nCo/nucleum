@@ -4,7 +4,8 @@ import {
   createBillFnError,
   getSchema,
   type BillableSubject,
-  type BillFnInstance
+  type BillFnInstance,
+  type BillFnProviderAdapter
 } from "@billfn/core";
 import { createDodoProvider } from "@billfn/provider-dodo";
 import type { Logger } from "@logfn/core";
@@ -16,14 +17,18 @@ import {
   resolveAccountFullAccessActor,
   type AccountFullAccessAuth
 } from "../auth/full-access-session.js";
+import { createBillingCatalog } from "./catalog/catalog.js";
 
 /** HTTP mount point for the regional BillFn instance. */
 export const ACCOUNT_BILLING_BASE_PATH = "/billfn";
 
 const BILLING_NAMESPACE = "billfn";
+const CHECKOUT_ROUTE_PATH = "/checkouts";
 const REFUND_ROUTE_PATH = "/subscriptions/refund";
-const REFUND_CAPABILITY = "subscription.refund";
+const CHANGE_ROUTE_PATH = "/subscriptions/change";
+const REFUSED_CAPABILITIES = new Set(["checkout.create", "subscription.refund", "subscription.change"]);
 const STATUS_ROUTE_PATH = "/status";
+const PROVIDER_UNSUPPORTED_STATUS = 501;
 
 /** Billing dependencies for one regional account service. */
 export interface CreateAccountBillFnInput {
@@ -47,6 +52,8 @@ export function isAccountBillingEnabled(env: { BILLFN_ENABLED?: string }): boole
  * Creates BillFn with AuthFn ownership and distinct ingress and reconciliation credentials.
  * `@billfn/core` 0.7.1 refunds a charge for any resolved customer without a separate
  * authorization, so the customer refund route is refused before BillFn reaches a provider.
+ * Plan changes are not available to customers yet, so their route is refused the same way.
+ * Checkout is not open yet either: Dodo is mounted without it, for every price.
  */
 export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInstance {
   const { auth, database, env, logger, regionId } = input;
@@ -59,9 +66,10 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
   const authorizeOperations = operationsToken
     ? createStaticAdminKeyAuthorizer({ token: operationsToken })
     : undefined;
+  const dodoEnvironment = env.BILLFN_DODO_ENVIRONMENT === "live_mode" ? "live_mode" : "test_mode";
   const billing = createBillFn({
     db: wrapWithSchema(database, getSchema({ namespace: BILLING_NAMESPACE })),
-    catalog: { plans: [] },
+    catalog: createBillingCatalog(dodoEnvironment),
     namespace: BILLING_NAMESPACE,
     basePath: ACCOUNT_BILLING_BASE_PATH,
     region: {
@@ -70,11 +78,11 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
     },
     providers: dodoApiKey && dodoWebhookSecret
       ? {
-          dodo: createDodoProvider({
+          dodo: withoutCheckout(createDodoProvider({
             apiKey: dodoApiKey,
             webhookSecret: dodoWebhookSecret,
-            environment: env.BILLFN_DODO_ENVIRONMENT === "live_mode" ? "live_mode" : "test_mode"
-          })
+            environment: dodoEnvironment
+          }))
         }
       : undefined,
     auth: { resolveSubject },
@@ -112,16 +120,37 @@ export function createAccountBillFn(input: CreateAccountBillFnInput): BillFnInst
         message: "Refunds are not available to customers"
       });
     }
+    if (routePath === CHANGE_ROUTE_PATH) {
+      throw createBillFnError({
+        code: "BILLFN_UNAUTHORIZED",
+        message: "Plan changes are not available to customers"
+      });
+    }
     const response = await next();
-    return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefundCapability(response) : response;
+    if (routePath === CHECKOUT_ROUTE_PATH && response.status === PROVIDER_UNSUPPORTED_STATUS) {
+      throw createBillFnError({
+        code: "BILLFN_UNAUTHORIZED",
+        message: "Checkout is not open to customers"
+      });
+    }
+    return routePath === STATUS_ROUTE_PATH && response.ok ? withoutRefusedCapabilities(response) : response;
   });
   return billing;
 }
 
-/** Drops the refund capability from BillFn's status answer, because the refund route is refused. */
-async function withoutRefundCapability(response: Response): Promise<Response> {
+/**
+ * The provider without checkout creation. BillFn looks for it after it has found the plan and price,
+ * and before it stores a checkout session or reaches the provider. It then answers
+ * `PROVIDER_UNSUPPORTED_STATUS`, which the checkout route turns into a 403.
+ */
+function withoutCheckout(provider: BillFnProviderAdapter): BillFnProviderAdapter {
+  return { ...provider, createCheckout: undefined };
+}
+
+/** Drops the capabilities whose customer routes are refused from BillFn's status answer. */
+async function withoutRefusedCapabilities(response: Response): Promise<Response> {
   const status = await response.json() as { data: { capabilities: string[] } };
-  const capabilities = status.data.capabilities.filter((capability) => capability !== REFUND_CAPABILITY);
+  const capabilities = status.data.capabilities.filter((capability) => !REFUSED_CAPABILITIES.has(capability));
   return Response.json({ ...status, data: { ...status.data, capabilities } }, { status: response.status });
 }
 

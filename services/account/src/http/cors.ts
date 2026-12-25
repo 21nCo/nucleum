@@ -38,6 +38,7 @@ export function registerAccountCors(app: Hono, corsOrigins: readonly string[]): 
         "x-datafn-sync-cursor",
         "x-filefn-client-version",
         "x-idempotency-key",
+        "x-nucleum-account",
         "idempotency-key",
         "x-upload-session-token",
         "mcp-protocol-version"

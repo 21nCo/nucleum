@@ -6,6 +6,7 @@ import { createAsyncLocalRequestContext } from "@superfunctions/observability/no
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createNodeDatabase } from "./db/node.js";
+import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
 import { createNodeSyncDatabase } from "./db/datafn-node.js";
 import { isAccountBillingEnabled } from "./billing/server.js";
 import {
@@ -63,6 +64,7 @@ const services = buildAccountServices({
       },
       storage: (regionId) => createAccountFileStorage(process.env, regionId),
       runtime: fileDeferredWork.runtime,
+      commitDeletionSecrets: () => readCommitDeletionSecrets(process.env),
       processing: () => {
         inlineProcessing ??= createInlineFileProcessing({
           mode: readFileProcessingMode(process.env.FILEFN_PROCESSING_MODE),

@@ -18,15 +18,22 @@ import {
   type RuntimeStores
 } from '@superfunctions/db';
 import type { SuperfunctionObservability } from '@superfunctions/observability';
+import { resolveNucleumDatafnSearchResourceFields } from '@nucleum/schema';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
-import { resolveAccountUserNamespace } from './namespace.js';
+import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
-import type { CapturedFileDeletions, FileDeletionCascade } from './file-deletions.js';
+import type {
+  CapturedFileDeletions,
+  FileDeletionCascade,
+  FileDeletionEvents
+} from './file-deletions.js';
 import {
+  appKvAuthorization,
   authorizeAppScopes,
   filterScopedResponseBody,
   hasFullAppAccess,
+  kvFreeSearchPlugin,
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
@@ -81,6 +88,65 @@ export interface CreateSyncServerInput {
    * touching FileFn.
    */
   fileDeletions?: FileDeletionCascade;
+  /**
+   * Schedules those deletions as DataFn commit events instead. `fileDeletions`
+   * then captures nothing and only retries the rows it already holds.
+   */
+  fileDeletionEvents?: FileDeletionEvents;
+  /** Looks up the owner account of a public link. */
+  accountExists?: (actorId: string) => Promise<boolean>;
+  /** Reuses a passed KV identity check between servers on one unchanged database. */
+  kvIdentity?: KvIdentityCheck;
+}
+
+/** Records that a database passed the KV identity check. */
+export interface KvIdentityCheck {
+  verified?: true;
+}
+
+/**
+ * Ties link resolution to the owner account. The plugin's own `resolve` is
+ * replaced because its resolve route calls it too.
+ */
+function requireLinkOwner(
+  publicLinks: DatafnPublicLinksPlugin<AuthFnSession>,
+  accountExists: (actorId: string) => Promise<boolean>
+): void {
+  const resolve = publicLinks.resolve.bind(publicLinks);
+  publicLinks.resolve = async (database, token) => {
+    const link = await resolve(database, token);
+    if (!link) return null;
+    const ownerId = readAccountUserId(link.namespace);
+    return ownerId && await accountExists(ownerId) ? link : null;
+  };
+}
+
+/**
+ * Removes every public link of a deleted account, and its directory entry,
+ * from the regional sync database.
+ */
+export async function removeAccountPublicLinks(input: {
+  database: Adapter;
+  directory?: RuntimeStores['directory'];
+  actorId: string;
+}): Promise<void> {
+  const publicLinks = createDatafnPublicLinksPlugin<AuthFnSession>({
+    getOwnerActorId: (session) => session.actorId,
+    getOwnerNamespace: (actorId) => resolveAccountUserNamespace(actorId),
+    directory: input.directory
+  });
+  await publicLinks.eraseNamespace?.({
+    database: scopeByNamespace(input.database),
+    namespace: resolveAccountUserNamespace(input.actorId)
+  });
+}
+
+function scopeByNamespace(database: Adapter): Adapter {
+  return wrapWithRowLevelNamespace(database, {
+    enabled: true,
+    columnName: '__ns',
+    mandatory: true
+  });
 }
 
 export type SyncServer = DatafnServer<SyncContext>;
@@ -108,7 +174,7 @@ export function sync(): SyncApp {
 
 export const syncApp = sync();
 
-export function createSyncServer(
+export async function createSyncServer(
   input: CreateSyncServerInput
 ): Promise<SyncServer> {
   const app = syncApp;
@@ -122,8 +188,16 @@ export function createSyncServer(
     directory: input.stores?.directory,
     resourceRegion: input.regionId ?? process.env.ACCOUNT_REGION_ID
   });
+  if (input.accountExists) requireLinkOwner(runtimePublicLinks, input.accountExists);
+  const searchProvider = input.searchProvider ?? createSyncSearchProvider({
+    observability: input.observability,
+    regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
+  });
   const runtimePlugins = [
     runtimePublicLinks,
+    kvFreeSearchPlugin(
+      searchProvider && Object.keys(resolveNucleumDatafnSearchResourceFields())
+    ),
     ...(input.stores?.directory && (input.regionId ?? process.env.ACCOUNT_REGION_ID)
       ? [
           datafnMultiRegionPlugin({
@@ -131,14 +205,11 @@ export function createSyncServer(
             directory: input.stores.directory
           })
         ]
-      : [])
+      : []),
+    ...(input.fileDeletionEvents ? [input.fileDeletionEvents.plugin] : [])
   ];
   const publicLinks = runtimePublicLinks;
-  const scopedDatabase = wrapWithRowLevelNamespace(input.database, {
-    enabled: true,
-    columnName: '__ns',
-    mandatory: true
-  });
+  const scopedDatabase = scopeByNamespace(input.database);
   const scopeStore = (session: AuthFnSession): AppScopeStore => {
     const namespace = resolveAccountUserNamespace(session.actorId);
     return {
@@ -169,15 +240,13 @@ export function createSyncServer(
     if (hook.context.session) input.fileDeletions.sweep();
     return hook.response;
   };
-  return app.createServer<SyncContext>({
+  const server = await app.createServer<SyncContext>({
     database: input.database,
+    databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
     plugins: runtimePlugins,
-    searchProvider: input.searchProvider ?? createSyncSearchProvider({
-      observability: input.observability,
-      regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
-    }),
+    searchProvider,
     allowUnknownResources: false,
     context: async (request) => {
       const publicLinkToken = publicLinks.readToken(request);
@@ -198,28 +267,37 @@ export function createSyncServer(
       if (ctx.session) {
         if (ctx.session.actorType !== 'user') return false;
         const access = resolveAppScopeAccess(ctx.session);
+        const apiKey = ctx.session.type === 'api-key';
         if (!hasFullAppAccess(access)) {
           const allowed = await authorizeAppScopes({
             access,
             action,
             payload,
             schema: nucleumDatafnSchema,
-            store: scopeStore(ctx.session)
+            store: scopeStore(ctx.session),
+            delegateKv: apiKey
           });
           if (!allowed) return false;
         }
-        if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
+        const authorization = apiKey
+          ? appKvAuthorization(access, action, payload, nucleumDatafnSchema)
+          : true;
+        if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
+        if (!isForSignedInAccount(ctx)) return false;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
-        if (input.fileDeletions && hasFullAppAccess(access)) {
+        const fullAccess = hasFullAppAccess(access);
+        if (input.fileDeletionEvents) {
+          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
+        } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
           );
           if (captured) capturedFileDeletions.set(ctx, captured);
         }
-        return true;
+        return authorization;
       }
       if (!ctx.publicLink) return false;
-      return true;
+      return !MUTATING_DATAFN_ACTIONS.has(action) || isForSignedInAccount(ctx);
     },
     namespaceProvider: {
       getNamespace: (ctx) => {
@@ -245,6 +323,7 @@ export function createSyncServer(
     routeHooks: {
       afterResponse: [
         answerRejectedCredential,
+        answerOtherAccount,
         settleFileDeletions,
         (hook) => filterScopedResponse(hook, scopeStore)
       ],
@@ -252,6 +331,46 @@ export function createSyncServer(
     },
     observability: input.observability
   });
+  return input.fileDeletionEvents
+    ? trackFileDeletions(server, input.fileDeletionEvents)
+    : server;
+}
+
+/** Runs every HTTP and in-process write of `server` as a tracked request. */
+function trackFileDeletions(server: SyncServer, events: FileDeletionEvents): SyncServer {
+  const handle = (request: Request) => events.track(() => server.router.handle(request));
+  return {
+    ...server,
+    router: { ...server.router, handle, handler: handle },
+    executor: {
+      ...server.executor,
+      mutate: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.mutate<TResult>(payload, context)),
+      transact: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.transact<TResult>(payload, context))
+    }
+  };
+}
+
+/** Checks the KV and change identity columns before enabling scoped writes and sync. */
+async function attestExactKvIds(
+  database: Adapter,
+  check: KvIdentityCheck = {}
+): Promise<true | undefined> {
+  if (check.verified) return true;
+  if (database.id === 'memory') return true;
+  const sql = database.rawSql;
+  if (database.id !== 'drizzle' || sql?.dialect !== 'postgres') return undefined;
+  const [row] = await sql.query(`
+    SELECT count(*)::int AS verified
+    FROM pg_attribute AS a
+    JOIN pg_collation AS c ON c.oid = a.attcollation
+    WHERE ((a.attrelid = to_regclass('kv') AND a.attname = 'id')
+        OR (a.attrelid = to_regclass('__datafn_changes') AND a.attname = 'record_id'))
+      AND a.atttypid = 'text'::regtype AND c.collisdeterministic
+  `);
+  if (row?.verified === 2) check.verified = true;
+  return check.verified;
 }
 
 /**
@@ -322,6 +441,32 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
   'push',
   'reconcile'
 ]);
+
+/**
+ * Whether the request carries no `x-nucleum-account` header, or carries the
+ * DataFn namespace of the signed-in account in it.
+ */
+function isForSignedInAccount({ request, session }: SyncContext): boolean {
+  const account = request.headers.get('x-nucleum-account');
+  return account === null ||
+    (session !== null && account === resolveAccountUserNamespace(session.actorId));
+}
+
+/** Names the reason when a changing request is refused for the account it carries. */
+function answerOtherAccount(hook: DatafnRouteHookInput<SyncContext>): Response {
+  if (
+    !hook.context.session ||
+    hook.response.status !== 403 ||
+    !MUTATING_DATAFN_ACTIONS.has(hook.action) ||
+    isForSignedInAccount(hook.context)
+  ) return hook.response;
+  const headers = new Headers(hook.response.headers);
+  headers.delete('content-length');
+  return Response.json({
+    ok: false,
+    error: { code: 'ACCOUNT_MISMATCH', message: 'The request carries another account', details: { path: '$' } }
+  }, { status: 403, headers });
+}
 
 /**
  * Authenticates a DataFn request without letting an AuthFn refusal escape as a

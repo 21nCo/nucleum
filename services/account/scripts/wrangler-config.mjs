@@ -472,16 +472,24 @@ function resolveLocalHttpsPort(environment, options = {}) {
   return String(parsed);
 }
 
+/**
+ * Browser origins of the local product hosts on ports 443 and 8443, plus the
+ * given custom local HTTPS port.
+ */
+export function localBrowserOrigins(config, localHttpsPort) {
+  const hosts = productDomains(config).map((domain) => webHost(config, config.environments.local, domain));
+  const ports = new Set(['443', '8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
+  return [...ports].flatMap((port) => {
+    const suffix = port === '443' ? '' : `:${port}`;
+    return hosts.map((host) => `https://${host}${suffix}`);
+  });
+}
+
 /** The browser origins an environment's account Workers and interfaces edge allow. */
 export function webOrigins(config, environment, envConfig = readEnvironment(config, environment), options = {}) {
-  const origins = productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
-  const localHttpsPort = resolveLocalHttpsPort(environment, options);
-  if (environment === 'local') {
-    const localPorts = new Set(['8443', ...(localHttpsPort ? [localHttpsPort] : [])]);
-    for (const port of localPorts) {
-      origins.push(...productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}:${port}`));
-    }
-  }
+  const origins = environment === 'local'
+    ? localBrowserOrigins(config, resolveLocalHttpsPort(environment, options))
+    : productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
   if (envConfig.includeLocalWebOrigins && environment !== 'local') {
     origins.push(
       ...productDomains(config).flatMap((domain) => [

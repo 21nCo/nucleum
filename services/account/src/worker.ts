@@ -21,6 +21,8 @@ import {
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
 import { runScheduledAccountPurges } from "./datafn/account-purges.js";
+import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
+import type { KvIdentityCheck } from "./datafn/server.js";
 import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
@@ -46,6 +48,7 @@ const SECRETS_STORE_ENV_KEYS = new Set([
   "APPLE_KEY_ID",
   "DATAFN_OPENSEARCH_URL",
   "DATAFN_OPENSEARCH_API_KEY",
+  "DATAFN_COMMIT_EVENT_SECRET",
   "FILEFN_R2_ACCOUNT_ID",
   "FILEFN_R2_ACCESS_KEY_ID",
   "FILEFN_R2_SECRET_ACCESS_KEY",
@@ -63,6 +66,8 @@ const RUNTIME_ONLY_SECRETS = new Set([
 
 /** Name of the region's processing container instance. */
 const FILE_PROCESSING_CONTAINER_NAME = "file-processing";
+/** Checked once per isolate, which serves one sync database. */
+const syncKvIdentity: KvIdentityCheck = {};
 
 export default {
   async fetch(
@@ -174,6 +179,7 @@ async function openWorkerScope(
         syncDatabase ??= createCloudflareSyncDatabase(env);
         return syncDatabase.adapter;
       },
+      syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
       billing: isAccountBillingEnabled(env)
@@ -186,6 +192,7 @@ async function openWorkerScope(
         },
         storage: (regionId) => createAccountFileStorage(workerEnv, regionId),
         runtime: ctx ? fileDeferredWork.runtime : undefined,
+        commitDeletionSecrets: () => readCommitDeletionSecrets(workerEnv),
         processing: () =>
           createQueuedFileProcessing({
             mode: readFileProcessingMode(env.FILEFN_PROCESSING_MODE),

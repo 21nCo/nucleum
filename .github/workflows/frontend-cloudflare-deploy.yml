@@ -132,7 +132,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci --legacy-peer-deps --ignore-scripts
 
       - name: Validate frontend Cloudflare config
         run: npm --workspace @21n/frontend-deploy run check
@@ -151,7 +151,7 @@ jobs:
         if: needs.detect.outputs.environment == 'dev'
         run: |
           set -euo pipefail
-          current_dev=$(git ls-remote --exit-code origin refs/heads/dev | cut -f1)
+          current_dev=$(git ls-remote --exit-code origin refs/heads/dev | awk '$2 == "refs/heads/dev" { print $1; found = 1 } END { exit !found }')
           if [ "$GITHUB_SHA" != "$current_dev" ]; then
             echo "Dev moved. Deploy from the current dev commit." >&2
             exit 1
