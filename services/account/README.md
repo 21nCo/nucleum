@@ -95,8 +95,9 @@ commit, `two_factor_enrollments`. Deploys check every selected region's
 DataFn and AuthFn database URL variables before migrating any region, and
 stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
-string, so the URL must be `postgres://<user>@<host>[:<port>]/<database>`
-(the user may be followed by a colon and a password) with exactly one host, a
+string, so the URL must be
+`postgres://<user>:<password>@<host>[:<port>]/<database>`
+(the password and its colon may be left out) with exactly one host, a
 user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
 no percent-encoding), no control character in the user or password, and no
 fragment. The only query parameters accepted are `sslmode`,
@@ -226,7 +227,9 @@ purge whose account still exists a day later is dropped. A purge erases
 the account's DataFn namespace without change-log tombstones (records,
 change log, revisions, grants and public links, and their search entries),
 deletes every FileFn file the account owns with its stored objects and its
-completed upload sessions, and clears its pending file deletions. Open
+completed upload sessions, clears its pending file deletions, and deletes its
+row in `billing_discount_tiers` (a database without that table has nothing to
+delete). Open
 upload sessions are left to FileFn's expiry sweep. A purge that fails
 part-way is retried with backoff until a DataFn erase and an owner-scoped
 FileFn read both report nothing left. Each run deletes at most 200 files
@@ -240,8 +243,17 @@ require a full-app-scope AuthFn session (`actorId` as the billing subject;
 cookie mutations require `x-authfn-csrf`), `/billfn/ops/owner` requires the
 regional `BILLFN_INTERNAL_TOKEN`, and `/billfn/ops/reconciliation/*` requires
 the separate `BILLFN_OPS_TOKEN`. `/billfn/subscriptions/refund` always answers
-403, because the pinned BillFn has no refund authorization of its own. Webhook
-bodies over 256 KiB answer 413 before signature verification.
+403, because the pinned BillFn has no refund authorization of its own. Checkout
+and plan changes are not open to customers yet: `/billfn/checkouts` answers 403
+for every price in the catalog, and `/billfn/subscriptions/change` always does.
+Webhook bodies over 256 KiB answer 413 before signature verification.
+
+The plans and prices are in `src/billing/catalog/catalog.ts`. The table
+`billing_discount_tiers` holds the first-purchase discount of each account that
+has one. `tsx scripts/import-discount-tiers.ts <legacy-tier-export.json>` loads it
+for the region that `DATABASE_URL` names, prints counts only, and changes nothing
+on a second run. The purge of an account deleted during an import waits for the
+import to end, so the import never leaves a row behind. No deploy runs it.
 
 BillFn tables live in the regional account Postgres (`drizzle/billfn`, journal
 `drizzle.__drizzle_migrations_billfn`), alongside AuthFn. `scripts/deploy.mjs`
@@ -374,7 +386,10 @@ domains. For the default `insouth` region:
 https://account-insouth-local.<product-domain> -> localhost:8787
 ```
 
-`dev:local` reads `services/account/.env.local`. For OTP testing, keep
+`dev:local` reads `services/account/.env.local`. A remote database URL must
+request verified TLS, normally with `sslmode=verify-full`; for local
+development, use a Postgres on `127.0.0.1`, as in `.env.example`. For OTP
+testing, keep
 `ACCOUNT_EMAIL_LOCAL_DELIVERY=true` if you want local outbox/console delivery
 instead of real SendFn delivery.
 
