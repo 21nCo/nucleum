@@ -11,6 +11,7 @@
   "dependencies": {
     "@21n/shared-utils": "*",
     "@authfn/client": "0.5.0",
+    "@billfn/client": "0.7.1",
     "@datafn/client": "0.2.1",
     "@nucleum/schema": "*",
     "@superfunctions/http": "0.2.0",
