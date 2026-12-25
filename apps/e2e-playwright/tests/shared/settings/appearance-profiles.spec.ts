@@ -227,16 +227,48 @@ test.describe("settings - appearance profiles @settings", () => {
 
     await restoreAppStyle(page, originalStyle);
   });
+});
 
-  test("command bar labels the applied profile and keeps unsaved edits when re-selected", async ({
+test.describe("settings - appearance profiles in the command bar @settings", () => {
+  let name: string;
+  let originalStyle: string | undefined;
+
+  test.beforeEach(() => {
+    name = `E2E cmd profile ${Date.now()}`;
+    originalStyle = undefined;
+  });
+
+  test.afterEach(async ({ page }) => {
+    if (!originalStyle) return;
+    await ensureInAppOnHome(page);
+    const profiles = await openAppearanceProfiles(page);
+    const styleField = await readEditedAppStyleField(page);
+    await selectAppStyle(page, originalStyle);
+    const chip = profiles.getByTitle(name, { exact: true });
+    if ((await chip.count()) > 0) {
+      await deleteProfile(page, profiles, name);
+      await expect(chip).toHaveCount(0);
+    }
+    await expectStoredAppearance(
+      page,
+      {
+        [styleField]: originalStyle,
+        profileNames: expect.not.arrayContaining([name])
+      },
+      "The original app style should be stored again without the test profile"
+    );
+  });
+
+  test("labels the applied profile and keeps unsaved edits when re-selected", async ({
     page
   }) => {
     test.setTimeout(90_000);
     await ensureInAppOnHome(page);
-    const name = `E2E cmd profile ${Date.now()}`;
 
     let profiles = await openAppearanceProfiles(page);
-    const { originalStyle, otherStyle } = await readAppStyles(page);
+    const styles = await readAppStyles(page);
+    const { otherStyle } = styles;
+    originalStyle = styles.originalStyle;
     const styleField = await readEditedAppStyleField(page);
 
     await saveNewProfile(page, profiles, name);
@@ -296,6 +328,5 @@ test.describe("settings - appearance profiles @settings", () => {
 
     await deleteProfile(page, profiles, name);
     await expect(chip).toHaveCount(0);
-    await restoreAppStyle(page, originalStyle);
   });
 });
