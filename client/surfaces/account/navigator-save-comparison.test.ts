@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import type { NavigatorHistory } from "@nucleum/shell/navigator/navigator-history";
 
 const HISTORY = "navigatorHistory";
@@ -26,7 +26,7 @@ async function wait(ms: number) {
   }
 }
 
-/** The server of all accounts. A record is replaced as a whole, as `kv.set` does. */
+/** The server of all accounts. A save replaces the whole record and has to carry the signed-in account. */
 const server = {
   records: new Map<string, unknown>(),
   isSilent: false,
@@ -104,8 +104,11 @@ async function openWindow(user = USER, mode = "sync-direct") {
     get: read,
     set: async (key: string, value: unknown) => {
       const sent = structuredClone(value);
+      const account = get(runtime)?.namespace;
       try {
         await request(`save ${key}`, () => {
+          if (server.session !== account)
+            throw Object.assign(new Error("403"), { code: "ACCOUNT_MISMATCH" });
           server.records.set(server.session + key, sent);
           return true;
         });
@@ -433,8 +436,8 @@ describe("a save of opened pages", () => {
       app.hide();
       await wait(5 * MINUTE);
       expect(storedIds(USER)).toEqual(["a:0"]);
-      expect(storedIds(OTHER_USER)).toContain("c:0");
-      expect(shownIds(next)).toContain("c:0");
+      expect(storedIds(OTHER_USER)).toEqual(["c:0"]);
+      expect(shownIds(next)).toEqual(["c:0"]);
     });
   }
 
