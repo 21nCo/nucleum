@@ -41,8 +41,12 @@
     updateHoveringState();
   }
 
-  function onFocusIn() {
-    isFocusWithin = true;
+  /**
+   * Counts only focus the browser shows as keyboard focus, so a click inside the pane does not keep it open after the pointer leaves.
+   */
+  function onFocusIn(event: FocusEvent) {
+    isFocusWithin =
+      event.target instanceof Element && event.target.matches(":focus-visible");
     updateHoveringState();
   }
 

@@ -37,18 +37,15 @@ vi.mock("@nucleum/client/runtime/connectivity", () => ({
 vi.mock("@nucleum/client/runtime/account/session-token", () => ({
   resolveToken: vi.fn(async () => null)
 }));
-vi.mock(
-  "@nucleum/extensions/clipper/LinkBoxOnClipper.svelte",
-  () => ({
-    default: (anchor: Node, props: { onFocus?: () => void }) => {
-      const input = document.createElement("input");
-      input.setAttribute("data-testid", "fake-link-box");
-      input.addEventListener("focus", () => props.onFocus?.());
-      anchor.parentNode?.insertBefore(input, anchor);
-      return {};
-    }
-  })
-);
+vi.mock("@nucleum/extensions/clipper/LinkBoxOnClipper.svelte", () => ({
+  default: (anchor: Node, props: { onFocus?: () => void }) => {
+    const input = document.createElement("input");
+    input.setAttribute("data-testid", "fake-link-box");
+    input.addEventListener("focus", () => props.onFocus?.());
+    anchor.parentNode?.insertBefore(input, anchor);
+    return {};
+  }
+}));
 vi.mock(
   "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte",
   () => ({
@@ -62,24 +59,21 @@ vi.mock(
     }
   })
 );
-vi.mock(
-  "@nucleum/features/memory/common/linkbox/LinkItems.svelte",
-  () => ({
-    default: (anchor: Node) => {
-      const first = document.createElement("a");
-      first.href = "#fake-1";
-      first.setAttribute("data-testid", "fake-link-item-1");
-      first.textContent = "Fake link 1";
-      const second = document.createElement("a");
-      second.href = "#fake-2";
-      second.setAttribute("data-testid", "fake-link-item-2");
-      second.textContent = "Fake link 2";
-      anchor.parentNode?.insertBefore(first, anchor);
-      anchor.parentNode?.insertBefore(second, anchor);
-      return {};
-    }
-  })
-);
+vi.mock("@nucleum/features/memory/common/linkbox/LinkItems.svelte", () => ({
+  default: (anchor: Node) => {
+    const first = document.createElement("a");
+    first.href = "#fake-1";
+    first.setAttribute("data-testid", "fake-link-item-1");
+    first.textContent = "Fake link 1";
+    const second = document.createElement("a");
+    second.href = "#fake-2";
+    second.setAttribute("data-testid", "fake-link-item-2");
+    second.textContent = "Fake link 2";
+    anchor.parentNode?.insertBefore(first, anchor);
+    anchor.parentNode?.insertBefore(second, anchor);
+    return {};
+  }
+}));
 vi.mock(
   "@nucleum/shell/notifications/InlineFeedbackText.svelte",
   mocks.emptyComponent
@@ -258,6 +252,25 @@ describe("feedback pane keyboard pause", () => {
     moveFocus(dialog, item);
     moveFocus(item, outsideControl);
 
+    vi.advanceTimersByTime(5000);
+    expect(feedbackPane.get().isShown).toBe(true);
+
+    dialog.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
+    vi.advanceTimersByTime(4000);
+    expect(feedbackPane.get().isShown).toBe(false);
+  });
+
+  it("closes after the pointer leaves when a click, not the keyboard, moved focus inside", () => {
+    feedbackPane.focus(fakeClip, clipSavedFeedback);
+    const dialog = mountPane();
+    const item = getControl("fake-link-item-1");
+    const matches = item.matches.bind(item);
+    vi.spyOn(item, "matches").mockImplementation(
+      (selector) => selector !== ":focus-visible" && matches(selector)
+    );
+
+    dialog.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    moveFocus(null, item);
     vi.advanceTimersByTime(5000);
     expect(feedbackPane.get().isShown).toBe(true);
 
