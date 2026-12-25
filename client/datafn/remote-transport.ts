@@ -4,11 +4,42 @@ import {
 } from "@datafn/client";
 import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
+import { Resource } from "@nucleum/datafn/resource.enum";
 
-/** Builds authenticated DataFn HTTP transport options. */
+const PAGE_LIST_ID = `kv:${Resource.navigatorHistory}`;
+
+/** Whether a request changes the page list, on its own or together with other records. */
+function isPageListSave(input: RequestInfo | URL, body: unknown) {
+  if (
+    !/\/(mutation|push)$/.test(String(input)) ||
+    typeof body !== "string" ||
+    !body.includes(PAGE_LIST_ID)
+  )
+    return false;
+  const sent = JSON.parse(body);
+  const changes: { id?: string }[] = sent.mutations ?? [sent].flat();
+  return changes.some(({ id }) => id === PAGE_LIST_ID);
+}
+
+/** Sends DataFn requests, a save of the page list with `account` in its header. */
+function createAccountFetch(account: string): typeof fetch {
+  return (input, init) => {
+    if (!isPageListSave(input, init?.body)) return fetch(input, init);
+    const headers = new Headers(init?.headers);
+    headers.set("x-nucleum-account", account);
+    return fetch(input, { ...init, headers });
+  };
+}
+
+/**
+ * Builds authenticated DataFn HTTP transport options. `account` is the user
+ * namespace the connection is made for.
+ */
 export async function createNucleumDatafnHttpOptions(
   input: {
     publicLinkToken?: string;
+    account?: string;
   } = {}
 ): Promise<DatafnHttpTransportOptions> {
   return {
@@ -17,7 +48,10 @@ export async function createNucleumDatafnHttpOptions(
         ? [createDatafnPublicLinkAuthPlugin(input.publicLinkToken)]
         : []
     }),
+    ...(input.account && { fetch: createAccountFetch(input.account) }),
     onError: ({ endpoint, status, result }) => {
+      if (isAccountMismatch((result as { error?: unknown } | null)?.error))
+        return;
       logger.error({
         at: "datafn.remote.error",
         endpoint,
