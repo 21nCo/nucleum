@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { createDatafnServer } from "@datafn/server";
+import { createDatafnServer, type DatafnServer } from "@datafn/server";
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,17 +30,18 @@ type Batch = { ids: string[]; account: string | null; status: number; text: stri
 let batches: Batch[];
 let signedIn: string;
 let env: string;
-let handle: (request: Request) => Promise<Response>;
+let server: DatafnServer;
 
-/** Connects as `user:first` and waits until this device holds its own copy of the records. */
-async function connect() {
+/** Connects as `user:first`, with offline storage once this device holds its own copy of the records. */
+async function connect(isOfflinabilityEnabled = true) {
   const { storage } = await initializeNucleumDatafn({
     product: Product.NUCLEUM,
     account: { dataMode: UserDataMode.CLOUD, userId: "first" },
     dapId: "batch-device",
     env,
-    isOfflinabilityEnabled: true
+    isOfflinabilityEnabled
   });
+  if (!isOfflinabilityEnabled) return;
   await vi.waitFor(async () => {
     expect(await storage?.getHydrationState("kv")).toBe("ready");
     expect(await storage?.getHydrationState("node")).toBe("ready");
@@ -61,7 +62,7 @@ async function saveNote(label: string) {
 
 /** The record the service holds for the signed-in account. */
 async function stored(resource: string, id: string) {
-  const response = await handle(
+  const response = await server.router.handle(
     new Request("https://service.test/datafn/query", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -78,7 +79,7 @@ beforeEach(async () => {
   batches = [];
   signedIn = "user:first";
   env = `test-${crypto.randomUUID()}`;
-  const server = await createDatafnServer({
+  server = await createDatafnServer({
     schema: nucleumDatafnSchema,
     database: memoryAdapter({ debug: false }),
     authorize: () => true,
@@ -87,15 +88,14 @@ beforeEach(async () => {
       getActorId: () => signedIn
     }
   });
-  handle = (request) => server.router.handle(request);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
     const account = request.headers.get("x-nucleum-account");
-    const isBatch = new URL(request.url).pathname.endsWith("/push");
+    const isChange = /\/(push|mutation)$/.test(new URL(request.url).pathname);
     const text = await request.clone().text();
     const response =
       account === null || account === signedIn
-        ? await handle(request)
+        ? await server.router.handle(request)
         : Response.json(
             {
               ok: false,
@@ -103,8 +103,10 @@ beforeEach(async () => {
             },
             { status: 403 }
           );
-    if (isBatch) {
-      const ids = JSON.parse(text).mutations.map(({ id }: { id: string }) => id);
+    if (isChange) {
+      const sent = JSON.parse(text);
+      const changes: { id: string }[] = sent.mutations ?? [sent].flat();
+      const ids = changes.map(({ id }) => id);
       batches.push({ ids, account, status: response.status, text });
     } else {
       expect(account).toBeNull();
@@ -115,10 +117,29 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await destroyNucleumDatafn();
+  await server.close();
   await clearCachedDatafnE2eeState();
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("carries the account with several changes only when the page list is among them", async () => {
+  await connect(false);
+  const change = (id: string, value: object, mutationId: string) => ({
+    resource: "kv", version: 1, operation: "merge", id, record: { value }, clientId: "batch-device", mutationId
+  });
+  await datafn.mutate([
+    change(TRAILS_ID, { note: LIST_ID }, "several-1"),
+    change("kv:other", {}, "several-2")
+  ]);
+  await datafn.mutate([change(TRAILS_ID, {}, "several-3"), change(LIST_ID, list, "several-4")]);
+
+  expect(batches).toMatchObject([
+    { ids: [TRAILS_ID, "kv:other"], account: null, status: 200 },
+    { ids: [TRAILS_ID, LIST_ID], account: "user:first", status: 200 }
+  ]);
+  expect((await stored("kv", LIST_ID)).value).toEqual(list);
 });
 
 describe("a batch with offline storage on", () => {
