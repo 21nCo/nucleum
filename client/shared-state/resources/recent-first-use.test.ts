@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { configureRecentsHost } from "./recent-host";
 import { RecentsStore } from "./recent.store";
@@ -401,5 +401,107 @@ describe("recent records on first use", () => {
     ]);
     await store.ensureLoaded();
     expect(ids(store)).toEqual(["node:current"]);
+  });
+});
+
+describe("a load without an answer", () => {
+  const LIMIT_MS = 10_000;
+  const nodeRows = (...ids: string[]) => [
+    { data: ids.map((id, index) => ({ id, updatedAt: 1000 - index })) },
+    { data: [] },
+    { data: [] }
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A store with one opened record whose first load got no answer in time. */
+  async function unansweredStore() {
+    const request = deferredQuery();
+    const store = new RecentsStore();
+    store.add(
+      { id: "node:opened" },
+      { type: Resource.node, timestamp: new Date(5000) }
+    );
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+    expect(store.get().isInitialized).toBe(false);
+    expect(ids(store)).toEqual(["node:opened"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await load;
+    return { store, request };
+  }
+
+  it("ends after 10 seconds, keeps opened records and asks again on the next use", async () => {
+    const { store } = await unansweredStore();
+    expect(store.get().isInitialized).toBe(true);
+    expect(ids(store)).toEqual(["node:opened"]);
+    expect(mocks.error).toHaveBeenCalledOnce();
+
+    mocks.query.mockResolvedValueOnce(nodeRows("node:loaded"));
+    await store.ensureLoaded();
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+    expect(ids(store)).toEqual(["node:opened", "node:loaded"]);
+  });
+
+  it("takes an answer that comes later, without a second copy or request", async () => {
+    const { store, request } = await unansweredStore();
+    request.resolve(nodeRows("node:opened", "node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.get().isInitialized).toBe(true);
+    expect(ids(store)).toEqual(["node:opened", "node:late"]);
+    await store.ensureLoaded();
+    expect(mocks.query).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a late answer when the next load also gets none", async () => {
+    const { store, request } = await unansweredStore();
+    deferredQuery();
+    const retry = store.ensureLoaded();
+    request.resolve(nodeRows("node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.get().isInitialized).toBe(false);
+    expect(ids(store)).toEqual(["node:opened", "node:late"]);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await retry;
+    expect(store.get().isInitialized).toBe(true);
+    expect(ids(store)).toEqual(["node:opened", "node:late"]);
+  });
+
+  it("ignores a late answer after a newer load has answered or the session ended", async () => {
+    const { store, request } = await unansweredStore();
+    mocks.query.mockResolvedValueOnce(nodeRows("node:newer"));
+    await store.ensureLoaded();
+    request.resolve(nodeRows("node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(store)).toEqual(["node:opened", "node:newer"]);
+
+    const ended = await unansweredStore();
+    ended.store.reset();
+    ended.request.resolve(nodeRows("node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended.store.get()).toEqual({ recents: [], isInitialized: false });
+  });
+
+  it("shows the ready tables when the request for the others gets no answer", async () => {
+    useLocalTables([Resource.task]);
+    mocks.query.mockImplementation((queries: { resource: Resource }[]) =>
+      queries.some(({ resource }) => resource === Resource.task)
+        ? new Promise(() => {})
+        : Promise.resolve(
+            queries.map(({ resource }) => ({
+              data: [{ id: `${resource}:local`, updatedAt: 1000 }]
+            }))
+          )
+    );
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await load;
+    expect(ids(store).sort()).toEqual(["collection:local", "node:local"]);
   });
 });

@@ -77,6 +77,9 @@ async function splitByReadiness(
 /** The largest count IndexedDB accepts, which DataFn uses to list all edits. */
 const ALL_CHANGES = 4294967295;
 
+/** How long a load may stay without an answer before it counts as failed. */
+const ANSWER_LIMIT_MS = 10_000;
+
 /** Applies one unsynced edit to a queried record, or drops a deleted one. */
 function applyPendingEdit(
   record: any,
@@ -150,6 +153,10 @@ async function withPendingEdits(
 export class RecentsStore extends ObservableStore<IRecentsStore> {
   private readonly LIMIT = 20;
   private loading: Promise<void> | undefined;
+  /** The number of the load that was started last. */
+  private latestLoad = 0;
+  /** Answers of loads up to this number are too old to change the list. */
+  private outdatedLoad = 0;
   /** Records opened in this session, kept apart from the query rows. */
   private opened: RecentEntry[] = [];
   /** The query rows of the latest load. */
@@ -165,6 +172,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   reset() {
     this.loading = undefined;
+    this.outdatedLoad = this.latestLoad;
     this.replaceWith(new Map());
     this.publish(false);
   }
@@ -172,25 +180,54 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   /**
    * Loads the recent records of all product resources on first use, with at
    * most one request. Later calls share that load. It never rejects: a failed
-   * load adds nothing to the opened records, and the next call tries again. A
-   * load that misses some resources shows the others and is also tried again.
+   * load adds nothing to the list and hides nothing, and the next call tries
+   * again. A load that misses some resources shows the others and is also tried
+   * again. A load without an answer in time counts as failed, but its answer is
+   * still taken when it comes later.
    */
   ensureLoaded(): Promise<void> {
     if (this.loading) return this.loading;
-    const loading: Promise<void> = this.queryAll()
-      .catch((error): RecentsLoad => ({ rows: new Map(), error }))
-      .then(({ rows, error }) => {
-        if (this.loading !== loading) return;
-        if (error) {
-          logger.error({ at: "recentsStore.ensureLoaded" }, error);
-          this.loading = undefined;
-        }
-        this.loaded = rows;
-        this.publish(true);
-      });
+    const id = ++this.latestLoad;
+    const readyRows: RecentsLoad["rows"] = new Map();
+    const loading = new Promise<void>((resolve) => {
+      const finish = (load: RecentsLoad) => {
+        this.finishLoad(id, load);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        const error = new Error("No answer to the recents request in time");
+        finish({ rows: readyRows, error });
+      }, ANSWER_LIMIT_MS);
+      void this.queryAll(readyRows)
+        .catch((error): RecentsLoad => ({ rows: new Map(), error }))
+        .then((load) => {
+          clearTimeout(timer);
+          finish(load);
+        });
+    });
     this.loading = loading;
     this.publish(false);
     return loading;
+  }
+
+  /**
+   * Takes the rows of a load unless a newer load or session replaced them. A
+   * failed load keeps the known rows of the resources it did not read.
+   */
+  private finishLoad(id: number, { rows, error }: RecentsLoad) {
+    if (id <= this.outdatedLoad) return;
+    const isRunning = this.loading !== undefined && id === this.latestLoad;
+    if (error) {
+      if (!isRunning) return;
+      logger.error({ at: "recentsStore.ensureLoaded" }, error);
+      this.loading = undefined;
+      this.loaded = new Map([...this.loaded, ...rows]);
+    } else {
+      this.outdatedLoad = id;
+      this.loading ??= Promise.resolve();
+      this.loaded = rows;
+    }
+    this.publish(isRunning || this.get().isInitialized);
   }
 
   async refresh(resources: Resource[]) {
@@ -260,15 +297,16 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    * Reads the tables that are ready on this device locally and all others in
    * one request, because DataFn sends a whole array query to the server when
    * one of its tables is not ready. A table that becomes ready during that
-   * request is read locally after it.
+   * request is read locally after it. The rows of the ready tables are also put
+   * into `readyRows` at once, for a load whose request gets no answer.
    */
-  private async queryAll(): Promise<RecentsLoad> {
+  private async queryAll(readyRows: RecentsLoad["rows"]): Promise<RecentsLoad> {
     const resources = requireRecentsHost().resources() ?? [];
     const storage = get(datafnRuntime)?.storage;
     if (!storage) return this.queryBatch(resources);
     const [ready, others] = await splitByReadiness(resources, storage);
     const [local, remote] = await Promise.all([
-      this.queryBatch(ready),
+      this.queryBatch(ready, readyRows),
       this.queryBatch(others)
     ]);
     const [nowReady, unready] = await splitByReadiness(others, storage);
@@ -285,8 +323,10 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   }
 
   /** Reads these resources in one array query and never rejects. */
-  private async queryBatch(resources: Resource[]): Promise<RecentsLoad> {
-    const rows: RecentsLoad["rows"] = new Map();
+  private async queryBatch(
+    resources: Resource[],
+    rows: RecentsLoad["rows"] = new Map()
+  ): Promise<RecentsLoad> {
     if (resources.length === 0) return { rows };
     try {
       const results = (await datafn.query(

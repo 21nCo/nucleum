@@ -359,7 +359,7 @@
     <div class="flex flex-col gap-2 w-full flex-grow">
       <Text content="Recents" style={TextStyle.SECTION_HEADING} />
       <div class="flex flex-col gap-4 w-full flex-grow">
-        {#if !$recentsStore.isInitialized}
+        {#if !$recentsStore.isInitialized && $recentsStore.recents.length === 0}
           <LibraryLoadingPulse
             arrangement={Arrangement.LIST}
             isConstrainedWidth={true}
