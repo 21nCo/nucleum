@@ -256,6 +256,18 @@
   />
 {/snippet}
 
+{#snippet propertyCounts()}
+  <span class="flex gap-2 items-center px-2 py-0.5">
+    <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
+    {$collection.properties?.length ?? 0}
+  </span>
+  {#if $collection.typeToExtend}
+    <span class="flex rounded-r-md bg-bgs2 px-2 py-0.5">
+      + {$collection.typeToExtend.properties?.length ?? 0}
+    </span>
+  {/if}
+{/snippet}
+
 {#snippet propertiesIndicator()}
   <UnstyledButton
     class="flex shrink-0 text-b3 text-fgs3 rounded-md border border-brs3 hover:bg-bgs2"
@@ -265,15 +277,7 @@
       text: "Edit properties"
     }))}
   >
-    <span class="flex gap-2 items-center px-2 py-0.5">
-      <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
-      {$collection.properties?.length ?? 0}
-    </span>
-    {#if $collection.typeToExtend}
-      <span class="flex rounded-r-md bg-bgs2 px-2 py-0.5">
-        + {$collection.typeToExtend.properties?.length ?? 0}
-      </span>
-    {/if}
+    {@render propertyCounts()}
   </UnstyledButton>
 {/snippet}
 
@@ -540,15 +544,7 @@
             text: "Edit properties"
           }))}
         >
-          <span class="flex gap-2 items-center px-2 py-0.5">
-            <Icon icon="ph:cube-light" size={Size.sm} class="stroke-fgs3" />
-            {$collection.properties?.length ?? 0}
-          </span>
-          {#if $collection.typeToExtend}
-            <span class="flex rounded-r-md bg-bgs2 px-2 py-0.5">
-              + {$collection.typeToExtend.properties?.length ?? 0}
-            </span>
-          {/if}
+          {@render propertyCounts()}
         </UnstyledButton>
       {:else if $collection.isInEditMode && $collection.type === CollectionType.TYPED && !isConstrainedWidth}
         <UnstyledButton
