@@ -464,6 +464,14 @@ describe("mapNucleumAppearanceToUifnTokens", () => {
     expect(normalizeNucleumColorToUifnColor(value, "#010203")).toBe("#40bf40");
   });
 
+  it.each([
+    ["a tiny hue", "hsl(0.0000001 50% 50%)", "#bf4040"],
+    ["a negative hue", "hsl(-30, 50%, 50%)", "#bf4080"],
+    ["a saturation above 100%", "hsl(720 150% 50%)", "#ff0000"]
+  ])("converts %s", (_name, value, expected) => {
+    expect(normalizeNucleumColorToUifnColor(value, "#010203")).toBe(expected);
+  });
+
   it.each(allColorSchemes.map((scheme) => [scheme.id, scheme] as const))(
     "uses the readable fgs2 shade of %s for muted text",
     (_id, scheme) => {

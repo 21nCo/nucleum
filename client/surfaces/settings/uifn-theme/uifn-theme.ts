@@ -12,6 +12,7 @@ import {
 import { resolveAppStyleTokens } from "@21n/theme/app-style";
 import colorSchemes from "@21n/theme/colorschemes.json";
 import { resolveIfActiveFgFg } from "@21n/theme/color-presentation";
+import { toRgbTriplet } from "@21n/theme/frame-palette.js";
 import {
   DEFAULT_TYPEFACE,
   resolveModeAppStyle,
@@ -108,6 +109,9 @@ const HSL_COMMA_PATTERN =
 const HSL_SPACE_PATTERN =
   /^hsla?\(\s*(-?(?:\d+\.?\d*|\.\d+))(?:deg)?\s+(\d+\.?\d*|\.\d+)%\s+(\d+\.?\d*|\.\d+)%(?:\s*\/\s*(\d+\.?\d*|\.\d+)(%?))?\s*\)$/i;
 
+/** Fraction digits that keep parsed HSL numbers out of exponent notation for `toRgbTriplet`. */
+const HSL_FRACTION_DIGITS = 10;
+
 function sanitizeCssValue(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
   const trimmed = value.trim();
@@ -125,16 +129,14 @@ function opaqueHslToHex(value: string): string | null {
   if (!match || !isOpaqueAlpha(match[4], match[5])) return null;
   const degrees = Number(match[1]);
   if (!Number.isFinite(degrees)) return null;
-  const hue = (((degrees % 360) + 360) % 360) / 30;
-  const saturation = Math.min(100, Number(match[2])) / 100;
-  const lightness = Math.min(100, Number(match[3])) / 100;
-  const chroma = saturation * Math.min(lightness, 1 - lightness);
-  const channel = (offset: number) => {
-    const k = (offset + hue) % 12;
-    const unit = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-    return Math.round(unit * 255).toString(16).padStart(2, "0");
-  };
-  return `#${channel(0)}${channel(8)}${channel(4)}`;
+  const hue = (((degrees % 360) + 360) % 360).toFixed(HSL_FRACTION_DIGITS);
+  const [saturation, lightness] = [match[2], match[3]].map((percent) =>
+    Math.min(100, Number(percent)).toFixed(HSL_FRACTION_DIGITS)
+  );
+  const channels = toRgbTriplet(`hsl(${hue} ${saturation}% ${lightness}%)`).split(",");
+  return `#${channels
+    .map((channel) => Math.round(Number(channel)).toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function tryNormalizeOpaqueColor(value: unknown): string | null {
