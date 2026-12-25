@@ -8,7 +8,6 @@ export const TEST_COMMIT_EVENT_SECRET = "test-only-commit-event-secret-0000000";
 
 const COMMIT_EVENTS_TABLE = "__datafn_commit_events";
 const FULL_ACCESS = ["nucleum:read", "nucleum:write"];
-let sequence = 0;
 
 /** A user session for `actorId`, holding every app scope unless `scopes` narrows it. */
 export function fileTestSession(actorId: string, scopes = FULL_ACCESS): AuthFnSession {
@@ -35,23 +34,34 @@ export function startFileDeletionServer(
   });
 }
 
-/** One `file` mutation with a fresh mutation id. */
-export function fileTestMutation(operation: string, id: string, record?: Record<string, unknown>) {
-  sequence += 1;
-  return {
-    resource: "file",
-    version: 1,
-    operation,
-    id,
-    ...(record && { record }),
-    clientId: "file-deletion-events-test",
-    mutationId: `file-deletion-events-${sequence}`
+/** Builds `file` mutations of one client, each with a fresh mutation id. */
+export function createFileMutations(client: string) {
+  let sequence = 0;
+  return (operation: string, id: string, record?: Record<string, unknown>) => {
+    sequence += 1;
+    return {
+      resource: "file",
+      version: 1,
+      operation,
+      id,
+      ...(record && { record }),
+      clientId: `${client}-test`,
+      mutationId: `${client}-${sequence}`
+    };
   };
+}
+
+/** One `file` mutation with a fresh mutation id. */
+export const fileTestMutation = createFileMutations("file-deletion-events");
+
+/** Fields of a `file` record that references the FileFn file `fileId`. */
+export function fileTestRecord(fileId: string, name = "test.png") {
+  return { label: name, name, type: "image/png", size: 4, fileId };
 }
 
 /** An insert of a `file` record that references the FileFn file `fileId`. */
 export function insertTestFile(id: string, fileId: string) {
-  return fileTestMutation("insert", id, { label: "test.png", name: "test.png", type: "image/png", size: 4, fileId });
+  return fileTestMutation("insert", id, fileTestRecord(fileId));
 }
 
 /** Posts `body` to a DataFn route of `server` as `actorId`. */

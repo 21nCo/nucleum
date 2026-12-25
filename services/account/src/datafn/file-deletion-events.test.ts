@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
-import { withSyncWriteChecks } from '../app.js';
+import { withSyncWriteChecks, type CreateAccountAppInput } from '../app.js';
 import { createAccountTestHarness } from '../testing/harness.js';
 import {
   fileTestMutation,
@@ -12,6 +12,7 @@ import {
   TEST_COMMIT_EVENT_SECRET
 } from '../testing/file-deletion-server.js';
 import {
+  countPendingFileDeletionEvents,
   createFileDeletionCascade,
   createFileDeletionEvents,
   FILE_DELETION_EVENT_TYPE,
@@ -19,6 +20,31 @@ import {
   readCommitDeletionSecrets
 } from './file-deletions.js';
 import type { SyncServer } from './server.js';
+
+const workerScope = vi.hoisted(() => ({
+  inputs: [] as unknown[],
+  syncDatabase: undefined as unknown,
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
+}));
+
+vi.mock('../app.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../app.js')>();
+  return {
+    ...actual,
+    buildAccountServices: (input: CreateAccountAppInput) => {
+      workerScope.inputs.push(input);
+      return actual.buildAccountServices(input);
+    }
+  };
+});
+vi.mock('../db/sync-cloudflare.js', () => ({
+  createCloudflareSyncDatabase: () => ({ adapter: workerScope.syncDatabase, close: async () => undefined })
+}));
+vi.mock('../files/processing-container.js', () => ({ FileProcessingContainer: class {} }));
+vi.mock('../logging.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../logging.js')>()),
+  createLogger: () => workerScope.logger
+}));
 
 const actor = 'test-owner';
 const recordId = 'file:test-record';
@@ -84,6 +110,96 @@ describe('file deletion commit events', () => {
     expect(response.status).toBe(200);
     expect(await database.findMany({ model: 'file', where: [] })).toEqual([]);
     expect(await storedFileEvents(database)).toEqual([]);
+  });
+
+  const routes = [
+    ['push', (mutations: object[]) => ({ clientId: 'file-deletion-events-test', mutations })],
+    ['mutation', (mutations: object[]) => mutations],
+    ['transact', (mutations: object[]) => ({ atomic: true, steps: mutations.map((mutation) => ({ mutation })) })]
+  ] as const;
+  const replacing = 'file:test-replacing';
+  const pendingFiles = async (id: string) => (await storedFileEvents(database))
+    .filter((event) => event.recordId === id)
+    .map(({ payload }) => payload as { fileId: string; principalId: string | null })
+    .sort((a, b) => a.fileId.localeCompare(b.fileId));
+
+  it.each(routes.flatMap(([route, wrap]) => (['merge', 'replace'] as const).map((write) => [route, write, wrap] as const)))(
+    'stores one event per file through %s when a %s replaced the file in the same request',
+    async (route, write, wrap) => {
+      const second = write === 'merge' ? { fileId: 'file_test_b' } : insertTestFile(replacing, 'file_test_b').record;
+      const response = await postAs(server, actor, route, wrap([
+        insertTestFile(replacing, 'file_test_a'),
+        fileTestMutation(write, replacing, second),
+        fileTestMutation('delete', replacing)
+      ]));
+      expect(response.status).toBe(200);
+      expect(await pendingFiles(replacing)).toEqual([
+        { fileId: 'file_test_a', principalId: actor },
+        { fileId: 'file_test_b', principalId: actor }
+      ]);
+    }
+  );
+
+  it.each(routes.slice(0, 2))('stores no event for a file a refused %s write names', async (route, wrap) => {
+    await postAs(server, actor, route, wrap([
+      insertTestFile(replacing, 'file_test_a'),
+      insertTestFile(replacing, 'file_test_refused'),
+      fileTestMutation('merge', replacing, { fileId: 'file_test_b' }),
+      fileTestMutation('delete', replacing)
+    ]));
+    expect(await database.findMany({ model: 'file', where: [] })).toHaveLength(1);
+    expect((await pendingFiles(replacing)).map((event) => event.fileId)).toEqual(['file_test_a', 'file_test_b']);
+  });
+
+  it('stores no event when the transaction that replaced the file and deleted the record rolls back', async () => {
+    const response = await postAs(server, actor, 'transact', routes[2][1]([
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      fileTestMutation('delete', recordId),
+      fileTestMutation('merge', 'file:test-missing', { label: 'missing' })
+    ]));
+    expect(((await response.json()) as { result: { ok: boolean } }).result.ok).toBe(false);
+    expect(await storedFileEvents(database)).toEqual([]);
+  });
+
+  it('stores each file once when one request deletes the same record twice', async () => {
+    const response = await postAs(server, actor, 'push', routes[0][1]([
+      insertTestFile(replacing, 'file_test_a'),
+      fileTestMutation('delete', replacing),
+      insertTestFile(replacing, 'file_test_b'),
+      fileTestMutation('delete', replacing)
+    ]));
+    expect(response.status).toBe(200);
+    expect((await pendingFiles(replacing)).map((event) => event.fileId)).toEqual(['file_test_a', 'file_test_b']);
+  });
+
+  it('keeps the event of an app-scoped token pending without an account and deletes no file', async () => {
+    const getFileFn = vi.fn(async () => null);
+    const cascade = createFileDeletionCascade({ database, getFileFn });
+    const scoped = await startFileDeletionServer(database, cascade);
+    try {
+      const response = await postAs(
+        scoped, actor, 'push', routes[0][1]([
+          fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+          fileTestMutation('delete', recordId)
+        ]), ['memotron:read', 'memotron:write']
+      );
+      expect(response.status).toBe(200);
+      expect(await cascade.retryDue()).toEqual({ deleted: 0, kept: 0, retrying: 0 });
+      expect(getFileFn).not.toHaveBeenCalled();
+      expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: null }]);
+    } finally {
+      await scoped.close();
+    }
+  });
+
+  it('counts the pending events without an account apart from the others', async () => {
+    expect(await countPendingFileDeletionEvents(database)).toEqual({ withAccount: 0, withoutAccount: 0 });
+    for (const id of ['file:test-one', 'file:test-two']) {
+      await postAs(server, actor, 'mutation', insertTestFile(id, `object_${id}`));
+      await postAs(server, actor, 'mutation', fileTestMutation('delete', id));
+    }
+    await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId), ['memotron:read', 'memotron:write']);
+    expect(await countPendingFileDeletionEvents(database)).toEqual({ withAccount: 2, withoutAccount: 1 });
   });
 
   it('captures no request-time row but still retries the rows an older revision left', async () => {
@@ -155,5 +271,61 @@ describe('file deletion producer selection', () => {
       }
     });
     await expect(harness.services.getSyncServer()).rejects.toThrow(/secret/);
+  });
+});
+
+describe('file deletions in the account Worker', () => {
+  const processEnv = { ...process.env };
+  const ctx = () => ({ waitUntil: vi.fn(), passThroughOnException: vi.fn(), props: {} }) as unknown as ExecutionContext;
+  const workerEnv = (env: Record<string, unknown>) => ({ DATABASE_URL: 'postgres://localhost:5432/account', ...env });
+  let worker: typeof import('../worker.js').default;
+
+  beforeAll(async () => {
+    worker = (await import('../worker.js')).default;
+  }, 60_000);
+
+  beforeEach(() => {
+    workerScope.inputs.length = 0;
+    workerScope.syncDatabase = memoryAdapter({ debug: false });
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    for (const key of Object.keys(process.env)) if (!(key in processEnv)) delete process.env[key];
+    Object.assign(process.env, processEnv);
+  });
+
+  const fetchWith = async (mode: string | undefined, get: () => Promise<string>) => {
+    await worker.fetch(
+      new Request('http://account.test/__not-a-route'),
+      workerEnv({ DATAFN_COMMIT_EVENT_SECRET: { get }, ...(mode !== undefined && { FILEFN_DELETION_MODE: mode }) }),
+      ctx()
+    );
+    return (workerScope.inputs as CreateAccountAppInput[])[0].infra.files!.commitDeletionSecrets!();
+  };
+
+  it.each([undefined, ' ', 'request', 'Request'])('never asks for the event secret in mode %j', async (mode) => {
+    const get = vi.fn(() => Promise.reject(new Error('Secrets Store unavailable')));
+    expect(await fetchWith(mode, get)).toBeUndefined();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('reads the event secret in commit mode and fails without it', async () => {
+    expect(await fetchWith('commit', async () => TEST_COMMIT_EVENT_SECRET)).toEqual([TEST_COMMIT_EVENT_SECRET]);
+    delete process.env.DATAFN_COMMIT_EVENT_SECRET;
+    workerScope.inputs.length = 0;
+    const missing = await fetchWith('commit', async () => '');
+    expect(() => createFileDeletionEvents(missing!)).toThrow(/secret/);
+    await expect(fetchWith('commit', () => Promise.reject(new Error('Secrets Store unavailable')))).rejects.toThrow(/unavailable/);
+  });
+
+  it('logs the pending event count from the cron in commit mode only', async () => {
+    const message = 'nucleus account file deletion events pending';
+    await worker.scheduled({} as ScheduledController, workerEnv({}), ctx());
+    expect(workerScope.logger.info).not.toHaveBeenCalledWith(message, expect.anything());
+    await worker.scheduled({} as ScheduledController, workerEnv({
+      FILEFN_DELETION_MODE: 'commit', DATAFN_COMMIT_EVENT_SECRET: TEST_COMMIT_EVENT_SECRET
+    }), ctx());
+    expect(workerScope.logger.info).toHaveBeenCalledWith(message, { withAccount: 0, withoutAccount: 0 });
   });
 });

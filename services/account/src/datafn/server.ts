@@ -241,7 +241,7 @@ export async function createSyncServer(
     return hook.response;
   };
   const server = await app.createServer<SyncContext>({
-    database: input.database,
+    database: input.fileDeletionEvents?.observe(input.database) ?? input.database,
     databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
@@ -287,7 +287,9 @@ export async function createSyncServer(
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         const fullAccess = hasFullAppAccess(access);
         if (input.fileDeletionEvents) {
-          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
+          input.fileDeletionEvents.authorize(
+            fullAccess ? ctx.session.actorId : null, action, payload
+          );
         } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
@@ -297,7 +299,10 @@ export async function createSyncServer(
         return authorization;
       }
       if (!ctx.publicLink) return false;
-      return !MUTATING_DATAFN_ACTIONS.has(action) || isForSignedInAccount(ctx);
+      if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
+      if (!isForSignedInAccount(ctx)) return false;
+      input.fileDeletionEvents?.authorize(null, action, payload);
+      return true;
     },
     namespaceProvider: {
       getNamespace: (ctx) => {

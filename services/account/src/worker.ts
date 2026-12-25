@@ -21,7 +21,11 @@ import {
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
 import { runScheduledAccountPurges } from "./datafn/account-purges.js";
-import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
+import {
+  countPendingFileDeletionEvents,
+  isCommitDeletionMode,
+  readCommitDeletionSecrets
+} from "./datafn/file-deletions.js";
 import type { KvIdentityCheck } from "./datafn/server.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
@@ -98,7 +102,8 @@ export default {
 
   /**
    * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
-   * then the purges of deleted accounts, each attempted even when the other
+   * then the purges of deleted accounts, then in `commit` deletion mode the
+   * count of pending file deletion events; each is attempted even when another
    * fails.
    */
   async scheduled(
@@ -114,6 +119,15 @@ export default {
           await task(scope.services, scope.logger);
         } catch (error) {
           failures.push(error);
+        }
+      }
+      if (isCommitDeletionMode(env)) {
+        try {
+          const pending = await countPendingFileDeletionEvents(scope.syncDatabase());
+          scope.logger.info("nucleus account file deletion events pending", { ...pending });
+        } catch (error) {
+          failures.push(error);
+          scope.logger.error("nucleus account file deletion event count failed", { error });
         }
       }
       if (failures.length > 0) {
@@ -151,6 +165,10 @@ async function openWorkerScope(
   let syncDatabase:
     | ReturnType<typeof createCloudflareSyncDatabase>
     | undefined;
+  const openSyncDatabase = () => {
+    syncDatabase ??= createCloudflareSyncDatabase(env);
+    return syncDatabase.adapter;
+  };
   let fileDatabase: AccountFileDatabase | undefined;
   const fileDeferredWork = createFileDeferredWork(ctx, (error) => {
     logger.error("nucleus account deferred file work failed", { error });
@@ -167,10 +185,7 @@ async function openWorkerScope(
   const services = buildAccountServices({
     infra: {
       database: database.adapter,
-      syncDatabase: () => {
-        syncDatabase ??= createCloudflareSyncDatabase(env);
-        return syncDatabase.adapter;
-      },
+      syncDatabase: openSyncDatabase,
       syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
@@ -224,6 +239,7 @@ async function openWorkerScope(
   return {
     services,
     logger,
+    syncDatabase: openSyncDatabase,
     close: () =>
       closeAfterDeferredWork({
         ctx,
@@ -240,8 +256,10 @@ async function copyWorkerEnvToProcessEnv(
   env: AccountWorkerEnv,
   target: Record<string, string>
 ): Promise<void> {
+  const commitDeletions = isCommitDeletionMode(env);
   for (const [key, value] of Object.entries(env)) {
     if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
+    if (key === "DATAFN_COMMIT_EVENT_SECRET" && !commitDeletions) continue;
     const resolved = readWorkerEnvValue(key, value);
     if (typeof resolved === "string") {
       target[key] = resolved;

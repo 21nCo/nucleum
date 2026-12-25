@@ -215,7 +215,22 @@ list rotates, the first entry sealing new events). Only one producer runs at a
 time, and rows already in `account_file_deletions` are retried in both modes.
 Keep every shared environment on `request` until the commit event drain
 (TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
-events only accumulate.
+events only accumulate. The Worker reads the secret only in `commit` mode.
+
+When one request replaces a record's file and then deletes the record, `commit`
+stores one event for each file the request set and DataFn applied. An event whose
+deletion cannot be tied to a full account session, such as one made with an
+app-scoped token, is stored with `principalId: null`. It deletes nothing and
+stays pending until someone handles it. In `commit` mode the hourly cron logs
+`nucleus account file deletion events pending` with two counts: `withAccount`,
+and `withoutAccount` for these events. Each region counts its own sync database.
+A `withoutAccount` count that keeps growing means files stay stored with nobody
+to delete them. To read it directly:
+
+```sql
+SELECT count(*) FROM __datafn_commit_events
+WHERE type = 'file.record-deleted' AND payload::jsonb ->> 'principalId' IS NULL;
+```
 
 Deleting an account also removes its public links.
 

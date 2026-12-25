@@ -3,7 +3,12 @@ import { fileURLToPath } from "node:url";
 import { createDatafnServer, drainCommitEvents } from "@datafn/server";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { withSyncWriteChecks } from "../app.js";
-import { createFileDeletionEvents, FILE_DELETION_EVENT_TYPE, FILE_DELETIONS_MODEL } from "../datafn/file-deletions.js";
+import {
+  countPendingFileDeletionEvents,
+  createFileDeletionEvents,
+  FILE_DELETION_EVENT_TYPE,
+  FILE_DELETIONS_MODEL
+} from "../datafn/file-deletions.js";
 import { createNodeSyncDatabase } from "../db/datafn-node.js";
 import { startDatafnStorageServer, type DatafnStorageContext } from "./datafn-storage.js";
 import { startDisposablePostgres } from "./disposable-postgres.js";
@@ -21,7 +26,9 @@ import {
  * migrations on a disposable PostgreSQL: an event is stored only with a
  * committed permanent delete, once per record however often or from however
  * many servers it is attempted, never without its event, and one without an
- * ownership mapping stays pending until a later drain can decide it. The
+ * ownership mapping stays pending until a later drain can decide it. A file
+ * replaced in the request that deletes its record gets its own event, also
+ * when only a retry of that request can delete the record. The
  * servers use the wrapped adapter of the account service, on a database that
  * defaults to repeatable read, so competing deletes need the isolation level
  * DataFn asks for.
@@ -139,6 +146,39 @@ try {
     assert.equal(delivered.at(-1), unmapped);
     assert.deepEqual(await storedFileEvents(first.adapter), []);
     console.log("missing mapping: the event stays pending and a later drain settles it");
+
+    const replacing = (id: string) => [
+      insertTestFile(id, `object_${id}`),
+      fileTestMutation("merge", id, { fileId: `replacement_${id}` }),
+      fileTestMutation("delete", id)
+    ];
+    const owedFiles = async (id: string) =>
+      (await eventsFor(id)).map(({ payload }) => (payload as { fileId: string }).fileId).sort();
+    const bothFiles = (id: string) => [`object_${id}`, `replacement_${id}`];
+    const replacedAtOnce = "file:replaced-at-once";
+    const steps = replacing(replacedAtOnce).map((mutation) => ({ mutation }));
+    assert.equal((await postAs(server, actor, "transact", { atomic: true, steps })).status, 200);
+    assert.deepEqual(await owedFiles(replacedAtOnce), bothFiles(replacedAtOnce));
+    const replacedOnRetry = "file:replaced-on-retry";
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${replacedOnRetry}');`);
+    const push = { clientId: "file-deletion-events-test", mutations: replacing(replacedOnRetry) };
+    await postAs(server, actor, "push", push);
+    assert.equal(recordCount(replacedOnRetry), "1");
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    assert.equal((await postAs(competing, actor, "push", push)).status, 200);
+    assert.equal(recordCount(replacedOnRetry), "0");
+    assert.deepEqual(await owedFiles(replacedOnRetry), bothFiles(replacedOnRetry));
+    console.log("replaced file: each file of the request gets one event, also when the delete is retried");
+
+    const scoped = "file:scoped-token";
+    await insert(scoped);
+    const scopes = ["memotron:read", "memotron:write"];
+    assert.equal((await postAs(server, actor, "mutation", fileTestMutation("delete", scoped), scopes)).status, 200);
+    assert.deepEqual((await eventsFor(scoped)).map(({ payload }) => payload), [{ fileId: `object_${scoped}`, principalId: null }]);
+    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 4, withoutAccount: 1 });
+    assert.equal(postgres.sql("postgres", `SELECT count(*) FROM __datafn_commit_events
+      WHERE type = '${FILE_DELETION_EVENT_TYPE}' AND payload::jsonb ->> 'principalId' IS NULL;`), "1");
+    console.log("app-scoped token: the event has no account and is counted apart");
   } finally {
     await Promise.allSettled(servers.map((target) => target.close()));
     await Promise.allSettled([first.close(), second.close()]);
