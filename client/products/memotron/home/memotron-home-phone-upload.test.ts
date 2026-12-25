@@ -7,24 +7,18 @@ import {
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => {
+vi.hoisted(() => {
   Element.prototype.animate = (() => ({
     cancel: () => undefined,
     set onfinish(finish: () => void) {
       queueMicrotask(() => finish());
     }
   })) as never;
-  globalThis.matchMedia = (() => ({
-    matches: false,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined
-  })) as never;
   globalThis.ResizeObserver = class {
     observe() {}
     unobserve() {}
     disconnect() {}
   };
-  return { insertNodes: vi.fn() };
 });
 
 vi.mock("@datafn/client", async (importOriginal) => {
@@ -38,21 +32,11 @@ vi.mock("@datafn/client", async (importOriginal) => {
       } as never)
   };
 });
-vi.mock("@nucleum/shared-state/files/file-upload", () => ({
-  fileUpload: { uploadFileV2: async () => [{ id: "file:fake" }] },
-  isUploadFailureShown: () => false
-}));
-vi.mock("@nucleum/features/memory/capture/capture-location", () => ({
-  resolveLocation: async () => undefined
-}));
-vi.mock(
-  "@nucleum/features/memory/capture/capture-persistence",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    insertCapturedNodes: mocks.insertNodes
-  })
-);
 
+import {
+  insertNodes,
+  upload
+} from "@nucleum/features/memory/capture/capture-refusal.test.setup";
 import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
@@ -91,7 +75,8 @@ describe("the capture area of the Memotron phone home", () => {
       runAction: vi.fn(),
       runResourceAction: vi.fn()
     });
-    mocks.insertNodes
+    upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
+    insertNodes
       .mockReset()
       .mockRejectedValue(new NoteNotStoredError({ ok: false }));
   });
@@ -129,11 +114,11 @@ describe("the capture area of the Memotron phone home", () => {
       }
     });
     await findByText("1 file selected");
-    expect(mocks.insertNodes).toHaveBeenCalledOnce();
+    expect(insertNodes).toHaveBeenCalledOnce();
 
     await tap(await findByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(mocks.insertNodes).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(2));
   });
 
   it.each([
@@ -197,7 +182,7 @@ describe("the capture area of the Memotron phone home", () => {
     );
 
     await findByText("1 file selected");
-    expect(mocks.insertNodes.mock.calls[0][0]).toMatchObject([
+    expect(insertNodes.mock.calls[0][0]).toMatchObject([
       { label: "Fake title" }
     ]);
   });
