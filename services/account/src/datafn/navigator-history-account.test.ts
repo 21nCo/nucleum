@@ -112,7 +112,10 @@ describe('a changing request and the account it carries', () => {
     for (const value of values) {
       const response = await send(entry, 'after', value);
       expect(response.status, value).toBe(403);
-      expect(await response.json()).toMatchObject({ ok: false, error: { code: 'ACCOUNT_MISMATCH' } });
+      expect(await response.json()).toEqual({
+        ok: false,
+        error: { code: 'ACCOUNT_MISMATCH', message: expect.any(String), details: { path: '$' } }
+      });
     }
     expect(await credentials[entry.name].stored()).toBe('before');
   });

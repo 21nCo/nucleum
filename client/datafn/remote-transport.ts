@@ -9,13 +9,16 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 
 const PAGE_LIST_ID = `kv:${Resource.navigatorHistory}`;
 
+/** Whether a request changes the page list, on its own or in a batch with other records. */
 function isPageListSave(input: RequestInfo | URL, body: unknown) {
-  return (
-    String(input).endsWith("/mutation") &&
-    typeof body === "string" &&
-    body.includes(PAGE_LIST_ID) &&
-    JSON.parse(body).id === PAGE_LIST_ID
-  );
+  if (
+    !/\/(mutation|push)$/.test(String(input)) ||
+    typeof body !== "string" ||
+    !body.includes(PAGE_LIST_ID)
+  )
+    return false;
+  const { id, mutations = [{ id }] } = JSON.parse(body);
+  return mutations.some((change: { id?: string }) => change.id === PAGE_LIST_ID);
 }
 
 /** Sends DataFn requests, a save of the page list with `account` in its header. */
