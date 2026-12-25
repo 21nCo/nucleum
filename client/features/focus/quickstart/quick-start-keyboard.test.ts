@@ -37,6 +37,9 @@ let openResource: ReturnType<typeof vi.spyOn>;
 
 const user = setupFocusKeyboard();
 
+const endSession = () =>
+  activeSession.modify({ isSessionRunning: false }, { isPersist: false });
+
 function renderRow(props: Record<string, unknown> = {}) {
   const { container } = render(QuickStartThumbnail, {
     props: { item, layout: Layout.LIST, ...props } as never
@@ -122,9 +125,10 @@ describe("Quick Start list row", () => {
     async (key) => {
       const other = { ...item, id: "objective:fake_b", label: "Fake other" };
       let completeFinish = () => {};
-      finishSession.mockReturnValue(
-        new Promise<void>((resolve) => (completeFinish = resolve)) as never
-      );
+      finishSession.mockImplementation((async () => {
+        await new Promise<void>((resolve) => (completeFinish = resolve));
+        await endSession();
+      }) as never);
       currentFocusItem.set({ id: item.id, start: new Date() } as never);
       await activeSession.modify(
         { isQuickStartOn: true, isSessionRunning: true, start: new Date() },
@@ -171,6 +175,7 @@ describe("Quick Start list row", () => {
           );
           await new Promise<void>(() => {});
         }) as never);
+        finishSession.mockImplementation(endSession as never);
         renderRow({ layout });
         render(QuickStartThumbnail, {
           props: { item: other, layout } as never
@@ -202,11 +207,30 @@ describe("Quick Start list row", () => {
         });
       });
 
+      it("starts nothing when the finish inside a switch leaves the session running", async () => {
+        finishSession.mockResolvedValueOnce(undefined as never);
+        await fireEvent.click(screen.getByText("Fake other"));
+        await tick();
+
+        expect(finishSession).toHaveBeenCalledExactlyOnceWith({
+          isQuickStartSwitch: true
+        });
+        expect(quickStart).toHaveBeenCalledOnce();
+
+        await fireEvent.click(screen.getByText("Fake other"));
+
+        await waitFor(() =>
+          expect(quickStart).toHaveBeenLastCalledWith(other.id)
+        );
+        expect(finishSession).toHaveBeenCalledTimes(2);
+      });
+
       it("ignores presses only until the finish inside a switch is done", async () => {
         let completeFinish = () => {};
-        finishSession.mockReturnValueOnce(
-          new Promise<void>((resolve) => (completeFinish = resolve)) as never
-        );
+        finishSession.mockImplementationOnce((async () => {
+          await new Promise<void>((resolve) => (completeFinish = resolve));
+          await endSession();
+        }) as never);
         await fireEvent.click(screen.getByText("Fake other"));
         await fireEvent.click(screen.getByText("Fake other"));
         await fireEvent.click(screen.getByText("Fake objective"));

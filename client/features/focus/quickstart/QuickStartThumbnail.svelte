@@ -76,6 +76,7 @@
     focusTime = Number.isFinite(resolvedFocusTime) ? resolvedFocusTime : 0;
   });
 
+  /** Ends a switch when its finish leaves the session running; quickStart would finish it again. */
   async function toggleSession(e: MouseEvent) {
     if (isInEditMode || e.altKey) {
       navigation.openResource(item.id, AccessMode.PAGE);
@@ -87,8 +88,10 @@
       await finishSession({ isClose: true });
       return;
     }
-    if (activeSession.get().isSessionRunning)
+    if (activeSession.get().isSessionRunning) {
       await finishSession({ isQuickStartSwitch: true });
+      if (activeSession.get().isSessionRunning) return;
+    }
     await activeSession.quickStart(item.id);
   }
 
