@@ -50,6 +50,7 @@ import type { SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
+  createFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -112,6 +113,11 @@ export interface AccountFilesInfra {
     | AccountFileProcessing
     | undefined
     | Promise<AccountFileProcessing | undefined>;
+  /**
+   * Secrets for scheduling file deletions as DataFn commit events; undefined
+   * (or no provider) keeps the request-time producer.
+   */
+  commitDeletionSecrets?: () => readonly string[] | undefined;
 }
 
 /** Deployment-specific configuration that varies per runtime (node, worker, tests). */
@@ -250,7 +256,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
  * The sync database with the current sync write's checks run inside each
  * transaction it opens, after the transaction's work and before it commits.
  */
-function withSyncWriteChecks(database: Adapter): Adapter {
+export function withSyncWriteChecks(database: Adapter): Adapter {
   return new Proxy(database, {
     get(target, property) {
       if (property !== "transaction") {
@@ -258,14 +264,17 @@ function withSyncWriteChecks(database: Adapter): Adapter {
         // Bound to the adapter itself, whose methods may use private state.
         return typeof value === "function" ? value.bind(target) : value;
       }
-      return <R>(callback: (trx: TransactionAdapter) => Promise<R>): Promise<R> =>
+      return <R>(
+        callback: (trx: TransactionAdapter) => Promise<R>,
+        options?: Parameters<Adapter["transaction"]>[1]
+      ): Promise<R> =>
         target.transaction(async (trx) => {
           const result = await callback(trx);
           const check = syncWriteChecks.getStore();
           // Only the reads below run on the transaction, which lacks transaction() and close().
           if (check) await check(namespacedReads(trx as unknown as Adapter));
           return result;
-        });
+        }, options);
     }
   });
 }
@@ -398,6 +407,7 @@ export function buildAccountServices(
         syncSearchProvider =
           infra.syncSearchProvider ??
           createSyncSearchProvider({ observability, regionId });
+        const deletionSecrets = infra.files?.commitDeletionSecrets?.();
         return createSyncServer({
           auth: {
             authenticate: (request) => auth.provider.authenticate(request),
@@ -411,6 +421,7 @@ export function buildAccountServices(
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
           fileDeletions: createFileDeletions(syncDatabase),
+          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
           accountExists
         });
       })
@@ -432,6 +443,7 @@ export function buildAccountServices(
   };
   const accountPurges = createAccountPurges({
     database: () => resolveSyncDatabase(infra.syncDatabase),
+    accountDatabase: infra.database,
     regionId,
     getSyncServer,
     getFiles: async () =>

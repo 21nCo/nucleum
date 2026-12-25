@@ -191,8 +191,8 @@
         mainText="No focus items added."
         subText="Toggle edit mode to add focus items."
       />
-      <!-- TODO - input is added to avoid flickering issue on extra wide screens. Without this, causing layout shift when refreshing -->
-      <input class="bg-none opacity-0" />
+      <!-- Reserves space to avoid a layout shift when refreshing on extra wide screens. -->
+      <div class="h-6 w-[187px]" aria-hidden="true"></div>
     </div>
   {:else if $focusItemsStore.items?.length > 0 && focusItems.length > 0}
     <div

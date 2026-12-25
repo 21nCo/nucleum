@@ -187,25 +187,7 @@ jobs:
             '  reverse_proxy 127.0.0.1:${{ matrix.port }}' \
             '}' > Caddyfile
           CADDY_LOG="$RUNNER_TEMP/caddy-${{ matrix.product }}.log"
-          sudo caddy run --config "$PWD/Caddyfile" --adapter caddyfile >"$CADDY_LOG" 2>&1 &
-          CADDY_PID=$!
-          cleanup() {
-            curl -fsS -X POST http://127.0.0.1:2019/stop >/dev/null 2>&1 || true
-            if kill -0 "$CADDY_PID" 2>/dev/null; then
-              sudo kill "$CADDY_PID" >/dev/null 2>&1 || true
-              wait "$CADDY_PID" >/dev/null 2>&1 || true
-            fi
-          }
-          trap cleanup EXIT
-          READY=0
-          for i in $(seq 1 30); do
-            curl -sf --connect-timeout 1 http://127.0.0.1:2019/config/ >/dev/null && READY=1 && break
-            sleep 1
-          done
-          if [ "$READY" -ne 1 ]; then
-            echo "Caddy admin API did not become ready on 127.0.0.1:2019"
-            exit 1
-          fi
+          source tools/ci/start-caddy.sh "$PWD/Caddyfile" "$CADDY_LOG"
           sudo caddy trust
           node tools/ci/run-playwright-product.mjs --product=${{ matrix.product }} --workspace=${{ matrix.workspace }} --port=${{ matrix.port }} --base-url=https://${{ matrix.domain }} --suite=smoke
       - name: Upload Playwright artifacts
