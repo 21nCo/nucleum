@@ -2,10 +2,20 @@ import { createRouteContext, parseCookies, PayloadTooLargeError } from "@superfu
 import { createRateLimiter } from "@superfunctions/middleware";
 import type { AtomicKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { Logger } from "@logfn/core";
-import { AuthFnError, type AuthFnServer } from "authfn";
+import {
+  AuthFnApiKeyRevokedError,
+  AuthFnCsrfInvalidError,
+  AuthFnError,
+  AuthFnInvalidCredentialsError,
+  AuthFnSessionExpiredError,
+  AuthFnSessionRevokedError,
+  AuthFnUnauthenticatedError,
+  type AuthFnServer,
+  type AuthFnSession
+} from "authfn";
 import { jsonError, resolveRequestId } from "authfn/http/envelopes";
 import type { Hono } from "hono";
-import { resolveAccountFullAccessActor } from "../auth/full-access-session.js";
+import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js";
 
 /** Path that accepts diagnostic reports. */
 export const DIAGNOSTICS_PATH = "/support/diagnostics";
@@ -51,9 +61,17 @@ export interface DiagnosticReportStore {
   save(report: DiagnosticReport): Promise<void>;
 }
 
+const SESSION_ABSENT_ERRORS = [
+  AuthFnUnauthenticatedError,
+  AuthFnSessionExpiredError,
+  AuthFnSessionRevokedError,
+  AuthFnInvalidCredentialsError,
+  AuthFnApiKeyRevokedError
+] as const;
+
 type DiagnosticsAuth = Pick<
   AuthFnServer,
-  "provider" | "authorizeMutation" | "cookieNamesForRequest"
+  "authorizeMutation" | "cookieNamesForRequest"
 >;
 
 /** Inputs for mounting the diagnostic report endpoint on the account app. */
@@ -91,13 +109,16 @@ type Rejection = keyof typeof REJECTIONS;
  */
 export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput): void {
   const { app, auth, store, stores, regionId, logger } = input;
-  const limiter = stores.atomicKv && createRateLimiter({
-    windowMs: HOUR_MS,
-    maxRequests: MAX_DIAGNOSTICS_PER_HOUR,
-    keyPrefix: "support-diagnostics:",
-    algorithm: "sliding-window",
-    atomicStore: keepForFullWindow(stores.atomicKv)
-  });
+  const limiter =
+    typeof stores.atomicKv?.compareAndSet === "function"
+      ? createRateLimiter({
+          windowMs: HOUR_MS,
+          maxRequests: MAX_DIAGNOSTICS_PER_HOUR,
+          keyPrefix: "support-diagnostics:",
+          algorithm: "sliding-window",
+          atomicStore: keepForFullWindow(stores.atomicKv)
+        })
+      : undefined;
 
   app.post(DIAGNOSTICS_PATH, async (c) => {
     const request = c.req.raw;
@@ -115,9 +136,9 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
     if (!store || !limiter) return reject("unavailable");
 
     try {
-      const body = await readBody(request);
-      bytes = new TextEncoder().encode(body).byteLength;
-      const submission = parseSubmission(body);
+      const read = await readBody(request);
+      bytes = read.bytes;
+      const submission = parseSubmission(read.body);
       if (!submission) return reject("invalid");
 
       const link = await resolveAccountLink(auth, request);
@@ -140,7 +161,10 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       }
     } catch (error) {
       if (error instanceof PayloadTooLargeError) return reject("too_large");
-      if (error instanceof MalformedTextError) return reject("invalid");
+      if (error instanceof MalformedTextError) {
+        bytes = error.bytes;
+        return reject("invalid");
+      }
       if (error instanceof AuthFnError) {
         logger.error("diagnostic report", { outcome: "auth_failed", bytes, requestId });
         return jsonError(request, error);
@@ -173,52 +197,107 @@ function keepForFullWindow(store: AtomicKVStoreAdapter): AtomicKVStoreAdapter {
   };
 }
 
-class MalformedTextError extends Error {}
+class MalformedTextError extends Error {
+  constructor(readonly bytes: number) {
+    super();
+  }
+}
 
 /**
- * Reads the body up to the size limit. The shared reader replaces malformed
- * UTF-8 silently, so the bytes pass a strict decoder on their way to it.
+ * Reads the body up to the size limit, then checks UTF-8 strictly. Decoding
+ * after the shared bounded reader ensures an oversized body with malformed
+ * bytes still answers 413 rather than 400.
  */
-async function readBody(request: Request): Promise<string> {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const decode = (chunk?: Uint8Array): void => {
-    try {
-      decoder.decode(chunk, { stream: chunk !== undefined });
-    } catch {
-      throw new MalformedTextError();
-    }
-  };
-  const body = request.body?.pipeThrough(
+async function readBody(request: Request): Promise<{ body: string; bytes: number }> {
+  if (!request.body) {
+    const body = await createRouteContext(
+      request,
+      {},
+      { maxBodyBytes: MAX_DIAGNOSTICS_BYTES }
+    ).text();
+    return { body, bytes: new TextEncoder().encode(body).byteLength };
+  }
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const stream = request.body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
       transform(chunk, controller) {
-        decode(chunk);
+        total += chunk.byteLength;
+        if (total <= MAX_DIAGNOSTICS_BYTES) {
+          chunks.push(new Uint8Array(chunk));
+        }
         controller.enqueue(chunk);
-      },
-      flush: () => decode()
+      }
     })
   );
   const { url, method, headers } = request;
-  const checked = new Request(url, { method, headers, body, duplex: "half" } as RequestInit);
-  return createRouteContext(checked, {}, { maxBodyBytes: MAX_DIAGNOSTICS_BYTES }).text();
+  const checked = new Request(url, { method, headers, body: stream, duplex: "half" } as RequestInit);
+  try {
+    await createRouteContext(checked, {}, { maxBodyBytes: MAX_DIAGNOSTICS_BYTES }).text();
+  } catch (error) {
+    if (!stream.locked) {
+      void stream.cancel().catch(() => undefined);
+    }
+    throw error;
+  }
+  const raw = concatBytes(chunks, total);
+  try {
+    return { body: new TextDecoder("utf-8", { fatal: true }).decode(raw), bytes: total };
+  } catch {
+    throw new MalformedTextError(total);
+  }
+}
+
+function concatBytes(chunks: readonly Uint8Array[], total: number): Uint8Array {
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /**
  * Returns the account of a signed-in session, or a null account for a request
  * without one; an API key is no session. Returns null when the request carries
  * a session cookie that AuthFn does not accept for a change, whether it is
- * forged, expired, revoked or unknown.
+ * empty, malformed, forged, expired, revoked or unknown.
  */
 async function resolveAccountLink(
   auth: DiagnosticsAuth,
   request: Request
 ): Promise<{ accountId: string | null } | null> {
-  const actor = await resolveAccountFullAccessActor(auth, request);
-  if (actor.ok) {
-    const session = await auth.provider.authenticate(request);
-    if (session?.type === "session") return { accountId: session.actorId };
-  }
   const { sessionCookieName } = await auth.cookieNamesForRequest(request);
-  return sessionCookieName in parseCookies(request) ? null : { accountId: null };
+  const cookies = parseCookies(request);
+  const hasSessionCookie = hasCookieNamed(request, sessionCookieName) || sessionCookieName in cookies;
+  if (hasSessionCookie && !cookies[sessionCookieName]) return null;
+
+  let session: AuthFnSession;
+  try {
+    session = await auth.authorizeMutation(request);
+  } catch (error) {
+    if (error instanceof AuthFnCsrfInvalidError) return null;
+    if (SESSION_ABSENT_ERRORS.some((type) => error instanceof type)) {
+      return hasSessionCookie ? null : { accountId: null };
+    }
+    throw error;
+  }
+
+  if (
+    session.type === "session" &&
+    session.actorId &&
+    hasFullAppAccess(resolveAppScopeAccess(session))
+  ) {
+    return { accountId: session.actorId };
+  }
+  return hasSessionCookie ? null : { accountId: null };
+}
+
+function hasCookieNamed(request: Request, name: string): boolean {
+  const header = request.headers.get("cookie");
+  if (!header) return false;
+  return header.split(";").some((part) => part.split("=")[0]?.trim() === name);
 }
 
 /** Returns the checked fields, or null for malformed JSON, an unknown field or a wrong value. */

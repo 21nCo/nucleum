@@ -43,12 +43,40 @@ describe("POST /support/diagnostics", () => {
     return mounted;
   }
 
-  async function send(body: unknown, headers: Headers = {}, target = app): Promise<Response> {
-    return await target.request(new URL(DIAGNOSTICS_PATH, authority), {
+  async function send(
+    body: unknown,
+    headers: Headers = {},
+    target = app
+  ): Promise<Response> {
+    const isStream = body instanceof ReadableStream;
+    const rawBody =
+      typeof body === "string" || body instanceof Blob || isStream
+        ? body
+        : JSON.stringify(body);
+    return await target.request(
+      new Request(new URL(DIAGNOSTICS_PATH, authority), {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: rawBody,
+        ...(isStream ? { duplex: "half" } : {})
+      } as RequestInit)
+    );
+  }
+
+  async function signUpBearer(email: string): Promise<{ accountId: string; headers: Headers }> {
+    const response = await app.request(new URL("/auth/sign-up/password", authority), {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: typeof body === "string" || body instanceof Blob ? body : JSON.stringify(body)
+      headers: { "content-type": "application/json", origin: authority },
+      body: JSON.stringify({ email, password: `Fake-${randomUUID()}!`, sessionMode: "bearer" })
     });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: { token: string } };
+    const headers = { authorization: `Bearer ${body.data.token}` };
+    const session = await harness.services.auth.provider.authenticate(
+      new Request(authority, { headers })
+    );
+    expect(session?.actorId).toBeTruthy();
+    return { accountId: session!.actorId, headers };
   }
 
   async function signUp(email: string): Promise<{ accountId: string; headers: Headers }> {
@@ -157,12 +185,29 @@ describe("POST /support/diagnostics", () => {
   it.each([
     ["an unknown", "=fake-stale-value"],
     ["an empty", "="]
-  ])("refuses %s session cookie, also beside a bearer token", async (_name, value) => {
+  ])("refuses %s session cookie, also beside a valid bearer session", async (_name, value) => {
     const { headers } = await signUp("diagnostics-stale@example.test");
+    const bearer = await signUpBearer("diagnostics-bearer@example.test");
     const cookie = headers.cookie.replace(/=[^;]*/g, value);
     expect((await send(valid, { cookie })).status).toBe(403);
-    const authorization = "Bearer fake-bearer-token";
-    expect((await send(valid, { cookie, authorization })).status).toBe(403);
+    expect((await send(valid, { cookie, ...bearer.headers })).status).toBe(403);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("links a valid bearer session when no session cookie is sent", async () => {
+    const bearer = await signUpBearer("diagnostics-bearer-only@example.test");
+    const authenticate = vi.spyOn(harness.services.auth.provider, "authenticate");
+    expect((await send(valid, bearer.headers)).status).toBe(201);
+    expect(saved().accountId).toBe(bearer.accountId);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it("refuses a malformed session cookie header without an equals sign beside a valid bearer session", async () => {
+    const bearer = await signUpBearer("diagnostics-bare-cookie@example.test");
+    const { sessionCookieName } = await harness.services.auth.cookieNamesForRequest(
+      new Request(authority)
+    );
+    expect((await send(valid, { cookie: sessionCookieName, ...bearer.headers })).status).toBe(403);
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -336,9 +381,25 @@ describe("POST /support/diagnostics", () => {
   });
 
   it("saves multi-byte text and a real replacement character as sent", async () => {
-    const note = "é 漢字 🙂 \uFFFD";
+    const note = "\u00e9 \u6f22\u5b57 \ud83d\ude42 \uFFFD";
     expect((await send({ ...valid, note })).status).toBe(201);
     expect(saved().note).toBe(note);
+  });
+
+  it("answers 413 rather than 400 when a streamed body without Content-Length is both oversized and malformed UTF-8", async () => {
+    const first = new TextEncoder().encode("{\"report\":\"");
+    const invalidTail = new Uint8Array(MAX_DIAGNOSTICS_BYTES);
+    invalidTail.fill(0x61);
+    invalidTail[0] = 0xff;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(first);
+        controller.enqueue(invalidTail);
+        controller.close();
+      }
+    });
+    expect((await send(stream)).status).toBe(413);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("answers 503 without a store", async () => {
@@ -348,6 +409,15 @@ describe("POST /support/diagnostics", () => {
   it("answers 503 without an atomic store for the limit and saves nothing", async () => {
     const { kv } = harness.services.infra.stores;
     expect((await send(valid, {}, mount({ save }, { kv }))).status).toBe(503);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the account app operational and answers 503 when atomicKv lacks compareAndSet", async () => {
+    const { kv, atomicKv } = harness.services.infra.stores;
+    const { compareAndSet: _omitted, ...withoutCas } = atomicKv!;
+    const mounted = mount({ save }, { kv, atomicKv: withoutCas });
+    expect((await mounted.request(new URL("/health", authority))).status).toBe(200);
+    expect((await send(valid, {}, mounted)).status).toBe(503);
     expect(save).not.toHaveBeenCalled();
   });
 });
