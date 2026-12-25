@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AuthFnPlacementDirectoryUnavailableError, type AuthFnSession } from "authfn";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreRoutes } from "../app.js";
@@ -30,11 +31,14 @@ describe("POST /support/diagnostics", () => {
   let app: Hono;
   let save: ReturnType<typeof vi.fn<DiagnosticReportStore["save"]>>;
 
-  function mount(diagnosticReports?: DiagnosticReportStore): Hono {
+  function mount(
+    diagnosticReports?: DiagnosticReportStore,
+    stores = harness.services.infra.stores
+  ): Hono {
     const mounted = new Hono();
     registerCoreRoutes(mounted, {
       ...harness.services,
-      infra: { ...harness.services.infra, diagnosticReports }
+      infra: { ...harness.services.infra, stores, diagnosticReports }
     });
     return mounted;
   }
@@ -43,7 +47,7 @@ describe("POST /support/diagnostics", () => {
     return await target.request(new URL(DIAGNOSTICS_PATH, authority), {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body)
+      body: typeof body === "string" || body instanceof Blob ? body : JSON.stringify(body)
     });
   }
 
@@ -85,6 +89,8 @@ describe("POST /support/diagnostics", () => {
   afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     await harness.reset();
   });
 
@@ -148,12 +154,54 @@ describe("POST /support/diagnostics", () => {
     expect(saved().accountId).toBe(accountId);
   });
 
-  it("saves a report with an unusable session cookie without a link", async () => {
+  it.each([
+    ["an unknown", "=fake-stale-value"],
+    ["an empty", "="]
+  ])("refuses %s session cookie, also beside a bearer token", async (_name, value) => {
     const { headers } = await signUp("diagnostics-stale@example.test");
-    const cookie = headers.cookie.replace(/=[^;]+/g, "=fake-stale-value");
-    expect((await send(valid, { cookie })).status).toBe(201);
+    const cookie = headers.cookie.replace(/=[^;]*/g, value);
+    expect((await send(valid, { cookie })).status).toBe(403);
+    const authorization = "Bearer fake-bearer-token";
+    expect((await send(valid, { cookie, authorization })).status).toBe(403);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("refuses an expired session cookie even with its CSRF token", async () => {
+    const { headers } = await signUp("diagnostics-expired@example.test");
+    vi.setSystemTime(now.getTime() + 400 * 24 * 3_600_000);
+    expect((await send(valid, headers)).status).toBe(403);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves a report without a link when only other cookies are present", async () => {
+    expect((await send(valid, { cookie: "fake-other=1" })).status).toBe(201);
     expect(saved().accountId).toBeNull();
   });
+
+  it.each(["api-key", "user"] as const)(
+    "takes no link or limit key from an API key acting as %s",
+    async (actorType) => {
+      const { auth } = harness.services;
+      const session = {
+        type: "api-key",
+        id: "fake-key",
+        actorId: "fake-actor",
+        actorType,
+        subject: { actorId: "fake-actor", actorType },
+        methods: ["api-key"],
+        scopes: ["*"],
+        credential: { type: "api-key", id: "fake-key" }
+      } as AuthFnSession;
+      vi.spyOn(auth, "authorizeMutation").mockResolvedValue(session);
+      vi.spyOn(auth.provider, "authenticate").mockResolvedValue(session);
+      for (let sent = 0; sent < MAX_DIAGNOSTICS_PER_HOUR; sent += 1) {
+        expect((await send(valid, { [ipHeader]: "192.0.2.20" })).status).toBe(201);
+      }
+      expect(save.mock.calls.every(([report]) => report.accountId === null)).toBe(true);
+      expect((await send(valid, { [ipHeader]: "192.0.2.20" })).status).toBe(429);
+      expect((await send(valid, { [ipHeader]: "192.0.2.21" })).status).toBe(201);
+    }
+  );
 
   it.each([
     ["no", {}],
@@ -182,6 +230,18 @@ describe("POST /support/diagnostics", () => {
     expect((await send(valid, { [ipHeader]: "192.0.2.11" })).status).toBe(201);
     vi.setSystemTime(now.getTime() + 3_600_000);
     expect((await send(valid, first)).status).toBe(201);
+  });
+
+  it("keeps counting newer reports when the oldest one ages out", async () => {
+    const minute = 60_000;
+    for (let sent = 0; sent < MAX_DIAGNOSTICS_PER_HOUR; sent += 1) {
+      vi.setSystemTime(now.getTime() + sent * 10 * minute);
+      expect((await send(valid)).status).toBe(201);
+    }
+    vi.setSystemTime(now.getTime() + 60 * minute + 1_000);
+    expect((await send(valid)).status).toBe(201);
+    expect((await send(valid)).status).toBe(429);
+    expect(save).toHaveBeenCalledTimes(MAX_DIAGNOSTICS_PER_HOUR + 1);
   });
 
   it("limits a signed-in account across client IPs, apart from other accounts", async () => {
@@ -231,7 +291,63 @@ describe("POST /support/diagnostics", () => {
     expect(output).toContain(`"bytes":${JSON.stringify(body).length},"requestId":"${requestId}"`);
   });
 
+  it("logs and forwards only the outcome, size and request ID", async () => {
+    const { headers } = await signUp("diagnostics-fields@example.test");
+    const forward = vi.fn(async () => new Response());
+    vi.stubGlobal("fetch", forward);
+    vi.stubEnv("DEBUG_SINK_URL", "https://debug-sink.example.test");
+    const consoleCalls = (["debug", "error", "info", "log", "warn"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => undefined)
+    );
+    const before = harness.logEvents().length;
+    const authorize = vi.spyOn(harness.services.auth, "authorizeMutation");
+    expect((await send(valid, headers)).status).toBe(201);
+    expect((await send("{fake")).status).toBe(400);
+    expect((await send(valid, { cookie: headers.cookie })).status).toBe(403);
+    expect((await send(valid, {}, mount())).status).toBe(503);
+    authorize.mockRejectedValueOnce(new AuthFnPlacementDirectoryUnavailableError());
+    expect((await send(valid)).status).toBe(503);
+    authorize.mockRejectedValueOnce(new Error("fake-report-text"));
+    expect((await send(valid)).status).toBe(500);
+
+    const contexts = (harness.logEvents().slice(before) as { ctx: object }[]).map(({ ctx }) => ctx);
+    const requestId = expect.any(String);
+    const bytes = JSON.stringify(valid).length;
+    expect(contexts).toEqual([
+      { outcome: "saved", bytes, requestId },
+      { outcome: "invalid", bytes: 5, requestId },
+      { outcome: "forbidden", bytes, requestId },
+      { outcome: "unavailable", requestId },
+      { outcome: "auth_failed", bytes, requestId },
+      { outcome: "failed", bytes, requestId }
+    ]);
+    expect(forward).not.toHaveBeenCalled();
+    expect(consoleCalls.flatMap((spy) => spy.mock.calls)).toEqual([]);
+  });
+
+  it.each([
+    ["report", 0xff],
+    ["note", 0xc3]
+  ])("answers 400 to malformed UTF-8 in the %s and saves nothing", async (field, byte) => {
+    const [head, tail] = JSON.stringify({ ...valid, [field]: "fake|text" }).split("|");
+    const body = new Blob([head, new Uint8Array([byte]), tail]);
+    expect((await send(body)).status).toBe(400);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("saves multi-byte text and a real replacement character as sent", async () => {
+    const note = "é 漢字 🙂 \uFFFD";
+    expect((await send({ ...valid, note })).status).toBe(201);
+    expect(saved().note).toBe(note);
+  });
+
   it("answers 503 without a store", async () => {
     expect((await send(valid, {}, mount())).status).toBe(503);
+  });
+
+  it("answers 503 without an atomic store for the limit and saves nothing", async () => {
+    const { kv } = harness.services.infra.stores;
+    expect((await send(valid, {}, mount({ save }, { kv }))).status).toBe(503);
+    expect(save).not.toHaveBeenCalled();
   });
 });

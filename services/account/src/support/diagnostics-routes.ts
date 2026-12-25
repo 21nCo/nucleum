@@ -1,14 +1,11 @@
-import { createRouteContext, PayloadTooLargeError } from "@superfunctions/http";
+import { createRouteContext, parseCookies, PayloadTooLargeError } from "@superfunctions/http";
 import { createRateLimiter } from "@superfunctions/middleware";
-import type { RuntimeStores } from "@superfunctions/db";
+import type { AtomicKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { Logger } from "@logfn/core";
-import { AuthFnError } from "authfn";
+import { AuthFnError, type AuthFnServer } from "authfn";
 import { jsonError, resolveRequestId } from "authfn/http/envelopes";
 import type { Hono } from "hono";
-import {
-  resolveAccountFullAccessActor,
-  type AccountFullAccessAuth
-} from "../auth/full-access-session.js";
+import { resolveAccountFullAccessActor } from "../auth/full-access-session.js";
 
 /** Path that accepts diagnostic reports. */
 export const DIAGNOSTICS_PATH = "/support/diagnostics";
@@ -54,12 +51,18 @@ export interface DiagnosticReportStore {
   save(report: DiagnosticReport): Promise<void>;
 }
 
+type DiagnosticsAuth = Pick<
+  AuthFnServer,
+  "provider" | "authorizeMutation" | "cookieNamesForRequest"
+>;
+
 /** Inputs for mounting the diagnostic report endpoint on the account app. */
 export interface RegisterDiagnosticsRoutesInput {
   app: Hono;
-  auth: AccountFullAccessAuth;
+  auth: DiagnosticsAuth;
   /** Undefined answers every report with 503. */
   store: DiagnosticReportStore | undefined;
+  /** Without `atomicKv` the hourly limit cannot hold, so every report gets 503. */
   stores: RuntimeStores;
   regionId: string;
   logger: Logger;
@@ -72,7 +75,8 @@ const REJECTIONS = {
   invalid: [400, "DIAGNOSTICS_INVALID", "The diagnostic report is not valid"],
   forbidden: [403, "DIAGNOSTICS_FORBIDDEN", "This session may not send a diagnostic report"],
   rate_limited: [429, "DIAGNOSTICS_RATE_LIMITED", "Too many diagnostic reports"],
-  store_failed: [500, "DIAGNOSTICS_STORE_FAILED", "The diagnostic report could not be saved"]
+  store_failed: [500, "DIAGNOSTICS_STORE_FAILED", "The diagnostic report could not be saved"],
+  failed: [500, "DIAGNOSTICS_FAILED", "The diagnostic report could not be handled"]
 } as const;
 
 type Rejection = keyof typeof REJECTIONS;
@@ -81,18 +85,18 @@ type Rejection = keyof typeof REJECTIONS;
  * Registers `POST /support/diagnostics`, which checks a report and its limits
  * and passes it to the store. The account link comes only from the session.
  * The report and note reach nothing but the store: logs hold the outcome, body
- * size and request ID, and a store error is dropped because database errors
- * can quote the values they failed on.
+ * size and request ID, and error text is dropped because it can quote the
+ * values it failed on. Register it before the request observation middleware,
+ * which would also log the method, path, region and timing.
  */
 export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput): void {
   const { app, auth, store, stores, regionId, logger } = input;
-  const limiter = createRateLimiter({
+  const limiter = stores.atomicKv && createRateLimiter({
     windowMs: HOUR_MS,
     maxRequests: MAX_DIAGNOSTICS_PER_HOUR,
     keyPrefix: "support-diagnostics:",
     algorithm: "sliding-window",
-    atomicStore: stores.atomicKv,
-    persistence: stores.kv
+    atomicStore: keepForFullWindow(stores.atomicKv)
   });
 
   app.post(DIAGNOSTICS_PATH, async (c) => {
@@ -108,42 +112,40 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       );
     };
 
-    if (!store) return reject("unavailable");
+    if (!store || !limiter) return reject("unavailable");
 
-    let body: string;
     try {
-      body = await createRouteContext(request, {}, { maxBodyBytes: MAX_DIAGNOSTICS_BYTES }).text();
+      const body = await readBody(request);
+      bytes = new TextEncoder().encode(body).byteLength;
+      const submission = parseSubmission(body);
+      if (!submission) return reject("invalid");
+
+      const link = await resolveAccountLink(auth, request);
+      if (!link) return reject("forbidden");
+      const { accountId } = link;
+
+      const clientIp = accountId ? undefined : (await input.resolveClientIp?.(request))?.trim();
+      const limit = await limiter.check({
+        key: accountId ? `account:${accountId}` : clientIp ? `ip:${clientIp}` : "anonymous"
+      });
+      if (!limit.allowed) {
+        const seconds = Math.ceil((Date.parse(limit.resetAt) - Date.now()) / 1_000);
+        return reject("rate_limited", { "retry-after": String(Math.max(1, seconds)) });
+      }
+
+      try {
+        await store.save({ ...submission, accountId, receivedAt: new Date(), regionId });
+      } catch {
+        return reject("store_failed");
+      }
     } catch (error) {
       if (error instanceof PayloadTooLargeError) return reject("too_large");
-      throw error;
-    }
-    bytes = new TextEncoder().encode(body).byteLength;
-    const submission = parseSubmission(body);
-    if (!submission) return reject("invalid");
-
-    let accountId: string | null;
-    try {
-      const actor = await resolveAccountFullAccessActor(auth, request);
-      if (!actor.ok && actor.reason !== "unauthenticated") return reject("forbidden");
-      accountId = actor.ok ? actor.actorId : null;
-    } catch (error) {
-      if (error instanceof AuthFnError) return jsonError(request, error);
-      throw error;
-    }
-
-    const clientIp = accountId ? undefined : (await input.resolveClientIp?.(request))?.trim();
-    const limit = await limiter.check({
-      key: accountId ? `account:${accountId}` : clientIp ? `ip:${clientIp}` : "anonymous"
-    });
-    if (!limit.allowed) {
-      const seconds = Math.ceil((Date.parse(limit.resetAt) - Date.now()) / 1_000);
-      return reject("rate_limited", { "retry-after": String(Math.max(1, seconds)) });
-    }
-
-    try {
-      await store.save({ ...submission, accountId, receivedAt: new Date(), regionId });
-    } catch {
-      return reject("store_failed");
+      if (error instanceof MalformedTextError) return reject("invalid");
+      if (error instanceof AuthFnError) {
+        logger.error("diagnostic report", { outcome: "auth_failed", bytes, requestId });
+        return jsonError(request, error);
+      }
+      return reject("failed");
     }
     logger.info("diagnostic report", { outcome: "saved", bytes, requestId });
     return Response.json(
@@ -151,6 +153,72 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       { status: 201, headers: { "x-request-id": requestId } }
     );
   });
+}
+
+/**
+ * Keeps each counter for a full window after its last write. The sliding window
+ * drops old entries itself, but gives the whole counter the lifetime of its
+ * oldest entry, so the newer ones would be forgotten with it.
+ */
+function keepForFullWindow(store: AtomicKVStoreAdapter): AtomicKVStoreAdapter {
+  return {
+    get: (key) => store.get(key),
+    set: (entry) => store.set(entry),
+    delete: (key) => store.delete(key),
+    setIfAbsent: (entry) => store.setIfAbsent(entry),
+    incr: (entry) => store.incr(entry),
+    compareAndSet:
+      store.compareAndSet &&
+      ((entry) => store.compareAndSet!({ ...entry, ttlSeconds: HOUR_MS / 1_000 }))
+  };
+}
+
+class MalformedTextError extends Error {}
+
+/**
+ * Reads the body up to the size limit. The shared reader replaces malformed
+ * UTF-8 silently, so the bytes pass a strict decoder on their way to it.
+ */
+async function readBody(request: Request): Promise<string> {
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decode = (chunk?: Uint8Array): void => {
+    try {
+      decoder.decode(chunk, { stream: chunk !== undefined });
+    } catch {
+      throw new MalformedTextError();
+    }
+  };
+  const body = request.body?.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        decode(chunk);
+        controller.enqueue(chunk);
+      },
+      flush: () => decode()
+    })
+  );
+  const { url, method, headers } = request;
+  const checked = new Request(url, { method, headers, body, duplex: "half" } as RequestInit);
+  return createRouteContext(checked, {}, { maxBodyBytes: MAX_DIAGNOSTICS_BYTES }).text();
+}
+
+/**
+ * Returns the account of a signed-in session, or a null account for a request
+ * without one; an API key is no session. Returns null when the request carries
+ * a session cookie that AuthFn does not accept for a change, whether it is
+ * forged, expired, revoked or unknown.
+ */
+async function resolveAccountLink(
+  auth: DiagnosticsAuth,
+  request: Request
+): Promise<{ accountId: string | null } | null> {
+  const actor = await resolveAccountFullAccessActor(auth, request);
+  if (actor.ok) {
+    const session = await auth.provider.authenticate(request);
+    if (session?.type === "session") return { accountId: session.actorId };
+  }
+  const { sessionCookieName } = await auth.cookieNamesForRequest(request);
+  return sessionCookieName in parseCookies(request) ? null : { accountId: null };
 }
 
 /** Returns the checked fields, or null for malformed JSON, an unknown field or a wrong value. */

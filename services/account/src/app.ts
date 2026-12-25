@@ -528,6 +528,7 @@ export function buildAccountServices(
 /**
  * Registers the production HTTP surface (CORS, latency logging, health,
  * OpenAPI, sync, and auth routes) onto an app for the given services.
+ * Diagnostic reports come before latency logging, which must not see them.
  */
 export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   const {
@@ -604,6 +605,16 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     );
   }
 
+  registerDiagnosticsRoutes({
+    app,
+    auth,
+    store: services.infra.diagnosticReports,
+    stores: services.infra.stores,
+    regionId,
+    logger,
+    resolveClientIp: services.deployment.resolveClientIp
+  });
+
   app.use(
     "*",
     createAccountRequestObservationMiddleware({
@@ -630,15 +641,6 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   });
   registerAccountFileRoutes({ app, getFileFn });
   registerAccountBillingRoutes(app, getBillFn);
-  registerDiagnosticsRoutes({
-    app,
-    auth,
-    store: services.infra.diagnosticReports,
-    stores: services.infra.stores,
-    regionId,
-    logger,
-    resolveClientIp: services.deployment.resolveClientIp
-  });
   const interfaceServices: InterfaceApiServices = {
     authenticate: (request) => auth.provider.authenticate(request),
     getSyncServer,
