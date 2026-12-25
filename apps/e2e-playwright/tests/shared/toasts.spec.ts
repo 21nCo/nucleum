@@ -38,6 +38,21 @@ async function copyNodeLink(page: Page, nodeId: string) {
   await item.click();
 }
 
+/**
+ * Freezes the page clock, so toasts copied during setup cannot expire on a slow
+ * host. The clock then moves only through `page.clock`.
+ *
+ * `pauseAt` rejects a time the page has already passed. Fixing the date first
+ * keeps the page at `now` however long the calls take, and setting the system
+ * time afterwards lets the date move again with `runFor` and `resume`.
+ */
+async function holdToasts(page: Page) {
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(now);
+  await page.clock.setSystemTime(now);
+}
+
 /** Presses Tab until `target` has focus, failing after `maxPresses`. */
 async function tabUntilFocused(page: Page, target: Locator, maxPresses = 80) {
   for (let presses = 0; presses < maxPresses; presses++) {
@@ -53,6 +68,7 @@ async function tabUntilFocused(page: Page, target: Locator, maxPresses = 80) {
  * Settings and the Appearance drawer.
  */
 async function carryTwoToastsIntoDrawer(page: Page, nodeIds: [string, string]) {
+  await holdToasts(page);
   await copyNodeLink(page, nodeIds[0]);
   await copyNodeLink(page, nodeIds[1]);
   const topBarCount = page
@@ -66,6 +82,7 @@ async function carryTwoToastsIntoDrawer(page: Page, nodeIds: [string, string]) {
   await raised.getByTestId("top-bar-toast-count").hover();
   const drawer = await openAppearanceDrawer(page);
   await raised.getByTestId("top-bar-toast-count").hover();
+  await page.clock.resume();
   return { raised, drawer };
 }
 
@@ -154,6 +171,7 @@ test.describe("toasts", () => {
     await enterApp(page, { width: 1440, height: 900 });
     const [firstId, secondId] = await seedNodesInLibrary(page, "modal");
 
+    await holdToasts(page);
     await copyNodeLink(page, firstId);
     await copyNodeLink(page, secondId);
 
@@ -172,6 +190,7 @@ test.describe("toasts", () => {
     await expect(raised).toBeVisible();
     await expect(page.getByTestId("top-bar-toasts")).toHaveCount(1);
     await raised.getByTestId("top-bar-toast-count").hover();
+    await page.clock.resume();
 
     const hoverStartedAt = Date.now();
     await expect(async () => {
@@ -218,6 +237,7 @@ test.describe("toasts", () => {
     await page.getByTestId("modal-close").first().click();
     await expect(page.getByTestId("settings-sidebar")).toBeHidden();
 
+    await holdToasts(page);
     await copyNodeLink(page, firstId);
     const latest = page
       .getByTestId("top-bar-toasts")
@@ -225,6 +245,7 @@ test.describe("toasts", () => {
     await expect(latest).toContainText(/link copied/i);
     await expect(raised).toBeHidden();
     await page.mouse.move(10, 600);
+    await page.clock.resume();
     await expect(latest).toBeHidden({ timeout: TOAST_DURATION_MS + 3_000 });
   });
 
@@ -233,6 +254,7 @@ test.describe("toasts", () => {
   }) => {
     await enterApp(page);
     const [nodeId] = await seedNodesInLibrary(page, "drawer", 1);
+    await holdToasts(page);
     await copyNodeLink(page, nodeId);
     await page
       .getByTestId("top-bar-toasts")
@@ -245,6 +267,7 @@ test.describe("toasts", () => {
     const drawer = await openAppearanceDrawer(page);
     const latest = raised.getByTestId("top-bar-toast-latest");
     await latest.hover();
+    await page.clock.resume();
     await expect(latest).toContainText(/link copied/i);
     await expect(page.getByTestId("top-bar-toasts")).toHaveCount(1);
 
@@ -340,5 +363,39 @@ test.describe("toasts", () => {
       await page.setViewportSize({ width: 1024, height: 800 });
       await selectAppStyle(page, originalStyle!);
     }
+  });
+
+  test("a toast held past its duration by hover expires in its remaining time after the pointer leaves", async ({
+    page
+  }) => {
+    await enterApp(page);
+    const [nodeId] = await seedNodesInLibrary(page, "resume", 1);
+    await holdToasts(page);
+    await copyNodeLink(page, nodeId);
+    const topBarToasts = page.getByTestId("top-bar-toasts");
+    const latest = topBarToasts.getByTestId("top-bar-toast-latest");
+    const elapsedMs = 1_500;
+    const remainingMs = TOAST_DURATION_MS - elapsedMs;
+    await expect(latest).toContainText(/link copied/i);
+    await page.clock.runFor(elapsedMs);
+    await latest.hover();
+    await expect(topBarToasts.getByTestId("top-bar-toast-dismiss")).toHaveCSS(
+      "opacity",
+      "1"
+    );
+
+    await page.clock.runFor(TOAST_DURATION_MS * 2);
+    await expect(latest).toContainText(/link copied/i);
+    await expect(topBarToasts.getByTestId("top-bar-toast-count")).toBeHidden();
+
+    await page.mouse.move(10, 600);
+    await expect(topBarToasts.getByTestId("top-bar-toast-dismiss")).toHaveCSS(
+      "opacity",
+      "0"
+    );
+    await page.clock.runFor(remainingMs - 1);
+    await expect(latest).toContainText(/link copied/i);
+    await page.clock.runFor(1);
+    await expect(latest).toBeHidden({ timeout: 1_000 });
   });
 });
