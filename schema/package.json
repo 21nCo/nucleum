@@ -16,6 +16,7 @@
     "./datafn": "./datafn.ts",
     "./features": "./features.ts",
     "./interfaces": "./interfaces.ts",
+    "./focus-session": "./focus-session.ts",
     "./fields": "./fields.ts",
     "./search.provider": "./search.provider.ts",
     "./resource.enum": "./resource.enum.ts",

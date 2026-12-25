@@ -464,6 +464,27 @@
       }
     },
     {
+      "name": "current_focus_session",
+      "title": "Get the current focus session",
+      "description": "Returns the running session with its id, timer type, start time, planned duration in seconds, and active focus item ids. focusItemIds is null when the stored items cannot be tied to the running session. The planned duration is null for an open-ended timer. Returns { session: null } when no session is running.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "metadata": {
+        "nucleum/requiredScopes": [
+          "nucleum:read"
+        ]
+      }
+    },
+    {
       "name": "get_collection",
       "title": "Get one collection",
       "description": "Get one collection. Requires nucleum:read.",
@@ -2080,5 +2101,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "a27c388b8b7624ac100988d05792fbe5bcbe7d7582f49755ee2e62a749e0956e"
+  "hash": "f00e340c56f2a85e73fcd46a11f0a223d00208774a464fefc2b039a36f9b26d8"
 }
