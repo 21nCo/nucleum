@@ -35,8 +35,9 @@ export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
   if (!config?.authNamespace || !config.corsOrigins || !config.regions?.length || !config.apps?.length) {
     throw new Error('INTERFACES_EDGE_CONFIG is missing or incomplete.');
   }
-  for (const { app, authorities } of config.apps) {
+  for (const { app, mcpHost, apiHost, authorities } of config.apps) {
     if (!Object.hasOwn(interfaceContract, app)) throw new Error(`${app} has no public interface.`);
+    if (!mcpHost || !apiHost) throw new Error(`${app} has no MCP or API host.`);
     for (const { id } of config.regions) {
       if (!authorities[id]?.startsWith('https://')) throw new Error(`${app} has no https origin in ${id}.`);
     }

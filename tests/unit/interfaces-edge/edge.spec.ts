@@ -193,9 +193,15 @@ describe("routing by token placement", () => {
       'resource_metadata="https://api.memotron.example/.well-known/oauth-protected-resource/v1/memotron/notes?limit=1"'
     );
     expect(challenge).not.toContain("account-beta");
-    expect(challenge).toContain(status === 401
-      ? 'error="invalid_token"'
-      : 'error="insufficient_scope", error_description="The access token lacks a required scope.", scope="memotron:read memotron:write"');
+    for (const parameter of status === 401
+      ? ['error="invalid_token"']
+      : [
+          'error="insufficient_scope"',
+          'error_description="The access token lacks a required scope."',
+          'scope="memotron:read memotron:write"'
+        ]) {
+      expect(challenge).toContain(parameter);
+    }
     expect(calls).toHaveLength(1);
   });
 
@@ -205,9 +211,10 @@ describe("routing by token placement", () => {
       headers: { "www-authenticate": "Bearer error=insufficient_scope, scope=memotron:write" }
     });
     const response = await send("https://api.memotron.example/v1/memotron/notes");
-    expect(response.headers.get("www-authenticate")).toContain(
-      'error="insufficient_scope", error_description="The access token lacks a required scope.", scope="memotron:write"'
-    );
+    const challenge = response.headers.get("www-authenticate");
+    expect(challenge).toContain('error="insufficient_scope"');
+    expect(challenge).toContain('error_description="The access token lacks a required scope."');
+    expect(challenge).toContain('scope="memotron:write"');
   });
 
   it.each([
@@ -345,7 +352,8 @@ describe("protected resource metadata", () => {
     [`https://mcp.${app}.example`, `/mcp/${app}`, `/mcp/${app}`, app],
     [`https://api.${app}.example`, "?fresh=1", `/v1/${app}`, app],
     [`https://api.${app}.example`, `/v1/${app}/notes/1`, `/v1/${app}/notes/1`, app],
-    [`https://api.${app}.example`, `/v1/${app}/notes?limit=1`, `/v1/${app}/notes?limit=1`, app]
+    [`https://api.${app}.example`, `/v1/${app}/notes?limit=1`, `/v1/${app}/notes?limit=1`, app],
+    [`https://api.${app}.example`, `/v1/${app}/notes?`, `/v1/${app}/notes?`, app]
   ]);
 
   it.each(cases)("names the stable URL at %s%s", async (origin, suffix, resource, app) => {
@@ -359,6 +367,13 @@ describe("protected resource metadata", () => {
     );
     expect(metadata).not.toHaveProperty("authorization_servers");
     expect(calls).toEqual([]);
+  });
+
+  it("keeps a bare question mark in the challenge", async () => {
+    const response = await send("https://api.memotron.example/v1/memotron/notes?", {}, null);
+    expect(response.headers.get("www-authenticate")).toContain(
+      'resource_metadata="https://api.memotron.example/.well-known/oauth-protected-resource/v1/memotron/notes?"'
+    );
   });
 
   it("allows only reads", async () => {

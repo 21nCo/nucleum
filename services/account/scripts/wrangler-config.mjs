@@ -422,7 +422,7 @@ export function interfacesRoutingSecretName(environment) {
  * default). Any other value throws.
  */
 function interfacesRoutedByEdge(envConfig) {
-  const routing = envConfig.interfacesRouting ?? 'direct';
+  const { interfacesRouting: routing = 'direct' } = envConfig;
   if (routing !== 'direct' && routing !== 'gateway') {
     throw new Error(`interfacesRouting must be direct or gateway, got ${JSON.stringify(routing)}`);
   }

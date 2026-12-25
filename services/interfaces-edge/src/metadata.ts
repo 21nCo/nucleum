@@ -25,16 +25,24 @@ export function isResourcePath(site: EdgeSite, pathname: string): boolean {
   return pathname === root || (site.kind === 'api' && pathname.startsWith(`${root}/`));
 }
 
+/** A URL's query with its `?`, also when nothing follows it, which `URL.search` leaves out. */
+function querySuffix({ href }: URL): string {
+  const [url] = href.split('#', 1);
+  const start = url.indexOf('?');
+  return start < 0 ? '' : url.slice(start);
+}
+
 /**
  * The resource, a path and query, whose metadata a URL asks for, or null when
  * it is no metadata URL of the site. The bare well-known path names the site's
  * root, whatever its query.
  */
-export function metadataResource(site: EdgeSite, { pathname, search }: URL): string | null {
+export function metadataResource(site: EdgeSite, url: URL): string | null {
+  const { pathname } = url;
   if (pathname === METADATA_PATH) return rootResource(site);
   if (!pathname.startsWith(`${METADATA_PATH}/`)) return null;
   const resource = pathname.slice(METADATA_PATH.length);
-  return isResourcePath(site, resource) ? `${resource}${search}` : null;
+  return isResourcePath(site, resource) ? `${resource}${querySuffix(url)}` : null;
 }
 
 /**
@@ -68,14 +76,14 @@ const CHALLENGE_DESCRIPTIONS: Record<string, string> = {
  */
 export function stableChallenge(
   site: EdgeSite,
-  { pathname, search }: URL,
+  url: URL,
   status: 401 | 403,
   regional?: Response
 ): string {
   const { error = status === 401 ? 'invalid_token' : 'access_denied', scope } =
     regional ? extractWWWAuthenticateParams(regional) : {};
-  const metadataUrl = protectedResourceMetadataUrl(`${site.origin}${pathname}`);
-  metadataUrl.search = search;
+  const metadataUrl = protectedResourceMetadataUrl(`${site.origin}${url.pathname}`);
+  metadataUrl.search = querySuffix(url);
   const response = bearerChallengeResponse(status, metadataUrl, {
     error,
     description: CHALLENGE_DESCRIPTIONS[error]

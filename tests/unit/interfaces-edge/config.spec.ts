@@ -94,6 +94,12 @@ describe("interfaces edge config", () => {
     config.apps[0].authorities.insouth = "http://account.example";
     expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/no https origin in insouth/);
   });
+
+  it.each(["mcpHost", "apiHost"])("rejects a config without an app's %s", (host) => {
+    const config = edgeConfigFor(accountConfig, edgeConfig, "dev");
+    delete config.apps[0][host];
+    expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/has no MCP or API host/);
+  });
 });
 
 describe("writing the config", () => {
@@ -122,6 +128,14 @@ describe("account Worker gateway mode", () => {
       secretName: "NUCLEUS_ACCOUNT_DEV_INTERFACES_ROUTING_KEYRING"
     }));
     dev.interfacesRouting = "on";
+    expect(() => renderConfig(config, "dev")).toThrow(/interfacesRouting must be direct or gateway/);
+  });
+});
+
+describe("account Worker routing mode", () => {
+  it("refuses an explicit null", () => {
+    const dev = { ...accountConfig.environments.dev, interfacesRouting: null };
+    const config = { ...accountConfig, environments: { ...accountConfig.environments, dev } };
     expect(() => renderConfig(config, "dev")).toThrow(/interfacesRouting must be direct or gateway/);
   });
 });

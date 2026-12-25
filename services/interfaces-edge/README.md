@@ -94,4 +94,8 @@ and `/v1` requests that did not come through the edge.
 
 To rotate the key, first add the new one to `previous` so every region accepts
 it, then make it `active` and keep the old one in `previous` until requests
-signed with it have expired.
+signed with it have expired. Store each change with
+`npm --workspace @21n/account-service run secrets:sync:<env> -- --replace`:
+without `--replace` the sync leaves an existing entry as it is. The flag
+replaces every secret of the environment, so check that the other values in
+the local env files are current first.
