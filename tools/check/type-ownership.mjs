@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
@@ -14,6 +14,7 @@ const inventory = JSON.parse(
     "utf8"
   )
 );
+const baselineFile = "docs/architecture/type-ownership-baseline-enums.json";
 const printer = ts.createPrinter({ removeComments: true });
 const failures = [];
 let enums = 0;
@@ -607,6 +608,54 @@ function declarations(file, text) {
   return result;
 }
 
+/** Returns the text of the baseline file, made from the baseline commit in Git. */
+function baselineEnums() {
+  const result = {};
+  for (const module of inventory.modules) {
+    if (module.path.endsWith(".svelte")) continue;
+    const original = execFileSync(
+      "git",
+      ["show", `${inventory.baseline}:${module.path}`],
+      { cwd: root, encoding: "utf8" }
+    );
+    const found = declarations(module.path, original);
+    if (found.size) result[module.path] = Object.fromEntries(found);
+  }
+  const content = { baseline: inventory.baseline, enums: result };
+  return `${JSON.stringify(content, null, 2)}\n`;
+}
+
+/** Whether this checkout holds the baseline commit; a copy without the history does not. */
+function hasBaselineCommit() {
+  return (
+    spawnSync("git", ["cat-file", "-e", `${inventory.baseline}^{commit}`], {
+      cwd: root,
+      stdio: "ignore"
+    }).status === 0
+  );
+}
+
+/**
+ * Returns the committed baseline enums, so that the check also runs without the
+ * Git history. Where the baseline commit is there, the file must equal it.
+ */
+function committedBaseline() {
+  const file = path.join(root, baselineFile);
+  if (process.argv.includes("--write-baseline"))
+    fs.writeFileSync(file, baselineEnums());
+  const text = fs.readFileSync(file, "utf8");
+  const committed = JSON.parse(text);
+  const isStale = hasBaselineCommit()
+    ? text !== baselineEnums()
+    : committed.baseline !== inventory.baseline;
+  if (isStale)
+    failures.push(
+      `${baselineFile} does not match commit ${inventory.baseline}: run node tools/check/type-ownership.mjs --write-baseline`
+    );
+  return committed.enums;
+}
+
+const originals = committedBaseline();
 for (const module of inventory.modules) {
   const candidates = new Map();
   const candidateMembers = new Map();
@@ -622,13 +671,9 @@ for (const module of inventory.modules) {
     for (const [name, members] of enumMembers(destination, text))
       candidateMembers.set(name, members);
   }
-  if (module.path.endsWith(".svelte")) continue;
-  const original = execFileSync(
-    "git",
-    ["show", `${inventory.baseline}:${module.path}`],
-    { cwd: root, encoding: "utf8" }
-  );
-  for (const [name, declaration] of declarations(module.path, original)) {
+  for (const [name, declaration] of Object.entries(
+    originals[module.path] ?? {}
+  )) {
     const retired = retiredEnumContracts
       .get(module.path)
       ?.find((contract) => contract.name === name);
