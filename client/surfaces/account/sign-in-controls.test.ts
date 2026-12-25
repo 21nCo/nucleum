@@ -1,21 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "@tests/fixtures/match-media";
 
-const mocks = vi.hoisted(() => {
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    })
-  });
-  return {
-    prepareEmailAuth: vi.fn(),
-    startPasswordReset: vi.fn(),
-    startSocialSignIn: vi.fn()
-  };
-});
+const mocks = vi.hoisted(() => ({
+  prepareEmailAuth: vi.fn(),
+  startPasswordReset: vi.fn(),
+  startSocialSignIn: vi.fn()
+}));
 
 vi.mock("@nucleum/client/runtime/account/auth", () => ({
   authClient: async () => ({

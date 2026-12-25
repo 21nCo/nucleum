@@ -1,16 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import "@tests/fixtures/match-media";
 
 const mocks = vi.hoisted(() => {
   const { writable } = require("svelte/store") as typeof import("svelte/store");
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: () => ({
-      matches: false,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined
-    })
-  });
   return { account: writable<Record<string, unknown>>({}) };
 });
 
