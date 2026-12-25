@@ -4,7 +4,12 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreRoutes } from "../app.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
-import { ACCOUNT_TEST_ORIGIN, signUpAccount } from "../testing/interface-requests.js";
+import {
+  ACCOUNT_TEST_ORIGIN,
+  expectPostOk,
+  postJson,
+  signUpAccount
+} from "../testing/interface-requests.js";
 import {
   DIAGNOSTICS_PATH,
   MAX_DIAGNOSTICS_BYTES,
@@ -29,6 +34,13 @@ type Headers = Record<string, string>;
 /** Builds a throwaway sign-up credential at runtime that meets the password policy. */
 function generateCredential(): string {
   return [randomUUID().toUpperCase(), randomUUID(), "!"].join("");
+}
+
+/** Silences every console method and returns the spies that record its calls. */
+function spyOnConsole() {
+  return (["debug", "error", "info", "log", "warn"] as const).map((method) =>
+    vi.spyOn(console, method).mockImplementation(() => undefined)
+  );
 }
 
 describe("POST /support/diagnostics", () => {
@@ -68,15 +80,9 @@ describe("POST /support/diagnostics", () => {
     );
   }
 
-  async function signUpBearer(email: string): Promise<{ accountId: string; headers: Headers }> {
-    const response = await app.request(new URL("/auth/sign-up/password", authority), {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: authority },
-      body: JSON.stringify({ email, password: generateCredential(), sessionMode: "bearer" })
-    });
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as { data: { token: string } };
-    const headers = { authorization: `Bearer ${body.data.token}` };
+  async function withAccountId(
+    headers: Headers
+  ): Promise<{ accountId: string; headers: Headers }> {
     const session = await harness.services.auth.provider.authenticate(
       new Request(authority, { headers })
     );
@@ -84,13 +90,20 @@ describe("POST /support/diagnostics", () => {
     return { accountId: session!.actorId, headers };
   }
 
-  async function signUp(email: string): Promise<{ accountId: string; headers: Headers }> {
-    const headers = await signUpAccount((request) => app.fetch(request), email);
-    const session = await harness.services.auth.provider.authenticate(
-      new Request(authority, { headers })
+  async function signUpBearer(email: string): Promise<{ accountId: string; headers: Headers }> {
+    const response = await postJson(
+      (request) => app.fetch(request),
+      "/auth/sign-up/password",
+      { origin: authority },
+      { email, password: generateCredential(), sessionMode: "bearer" }
     );
-    expect(session?.actorId).toBeTruthy();
-    return { accountId: session!.actorId, headers };
+    await expectPostOk(response);
+    const body = (await response.json()) as { data: { token: string } };
+    return await withAccountId({ authorization: `Bearer ${body.data.token}` });
+  }
+
+  async function signUp(email: string): Promise<{ accountId: string; headers: Headers }> {
+    return await withAccountId(await signUpAccount((request) => app.fetch(request), email));
   }
 
   function saved(): DiagnosticReport {
@@ -297,9 +310,7 @@ describe("POST /support/diagnostics", () => {
 
   it("keeps the report, note, cookie and token out of every log", async () => {
     const { headers } = await signUp("diagnostics-logs@example.test");
-    const consoleCalls = (["debug", "error", "info", "log", "warn"] as const).map((method) =>
-      vi.spyOn(console, method).mockImplementation(() => undefined)
-    );
+    const consoleCalls = spyOnConsole();
     const body = { ...valid, note: "fake-note-text" };
     const authorization = "Bearer fake-bearer-token";
     const accepted = await send(body, { ...headers, "x-request-id": "fake-session-token" });
@@ -364,9 +375,7 @@ describe("POST /support/diagnostics", () => {
     const forward = vi.fn(async () => new Response());
     vi.stubGlobal("fetch", forward);
     vi.stubEnv("DEBUG_SINK_URL", "https://debug-sink.example.test");
-    const consoleCalls = (["debug", "error", "info", "log", "warn"] as const).map((method) =>
-      vi.spyOn(console, method).mockImplementation(() => undefined)
-    );
+    const consoleCalls = spyOnConsole();
     const before = harness.logEvents().length;
     const authorize = vi.spyOn(harness.services.auth, "authorizeMutation");
     expect((await send(valid, headers)).status).toBe(201);
