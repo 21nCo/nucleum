@@ -88,6 +88,8 @@ let isFailingReads = false;
  * the lists read; the test server cannot search itself.
  */
 let foundIds: string[] = [];
+/** Whether the found records are archived. */
+let isFoundArchived = false;
 let lastActivityAt = 0;
 
 /** Waits until no request has started for `quietMs`. */
@@ -166,6 +168,7 @@ beforeEach(async () => {
   slowSearches = undefined;
   isFailingReads = false;
   foundIds = [];
+  isFoundArchived = false;
   openUrl("/");
   disconnect = await connectDatafnRemote(
     "user:hidden-view-reads-test",
@@ -180,7 +183,7 @@ beforeEach(async () => {
           resource: id.split(":")[0],
           id,
           score: 1,
-          data: { id, label: `Found ${id}` }
+          data: { id, label: `Found ${id}`, isArchived: isFoundArchived }
         }));
         return Response.json({ results });
       }
@@ -839,3 +842,84 @@ it(
     expect(screen.getAllByText(/^Row/)).toHaveLength(60);
   }
 );
+
+describe("a search for archived tasks", { timeout: 30_000 }, () => {
+  const renamedId = "task:archived-renamed";
+  const keptId = "task:archived-kept";
+  const rename = (label: string) =>
+    datafn.task.mutate({
+      operation: "merge",
+      id: renamedId,
+      record: { id: renamedId, label }
+    });
+
+  beforeEach(async () => {
+    await datafn.task.mutate(
+      [renamedId, keptId].map((id) => ({
+        operation: "insert",
+        id,
+        record: { id, label: `Found ${id}`, dateUnix: 0, isArchived: true }
+      })) as any
+    );
+    datafnRuntime.set({ mode: "sync-direct" } as any);
+    openUrl("/library/task?archived=true");
+    showLibrary({ resource: Resource.task });
+    await screen.findByText(`Found ${renamedId}`);
+    foundIds = [renamedId, keptId];
+    isFoundArchived = true;
+    await search("Found");
+    await vi.waitFor(() => expect(searches).toBe(1), { timeout: 5_000 });
+    await untilQuiet(SEARCH_DELAY_MS);
+    screen.getByText(`Found ${renamedId}`);
+    searches = 0;
+  });
+
+  it("runs once on return after a task was renamed while covered", async () => {
+    const row = screen.getByText(`Found ${keptId}`);
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    openUrl("/library/task?archived=true&page=task");
+    foundIds = [keptId];
+    await rename("Other 1");
+    await rename("Other 2");
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
+    screen.getByText(`Found ${renamedId}`);
+
+    openUrl("/library/task?archived=true");
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await vi.waitFor(() =>
+      expect(screen.queryByText(`Found ${renamedId}`)).toBeNull()
+    );
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(1);
+    expect(row.isConnected).toBe(true);
+  });
+
+  it("does not run on return when nothing changed", async () => {
+    contextZone.setVisibleLayers(PAGE_LAYERS);
+    openUrl("/library/task?archived=true&page=task");
+    await untilQuiet();
+    openUrl("/library/task?archived=true");
+    contextZone.setVisibleLayers(BASE_LAYERS);
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(0);
+    screen.getByText(`Found ${renamedId}`);
+  });
+
+  it("drops a renamed task beside the open page, and shares a search between saves", async () => {
+    let finishSearch = () => {};
+    slowSearches = new Promise((resolve) => (finishSearch = resolve));
+    await rename("Other 1");
+    await vi.waitFor(() => expect(searches).toBe(1));
+    await rename("Other 2");
+    await rename("Other 3");
+    foundIds = [keptId];
+    finishSearch();
+    await vi.waitFor(() =>
+      expect(screen.queryByText(`Found ${renamedId}`)).toBeNull()
+    );
+    await untilQuiet(SEARCH_DELAY_MS);
+    expect(searches).toBe(2);
+    screen.getByText(`Found ${keptId}`);
+  });
+});

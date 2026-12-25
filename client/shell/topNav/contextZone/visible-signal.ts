@@ -22,11 +22,13 @@ type VisibleSignalOptions = {
 /**
  * Runs `run` once DataFn has handled every change made before this call. It
  * handles them in the next frame, or after 16 ms in a hidden browser tab, so
- * this waits just as long and then for the next task.
+ * this waits just as long and then for the next task. `onFrame` runs in that
+ * frame, before a later change can be heard of.
  */
-function afterDatafnFrame(run: () => void) {
+function afterDatafnFrame(run: () => void, onFrame?: () => void) {
   let cancel = () => {};
   const next = () => {
+    onFrame?.();
     const timer = setTimeout(run);
     cancel = () => clearTimeout(timer);
   };
@@ -54,6 +56,29 @@ function changedResources(event: ChangeEvent) {
   const context = event.context as
     { resources?: string[]; reclonedResources?: string[] } | undefined;
   return [...(context?.resources ?? []), ...(context?.reclonedResources ?? [])];
+}
+
+/**
+ * Calls `onChange` for every change of `resources`, saved here or synced, and
+ * returns how to stop. It listens again on every new client, because each has
+ * its own events.
+ */
+export function subscribeToChanges(
+  resources: readonly string[],
+  onChange: (event: ChangeEvent) => void
+) {
+  let stopEvents = () => {};
+  const stopClient = datafn.subscribeClient((client) => {
+    stopEvents();
+    stopEvents = client.subscribe((event) => {
+      if (changedResources(event).some((x) => x && resources.includes(x)))
+        onChange(event);
+    });
+  });
+  return () => {
+    stopClient();
+    stopEvents();
+  };
 }
 
 /**
@@ -200,18 +225,23 @@ export function signalWhileVisible<T>(
   /**
    * Marks a change that DataFn has yet to read. It starts that read in the
    * next frame, or after the read in flight, whose end `receive` hears of. A
-   * read that DataFn does not report stays due until its value arrives.
+   * read that DataFn does not report stays due until its value arrives, and
+   * counts as running from that frame on: a change heard of right after it
+   * already waits behind the read.
    */
   function expectRead(isRecordRead: boolean) {
     clearReadDue();
     isReadDue = true;
     isRecordReadDue = isRecordRead;
     if (isReading()) return;
-    cancelReadDue = afterDatafnFrame(() => {
+    const markRecordRead = () => {
       if (isRecordReadDue && !isReading()) isRecordReadRunning = true;
-      else if (queuedRead) expectRead(true);
+    };
+    cancelReadDue = afterDatafnFrame(() => {
+      if (isRecordReadDue && !isReading()) return;
+      if (queuedRead) expectRead(true);
       else clearReadDue();
-    });
+    }, markRecordRead);
   }
 
   /** Queues a change behind the running record read. */
@@ -319,22 +349,6 @@ export function signalWhileVisible<T>(
     }
   }
 
-  /** Listens for changes, again on every new client: each has its own events. */
-  function listenForChanges() {
-    let stopEvents = () => {};
-    const stopClient = datafn.subscribeClient((client) => {
-      stopEvents();
-      stopEvents = client.subscribe((event) => {
-        if (changedResources(event).some((x) => x && resources.includes(x)))
-          onChange(event);
-      });
-    });
-    return () => {
-      stopClient();
-      stopEvents();
-    };
-  }
-
   /**
    * Follows the query while visible and returns how to stop. Stopping reports
    * the end of a catch-up a microtask later, because a view that swaps its
@@ -343,7 +357,7 @@ export function signalWhileVisible<T>(
   function start() {
     isShown = get(isVisible);
     if (isShown) follow();
-    const stopChanges = listenForChanges();
+    const stopChanges = subscribeToChanges(resources, onChange);
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;

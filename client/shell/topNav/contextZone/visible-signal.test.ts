@@ -413,6 +413,25 @@ describe("a change that DataFn reads record by record", () => {
     }
   );
 
+  it("queues a change made in the frame that starts the read", async () => {
+    const view = follow(rows("a"));
+    view.change(recordSaved);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    view.change(recordSaved);
+    await nextFrame();
+    view.source.emit(rows("first read"));
+    await nextFrame();
+    await nextFrame();
+    view.change({ ...nodeSaved, action: "insert", ids: ["node:b"] });
+    await nextFrame();
+    await nextFrame();
+    view.isVisible.set(false);
+    expect(view.source.readers.size).toBe(0);
+    view.isVisible.set(true);
+    await nextFrame();
+    expect(view.source.readers.size).toBe(1);
+  });
+
   it("counts a change made just after the queued read could start", async () => {
     const view = follow(rows("a"));
     view.change(recordSaved);

@@ -83,7 +83,8 @@
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import {
     canReadLaterPages,
-    signalWhileVisible
+    signalWhileVisible,
+    subscribeToChanges
   } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
@@ -129,6 +130,8 @@
   let isInSelectionMode = $state(false);
   let isSearchOutdated = false;
   let isSearchPageDue = false;
+  let runningSearches = 0;
+  let lastSearch = 0;
   let isShowSearchBar = $state(false);
   let bulkEditChangeUnsub = $state<(() => void) | undefined>(undefined);
   const isSearchActive = $derived(Boolean(searchQuery.trim()));
@@ -358,8 +361,15 @@
       if (isRefreshNeeded) await refresh();
     });
 
+    const stopChanges = subscribeToChanges([Resource.task], () => {
+      if (isArchivedFilterSelected && isSearchActive)
+        refresh({ isInPlace: true });
+    });
+
     return () => {
       pageSub();
+      stopChanges();
+      isSearchOutdated = false;
     };
   });
 
@@ -374,17 +384,19 @@
   $effect(() => {
     if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
     const isPagination = !isSearchOutdated;
+    isSearchOutdated = false;
     untrack(() => {
       if (isSearchActive) refresh({ isPagination, isInPlace: true });
+      else isSearchPageDue = false;
     });
-    isSearchOutdated = false;
-    isSearchPageDue = false;
   });
 
   /**
    * Reloads the list, or loads its next page. A search waits while the list is
    * covered. With `isInPlace` it keeps its results until the new ones arrive:
-   * as many as it shows, and the next page if that is due too.
+   * as many as it shows, and the next page if that is due too. Such a search
+   * runs after the ones in flight, so several changes share one, and yields to
+   * a newer search.
    */
   async function refresh(params?: {
     isPagination?: boolean;
@@ -402,6 +414,17 @@
       else isSearchOutdated = true;
       return;
     }
+    const isReplay = Boolean(params?.isInPlace && !params.isPagination);
+    if (isReplay && runningSearches > 0) {
+      isSearchOutdated = true;
+      return;
+    }
+    if (!params?.isPagination) {
+      isSearchOutdated = false;
+      lastSearch += 1;
+    }
+    const currentSearch = lastSearch;
+    runningSearches += 1;
     try {
       const isKeepingResults = params?.isInPlace && tasks.length > 0;
       if (!params?.isPagination && !isKeepingResults) {
@@ -416,6 +439,7 @@
             ? Math.max(50, tasks.length + (isSearchPageDue ? 50 : 0))
             : 50
           : undefined;
+      isSearchPageDue = false;
       let result = await queryTasks({
         filters: taskQuery.filters,
         temporal: taskQuery.temporal,
@@ -423,6 +447,7 @@
         limit,
         offset: params?.isPagination ? tasks.length : undefined
       });
+      if (isReplay && currentSearch !== lastSearch) return;
       if (isValidArray(result)) {
         result = normalizeTasks(result);
         if (params?.isPagination)
@@ -439,6 +464,10 @@
       isRefreshing = false;
       logger.error({ at: "TaskLibrary - refresh", e });
       toasts.error("Failed to refresh tasks. Please try again.");
+    } finally {
+      runningSearches -= 1;
+      if (isSearchOutdated && isSearchActive && $isVisible && !runningSearches)
+        refresh({ isInPlace: true });
     }
   }
 
