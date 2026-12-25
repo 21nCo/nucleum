@@ -22,6 +22,20 @@ const providerTables = Object.values(authfnTables)
   .map((table) => getTableConfig(table as PgTable))
   .filter((table) => table.name.startsWith(TABLE_PREFIX));
 
+/** Every route the provider can register, under AuthFn's base path. */
+const providerRoutes = [
+  ['GET', OAUTH_METADATA_PATH],
+  ['GET', OAUTH_AUTHORIZE_PATH],
+  ['POST', OAUTH_AUTHORIZE_PATH],
+  ['POST', OAUTH_TOKEN_PATH],
+  ['POST', OAUTH_REVOCATION_PATH],
+  ['POST', OAUTH_INTROSPECTION_PATH],
+  ['POST', OAUTH_REGISTRATION_PATH],
+  ['POST', OAUTH_DEVICE_AUTHORIZATION_PATH],
+  ['GET', OAUTH_DEVICE_VERIFICATION_PATH],
+  ['POST', OAUTH_DEVICE_VERIFICATION_PATH]
+];
+
 let harness: AccountTestHarness | undefined;
 
 afterEach(async () => {
@@ -65,8 +79,14 @@ describe('OAuth provider tables', () => {
     );
     const created = [...migration.matchAll(/CREATE TABLE IF NOT EXISTS "([^"]+)"/g)].map((match) => match[1]);
     expect(created.sort()).toEqual(providerTables.map((table) => table.name).sort());
-    const statements = migration.replace(/^--.*\n/gm, '').split('--> statement-breakpoint').map((part) => part.trim());
+    const statements = migration
+      .replace(/^(?:--[^\n]*\n)*/, '')
+      .split('--> statement-breakpoint')
+      .map((part) => part.trim());
+    const indexes = providerTables.flatMap((table) => table.indexes);
+    expect(statements).toHaveLength(providerTables.length + indexes.length);
     for (const statement of statements) {
+      expect(statement.match(/;/g)).toHaveLength(1);
       expect(statement).toMatch(
         /^CREATE (?:TABLE IF NOT EXISTS|(?:UNIQUE )?INDEX IF NOT EXISTS "[^"]+" ON) "nucleus_account_oauth_provider_/
       );
@@ -79,18 +99,16 @@ describe('OAuth provider routes', () => {
     expect(createAccountAuthPlugins().map((plugin) => plugin.name)).not.toContain(provider.name);
   });
 
-  it.each([
-    ['GET', OAUTH_METADATA_PATH],
-    ['GET', OAUTH_AUTHORIZE_PATH],
-    ['POST', OAUTH_AUTHORIZE_PATH],
-    ['POST', OAUTH_TOKEN_PATH],
-    ['POST', OAUTH_REVOCATION_PATH],
-    ['POST', OAUTH_INTROSPECTION_PATH],
-    ['POST', OAUTH_REGISTRATION_PATH],
-    ['POST', OAUTH_DEVICE_AUTHORIZATION_PATH],
-    ['GET', OAUTH_DEVICE_VERIFICATION_PATH],
-    ['POST', OAUTH_DEVICE_VERIFICATION_PATH]
-  ])('answers %s %s like a path that does not exist', async (method, path) => {
+  it('registers no handler for them in the AuthFn router', () => {
+    harness = createAccountTestHarness({ enableRateLimit: false });
+    const { router } = harness.services.auth;
+    expect(router.match('POST', '/auth/sign-in/password')).not.toBeNull();
+    for (const [method, path] of providerRoutes) {
+      expect(router.match(method, `/auth${path}`), `${method} ${path}`).toBeNull();
+    }
+  });
+
+  it.each(providerRoutes)('answers %s %s like a path that does not exist', async (method, path) => {
     harness = createAccountTestHarness({ enableRateLimit: false });
     for (const prefix of ['', '/auth']) {
       expect(await answer(method, `${prefix}${path}`)).toEqual(await answer(method, `${prefix}/no-such-route`));
