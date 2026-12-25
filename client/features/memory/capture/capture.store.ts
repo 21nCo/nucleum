@@ -174,6 +174,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** The latest recording being saved for each embed block. */
   private savingEmbedRecordings = new Map<IRecordId, IUnsavedRecording>();
 
+  /** The embed recorders that are recording right now, one token each. */
+  private runningEmbedRecordings = new Set<symbol>();
+
   /** Recordings given up while they were being saved. */
   private discardedRecordings = new WeakSet<Blob>();
 
@@ -652,6 +655,18 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     this.keepEmbedRecording(blockId);
   }
 
+  /**
+   * Holds the note while an embed is recording, since a save removes the
+   * recorder and with it the recording. Returns the function that ends the hold.
+   */
+  holdForRunningEmbedRecording() {
+    const recorder = Symbol();
+    this.runningEmbedRecordings.add(recorder);
+    return () => {
+      this.runningEmbedRecordings.delete(recorder);
+    };
+  }
+
   /** Whether the user gave up this recording while it was being saved. */
   isDiscardedRecording(data: Blob) {
     return this.discardedRecordings.has(data);
@@ -676,13 +691,14 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
-   * Whether an embed in the note has a recording that is not stored yet. One
-   * whose embed was deleted or filled with something else does not count,
-   * since the user can no longer reach it. An embed that still has the
-   * reference it had at the recording does count: that one did not resolve,
-   * so the embed still offers the recording.
+   * Whether an embed in the note has a recording that is not stored yet, also
+   * one that is still running. One whose embed was deleted or filled with
+   * something else does not count, since the user can no longer reach it. An
+   * embed that still has the reference it had at the recording does count:
+   * that one did not resolve, so the embed still offers the recording.
    */
   private hasUnsavedEmbedRecording() {
+    if (this.runningEmbedRecordings.size > 0) return true;
     const { body, unsavedEmbedRecordings } = this.get();
     if (!body || !("blocks" in body)) return false;
     return body.blocks.some((block) => {

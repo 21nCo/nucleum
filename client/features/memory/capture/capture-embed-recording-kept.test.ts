@@ -374,6 +374,43 @@ describe("a recording in a note that the store refused", () => {
     }
   );
 
+  it("holds the note while it is still running, until it is stored or discarded", async () => {
+    const recording = new Blob(["fake recording"]);
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    const embed = showEmbed(first);
+    mocks.finishedRecordings.push(recording);
+    await fireEvent.click(
+      await embed.view.findByRole("button", { name: "Record" })
+    );
+    await embed.press("Start");
+    await embed.view.findByRole("button", { name: "Finish" });
+    expect(await capture.save()).toBe(false);
+    expect(shownErrors()).toEqual([noteRefusal]);
+    expect(insertNodes).not.toHaveBeenCalled();
+
+    await fireEvent.click(embed.view.getByRole("button", { name: "Finish" }));
+    await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+    embed.unmount();
+    expect(await capture.save()).toBe(true);
+  });
+
+  it("no longer holds the note once a running one is given up", async () => {
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    const embed = showEmbed(first);
+    await fireEvent.click(
+      await embed.view.findByRole("button", { name: "Record" })
+    );
+    await embed.press("Start");
+    await embed.view.findByRole("button", { name: "Finish" });
+    expect(await capture.save()).toBe(false);
+
+    mocks.finishedRecordings.push(new Blob(["fake recording"]));
+    await goBack(embed);
+    await embed.view.findByRole("button", { name: "Record" });
+    await waitFor(async () => expect(await capture.save()).toBe(true));
+  });
+
   it("is not stored when it is discarded before its upload ends", async () => {
     let finishUpload = (_files: unknown) => {};
     upload.mockReturnValueOnce(

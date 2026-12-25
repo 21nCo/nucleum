@@ -48,6 +48,7 @@
   let isShowPreview = $state(false);
   let error = $state<string | undefined>(undefined);
   let isSavingRecording = false;
+  let isRecordingUnsaved = $state(false);
   const unsavedRecording = $derived.by(() => {
     if (accessPoint !== ResourceAccessPoint.MARKDOWN_EMBED) {
       return $captureStore.unsavedRecording;
@@ -57,6 +58,15 @@
       : undefined;
   });
   const currentColors: any = retrieveCurrentColors($appearance);
+
+  $effect(() => {
+    if (
+      isRecordingUnsaved &&
+      accessPoint === ResourceAccessPoint.MARKDOWN_EMBED
+    ) {
+      return captureStore.holdForRunningEmbedRecording();
+    }
+  });
 
   onDestroy(() => {
     cleanup();
@@ -74,6 +84,7 @@
       createWaveSurferForLiveVisualizer();
       record.startRecording().then(() => {
         recordingState = PlayActionState.RUNNING;
+        isRecordingUnsaved = true;
       });
     }, 10);
   }
@@ -104,6 +115,7 @@
       wavesurfer.destroy();
     }
     recordingState = PlayActionState.NOT_STARTED;
+    isRecordingUnsaved = false;
     url = "";
     blobRefernce = null;
     isShowPreview = false;
@@ -179,6 +191,7 @@
       cleanup();
     } finally {
       isSavingRecording = false;
+      isRecordingUnsaved = false;
     }
   }
 
