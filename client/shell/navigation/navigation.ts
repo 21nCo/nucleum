@@ -699,8 +699,10 @@ export const navigation = {
     !!event?.shiftKey && !event.metaKey && !event.ctrlKey,
   /**
    * Opens a resource in `accessMode`, or selects it when no mode is given.
-   * In portrait layout, beside modes become page mode before `searchParams`
-   * are applied.
+   * `BESIDE_BASE` becomes `BESIDE_PAGE` when the `replaceId` record is open as
+   * the page or, without `replaceId`, when any page is open. In portrait
+   * layout, both beside modes then become page mode before `searchParams` are
+   * applied.
    * Reopening the open page in its own history entry, such as selecting it in
    * the navigator, keeps the record of where a full screen open came from.
    */
