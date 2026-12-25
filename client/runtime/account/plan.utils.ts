@@ -1,7 +1,17 @@
 import { PlanStatus, PlanType, BillingCycle, type IUserPlan } from "@nucleum/schema/account/subscription";
+import type { EntitledUserPlan } from "@nucleum/client/runtime/account/billfn-plan";
 
-/** Evaluates existing subscription eligibility rules without UI dependencies. */
-export function determineIfPlanIsActive(plan: IUserPlan) {
+/** A plan that carries the server's entitlement status when BillFn supplied it. */
+type PlanWithOptionalEntitlement = IUserPlan &
+  Partial<Pick<EntitledUserPlan, "entitlementStatus">>;
+
+/**
+ * Evaluates existing subscription eligibility rules without UI dependencies.
+ * An entitlement the server reports as inactive is never active, whatever the
+ * plan's own status says.
+ */
+export function determineIfPlanIsActive(plan: PlanWithOptionalEntitlement) {
+  if (plan.entitlementStatus === "inactive") return false;
   if (plan.plan === PlanType.TRIAL && plan.trialPlan?.expiry) {
     const isExpired =
       new Date(plan.trialPlan.expiry).getTime() < new Date().getTime();
@@ -18,7 +28,7 @@ export function determineIfPlanIsActive(plan: IUserPlan) {
 }
 
 /** Evaluates existing subscription eligibility rules without UI dependencies. */
-export function determineIfActiveSubscriber(plan: IUserPlan) {
+export function determineIfActiveSubscriber(plan: PlanWithOptionalEntitlement) {
   const isActive = determineIfPlanIsActive(plan);
   if (!isActive) return false;
   if (plan.plan === PlanType.CLOUD_SYNC || plan.plan === PlanType.NUCLEUS) {
