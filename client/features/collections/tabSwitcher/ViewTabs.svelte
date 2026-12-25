@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import { hoverable } from "@21n/ui/actions/hover.action";
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
   import type { ISelectValue } from "@21n/ui/elements/select/select.type";
@@ -33,7 +35,7 @@
 <div class="flex flex-1 min-w-0 mo:w-full mo:pb-1 overflow-x-auto gap-3">
   {#each tabs as option (option.value)}
     <CustomColorPropagator color={option.color} class="flex whitespace-nowrap">
-      <button
+      <UnstyledButton
         class={cn(
           "flex gap-2 items-center justify-center border rounded-md px-3 py-1 min-w-16 text-b2",
           !option.color && {
@@ -48,9 +50,9 @@
               selected !== option.value && hoveredItem !== option.value
           }
         )}
-        use:hoverable={{
+        {@attach fromAction(hoverable, () => ({
           onHover: (isHovered) => onTabHover(option.value, isHovered)
-        }}
+        }))}
         onclick={() => {
           selected = option.value;
           onSelect?.(
@@ -70,7 +72,7 @@
             />
           {/if}
         </span>
-      </button>
+      </UnstyledButton>
     </CustomColorPropagator>
   {/each}
 </div>

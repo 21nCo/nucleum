@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { Size } from "@21n/ui/elements/size.enum";
@@ -33,7 +34,7 @@
 
 <div class="flex flex-col items-start w-full gap-2">
   <FormControlLabel props={{ label: "Properties" }} />
-  <button
+  <UnstyledButton
     class="flex justify-center items-center w-full border border-brs3 rounded-md h-11 text-base"
     onclick={() => {
       requireCommandHost().runAction(
@@ -55,7 +56,7 @@
         ? `Edit properties (${$propertyEditorStore.properties.length})`
         : "Add properties"}
     </span>
-  </button>
+  </UnstyledButton>
 </div>
 {#if resource === Resource.node}
   <SwitchInput
