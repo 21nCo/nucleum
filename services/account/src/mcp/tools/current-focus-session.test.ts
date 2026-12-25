@@ -358,8 +358,8 @@ describe(toolName, () => {
     afterEach(() => isolated.services.close());
 
     describe.each(['pointron', 'nucleum'] as const)('%s running sessions', (app) => {
-      const countdown = { type: 'COUNTDOWN', start: startedAt, end: undefined, plannedDuration: 1500, expectedDuration: 1500 };
-      const countup = { type: 'COUNTUP', start: Date.parse(startedAt), end: undefined, plannedDuration: 0, expectedDuration: null };
+      const countdown = { type: 'COUNTDOWN', start: startedAt, end: undefined, plannedDuration: 1500, expectedDuration: 1500, storedItems: undefined };
+      const countup = { type: 'COUNTUP', start: Date.parse(startedAt), end: undefined, plannedDuration: 0, expectedDuration: null, storedItems: undefined };
 
       it.each([
         { ...countdown, name: 'matching countdown', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
@@ -370,7 +370,7 @@ describe(toolName, () => {
         { ...countup, name: 'matching open-ended timer', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'legacy items without a session ID', itemSessionId: undefined, expectedIds: null },
         { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null },
-        { ...countdown, name: 'encrypted focus items', storedItems: encryptedValue, expectedIds: null }
+        { ...countdown, name: 'encrypted focus items', itemSessionId: undefined, storedItems: encryptedValue, expectedIds: null }
       ])('returns the session with $name', async ({ itemSessionId, storedItems, expectedIds, expectedDuration, type, start, end, plannedDuration }) => {
         await seedKv(sessionKey, { ...running, type, start, end, plannedDuration }, owner, handle);
         const list = { items: [{ id: 'task:test' }], removedItems: [{ id: 'task:removed' }] };
