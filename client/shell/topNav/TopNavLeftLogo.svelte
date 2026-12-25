@@ -60,6 +60,7 @@
 
 <button
   data-testid="topnav-account-settings"
+  data-drawer-focus-fallback
   class={cn(
     "chrome-joins-below group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-chrome-line app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
     !action && {

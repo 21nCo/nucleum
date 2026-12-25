@@ -198,11 +198,13 @@
    * inert, so they take no focus or pointer input; the popover containers stay
    * live for the popovers the drawer opens. Focus enters the drawer and, on
    * close, returns to the opener or, when the opener is gone, to the modal
-   * left on front or else the first control of the app. The toasts raised above
-   * the modal layer share the drawer's scope. Keys from the drawer and its popovers reach their own
-   * handlers first; then Tab cycles through them unless a control handled it,
-   * and keys other than `Escape` stop before document and window listeners.
-   * Keys from outside them are blocked, and Tab is pulled back in.
+   * left on front, else to the control marked `data-drawer-focus-fallback` (the
+   * Account & settings button), else to the first control of the app that takes
+   * focus. The toasts raised above the modal layer share the drawer's scope.
+   * Keys from the drawer and its popovers reach their own handlers first; then
+   * Tab cycles through them unless a control handled it, and keys other than
+   * `Escape` stop before document and window listeners. Keys from outside them
+   * are blocked, and Tab is pulled back in.
    */
   function isolateDrawer(node: HTMLElement) {
     const trap = trapFocus(node);
@@ -270,11 +272,20 @@
           const hasOpener = opener?.isConnected && opener !== document.body;
           if (hasOpener || isFocusKept) return;
           const front = resolveModalOnFront();
-          const scopes =
-            front instanceof HTMLElement
-              ? [front]
-              : inertApp.filter((element) => element.isConnected);
-          (scopes.flatMap(focusableElements)[0] ?? front)?.focus();
+          const frontModal = front instanceof HTMLElement ? front : undefined;
+          const scopes = frontModal
+            ? [frontModal]
+            : inertApp.filter((element) => element.isConnected);
+          const controls = scopes.flatMap(focusableElements);
+          const settingsButton = frontModal
+            ? undefined
+            : controls.find((control) =>
+                control.hasAttribute("data-drawer-focus-fallback")
+              );
+          for (const target of [settingsButton, ...controls, frontModal]) {
+            target?.focus();
+            if (target && document.activeElement === target) break;
+          }
         });
       }
     };
