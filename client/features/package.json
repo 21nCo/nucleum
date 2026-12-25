@@ -145,6 +145,7 @@
     "./records/EditableTopBarTitle.svelte": "./records/EditableTopBarTitle.svelte",
     "./records/reported-save-error": "./records/reported-save-error.ts",
     "./records/resource-menu": "./records/resource-menu.ts",
+    "./records/title-rename": "./records/title-rename.ts",
     "./records/overview/OverviewSection.svelte": "./records/overview/OverviewSection.svelte",
     "./records/identity/ResourceIdentity.svelte": "./records/identity/ResourceIdentity.svelte",
     "./records/identity/StarredMark.svelte": "./records/identity/StarredMark.svelte",

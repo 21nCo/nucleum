@@ -11,7 +11,8 @@ import {
 } from "../../utils/resource-matrix";
 import {
   blockExternalAuthRequests,
-  openNodesLibrary
+  openNodesLibrary,
+  readNodeLabels
 } from "../memory-test-helpers";
 
 let e2eSeed: E2ESeed;
@@ -446,6 +447,16 @@ test.describe("nodes - context menu (from library, from record page) @context-me
       await expect(page.getByTestId("node-context-title")).toHaveText(
         `${nodeName} new`
       );
+
+      await expect
+        .poll(() => readNodeLabels(page), {
+          message: "the new note title is stored"
+        })
+        .toContain(`${nodeName} new`);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(bodyTitle).toHaveText(`${nodeName} new`, {
+        timeout: 15_000
+      });
     });
 
     test("Star node from record page context menu", async ({ page }) => {

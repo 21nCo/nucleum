@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
 import {
+  isMediaTitlePanelShown,
   isNodeRightPanelShown,
   isNodeTocInline,
   isNodeSidePanelOpen,
@@ -72,5 +73,27 @@ describe("isNodeTocInline", () => {
     expect(isNodeTocInline(1600)).toBe(true);
     expect(isNodeTocInline(1599)).toBe(false);
     expect(isNodeTocInline(1799, 18)).toBe(false);
+  });
+});
+
+describe("isMediaTitlePanelShown", () => {
+  const renaming = {
+    isConstrainedWidth: false,
+    isInEditMode: true,
+    isTitleInTopBar: false,
+    isRightPanelShown: true,
+    panel: ResourcePanelType.OVERVIEW as string | undefined
+  };
+
+  it.each<[string, Partial<typeof renaming>, boolean]>([
+    ["in the narrow layout", { isConstrainedWidth: true, isInEditMode: false }, true],
+    ["renamed with the right panel hidden", { isRightPanelShown: false }, true],
+    ["renamed beside another view", { panel: ResourcePanelType.LINKS }, true],
+    ["renamed beside its overview", {}, false],
+    ["renamed beside its first view", { panel: undefined }, false],
+    ["renamed in the top bar", { isTitleInTopBar: true, isRightPanelShown: false }, false],
+    ["not renamed", { isInEditMode: false, isRightPanelShown: false }, false]
+  ])("for media %s", (_name, state, isShown) => {
+    expect(isMediaTitlePanelShown({ ...renaming, ...state })).toBe(isShown);
   });
 });

@@ -6,6 +6,17 @@
   import FullScreenCloseButton from "@nucleum/shell/navigation/components/FullScreenCloseButton.svelte";
   import NodeBirdView from "@nucleum/features/memory/node/birdView/NodeBirdView.svelte";
   import MediaNodeCwTitlePanel from "../MediaNodeCwTitlePanel.svelte";
+  import { page } from "$app/stores";
+  import { isFullScreenPage } from "@nucleum/shell/navigation/navigation";
+  import {
+    contextZone,
+    isResourceInContextZone
+  } from "@nucleum/shell/topNav/contextZone/context-zone";
+  import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
+  import { rightPanelCollapsed } from "@nucleum/features/records/right-panel-collapse";
+  import { isMediaTitlePanelShown } from "@nucleum/features/memory/node/node-layout";
+  import { cn } from "@21n/ui/environment/presentation";
+  import view from "@21n/ui/environment/view.store";
   let {
     node,
     accessMode = undefined,
@@ -18,17 +29,46 @@
     nodeView?: NodeView;
     isConstrainedWidth?: boolean;
   } = $props();
+  const isContextZoneHosted = contextZone.isHosted;
+  /** Shown inside another page, such as an item opened in a space. */
+  const isInPlaceView = isInPlaceResource();
+  const isTitlePanelShown = $derived(
+    isMediaTitlePanelShown({
+      isConstrainedWidth,
+      isInEditMode: !!$node?.isInEditMode,
+      isTitleInTopBar: isResourceInContextZone(
+        $isContextZoneHosted,
+        $view,
+        accessMode,
+        isInPlaceView
+      ),
+      isRightPanelShown:
+        nodeView !== NodeView.BIRD &&
+        !$rightPanelCollapsed &&
+        !isFullScreenPage($node?.id, $page.url.searchParams),
+      panel: $node?.panel
+    })
+  );
 </script>
 
 {#if $node}
-  <div class="relative flex flex-col cw:flex-col-reverse w-full h-full">
+  <div
+    class={cn("relative flex w-full h-full", {
+      "flex-col cw:flex-col-reverse": isConstrainedWidth || !isTitlePanelShown,
+      "flex-col-reverse": !isConstrainedWidth && isTitlePanelShown
+    })}
+  >
     {#if nodeView === NodeView.BIRD}
       <NodeBirdView {node} />
     {:else}
       <MediaContent {node} {accessMode} {isConstrainedWidth} />
     {/if}
-    {#if isConstrainedWidth}
-      <MediaNodeCwTitlePanel {node} {accessMode} />
+    {#if isTitlePanelShown}
+      <MediaNodeCwTitlePanel
+        {node}
+        {accessMode}
+        isTopRightCovered={!isConstrainedWidth && $rightPanelCollapsed}
+      />
     {/if}
     {#if (accessMode === AccessMode.BESIDE_BASE || accessMode === AccessMode.BESIDE_PAGE) && !$node.panel}
       <FullScreenCloseButton {accessMode} isFloat={true} />
