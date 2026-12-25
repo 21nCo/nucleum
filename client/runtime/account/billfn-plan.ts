@@ -1,3 +1,4 @@
+import { toDateValue } from "@21n/shared-utils/datetime/date-arithmetic";
 import type { BillFnClient } from "@billfn/client";
 import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
 import {
@@ -79,7 +80,7 @@ export function mapEntitlementsToUserPlan(
     throw new Error(`Unknown BillFn plan key: ${entitlements.planKey}`);
   }
 
-  const expiresAt = toDate(entitlements.expiresAt);
+  const expiresAt = toDateValue(entitlements.expiresAt);
   const entitlement = {
     entitlementStatus: entitlements.status,
     entitlementExpiresAt: expiresAt
@@ -141,14 +142,10 @@ function mapSubscription(
     price?.kind === "subscription" && !subscription.autoRenew;
   return {
     cycle: price && BILLING_CYCLES[price.interval],
-    paymentDate: toDate(subscription.currentPeriodStart),
+    paymentDate: toDateValue(subscription.currentPeriodStart),
     provider: PAYMENT_PROVIDERS[subscription.provider],
     isAutoRenew: subscription.autoRenew,
     isCancelled,
     ...(isCancelled && { status: PlanStatus.CANCELLED })
   };
-}
-
-function toDate(value: string | null | undefined): Date | undefined {
-  return value ? new Date(value) : undefined;
 }
