@@ -152,6 +152,15 @@ function generateSeedStore(): IActiveCapture {
 
 export type IActiveCaptureStore = InstanceType<typeof ActiveCaptureStore>;
 
+/** The capture store of an embed: the one of the note it is in, or of the Capture it is written in. */
+export function resolveEmbedCaptureStore(
+  nodeId: IRecordId | undefined,
+  captureId: IRecordId | undefined
+): IActiveCaptureStore | undefined {
+  const id = nodeId ? nodeId + "capture" : captureId;
+  return id ? ActiveCaptureStore.resolve(id as IRecordId) : undefined;
+}
+
 /** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
 function assertDraftWritten(result: unknown) {
   if (!result) return;
@@ -1189,11 +1198,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   };
 
   /**
-   * Saves a finished recording as an audio note. One the store refuses is kept
-   * for another try: with `embedBlockId` for that embed block, else for the
-   * whole Capture. A newer recording of the same block takes the place of an
-   * earlier one, and one discarded during its save is neither kept nor
-   * returned.
+   * Saves a finished recording as an audio note. With `embedBlockId`, one that
+   * could not be converted, uploaded or stored is kept for another try in that
+   * embed block. Otherwise only one the store refuses is kept, for the whole
+   * Capture. A newer recording of the same block takes the place of an earlier
+   * one, and one discarded during its save is neither kept nor returned. The
+   * thumbnail may still be in the making, so the recording can be discarded
+   * from the moment it is finished.
    */
   async saveAudioRecording(
     data: Blob,
@@ -1203,16 +1214,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       isEmbedContext?: boolean;
       embedBlockId?: IRecordId;
       creationContext?: IRecordId;
-      thumbnailBlob?: Blob;
+      thumbnailBlob?: Blob | Promise<Blob | undefined>;
       source?: CaptureSaveSource;
     }
   ) {
     const embedBlockId = params?.embedBlockId;
-    const recording: IUnsavedRecording = {
-      data,
-      duration,
-      thumbnailBlob: params?.thumbnailBlob
-    };
+    const recording: IUnsavedRecording = { data, duration };
     if (embedBlockId) {
       recording.embeddedId = this.resolveEmbeddedId(embedBlockId);
       this.savingEmbedRecordings.set(embedBlockId, recording);
@@ -1222,6 +1229,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.savingEmbedRecordings.get(embedBlockId) === recording;
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
+      recording.thumbnailBlob = await params?.thumbnailBlob;
+      if (this.isDiscardedRecording(data)) return;
       const contentType = "audio/wav";
       const wavData = await convertWebMToWav(data);
       const id = generateResourceId(Resource.node);
@@ -1234,10 +1243,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         `${fileName}.wav`,
         wavData,
         {
-          thumbnailBlob: params?.thumbnailBlob
+          thumbnailBlob: recording.thumbnailBlob
         }
       );
-      if (!result) return;
+      if (!result) {
+        if (embedBlockId) throw new Error("The recording was not uploaded");
+        return;
+      }
       const fileId = result[0].id;
       const location = await resolveLocation();
       const metadata = await parseMetadata(
@@ -1283,15 +1295,14 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       });
       return this.isDiscardedRecording(data) ? undefined : result2?.[0];
     } catch (error) {
-      if (error instanceof NoteNotStoredError) {
-        if (this.isDiscardedRecording(data)) return;
-        if (embedBlockId) {
-          if (isLatestInEmbed()) {
-            this.keepEmbedRecording(embedBlockId, recording);
-          }
-        } else if (!params?.isEmbedContext) {
-          this.update((prev) => ({ ...prev, unsavedRecording: recording }));
-        }
+      if (this.isDiscardedRecording(data)) return;
+      if (isLatestInEmbed()) {
+        this.keepEmbedRecording(embedBlockId!, recording);
+      } else if (
+        !params?.isEmbedContext &&
+        error instanceof NoteNotStoredError
+      ) {
+        this.update((prev) => ({ ...prev, unsavedRecording: recording }));
       }
       throw error;
     } finally {

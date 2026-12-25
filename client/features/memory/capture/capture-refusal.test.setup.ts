@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@nucleum/shared-state/files/file-upload", () => ({
   fileUpload: { uploadFileV2: mocks.upload },
-  isUploadFailureShown: () => false
+  isUploadFailureShown: vi.fn(() => false)
 }));
 vi.mock("@nucleum/features/memory/capture/capture-location", () => ({
   resolveLocation: vi.fn(async () => undefined)

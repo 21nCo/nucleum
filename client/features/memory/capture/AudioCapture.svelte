@@ -18,8 +18,13 @@
   import type { IUnsavedRecording } from "@nucleum/features/memory/capture/capture.type";
   import InlineErrorMessage from "@21n/ui/elements/text/InlineErrorMessage.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
+  import {
+    confirmationNotification,
+    toasts
+  } from "@nucleum/shared-state/notifications/notification.store";
+  import { isUploadFailureShown } from "@nucleum/shared-state/files/file-upload";
   import { cn } from "@21n/ui/environment/presentation";
+  import { logger } from "@nucleum/client/runtime/logging/logger";
 
   let {
     captureStore,
@@ -32,7 +37,7 @@
     captureStore: IActiveCaptureStore;
     accessPoint?: ResourceAccessPoint;
     creationContext?: IRecordId | undefined;
-    /** Embed block the recording is made in; the capture store keeps a refused recording under it. */
+    /** Embed block the recording is made in; the capture store keeps a recording it could not save under it. */
     embedBlockId?: IRecordId | undefined;
     onSaved?: ((result: any) => void) | undefined;
     onClear?: (() => void) | undefined;
@@ -159,15 +164,27 @@
     });
   }
 
+  /**
+   * An embed hands its recording over before the waveform image is ready, so a
+   * discard in between reaches it. Capture waits for the image, since its save
+   * removes the waveform.
+   */
   async function onFinish() {
+    const data = blobRefernce;
+    const duration = recordingDuration;
+    const waveForm = resolveWaveFormBlob();
     await saveRecording({
-      data: blobRefernce,
-      duration: recordingDuration,
-      thumbnailBlob: await resolveWaveFormBlob()
+      data,
+      duration,
+      thumbnailBlob: embedBlockId ? waveForm : await waveForm
     });
   }
 
-  async function saveRecording(recording: IUnsavedRecording) {
+  async function saveRecording(
+    recording: Omit<IUnsavedRecording, "thumbnailBlob"> & {
+      thumbnailBlob?: Blob | Promise<Blob | undefined>;
+    }
+  ) {
     if (isSavingRecording) return;
     if (
       embedBlockId &&
@@ -192,7 +209,11 @@
       if (result || !unsavedRecording) onSaved?.(result);
     } catch (error) {
       const message = "Recording not saved. Keep this open and try again.";
-      if (!captureStore.reportNoteNotStored(error, message)) throw error;
+      if (!captureStore.reportNoteNotStored(error, message)) {
+        if (!embedBlockId) throw error;
+        logger.error({ at: "AudioCapture.saveRecording", error });
+        if (!isUploadFailureShown(error)) toasts.error(message);
+      }
       cleanup();
     } finally {
       isSavingRecording = false;

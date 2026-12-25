@@ -53,7 +53,9 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
+  import { resolveEmbedCaptureStore } from "@nucleum/features/memory/capture/capture.store";
   const nodeContext = getContext<any>(Context.NODE);
+  const captureContext = getContext<any>(Context.CAPTURE);
   const contentContext = getContext<any>(Context.CONTENT);
   let {
     id,
@@ -84,6 +86,25 @@
   let isEditingTitle = $state(false);
   let titleInputValue = $state("");
   let titleInputRef: TextInput | undefined;
+
+  const captureStore = $derived(
+    body?.subType === NodeType.AUDIO && !$mdStore.params?.isReadOnly
+      ? resolveEmbedCaptureStore(nodeContext?.id, captureContext?.id)
+      : undefined
+  );
+
+  /**
+   * Whether a recording made here while the audio did not resolve is still not
+   * saved. It is shown in place of that audio, so it can be saved or discarded.
+   * Only a Capture knows what the embed referred to at the recording.
+   */
+  const isRecordingKept = $derived.by(() => {
+    const recording = $captureStore?.unsavedEmbedRecordings?.[id];
+    return Boolean(
+      recording &&
+      (nodeContext?.id || recording.embeddedId === (body?.id || undefined))
+    );
+  });
 
   const titleNotRequiredTypes = [NodeType.KINDLE_BOOK];
   const resizableTypes = [
@@ -343,7 +364,7 @@
   }
 </script>
 
-{#if body.id && _mediaBlock && !isLoading}
+{#if body.id && _mediaBlock && !isLoading && !isRecordingKept}
   {#key refreshId}
     <button
       class={cn("flex flex-col w-full", {

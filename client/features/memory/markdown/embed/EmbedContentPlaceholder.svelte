@@ -28,7 +28,7 @@
   import { getContext } from "svelte";
   import view from "@21n/ui/environment/view.store";
   import {
-    ActiveCaptureStore,
+    resolveEmbedCaptureStore,
     type IActiveCaptureStore
   } from "@nucleum/features/memory/capture/capture.store";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
@@ -38,13 +38,9 @@
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   const nodeContext = getContext<any>(Context.NODE);
   const captureContext = getContext<any>(Context.CAPTURE);
-  const captureStore = $derived.by<IActiveCaptureStore | undefined>(() => {
-    if (!nodeContext?.id && !captureContext?.id) return undefined;
-    const id = nodeContext?.id
-      ? nodeContext?.id + "capture"
-      : captureContext?.id;
-    return ActiveCaptureStore.resolve(id);
-  });
+  const captureStore = $derived<IActiveCaptureStore | undefined>(
+    resolveEmbedCaptureStore(nodeContext?.id, captureContext?.id)
+  );
   let {
     blockId = undefined,
     linkInputValue = $bindable(""),

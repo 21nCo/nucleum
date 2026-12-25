@@ -19,12 +19,24 @@ import {
 const mocks = vi.hoisted(() => ({
   finishedRecordings: [] as Blob[],
   editorCaptureIds: [] as string[],
+  exportImage: vi.fn(),
+  storedNodes: undefined as
+    undefined | { query: () => unknown; signal: () => unknown },
   openDraft: undefined as undefined | ((draft: unknown) => void)
 }));
 
 vi.mock("$app/stores", async () => {
   const { readable } = await import("svelte/store");
   return { page: readable({ url: new URL("https://example.com/") }) };
+});
+vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
+  const datafn = new Proxy(original.datafn, {
+    get: (target, key) =>
+      (key === "node" && mocks.storedNodes) || Reflect.get(target, key)
+  });
+  return { ...original, datafn };
 });
 vi.mock("./web/WebCaptureModal.svelte", () => ({ default: () => ({}) }));
 vi.mock("./Writer.svelte", async () => {
@@ -52,7 +64,7 @@ vi.mock("wavesurfer.js", () => ({
   default: {
     create: () => ({
       registerPlugin: (plugin: unknown) => plugin,
-      exportImage: async () => [new Blob(["fake waveform"])],
+      exportImage: mocks.exportImage,
       destroy: () => undefined
     })
   }
@@ -96,9 +108,11 @@ vi.mock("@nucleum/shell/navigation/navigation", () => ({
 }));
 
 import { insertNodes, shownErrors, upload } from "./capture-refusal.test.setup";
+import { convertWebMToWav } from "@nucleum/client/runtime/audio/audio.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
+import { isUploadFailureShown } from "@nucleum/shared-state/files/file-upload";
 import {
   confirmationNotification,
   toasts
@@ -128,12 +142,18 @@ const embedBlock = (id: IRecordId) => ({
 });
 const refusal = () => new NoteNotStoredError({ ok: false });
 
-function showEmbed(id: IRecordId) {
+beforeEach(() => {
+  mocks.exportImage
+    .mockReset()
+    .mockResolvedValue([new Blob(["fake waveform"])]);
+});
+
+function showEmbed(id: IRecordId, embeddedId?: string) {
   const onUpdate = vi.fn();
   const { container, unmount } = render(EmbedContent, {
     props: {
       id,
-      body: embedBlock(id).body,
+      body: { ...embedBlock(id).body, id: embeddedId },
       mdStore: writable({ blocks: [], params: {} }),
       onUpdate
     } as never,
@@ -448,6 +468,131 @@ describe("a recording in a note that the store refused", () => {
 
     expect(insertNodes).not.toHaveBeenCalled();
     expect(shownErrors()).toEqual([]);
+  });
+
+  it("is never saved when it is discarded before its waveform is ready", async () => {
+    let finishWaveform = (_images: Blob[]) => {};
+    mocks.exportImage.mockReturnValueOnce(
+      new Promise((resolve) => (finishWaveform = resolve))
+    );
+    const next = new Blob(["fake two"]);
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake one"]));
+    expect(await capture.save()).toBe(false);
+    toasts.reset();
+    await goBack(embed);
+
+    let refuse = () => {};
+    insertNodes.mockReturnValueOnce(
+      new Promise((_resolve, reject) => (refuse = () => reject(refusal())))
+    );
+    await record(embed, next);
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    finishWaveform([new Blob(["fake waveform"])]);
+    await firstSaveEnd();
+    refuse();
+    await embed.view.findByText("Save");
+
+    expect(upload.mock.calls.map(([, , data]) => data)).toEqual([next]);
+    expect(capture.get().unsavedEmbedRecordings?.[first]?.data).toBe(next);
+    expect(shownErrors()).toEqual([recordingRefusal]);
+  });
+
+  it.each([
+    [
+      "its upload fails",
+      () => upload.mockRejectedValueOnce(new Error("fake")),
+      []
+    ],
+    [
+      "its upload returns no file",
+      () => upload.mockResolvedValueOnce(undefined),
+      [recordingRefusal]
+    ],
+    [
+      "its conversion fails",
+      () =>
+        vi.mocked(convertWebMToWav).mockRejectedValueOnce(new Error("fake")),
+      [recordingRefusal]
+    ]
+  ])(
+    "is offered again and holds the note when %s, and is stored once",
+    async (_when, fail, messages) => {
+      fail();
+      vi.mocked(isUploadFailureShown).mockReturnValueOnce(!messages.length);
+      const recording = new Blob(["fake recording"]);
+      const embed = showEmbed(first);
+      await record(embed, recording);
+      await embed.view.findByText("Save");
+      expect(shownErrors()).toEqual(messages);
+      expect(embed.onUpdate).not.toHaveBeenCalled();
+      expect(insertNodes).not.toHaveBeenCalled();
+      expect(await capture.save()).toBe(false);
+      expect(shownErrors()).toContain(noteRefusal);
+
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      await embed.press("Save");
+      await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+      expect(insertNodes).toHaveBeenCalledTimes(1);
+      expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+      expect(await capture.save()).toBe(true);
+    }
+  );
+
+  describe("in an embed whose earlier audio resolves again", () => {
+    const earlier = {
+      id: "node:earlier",
+      contentType: NodeType.AUDIO,
+      label: "Fake earlier audio"
+    };
+    beforeEach(() => {
+      mocks.storedNodes = {
+        query: async () => ({ data: [earlier] }),
+        signal: () => ({
+          get: () => [earlier],
+          subscribe: () => () => undefined
+        })
+      };
+      const body = { ...embedBlock(first).body, id: earlier.id };
+      capture.update((store) => ({
+        ...store,
+        body: { blocks: [{ ...embedBlock(first), body }] } as never
+      }));
+    });
+
+    afterEach(() => {
+      mocks.storedNodes = undefined;
+    });
+
+    it.each(["saved", "discarded"])(
+      "is still offered and can be %s",
+      async (end) => {
+        await expect(
+          capture.saveAudioRecording(new Blob(["fake"]), 3, {
+            isEmbedContext: true,
+            embedBlockId: first
+          })
+        ).rejects.toBeInstanceOf(NoteNotStoredError);
+        const embed = showEmbed(first, earlier.id);
+        await embed.view.findByText("Save");
+        expect(embed.view.queryByText(earlier.label)).toBeNull();
+        expect(await capture.save()).toBe(false);
+
+        insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+        if (end === "saved") {
+          await embed.press("Save");
+          await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+          const [event] = embed.onUpdate.mock.calls[0];
+          expect(event.detail.id).toBe(insertNodes.mock.calls.at(-1)?.[0].id);
+        } else {
+          await fireEvent.click(embed.view.getAllByRole("button")[0]);
+          await get(confirmationNotification)?.confirmAction?.callback?.();
+          await embed.view.findByText(earlier.label);
+          expect(embed.onUpdate).not.toHaveBeenCalled();
+        }
+        expect(await capture.save()).toBe(true);
+      }
+    );
   });
 
   it("holds the note in an embed whose earlier reference no longer resolves", async () => {
