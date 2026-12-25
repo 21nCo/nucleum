@@ -58,7 +58,7 @@ export const DEFAULT_UIFN_DARK_COLOR_SCHEME_ID =
   "colorscheme:clean_tidyblue_dark";
 
 const FALLBACK_COLOR_KEYS = [
-  "bgs1", "bgs2", "bgs3", "fgs1", "fgs2", "fgs3",
+  "bgs1", "bgs2", "bgs3", "fgs1", "fgs2",
   "brs2", "brs3", "aps1", "aps2", "ars1", "ars2",
   "ass1", "ass2", "ags1", "ags2"
 ] as const;
@@ -308,7 +308,7 @@ export function mapNucleumAppearanceToUifnPalette(
   const optionalRoles: ReadonlyArray<readonly Partial<ThemePalette>[]> = [
     [{ surface: bgs2, surfaceRaised: bgs2 }],
     [{ surfaceMuted: pick("bgs3") }],
-    [{ textMuted: pick("fgs3") }, { textMuted: pick("fgs2") }],
+    [{ textMuted: pick("fgs2") }],
     accentTextCandidates.map((accentText) => ({ accentText }))
   ];
   return optionalRoles.reduce<ThemePalette>(
