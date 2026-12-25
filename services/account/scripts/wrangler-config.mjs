@@ -372,12 +372,12 @@ export function resolveSecretsStoreId(config, environment) {
 /**
  * Returns a human-readable error when the environment's resolved Secrets Store
  * ID (after the `secretsStoreIdEnv` override) is missing or a `REPLACE_WITH_*`
- * placeholder, or null when the ID is usable or no secrets are configured.
+ * placeholder, or null when the ID is usable or the environment has no secrets.
  */
 export function missingSecretsStoreId(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  if (!config.secretsStore?.names || Object.keys(config.secretsStore.names).length === 0) return null;
+  if (Object.keys(secretNameTemplates(config, envConfig)).length === 0) return null;
   if (!isPlaceholder(storeId)) return null;
   const hint = envConfig.secretsStoreIdEnv ? `set ${envConfig.secretsStoreIdEnv} or ` : '';
   return `${environment}: ${hint}replace secretsStoreId (${storeId ?? 'missing'}) in services/account/config/environments.json`;
@@ -391,10 +391,7 @@ export function missingSecretsStoreId(config, environment) {
 export function secretStoreBindingsForEnvironment(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  const names = {
-    ...config.secretsStore?.names,
-    ...(interfacesRoutedByEdge(envConfig) ? { [INTERFACES_ROUTING_KEYRING]: INTERFACES_ROUTING_SECRET } : {})
-  };
+  const names = secretNameTemplates(config, envConfig);
   if (!storeId) return [];
   const omitted = new Set(envConfig.omitSecretsStoreBindings ?? []);
   return Object.entries(names)
@@ -404,6 +401,14 @@ export function secretStoreBindingsForEnvironment(config, environment) {
       storeId,
       secretName: renderSecretName(template, environment)
     }));
+}
+
+/** Secret name templates by binding: the configured ones, and the routing keyring in gateway mode. */
+function secretNameTemplates(config, envConfig) {
+  return {
+    ...config.secretsStore?.names,
+    ...(interfacesRoutedByEdge(envConfig) ? { [INTERFACES_ROUTING_KEYRING]: INTERFACES_ROUTING_SECRET } : {})
+  };
 }
 
 /** Worker binding of the keyring the interfaces edge signs routing assertions with. */

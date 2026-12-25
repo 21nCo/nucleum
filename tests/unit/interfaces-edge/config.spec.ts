@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { renderConfig, secretStoreBindingsForEnvironment } from "../../../services/account/scripts/wrangler-config.mjs";
+import {
+  missingSecretsStoreId,
+  renderConfig,
+  secretStoreBindingsForEnvironment
+} from "../../../services/account/scripts/wrangler-config.mjs";
 import {
   edgeConfigFor,
   edgeRoutePatterns,
@@ -100,6 +104,23 @@ describe("interfaces edge config", () => {
     delete config.apps[0][host];
     expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/has no MCP or API host/);
   });
+
+  it.each([
+    ["a string", "https://web.memotron.app"],
+    ["a list with a number", ["https://web.memotron.app", 1]]
+  ])("rejects origins given as %s", (_name, corsOrigins) => {
+    const config = { ...edgeConfigFor(accountConfig, edgeConfig, "dev"), corsOrigins };
+    expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/missing or incomplete/);
+  });
+
+  it.each([
+    ["two apps", 1, "mcpHost"],
+    ["an app's MCP server and API", 0, "apiHost"]
+  ] as const)("rejects a host shared by %s", (_name, index, key) => {
+    const config = edgeConfigFor(accountConfig, edgeConfig, "dev");
+    config.apps[index][key] = config.apps[0].mcpHost;
+    expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/stable host of more than one site/);
+  });
 });
 
 describe("writing the config", () => {
@@ -133,6 +154,16 @@ describe("account Worker gateway mode", () => {
 });
 
 describe("account Worker routing mode", () => {
+  it.each([
+    ["requires a Secrets Store ID for the keyring alone", "gateway", /replace secretsStoreId/],
+    ["needs no Secrets Store ID without any secret", "direct", null]
+  ])("%s", (_name, interfacesRouting, expected) => {
+    const dev = { interfacesRouting, secretsStoreId: "REPLACE_WITH_FAKE_STORE_ID" };
+    const missing = missingSecretsStoreId({ environments: { dev }, secretsStore: { names: {} } }, "dev");
+    if (expected) expect(missing).toMatch(expected);
+    else expect(missing).toBeNull();
+  });
+
   it("refuses an explicit null", () => {
     const dev = { ...accountConfig.environments.dev, interfacesRouting: null };
     const config = { ...accountConfig, environments: { ...accountConfig.environments, dev } };

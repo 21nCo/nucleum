@@ -32,12 +32,17 @@ export interface EdgeSite {
 /** Parses the Worker's config, refusing one that could not route a request. */
 export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
   const config = JSON.parse(raw ?? 'null') as Partial<EdgeConfig> | null;
-  if (!config?.authNamespace || !config.corsOrigins || !config.regions?.length || !config.apps?.length) {
+  if (!config?.authNamespace || !isStringList(config.corsOrigins) || !config.regions?.length || !config.apps?.length) {
     throw new Error('INTERFACES_EDGE_CONFIG is missing or incomplete.');
   }
+  const hosts = new Set<string>();
   for (const { app, mcpHost, apiHost, authorities } of config.apps) {
     if (!Object.hasOwn(interfaceContract, app)) throw new Error(`${app} has no public interface.`);
     if (!mcpHost || !apiHost) throw new Error(`${app} has no MCP or API host.`);
+    for (const host of [mcpHost, apiHost]) {
+      if (hosts.has(host)) throw new Error(`${host} is the stable host of more than one site.`);
+      hosts.add(host);
+    }
     for (const { id } of config.regions) {
       if (!authorities[id]?.startsWith('https://')) throw new Error(`${app} has no https origin in ${id}.`);
     }
@@ -49,10 +54,14 @@ export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
 export function readableCorsOrigins(raw: string | undefined): string[] {
   try {
     const origins = (JSON.parse(raw ?? 'null') as Partial<EdgeConfig> | null)?.corsOrigins;
-    return Array.isArray(origins) && origins.every((origin) => typeof origin === 'string') ? origins : [];
+    return isStringList(origins) ? origins : [];
   } catch {
     return [];
   }
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 /** The sites of a config, by their stable origin. */
