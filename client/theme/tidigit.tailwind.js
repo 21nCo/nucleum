@@ -7,7 +7,8 @@ import { createRequire } from "module";
 import {
   deriveFramePalette,
   resolveDarkFrameSource,
-  splitFramePalette
+  splitFramePalette,
+  toRgbTriplet
 } from "./frame-palette.js";
 
 const themes = [
@@ -32,9 +33,6 @@ const themes = [
 ];
 
 const require = createRequire(import.meta.url);
-const {
-  toCustomPropValue
-} = require("tailwindcss-themer/lib/utils/customPropUtils");
 
 const mappedColorSchemes = colorSchemes.map((cs) => {
   return {
@@ -61,7 +59,7 @@ const framePaletteVariables = Object.fromEntries(
         Object.fromEntries(
           Object.entries(tokens).map(([name, value]) => [
             `--colors-${name}`,
-            toCustomPropValue(value)
+            toRgbTriplet(value)
           ])
         )
       ]
@@ -368,9 +366,11 @@ export default {
         ...colorSchemesBranding
       ]
     }),
+    /** @param {{ addBase: (styles: typeof framePaletteVariables) => void }} api */
     function ({ addBase }) {
       addBase(framePaletteVariables);
     },
+    /** @param {{ addVariant: (name: string, definition: string) => void }} api */
     function ({ addVariant }) {
       addVariant("os-macos", ".os-macos &");
       addVariant("os-windows", ".os-windows &");
