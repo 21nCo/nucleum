@@ -1,6 +1,7 @@
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import Presets from "@nucleum/features/focus/advanced/presets/Presets.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import {
@@ -25,13 +26,18 @@
   class="-mx-px w-[calc(100%+2px)] h-full overflow-y-auto flex flex-col gap-2 dp:gap-3 p-px"
 >
   <Presets isInEditMode={true} onEdit={handleEdit} isSettingsContext={true} />
-  <Button
-    class="shrink-0 self-center"
-    onclick={() => showEditor()}
-    type={ButtonVariant.PRIMARY}
-    style={ButtonStyle.OUTLINED}
-    size={Size.sm}
-    label="Add new preset"
-    icon="plus"
-  />
+  <div
+    role="presentation"
+    class="flex shrink-0 self-center"
+    onkeydown={keepSpaceKey}
+  >
+    <Button
+      onclick={() => showEditor()}
+      type={ButtonVariant.PRIMARY}
+      style={ButtonStyle.OUTLINED}
+      size={Size.sm}
+      label="Add new preset"
+      icon="plus"
+    />
+  </div>
 </div>

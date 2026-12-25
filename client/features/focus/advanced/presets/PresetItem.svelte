@@ -10,6 +10,7 @@
   import { getTotalsFromComposition } from "@nucleum/features/focus/composition.utils";
   import { formatSeconds } from "@21n/ui/elements/time/duration-format";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import PresetDurationText from "@nucleum/features/focus/advanced/presets/PresetDurationText.svelte";
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
   import { abg, cn } from "@21n/ui/environment/presentation";
@@ -69,13 +70,6 @@
       neighbor?.querySelector("button") ??
       focusableElements(list).find((element) => !row?.contains(element));
     control?.focus();
-  }
-
-  /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
-  function keepSpaceKey(event: KeyboardEvent) {
-    if (event.key !== " ") return;
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    event.stopPropagation();
   }
 </script>
 

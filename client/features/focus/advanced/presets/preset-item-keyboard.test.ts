@@ -5,7 +5,9 @@ import Presets from "./Presets.svelte";
 import PresetItem from "./PresetItem.svelte";
 import PresetSettings from "./PresetSettings.svelte";
 import PresetPicker from "../composition/PresetPicker.svelte";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { focusableElements } from "@21n/ui/actions/focus-trap.action";
+import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { setupFocusKeyboard } from "../../../../../tests/utils/focus-keyboard";
 import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
 import {
@@ -188,6 +190,49 @@ describe("deleting the last preset with the keyboard", () => {
     );
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Add new preset" })
+    );
+  });
+});
+
+describe("Add new preset after the last preset is deleted", () => {
+  beforeEach(() => {
+    pointronPreferences.modify({ presets: [first] });
+  });
+
+  it.each([
+    {
+      place: "the preset picker",
+      open: () => render(PresetPicker),
+      key: "{Enter}"
+    },
+    { place: "the preset picker", open: () => render(PresetPicker), key: " " },
+    { place: "settings", open: () => render(PresetSettings), key: "{Enter}" },
+    { place: "settings", open: () => render(PresetSettings), key: " " }
+  ])("opens the editor in $place with '$key'", async ({ open, key }) => {
+    const runAction = vi.fn();
+    configureCommandHost({
+      resolveAction: () => null,
+      runAction,
+      runResourceAction: () => undefined
+    });
+    open();
+    const edit = screen.queryByRole("button", { name: "Edit" });
+    if (edit) await user.click(edit);
+
+    screen.getByRole("button", { name: "Delete preset" }).focus();
+    await user.keyboard(key);
+    await waitFor(() =>
+      expect(screen.queryAllByText("Fake preset one")).toHaveLength(0)
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add new preset" })
+    );
+    expect(runAction).not.toHaveBeenCalled();
+    await user.keyboard(key);
+
+    expect(runAction).toHaveBeenCalledExactlyOnceWith(
+      PointronAction.EDIT_PRESET,
+      { componentParams: { id: "" } }
     );
   });
 });
