@@ -432,6 +432,7 @@ export function buildAccountServices(
   };
   const accountPurges = createAccountPurges({
     database: () => resolveSyncDatabase(infra.syncDatabase),
+    accountDatabase: infra.database,
     regionId,
     getSyncServer,
     getFiles: async () =>
