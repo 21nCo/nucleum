@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import type { IVideoTimestampClip } from "@nucleum/features/memory/node/node.type";
   import { cn } from "@21n/ui/environment/presentation";
   import FileView from "@21n/ui/compositions/files/FileView.svelte";
@@ -59,7 +62,7 @@
   });
 </script>
 
-<button
+<div
   class={cn(
     "group relative timeline-item flex gap-1 justify-start min-w-64 w-64 py-2 h-full truncate px-4 hover:bg-bgs3 transition-all duration-300",
     {
@@ -69,13 +72,17 @@
     }
   )}
   bind:this={elementRef}
-  onclick={() => {
-    seek(clip.body.timestamp);
-  }}
-  title="Click to seek"
 >
-  <button
-    class={cn("relative z-10 w-fit bg-bgs2 rounded-md", {
+  <UnstyledButton
+    class="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-aps1"
+    aria-label={`${formatSeconds(clip.body.timestamp, TimeFormat.CLOCK)} ${clip.label || "Untitled"}`}
+    onclick={() => {
+      seek(clip.body.timestamp);
+    }}
+    {@attach fromAction(tooltip, () => ({ text: "Click to seek" }))}
+  />
+  <div
+    class={cn("relative z-10 pointer-events-none text-center w-fit bg-bgs2 rounded-md", {
       "border border-brs2": clip.body.thumbnail
     })}
   >
@@ -85,13 +92,15 @@
         class="thumbnail h-full object-cover w-16 min-w-16 rounded-md"
       />
     {/if}
-    <button
+    <div
       class="absolute bottom-0 inset-x-0 bg-bgs2 rounded-b-md px-1 py-0.5 w-full text-b3 tabular-nums"
     >
       {formatSeconds(clip.body.timestamp, TimeFormat.CLOCK)}
-    </button>
-  </button>
-  <button class="flex flex-col flex-1 truncate min-w-0 h-full relative z-10">
+    </div>
+  </div>
+  <div
+    class="flex flex-col flex-1 truncate text-center min-w-0 h-full relative z-10 pointer-events-none"
+  >
     <div
       class={cn("text-b2 text-start line-clamp-1 truncate", {
         "text-fgs3": !clip.label
@@ -109,8 +118,8 @@
           {clip.links.length}
         </span>
       {/if}
-      <button
-        class="open-btn group-hover:opacity-100 opacity-0 transition-all duration-300 hover:bg-bgs1 w-fit h-fit px-1 py-0.5 rounded-md text-b3 border border-brs3"
+      <UnstyledButton
+        class="open-btn pointer-events-auto group-hover:opacity-100 opacity-0 transition-all duration-300 hover:bg-bgs1 w-fit h-fit px-1 py-0.5 rounded-md text-b3 border border-brs3"
         onclick={(e) => {
           e.stopPropagation();
           const isExplicitPause = checkIfVideoPaused();
@@ -121,10 +130,10 @@
         }}
       >
         Edit
-      </button>
+      </UnstyledButton>
     </div>
-  </button>
-</button>
+  </div>
+</div>
 
 <style>
   .timeline-item::before {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { toExternalHttpUrl } from "@21n/shared-utils/url.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -33,7 +34,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "flex items-start w-full gap-3 p-3 rounded-lg cursor-pointer group border",
     {
@@ -95,7 +96,7 @@
       {/if}
     </div>
   {/if}
-</button>
+</UnstyledButton>
 
 <style>
   .line-clamp-1 {

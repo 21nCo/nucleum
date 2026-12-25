@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import { onMount } from "svelte";
@@ -172,10 +175,13 @@
 
 <div class="flex flex-col rounded-md border border-brs3 my-4 bg-bgs1">
   <div class="flex w-full h-20 items-center">
-    <button
+    <UnstyledButton
       class="flex justify-center items-center px-3 h-full hover:bg-bgs2 border-r border-r-brs2 rounded-l-md"
       onclick={onBookmarkClick}
-      title="Bookmark current timestamp"
+      aria-label="Bookmark current timestamp"
+      {@attach fromAction(tooltip, () => ({
+        text: "Bookmark current timestamp"
+      }))}
       disabled={isBookmarking}
     >
       <Icon
@@ -183,7 +189,7 @@
           ? "svg-spinners:3-dots-fade"
           : "mynaui:plus-hexagon"}
       />
-    </button>
+    </UnstyledButton>
     <div
       class="timeline relative flex items-center overflow-x-auto w-full h-full"
       bind:this={timelineElement}
@@ -257,9 +263,10 @@
       </div>
       <div class="flex items-center justify-center py-1">Memotron</div>
       <div class="flex items-center justify-end">
-        <button
+        <UnstyledButton
           class="flex justify-center items-center px-3 border-l border-l-brs2 h-full hover:bg-bgs3"
-          title="Open side panel"
+          aria-label="Open side panel"
+          {@attach fromAction(tooltip, () => ({ text: "Open side panel" }))}
           onclick={() =>
             relayToBackgroundScript({
               event: ExtensionEvent.RUN,
@@ -267,10 +274,11 @@
             })}
         >
           <Icon icon="hugeicons:sidebar-right" size={Size.sm} />
-        </button>
+        </UnstyledButton>
         <a
           class="flex justify-center items-center px-3 rounded-br-md h-full hover:bg-bgs3 border-l border-l-brs2"
-          title="Open in app"
+          aria-label="Open in app"
+          use:tooltip={{ text: "Open in app" }}
           href={resolveAppPath(`library?page=${$webpage.id}`)}
           target="_blank"
         >

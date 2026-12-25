@@ -11,6 +11,7 @@
   import LinkItems from "@nucleum/features/memory/common/linkbox/LinkItems.svelte";
   import LinkActionOnClipper from "@nucleum/extensions/clipper/LinkActionOnClipper.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { openAppPath } from "@nucleum/extensions/navigation";
   import { relayToContentScript } from "@nucleum/client/runtime/extensions/messaging";
   import { ClipperExtensionEvent } from "@nucleum/client/runtime/extensions/clipper-event.type";
@@ -237,8 +238,9 @@
   }
 </script>
 
-<button
-  class="relative flex flex-col gap-6 border border-brs2 rounded-md p-3 hover:border-brs3"
+<div
+  role="group"
+  class="relative flex flex-col gap-6 text-center border border-brs2 rounded-md p-3 hover:border-brs3"
   use:hoverable={{
     onHover: (e) => {
       isHovered = e;
@@ -252,7 +254,7 @@
       {/key}
     </div>
   {:else if clip.contentType === NodeType.YOUTUBE_BOOKMARK && "timestamp" in clip.body}
-    <button class="flex gap-4 w-full" onclick={onClick}>
+    <UnstyledButton class="flex gap-4 w-full" onclick={onClick}>
       <FileView
         id={clip.body.thumbnail}
         class="thumbnail w-32 h-[72px] rounded-md"
@@ -274,7 +276,7 @@
           {formatSeconds(clip.body.timestamp, TimeFormat.CLOCK)}
         </div>
       </div>
-    </button>
+    </UnstyledButton>
   {/if}
   <div class="flex flex-col gap-2">
     {#if clip.contentType !== NodeType.YOUTUBE_BOOKMARK}
@@ -373,4 +375,4 @@
       {/if}
     </div>
   </div>
-</button>
+</div>
