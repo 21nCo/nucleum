@@ -910,6 +910,36 @@ async function expectRecordAndBytesKept(
   await expectBytesKept(record.fileId, entry);
 }
 
+/**
+ * Restores a backup on a page that closes while it writes a thumbnail,
+ * leaving the file unpublished.
+ */
+async function cutShortRestoreAtThumbnail(backup: File) {
+  let isClosing = false;
+  getDirectory = failingWrites((path) => {
+    if (!path[2]?.startsWith("thumbnail-")) return undefined;
+    isClosing = true;
+    return "hang";
+  });
+  void restoreBackup(backup, { triggerCloneUp: () => false });
+  await vi.waitFor(() => expect(isClosing).toBe(true));
+  locks = createFakeLocks();
+  getDirectory = opfs.getDirectory;
+}
+
+/** user-a's record references, answering as `isReferenced` says at the time. */
+function userAReferences(isReferenced: () => boolean) {
+  return (): QueuedFileReferences => ({
+    owner: { userId: "user-a", baseUrl: AUTHORITY_URL },
+    isCurrent: () => true,
+    sync: async () => true,
+    isReferenced: async () => isReferenced(),
+    discard: async (fileId) => {
+      sdk.deleted.push(fileId);
+    }
+  });
+}
+
 const initialAccount = account.get();
 
 beforeEach(() => {
@@ -1356,16 +1386,7 @@ describe("backup and restore of files the account upload queue still holds", () 
 
     opfs.clear();
     expect((await savedRecord(record.id))?.fileId).toBe(record.fileId);
-    let isClosing = false;
-    getDirectory = failingWrites((path) => {
-      if (!path[2]?.startsWith("thumbnail-")) return undefined;
-      isClosing = true;
-      return "hang";
-    });
-    void restoreBackup(backup, { triggerCloneUp: () => false });
-    await vi.waitFor(() => expect(isClosing).toBe(true));
-    locks = createFakeLocks();
-    getDirectory = opfs.getDirectory;
+    await cutShortRestoreAtThumbnail(backup);
     expect(isUnpublished(entry)).toBe(true);
 
     goOnline();
@@ -1476,16 +1497,7 @@ describe("backup and restore of files the account upload queue still holds", () 
 
   it("writes again a restored file a closed page left unpublished, which a replay removed, and uploads it once", async () => {
     const { record, entry, backup } = await captureForCleanBrowser();
-    let isClosing = false;
-    getDirectory = failingWrites((path) => {
-      if (!path[2]?.startsWith("thumbnail-")) return undefined;
-      isClosing = true;
-      return "hang";
-    });
-    void restoreBackup(backup, { triggerCloneUp: () => false });
-    await vi.waitFor(() => expect(isClosing).toBe(true));
-    locks = createFakeLocks();
-    getDirectory = opfs.getDirectory;
+    await cutShortRestoreAtThumbnail(backup);
     expect(isUnpublished(entry)).toBe(true);
     expect(opfs.list(QUEUE_A, entry)).toContain("committed");
     expect(opfs.list(QUEUE_A, entry)).not.toContain("thumbnail-jpeg");
@@ -7399,15 +7411,7 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
       await clearBrowser();
       await bootData(cloudAccount("user-b"));
       let isReferenced = true;
-      const references = (): QueuedFileReferences => ({
-        owner: { userId: "user-a", baseUrl: AUTHORITY_URL },
-        isCurrent: () => true,
-        sync: async () => true,
-        isReferenced: async () => isReferenced,
-        discard: async (fileId) => {
-          sdk.deleted.push(fileId);
-        }
-      });
+      const references = userAReferences(() => isReferenced);
       preflight.during = async () => {
         expireHold();
         getDirectory = failingWrites(failAdoption, undefined, (path) =>
@@ -7748,15 +7752,7 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
     await clearBrowser();
     await bootData(cloudAccount("user-b"));
     let isReferenced = true;
-    const references = (): QueuedFileReferences => ({
-      owner: { userId: "user-a", baseUrl: AUTHORITY_URL },
-      isCurrent: () => true,
-      sync: async () => true,
-      isReferenced: async () => isReferenced,
-      discard: async (fileId) => {
-        sdk.deleted.push(fileId);
-      }
-    });
+    const references = userAReferences(() => isReferenced);
     preflight.during = async () => {
       expireHold();
       getDirectory = failingWrites(
