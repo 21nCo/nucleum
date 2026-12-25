@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Shared by all rows: a start or finish that overlaps a pending one can lose the new session or log time twice. */
+  let isTogglePending = false;
+</script>
+
 <script lang="ts">
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -76,12 +81,18 @@
       navigation.openResource(item.id, AccessMode.PAGE);
       return;
     }
-    if (isActive) {
-      isFinishingState = true;
-      await activeSession.finishSession({ isClose: true });
+    if (isTogglePending) return;
+    isTogglePending = true;
+    try {
+      if (isActive) {
+        isFinishingState = true;
+        await activeSession.finishSession({ isClose: true });
+      } else {
+        await activeSession.quickStart(item.id);
+      }
+    } finally {
       isFinishingState = false;
-    } else {
-      await activeSession.quickStart(item.id);
+      isTogglePending = false;
     }
   }
 

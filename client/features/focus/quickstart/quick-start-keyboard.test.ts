@@ -112,6 +112,61 @@ describe("Quick Start list row", () => {
     expect(quickStart).not.toHaveBeenCalled();
   });
 
+  it.each(keys)(
+    "ignores '%s' on every row while a finish is pending",
+    async (key) => {
+      const other = { ...item, id: "objective:fake_b", label: "Fake other" };
+      let completeFinish = () => {};
+      finishSession.mockReturnValue(
+        new Promise<void>((resolve) => (completeFinish = resolve)) as never
+      );
+      currentFocusItem.set({ id: item.id, start: new Date() } as never);
+      await activeSession.modify(
+        { isQuickStartOn: true, isSessionRunning: true, start: new Date() },
+        { isPersist: false }
+      );
+      renderRow();
+      render(QuickStartThumbnail, {
+        props: { item: other, layout: Layout.LIST } as never
+      });
+
+      await user.tab();
+      await user.keyboard(key);
+      await waitFor(() =>
+        expect(screen.getByText("Finishing session...")).toBeTruthy()
+      );
+      await user.keyboard(key);
+      await user.tab();
+      await user.keyboard(key);
+
+      expect(finishSession).toHaveBeenCalledOnce();
+      expect(quickStart).not.toHaveBeenCalled();
+
+      completeFinish();
+      await waitFor(() =>
+        expect(screen.queryByText("Finishing session...")).toBeNull()
+      );
+      await user.keyboard(key);
+
+      expect(quickStart).toHaveBeenCalledExactlyOnceWith(other.id);
+    }
+  );
+
+  it.each(keys)("ignores '%s' while a start is pending", async (key) => {
+    let completeStart = () => {};
+    quickStart.mockReturnValue(
+      new Promise<void>((resolve) => (completeStart = resolve)) as never
+    );
+    renderRow();
+
+    await user.tab();
+    await user.keyboard(key);
+    await user.keyboard(key);
+
+    expect(quickStart).toHaveBeenCalledOnce();
+    completeStart();
+  });
+
   it.each(keys)("opens the item in edit mode with '%s'", async (key) => {
     renderRow({ isInEditMode: true });
 
