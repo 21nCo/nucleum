@@ -167,6 +167,78 @@ describe("Quick Start list row", () => {
     completeStart();
   });
 
+  describe.each([Layout.LIST, Layout.GRID])(
+    "while a start shows as running in the %s layout",
+    (layout) => {
+      let settleStart: () => void;
+
+      beforeEach(async () => {
+        quickStart.mockImplementation((async () => {
+          currentFocusItem.set({ id: item.id, start: new Date() } as never);
+          await activeSession.modify(
+            { isQuickStartOn: true, isSessionRunning: true, start: new Date() },
+            { isPersist: false }
+          );
+          await new Promise<void>((resolve) => (settleStart = resolve));
+        }) as never);
+        renderRow({ layout });
+        await user.tab();
+        await user.keyboard("{Enter}");
+        await waitFor(() =>
+          expect(screen.queryByText("Not focused today")).toBeNull()
+        );
+      });
+
+      it("finishes once, after the start settles", async () => {
+        await user.keyboard("{Enter}");
+        await user.keyboard("{Enter}");
+        expect(finishSession).not.toHaveBeenCalled();
+
+        settleStart();
+
+        await waitFor(() =>
+          expect(finishSession).toHaveBeenCalledExactlyOnceWith({
+            isClose: true
+          })
+        );
+        expect(quickStart).toHaveBeenCalledOnce();
+      });
+
+      it("finishes after a click", async () => {
+        await user.click(screen.getByText("Fake objective"));
+        expect(finishSession).not.toHaveBeenCalled();
+
+        settleStart();
+
+        await waitFor(() => expect(finishSession).toHaveBeenCalledOnce());
+      });
+
+      it("does not finish from a held key", async () => {
+        const row = document.activeElement as HTMLElement;
+        await fireEvent.keyDown(row, { key: "Enter", repeat: true });
+        await fireEvent.click(row, { detail: 0 });
+
+        settleStart();
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(finishSession).not.toHaveBeenCalled();
+      });
+
+      it("does not finish a session that ended meanwhile", async () => {
+        await user.keyboard("{Enter}");
+        await activeSession.modify(
+          { isSessionRunning: false },
+          { isPersist: false }
+        );
+
+        settleStart();
+        await new Promise((resolve) => setTimeout(resolve));
+
+        expect(finishSession).not.toHaveBeenCalled();
+      });
+    }
+  );
+
   it.each(keys)("opens the item in edit mode with '%s'", async (key) => {
     renderRow({ isInEditMode: true });
 

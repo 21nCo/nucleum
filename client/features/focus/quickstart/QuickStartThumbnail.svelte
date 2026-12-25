@@ -1,6 +1,10 @@
 <script module lang="ts">
   /** Shared by all rows: a start or finish that overlaps a pending one can lose the new session or log time twice. */
   let isTogglePending = false;
+  let pendingStartId: string | undefined;
+  /** Set by a press on the row whose start is pending; that session finishes once the start settles. */
+  let isFinishRequested = false;
+  let isKeyHeld = false;
 </script>
 
 <script lang="ts">
@@ -81,18 +85,44 @@
       navigation.openResource(item.id, AccessMode.PAGE);
       return;
     }
-    if (isTogglePending) return;
+    if (isTogglePending) {
+      const isRepeatedKeyPress = isKeyHeld && e.detail === 0;
+      if (
+        isActive &&
+        pendingStartId === item.id.toString() &&
+        !isRepeatedKeyPress
+      )
+        isFinishRequested = true;
+      return;
+    }
     isTogglePending = true;
     try {
-      if (isActive) {
-        isFinishingState = true;
-        await activeSession.finishSession({ isClose: true });
-      } else {
-        await activeSession.quickStart(item.id);
-      }
+      if (isActive) await finishFocus();
+      else await startFocus();
     } finally {
       isFinishingState = false;
       isTogglePending = false;
+    }
+  }
+
+  async function finishFocus() {
+    isFinishingState = true;
+    await activeSession.finishSession({ isClose: true });
+  }
+
+  async function startFocus() {
+    pendingStartId = item.id.toString();
+    isFinishRequested = false;
+    try {
+      await activeSession.quickStart(item.id);
+    } finally {
+      pendingStartId = undefined;
+      if (
+        isFinishRequested &&
+        activeSession.get().isQuickStartOn &&
+        activeSession.isCurrentFocusItem(item.id)
+      )
+        await finishFocus();
     }
   }
 
@@ -127,6 +157,11 @@
     }
   }
 </script>
+
+<svelte:window
+  onkeydowncapture={(event) => (isKeyHeld = event.repeat)}
+  onkeyupcapture={() => (isKeyHeld = false)}
+/>
 
 {#if layout === Layout.LIST}
   <UnstyledButton

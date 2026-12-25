@@ -38,6 +38,7 @@
   } = $props();
 
   const isDeletable = $derived(isInEditMode && isExpandedVariant);
+  const isSettingsRow = $derived(isDeletable && isSettingsContext);
   let row = $state<HTMLElement>();
   // let isHovering: boolean = false;
   let totals = $derived(getTotalsFromComposition({ composition: preset, endTime: $activeSession.end }));
@@ -76,7 +77,7 @@
 {#snippet presetButton()}
   <UnstyledButton
     class={cn(
-      "relative flex items-center gap-2 px-2 2k:px-3 py-4 rounded-md userdata",
+      "relative flex items-center gap-2 px-2 2k:px-3 rounded-md userdata",
       {
         [abg(isActive, parentBackgroundIndex)]: !isInEditMode,
         "w-full": isExpandedVariant,
@@ -86,14 +87,18 @@
         "border border-dashed border-fgs2 hover:bg-bgs2": isInEditMode,
         "group-hover/preset:bg-bgs2": isDeletable,
         "max-w-md": isExpandedVariant && !isSettingsContext,
-        "min-h-[calc(4rem+2px)] pr-12 2k:pr-[3.25rem]":
-          isDeletable && isSettingsContext
+        "py-4": !isSettingsRow,
+        "pr-12 2k:pr-12": isSettingsRow
       }
     )}
     onclick={handleClick}
     onkeydown={keepSpaceKey}
   >
-    <span class="flex items-center gap-1 h-full min-w-0 flex-1">
+    <span
+      class={cn("flex items-center gap-1 h-full min-w-0 flex-1", {
+        "min-h-16": isSettingsRow
+      })}
+    >
       <Icon
         icon={preset.type === SessionCompositionType.POMODORO
           ? "pomodoro"
@@ -125,7 +130,11 @@
         </span>
       {/if}
     </span>
-    <span class="flex justify--end items-center h-full shrink-0">
+    <span
+      class={cn("flex justify--end items-center h-full shrink-0", {
+        "2k:mr-1": isSettingsRow
+      })}
+    >
       <PresetDurationText
         {preset}
         {isExpandedVariant}
