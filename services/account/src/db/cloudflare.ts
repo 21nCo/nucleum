@@ -2,6 +2,7 @@ import { drizzleAdapter } from '@superfunctions/db/adapters/drizzle';
 import type { Adapter } from '@superfunctions/db';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { billingDiscountTiers } from '../billing/eligibility/discount-tiers.schema.js';
 import * as authSchema from './generated/authfn-schema.js';
 import * as billfnSchema from './generated/billfn/billfn-schema.js';
 import { requireSecureRemotePostgresUrl } from './postgres-security.js';
@@ -22,7 +23,7 @@ export function createCloudflareDatabase(env: AccountWorkerEnv): { adapter: Adap
     prepare: false
   });
   const db = drizzle(sql, {
-    schema: { ...authSchema, ...billfnSchema }
+    schema: { ...authSchema, ...billfnSchema, billingDiscountTiers }
   });
 
   return {
