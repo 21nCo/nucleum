@@ -177,10 +177,9 @@ describe('file deletion commit events', () => {
 
   it('stores each file when another request deletes the record after the push reserved its sequence numbers', async () => {
     const transaction = database.transaction.bind(database);
-    let opened = 0;
     const opening = vi.spyOn(database, 'transaction').mockImplementation(async (callback, options) => {
-      opened += 1;
-      if (opened === 2) {
+      const reserved = (await database.findMany({ model: 'file', where: [] })).length === 2;
+      if (reserved) {
         opening.mockRestore();
         expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId))).status).toBe(200);
       }
