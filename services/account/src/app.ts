@@ -46,7 +46,7 @@ import {
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
-import type { SyncServer } from "./datafn/server.js";
+import type { KvIdentityCheck, SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
@@ -87,6 +87,7 @@ export interface AccountInfra {
   stores: RuntimeStores;
   logger: Logger;
   syncSearchProvider?: SearchProvider;
+  syncKvIdentity?: KvIdentityCheck;
   files?: AccountFilesInfra;
   billing?: AccountBillingInfra;
 }
@@ -422,7 +423,8 @@ export function buildAccountServices(
           resolveClientIp: deployment.resolveClientIp,
           fileDeletions: createFileDeletions(syncDatabase),
           fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
-          accountExists
+          accountExists,
+          kvIdentity: infra.syncKvIdentity
         });
       })
       .catch((error) => {

@@ -8,10 +8,17 @@ import {
   relationFkFieldForOneMany,
   relationTargetEndpoint,
   resolveEndpointResource,
+  type DatafnPlugin,
   type DatafnRelationEndpoint,
   type DatafnSchema
 } from '@datafn/core';
-import type { DataFnAction } from '@datafn/server';
+import {
+  collectStructuralResourceSelectors,
+  parseDatafnRequest,
+  type DatafnAuthorizationResult,
+  type DataFnAction
+} from '@datafn/server';
+import { Resource } from '@nucleum/schema/resource.enum';
 import { defineAuthFnScopes, hasScopes, type AuthFnSession } from 'authfn';
 import {
   SCOPED_APPS,
@@ -64,6 +71,8 @@ export interface AuthorizeAppScopesInput {
   schema: DatafnSchema;
   store: AppScopeStore;
   ownership?: ResourceOwnership;
+  /** API-key KV requests are authorized at the key level by DataFn. */
+  delegateKv?: boolean;
 }
 
 /** Resolves a session's scopes into the apps it may read and write. */
@@ -79,6 +88,89 @@ export function resolveAppScopeAccess(
 /** True when both grants cover every resource, as for cookie sessions. */
 export function hasFullAppAccess(access: AppScopeAccess): boolean {
   return access.read === 'all' && access.write === 'all';
+}
+
+/** The ordered snapshot and focus-item keys available to focus app tokens. */
+export const FOCUS_SESSION_KV_KEYS = [Resource.pointSessionSnapshotv2, Resource.sessionFocusItems] as const;
+
+/** Supplies DataFn's closed KV policy for an API-key request that passed app authorization. */
+export function appKvAuthorization(
+  access: AppScopeAccess,
+  action: DataFnAction,
+  payload: unknown,
+  schema: DatafnSchema
+): DatafnAuthorizationResult {
+  if (action === 'search' || action === 'query' || action === 'transact') {
+    const parsed = parseDatafnRequest(action, payload, { schema });
+    if (!parsed.ok) return false;
+    const { selectors } = collectStructuralResourceSelectors(parsed.result);
+    const named = action === 'search' ? [...selectors, ...searchOptionResources(payload)] : selectors;
+    const touchesKv = named.some((resource) => resource.toLowerCase() === Resource.kv);
+    if (action === 'search') return !touchesKv;
+    if (!touchesKv) return true;
+  }
+  return {
+    kvKeys: {
+      read: focusSessionKeys(access.read),
+      write: focusSessionKeys(access.write)
+    }
+  };
+}
+
+/** Resources named by a search's options, which the parser skips when `resources` is omitted. */
+function searchOptionResources(payload: unknown): string[] {
+  if (!isRecord(payload)) return [];
+  return [payload.filters, payload.temporalByResource]
+    .flatMap((option) => isRecord(option) ? Object.keys(option) : []);
+}
+
+/**
+ * Keeps KV rows out of an API-key search that names no resources. DataFn would
+ * otherwise search every resource, and its KV key policy does not cover search.
+ * `indexed` lists the resources the search provider indexes; without a provider
+ * DataFn searches the database, so every other resource is named instead.
+ */
+export function kvFreeSearchPlugin(indexed?: readonly string[]): DatafnPlugin {
+  return {
+    name: 'account-kv-free-search',
+    runsOn: ['server'],
+    beforeSearch: ({ schema, context }, search) => {
+      const session = isRecord(context) ? context.session : undefined;
+      if (!isRecord(session) || session.type !== 'api-key') return search;
+      if (!isRecord(search) || search.resources !== undefined) return search;
+      const resources = indexed ?? schema.resources.map(({ name }) => name);
+      return {
+        ...keepWindowOnFilteredResources(search),
+        resources: resources.filter((name) => name !== Resource.kv)
+      };
+    }
+  };
+}
+
+/**
+ * Moves a top-level `temporal` window onto the filtered resources. DataFn limits
+ * it to them only while `resources` is omitted, so naming the resources would
+ * otherwise also drop records of the unfiltered ones.
+ */
+function keepWindowOnFilteredResources(search: Record<string, unknown>): Record<string, unknown> {
+  const { temporal, ...rest } = search;
+  const filtered = isRecord(search.filters) ? Object.keys(search.filters) : [];
+  if (!temporal || filtered.length === 0) return search;
+  return {
+    ...rest,
+    temporalByResource: {
+      ...Object.fromEntries(filtered.map((name) => [name, temporal])),
+      ...(isRecord(search.temporalByResource) ? search.temporalByResource : {})
+    }
+  };
+}
+
+function focusSessionKeys(grant: AppGrant): readonly string[] {
+  return grant === 'all' || grant.has('pointron') ? FOCUS_SESSION_KV_KEYS : [];
+}
+
+function isKvRequest(value: unknown): boolean {
+  return isRecord(value) && value.resource === Resource.kv;
 }
 
 function resolveGrant(
@@ -106,25 +198,29 @@ export async function authorizeAppScopes(
   const shared = createSharedVisibility(input.store);
   const read = createScopeView(input.access.read, ownership, input.schema, shared);
   const write = createScopeView(input.access.write, ownership, input.schema, shared);
+  const canQuery = (query: unknown) =>
+    (input.delegateKv && isKvRequest(query)) || read.canQuery(query);
+  const canMutate = async (mutation: unknown) =>
+    (input.delegateKv && isKvRequest(mutation)) || write.canMutate(mutation);
   const { payload } = input;
   switch (input.action) {
     case 'status':
       return true;
     case 'query':
-      return asList(payload).every((query) => read.canQuery(query));
+      return asList(payload).every(canQuery);
     case 'search':
       return read.canSearch(payload);
     case 'mutation':
-      return everyAsync(asList(payload), (m) => write.canMutate(m));
+      return everyAsync(asList(payload), canMutate);
     case 'push':
       return isRecord(payload) && Array.isArray(payload.mutations) &&
-        everyAsync(payload.mutations, (m) => write.canMutate(m));
+        everyAsync(payload.mutations, canMutate);
     case 'transact':
       return isRecord(payload) && Array.isArray(payload.steps) &&
         everyAsync(payload.steps, async (step) => {
           if (!isRecord(step)) return false;
-          if ('query' in step && !('mutation' in step)) return read.canQuery(step.query);
-          if ('mutation' in step && !('query' in step)) return write.canMutate(step.mutation);
+          if ('query' in step && !('mutation' in step)) return canQuery(step.query);
+          if ('mutation' in step && !('query' in step)) return canMutate(step.mutation);
           return false;
         });
     case 'clone':
