@@ -100,12 +100,18 @@
   let isAudioCaptureInProgress = $state(false);
   let ref: HTMLElement | undefined = undefined;
 
+  const isAudio = $derived(subType === NodeType.AUDIO);
   const hasUnsavedRecording = $derived(
-    Boolean(blockId && $captureStore?.unsavedEmbedRecordings?.[blockId])
+    Boolean(
+      blockId &&
+      ($captureStore?.unsavedEmbedRecordings?.[blockId] ||
+        captureStore?.isSavingEmbedRecording(blockId))
+    )
   );
 
   $effect.pre(() => {
-    if (hasUnsavedRecording) isAudioCaptureInProgress = true;
+    if (!isAudio) isAudioCaptureInProgress = false;
+    else if (hasUnsavedRecording) isAudioCaptureInProgress = true;
   });
 
   const label = $derived(subType ? resolveLabel(subType) : undefined);
@@ -196,7 +202,7 @@
 
   function onAudioCaptureSave(node: any) {
     isAudioCaptureInProgress = false;
-    emitSelect(node);
+    if (isAudio) emitSelect(node);
   }
 
   async function onCreateNewTask() {

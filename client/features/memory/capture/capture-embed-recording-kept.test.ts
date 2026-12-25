@@ -112,6 +112,7 @@ import { convertWebMToWav } from "@nucleum/client/runtime/audio/audio.utils";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
+import { PlayActionState } from "@nucleum/shared-state/events/event.enum";
 import { isUploadFailureShown } from "@nucleum/shared-state/files/file-upload";
 import {
   confirmationNotification,
@@ -120,6 +121,7 @@ import {
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
 import type { ICapture } from "./capture.type";
+import type { IBlock } from "@nucleum/features/memory/markdown/md.type";
 
 const { default: EmbedContent } =
   await import("@nucleum/features/memory/markdown/embed/EmbedContent.svelte");
@@ -150,7 +152,7 @@ beforeEach(() => {
 
 function showEmbed(id: IRecordId, embeddedId?: string) {
   const onUpdate = vi.fn();
-  const { container, unmount } = render(EmbedContent, {
+  const { container, unmount, rerender } = render(EmbedContent, {
     props: {
       id,
       body: { ...embedBlock(id).body, id: embeddedId },
@@ -167,7 +169,8 @@ function showEmbed(id: IRecordId, embeddedId?: string) {
     fireEvent.click(
       within((await view.findByText(label)).parentElement!).getByRole("button")
     );
-  return { view, press, onUpdate, unmount };
+  const turnInto = (subType: NodeType) => rerender({ body: { subType } });
+  return { view, press, onUpdate, unmount, turnInto };
 }
 
 type Embed = ReturnType<typeof showEmbed>;
@@ -611,6 +614,184 @@ describe("a recording in a note that the store refused", () => {
 
     capture.update((store) => ({ ...store, body: blocks("node:other") }));
     expect(await capture.save()).toBe(true);
+  });
+
+  const keepRecording = (recording = new Blob(["fake"])) =>
+    expect(
+      capture.saveAudioRecording(recording, 3, {
+        isEmbedContext: true,
+        embedBlockId: first
+      })
+    ).rejects.toBeInstanceOf(NoteNotStoredError);
+  const blocksNow = () => (capture.get().body as { blocks: IBlock[] }).blocks;
+  const text = {
+    id: "node:fake-text" as IRecordId,
+    contentType: NodeType.SIMPLE_TEXT,
+    body: "Fake text"
+  };
+  const loadStored = (blocks?: unknown[]) =>
+    capture.load({ body: blocks && { blocks } } as never);
+
+  it.each([
+    ["has other blocks", [text, embedBlock(second)], [text.id, first, second]],
+    ["has no body yet", undefined, [first]]
+  ])(
+    "comes back with its embed when the stored draft %s",
+    async (_when, stored, expected) => {
+      const blocks = [text, embedBlock(first), embedBlock(second)];
+      capture.update((store) => ({ ...store, body: { blocks } as never }));
+      const recording = new Blob(["fake recording"]);
+      await keepRecording(recording);
+      loadStored(stored);
+
+      expect(blocksNow().map(({ id }) => id)).toEqual(expected);
+      expect(await capture.save()).toBe(false);
+      expect(shownErrors()).toEqual([noteRefusal]);
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      await showEmbed(first).press("Save");
+      await waitFor(() =>
+        expect(capture.get().unsavedEmbedRecordings).toEqual({})
+      );
+      expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+      expect(await capture.save()).toBe(true);
+    }
+  );
+
+  it("is still offered when the stored draft has an earlier reference in its embed", async () => {
+    await keepRecording();
+    const body = { subType: NodeType.AUDIO, id: "node:earlier" };
+    loadStored([{ ...embedBlock(first), body }]);
+
+    expect(await capture.save()).toBe(false);
+    await showEmbed(first, body.id).view.findByText("Save");
+  });
+
+  it("does not come back with a stored draft once its embed was deleted", async () => {
+    await keepRecording();
+    capture.update((store) => ({
+      ...store,
+      body: { blocks: [text] } as never
+    }));
+    loadStored([text]);
+
+    expect(blocksNow()).toEqual([text]);
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    expect(await capture.save()).toBe(true);
+  });
+
+  it.each(["refused", "discarded"])(
+    "is shown as being saved in a reopened embed until it is %s",
+    async (end) => {
+      const recording = new Blob(["fake recording"]);
+      let refuse = () => {};
+      insertNodes.mockReturnValueOnce(
+        new Promise((_resolve, reject) => (refuse = () => reject(refusal())))
+      );
+      const embed = showEmbed(first);
+      await record(embed, recording);
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      embed.unmount();
+      loadStored([text]);
+
+      const again = showEmbed(first);
+      await again.view.findByText("Saving...");
+      await again.view.findByText(/0:03/);
+      for (const label of ["Record", "Start", "Save"]) {
+        expect(again.view.queryByText(label)).toBeNull();
+      }
+      expect(await capture.save()).toBe(false);
+      if (end === "discarded") {
+        await fireEvent.click(again.view.getByRole("button"));
+        expect(again.view.queryByText("Saving...")).not.toBeNull();
+        await get(confirmationNotification)?.confirmAction?.callback?.();
+        await again.view.findByRole("button", { name: "Record" });
+      }
+      refuse();
+      await firstSaveEnd();
+
+      if (end === "refused") await again.view.findByText("Save");
+      expect(capture.get().unsavedEmbedRecordings?.[first]?.data).toBe(
+        end === "refused" ? recording : undefined
+      );
+    }
+  );
+
+  it.each([
+    [
+      "an image embed",
+      { ...embedBlock(first), body: { subType: NodeType.IMAGE } }
+    ],
+    ["text", { ...text, id: first }]
+  ])(
+    "is offered in an embed of its own when the note is saved after its block became %s",
+    async (_what, turned) => {
+      const recording = new Blob(["fake recording"]);
+      await keepRecording(recording);
+      const blocks = [turned, embedBlock(second)];
+      capture.update((store) => ({ ...store, body: { blocks } as never }));
+
+      expect(await capture.save()).toBe(false);
+      expect(shownErrors()).toEqual([noteRefusal]);
+      const [kept, own, next] = blocksNow();
+      expect([kept, next]).toEqual(blocks);
+      expect(own).toEqual(embedBlock(own.id));
+      expect(Object.keys(capture.get().unsavedEmbedRecordings!)).toEqual([
+        own.id
+      ]);
+
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      const embed = showEmbed(own.id);
+      await embed.press("Save");
+      await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+      expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+      expect(await capture.save()).toBe(true);
+    }
+  );
+
+  it("leaves the editor alone while another embed records", async () => {
+    await keepRecording();
+    const image = { ...embedBlock(first), body: { subType: NodeType.IMAGE } };
+    const blocks = [image, embedBlock(second)];
+    capture.update((store) => ({ ...store, body: { blocks } as never }));
+    const release = capture.holdForEmbedRecorder(PlayActionState.RUNNING);
+    expect(await capture.save()).toBe(false);
+    expect(blocksNow()).toEqual(blocks);
+
+    release();
+    expect(await capture.save()).toBe(false);
+    expect(blocksNow()).toHaveLength(3);
+  });
+
+  it("gives an embed turned into an image its own controls", async () => {
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await embed.view.findByText("Save");
+    await embed.turnInto(NodeType.IMAGE);
+
+    await embed.view.findByRole("button", { name: "Upload" });
+    expect(embed.view.queryByText("Save")).toBeNull();
+    await embed.turnInto(NodeType.AUDIO);
+    await embed.view.findByText("Save");
+  });
+
+  it("does not fill an embed turned into an image during its save", async () => {
+    let finish = () => {};
+    insertNodes.mockReturnValueOnce(
+      new Promise((resolve) => (finish = () => resolve([{ id: "node:fake" }])))
+    );
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    await embed.turnInto(NodeType.IMAGE);
+    await embed.view.findByRole("button", { name: "Upload" });
+    finish();
+    await firstSaveEnd();
+    await waitFor(() =>
+      expect(capture.isSavingEmbedRecording(first)).toBe(false)
+    );
+
+    expect(embed.onUpdate).not.toHaveBeenCalled();
+    expect(capture.get().unsavedEmbedRecordings).toEqual({});
   });
 
   it("holds the note while it is being saved, and is not saved twice", async () => {

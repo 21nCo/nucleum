@@ -63,6 +63,13 @@
       ? $captureStore.unsavedEmbedRecordings?.[embedBlockId]
       : undefined;
   });
+  /** A recording whose save started in an earlier view of this embed. */
+  const savingRecording = $derived(
+    embedBlockId && !isShowPreview && !unsavedRecording
+      ? captureStore.resolveSavingEmbedRecording(embedBlockId)
+      : undefined
+  );
+  const shownRecording = $derived(unsavedRecording ?? savingRecording);
   const currentColors: any = retrieveCurrentColors($appearance);
 
   $effect(() => {
@@ -232,7 +239,7 @@
   }
 
   function onGoBack() {
-    if (recordingState !== PlayActionState.NOT_STARTED || unsavedRecording) {
+    if (recordingState !== PlayActionState.NOT_STARTED || shownRecording) {
       confirmationNotification.notify({
         title: "Are you sure you want to go back?",
         message: "You will lose your recording.",
@@ -277,9 +284,9 @@
           {formatSeconds(recordingDuration, TimeFormat.CLOCK)}
         </p>
       </div>
-    {:else if unsavedRecording}
+    {:else if shownRecording}
       <p class="m-auto text-h1 font-medium text-fgs2">
-        {formatSeconds(unsavedRecording.duration, TimeFormat.CLOCK)}
+        {formatSeconds(shownRecording.duration, TimeFormat.CLOCK)}
       </p>
     {/if}
   </div>
@@ -309,6 +316,8 @@
             label="Save"
             size={Size.lg}
           />
+        {:else if savingRecording}
+          <p class="m-auto text-b2 text-fgs2">Saving...</p>
         {:else if recordingState === PlayActionState.NOT_STARTED}
           <PlayerControl
             onclick={startRecording}
