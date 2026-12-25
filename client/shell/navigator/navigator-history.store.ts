@@ -1,4 +1,5 @@
 import { get, writable } from "svelte/store";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -41,7 +42,8 @@ const writer = createNavigatorHistoryWriter({
     const runtime = get(datafnRuntime);
     const result = await datafn.kv.set(Resource.navigatorHistory, history);
     if (!result.ok) {
-      logger.error({ at: "navigatorHistory.flush", error: result.error });
+      if (!isAccountMismatch(result.error))
+        logger.error({ at: "navigatorHistory.flush", error: result.error });
     } else if (isDirect() && get(datafnRuntime) === runtime) {
       stopFollowing?.();
       stopFollowing = undefined;
