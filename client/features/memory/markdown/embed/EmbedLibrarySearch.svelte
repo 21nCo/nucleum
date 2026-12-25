@@ -19,20 +19,27 @@
   let searchQuery = $state("");
   let searchRef: TextSearchInput | undefined;
 
-  function searchCallback(searchQuery: string) {
-    return queryLinkingSearchResults(searchQuery, {
-      resource:
-        subType === NodeType.COLLECTION_AS_EMBED
-          ? Resource.collection
-          : subType === NodeType.TASK_AS_EMBED
-            ? Resource.task
-            : Resource.node,
-      subType:
-        subType !== NodeType.COLLECTION_AS_EMBED &&
-        subType !== NodeType.TASK_AS_EMBED
-          ? subType
-          : undefined
-    });
+  function searchCallback(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void
+  ) {
+    return queryLinkingSearchResults(
+      searchQuery,
+      {
+        resource:
+          subType === NodeType.COLLECTION_AS_EMBED
+            ? Resource.collection
+            : subType === NodeType.TASK_AS_EMBED
+              ? Resource.task
+              : Resource.node,
+        subType:
+          subType !== NodeType.COLLECTION_AS_EMBED &&
+          subType !== NodeType.TASK_AS_EMBED
+            ? subType
+            : undefined
+      },
+      onLateResults
+    );
   }
   const label = $derived(subType ? enumToString(subType) + "s" : "");
 
@@ -50,6 +57,7 @@
     bind:value={searchQuery}
     isInline={true}
     {searchCallback}
+    hasLateResults={true}
     placeholder={`Search ${label}`}
     emptyStateLabel="No results found"
     searchResultComponent={LinkSearchResultItem}

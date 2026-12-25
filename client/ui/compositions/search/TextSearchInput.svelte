@@ -37,6 +37,7 @@
     popover: popoverSnippet = undefined,
     isShowPopoverOnFocus = false,
     isShowDefaultResultsOnMount = false,
+    hasLateResults = false,
     onBlur = undefined,
     onChange = undefined,
     onEmptyEnter = undefined,
@@ -68,6 +69,8 @@
     popover?: Snippet | undefined;
     isShowPopoverOnFocus?: boolean;
     isShowDefaultResultsOnMount?: boolean;
+    /** Lets the search callback replace its results, see SearchResultsPopover. */
+    hasLateResults?: boolean;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onChange?: ((event: CustomEvent<{ value: any }>) => void) | undefined;
     onEmptyEnter?:
@@ -253,6 +256,7 @@
       bind:this={searchResultsPopover}
       {searchStoreId}
       {searchCallback}
+      {hasLateResults}
       {emptyStateLabel}
       {searchResultComponent}
       {searchResultComponentProps}
@@ -365,6 +369,7 @@
           onHide={hide}
           {searchStoreId}
           {searchCallback}
+          {hasLateResults}
           {emptyStateLabel}
           {searchResultComponent}
           {searchResultComponentProps}

@@ -49,3 +49,43 @@ it.each(["before", "after"])(
     expect(callback.mock.calls[0][0].id).toBe("node:typed");
   }
 );
+
+it("shows late results of the shown input, keeps the selection and ignores older ones", async () => {
+  Element.prototype.animate ??= (() => ({
+    cancel: () => {},
+    currentTime: 0,
+    onfinish: null
+  })) as unknown as Element["animate"];
+  const fake = (name: string) => ({ id: `node:${name}`, label: `Fake ${name}` });
+  let showLate: (results: Result[]) => void = () => {};
+  const searchCallback = vi.fn(
+    async (query: string, _: unknown, onLateResults: typeof showLate) => {
+      if (query) return [fake("typed")];
+      showLate = onLateResults;
+      return [fake("first"), fake("second")];
+    }
+  );
+  const callback = vi.fn();
+  const action = {
+    searchActionParams: { searchCallback, callback }
+  } as unknown as IAction;
+  const { component, rerender } = render(SearchActionResults, {
+    action,
+    search: ""
+  });
+  const isShown = (name: string) =>
+    screen.queryAllByText(`Fake ${name}`).length > 0;
+  await waitFor(() => expect(isShown("second")).toBe(true), { timeout: 2000 });
+  component.moveSelection("down");
+  showLate([fake("late"), fake("first"), fake("second")]);
+  await tick();
+  expect(isShown("late")).toBe(true);
+  await component.select();
+  expect(callback.mock.calls[0][0].id).toBe("node:second");
+
+  await rerender({ search: "typed" });
+  await waitFor(() => expect(isShown("typed")).toBe(true), { timeout: 2000 });
+  showLate([fake("late")]);
+  await tick();
+  expect(isShown("late")).toBe(false);
+});

@@ -863,11 +863,21 @@
     }
     hidePopover();
   }
-  async function onMentionSearch(searchQuery: string) {
+  async function onMentionSearch(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void
+  ) {
     mentionSearchQuery = searchQuery;
-    const results = await queryLinkingSearchResults(searchQuery, {
-      exclude: [nodeContext?.id]
-    });
+    const results = await queryLinkingSearchResults(
+      searchQuery,
+      { exclude: [nodeContext?.id] },
+      (lateResults) => onLateResults?.(withoutOwnBlocks(lateResults))
+    );
+    return withoutOwnBlocks(results);
+  }
+
+  /** Leaves out the blocks of the note that this text belongs to. */
+  function withoutOwnBlocks(results: any[]) {
     return results.filter((item: any) => {
       if (!nodeContext?.id) return true;
       const mdParent = item?.mdParent;
@@ -984,6 +994,7 @@
           id={mentionSearchPopoverId}
           isAlwaysShowSearchFeedback={true}
           searchCallback={onMentionSearch}
+          hasLateResults={true}
           shortcutTriggers={["@", "["]}
           onSelect={onMentionSelect}
           onReset={() => {
@@ -1015,6 +1026,7 @@
         isAlwaysShowSearchFeedback: true,
         id: mentionSearchPopoverId,
         searchCallback: onMentionSearch,
+        hasLateResults: true,
         shortcutTriggers: ["@", "["],
         onSelect: onMentionSelect,
         isApplyPopoverStyling: true,

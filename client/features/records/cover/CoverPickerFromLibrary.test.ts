@@ -89,3 +89,34 @@ it("shows the empty text only after the load ends and hides it while typing", as
   expect(queryByText(EMPTY_TEXT)).toBeNull();
   expect(container.querySelector(".stroke-fgs1")).not.toBeNull();
 });
+
+it.each([false, true])(
+  "shows recent images that arrive after the load ended, unless typing started: %s",
+  async (isTyping) => {
+    const records = vi.fn();
+    configureRecordRenderer(records as never);
+    const { default: CoverPickerFromLibrary } = await import(
+      "./CoverPickerFromLibrary.svelte"
+    );
+    const ensureLoaded = vi
+      .spyOn(recentsStore, "ensureLoaded")
+      .mockResolvedValue();
+    const resolve = vi.spyOn(recentsStore, "resolve").mockReturnValue([]);
+    const { container, findByText, queryByText } = render(CoverPickerFromLibrary);
+    await findByText(EMPTY_TEXT);
+    if (isTyping) {
+      await fireEvent.input(container.querySelector("input")!, {
+        target: { value: "typed" }
+      });
+    }
+    resolve.mockReturnValue([
+      { id: "node:fake-image", contentType: NodeType.IMAGE }
+    ]);
+    ensureLoaded.mock.calls[0][0]?.();
+    await tick();
+
+    expect(records).toHaveBeenCalledTimes(isTyping ? 0 : 1);
+    expect(queryByText(EMPTY_TEXT)).toBeNull();
+    expect(ensureLoaded).toHaveBeenCalledOnce();
+  }
+);

@@ -107,7 +107,11 @@ export const libraryCommands = {
     searchActionParams: {
       placeholder: "select an item to add to this collection",
       searchResultComponent: LinkSearchResultItem,
-      searchCallback: async (query: string, componentParams?: any) => {
+      searchCallback: async (
+        query: string,
+        componentParams?: any,
+        onLateResults?: (results: any[]) => void
+      ) => {
         const resource = componentParams?.resource ?? Resource.node;
         if (isValidString(query)) {
           const result = await datafn.search({
@@ -123,8 +127,11 @@ export const libraryCommands = {
             activeResourceFilter
           );
         } else {
-          await recentsStore.ensureLoaded();
-          return recentsStore.resolve({ type: resource });
+          const resolveItems = () => recentsStore.resolve({ type: resource });
+          await recentsStore.ensureLoaded(() =>
+            onLateResults?.(resolveItems())
+          );
+          return resolveItems();
         }
       },
       callback: async (item: any, componentParams?: any) => {
@@ -176,15 +183,23 @@ export const libraryCommands = {
     cmdLabel: "Link to a node or add to a collection",
     isMeta: true,
     searchActionParams: {
-      searchCallback: async (search: string, componentParams?: any) => {
+      searchCallback: async (
+        search: string,
+        componentParams?: any,
+        onLateResults?: (results: any[]) => void
+      ) => {
         const collectionResource = componentParams?.items?.[0]
           ? [determineResourceType(componentParams.items[0])]
           : [];
-        return await queryLinkingSearchResults(search, {
-          resource: componentParams?.resource,
-          collectionResource:
-            componentParams?.collectionResource ?? collectionResource
-        });
+        return await queryLinkingSearchResults(
+          search,
+          {
+            resource: componentParams?.resource,
+            collectionResource:
+              componentParams?.collectionResource ?? collectionResource
+          },
+          onLateResults
+        );
       },
       placeholder: (componentParams?: any) => {
         return componentParams?.resource === Resource.collection

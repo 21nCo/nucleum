@@ -73,7 +73,10 @@
       if (action.searchActionParams?.searchCallback) {
         const searchResults = await action.searchActionParams.searchCallback(
           search,
-          componentParams
+          componentParams,
+          (lateResults) => {
+            if (currentSearch === latestSearch) showLateResults(lateResults);
+          }
         );
         if (currentSearch !== latestSearch) return;
         results = Array.isArray(searchResults) ? searchResults : [];
@@ -82,6 +85,15 @@
     } catch (e) {
       logger.error({ at: "Cmd bar - SearchActionResults", error: e });
     }
+  }
+  /** Replaces the shown results and keeps the selected one selected. */
+  function showLateResults(lateResults: SearchActionResult[]) {
+    const selectedId = results[selectedIndex]?.id;
+    results = lateResults;
+    selectedIndex = Math.max(
+      lateResults.findIndex((result) => result.id === selectedId),
+      0
+    );
   }
   export async function select() {
     const selectedItem = results[selectedIndex] ?? results[0];

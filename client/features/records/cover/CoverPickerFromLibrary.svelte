@@ -31,7 +31,9 @@
   async function refresh() {
     const request = ++latestRequest;
     isLoading = true;
-    const nodes = await queryImageNodes();
+    const nodes = await queryImageNodes(() => {
+      if (request === latestRequest) imageNodes = resolveRecentImages();
+    });
     if (request !== latestRequest) return;
     imageNodes = nodes;
     isLoading = false;
@@ -43,7 +45,13 @@
     isLoading = true;
   }
 
-  async function queryImageNodes() {
+  function resolveRecentImages() {
+    return recentsStore
+      .resolve({ type: Resource.node })
+      .filter((node) => node.contentType === NodeType.IMAGE);
+  }
+
+  async function queryImageNodes(onLateRecents: () => void) {
     try {
       if (searchQuery) {
         const result = await datafn.search({
@@ -63,11 +71,8 @@
           .map((entry: any) => entry.data)
           .filter(activeResourceFilter);
       } else {
-        await recentsStore.ensureLoaded();
-        const recentNodes = recentsStore.resolve({ type: Resource.node });
-        return recentNodes.filter(
-          (node) => node.contentType === NodeType.IMAGE
-        );
+        await recentsStore.ensureLoaded(onLateRecents);
+        return resolveRecentImages();
       }
     } catch (error) {
       console.error("Error fetching images from library:", error);

@@ -305,6 +305,42 @@ describe("recent records on first use", () => {
     expect(store.resolve()[0].label).toBe("new");
   });
 
+  it("keeps the other values of an object field that an unsynced edit changes", async () => {
+    useLocalTables(resources, [
+      {
+        mutation: {
+          resource: Resource.node,
+          id: "node:fake",
+          operation: "merge",
+          record: { config: { readingWidth: "full" } }
+        },
+        timestampMs: 9000
+      }
+    ]);
+    mocks.query.mockResolvedValue([
+      {
+        data: [
+          {
+            id: "node:fake",
+            config: { readingWidth: "narrow", isFake: true },
+            updatedAt: new Date(1000)
+          }
+        ]
+      },
+      { data: [] },
+      { data: [] }
+    ]);
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+    expect(store.resolve()).toEqual([
+      {
+        id: "node:fake",
+        config: { readingWidth: "full", isFake: true },
+        updatedAt: new Date(9000)
+      }
+    ]);
+  });
+
   it("shows only opened records when the request fails and the ready tables have none", async () => {
     useLocalTables([Resource.task]);
     mocks.query.mockImplementation(
@@ -503,5 +539,103 @@ describe("a load without an answer", () => {
     await vi.advanceTimersByTimeAsync(LIMIT_MS);
     await load;
     expect(ids(store).sort()).toEqual(["collection:local", "node:local"]);
+  });
+
+  /** Fakes local reads of ready tables and a request that is never answered. */
+  function useSilentServer(hydrating: Resource[]) {
+    useLocalTables(hydrating);
+    mocks.query.mockImplementation((queries: { resource: Resource }[]) =>
+      queries.some(({ resource }) => hydrating.includes(resource))
+        ? new Promise(() => {})
+        : Promise.resolve(
+            queries.map(({ resource }) => ({
+              data: [{ id: `${resource}:local`, updatedAt: 1000 }]
+            }))
+          )
+    );
+  }
+
+  it("shows a table that becomes ready while the request gets no answer", async () => {
+    const hydrating = [Resource.node, Resource.task];
+    useSilentServer(hydrating);
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS / 2);
+    hydrating.shift();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS / 2 - 1);
+    expect(store.get().isInitialized).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await load;
+    expect(ids(store).sort()).toEqual(["collection:local", "node:local"]);
+    expect(queriedResources()).toEqual([
+      [Resource.collection],
+      [Resource.node, Resource.task],
+      [Resource.node]
+    ]);
+  });
+
+  it("reports a table that becomes ready just before the limit as late rows", async () => {
+    const hydrating = [Resource.node, Resource.task];
+    useSilentServer(hydrating);
+    const store = new RecentsStore();
+    const onLateRows = vi.fn();
+    void store.ensureLoaded(onLateRows);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS - 1);
+    hydrating.shift();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onLateRows).toHaveBeenCalledOnce();
+    expect(ids(store).sort()).toEqual(["collection:local", "node:local"]);
+  });
+
+  it("reports late rows once, and only after a load that ended without them", async () => {
+    const request = deferredQuery();
+    const store = new RecentsStore();
+    const onLateRows = vi.fn();
+    const load = store.ensureLoaded(onLateRows);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await load;
+    expect(onLateRows).not.toHaveBeenCalled();
+    request.resolve(nodeRows("node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLateRows).toHaveBeenCalledOnce();
+
+    const onLateRowsOfLoaded = vi.fn();
+    await store.ensureLoaded(onLateRowsOfLoaded);
+    expect(mocks.query).toHaveBeenCalledOnce();
+    expect(onLateRows).toHaveBeenCalledOnce();
+    expect(onLateRowsOfLoaded).not.toHaveBeenCalled();
+  });
+
+  it("keeps newer rows of a partial retry when the first answer comes late", async () => {
+    useLocalTables([Resource.task]);
+    const answers: ((results: unknown[]) => void)[] = [];
+    let isArchived = false;
+    mocks.query.mockImplementation((queries: { resource: Resource }[]) => {
+      if (queries.some(({ resource }) => resource === Resource.task)) {
+        if (answers.length > 0) return Promise.reject(new Error("refused"));
+        return new Promise((resolve) => answers.push(resolve));
+      }
+      return Promise.resolve(
+        queries.map(({ resource }) => ({
+          data:
+            resource === Resource.node && !isArchived
+              ? [{ id: "node:archived-later", updatedAt: 1000 }]
+              : []
+        }))
+      );
+    });
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await load;
+    expect(ids(store)).toEqual(["node:archived-later"]);
+
+    isArchived = true;
+    await store.ensureLoaded();
+    expect(ids(store)).toEqual([]);
+
+    answers[0]([{ data: [{ id: "task:late", updatedAt: 2000 }] }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(store)).toEqual(["task:late"]);
   });
 });

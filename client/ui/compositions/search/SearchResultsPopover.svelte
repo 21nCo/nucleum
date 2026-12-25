@@ -35,7 +35,8 @@
     onEmptyEnter = undefined,
     isApplyPopoverStyling = false,
     id = generateSimpleRandomId(),
-    isPreventAutoSelectZeroIndex = false
+    isPreventAutoSelectZeroIndex = false,
+    hasLateResults = false
   }: {
     searchCallback?: Function | undefined;
     searchStoreId?: string | undefined;
@@ -60,6 +61,11 @@
     isApplyPopoverStyling?: boolean;
     id?: string;
     isPreventAutoSelectZeroIndex?: boolean;
+    /**
+     * Gives the search callback a second argument, a function that replaces the
+     * results while they are still shown for the same input.
+     */
+    hasLateResults?: boolean;
   } = $props();
 
   let value = $state("");
@@ -274,7 +280,12 @@
     }
     if (searchCallback) {
       try {
-        const result = await settleSearch(searchCallback(val));
+        const request = hasLateResults
+          ? searchCallback(val, (lateResults: SearchItem[]) => {
+              if (generation === searchGeneration) showLateResults(lateResults);
+            })
+          : searchCallback(val);
+        const result = await settleSearch(request);
         if (generation !== searchGeneration) return;
         if (result) results = result;
         if (results.length > 0) {
@@ -313,6 +324,14 @@
     if (typeof onCount === "function") {
       onCount(countEvent);
     }
+  }
+
+  /** Replaces the shown results and keeps the selected one selected. */
+  function showLateResults(lateResults: SearchItem[]) {
+    const selectedId = results[selectedIndex]?.id;
+    const index = lateResults.findIndex((item) => item.id === selectedId);
+    results = lateResults;
+    selectedIndex = index === -1 ? resolveDefaultIndexSelection() : index;
   }
 
   /**

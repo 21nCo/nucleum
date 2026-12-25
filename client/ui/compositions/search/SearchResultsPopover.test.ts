@@ -1,4 +1,5 @@
 import { cleanup, render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SearchResultsPopover from "./SearchResultsPopover.svelte";
 
@@ -124,5 +125,34 @@ describe("SearchResultsPopover loading state", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(vi.getTimerCount()).toBe(0);
     expect(onCount).not.toHaveBeenCalled();
+  });
+});
+
+describe("SearchResultsPopover late results", () => {
+  it("replaces the shown results of the same input only", async () => {
+    let showLate: (results: unknown[]) => void = () => {};
+    const searchCallback = vi.fn(
+      async (_: string, onLateResults: typeof showLate) => {
+        showLate = onLateResults;
+        return [];
+      }
+    );
+    const { component, findByText, queryByText } = render(SearchResultsPopover, {
+      searchCallback,
+      hasLateResults: true
+    });
+    await component.search("");
+    await findByText("No results found");
+    const showLateOfBlank = showLate;
+    showLateOfBlank([{ id: "node:late", label: "Fake late record" }]);
+    expect(await findByText("Fake late record")).toBeTruthy();
+    expect(queryByText("No results found")).toBeNull();
+
+    await component.search("typed");
+    await findByText("No results found");
+    showLateOfBlank([{ id: "node:late", label: "Fake late record" }]);
+    await tick();
+    expect(queryByText("Fake late record")).toBeNull();
+    expect(searchCallback).toHaveBeenCalledTimes(2);
   });
 });

@@ -11,6 +11,7 @@ import {
   datafnRuntime,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
+import { MemoryStorageAdapter } from "@datafn/client";
 import { get } from "svelte/store";
 import { requireRecentsHost } from "./recent-host";
 
@@ -80,8 +81,19 @@ const ALL_CHANGES = 4294967295;
 /** How long a load may stay without an answer before it counts as failed. */
 const ANSWER_LIMIT_MS = 10_000;
 
+/** How long before that limit tables that became ready are read locally. */
+const READY_READ_MS = 1_000;
+
+/** Merges fields into a record with DataFn's own rule for object fields. */
+async function mergeFields(resource: Resource, record: any, fields: object) {
+  const scratch = new MemoryStorageAdapter();
+  await scratch.upsertRecord(resource, record);
+  return scratch.mergeRecord(resource, record.id, { ...fields });
+}
+
 /** Applies one unsynced edit to a queried record, or drops a deleted one. */
-function applyPendingEdit(
+async function applyPendingEdit(
+  resource: Resource,
   record: any,
   mutation: Record<string, unknown>,
   timestampMs: number
@@ -97,8 +109,14 @@ function applyPendingEdit(
       return { ...record, isArchived: true };
     case "unarchive":
       return { ...record, isArchived: false };
+    case "merge": {
+      const fields = (mutation.record ?? {}) as object;
+      return {
+        ...(await mergeFields(resource, record, fields)),
+        updatedAt: new Date(timestampMs)
+      };
+    }
     case "insert":
-    case "merge":
     case "replace":
       return {
         ...record,
@@ -126,27 +144,27 @@ async function withPendingEdits(
     (change) => !change.settled && !change.repairPending && !change.staging
   );
   if (pending.length === 0) return rows;
-  return new Map(
-    [...rows].map(([resource, entries]) => [
-      resource,
-      toRecentEntries(
-        resource,
-        entries.flatMap(({ record }) => {
-          const edited = pending
-            .filter(
-              ({ mutation }) =>
-                mutation.resource === resource && mutation.id === record.id
-            )
-            .reduce(
-              (current, { mutation, timestampMs }) =>
-                current && applyPendingEdit(current, mutation, timestampMs),
-              record
-            );
-          return edited && activeResourceFilter(edited) ? [edited] : [];
-        })
-      )
-    ])
-  );
+  const edited: RecentsLoad["rows"] = new Map();
+  for (const [resource, entries] of rows) {
+    const records: any[] = [];
+    for (const entry of entries) {
+      let record = entry.record;
+      for (const { mutation, timestampMs } of pending) {
+        if (mutation.resource !== resource || mutation.id !== record?.id) {
+          continue;
+        }
+        record = await applyPendingEdit(
+          resource,
+          record,
+          mutation,
+          timestampMs
+        );
+      }
+      if (record && activeResourceFilter(record)) records.push(record);
+    }
+    edited.set(resource, toRecentEntries(resource, records));
+  }
+  return edited;
 }
 
 /** Shared recent-record state, loaded on first use and ordered by timestamp. */
@@ -155,8 +173,14 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private loading: Promise<void> | undefined;
   /** The number of the load that was started last. */
   private latestLoad = 0;
-  /** Answers of loads up to this number are too old to change the list. */
-  private outdatedLoad = 0;
+  /** The number of the load that callers wait for, or 0 when none runs. */
+  private runningLoad = 0;
+  /** Loads up to this number belong to an earlier session. */
+  private endedLoad = 0;
+  /** The number of the latest load that read each resource. */
+  private readBy = new Map<Resource, number>();
+  /** Told about rows that arrive after their load ended without them. */
+  private lateListeners = new Set<() => void>();
   /** Records opened in this session, kept apart from the query rows. */
   private opened: RecentEntry[] = [];
   /** The query rows of the latest load. */
@@ -172,7 +196,9 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   reset() {
     this.loading = undefined;
-    this.outdatedLoad = this.latestLoad;
+    this.runningLoad = 0;
+    this.endedLoad = this.latestLoad;
+    this.lateListeners.clear();
     this.replaceWith(new Map());
     this.publish(false);
   }
@@ -183,24 +209,45 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    * load adds nothing to the list and hides nothing, and the next call tries
    * again. A load that misses some resources shows the others and is also tried
    * again. A load without an answer in time counts as failed, but its answer is
-   * still taken when it comes later.
+   * still taken when it comes later. `onLateRows` is called when rows arrive
+   * after the returned promise has ended without them.
    */
-  ensureLoaded(): Promise<void> {
-    if (this.loading) return this.loading;
+  ensureLoaded(onLateRows?: () => void): Promise<void> {
+    const loading = this.loading ?? this.startLoad();
+    if (onLateRows) {
+      void loading.then(() => {
+        if (this.loading !== loading) this.lateListeners.add(onLateRows);
+      });
+    }
+    return loading;
+  }
+
+  private startLoad(): Promise<void> {
     const id = ++this.latestLoad;
+    this.runningLoad = id;
     const readyRows: RecentsLoad["rows"] = new Map();
     const loading = new Promise<void>((resolve) => {
       const finish = (load: RecentsLoad) => {
         this.finishLoad(id, load);
         resolve();
       };
-      const timer = setTimeout(() => {
+      const readTimer = setTimeout(
+        async () => {
+          const rows = await this.readReadyTables(readyRows);
+          rows.forEach((entries, type) => readyRows.set(type, entries));
+        },
+        ANSWER_LIMIT_MS - READY_READ_MS
+      );
+      const timer = setTimeout(async () => {
         const error = new Error("No answer to the recents request in time");
         finish({ rows: readyRows, error });
+        const rows = await this.readReadyTables(readyRows);
+        this.finishLoad(id, { rows, error });
       }, ANSWER_LIMIT_MS);
       void this.queryAll(readyRows)
         .catch((error): RecentsLoad => ({ rows: new Map(), error }))
         .then((load) => {
+          clearTimeout(readTimer);
           clearTimeout(timer);
           finish(load);
         });
@@ -211,23 +258,50 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   }
 
   /**
-   * Takes the rows of a load unless a newer load or session replaced them. A
-   * failed load keeps the known rows of the resources it did not read.
+   * Takes the rows of a load, except for resources that a newer load has read
+   * and after the session ended. A failed load keeps the known rows of the
+   * resources it did not read.
    */
   private finishLoad(id: number, { rows, error }: RecentsLoad) {
-    if (id <= this.outdatedLoad) return;
-    const isRunning = this.loading !== undefined && id === this.latestLoad;
-    if (error) {
-      if (!isRunning) return;
+    if (id <= this.endedLoad) return;
+    const isRunning = id === this.runningLoad;
+    const isReadLater = (type: Resource) => (this.readBy.get(type) ?? 0) > id;
+    const taken = [...rows].filter(([type]) => !isReadLater(type));
+    if (!isRunning && taken.length === 0) return;
+    if (isRunning) this.runningLoad = 0;
+    if (!error) {
+      this.loading ??= Promise.resolve();
+    } else if (isRunning) {
       logger.error({ at: "recentsStore.ensureLoaded" }, error);
       this.loading = undefined;
-      this.loaded = new Map([...this.loaded, ...rows]);
-    } else {
-      this.outdatedLoad = id;
-      this.loading ??= Promise.resolve();
-      this.loaded = rows;
     }
+    const kept = [...this.loaded].filter(([type]) => error || isReadLater(type));
+    this.loaded = new Map([...kept, ...taken]);
+    taken.forEach(([type]) => this.readBy.set(type, id));
     this.publish(isRunning || this.get().isInitialized);
+    const listeners = taken.length > 0 ? [...this.lateListeners] : [];
+    if (!error) this.lateListeners.clear();
+    listeners.forEach((listener) => listener());
+  }
+
+  /**
+   * Reads the tables locally that are ready now but not yet among the rows. It
+   * never rejects: without an answer from the device there are no more rows.
+   */
+  private async readReadyTables(
+    known: RecentsLoad["rows"]
+  ): Promise<RecentsLoad["rows"]> {
+    const storage = get(datafnRuntime)?.storage;
+    if (!storage) return new Map();
+    try {
+      const missing = (requireRecentsHost().resources() ?? []).filter(
+        (resource) => !known.has(resource)
+      );
+      const [ready] = await splitByReadiness(missing, storage);
+      return (await this.queryBatch(ready)).rows;
+    } catch {
+      return new Map();
+    }
   }
 
   async refresh(resources: Resource[]) {
@@ -282,6 +356,9 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private replaceWith(rows: RecentsLoad["rows"]) {
     this.opened = [];
     this.loaded = rows;
+    this.readBy = new Map(
+      [...rows.keys()].map((type) => [type, this.latestLoad])
+    );
   }
 
   /** Shows the opened records together with the query rows. */
@@ -298,7 +375,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    * one request, because DataFn sends a whole array query to the server when
    * one of its tables is not ready. A table that becomes ready during that
    * request is read locally after it. The rows of the ready tables are also put
-   * into `readyRows` at once, for a load whose request gets no answer.
+   * into `readyRows` at once, for a load whose request gets no answer in time.
    */
   private async queryAll(readyRows: RecentsLoad["rows"]): Promise<RecentsLoad> {
     const resources = requireRecentsHost().resources() ?? [];

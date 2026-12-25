@@ -109,7 +109,10 @@
     }
   }
 
-  function onsearch(searchQuery: string) {
+  function onsearch(
+    searchQuery: string,
+    onLateResults?: (results: any[]) => void
+  ) {
     let query = searchQuery;
     let resource = isCollectionsLane
       ? Resource.collection
@@ -124,16 +127,20 @@
       query = searchQuery.slice(1);
     }
     if (extensionSearch) return extensionSearch(query, resource);
-    return queryLinkingSearchResults(query, {
-      resource,
-      exclude: excludeFromSearch,
-      collectionResource:
-        accessPoint === ResourceAccessPoint.OBJECTIVE
-          ? [Resource.objective]
-          : accessPoint === ResourceAccessPoint.NODE
-            ? [Resource.node]
-            : undefined
-    });
+    return queryLinkingSearchResults(
+      query,
+      {
+        resource,
+        exclude: excludeFromSearch,
+        collectionResource:
+          accessPoint === ResourceAccessPoint.OBJECTIVE
+            ? [Resource.objective]
+            : accessPoint === ResourceAccessPoint.NODE
+              ? [Resource.node]
+              : undefined
+      },
+      onLateResults
+    );
   }
 
   function handleSelect(e: CustomEvent) {
@@ -272,6 +279,7 @@
   {onEmptyEnter}
   onFocus={handleFocus}
   searchCallback={onsearch}
+  hasLateResults={true}
   {placeholder}
   isShowPopoverOnFocus={true}
   bottomMessage={resolveBottomMessage(accessPoint)}
