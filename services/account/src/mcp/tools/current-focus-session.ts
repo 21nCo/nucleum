@@ -37,14 +37,12 @@ export async function readCurrentFocusSession(
   if (session === null) return null;
   const deadline = sessionDeadline(snapshot, session);
   if (deadline !== undefined && deadline <= Date.now()) return null;
-  const focusItems = kvValue(storedItems);
-  if (isDatafnE2eeEnvelope(focusItems)) throw encryptedSnapshot();
   return {
     id: session.id,
     type: session.type,
     startedAt: session.startedAt.toISOString(),
     plannedDurationSeconds: session.duration,
-    focusItemIds: activeFocusItemIds(focusItems, session.id)
+    focusItemIds: activeFocusItemIds(kvValue(storedItems), session.id)
   };
 }
 

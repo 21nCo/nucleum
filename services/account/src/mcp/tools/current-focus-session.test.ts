@@ -369,11 +369,12 @@ describe(toolName, () => {
         { ...countup, name: 'an old deadline on an open-ended timer', end: startedAt, itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countup, name: 'matching open-ended timer', itemSessionId: running.currentSessionId, expectedIds: ['task:test'] },
         { ...countdown, name: 'legacy items without a session ID', itemSessionId: undefined, expectedIds: null },
-        { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null }
-      ])('returns the session with $name', async ({ itemSessionId, expectedIds, expectedDuration, type, start, end, plannedDuration }) => {
+        { ...countdown, name: 'items from a different session', itemSessionId: 'session:previous', expectedIds: null },
+        { ...countdown, name: 'encrypted focus items', storedItems: encryptedValue, expectedIds: null }
+      ])('returns the session with $name', async ({ itemSessionId, storedItems, expectedIds, expectedDuration, type, start, end, plannedDuration }) => {
         await seedKv(sessionKey, { ...running, type, start, end, plannedDuration }, owner, handle);
         const list = { items: [{ id: 'task:test' }], removedItems: [{ id: 'task:removed' }] };
-        await seedKv(itemsKey, { sessionId: itemSessionId, ...list }, owner, handle);
+        await seedKv(itemsKey, storedItems ?? { sessionId: itemSessionId, ...list }, owner, handle);
         const token = await createAppKey(handle, owner, [`${app}:read`]);
         await connect(app, token, async (client) => {
           const result = await client.callTool(toolName, {});
@@ -522,7 +523,6 @@ describe(toolName, () => {
       { name: 'intervals past their deadline', app: 'nucleum', snapshot: { ...running, type: 'PREDEFINED_INTERVALS', plannedDuration: 60, end: { epochMs: Date.parse(startedAt) + 60_000 } }, error: null },
       { name: 'plaintext draft with encrypted focus items', app: 'pointron', snapshot: { timeElapsed: 0 }, items: encryptedValue, error: null },
       { name: 'encrypted snapshot', app: 'pointron', snapshot: encryptedValue, error: { code: 'end_to_end_encrypted' } },
-      { name: 'encrypted running session focus items', app: 'pointron', snapshot: { ...running, type: 'COUNTUP' }, items: encryptedValue, error: { code: 'end_to_end_encrypted' } },
       { name: 'non-object snapshot', app: 'pointron', snapshot: 'test-invalid-snapshot', error: { code: 'invalid_focus_session' } },
       { name: 'non-boolean running flag', app: 'pointron', snapshot: { isSessionRunning: 'true' }, error: { code: 'invalid_focus_session' } },
       { name: 'timestamp that cannot be converted', app: 'pointron', snapshot: { ...running, start: [{ toString: null }], type: 'COUNTUP' }, error: { code: 'invalid_focus_session' } },
