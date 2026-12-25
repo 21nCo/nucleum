@@ -72,6 +72,12 @@ describe("Quick Start list row", () => {
     expect(document.activeElement).toBe(row);
   });
 
+  it("has no second button around its content", () => {
+    renderRow();
+
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
   it.each(keys)("starts focus once with '%s'", async (key) => {
     renderRow();
 

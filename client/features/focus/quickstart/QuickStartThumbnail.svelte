@@ -109,11 +109,6 @@
     event.stopPropagation();
   }
 
-  /** The colored row fills the list button, so it must not be a second tab stop for the same action. */
-  function keepSingleTabStop(button: HTMLButtonElement) {
-    button.querySelector(":scope > [tabindex]")?.removeAttribute("tabindex");
-  }
-
   function onTitleClick(e: MouseEvent) {
     if (!$context.isEmbed) {
       navigation.openResource(item.id, AccessMode.PAGE);
@@ -130,12 +125,12 @@
         isHovering = val;
       }
     }))}
-    {@attach keepSingleTabStop}
     class={cn("relative cursor-pointer userdata", {})}
     onclick={toggleSession}
     onkeydown={keepSpaceKey}
   >
     <CustomColorPropagator
+      role="presentation"
       class={cn(
         "flex justify-between gap-2 h-16 min-h-[4rem] w-full items-center rounded-md  z-10",
         {

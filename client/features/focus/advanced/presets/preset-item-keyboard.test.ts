@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Presets from "./Presets.svelte";
 import PresetItem from "./PresetItem.svelte";
+import PresetSettings from "./PresetSettings.svelte";
+import PresetPicker from "../composition/PresetPicker.svelte";
 import { focusableElements } from "@21n/ui/actions/focus-trap.action";
 import { setupFocusKeyboard } from "../../../../../tests/utils/focus-keyboard";
 import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
@@ -102,6 +104,41 @@ describe.each([
     }
   );
 
+  it.each([
+    { from: 0, key: "{Enter}", lands: "Fake preset two" },
+    { from: 0, key: " ", lands: "Fake preset two" },
+    { from: 1, key: "{Enter}", lands: "Fake preset one" },
+    { from: 1, key: " ", lands: "Fake preset one" }
+  ])(
+    "moves focus to $lands after deleting preset $from with '$key'",
+    async ({ from, key, lands }) => {
+      render(Presets, { props: { isInEditMode: true, isSettingsContext } });
+
+      screen.getAllByRole("button", { name: "Delete preset" })[from].focus();
+      await user.keyboard(key);
+
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", { name: "Delete preset" })
+        ).toHaveLength(1)
+      );
+      expect(document.activeElement).toBe(presetButton(lands));
+    }
+  );
+
+  it("leaves focus alone when a pointer deletes a preset", async () => {
+    render(Presets, { props: { isInEditMode: true, isSettingsContext } });
+    const focus = vi.spyOn(presetButton("Fake preset two"), "focus");
+
+    await fireEvent.click(
+      screen.getAllByRole("button", { name: "Delete preset" })[0],
+      { detail: 1 }
+    );
+
+    expect(presetIds()).toEqual([second.id]);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it.each(["{Enter}", " "])(
     "opens the focused preset with '%s'",
     async (key) => {
@@ -118,6 +155,39 @@ describe.each([
       expect(presetIds()).toEqual([first.id, second.id]);
     }
   );
+});
+
+describe("deleting the last preset with the keyboard", () => {
+  beforeEach(() => {
+    pointronPreferences.modify({ presets: [first] });
+  });
+
+  it("moves focus to the control after the list", async () => {
+    render(PresetPicker);
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+
+    screen.getByRole("button", { name: "Delete preset" }).focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(screen.queryAllByText("Fake preset one")).toHaveLength(0)
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add new preset" })
+    );
+  });
+
+  it("moves focus to the emptied list in settings", async () => {
+    const { container } = render(PresetSettings);
+
+    screen.getByRole("button", { name: "Delete preset" }).focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() =>
+      expect(screen.queryAllByText("Fake preset one")).toHaveLength(0)
+    );
+    expect(document.activeElement).toBe(container.firstElementChild);
+  });
 });
 
 it("offers no Delete button outside edit mode", () => {

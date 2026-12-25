@@ -14,6 +14,7 @@
   import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
   import { abg, cn } from "@21n/ui/environment/presentation";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { focusableElements } from "@21n/ui/actions/focus-trap.action";
   import TextWithHoverTooltip from "@21n/ui/elements/text/TextWithHoverTooltip.svelte";
   let {
     preset,
@@ -36,6 +37,7 @@
   } = $props();
 
   const isDeletable = $derived(isInEditMode && isExpandedVariant);
+  let row = $state<HTMLElement>();
   // let isHovering: boolean = false;
   let totals = $derived(getTotalsFromComposition({ composition: preset, endTime: $activeSession.end }));
   function handleClick() {
@@ -44,9 +46,30 @@
     });
     onClick?.(clickEvent);
   }
-  function deleteHandler(event: any) {
-    if (preset && preset.id) pointronPreferences.removePreset(preset.id);
+  /** A click from a key press has no click count; it moves focus on while the row is still mounted. */
+  function deleteHandler(event: MouseEvent) {
     event.stopPropagation();
+    if (!preset.id) return;
+    if (event.detail === 0) focusNearestControl();
+    pointronPreferences.removePreset(preset.id);
+  }
+
+  /**
+   * Moves focus off this row before it is deleted: to the next preset, else the previous one, else another
+   * control in the list's container, else that container. It never lands on another Delete button, so a held
+   * key deletes one preset.
+   */
+  function focusNearestControl() {
+    const list = row?.parentElement;
+    if (!row || !list) return;
+    const neighbor = [row.nextElementSibling, row.previousElementSibling].find(
+      (sibling) => sibling?.hasAttribute("data-preset-row")
+    );
+    const control =
+      neighbor?.querySelector("button") ??
+      focusableElements(list).find((element) => !row?.contains(element));
+    if (!control) list.tabIndex = -1;
+    (control ?? list).focus();
   }
 
   /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
@@ -123,6 +146,8 @@
 {#if preset.focusDuration || (preset.totalDuration && preset.type === SessionCompositionType.TOTAL_DURATION)}
   {#if isDeletable}
     <div
+      bind:this={row}
+      data-preset-row
       class={cn("group/preset relative w-full", {
         "max-w-md": !isSettingsContext
       })}
