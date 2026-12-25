@@ -287,9 +287,7 @@ export async function createSyncServer(
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         const fullAccess = hasFullAppAccess(access);
         if (input.fileDeletionEvents) {
-          input.fileDeletionEvents.authorize(
-            fullAccess ? ctx.session.actorId : null, action, payload
-          );
+          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
         } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
@@ -299,10 +297,7 @@ export async function createSyncServer(
         return authorization;
       }
       if (!ctx.publicLink) return false;
-      if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
-      if (!isForSignedInAccount(ctx)) return false;
-      input.fileDeletionEvents?.authorize(null, action, payload);
-      return true;
+      return !MUTATING_DATAFN_ACTIONS.has(action) || isForSignedInAccount(ctx);
     },
     namespaceProvider: {
       getNamespace: (ctx) => {

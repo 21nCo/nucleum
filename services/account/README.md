@@ -218,7 +218,10 @@ Keep every shared environment on `request` until the commit event drain
 events only accumulate. The Worker reads the secret only in `commit` mode.
 
 When one request replaces a record's file and then deletes the record, `commit`
-stores one event for each file the request set and DataFn applied. An event whose
+stores one event for the last file and one for each file an applied write of
+that request replaced, also the file the record had before the request. Each
+write's replaced files are kept with its DataFn receipt, so a retried request
+still knows them. An event whose
 deletion cannot be tied to a full account session, such as one made with an
 app-scoped token, is stored with `principalId: null`. It deletes nothing and
 stays pending until someone handles it. In `commit` mode the hourly cron logs

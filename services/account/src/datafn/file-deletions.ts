@@ -1,8 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
-  COMMIT_EVENTS_UNAVAILABLE_MESSAGE,
-  DatafnCommitEventsError,
   datafnCommitEventsPlugin,
   ensureCommitEventTables,
   type DataFnAction,
@@ -13,6 +11,8 @@ import {
   NotFoundError,
   wrapWithRowLevelNamespace,
   type Adapter,
+  type TransactionAdapter,
+  type UpdateParams,
   type WhereClause
 } from '@superfunctions/db';
 import { resolveAccountUserNamespace } from './namespace.js';
@@ -24,7 +24,8 @@ export const FILE_DELETIONS_MODEL = 'accountFileDeletions';
 export const FILE_DELETION_EVENT_TYPE = 'file.record-deleted';
 
 const FILE_RESOURCE = 'file';
-const CHANGES_TABLE = '__datafn_changes';
+const RECEIPTS_TABLE = '__datafn_idempotency';
+const RECEIPT_EFFECTS_FIELD = 'nucleumFileEffects';
 const COMMIT_EVENTS_TABLE = '__datafn_commit_events';
 const COUNT_PAGE_SIZE = 1000;
 const CAPTURE_LEASE_MS = 10 * 60 * 1000;
@@ -588,55 +589,66 @@ export interface FileDeletionEvents {
   /** Commit events plugin to install on the DataFn server. */
   plugin: DatafnCommitEventsPlugin;
   /**
-   * The database to give the DataFn server: it lets the plugin read, inside a
-   * deletion's transaction, which earlier writes of the request were applied.
+   * The database to give the DataFn server: it notes which files the applied
+   * writes of each request replaced, and keeps that with DataFn's receipt of
+   * each write, so a retry that DataFn answers from receipts still knows it.
    */
   observe(database: Adapter): Adapter;
-  /** Runs one DataFn request, so its deletions carry what `authorize` sets. */
+  /** Runs one DataFn request, so its deletions know its account and its earlier writes. */
   track<T>(request: () => Promise<T>): Promise<T>;
   /**
-   * Names the account whose files the current request may delete, and the
-   * write it runs. Null marks a caller `/files` would refuse, such as an
-   * app-scoped token: its deletions are stored without an account.
+   * Names the account whose files the current request may delete. Null marks a
+   * caller `/files` would refuse, such as an app-scoped token: its deletions
+   * are stored without an account.
    */
-  authorize(principalId: string | null, action: DataFnAction, payload: unknown): void;
+  authorize(principalId: string | null): void;
 }
 
-/** What `authorize` set for the DataFn request running in the current async context. */
+/** What an applied write did to a `file` record: the FileFn id it replaced, or null for a deletion. */
+interface FileEffect {
+  recordId: string;
+  replaced: string | null;
+}
+
+/** The DataFn request running in the current async context. */
 interface FileDeletionRequest {
   principalId?: string | null;
-  deletions?: FileRecordDeletion[];
+  /** Effects of the writes committed so far, in order, with those of replayed receipts. */
+  effects: FileEffect[];
+}
+
+/** One open database transaction. Its effects join the request's once it commits. */
+interface FileWriteTransaction {
+  effects: FileEffect[];
+  /** Effects no receipt holds yet; the next one written is that of the write that caused them. */
+  unrecorded: FileEffect[];
 }
 
 /**
  * Creates the commit event producer. `secret` seals each event; the first
  * entry of a list seals new events and the others still verify older ones. A
- * deletion stores one event for the record's `fileId` and one for each other
- * id the same request set on the record and DataFn applied. An event that
+ * deletion stores one event for the record's `fileId` and one for each file
+ * an applied write of the same request replaced on the record. An event that
  * cannot be stored rolls the deletion back. A deletion with no authority, or
  * by an account outside the record's namespace, is stored without a principal
  * so it stays recoverable.
  */
 export function createFileDeletionEvents(secret: readonly string[]): FileDeletionEvents {
   const requests = new AsyncLocalStorage<FileDeletionRequest>();
-  const transactions = new AsyncLocalStorage<Pick<Adapter, 'internal'>>();
+  const transactions = new AsyncLocalStorage<FileWriteTransaction>();
   return {
     plugin: datafnCommitEventsPlugin({
       resources: [FILE_RESOURCE],
       secret,
       async onDelete({ namespace, id, record, enqueueCommitEvent }) {
-        const { principalId, deletions = [] } = requests.getStore() ?? {};
-        const stored = record.fileId;
-        const owed = new Set<string>();
-        if (typeof stored === 'string' && stored.length > 0) owed.add(stored);
-        const requested = new Set(deletions
-          .filter(({ recordId }) => recordId === id)
-          .flatMap(({ fileIds }) => fileIds.map(({ fileId }) => fileId))
-          .filter((fileId) => !owed.has(fileId)));
-        if (requested.size > 0) {
-          const applied = await appliedFileIds(transactions.getStore(), namespace, id);
-          for (const fileId of requested) if (applied.has(fileId)) owed.add(fileId);
-        }
+        const request = requests.getStore();
+        const transaction = transactions.getStore();
+        const owed = new Set(replacedFileIds(id, [
+          ...(request?.effects ?? []),
+          ...(transaction?.effects ?? [])
+        ]));
+        if (isFileId(record.fileId)) owed.add(record.fileId);
+        const principalId = request?.principalId;
         const mapped = typeof principalId === 'string' &&
           resolveAccountUserNamespace(principalId) === namespace;
         for (const fileId of owed) {
@@ -646,60 +658,130 @@ export function createFileDeletionEvents(secret: readonly string[]): FileDeletio
           };
           await enqueueCommitEvent({ type: FILE_DELETION_EVENT_TYPE, payload });
         }
+        if (transaction) addEffect(transaction, { recordId: id, replaced: null });
       }
     }),
-    observe: (database) => new Proxy(database, {
-      get(target, property) {
-        if (property !== 'transaction') {
-          const value: unknown = Reflect.get(target, property, target);
-          return typeof value === 'function' ? value.bind(target) : value;
-        }
-        const transaction: Adapter['transaction'] = (callback, options) =>
-          target.transaction((trx) => transactions.run(trx, () => callback(trx)), options);
-        return transaction;
+    observe: (database) => withOverrides(database, {
+      internal: withOverrides(database.internal, {
+        findOne: async (table, where) => readReceipt(
+          table, await database.internal.findOne(table, where), requests.getStore()?.effects
+        )
+      }),
+      transaction: async (callback, options) => {
+        let current: FileWriteTransaction | undefined;
+        const result = await database.transaction((trx) => {
+          const transaction: FileWriteTransaction = { effects: [], unrecorded: [] };
+          current = transaction;
+          return transactions.run(transaction, () => callback(observeWrites(trx, transaction)));
+        }, options);
+        requests.getStore()?.effects.push(...(current?.effects ?? []));
+        return result;
       }
     }),
-    track: (request) => requests.run({}, request),
-    authorize(principalId, action, payload) {
+    track: (request) => requests.run({ effects: [] }, request),
+    authorize(principalId) {
       const request = requests.getStore();
-      if (!request) return;
-      request.principalId = principalId;
-      request.deletions = fileRecordDeletions(action, payload);
+      if (request) request.principalId = principalId;
     }
   };
 }
 
-/**
- * FileFn ids set on a `file` record since it was last deleted, read from the
- * change log DataFn writes in the transaction of each applied write. Unlike
- * the response {@link appliedWrites} reads, the log is there before the
- * deletion commits, and it still holds the writes a retried request applied
- * the first time. A failed read refuses the deletion as retryable.
- */
-async function appliedFileIds(
-  transaction: Pick<Adapter, 'internal'> | undefined,
-  namespace: string,
-  recordId: string
-): Promise<Set<string>> {
-  try {
-    if (!transaction) throw new Error('The sync database is not observed for file deletions');
-    const changes = await transaction.internal.findMany(CHANGES_TABLE, [
-      { field: 'namespace', op: 'eq', value: namespace },
-      { field: 'resource', op: 'eq', value: FILE_RESOURCE },
-      { field: 'record_id', op: 'eq', value: recordId }
-    ], { orderBy: '-server_seq' });
-    const lastDelete = changes.findIndex(({ op }) => op === 'delete');
-    const fileIds = new Set<string>();
-    for (const change of lastDelete < 0 ? changes : changes.slice(0, lastDelete)) {
-      const written: unknown = typeof change.record === 'string' ? JSON.parse(change.record) : null;
-      if (isRecord(written) && typeof written.fileId === 'string') fileIds.add(written.fileId);
+/** The transaction handle, noting each file its writes replace and storing that with their receipts. */
+function observeWrites(
+  trx: TransactionAdapter,
+  transaction: FileWriteTransaction
+): TransactionAdapter {
+  const noteReplaced = async (
+    { model, where, namespace }: Pick<UpdateParams, 'model' | 'where' | 'namespace'>,
+    data: Record<string, unknown>
+  ): Promise<void> => {
+    if (model !== FILE_RESOURCE || data.fileId === undefined) return;
+    const record = await trx.findOne<Record<string, unknown>>({ model, where, namespace });
+    if (record && isFileId(record.fileId) && record.fileId !== data.fileId) {
+      addEffect(transaction, { recordId: String(record.id), replaced: record.fileId });
     }
-    return fileIds;
-  } catch (cause) {
-    throw new DatafnCommitEventsError(
-      'DATAFN_COMMIT_EVENTS_UNAVAILABLE', COMMIT_EVENTS_UNAVAILABLE_MESSAGE, { cause }
-    );
+  };
+  return withOverrides(trx, {
+    update: async (params) => {
+      await noteReplaced(params, params.data);
+      return trx.update(params);
+    },
+    upsert: async (params) => {
+      await noteReplaced(params, params.update);
+      return trx.upsert(params);
+    },
+    internal: withOverrides(trx.internal, {
+      findOne: async (table, where) =>
+        readReceipt(table, await trx.internal.findOne(table, where), transaction.effects),
+      create: (table, data) => trx.internal.create(table, writeReceipt(table, data, transaction)),
+      update: (table, where, data) =>
+        trx.internal.update(table, where, writeReceipt(table, data, transaction))
+    })
+  });
+}
+
+function addEffect(transaction: FileWriteTransaction, effect: FileEffect): void {
+  transaction.effects.push(effect);
+  transaction.unrecorded.push(effect);
+}
+
+/** The files `effects` replaced on a record since its last deletion among them. */
+function replacedFileIds(recordId: string, effects: FileEffect[]): string[] {
+  const replaced = effects
+    .filter((effect) => effect.recordId === recordId)
+    .map((effect) => effect.replaced);
+  return replaced.slice(replaced.lastIndexOf(null) + 1).filter(isFileId);
+}
+
+/** Adds the effects of the write a receipt answers for, so both are stored in its transaction. */
+function writeReceipt(
+  table: string,
+  data: Record<string, unknown>,
+  transaction: FileWriteTransaction
+): Record<string, unknown> {
+  if (table !== RECEIPTS_TABLE || transaction.unrecorded.length === 0) return data;
+  const result = parseReceipt(data.result);
+  if (result?.ok !== true) return data;
+  const effects = transaction.unrecorded.splice(0);
+  return { ...data, result: JSON.stringify({ ...result, [RECEIPT_EFFECTS_FIELD]: effects }) };
+}
+
+/** Moves the effects of a stored write into `effects`; DataFn gets its receipt as it wrote it. */
+function readReceipt(
+  table: string,
+  row: Record<string, unknown> | null,
+  effects: FileEffect[] | undefined
+): Record<string, unknown> | null {
+  if (table !== RECEIPTS_TABLE || !row) return row;
+  const { [RECEIPT_EFFECTS_FIELD]: stored, ...result } = parseReceipt(row.result) ?? {};
+  if (!Array.isArray(stored)) return row;
+  effects?.push(...(stored as FileEffect[]));
+  return { ...row, result: JSON.stringify(result) };
+}
+
+function parseReceipt(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'string') return null;
+  try {
+    const result: unknown = JSON.parse(value);
+    return isRecord(result) ? result : null;
+  } catch {
+    return null;
   }
+}
+
+/** `target` with some members replaced; the others run on the target itself, which may use private state. */
+function withOverrides<T extends object>(target: T, overrides: Partial<T>): T {
+  return new Proxy(target, {
+    get(object, property) {
+      if (Object.hasOwn(overrides, property)) return Reflect.get(overrides, property);
+      const value: unknown = Reflect.get(object, property, object);
+      return typeof value === 'function' ? value.bind(object) : value;
+    }
+  });
+}
+
+function isFileId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
 }
 
 /** Pending file deletion events, by whether they name the account whose file they may delete. */

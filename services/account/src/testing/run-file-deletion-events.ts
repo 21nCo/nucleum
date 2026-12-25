@@ -28,7 +28,8 @@ import {
  * many servers it is attempted, never without its event, and one without an
  * ownership mapping stays pending until a later drain can decide it. A file
  * replaced in the request that deletes its record gets its own event, also
- * when only a retry of that request can delete the record. The
+ * when the record had it before the request, and when only a retry of that
+ * request can delete the record. The
  * servers use the wrapped adapter of the account service, on a database that
  * defaults to repeatable read, so competing deletes need the isolation level
  * DataFn asks for.
@@ -168,6 +169,22 @@ try {
     assert.equal((await postAs(competing, actor, "push", push)).status, 200);
     assert.equal(recordCount(replacedOnRetry), "0");
     assert.deepEqual(await owedFiles(replacedOnRetry), bothFiles(replacedOnRetry));
+    const storedBefore = "file:stored-before";
+    await insert(storedBefore);
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${storedBefore}');`);
+    const replaceStored = {
+      clientId: "file-deletion-events-test",
+      mutations: [
+        fileTestMutation("merge", storedBefore, { fileId: `replacement_${storedBefore}` }),
+        fileTestMutation("delete", storedBefore)
+      ]
+    };
+    await postAs(server, actor, "push", replaceStored);
+    assert.equal(recordCount(storedBefore), "1");
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    assert.equal((await postAs(competing, actor, "push", replaceStored)).status, 200);
+    assert.equal(recordCount(storedBefore), "0");
+    assert.deepEqual(await owedFiles(storedBefore), bothFiles(storedBefore));
     console.log("replaced file: each file of the request gets one event, also when the delete is retried");
 
     const scoped = "file:scoped-token";
@@ -175,7 +192,7 @@ try {
     const scopes = ["memotron:read", "memotron:write"];
     assert.equal((await postAs(server, actor, "mutation", fileTestMutation("delete", scoped), scopes)).status, 200);
     assert.deepEqual((await eventsFor(scoped)).map(({ payload }) => payload), [{ fileId: `object_${scoped}`, principalId: null }]);
-    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 4, withoutAccount: 1 });
+    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 6, withoutAccount: 1 });
     assert.equal(postgres.sql("postgres", `SELECT count(*) FROM __datafn_commit_events
       WHERE type = '${FILE_DELETION_EVENT_TYPE}' AND payload::jsonb ->> 'principalId' IS NULL;`), "1");
     console.log("app-scoped token: the event has no account and is counted apart");

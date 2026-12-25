@@ -142,6 +142,72 @@ describe('file deletion commit events', () => {
     }
   );
 
+  it.each(routes.flatMap(([route, wrap]) => (['merge', 'replace'] as const).map((write) => [route, write, wrap] as const)))(
+    'stores an event for the file a stored record had before a %s with a %s and a delete',
+    async (route, write, wrap) => {
+      const replacement = write === 'merge' ? { fileId: 'file_test_b' } : insertTestFile(recordId, 'file_test_b').record;
+      const body = wrap([fileTestMutation(write, recordId, replacement), fileTestMutation('delete', recordId)]);
+      for (const attempt of [body, body]) {
+        expect((await postAs(server, actor, route, attempt)).status).toBe(200);
+      }
+      expect(await pendingFiles(recordId)).toEqual([
+        { fileId: 'file_test_b', principalId: actor },
+        { fileId, principalId: actor }
+      ]);
+    }
+  );
+
+  it('stores an event for a file the request removed from the record before deleting it', async () => {
+    const response = await postAs(server, actor, 'mutation', [
+      fileTestMutation('replace', recordId, { label: 'test.png', name: 'test.png', type: 'image/png', size: 4 }),
+      fileTestMutation('delete', recordId)
+    ]);
+    expect(response.status).toBe(200);
+    expect(await pendingFiles(recordId)).toEqual([{ fileId, principalId: actor }]);
+  });
+
+  it.each(routes.slice(0, 2))('ignores a refused %s insert that names a file an earlier request replaced', async (route, wrap) => {
+    await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { fileId: 'file_test_b' }));
+    await postAs(server, actor, route, wrap([
+      insertTestFile(recordId, fileId),
+      fileTestMutation('delete', recordId)
+    ]));
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+  });
+
+  it('stores each file when another request deletes the record after the push reserved its sequence numbers', async () => {
+    const transaction = database.transaction.bind(database);
+    let opened = 0;
+    const opening = vi.spyOn(database, 'transaction').mockImplementation(async (callback, options) => {
+      opened += 1;
+      if (opened === 2) {
+        opening.mockRestore();
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId))).status).toBe(200);
+      }
+      return transaction(callback, options);
+    });
+    const response = await postAs(server, actor, 'push', routes[0][1]([
+      insertTestFile(replacing, 'file_test_other'),
+      insertTestFile(recordId, 'file_test_a'),
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      fileTestMutation('delete', recordId)
+    ]));
+    expect(response.status).toBe(200);
+    expect((await pendingFiles(recordId)).map((event) => event.fileId)).toEqual(['file_test_a', 'file_test_b', fileId]);
+  });
+
+  it('answers a repeated write without the replaced file it keeps with the receipt', async () => {
+    const merge = fileTestMutation('merge', recordId, { fileId: 'file_test_b' });
+    await postAs(server, actor, 'mutation', merge);
+    const receipts = await database.internal.findMany('__datafn_idempotency', []);
+    expect(receipts.filter(({ result }) => String(result).includes(fileId))).toHaveLength(1);
+    const repeated = await postAs(server, actor, 'mutation', merge);
+    expect(repeated.status).toBe(200);
+    const body = await repeated.text();
+    expect(JSON.parse(body)).toMatchObject({ result: { ok: true, deduped: true } });
+    expect(body).not.toContain(fileId);
+  });
+
   it.each(routes.slice(0, 2))('stores no event for a file a refused %s write names', async (route, wrap) => {
     await postAs(server, actor, route, wrap([
       insertTestFile(replacing, 'file_test_a'),
@@ -188,7 +254,10 @@ describe('file deletion commit events', () => {
       expect(response.status).toBe(200);
       expect(await cascade.retryDue()).toEqual({ deleted: 0, kept: 0, retrying: 0 });
       expect(getFileFn).not.toHaveBeenCalled();
-      expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: null }]);
+      expect(await pendingFiles(recordId)).toEqual([
+        { fileId: 'file_test_b', principalId: null },
+        { fileId, principalId: null }
+      ]);
     } finally {
       await scoped.close();
     }
