@@ -12,6 +12,7 @@ const tokenPattern = /'[^']*'|\b(?:github|vars|matrix|inputs)(?:\.\w+)+|\bformat
 /**
  * Evaluates the subset of GitHub expressions the workflow specs use: string literals, context properties,
  * `format`, parentheses, `!`, `==`, `!=`, `&&` and `||`. A missing property is an empty string; anything else throws.
+ * `depot-pull-request-ci.spec.ts` keeps its own evaluator, because changing that existing test needs approval.
  */
 export function evaluate(expression: string, context: GitHubExpressionContext): Value {
   const source = expression.replace(/^\$\{\{|\}\}$/g, "");
