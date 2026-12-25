@@ -233,6 +233,131 @@ describe('file deletion commit events', () => {
     expect(await keptRows()).toEqual([]);
   });
 
+  /** Runs `between` once, right before the transaction that deletes a record. */
+  const beforeDeletion = (between: () => Promise<unknown>) => {
+    const transaction = database.transaction.bind(database);
+    let ran = false;
+    vi.spyOn(database, 'transaction').mockImplementation(async (callback, options) => {
+      const [stored] = await database.findMany<{ fileId: string }>({
+        model: 'file', where: [{ field: 'fileId', operator: 'eq', value: 'file_test_b' }]
+      });
+      if (stored && !ran) {
+        ran = true;
+        await between();
+      }
+      return transaction(callback, options);
+    });
+  };
+
+  it.each(routes.slice(0, 2).flatMap(([route, wrap]) => (['insert', 'merge', 'replace'] as const).map((write) => [route, write, wrap] as const)))(
+    'stores an event for the file a %s %s set when another request replaces it before the delete',
+    async (route, write, wrap) => {
+      const id = write === 'insert' ? replacing : recordId;
+      const record = write === 'merge' ? { fileId: 'file_test_b' } : insertTestFile(id, 'file_test_b').record;
+      beforeDeletion(() => postAs(server, actor, 'mutation', fileTestMutation('merge', id, { fileId: 'file_test_c' })));
+      const response = await postAs(server, actor, route, wrap([
+        fileTestMutation(write, id, record),
+        fileTestMutation('delete', id)
+      ]));
+      expect(response.status).toBe(200);
+      expect((await pendingFiles(id)).map((event) => event.fileId)).toEqual([
+        'file_test_b', 'file_test_c', ...(write === 'insert' ? [] : [fileId])
+      ]);
+      expect(await keptRows()).toEqual([]);
+    }
+  );
+
+  const guardedDeletion = (id: string, name: string) =>
+    ({ ...fileTestMutation('delete', id), if: { name } });
+  const stepwise = [
+    ['mutation', routes[1][1]],
+    ['transact', (mutations: object[]) => ({ ...routes[2][1](mutations), atomic: false })]
+  ] as const;
+
+  it.each(stepwise)('forgets the replaced file when a %s delete is refused by its guard', async (route, wrap) => {
+    await postAs(server, actor, route, wrap([
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      guardedDeletion(recordId, 'other.png')
+    ]));
+    expect(await database.findMany({ model: 'file', where: [] })).toEqual([
+      expect.objectContaining({ fileId: 'file_test_b' })
+    ]);
+    expect(await keptRows()).toEqual([]);
+    await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId));
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+  });
+
+  it('forgets the replaced file when the guard refuses the retry of a delete that failed before', async () => {
+    const deletion = guardedDeletion(recordId, 'test.png');
+    const restore = failNextEvent();
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      deletion
+    ]);
+    restore();
+    expect(await keptRows()).toHaveLength(1);
+    await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { name: 'renamed.png' }));
+    expect((await postAs(server, actor, 'mutation', deletion)).status).toBe(409);
+    expect(await keptRows()).toEqual([]);
+  });
+
+  it('keeps the replaced file for a delete that can be retried when another delete of the record is refused', async () => {
+    const deletion = fileTestMutation('delete', recordId);
+    const restore = failNextEvent();
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      deletion,
+      guardedDeletion(recordId, 'other.png')
+    ]);
+    restore();
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('merge', recordId, { fileId: 'file_test_c' }),
+      guardedDeletion(recordId, 'other.png')
+    ]);
+    expect(await keptRows()).toHaveLength(1);
+    expect((await postAs(server, actor, 'mutation', deletion)).status).toBe(200);
+    expect((await pendingFiles(recordId)).map((event) => event.fileId)).toEqual(['file_test_b', 'file_test_c', fileId]);
+    expect(await keptRows()).toEqual([]);
+  });
+
+  it('keeps nothing for files set after the last delete of the request', async () => {
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('delete', recordId),
+      insertTestFile(recordId, 'file_test_a'),
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' })
+    ]);
+    expect(await keptRows()).toEqual([]);
+    await postAs(server, actor, 'mutation', fileTestMutation('delete', recordId));
+    expect((await pendingFiles(recordId)).map((event) => event.fileId)).toEqual(['file_test_b', fileId]);
+  });
+
+  it('reads the deletions of a request only once it is authorized', async () => {
+    const events = createFileDeletionEvents([TEST_COMMIT_EVENT_SECRET]);
+    const authorize = vi.spyOn(events, 'authorize');
+    const guarded = await startFileDeletionServer(database, undefined, events);
+    try {
+      const deletion = fileTestMutation('delete', recordId);
+      expect((await postAs(guarded, actor, 'mutation', deletion, ['nucleum:read'])).status).toBe(403);
+      expect(authorize).not.toHaveBeenCalled();
+      expect((await postAs(guarded, actor, 'mutation', deletion)).status).toBe(200);
+      expect(authorize).toHaveBeenCalledOnce();
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it('collects the deletions of a request without reading the files its writes set', async () => {
+    const events = createFileDeletionEvents([TEST_COMMIT_EVENT_SECRET]);
+    const readRecord = vi.fn(() => ({ fileId }));
+    const payload = Array.from({ length: 4 }, (_, index) => Object.defineProperty(
+      fileTestMutation(index % 2 ? 'delete' : 'merge', recordId), 'record', { get: readRecord }
+    ));
+    await events.track(async () => events.authorize({
+      action: 'mutation', payload, namespace: `user:${actor}`, principalId: actor
+    }));
+    expect(readRecord).not.toHaveBeenCalled();
+  });
+
   it('keeps no replaced file for a request that does not delete the record', async () => {
     await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { fileId: 'file_test_b' }));
     expect(await keptRows()).toEqual([]);

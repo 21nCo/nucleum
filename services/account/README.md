@@ -217,13 +217,14 @@ Keep every shared environment on `request` until the commit event drain
 (TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
 events only accumulate. The Worker reads the secret only in `commit` mode.
 
-When one request replaces a record's file and then deletes the record, `commit`
-stores one event for the last file and one for each file an applied write of
-that request replaced, also the file the record had before the request. Each
-write keeps the file it replaced in a `nucleum-replaced-files` row of
-`__datafn_idempotency` until a deletion of the record commits, so a deletion
-that fails and is retried later, alone or with the whole request, still knows
-it. That row is not an event and deletes nothing. An event whose
+When one request sets or replaces a record's file and then deletes the record,
+`commit` stores one event for the last file and one for each other file an
+applied write of that request set or replaced. That includes the file the record
+had before the request, and a file another request replaced in between. Each write keeps
+those files in a `nucleum-replaced-files` row of `__datafn_idempotency` until a
+deletion of the record commits, so a deletion that fails and is retried later,
+alone or with the whole request, still knows them. A deletion DataFn refuses for
+good drops the rows kept for it. The rows are not events and delete nothing. An event whose
 deletion cannot be tied to a full account session, such as one made with an
 app-scoped token, is stored with `principalId: null`. It deletes nothing and
 stays pending until someone handles it. In `commit` mode the hourly cron logs

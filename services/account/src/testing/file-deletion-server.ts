@@ -1,6 +1,10 @@
 import type { AuthFnSession } from "authfn";
 import type { Adapter } from "@superfunctions/db";
-import { createFileDeletionEvents, type FileDeletionCascade } from "../datafn/file-deletions.js";
+import {
+  createFileDeletionEvents,
+  type FileDeletionCascade,
+  type FileDeletionEvents
+} from "../datafn/file-deletions.js";
 import { createSyncServer, type SyncServer } from "../datafn/server.js";
 
 /** Obviously fake seal secret for commit event tests. */
@@ -17,7 +21,8 @@ export function fileTestSession(actorId: string, scopes = FULL_ACCESS): AuthFnSe
 /** Starts the sync server with the commit event producer and a trusted test identity in headers. */
 export function startFileDeletionServer(
   database: Adapter,
-  fileDeletions?: FileDeletionCascade
+  fileDeletions?: FileDeletionCascade,
+  fileDeletionEvents: FileDeletionEvents = createFileDeletionEvents([TEST_COMMIT_EVENT_SECRET])
 ): Promise<SyncServer> {
   const authenticate = (request: Request) =>
     Promise.resolve({
@@ -33,7 +38,7 @@ export function startFileDeletionServer(
     rateLimit: false,
     regionId: "test",
     fileDeletions,
-    fileDeletionEvents: createFileDeletionEvents([TEST_COMMIT_EVENT_SECRET])
+    fileDeletionEvents
   });
 }
 
