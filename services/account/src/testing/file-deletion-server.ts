@@ -20,11 +20,11 @@ export function startFileDeletionServer(
   database: Adapter,
   fileDeletions?: FileDeletionCascade
 ): Promise<SyncServer> {
-  const authenticate = async (request: Request) =>
-    fileTestSession(
+  const authenticate = (request: Request) =>
+    Promise.resolve(fileTestSession(
       request.headers.get("x-test-actor") ?? "",
       request.headers.get("x-test-scopes")?.split(" ")
-    );
+    ));
   return createSyncServer({
     auth: { authenticate, authorizeMutation: authenticate },
     database,

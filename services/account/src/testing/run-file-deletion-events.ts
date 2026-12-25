@@ -74,7 +74,8 @@ try {
     const failing = () => fileTestMutation("merge", "file:missing", { label: "missing" });
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const response = await deleteAtomically(rolledBack, failing());
-      assert.equal(((await response.json()) as { result?: { ok?: boolean } }).result?.ok ?? false, false);
+      const { result } = (await response.json()) as { result: { ok: boolean; results: { rolledBack?: boolean }[] } };
+      assert.deepEqual([result.ok, result.results[0].rolledBack], [false, true]);
       assert.equal(recordCount(rolledBack), "1");
       assert.deepEqual(await eventsFor(rolledBack), []);
     }
@@ -123,12 +124,16 @@ try {
     const delivered: string[] = [];
     const drain = (mapped: boolean) => drainCommitEvents(second.adapter, {
       secret: TEST_COMMIT_EVENT_SECRET,
-      resolve: async ({ recordId }) =>
-        recordId === unmapped && !mapped ? { action: "defer", delayMs: 0 } : { action: "cleanup" },
-      deliver: async ({ recordId }) => { delivered.push(recordId); }
+      resolve: ({ recordId }) =>
+        Promise.resolve(recordId === unmapped && !mapped ? { action: "defer", delayMs: 0 } : { action: "cleanup" }),
+      deliver: ({ recordId }) => {
+        delivered.push(recordId);
+        return Promise.resolve();
+      }
     });
     assert.equal((await drain(false)).deferred, 1);
-    assert.deepEqual(delivered.sort(), [committed, contested, rolledBack, unstored].sort());
+    assert.equal(delivered.length, 4);
+    assert.deepEqual(new Set(delivered), new Set([committed, contested, rolledBack, unstored]));
     assert.equal((await eventsFor(unmapped)).length, 1);
     assert.equal((await drain(true)).delivered, 1);
     assert.equal(delivered.at(-1), unmapped);

@@ -52,8 +52,9 @@ describe('file deletion commit events', () => {
     ['transact', (mutation: object) => ({ atomic: true, steps: [{ mutation }] })]
   ] as const)('stores one event for a permanent delete through %s, also when repeated', async (route, wrap) => {
     const body = wrap(fileTestMutation('delete', recordId));
-    expect((await postAs(server, actor, route, body)).status).toBe(200);
-    expect((await postAs(server, actor, route, body)).status).toBe(200);
+    for (const attempt of [body, body, wrap(fileTestMutation('delete', recordId))]) {
+      expect((await postAs(server, actor, route, attempt)).status).toBe(200);
+    }
     expect(await storedFileEvents(database)).toEqual([expect.objectContaining(owed)]);
   });
 
@@ -140,8 +141,8 @@ describe('file deletion producer selection', () => {
 
   it('refuses an unknown mode and a missing or short secret', () => {
     expect(() => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'both' })).toThrow(/^FILEFN_DELETION_MODE must be request or commit$/);
-    const missing = readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'commit' });
-    expect(() => createFileDeletionEvents(missing ?? [])).toThrow(/secret/);
+    expect(readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'commit' })).toEqual([]);
+    expect(() => createFileDeletionEvents([])).toThrow(/secret/);
     expect(() => createFileDeletionEvents(['short'])).toThrow(/secret/);
   });
 
@@ -150,7 +151,7 @@ describe('file deletion producer selection', () => {
       files: {
         database: memoryAdapter({ debug: false }),
         storage: () => null,
-        commitDeletionSecrets: () => []
+        commitDeletionSecrets: () => readCommitDeletionSecrets({ FILEFN_DELETION_MODE: 'commit' })
       }
     });
     await expect(harness.services.getSyncServer()).rejects.toThrow(/secret/);
