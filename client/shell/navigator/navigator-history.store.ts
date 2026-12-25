@@ -1,7 +1,6 @@
 import { get, writable } from "svelte/store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
-import { isSignedOut } from "@nucleum/datafn/signed-out";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import {
   createNavigatorHistory,
@@ -14,7 +13,6 @@ import { createNavigatorHistoryWriter } from "@nucleum/shell/navigator/navigator
 
 const FLUSH_DELAY_MS = 1500;
 const FLUSH_MAX_WAIT_MS = 10000;
-const SIGN_OUT_LIMIT_MS = 3000;
 const RETRY_BASE_DELAY_MS = 2000;
 const RETRY_MAX_DELAY_MS = 60000;
 
@@ -25,7 +23,6 @@ let historySignal: HistorySignal | undefined;
 let stopFollowing: (() => void) | undefined;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let firstQueuedAt: number | undefined;
-let nextFlushAt = 0;
 let failedFlushes = 0;
 
 function currentNamespace() {
@@ -42,7 +39,6 @@ const writer = createNavigatorHistoryWriter({
   read: () => datafn.kv.get(Resource.navigatorHistory),
   write: async (history) => {
     const runtime = get(datafnRuntime);
-    if (isDirect() && runtime && isSignedOut(runtime.namespace)) return false;
     const result = await datafn.kv.set(Resource.navigatorHistory, history);
     if (!result.ok) {
       logger.error({ at: "navigatorHistory.flush", error: result.error });
@@ -99,14 +95,9 @@ function setFlushTimer(delay: number) {
   flushTimer = setTimeout(flushNavigatorHistory, delay);
 }
 
-/** Without offline storage, visits after a saved one wait for the next save time. */
 function scheduleFlush() {
-  const now = performance.now();
+  const now = Date.now();
   firstQueuedAt ??= now;
-  if (isDirect() && failedFlushes === 0) {
-    const due = Math.max(firstQueuedAt + FLUSH_DELAY_MS, nextFlushAt);
-    return setFlushTimer(due - now);
-  }
   setFlushTimer(
     Math.max(
       0,
@@ -125,16 +116,14 @@ function scheduleRetry() {
 
 /**
  * Writes batched visits on top of the stored history read from DataFn KV. A failed
- * write is retried with a growing delay while visits remain queued. Resolves to
- * true when visits were saved.
+ * write is retried with a growing delay while visits remain queued.
  */
 function flushNavigatorHistory() {
   if (flushTimer) clearTimeout(flushTimer);
   flushTimer = undefined;
   firstQueuedAt = undefined;
   if (writer.pendingCount() === 0 || !historySignal) return;
-  nextFlushAt = performance.now() + FLUSH_MAX_WAIT_MS;
-  return writer
+  void writer
     .flush()
     .then((result) => {
       if (!result) {
@@ -144,7 +133,6 @@ function flushNavigatorHistory() {
       failedFlushes = 0;
       if (result.namespace !== currentNamespace()) return;
       historyLocal.set(writer.applyPending(result.history));
-      return true;
     })
     .catch((error) => {
       logger.error({ at: "navigatorHistory.flush", error });
@@ -181,17 +169,5 @@ export const navigatorHistory = {
     writer.add(visit);
     historyLocal.set(next);
     scheduleFlush();
-  },
-  /** Saves until no visit waits or a save fails, for at most three seconds. */
-  async saveBeforeSignOut() {
-    let isOver = !isDirect();
-    const saveAll = async () => {
-      while (!isOver && (await flushNavigatorHistory()));
-    };
-    const limit = new Promise((resolve) => {
-      setTimeout(resolve, SIGN_OUT_LIMIT_MS);
-    });
-    await Promise.race([saveAll(), limit]);
-    isOver = true;
   }
 };

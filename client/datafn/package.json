@@ -37,7 +37,6 @@
     "./remote-transport": "./remote-transport.ts",
     "./storage-lifecycle": "./storage-lifecycle.ts",
     "./signalCache": "./signalCache.ts",
-    "./signed-out": "./signed-out.ts",
     "./datafn.type": "./datafn.type.ts",
     "./observable-store.type": "./observable-store.type.ts",
     "./e2ee.type": "./e2ee.type.ts",
