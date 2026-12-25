@@ -657,6 +657,94 @@ describe("a recording in a note that the store refused", () => {
     }
   );
 
+  it.each([
+    ["text", { ...text, id: first }],
+    ["an empty line", { ...text, id: first, body: "" }],
+    [
+      "an image embed",
+      { ...embedBlock(first), body: { subType: NodeType.IMAGE } }
+    ]
+  ])(
+    "is offered at once in an embed of its own when the stored draft has its block as %s",
+    async (_what, stored) => {
+      const recording = new Blob(["fake recording"]);
+      await keepRecording(recording);
+      loadStored([stored, embedBlock(second)]);
+
+      const [kept, own, next] = blocksNow();
+      expect([kept, next]).toEqual([stored, embedBlock(second)]);
+      expect(own).toEqual(embedBlock(own.id));
+      const embed = showEmbed(own.id);
+      await embed.view.findByText("Save");
+
+      const blocks = [own, next];
+      capture.update((store) => ({ ...store, body: { blocks } as never }));
+      expect(await capture.save()).toBe(false);
+      expect(blocksNow()).toEqual(blocks);
+
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      await embed.press("Save");
+      await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+      expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+      expect(await capture.save()).toBe(true);
+    }
+  );
+
+  it.each(["refused", "discarded", "stored"])(
+    "follows its save into that embed when the draft is loaded before it is %s",
+    async (end) => {
+      const recording = new Blob(["fake recording"]);
+      let refuse = () => {};
+      let finish = () => {};
+      insertNodes.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          refuse = () => reject(refusal());
+          finish = () => resolve([{ id: "node:fake" }]);
+        })
+      );
+      const embed = showEmbed(first);
+      await record(embed, recording);
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      embed.unmount();
+      loadStored([{ ...text, id: first }]);
+
+      const own = blocksNow()[1];
+      const again = showEmbed(own.id);
+      await again.view.findByText("Saving...");
+      expect(await capture.save()).toBe(false);
+      if (end === "discarded") {
+        await fireEvent.click(again.view.getByRole("button"));
+        await get(confirmationNotification)?.confirmAction?.callback?.();
+      }
+      if (end === "stored") finish();
+      else refuse();
+      await firstSaveEnd();
+
+      if (end === "refused") await again.view.findByText("Save");
+      expect(capture.get().unsavedEmbedRecordings?.[own.id]?.data).toBe(
+        end === "refused" ? recording : undefined
+      );
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      expect(await capture.save()).toBe(end !== "refused");
+    }
+  );
+
+  it("still holds the note after its embed lost an earlier reference by turning into an image and back", async () => {
+    const show = (body: object) =>
+      capture.update((store) => ({
+        ...store,
+        body: { blocks: [{ ...embedBlock(first), body }] } as never
+      }));
+    show({ subType: NodeType.AUDIO, id: "node:gone" });
+    await keepRecording();
+    show({ subType: NodeType.IMAGE });
+    show({ subType: NodeType.AUDIO });
+
+    await showEmbed(first).view.findByText("Save");
+    expect(await capture.save()).toBe(false);
+    expect(shownErrors()).toEqual([noteRefusal]);
+  });
+
   it("is still offered when the stored draft has an earlier reference in its embed", async () => {
     await keepRecording();
     const body = { subType: NodeType.AUDIO, id: "node:earlier" };

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { setContext } from "svelte";
+  import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -47,6 +49,11 @@
   let captureStore = $state<IActiveCaptureStore>(
     ActiveCaptureStore.resolve(captureId)
   );
+  setContext(Context.CAPTURE, {
+    get id() {
+      return captureStore.id;
+    }
+  });
   let writerRef = $state<Writer | null>(null);
   const isBoxedLayout = true;
   let inlineToast = $state<InlineToast | null>(null);
