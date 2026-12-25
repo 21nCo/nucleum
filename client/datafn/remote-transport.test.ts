@@ -22,6 +22,8 @@ import { nucleumDatafnSchema } from "@nucleum/schema/datafn";
 const LIST_ID = `kv:${Resource.navigatorHistory}`;
 const TRAILS_ID = `kv:${Resource.accessTrails}`;
 const NOTE_ID = "node:batch-note";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MAX_AGE_MS = 30 * DAY_MS;
 const passphrase = ["Test", "phrase", "1!"].join("-");
 const list = { version: 1, entries: { "calendar/day": { count: 1 } } };
 
@@ -31,6 +33,8 @@ let batches: Batch[];
 let signedIn: string;
 let env: string;
 let server: DatafnServer;
+let database: ReturnType<typeof memoryAdapter>;
+let isAnswerLost: boolean;
 
 /** Connects as `user:first`, with offline storage once this device holds its own copy of the records. */
 async function connect(isOfflinabilityEnabled = true) {
@@ -73,15 +77,32 @@ async function stored(resource: string, id: string) {
   return result.data[0];
 }
 
+/** Sends the page list without getting an answer, then opens the app again `ms` later. */
+async function saveListAndReturnAfter(ms: number, answer: string) {
+  await connect();
+  if (answer === "refused") signedIn = "user:second";
+  else isAnswerLost = true;
+  await saveList();
+  await vi.waitFor(() => expect(sentWith(LIST_ID)).toHaveLength(1));
+  await destroyNucleumDatafn();
+  signedIn = "user:first";
+  isAnswerLost = false;
+  batches.length = 1;
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
+  await connect();
+}
+
 const sentWith = (id: string) => batches.filter(({ ids }) => ids.includes(id));
 
 beforeEach(async () => {
   batches = [];
   signedIn = "user:first";
+  isAnswerLost = false;
   env = `test-${crypto.randomUUID()}`;
+  database = memoryAdapter({ debug: false });
   server = await createDatafnServer({
     schema: nucleumDatafnSchema,
-    database: memoryAdapter({ debug: false }),
+    database,
     authorize: () => true,
     namespaceProvider: {
       getNamespace: () => signedIn,
@@ -111,6 +132,7 @@ beforeEach(async () => {
     } else {
       expect(account).toBeNull();
     }
+    if (isChange && isAnswerLost) throw new TypeError("Failed to fetch");
     return response;
   });
 });
@@ -118,6 +140,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await destroyNucleumDatafn();
   await server.close();
+  vi.useRealTimers();
   await clearCachedDatafnE2eeState();
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -214,4 +237,30 @@ describe("a batch with offline storage on", () => {
     expect(sentWith(LIST_ID).at(-1)?.account).toBe("user:first");
     expect((await stored("kv", LIST_ID)).value).toEqual(list);
   }, 10_000);
+
+  it.each([
+    { answer: "lost", age: "a day", ms: DAY_MS },
+    { answer: "lost", age: "almost 30 days", ms: MAX_AGE_MS - 60_000 },
+    { answer: "refused", age: "a day", ms: DAY_MS },
+    { answer: "refused", age: "almost 30 days", ms: MAX_AGE_MS - 60_000 }
+  ])("is sent again $age after an answer was $answer, and stored once", async ({ answer, ms }) => {
+    await saveListAndReturnAfter(ms, answer);
+    await vi.waitFor(() => expect(sentWith(LIST_ID)).toHaveLength(2), 4000);
+
+    const [first, second] = sentWith(LIST_ID);
+    expect(second.status).toBe(200);
+    expect(JSON.parse(second.text).mutations).toEqual(JSON.parse(first.text).mutations);
+    expect((await stored("kv", LIST_ID)).value).toEqual(list);
+    const changes = await database.internal.findMany("__datafn_changes", []);
+    expect(changes.filter(({ record_id }) => record_id === LIST_ID)).toHaveLength(1);
+  });
+
+  it("is given up 30 days after it was first sent", async () => {
+    await saveListAndReturnAfter(MAX_AGE_MS + 60_000, "refused");
+    await vi.waitFor(async () => {
+      expect(await datafn.kv.get(Resource.navigatorHistory) ?? null).toBeNull();
+      expect(get(nucleumDatafnStatus).pendingChanges).toBe(0);
+    }, 4000);
+    expect(sentWith(LIST_ID)).toHaveLength(1);
+  });
 });
