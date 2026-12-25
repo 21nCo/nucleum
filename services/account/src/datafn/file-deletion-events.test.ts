@@ -103,13 +103,15 @@ describe('file deletion commit events', () => {
     expect(await storedFileEvents(database)).toEqual([]);
   });
 
-  it('stores nothing for an app-scoped token, which /files refuses', async () => {
+  it('stores an event without an account for an app-scoped token, which /files refuses', async () => {
     const response = await postAs(
       server, actor, 'mutation', fileTestMutation('delete', recordId), ['memotron:read', 'memotron:write']
     );
     expect(response.status).toBe(200);
     expect(await database.findMany({ model: 'file', where: [] })).toEqual([]);
-    expect(await storedFileEvents(database)).toEqual([]);
+    expect(await storedFileEvents(database)).toEqual([
+      expect.objectContaining({ ...owed, payload: { fileId, principalId: null } })
+    ]);
   });
 
   const routes = [
