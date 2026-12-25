@@ -281,6 +281,9 @@
         >
           <UnstyledButton
             type="button"
+            aria-label={showNewPassword
+              ? "Hide new password"
+              : "Show new password"}
             onclick={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -312,6 +315,9 @@
         >
           <UnstyledButton
             type="button"
+            aria-label={showConfirmPassword
+              ? "Hide confirm password"
+              : "Show confirm password"}
             onclick={(event) => {
               event.preventDefault();
               event.stopPropagation();
