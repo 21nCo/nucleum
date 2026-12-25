@@ -124,7 +124,10 @@ describe("regional account billing routes", () => {
       namespace: "billfn",
       where: []
     });
-    expect(accounts).toMatchObject([{ ownerId: secondUserId, ownerType: "user" }]);
+    expect(accounts).toMatchObject([
+      { ownerId, ownerType: "user" },
+      { ownerId: secondUserId, ownerType: "user" }
+    ]);
   });
 
   it("uses the AuthFn actor when checkout includes a body subject and refuses the unavailable plan", async () => {
