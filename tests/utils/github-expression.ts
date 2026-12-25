@@ -6,8 +6,9 @@ export type GitHubExpressionContext = {
 };
 
 type Value = string | number | boolean;
+type Operand = () => Value;
 
-const tokenPattern = /'[^']*'|\b(?:github|vars|matrix|inputs)(?:\.\w+)+|\bformat\b|&&|\|\||[!=]=|[!(),]/g;
+const tokenPattern = /'(?:[^']|'')*'|\b(?:github|vars|matrix|inputs)(?:\.\w+)+|\bformat\b|&&|\|\||[!=]=|[!(),]/g;
 
 /**
  * Evaluates the subset of GitHub expressions the workflow specs use: string literals, context properties,
@@ -18,17 +19,20 @@ export function evaluate(expression: string, context: GitHubExpressionContext): 
   const source = expression.replace(/^\$\{\{|\}\}$/g, "");
   const unsupported = source.replace(tokenPattern, "").trim();
   if (unsupported) throw new Error(`Unsupported GitHub expression syntax: ${unsupported}`);
-  return new ExpressionParser(source.match(tokenPattern) ?? [], context).parse();
+  return new ExpressionParser(source.match(tokenPattern) ?? [], context).parse()();
 }
 
-/** Evaluates a token list while parsing it, with one method per level of operator precedence. */
+/**
+ * Parses a token list, with one method per level of operator precedence. Each method returns a function that reads
+ * the value, so `&&` and `||` never evaluate a right side that the left side makes irrelevant.
+ */
 class ExpressionParser {
   constructor(
     private readonly tokens: string[],
     private readonly context: GitHubExpressionContext
   ) {}
 
-  parse(): Value {
+  parse(): Operand {
     const value = this.or();
     if (this.tokens.length > 0) throw new Error(`Unexpected ${this.tokens[0]} in a GitHub expression`);
     return value;
@@ -44,38 +48,44 @@ class ExpressionParser {
     if (!this.take(token)) throw new Error(`Expected ${token} but found ${this.tokens[0] ?? "the end"}`);
   }
 
-  private or(): Value {
+  private or(): Operand {
     let value = this.and();
     while (this.take("||")) {
+      const left = value;
       const right = this.and();
-      value = value || right;
+      value = () => left() || right();
     }
     return value;
   }
 
-  private and(): Value {
+  private and(): Operand {
     let value = this.equality();
     while (this.take("&&")) {
+      const left = value;
       const right = this.equality();
-      value = value && right;
+      value = () => left() && right();
     }
     return value;
   }
 
-  private equality(): Value {
+  private equality(): Operand {
     let value = this.unary();
     while (this.tokens[0] === "==" || this.tokens[0] === "!=") {
       const negated = this.tokens.shift() === "!=";
-      value = isEqual(value, this.unary()) !== negated;
+      const left = value;
+      const right = this.unary();
+      value = () => isEqual(left(), right()) !== negated;
     }
     return value;
   }
 
-  private unary(): Value {
-    return this.take("!") ? !this.unary() : this.primary();
+  private unary(): Operand {
+    if (!this.take("!")) return this.primary();
+    const value = this.unary();
+    return () => !value();
   }
 
-  private primary(): Value {
+  private primary(): Operand {
     if (this.take("(")) {
       const value = this.or();
       this.expect(")");
@@ -83,23 +93,34 @@ class ExpressionParser {
     }
     if (this.take("format")) return this.format();
     const token = this.tokens.shift() ?? "the end";
-    if (token.startsWith("'")) return token.slice(1, -1);
-    if (token.includes(".")) return lookup(token, this.context);
+    if (token.startsWith("'")) return () => token.slice(1, -1).replaceAll("''", "'");
+    if (token.includes(".")) return () => lookup(token, this.context);
     throw new Error(`Expected a value but found ${token} in a GitHub expression`);
   }
 
-  private format(): Value {
+  private format(): Operand {
     this.expect("(");
-    const text = String(this.or());
-    const values: Value[] = [];
+    const text = this.or();
+    const values: Operand[] = [];
     while (this.take(",")) values.push(this.or());
     this.expect(")");
-    return text.replace(/\{(\d)\}/g, (_, index) => String(values[Number(index)]));
+    return () => formatText(String(text()), values.map((value) => value()));
   }
 }
 
-/** Compares two values as GitHub does: values of different types are compared as numbers. */
+/** Fills `{0}` style placeholders and reads `{{` and `}}` as literal braces. A placeholder without a value throws. */
+function formatText(text: string, values: Value[]) {
+  return text.replace(/\{\{|\}\}|\{(\d+)\}/g, (match: string, index?: string) => {
+    if (index === undefined) return match.charAt(0);
+    const value = values[Number(index)];
+    if (value === undefined) throw new Error(`No value for the placeholder ${match} in a GitHub expression`);
+    return String(value);
+  });
+}
+
+/** Compares two values as GitHub does: strings without regard to case, and values of different types as numbers. */
 function isEqual(left: Value, right: Value) {
+  if (typeof left === "string" && typeof right === "string") return left.toUpperCase() === right.toUpperCase();
   return typeof left === typeof right ? left === right : Number(left) === Number(right);
 }
 
