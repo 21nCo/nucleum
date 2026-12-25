@@ -18,6 +18,7 @@ import {
   type RuntimeStores
 } from '@superfunctions/db';
 import type { SuperfunctionObservability } from '@superfunctions/observability';
+import { resolveNucleumDatafnSearchResourceFields } from '@nucleum/schema';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
@@ -28,9 +29,11 @@ import type {
   FileDeletionEvents
 } from './file-deletions.js';
 import {
+  appKvAuthorization,
   authorizeAppScopes,
   filterScopedResponseBody,
   hasFullAppAccess,
+  kvFreeSearchPlugin,
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
@@ -92,6 +95,13 @@ export interface CreateSyncServerInput {
   fileDeletionEvents?: FileDeletionEvents;
   /** Looks up the owner account of a public link. */
   accountExists?: (actorId: string) => Promise<boolean>;
+  /** Reuses a passed KV identity check between servers on one unchanged database. */
+  kvIdentity?: KvIdentityCheck;
+}
+
+/** Records that a database passed the KV identity check. */
+export interface KvIdentityCheck {
+  verified?: true;
 }
 
 /**
@@ -179,8 +189,15 @@ export async function createSyncServer(
     resourceRegion: input.regionId ?? process.env.ACCOUNT_REGION_ID
   });
   if (input.accountExists) requireLinkOwner(runtimePublicLinks, input.accountExists);
+  const searchProvider = input.searchProvider ?? createSyncSearchProvider({
+    observability: input.observability,
+    regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
+  });
   const runtimePlugins = [
     runtimePublicLinks,
+    kvFreeSearchPlugin(
+      searchProvider && Object.keys(resolveNucleumDatafnSearchResourceFields())
+    ),
     ...(input.stores?.directory && (input.regionId ?? process.env.ACCOUNT_REGION_ID)
       ? [
           datafnMultiRegionPlugin({
@@ -225,13 +242,11 @@ export async function createSyncServer(
   };
   const server = await app.createServer<SyncContext>({
     database: input.database,
+    databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
     plugins: runtimePlugins,
-    searchProvider: input.searchProvider ?? createSyncSearchProvider({
-      observability: input.observability,
-      regionId: input.regionId ?? process.env.ACCOUNT_REGION_ID
-    }),
+    searchProvider,
     allowUnknownResources: false,
     context: async (request) => {
       const publicLinkToken = publicLinks.readToken(request);
@@ -252,17 +267,22 @@ export async function createSyncServer(
       if (ctx.session) {
         if (ctx.session.actorType !== 'user') return false;
         const access = resolveAppScopeAccess(ctx.session);
+        const apiKey = ctx.session.type === 'api-key';
         if (!hasFullAppAccess(access)) {
           const allowed = await authorizeAppScopes({
             access,
             action,
             payload,
             schema: nucleumDatafnSchema,
-            store: scopeStore(ctx.session)
+            store: scopeStore(ctx.session),
+            delegateKv: apiKey
           });
           if (!allowed) return false;
         }
-        if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
+        const authorization = apiKey
+          ? appKvAuthorization(access, action, payload, nucleumDatafnSchema)
+          : true;
+        if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         const fullAccess = hasFullAppAccess(access);
         if (input.fileDeletionEvents) {
@@ -273,7 +293,7 @@ export async function createSyncServer(
           );
           if (captured) capturedFileDeletions.set(ctx, captured);
         }
-        return true;
+        return authorization;
       }
       if (!ctx.publicLink) return false;
       return true;
@@ -328,6 +348,27 @@ function trackFileDeletions(server: SyncServer, events: FileDeletionEvents): Syn
         events.track(() => server.executor.transact<TResult>(payload, context))
     }
   };
+}
+
+/** Checks the KV and change identity columns before enabling scoped writes and sync. */
+async function attestExactKvIds(
+  database: Adapter,
+  check: KvIdentityCheck = {}
+): Promise<true | undefined> {
+  if (check.verified) return true;
+  if (database.id === 'memory') return true;
+  const sql = database.rawSql;
+  if (database.id !== 'drizzle' || sql?.dialect !== 'postgres') return undefined;
+  const [row] = await sql.query(`
+    SELECT count(*)::int AS verified
+    FROM pg_attribute AS a
+    JOIN pg_collation AS c ON c.oid = a.attcollation
+    WHERE ((a.attrelid = to_regclass('kv') AND a.attname = 'id')
+        OR (a.attrelid = to_regclass('__datafn_changes') AND a.attname = 'record_id'))
+      AND a.atttypid = 'text'::regtype AND c.collisdeterministic
+  `);
+  if (row?.verified === 2) check.verified = true;
+  return check.verified;
 }
 
 /**
