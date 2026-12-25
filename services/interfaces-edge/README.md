@@ -37,7 +37,9 @@ The edge answers these itself, with the regions' CORS headers:
 
 A user who moves region is followed: the old region reports the new placement
 before it runs anything and the gateway retries once. A Bearer challenge in a
-region's 401 or 403 is rebuilt to point at the stable metadata.
+region's 401 or 403 is rebuilt to point at the stable metadata. A 403 without
+one, such as for a record the token may not reach, gets an `access_denied`
+challenge and keeps its body.
 
 ## Config
 
