@@ -7,19 +7,23 @@ import {
   focusBodyTitle
 } from "@nucleum/features/records/identity/body-title-visibility";
 
-/** How each mounted editable title starts renaming, by record. */
-const renamers = new Map<string, () => void>();
+/** How the mounted editable titles start renaming, by record, newest last. */
+const renamers = new Map<string, (() => void)[]>();
 
 /**
  * Registers how an open resource's title, such as the one in the top bar,
- * opens for renaming and takes focus. Returns the release, which removes the
- * registration only while it is still this one.
+ * opens for renaming and takes focus. The newest registration is used; its
+ * release gives the one before it back.
  */
 export function registerTitleRenamer(id: IRecordId, start: () => void) {
   const key = id.toString();
-  renamers.set(key, start);
+  renamers.set(key, [...(renamers.get(key) ?? []), start]);
   return () => {
-    if (renamers.get(key) === start) renamers.delete(key);
+    const remaining = (renamers.get(key) ?? []).filter(
+      (item) => item !== start
+    );
+    if (remaining.length > 0) renamers.set(key, remaining);
+    else renamers.delete(key);
   };
 }
 
@@ -34,7 +38,7 @@ export function startTitleRename(id: IRecordId, paneId?: string) {
     paneId === undefined ? undefined : bodyTitleKey(paneId, id.toString());
   if (bodyKey && get(bodyTitleInView(bodyKey)) && focusBodyTitle(bodyKey))
     return;
-  const start = renamers.get(id.toString());
+  const start = renamers.get(id.toString())?.at(-1);
   if (start) {
     start();
     return;

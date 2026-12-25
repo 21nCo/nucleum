@@ -9,6 +9,7 @@
   import context from "@nucleum/client/runtime/context.store";
   import TextInputOnKeyboardToolbar from "@21n/ui/elements/input/TextInputOnKeyboardToolbar.svelte";
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
+  import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
@@ -32,6 +33,25 @@
   function propagateEditModeChange(value: boolean) {
     onEditModeChange?.(value);
   }
+
+  /** The title to go back to, also when this field opened during a rename. */
+  function resolveOriginalLabel() {
+    return "labelBeforeEdit" in node ? node.labelBeforeEdit : previousLabel;
+  }
+
+  function focusField() {
+    textInputRef?.focus();
+    keyboardEditorRef?.focus();
+  }
+
+  const nodeId = $derived(node.id);
+  const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
+
+  /** While the field is open, the menu's Rename returns to it. */
+  $effect(() => {
+    if (!isFieldOpen || !nodeId) return;
+    return registerTitleRenamer(nodeId, focusField);
+  });
 </script>
 
 <div
@@ -57,7 +77,7 @@
             propagateEditModeChange(false);
           }}
           onCancel={() => {
-            node.label = previousLabel;
+            node.label = resolveOriginalLabel();
             isKeyboardEditorMounted = false;
             propagateLabelChange(node.label ?? "");
             propagateEditModeChange(false);
@@ -70,10 +90,7 @@
         bind:this={textInputRef}
         placeholder="Enter title"
         width="w-full"
-        onMount={() => {
-          textInputRef?.focus();
-          keyboardEditorRef?.focus();
-        }}
+        onMount={focusField}
         isPreserveKeyboardToolbar={isKeyboardEditorMounted}
         isShowSaveControl={true}
         onEnter={() => {
@@ -85,7 +102,7 @@
           propagateEditModeChange(false);
         }}
         onCancel={() => {
-          node.label = previousLabel;
+          node.label = resolveOriginalLabel();
           propagateLabelChange(node.label ?? "");
           propagateEditModeChange(false);
         }}

@@ -1,0 +1,152 @@
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+import type { IRecordId } from "@nucleum/schema/legacy/data.type";
+import { startTitleRename } from "@nucleum/features/records/title-rename";
+
+const NODE_ID = "node:fake-image" as unknown as IRecordId;
+const STORED = "Stored title";
+
+const { mutate } = vi.hoisted(() => ({
+  mutate: vi.fn(async (_operation: Record<string, unknown>) => ({}))
+}));
+
+vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
+  const node = {
+    select: async () => ({
+      id: "node:fake-image",
+      contentType: NodeType.IMAGE,
+      label: "Stored title",
+      createdAt: new Date(0)
+    }),
+    query: async () => ({ data: [] }),
+    mutate
+  };
+  return {
+    ...actual,
+    datafn: new Proxy(actual.datafn, {
+      get: (target, key) => (key === "node" ? node : Reflect.get(target, key))
+    })
+  };
+});
+vi.mock(
+  "@nucleum/features/memory/node/floatingBar/CollectionsLane.svelte",
+  () => ({ default: () => {} })
+);
+vi.mock(
+  "@nucleum/features/collections/properties/PropertiesPane.svelte",
+  () => ({ default: () => {} })
+);
+vi.mock(
+  "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte",
+  () => ({ default: () => {} })
+);
+
+const { ActiveNodeStore } = await import(
+  "@nucleum/features/memory/node/node.store"
+);
+const { default: MediaNodeCwTitlePanel } = await import(
+  "@nucleum/features/memory/node/MediaNodeCwTitlePanel.svelte"
+);
+const { default: NodeDefaultRightPane } = await import(
+  "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte"
+);
+
+describe("Renaming a media item in its title field", () => {
+  let store: InstanceType<typeof ActiveNodeStore>;
+  let release: () => void;
+
+  beforeEach(async () => {
+    mutate.mockReset().mockResolvedValue({});
+    store = ActiveNodeStore.resolve(NODE_ID);
+    release = ActiveNodeStore.retain(NODE_ID);
+    await store.init({
+      accessMode: AccessMode.PAGE,
+      accessPoint: ResourceAccessPoint.SELF
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    release();
+  });
+
+  const showTitlePanel = () =>
+    render(MediaNodeCwTitlePanel, { props: { node: store } });
+  const showOverview = () =>
+    render(NodeDefaultRightPane, { props: { node: store } });
+  type Shown = ReturnType<typeof showTitlePanel>;
+
+  const field = (shown: Shown) =>
+    shown.findByPlaceholderText("Enter title") as Promise<HTMLInputElement>;
+  const type = async (shown: Shown, value: string) =>
+    fireEvent.input(await field(shown), { target: { value } });
+  const cancel = async (shown: Shown) =>
+    fireEvent.click(await shown.findByRole("button", { name: "Cancel" }));
+  const savedLabels = () =>
+    mutate.mock.calls.map(
+      ([operation]) => (operation.record as { label?: string }).label
+    );
+
+  it("restores the stored title on Cancel after the overview replaced the field", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Half typed");
+    panel.unmount();
+
+    const overview = showOverview() as unknown as Shown;
+    expect((await field(overview)).value).toBe("Half typed");
+    await cancel(overview);
+
+    expect(store.get().label).toBe(STORED);
+    expect(store.get().isInEditMode).toBe(false);
+    expect(savedLabels()).not.toContain("Half typed");
+  });
+
+  it("restores the latest saved title when a field that stayed open renames again", async () => {
+    const panel = showTitlePanel();
+    startTitleRename(NODE_ID);
+    await type(panel, "Second title");
+    await fireEvent.click(await panel.findByRole("button", { name: "Save" }));
+    expect(store.get().isInEditMode).toBe(false);
+
+    startTitleRename(NODE_ID);
+    await type(panel, "Third title");
+    await cancel(panel);
+
+    expect(store.get().label).toBe("Second title");
+    expect(savedLabels()).not.toContain("Third title");
+  });
+
+  it("restores the stored title on Cancel after a save that failed", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Unsaved title");
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    const save = store.modify({ label: store.get().label });
+    store.toggleEditMode(false);
+    await expect(save).rejects.toThrow("Fake failure");
+    expect(store.get().isInEditMode).toBe(true);
+    panel.unmount();
+
+    await cancel(showTitlePanel());
+    expect(store.get().label).toBe(STORED);
+  });
+
+  it("returns to the open field on a second Rename, keeping what was typed", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    const input = await field(panel);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    await type(panel, "Half typed");
+    input.blur();
+    expect(document.activeElement).not.toBe(input);
+
+    startTitleRename(NODE_ID);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    expect(input.value).toBe("Half typed");
+  });
+});

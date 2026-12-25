@@ -377,6 +377,17 @@ export async function onNodeTrash(_ids: IRecordId[]): Promise<void> {}
  */
 export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
+/**
+ * Keeps the title a node had when its edit mode turned on for as long as it
+ * stays on. The title fields write what is typed into the shared node, so one
+ * that replaces another while renaming finds the original title only here.
+ */
+function keepLabelBeforeEdit(node: IActiveNode | undefined) {
+  if (!node) return;
+  if (!node.isInEditMode) delete node.labelBeforeEdit;
+  else if (!("labelBeforeEdit" in node)) node.labelBeforeEdit = node.label;
+}
+
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
 
 export class ActiveNodeStore extends CollectibleStore<
@@ -388,6 +399,7 @@ export class ActiveNodeStore extends CollectibleStore<
   constructor(node: IRecordId) {
     super(node);
     this.eventStore = resolveActiveNodeEventStore(node.toString());
+    this.subscribe(keepLabelBeforeEdit);
   }
 
   /**
