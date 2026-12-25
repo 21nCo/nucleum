@@ -8,11 +8,16 @@
   let {
     isHovering = $bindable(false),
     isWithoutToolbarContext = false,
+    isTabStop = false,
     onHover = undefined,
     children
   }: {
     isHovering?: boolean;
     isWithoutToolbarContext?: boolean;
+    /**
+     * Puts the pane itself in the tab order, for content that has no control to focus.
+     */
+    isTabStop?: boolean;
     onHover?: ((event: CustomEvent<boolean>) => void) | undefined;
     children?: Snippet;
   } = $props();
@@ -96,7 +101,7 @@
 <div
   role="dialog"
   aria-label="Memotron clipper"
-  tabindex="-1"
+  tabindex={isTabStop ? 0 : -1}
   onmouseover={onMouseOver}
   onmouseleave={onMouseLeave}
   onfocus={onFocusIn}

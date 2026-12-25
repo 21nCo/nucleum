@@ -295,4 +295,65 @@ describe("feedback pane keyboard pause", () => {
     vi.advanceTimersByTime(4000);
     expect(feedbackPane.get().isShown).toBe(false);
   });
+
+  it.each([
+    [
+      "a failed page save",
+      () => {
+        feedbackPane.onPageSaveStart("Saving...");
+        feedbackPane.onPageSaved("Fake save failed", AlertType.ERROR);
+      }
+    ],
+    [
+      "the link shortcut on an unsaved page",
+      () =>
+        feedbackPane.update((n) => {
+          n.isShowStatusOnly = true;
+          n.feedback = "Fake page is not saved";
+          n.isShown = true;
+          return n;
+        })
+    ]
+  ])(
+    "lets the keyboard reach and pause the status-only pane after %s",
+    (_label, openPane) => {
+      openPane();
+      const dialog = mountPane();
+      expect(dialog.tabIndex).toBe(0);
+      expect(dialog.querySelector("a, button, input, [tabindex]")).toBeNull();
+
+      vi.advanceTimersByTime(2000);
+      moveFocus(null, dialog);
+      vi.advanceTimersByTime(6000);
+      expect(feedbackPane.get().isShown).toBe(true);
+
+      moveFocus(dialog, outsideControl);
+      vi.advanceTimersByTime(3999);
+      expect(feedbackPane.get().isShown).toBe(true);
+      vi.advanceTimersByTime(1);
+      expect(feedbackPane.get().isShown).toBe(false);
+    }
+  );
+
+  it("keeps a focused status-only pane open when the save fails while it has focus", () => {
+    feedbackPane.onPageSaveStart("Saving...");
+    const dialog = mountPane();
+    moveFocus(null, dialog);
+    feedbackPane.onPageSaved("Fake save failed", AlertType.ERROR);
+    flushSync();
+
+    vi.advanceTimersByTime(6000);
+    expect(feedbackPane.get().isShown).toBe(true);
+  });
+
+  it("leaves the pane with its own controls out of the tab order, also after a save completes", () => {
+    feedbackPane.onPageSaveStart("Saving...");
+    const dialog = mountPane();
+    expect(dialog.tabIndex).toBe(0);
+
+    feedbackPane.onPageSaved("Page saved!");
+    flushSync();
+    expect(getControl("fake-link-item-1")).toBeTruthy();
+    expect(dialog.tabIndex).toBe(-1);
+  });
 });
