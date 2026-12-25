@@ -3,8 +3,8 @@ import { AuthFnPlacementDirectoryUnavailableError, type AuthFnSession } from "au
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreRoutes } from "../app.js";
-import { cookiePairs, csrfFromCookies } from "../testing/cookies.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
+import { ACCOUNT_TEST_ORIGIN, signUpAccount } from "../testing/interface-requests.js";
 import {
   DIAGNOSTICS_PATH,
   MAX_DIAGNOSTICS_BYTES,
@@ -14,7 +14,7 @@ import {
   type DiagnosticReportStore
 } from "./diagnostics-routes.js";
 
-const authority = "http://support.account.test";
+const authority = ACCOUNT_TEST_ORIGIN;
 const now = new Date("2026-01-02T03:04:05.000Z");
 const ipHeader = "x-test-client-ip";
 const valid = {
@@ -85,17 +85,7 @@ describe("POST /support/diagnostics", () => {
   }
 
   async function signUp(email: string): Promise<{ accountId: string; headers: Headers }> {
-    const response = await app.request(new URL("/auth/sign-up/password", authority), {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: authority },
-      body: JSON.stringify({ email, password: generateCredential(), sessionMode: "cookie" })
-    });
-    expect(response.status).toBe(200);
-    const cookies = cookiePairs(response);
-    const headers = {
-      cookie: cookies.join("; "),
-      "x-authfn-csrf": csrfFromCookies(cookies, "nucleus")?.value ?? ""
-    };
+    const headers = await signUpAccount((request) => app.fetch(request), email);
     const session = await harness.services.auth.provider.authenticate(
       new Request(authority, { headers })
     );
@@ -312,8 +302,9 @@ describe("POST /support/diagnostics", () => {
     );
     const body = { ...valid, note: "fake-note-text" };
     const authorization = "Bearer fake-bearer-token";
-    const requestId = "fake-request-id";
-    expect((await send(body, { ...headers, "x-request-id": requestId })).status).toBe(201);
+    const accepted = await send(body, { ...headers, "x-request-id": "fake-session-token" });
+    expect(accepted.status).toBe(201);
+    const { requestId } = (await accepted.json()) as { requestId: string };
     expect((await send(body, { cookie: headers.cookie })).status).toBe(403);
     expect((await send(body, { authorization })).status).toBe(201);
     expect((await send('{"report":"fake-report-text')).status).toBe(400);
@@ -328,6 +319,7 @@ describe("POST /support/diagnostics", () => {
       "fake-report-text",
       "fake-note-text",
       "fake-bearer-token",
+      "fake-session-token",
       headers["x-authfn-csrf"],
       ...cookieValues
     ]) {
@@ -339,6 +331,32 @@ describe("POST /support/diagnostics", () => {
       expect(output).toContain(`"outcome":"${outcome}"`);
     }
     expect(output).toContain(`"bytes":${JSON.stringify(body).length},"requestId":"${requestId}"`);
+  });
+
+  it("logs and answers with its own request ID instead of the caller's", async () => {
+    const callerId = "fake-session-token";
+    const headers = { "x-request-id": callerId };
+    const authorize = vi.spyOn(harness.services.auth, "authorizeMutation");
+    const before = harness.logEvents().length;
+    const responses = [
+      await send(valid, headers),
+      await send("{fake", headers),
+      await send(valid, headers, mount())
+    ];
+    authorize.mockRejectedValueOnce(new AuthFnPlacementDirectoryUnavailableError());
+    responses.push(await send(valid, headers));
+    expect(responses.map(({ status }) => status)).toEqual([201, 400, 503, 503]);
+
+    const answered: string[] = [];
+    for (const response of responses) {
+      const { requestId } = (await response.json()) as { requestId: string };
+      expect(requestId).toMatch(/^req_[0-9a-f]+$/);
+      expect(response.headers.get("x-request-id")).toBe(requestId);
+      answered.push(requestId);
+    }
+    const events = harness.logEvents().slice(before) as { ctx: { requestId: string } }[];
+    expect(events.map(({ ctx }) => ctx.requestId)).toEqual(answered);
+    expect(JSON.stringify(events)).not.toContain(callerId);
   });
 
   it("logs and forwards only the outcome, size and request ID", async () => {

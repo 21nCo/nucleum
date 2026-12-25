@@ -13,7 +13,7 @@ import {
   type AuthFnServer,
   type AuthFnSession
 } from "authfn";
-import { jsonError, resolveRequestId } from "authfn/http/envelopes";
+import { createRequestId, errorEnvelope } from "authfn/http/envelopes";
 import type { Hono } from "hono";
 import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js";
 
@@ -104,8 +104,10 @@ type Rejection = keyof typeof REJECTIONS;
  * and passes it to the store. The account link comes only from the session.
  * The report and note reach nothing but the store: logs hold the outcome, body
  * size and request ID, and error text is dropped because it can quote the
- * values it failed on. Register it before the request observation middleware,
- * which would also log the method, path, region and timing.
+ * values it failed on. The server makes the request ID and ignores an inbound
+ * `x-request-id`, which could hold a credential. Register it before the request
+ * observation middleware, which would also log the method, path, region and
+ * timing.
  */
 export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput): void {
   const { app, auth, store, stores, regionId, logger } = input;
@@ -122,7 +124,7 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
 
   app.post(DIAGNOSTICS_PATH, async (c) => {
     const request = c.req.raw;
-    const requestId = resolveRequestId(request);
+    const requestId = createRequestId();
     let bytes: number | undefined;
     const reject = (outcome: Rejection, headers?: Record<string, string>): Response => {
       const [status, code, message] = REJECTIONS[outcome];
@@ -167,7 +169,10 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       }
       if (error instanceof AuthFnError) {
         logger.error("diagnostic report", { outcome: "auth_failed", bytes, requestId });
-        return jsonError(request, error);
+        return Response.json(errorEnvelope(requestId, error), {
+          status: error.status,
+          headers: { "x-request-id": requestId }
+        });
       }
       return reject("failed");
     }
