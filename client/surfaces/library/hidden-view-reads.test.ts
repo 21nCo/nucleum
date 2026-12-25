@@ -964,6 +964,28 @@ describe("a search for archived tasks", { timeout: 30_000 }, () => {
     screen.getByText(`Found ${renamedId}`);
   });
 
+  it("stays loading when an older search fails after a newer one started", async () => {
+    let failOlder = () => {};
+    slowSearches = new Promise((_, reject) => {
+      failOlder = () => reject(new Error("No connection"));
+    });
+    await rename("Other 1");
+    await vi.waitFor(() => expect(searches).toBe(1));
+    let finishNewer = () => {};
+    slowSearches = new Promise((resolve) => (finishNewer = resolve));
+    await search("Found task");
+    await vi.waitFor(() => expect(searches).toBe(2), { timeout: 5_000 });
+    screen.getByText("Loading");
+
+    failOlder();
+    await untilQuiet();
+    screen.getByText("Loading");
+
+    finishNewer();
+    await screen.findByText(`Found ${renamedId}`);
+    expect(screen.queryByText("Loading")).toBeNull();
+  });
+
   it("drops a renamed task beside the open page, and shares a search between saves", async () => {
     let finishSearch = () => {};
     slowSearches = new Promise((resolve) => (finishSearch = resolve));

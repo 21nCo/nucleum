@@ -463,8 +463,9 @@
       isRefreshing = false;
       if (params?.scrollToDate) scrollToDate();
     } catch (e) {
-      isRefreshing = false;
       logger.error({ at: "TaskLibrary - refresh", e });
+      if (isReplay && currentSearch !== lastSearch) return;
+      isRefreshing = false;
       toasts.error("Failed to refresh tasks. Please try again.");
     } finally {
       runningSearches -= 1;
