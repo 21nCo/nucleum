@@ -568,6 +568,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
           "x-datafn-sync-cursor",
           "x-filefn-client-version",
           "x-idempotency-key",
+          "x-nucleum-account",
           "idempotency-key",
           "x-upload-session-token",
           "mcp-protocol-version"

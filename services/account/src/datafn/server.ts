@@ -283,6 +283,7 @@ export async function createSyncServer(
           ? appKvAuthorization(access, action, payload, nucleumDatafnSchema)
           : true;
         if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
+        if (!isForSignedInAccount(ctx)) return false;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         const fullAccess = hasFullAppAccess(access);
         if (input.fileDeletionEvents) {
@@ -296,7 +297,7 @@ export async function createSyncServer(
         return authorization;
       }
       if (!ctx.publicLink) return false;
-      return true;
+      return !MUTATING_DATAFN_ACTIONS.has(action) || isForSignedInAccount(ctx);
     },
     namespaceProvider: {
       getNamespace: (ctx) => {
@@ -322,6 +323,7 @@ export async function createSyncServer(
     routeHooks: {
       afterResponse: [
         answerRejectedCredential,
+        answerOtherAccount,
         settleFileDeletions,
         (hook) => filterScopedResponse(hook, scopeStore)
       ],
@@ -439,6 +441,32 @@ const MUTATING_DATAFN_ACTIONS = new Set<DataFnAction>([
   'push',
   'reconcile'
 ]);
+
+/**
+ * Whether the request carries no `x-nucleum-account` header, or carries the
+ * DataFn namespace of the signed-in account in it.
+ */
+function isForSignedInAccount({ request, session }: SyncContext): boolean {
+  const account = request.headers.get('x-nucleum-account');
+  return account === null ||
+    (session !== null && account === resolveAccountUserNamespace(session.actorId));
+}
+
+/** Names the reason when a changing request is refused for the account it carries. */
+function answerOtherAccount(hook: DatafnRouteHookInput<SyncContext>): Response {
+  if (
+    !hook.context.session ||
+    hook.response.status !== 403 ||
+    !MUTATING_DATAFN_ACTIONS.has(hook.action) ||
+    isForSignedInAccount(hook.context)
+  ) return hook.response;
+  const headers = new Headers(hook.response.headers);
+  headers.delete('content-length');
+  return Response.json({
+    ok: false,
+    error: { code: 'ACCOUNT_MISMATCH', message: 'The request carries another account', details: { path: '$' } }
+  }, { status: 403, headers });
+}
 
 /**
  * Authenticates a DataFn request without letting an AuthFn refusal escape as a
