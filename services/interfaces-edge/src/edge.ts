@@ -201,7 +201,7 @@ function withStableChallenge(
   const challenge = response.headers.get('www-authenticate') ?? '';
   if (status === 403 || /^bearer\b/i.test(challenge)) {
     const headers = new Headers(response.headers);
-    headers.set('www-authenticate', stableChallenge(site, url, status, challenge));
+    headers.set('www-authenticate', stableChallenge(site, url, status, response));
     return new Response(response.body, { status, headers });
   }
   log?.('A region refused the interfaces edge', { app: site.app, kind: site.kind });

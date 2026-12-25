@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashAuthFnCredential } from "authfn/core/credential-placement";
@@ -9,8 +8,8 @@ import {
   createAccountPlacementDirectory
 } from "../../../services/account/src/lookup/placements";
 import { createMapAtomicKv } from "../../../services/account/src/testing/atomic-kv";
-import { cookiePairs, csrfFromCookies } from "../../../services/account/src/testing/cookies";
 import { createAccountTestHarness } from "../../../services/account/src/testing/harness";
+import { issueAppKey, signUpAccount } from "../../../services/account/src/testing/interface-requests";
 import { createInMemoryRegionLookupStore } from "../../../services/account/src/testing/memory-lookup";
 import {
   createInterfacesEdge,
@@ -200,6 +199,17 @@ describe("routing by token placement", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("keeps the reason of a region's challenge with unquoted values", async () => {
+    answers.beta = () => new Response(null, {
+      status: 403,
+      headers: { "www-authenticate": "Bearer error=insufficient_scope, scope=memotron:write" }
+    });
+    const response = await send("https://api.memotron.example/v1/memotron/notes");
+    expect(response.headers.get("www-authenticate")).toContain(
+      'error="insufficient_scope", error_description="The access token lacks a required scope.", scope="memotron:write"'
+    );
+  });
+
   it.each([
     ["https://api.memotron.example", "/v1/memotron/notes/fake-note"],
     ["https://mcp.memotron.example", "/mcp/memotron"]
@@ -370,37 +380,22 @@ describe("with a real account region", () => {
       interfaceRouting: { readKeyring: async () => KEYRING }
     });
     regions.beta = harness.app;
-    const account = (path: string, method: string, headers: Record<string, string>, body?: unknown) =>
-      harness.app.fetch(new Request(`${authority}${path}`, {
-        method,
-        headers: { origin: authority, "content-type": "application/json", ...headers },
-        body: body === undefined ? undefined : JSON.stringify(body)
-      }));
-    const signUp = await account("/auth/sign-up/password", "POST", {}, {
-      email: "edge-user@example.test",
-      password: `${randomUUID().toUpperCase()}${randomUUID()}!`
-    });
-    const cookies = cookiePairs(signUp);
-    const session = {
-      cookie: cookies.join("; "),
-      "x-authfn-csrf": csrfFromCookies(cookies, "nucleus")?.value ?? ""
-    };
-    const created = await account("/auth/api-keys", "POST", session, { name: "edge", scopes: ["memotron:read"] });
-    expect(created.status).toBe(201);
-    const { data } = await created.json() as { data: { secret: string; keyId: string } };
+    const account = (request: Request) => harness.app.fetch(request);
+    const session = await signUpAccount(account, "edge-user@example.test", authority);
+    const key = await issueAppKey(account, session, ["memotron:read"]);
 
     const notes = "https://api.memotron.example/v1/memotron/collections";
-    expect((await send(notes, {}, data.secret)).status).toBe(200);
+    expect((await send(notes, {}, key.secret)).status).toBe(200);
     const tools = await send("https://mcp.memotron.example/mcp/memotron", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
-    }, data.secret);
+    }, key.secret);
     expect(await tools.json()).toMatchObject({ result: { tools: expect.any(Array) } });
 
-    await account(`/auth/api-keys/${data.keyId}`, "DELETE", session);
+    await account(new Request(`${authority}/auth/api-keys/${key.keyId}`, { method: "DELETE", headers: session }));
     calls = [];
-    await expectProblem(await send(notes, {}, data.secret), 401, "unauthenticated");
+    await expectProblem(await send(notes, {}, key.secret), 401, "unauthenticated");
     expect(calls).toEqual([]);
   });
 });

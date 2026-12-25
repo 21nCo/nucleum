@@ -2,22 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { interfaceApps } from '@nucleum/schema/interfaces';
 import { createMapAtomicKv } from '../testing/atomic-kv.js';
 import { createAccountTestHarness } from '../testing/harness.js';
+import { ACCOUNT_TEST_ORIGIN, postJson } from '../testing/interface-requests.js';
 import {
   createInterfaceReplayStore,
   parseInterfaceRoutingKeyring,
   resolveInterfaceRouting
 } from './routing.js';
 
-const base = 'http://127.0.0.1:8787';
 const KEYRING = JSON.stringify({ active: { keyId: 'test', secret: 'fake-routing-secret-'.repeat(3) } });
 const PATHS = interfaceApps.flatMap((app) => [`/mcp/${app}`, `/v1/${app}`, `/v1/${app}/notes`]);
 
 function post(harness: ReturnType<typeof createAccountTestHarness>, path: string, headers: Record<string, string> = {}) {
-  return harness.app.fetch(new Request(`${base}${path}`, {
-    method: 'POST',
-    headers: { authorization: 'Bearer fake-token', 'content-type': 'application/json', ...headers },
-    body: '{}'
-  }));
+  return postJson((request) => harness.app.fetch(request), path, { authorization: 'Bearer fake-token', ...headers }, {});
 }
 
 describe('interface routes behind the edge', () => {
@@ -33,8 +29,8 @@ describe('interface routes behind the edge', () => {
 
   it('leaves the other routes open', async () => {
     const harness = createAccountTestHarness({ interfaceRouting: { readKeyring: async () => KEYRING } });
-    expect((await harness.app.fetch(new Request(`${base}/health`))).status).toBe(200);
-    expect((await harness.app.fetch(new Request(`${base}/auth/session`))).status).not.toBe(503);
+    expect((await harness.app.fetch(new Request(`${ACCOUNT_TEST_ORIGIN}/health`))).status).toBe(200);
+    expect((await harness.app.fetch(new Request(`${ACCOUNT_TEST_ORIGIN}/auth/session`))).status).not.toBe(503);
   });
 
   it.each([undefined, 'not json', '{"active":{"keyId":"test","secret":"short"}}'])(

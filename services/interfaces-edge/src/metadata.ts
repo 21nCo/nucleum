@@ -3,6 +3,7 @@ import {
   createProtectedResourceMetadata,
   protectedResourceMetadataUrl
 } from '@mcpfn/auth';
+import { extractWWWAuthenticateParams } from '@modelcontextprotocol/sdk/client/auth.js';
 import { interfaceContract } from '@nucleum/schema/interfaces';
 import type { EdgeSite } from './config.js';
 
@@ -60,29 +61,26 @@ const CHALLENGE_DESCRIPTIONS: Record<string, string> = {
 
 /**
  * The `WWW-Authenticate` value that sends a client to the metadata of the
- * stable URL it requested, query included. It keeps the reason in the region's
- * challenge. A 403 without one is no scope problem, such as a record the token
- * may not reach, so it is `access_denied`: a client would answer
- * `insufficient_scope` by asking for more scopes.
+ * stable URL it requested, query included. It keeps the error and scope of the
+ * region's challenge. A 403 without an error is no scope problem, such as a
+ * record the token may not reach, so it is `access_denied`: a client would
+ * answer `insufficient_scope` by asking for more scopes.
  */
 export function stableChallenge(
   site: EdgeSite,
   { pathname, search }: URL,
   status: 401 | 403,
-  regional = ''
+  regional?: Response
 ): string {
-  const params = new Map(
-    Array.from(regional.matchAll(/\b(error|error_description|scope)="([^"]*)"/g), ([, name, value]) => [name, value])
-  );
+  const { error = status === 401 ? 'invalid_token' : 'access_denied', scope } =
+    regional ? extractWWWAuthenticateParams(regional) : {};
   const metadataUrl = protectedResourceMetadataUrl(`${site.origin}${pathname}`);
   metadataUrl.search = search;
-  const error = params.get('error') ?? (status === 401 ? 'invalid_token' : 'access_denied');
   const response = bearerChallengeResponse(status, metadataUrl, {
     error,
-    description: params.get('error_description')
-      ?? CHALLENGE_DESCRIPTIONS[error]
+    description: CHALLENGE_DESCRIPTIONS[error]
       ?? 'The request was refused. The response body gives the reason.',
-    scope: params.get('scope')
+    scope
   });
   return response.headers.get('www-authenticate') ?? 'Bearer';
 }
