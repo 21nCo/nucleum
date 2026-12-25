@@ -298,12 +298,7 @@ async function expectPhotoToUploadOnReconnect(
 
 /** Prepares a restore whose record import reports one skipped file. */
 async function preparePartialPhotoRestore() {
-  await bootData(cloudAccount("user-a"));
-  isOnline = false;
-  const record = await capturePhoto();
-  const backup = await backupFile();
-  await clearBrowser();
-  await bootData(cloudAccount("user-a"));
+  const { record, backup } = await captureForCleanBrowser();
   data.importResult = {
     ok: true,
     stats: { resources: { file: { skipped: 1 } }, joins: {} }
@@ -799,20 +794,6 @@ async function expectRemovalRetried(entry: string, recover: () => void) {
   } finally {
     vi.useRealTimers();
   }
-}
-
-/** Delivers the original in a pass whose thumbnail FileFn does not take. */
-async function deliverOriginalWithoutThumbnail(entry: string) {
-  sdk.artifactError = new FileFnHttpError(
-    "The thumbnail was not taken",
-    503,
-    {}
-  );
-  goOnline();
-  await replayed(QUEUE_A);
-  isOnline = false;
-  expect(sdk.uploads).toHaveLength(1);
-  expect(opfs.list(QUEUE_A)).toEqual([entry]);
 }
 
 /** Deletes the delivered record; the next replay removes and discards it. */
@@ -5325,12 +5306,7 @@ describe("binding, protection, delivery and retries of restored queued files", (
           ? new DOMException("The file cannot be read", "NotReadableError")
           : undefined
     );
-  const failingAdoption = () =>
-    failingWrites((path) =>
-      path[2]?.startsWith("adopted-") || path[1]?.startsWith("adopted~")
-        ? new Error("The adoption cannot be recorded")
-        : undefined
-    );
+  const failingAdoption = () => failingWrites(failAdoption);
   const foreignRows = () =>
     opfs.list(HOLDS_A).filter((row) => row.startsWith("foreign~"));
 
@@ -5352,6 +5328,16 @@ describe("binding, protection, delivery and retries of restored queued files", (
     const { record, backup } = await captureForCleanBrowser();
     await restoreBackup(backup, { triggerCloneUp: () => false });
     return { record, entry: `queued_${record.fileId}`, backup };
+  }
+
+  /** Delivers the original in a pass whose thumbnail FileFn does not take. */
+  async function deliverOriginalWithoutThumbnail(entry: string) {
+    sdk.artifactError = fileFnError(503);
+    goOnline();
+    await replayed(QUEUE_A);
+    isOnline = false;
+    expect(sdk.uploads).toHaveLength(1);
+    expect(opfs.list(QUEUE_A)).toEqual([entry]);
   }
 
   it("writes no adoption for a restored file no record references, so a restore into another account then protects it from its capturing account's replay", async () => {
@@ -7129,13 +7115,8 @@ describe("who may bind, protect or reclaim a restored queued file", () => {
       records: Awaited<ReturnType<typeof datafn.exportData>>
     ) => Promise<void>
   ) {
-    const { record } = await captureOffline();
-    const records = await datafn.exportData();
-    const backup = await backupFile();
-    await deleteRecord(record.id);
-    const ownBackup = await backupFile();
-    await clearBrowser();
-    await bootData(cloudAccount("user-a"));
+    const { record, records, backup, ownBackup } =
+      await captureWithDeletedRecord();
     await restoreLeavingUnsettled(ownBackup);
     getDirectory = opfs.getDirectory;
     await bootData(cloudAccount(userId));
