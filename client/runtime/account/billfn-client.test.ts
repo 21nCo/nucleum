@@ -10,6 +10,10 @@ import {
   type BillFnCatalog,
   type BillFnEntitlements
 } from "@nucleum/client/runtime/account/billfn-plan";
+import {
+  determineIfActiveSubscriber,
+  determineIfPlanIsActive
+} from "@nucleum/client/runtime/account/plan.utils";
 import { clearStoredCloudAuthState } from "@nucleum/client/runtime/account/auth";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
@@ -288,6 +292,51 @@ describe("mapEntitlementsToUserPlan", () => {
       );
     }
   );
+});
+
+describe("plan helpers on a mapped plan", () => {
+  it.each([
+    {
+      name: "an ended paid plan",
+      status: "inactive",
+      subscription: undefined,
+      isActive: false
+    },
+    {
+      name: "an ended paid plan with its subscription",
+      status: "inactive",
+      subscription: { autoRenew: false },
+      isActive: false
+    },
+    {
+      name: "a cancelled subscription that is still running",
+      status: "active",
+      subscription: { autoRenew: false },
+      isActive: true
+    }
+  ] as const)(
+    "reads $name as active: $isActive",
+    ({ status, subscription, isActive }) => {
+      const plan = mapEntitlementsToUserPlan(
+        entitlementsOf({ status }, { subscription }),
+        catalog
+      );
+
+      expect(plan).toMatchObject({
+        plan: PlanType.NUCLEUS,
+        status: PlanStatus.CANCELLED
+      });
+      expect(determineIfPlanIsActive(plan!)).toBe(isActive);
+      expect(determineIfActiveSubscriber(plan!)).toBe(isActive);
+    }
+  );
+
+  it("keeps a cancelled plan without an entitlement status active", () => {
+    const plan = { plan: PlanType.NUCLEUS, status: PlanStatus.CANCELLED };
+
+    expect(determineIfPlanIsActive(plan)).toBe(true);
+    expect(determineIfActiveSubscriber(plan)).toBe(true);
+  });
 });
 
 describe("createNucleumBillFnClient", () => {
