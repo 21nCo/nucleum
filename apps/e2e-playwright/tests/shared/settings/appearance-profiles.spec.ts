@@ -1,9 +1,28 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { Resource } from "@nucleum/schema";
 import { isStaticE2EBuild } from "../../../config/e2e.config";
-import { ensureInAppOnHome, runCommand } from "../../utils/helpers";
+import {
+  ensureInAppOnHome,
+  isCloudAuthModeActive,
+  runCommand
+} from "../../utils/helpers";
 import { resolveRepoFsImportPath } from "../../utils/repo-fs";
 import { openSettings, selectAppStyle } from "../../utils/settings";
+
+const preferencesStorage = {
+  modulePath: resolveRepoFsImportPath("client/datafn/datafn.store.ts"),
+  key: Resource.globalPreferences
+};
+
+type AppStyleField = "appStyle" | "darkAppStyle";
+
+/** The selection a test changes, kept so it can be put back afterwards. */
+type OriginalSelection = {
+  shownStyle: string;
+  styleField: AppStyleField;
+  storedStyle: string | null;
+  appliedProfileId: string | null;
+};
 
 async function openAppearanceProfiles(page: Page) {
   await openSettings(page);
@@ -23,6 +42,24 @@ async function closeAppearance(page: Page) {
   });
 }
 
+/** Reads the stored appearance; a value that was never stored reads as null. */
+async function readStoredAppearance(page: Page) {
+  return page.evaluate(async ({ modulePath, key }) => {
+    const { datafn } = await import(modulePath);
+    const stored = await datafn.kv.get(key);
+    const profiles = Object.values(stored?.appearanceProfiles ?? {}) as ({
+      name: string;
+    } | null)[];
+    return {
+      appStyle: (stored?.appearance?.appStyle ?? null) as string | null,
+      darkAppStyle: (stored?.appearance?.darkAppStyle ?? null) as string | null,
+      appliedProfileId: (stored?.appliedAppearanceProfileId ?? null) as
+        string | null,
+      profileNames: profiles.flatMap((profile) => profile?.name ?? [])
+    };
+  }, preferencesStorage);
+}
+
 /**
  * Waits until the stored preferences match, since the UI updates before the
  * write lands. Static builds expose no DataFn module, so there only the
@@ -35,30 +72,7 @@ async function expectStoredAppearance(
 ) {
   if (isStaticE2EBuild) return;
   await expect
-    .poll(
-      () =>
-        page.evaluate(
-          async ({ modulePath, key }) => {
-            const { datafn } = await import(modulePath);
-            const stored = await datafn.kv.get(key);
-            const profiles = Object.values(
-              stored?.appearanceProfiles ?? {}
-            ) as ({ name: string } | null)[];
-            return {
-              appStyle: stored?.appearance?.appStyle,
-              darkAppStyle: stored?.appearance?.darkAppStyle,
-              profileNames: profiles.flatMap((profile) => profile?.name ?? [])
-            };
-          },
-          {
-            modulePath: resolveRepoFsImportPath(
-              "client/datafn/datafn.store.ts"
-            ),
-            key: Resource.globalPreferences
-          }
-        ),
-      { message }
-    )
+    .poll(() => readStoredAppearance(page), { message })
     .toMatchObject(expected);
 }
 
@@ -89,7 +103,7 @@ async function readAppStyles(page: Page) {
  * Names the stored field the visible app style selector edits: dark mode has
  * its own once it is set apart from light mode.
  */
-async function readEditedAppStyleField(page: Page) {
+async function readEditedAppStyleField(page: Page): Promise<AppStyleField> {
   const isEditingDark = await page
     .getByTestId("color-scheme-dark-picker")
     .isVisible();
@@ -114,6 +128,74 @@ async function openProfileMenu(profiles: Locator, name: string) {
 async function deleteProfile(page: Page, profiles: Locator, name: string) {
   await openProfileMenu(profiles, name);
   await page.locator('[data-context-menu-item-id="delete"]').click();
+}
+
+/** Reads the applied profile and app style before a test changes them. */
+async function readOriginalSelection(
+  page: Page,
+  shownStyle: string
+): Promise<OriginalSelection> {
+  const styleField = await readEditedAppStyleField(page);
+  if (isStaticE2EBuild) {
+    return {
+      shownStyle,
+      styleField,
+      storedStyle: null,
+      appliedProfileId: null
+    };
+  }
+  const stored = await readStoredAppearance(page);
+  return {
+    shownStyle,
+    styleField,
+    storedStyle: stored[styleField],
+    appliedProfileId: stored.appliedProfileId
+  };
+}
+
+/**
+ * Puts the applied profile and the exact stored app style back. The page
+ * cannot do this: applying a profile replaces the whole appearance, and
+ * picking a style in dark mode ends its inheritance from light mode. A light
+ * style that was never stored is stored as the default it was shown as.
+ */
+async function restoreStoredSelection(page: Page, original: OriginalSelection) {
+  const { styleField, shownStyle, appliedProfileId } = original;
+  const style =
+    original.storedStyle ?? (styleField === "appStyle" ? shownStyle : null);
+  await page.evaluate(
+    async ({ modulePath, key, styleField, style, appliedProfileId }) => {
+      const { datafn } = await import(modulePath);
+      const stored = await datafn.kv.get(key);
+      const result = await datafn.kv.merge(key, {
+        appearance: { ...stored?.appearance, [styleField]: style },
+        appliedAppearanceProfileId: appliedProfileId
+      });
+      if (!result.ok) {
+        throw new Error("The original appearance could not be stored again");
+      }
+    },
+    { ...preferencesStorage, styleField, style, appliedProfileId }
+  );
+  await expectStoredAppearance(
+    page,
+    { [styleField]: style, appliedProfileId },
+    "The original app style and applied profile should be stored again"
+  );
+  if (!isCloudAuthModeActive()) return;
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (modulePath) => {
+          const { datafn } = await import(modulePath);
+          return (await datafn.sync.refreshStatus()).pendingChanges as number;
+        }, preferencesStorage.modulePath),
+      {
+        message: "The restored appearance should reach the account",
+        timeout: 20_000
+      }
+    )
+    .toBe(0);
 }
 
 /** Selects the given app style again and closes Appearance. */
@@ -231,32 +313,32 @@ test.describe("settings - appearance profiles @settings", () => {
 
 test.describe("settings - appearance profiles in the command bar @settings", () => {
   let name: string;
-  let originalStyle: string | undefined;
+  let original: OriginalSelection | undefined;
 
   test.beforeEach(() => {
     name = `E2E cmd profile ${Date.now()}`;
-    originalStyle = undefined;
+    original = undefined;
   });
 
   test.afterEach(async ({ page }) => {
-    if (!originalStyle) return;
+    if (!original) return;
     await ensureInAppOnHome(page);
     const profiles = await openAppearanceProfiles(page);
-    const styleField = await readEditedAppStyleField(page);
-    await selectAppStyle(page, originalStyle);
     const chip = profiles.getByTitle(name, { exact: true });
-    if ((await chip.count()) > 0) {
-      await deleteProfile(page, profiles, name);
-      await expect(chip).toHaveCount(0);
+    try {
+      if ((await chip.count()) > 0) {
+        await deleteProfile(page, profiles, name);
+        await expect(chip).toHaveCount(0);
+      }
+      await expectStoredAppearance(
+        page,
+        { profileNames: expect.not.arrayContaining([name]) },
+        "The test profile should be gone from storage"
+      );
+    } finally {
+      if (isStaticE2EBuild) await selectAppStyle(page, original.shownStyle);
+      else await restoreStoredSelection(page, original);
     }
-    await expectStoredAppearance(
-      page,
-      {
-        [styleField]: originalStyle,
-        profileNames: expect.not.arrayContaining([name])
-      },
-      "The original app style should be stored again without the test profile"
-    );
   });
 
   test("labels the applied profile and keeps unsaved edits when re-selected", async ({
@@ -266,10 +348,9 @@ test.describe("settings - appearance profiles in the command bar @settings", () 
     await ensureInAppOnHome(page);
 
     let profiles = await openAppearanceProfiles(page);
-    const styles = await readAppStyles(page);
-    const { otherStyle } = styles;
-    originalStyle = styles.originalStyle;
-    const styleField = await readEditedAppStyleField(page);
+    const { originalStyle, otherStyle } = await readAppStyles(page);
+    original = await readOriginalSelection(page, originalStyle);
+    const { styleField } = original;
 
     await saveNewProfile(page, profiles, name);
     const chip = profiles.getByTitle(name, { exact: true });
