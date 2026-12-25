@@ -23,6 +23,7 @@
      */
     children?: Snippet | undefined;
   } = $props();
+  const inputId = $props.id();
 </script>
 
 {#if children}
@@ -41,7 +42,7 @@
   </UnstyledButton>
 {:else}
   <div class="flex w-full gap-2 items-center {width}">
-    <input type="checkbox" data-testid={testId} bind:checked />
-    <FormControlLabel props={{ label }} />
+    <input id={inputId} type="checkbox" data-testid={testId} bind:checked />
+    <FormControlLabel props={{ label }} forId={inputId} />
   </div>
 {/if}

@@ -23,7 +23,11 @@ import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
-import type { CapturedFileDeletions, FileDeletionCascade } from './file-deletions.js';
+import type {
+  CapturedFileDeletions,
+  FileDeletionCascade,
+  FileDeletionEvents
+} from './file-deletions.js';
 import {
   appKvAuthorization,
   authorizeAppScopes,
@@ -84,6 +88,11 @@ export interface CreateSyncServerInput {
    * touching FileFn.
    */
   fileDeletions?: FileDeletionCascade;
+  /**
+   * Schedules those deletions as DataFn commit events instead. `fileDeletions`
+   * then captures nothing and only retries the rows it already holds.
+   */
+  fileDeletionEvents?: FileDeletionEvents;
   /** Looks up the owner account of a public link. */
   accountExists?: (actorId: string) => Promise<boolean>;
   /** Reuses a passed KV identity check between servers on one unchanged database. */
@@ -196,7 +205,8 @@ export async function createSyncServer(
             directory: input.stores.directory
           })
         ]
-      : [])
+      : []),
+    ...(input.fileDeletionEvents ? [input.fileDeletionEvents.plugin] : [])
   ];
   const publicLinks = runtimePublicLinks;
   const scopedDatabase = scopeByNamespace(input.database);
@@ -230,7 +240,7 @@ export async function createSyncServer(
     if (hook.context.session) input.fileDeletions.sweep();
     return hook.response;
   };
-  return app.createServer<SyncContext>({
+  const server = await app.createServer<SyncContext>({
     database: input.database,
     databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
@@ -274,7 +284,10 @@ export async function createSyncServer(
           : true;
         if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
-        if (input.fileDeletions && hasFullAppAccess(access)) {
+        const fullAccess = hasFullAppAccess(access);
+        if (input.fileDeletionEvents) {
+          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
+        } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
           );
@@ -316,6 +329,25 @@ export async function createSyncServer(
     },
     observability: input.observability
   });
+  return input.fileDeletionEvents
+    ? trackFileDeletions(server, input.fileDeletionEvents)
+    : server;
+}
+
+/** Runs every HTTP and in-process write of `server` as a tracked request. */
+function trackFileDeletions(server: SyncServer, events: FileDeletionEvents): SyncServer {
+  const handle = (request: Request) => events.track(() => server.router.handle(request));
+  return {
+    ...server,
+    router: { ...server.router, handle, handler: handle },
+    executor: {
+      ...server.executor,
+      mutate: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.mutate<TResult>(payload, context)),
+      transact: <TResult>(payload: unknown, context?: SyncContext) =>
+        events.track(() => server.executor.transact<TResult>(payload, context))
+    }
+  };
 }
 
 /** Checks the KV and change identity columns before enabling scoped writes and sync. */

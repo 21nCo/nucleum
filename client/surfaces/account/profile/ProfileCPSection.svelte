@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import account from "@nucleum/client/runtime/account/account.store";
   import { accountSession } from "@nucleum/surfaces/account/account-session";
   import {
@@ -39,6 +40,12 @@
       Boolean($account.token) ||
       Boolean($account.userInfo?.id)
   );
+  /** Keeps Space for the card; the global focus shortcut would cancel its click. */
+  function keepSpaceKey(event: KeyboardEvent) {
+    if (event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopPropagation();
+  }
   function determineLicense() {
     if (!$account.plan) return "Unknown";
     if ($account.plan?.plan === PlanType.TRIAL) {
@@ -59,10 +66,12 @@
   })}
 >
   {#if isSignedIn}
-    <button
+    <UnstyledButton
+      type="button"
       class="flex flex-col justify-between items-center w-full h-full"
       data-testid="account-profile-section"
       {onclick}
+      onkeydown={keepSpaceKey}
     >
       <div class="flex w-full justify-end text-b4 text-fgs3 px-3 pt-2">
         {$account.userInfo?.joinDate
@@ -72,7 +81,7 @@
       </div>
       <div class="flex justify-between w-full px-3">
         <div class="flex gap-2">
-          <ProfilePicture />
+          <ProfilePicture isDecorative={true} />
           <div class="flex flex-col justify-center items-start userdata">
             <div class="text-h5 text-left">
               {isValidString($userPreferences.name) ||
@@ -86,7 +95,9 @@
             </div>
           </div>
         </div>
-        <Button icon="chevron-right" />
+        <div class="flex items-center justify-center p-1.5" aria-hidden="true">
+          <Icon icon="chevron-right" size={Size.md} class="text-fgs2" />
+        </div>
       </div>
       <div class="flex w-full justify-end">
         <div
@@ -105,7 +116,7 @@
           {determineLicense()}
         </div>
       </div>
-    </button>
+    </UnstyledButton>
   {:else}
     <div
       class="w-full h-full flex flex-col justify-center gap-10 p-2 text-fgs3 items-center"
