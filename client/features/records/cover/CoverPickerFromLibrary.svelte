@@ -27,7 +27,7 @@
   let latestRequest = 0;
   onMount(refresh);
 
-  /** Shows the images of the latest request and ignores slower older ones. */
+  /** Shows the images of the latest request, unless the input changed since. */
   async function refresh() {
     const request = ++latestRequest;
     isLoading = true;
@@ -77,6 +77,7 @@
       style={InputStyle.BORDERED}
       size={Size.sm}
       placeholder="Search Image nodes from library..."
+      onInput={() => latestRequest++}
       onDebouncedChange={refresh}
     />
     {#if isLoading}

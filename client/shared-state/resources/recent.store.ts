@@ -3,6 +3,7 @@ import { ObservableStore } from "@nucleum/datafn/observable-store";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { resourceInList } from "@nucleum/datafn/resource.utils";
+import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import type { IRecentsStore } from "@nucleum/shared-state/resources/recent.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import {
@@ -26,6 +27,11 @@ function resolveTimestamp(value: unknown): Date | null {
 }
 
 type RecentEntry = IRecentsStore["recents"][number];
+
+type RecentsStorage = NonNullable<NucleumDatafnRuntime["storage"]>;
+
+/** Query rows of every resource that was read, and the error if one was not. */
+type RecentsLoad = { rows: Map<Resource, RecentEntry[]>; error?: unknown };
 
 /** Dates records by their last update and drops those without a valid date. */
 function toRecentEntries(type: Resource, records: any[]): RecentEntry[] {
@@ -57,7 +63,7 @@ function mergeRecentEntries(opened: RecentEntry[], loaded: RecentEntry[]) {
 /** Separates the resources whose local table is ready from all others. */
 async function splitByReadiness(
   resources: Resource[],
-  storage: NonNullable<NucleumDatafnRuntime["storage"]>
+  storage: RecentsStorage
 ): Promise<Resource[][]> {
   const states = await Promise.all(
     resources.map((resource) => storage.getHydrationState(resource))
@@ -68,15 +74,91 @@ async function splitByReadiness(
   ];
 }
 
+/** The largest count IndexedDB accepts, which DataFn uses to list all edits. */
+const ALL_CHANGES = 4294967295;
+
+/** Applies one unsynced edit to a queried record, or drops a deleted one. */
+function applyPendingEdit(
+  record: any,
+  mutation: Record<string, unknown>,
+  timestampMs: number
+) {
+  switch (mutation.operation) {
+    case "delete":
+      return undefined;
+    case "trash":
+      return { ...record, trashedAt: new Date(timestampMs) };
+    case "restore":
+      return { ...record, trashedAt: null };
+    case "archive":
+      return { ...record, isArchived: true };
+    case "unarchive":
+      return { ...record, isArchived: false };
+    case "insert":
+    case "merge":
+    case "replace":
+      return {
+        ...record,
+        ...(mutation.record as object | undefined),
+        updatedAt: new Date(timestampMs)
+      };
+    default:
+      return record;
+  }
+}
+
+/**
+ * Applies the unsynced edits on this device to rows from the server and drops
+ * the records they delete, trash or archive. DataFn does this for a single
+ * query of a table that is still loading, but not for an array query.
+ */
+async function withPendingEdits(
+  rows: RecentsLoad["rows"],
+  storage: RecentsStorage
+): Promise<RecentsLoad["rows"]> {
+  const changes = await storage
+    .changelogList({ limit: ALL_CHANGES, includeDeferred: true })
+    .catch(() => []);
+  const pending = changes.filter(
+    (change) => !change.settled && !change.repairPending && !change.staging
+  );
+  if (pending.length === 0) return rows;
+  return new Map(
+    [...rows].map(([resource, entries]) => [
+      resource,
+      toRecentEntries(
+        resource,
+        entries.flatMap(({ record }) => {
+          const edited = pending
+            .filter(
+              ({ mutation }) =>
+                mutation.resource === resource && mutation.id === record.id
+            )
+            .reduce(
+              (current, { mutation, timestampMs }) =>
+                current && applyPendingEdit(current, mutation, timestampMs),
+              record
+            );
+          return edited && activeResourceFilter(edited) ? [edited] : [];
+        })
+      )
+    ])
+  );
+}
+
 /** Shared recent-record state, loaded on first use and ordered by timestamp. */
 export class RecentsStore extends ObservableStore<IRecentsStore> {
   private readonly LIMIT = 20;
   private loading: Promise<void> | undefined;
-  /** Records opened before or since a failed load, hidden until a retry. */
-  private openedBeforeRetry: RecentEntry[] | undefined;
+  /** Records opened in this session, kept apart from the query rows. */
+  private opened: RecentEntry[] = [];
+  /** The latest query rows of each resource. */
+  private loaded: RecentsLoad["rows"] = new Map();
+  /** Whether the last load failed, which hides the opened records. */
+  private isFailed = false;
   constructor() {
     super("records-recents");
-    this.set({ recents: [], isInitialized: false });
+    this.publish(false);
   }
 
   /**
@@ -85,8 +167,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   reset() {
     this.loading = undefined;
-    this.openedBeforeRetry = undefined;
-    this.set({ recents: [], isInitialized: false });
+    this.replaceWith(new Map());
+    this.publish(false);
   }
 
   /**
@@ -98,45 +180,37 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   ensureLoaded(): Promise<void> {
     if (this.loading) return this.loading;
-    const loading: Promise<void> = this.queryAll().then(
-      ({ entries, error }) => {
+    const loading: Promise<void> = this.queryAll()
+      .catch((error): RecentsLoad => ({ rows: new Map(), error }))
+      .then(({ rows, error }) => {
         if (this.loading !== loading) return;
         if (error) {
           logger.error({ at: "recentsStore.ensureLoaded" }, error);
           this.loading = undefined;
+          this.isFailed = ![...rows.values()].some((entries) => entries.length);
         }
-        this.update((state) => ({
-          recents: mergeRecentEntries(state.recents, entries),
-          isInitialized: true
-        }));
-      },
-      (error) => {
-        if (this.loading !== loading) return;
-        logger.error({ at: "recentsStore.ensureLoaded" }, error);
-        this.loading = undefined;
-        this.openedBeforeRetry = this.get().recents;
-        this.set({ recents: [], isInitialized: true });
-      }
-    );
+        if (this.isFailed) this.loaded.clear();
+        else rows.forEach((entries, type) => this.loaded.set(type, entries));
+        this.publish(true);
+      });
     this.loading = loading;
-    const recents = this.openedBeforeRetry ?? this.get().recents;
-    this.openedBeforeRetry = undefined;
-    this.set({ recents, isInitialized: false });
+    this.isFailed = false;
+    this.publish(false);
     return loading;
   }
 
   async refresh(resources: Resource[]) {
-    let recents: RecentEntry[] = [];
+    const rows: RecentsLoad["rows"] = new Map();
     for (const resource of resources) {
       try {
         const data = await this.recents(resource);
-        recents = [...recents, ...toRecentEntries(resource, data)];
+        rows.set(resource, toRecentEntries(resource, data));
       } catch (error) {
         logger.error({ at: "recentsStore.refresh", resource }, error);
       }
     }
-    this.openedBeforeRetry = undefined;
-    this.set({ recents, isInitialized: true });
+    this.replaceWith(rows);
+    this.publish(true);
   }
 
   resolve(params?: { type?: Resource; exclude?: IRecordId[] }) {
@@ -161,49 +235,77 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   add(record: any, params: { type: Resource; timestamp: Date }) {
     const timestamp = resolveTimestamp(params.timestamp);
     if (!timestamp) return;
-    const withRecord = (recents: RecentEntry[]) => [
+    const withoutRecord = (entries: RecentEntry[]) =>
+      entries.filter((entry) => !isSameResource(entry.record, record));
+    this.opened = [
       { type: params.type, timestamp, record },
-      ...recents.filter((entry) => !isSameResource(entry.record, record))
+      ...withoutRecord(this.opened)
     ];
-    if (this.openedBeforeRetry) {
-      this.openedBeforeRetry = withRecord(this.openedBeforeRetry);
-      return;
-    }
-    this.update((state) => ({ ...state, recents: withRecord(state.recents) }));
+    this.loaded.forEach((entries, type) =>
+      this.loaded.set(type, withoutRecord(entries))
+    );
+    this.publish(this.get().isInitialized);
+  }
+
+  /** Drops the opened records and takes these query rows instead. */
+  private replaceWith(rows: RecentsLoad["rows"]) {
+    this.opened = [];
+    this.loaded = rows;
+    this.isFailed = false;
+  }
+
+  /** Shows opened records and query rows, or nothing after a failed load. */
+  private publish(isInitialized: boolean) {
+    const loaded = [...this.loaded.values()].flat();
+    this.set({
+      recents: this.isFailed ? [] : mergeRecentEntries(this.opened, loaded),
+      isInitialized
+    });
   }
 
   /**
    * Reads the tables that are ready on this device locally and all others in
    * one request, because DataFn sends a whole array query to the server when
-   * one of its tables is not ready. Rejects only when nothing could be read.
+   * one of its tables is not ready. A table that becomes ready during that
+   * request is read locally after it.
    */
-  private async queryAll(): Promise<{
-    entries: RecentEntry[];
-    error?: unknown;
-  }> {
+  private async queryAll(): Promise<RecentsLoad> {
     const resources = requireRecentsHost().resources() ?? [];
     const storage = get(datafnRuntime)?.storage;
-    const batches = (
-      storage ? await splitByReadiness(resources, storage) : [resources]
-    ).filter((batch) => batch.length > 0);
-    const results = await Promise.allSettled(
-      batches.map((batch) => this.queryBatch(batch))
+    if (!storage) return this.queryBatch(resources);
+    const [ready, others] = await splitByReadiness(resources, storage);
+    const [local, remote] = await Promise.all([
+      this.queryBatch(ready),
+      this.queryBatch(others)
+    ]);
+    const [nowReady, unready] = await splitByReadiness(others, storage);
+    const late = await this.queryBatch(nowReady);
+    const edited = await withPendingEdits(
+      new Map([...remote.rows].filter(([type]) => unready.includes(type))),
+      storage
     );
-    const loaded = results.flatMap((result) =>
-      result.status === "fulfilled" ? [result.value] : []
-    );
-    const failed = results.find((result) => result.status === "rejected");
-    if (failed && loaded.length === 0) throw failed.reason;
-    return { entries: loaded.flat(), error: failed?.reason };
+    return {
+      rows: new Map([...local.rows, ...edited, ...late.rows]),
+      error:
+        local.error ?? late.error ?? (unready.length ? remote.error : undefined)
+    };
   }
 
-  private async queryBatch(resources: Resource[]): Promise<RecentEntry[]> {
-    const results = (await datafn.query(
-      resources.map((resource) => ({ resource, ...this.recentQuery() }))
-    )) as Array<{ data?: any[] }>;
-    return resources.flatMap((resource, index) =>
-      toRecentEntries(resource, results[index]?.data ?? [])
-    );
+  /** Reads these resources in one array query and never rejects. */
+  private async queryBatch(resources: Resource[]): Promise<RecentsLoad> {
+    const rows: RecentsLoad["rows"] = new Map();
+    if (resources.length === 0) return { rows };
+    try {
+      const results = (await datafn.query(
+        resources.map((resource) => ({ resource, ...this.recentQuery() }))
+      )) as Array<{ data?: any[] }>;
+      resources.forEach((resource, index) =>
+        rows.set(resource, toRecentEntries(resource, results[index]?.data ?? []))
+      );
+      return { rows };
+    } catch (error) {
+      return { rows, error };
+    }
   }
 
   private recentQuery() {

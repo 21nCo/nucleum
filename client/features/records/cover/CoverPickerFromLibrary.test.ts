@@ -1,4 +1,5 @@
-import { render, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, expect, it, vi } from "vitest";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -39,4 +40,31 @@ it("shows the loading icon until the recent images arrive", async () => {
   expect(loadingIcon()).toBeNull();
   const shown = records.mock.calls[0][1].data as { id: string }[];
   expect(shown.map((record) => record.id)).toEqual(["node:fake-image"]);
+});
+
+it("ignores recent images that arrive after typing has started", async () => {
+  const records = vi.fn();
+  configureRecordRenderer(records as never);
+  const { default: CoverPickerFromLibrary } = await import(
+    "./CoverPickerFromLibrary.svelte"
+  );
+  let finishLoad = () => {};
+  const load = new Promise<void>((resolve) => {
+    finishLoad = resolve;
+  });
+  vi.spyOn(recentsStore, "ensureLoaded").mockReturnValue(load);
+  vi.spyOn(recentsStore, "resolve").mockReturnValue([
+    { id: "node:fake-image", contentType: NodeType.IMAGE }
+  ]);
+  const { container } = render(CoverPickerFromLibrary);
+  await fireEvent.input(container.querySelector("input")!, {
+    target: { value: "typed" }
+  });
+  finishLoad();
+  await load;
+  await tick();
+  await tick();
+
+  expect(records).not.toHaveBeenCalled();
+  expect(container.querySelector(".stroke-fgs1")).not.toBeNull();
 });

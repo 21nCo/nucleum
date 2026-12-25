@@ -27,8 +27,9 @@ function ids(store: RecentsStore) {
 }
 
 /** Fakes local tables that are ready except for the named resources. */
-function useLocalTables(hydrating: Resource[]) {
+function useLocalTables(hydrating: Resource[], changes: unknown[] = []) {
   mocks.runtime.storage = {
+    changelogList: async () => changes,
     getHydrationState: async (resource: Resource) =>
       hydrating.includes(resource) ? "hydrating" : "ready"
   };
@@ -228,6 +229,129 @@ describe("recent records on first use", () => {
     await store.ensureLoaded();
     expect(queriedResources()).toEqual([resources]);
     expect(ids(store)[0]).toBe("task:fake");
+  });
+
+  it.each([
+    ["answers without unsynced edits", false],
+    ["is refused", true]
+  ])(
+    "reads a table that becomes ready during the request locally when the request %s",
+    async (_, isRefused) => {
+      const hydrating = [Resource.node, Resource.task];
+      useLocalTables(hydrating);
+      mocks.query.mockImplementation(
+        async (queries: { resource: Resource }[]) => {
+          const isRequest = queries.length === 2;
+          if (isRequest) hydrating.shift();
+          if (isRequest && isRefused) throw new Error("remote query refused");
+          return queries.map(({ resource }) => ({
+            data: [
+              { id: `${resource}:${isRequest ? "server" : "local"}`, updatedAt: 1 }
+            ]
+          }));
+        }
+      );
+      const store = new RecentsStore();
+      await store.ensureLoaded();
+      expect(queriedResources()).toEqual([
+        [Resource.collection],
+        [Resource.node, Resource.task],
+        [Resource.node]
+      ]);
+      expect(ids(store).sort()).toEqual([
+        "collection:local",
+        "node:local",
+        ...(isRefused ? [] : ["task:server"])
+      ]);
+    }
+  );
+
+  it("applies unsynced edits to the rows of tables still hydrating", async () => {
+    const edit = (id: string, operation: string, fields = {}) => ({
+      mutation: { resource: Resource.task, id, operation, ...fields },
+      timestampMs: 9000
+    });
+    useLocalTables(resources, [
+      edit("task:renamed", "merge", { record: { label: "new" } }),
+      edit("task:archived", "archive"),
+      edit("task:trashed", "trash"),
+      edit("task:deleted", "delete"),
+      edit("task:restored", "archive"),
+      edit("task:restored", "unarchive"),
+      { ...edit("task:synced", "archive"), settled: true }
+    ]);
+    const names = ["renamed", "archived", "trashed", "deleted", "restored", "synced"];
+    mocks.query.mockResolvedValue([
+      { data: [{ id: "node:fake", updatedAt: 1000 }] },
+      {
+        data: names.map((name, index) => ({
+          id: `task:${name}`,
+          label: "old",
+          updatedAt: 2000 - index
+        }))
+      },
+      { data: [] }
+    ]);
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+    expect(mocks.query).toHaveBeenCalledOnce();
+    expect(ids(store)).toEqual([
+      "task:renamed",
+      "task:restored",
+      "task:synced",
+      "node:fake"
+    ]);
+    expect(store.resolve()[0].label).toBe("new");
+  });
+
+  it("ends empty when the request fails and the ready tables have no records", async () => {
+    useLocalTables([Resource.task]);
+    mocks.query.mockImplementation(
+      async (queries: { resource: Resource }[]) => {
+        if (queries.some(({ resource }) => resource === Resource.task)) {
+          throw new Error("remote query refused");
+        }
+        return queries.map(() => ({ data: [] }));
+      }
+    );
+    const store = new RecentsStore();
+    store.add(
+      { id: "node:opened" },
+      { type: Resource.node, timestamp: new Date(5000) }
+    );
+    await store.ensureLoaded();
+    expect(store.get()).toEqual({ recents: [], isInitialized: true });
+
+    useLocalTables([]);
+    mocks.query.mockResolvedValue([{ data: [] }, { data: [] }, { data: [] }]);
+    await store.ensureLoaded();
+    expect(ids(store)).toEqual(["node:opened"]);
+  });
+
+  it("replaces the rows of a partial load on retry and keeps opened records", async () => {
+    useLocalTables([Resource.task]);
+    mocks.query.mockImplementation(
+      async (queries: { resource: Resource }[]) => {
+        if (queries.some(({ resource }) => resource === Resource.task)) {
+          throw new Error("remote query refused");
+        }
+        return queries.map(({ resource }) => ({
+          data: [{ id: `${resource}:archived-later`, updatedAt: 1000 }]
+        }));
+      }
+    );
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+    expect(ids(store)).toHaveLength(2);
+    store.add(
+      { id: "node:opened" },
+      { type: Resource.node, timestamp: new Date(5000) }
+    );
+
+    useLocalTables([]);
+    mocks.query.mockResolvedValue([{ data: [] }, { data: [] }, { data: [] }]);
+    await store.ensureLoaded();
+    expect(ids(store)).toEqual(["node:opened"]);
   });
 
   it("sends one request when a subscriber asks for the list as it changes", async () => {
