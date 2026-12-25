@@ -23,7 +23,7 @@
 </script>
 
 <div
-  class="-mx-px w-auto h-full overflow-y-auto flex flex-col gap-2 dp:gap-3 p-px"
+  class="-mx-px flex-1 min-w-0 h-full overflow-y-auto flex flex-col gap-2 dp:gap-3 p-px"
 >
   <Presets isInEditMode={true} onEdit={handleEdit} isSettingsContext={true} />
   <div

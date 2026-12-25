@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuickStartThumbnail from "./QuickStartThumbnail.svelte";
 import { focusableElements } from "@21n/ui/actions/focus-trap.action";
@@ -57,8 +58,12 @@ beforeEach(() => {
     .mockReturnValue(undefined as never);
 });
 
-afterEach(() => {
+afterEach(async () => {
   currentFocusItem.set(undefined);
+  await activeSession.modify(
+    { isQuickStartOn: false, isSessionRunning: false },
+    { isPersist: false }
+  );
   activeSession.shallowReset();
   vi.restoreAllMocks();
 });
@@ -152,102 +157,71 @@ describe("Quick Start list row", () => {
     }
   );
 
-  it.each(keys)("ignores '%s' while a start is pending", async (key) => {
-    let completeStart = () => {};
-    quickStart.mockReturnValue(
-      new Promise<void>((resolve) => (completeStart = resolve)) as never
-    );
-    renderRow();
-
-    await user.tab();
-    await user.keyboard(key);
-    await user.keyboard(key);
-
-    expect(quickStart).toHaveBeenCalledOnce();
-    completeStart();
-  });
-
   describe.each([Layout.LIST, Layout.GRID])(
-    "while a start shows as running in the %s layout",
+    "while a start is still saving in the %s layout",
     (layout) => {
-      let settleStart: () => void;
+      const other = { ...item, id: "objective:fake_b", label: "Fake other" };
 
       beforeEach(async () => {
-        quickStart.mockImplementation((async () => {
-          currentFocusItem.set({ id: item.id, start: new Date() } as never);
+        quickStart.mockImplementation((async (id: string) => {
+          currentFocusItem.set({ id, start: new Date() } as never);
           await activeSession.modify(
             { isQuickStartOn: true, isSessionRunning: true, start: new Date() },
             { isPersist: false }
           );
-          await new Promise<void>((resolve) => (settleStart = resolve));
+          await new Promise<void>(() => {});
         }) as never);
         renderRow({ layout });
-        await user.tab();
-        await user.keyboard("{Enter}");
-        await waitFor(() =>
-          expect(screen.queryByText("Not focused today")).toBeNull()
-        );
-      });
-
-      /** Another row only starts once the pending start, and a finish it left behind, are done. */
-      async function waitForNextStart() {
-        const other = { ...item, id: "objective:fake_b", label: "Fake other" };
-        quickStart.mockResolvedValue(undefined as never);
         render(QuickStartThumbnail, {
           props: { item: other, layout } as never
         });
-        await waitFor(async () => {
-          await fireEvent.click(screen.getByText("Fake other"));
-          expect(quickStart).toHaveBeenLastCalledWith(other.id);
-        });
-      }
-
-      it("finishes once, after the start settles", async () => {
+        await user.tab();
         await user.keyboard("{Enter}");
-        await user.keyboard("{Enter}");
-        expect(finishSession).not.toHaveBeenCalled();
-
-        settleStart();
-
         await waitFor(() =>
-          expect(finishSession).toHaveBeenCalledExactlyOnceWith({
-            isClose: true
-          })
+          expect(screen.getAllByText("Not focused today")).toHaveLength(1)
         );
+      });
+
+      it("finishes at once with a second press", async () => {
+        await user.keyboard("{Enter}");
+
+        expect(finishSession).toHaveBeenCalledExactlyOnceWith({
+          isClose: true
+        });
         expect(quickStart).toHaveBeenCalledOnce();
       });
 
-      it("finishes after a click", async () => {
-        await user.click(screen.getByText("Fake objective"));
-        expect(finishSession).not.toHaveBeenCalled();
+      it("switches at once to another row", async () => {
+        await fireEvent.click(screen.getByText("Fake other"));
 
-        settleStart();
-
-        await waitFor(() => expect(finishSession).toHaveBeenCalledOnce());
-      });
-
-      it("does not finish from a held key", async () => {
-        const row = document.activeElement as HTMLElement;
-        await fireEvent.keyDown(row, { key: "Enter", repeat: true });
-        await fireEvent.click(row, { detail: 0 });
-
-        settleStart();
-        await waitForNextStart();
-
-        expect(finishSession).not.toHaveBeenCalled();
-      });
-
-      it("does not finish a session that ended meanwhile", async () => {
-        await user.keyboard("{Enter}");
-        await activeSession.modify(
-          { isSessionRunning: false },
-          { isPersist: false }
+        await waitFor(() =>
+          expect(quickStart).toHaveBeenLastCalledWith(other.id)
         );
+        expect(finishSession).toHaveBeenCalledExactlyOnceWith({
+          isQuickStartSwitch: true
+        });
+      });
 
-        settleStart();
-        await waitForNextStart();
+      it("ignores presses only until the finish inside a switch is done", async () => {
+        let completeFinish = () => {};
+        finishSession.mockReturnValueOnce(
+          new Promise<void>((resolve) => (completeFinish = resolve)) as never
+        );
+        await fireEvent.click(screen.getByText("Fake other"));
+        await fireEvent.click(screen.getByText("Fake other"));
+        await fireEvent.click(screen.getByText("Fake objective"));
+        expect(finishSession).toHaveBeenCalledOnce();
+        expect(quickStart).toHaveBeenCalledOnce();
 
-        expect(finishSession).not.toHaveBeenCalled();
+        completeFinish();
+        await waitFor(() =>
+          expect(quickStart).toHaveBeenLastCalledWith(other.id)
+        );
+        expect(quickStart).toHaveBeenCalledTimes(2);
+
+        await tick();
+        await fireEvent.click(screen.getByText("Fake other"));
+        expect(finishSession).toHaveBeenLastCalledWith({ isClose: true });
       });
     }
   );

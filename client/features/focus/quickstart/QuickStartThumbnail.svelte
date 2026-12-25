@@ -1,10 +1,6 @@
 <script module lang="ts">
-  /** Shared by all rows: a start or finish that overlaps a pending one can lose the new session or log time twice. */
-  let isTogglePending = false;
-  let pendingStartId: string | undefined;
-  /** Set by a press on the row whose start is pending; that session finishes once the start settles. */
-  let isFinishRequested = false;
-  let isKeyHeld = false;
+  /** Shared by all rows: a press during a finish can lose the session it starts or log time twice. */
+  let isFinishPending = false;
 </script>
 
 <script lang="ts">
@@ -85,44 +81,26 @@
       navigation.openResource(item.id, AccessMode.PAGE);
       return;
     }
-    if (isTogglePending) {
-      const isRepeatedKeyPress = isKeyHeld && e.detail === 0;
-      if (
-        isActive &&
-        pendingStartId === item.id.toString() &&
-        !isRepeatedKeyPress
-      )
-        isFinishRequested = true;
+    if (isFinishPending) return;
+    if (isActive) {
+      isFinishingState = true;
+      await finishSession({ isClose: true });
       return;
     }
-    isTogglePending = true;
+    if (activeSession.get().isSessionRunning)
+      await finishSession({ isQuickStartSwitch: true });
+    await activeSession.quickStart(item.id);
+  }
+
+  async function finishSession(
+    params: Parameters<typeof activeSession.finishSession>[0]
+  ) {
+    isFinishPending = true;
     try {
-      if (isActive) await finishFocus();
-      else await startFocus();
+      await activeSession.finishSession(params);
     } finally {
       isFinishingState = false;
-      isTogglePending = false;
-    }
-  }
-
-  async function finishFocus() {
-    isFinishingState = true;
-    await activeSession.finishSession({ isClose: true });
-  }
-
-  async function startFocus() {
-    pendingStartId = item.id.toString();
-    isFinishRequested = false;
-    try {
-      await activeSession.quickStart(item.id);
-    } finally {
-      pendingStartId = undefined;
-      if (
-        isFinishRequested &&
-        activeSession.get().isQuickStartOn &&
-        activeSession.isCurrentFocusItem(item.id)
-      )
-        await finishFocus();
+      isFinishPending = false;
     }
   }
 
@@ -157,11 +135,6 @@
     }
   }
 </script>
-
-<svelte:window
-  onkeydowncapture={(event) => (isKeyHeld = event.repeat)}
-  onkeyupcapture={() => (isKeyHeld = false)}
-/>
 
 {#if layout === Layout.LIST}
   <UnstyledButton
