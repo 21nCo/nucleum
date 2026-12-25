@@ -22,11 +22,8 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { toSvelteStore } from "@datafn/svelte";
-  import { writable } from "svelte/store";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
-  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
-  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     accessPoint = null
@@ -36,22 +33,13 @@
   let inputValue = $state("");
   let errorMessage = $state<string | null>(null);
   let isAddFocused = $state(false);
-  const linkTagQuery = {
-    select: ["id", "label", "group", "updatedAt", "createdAt"]
-  };
-  const isCatchingUp = writable(false);
   const linkTagStore = toSvelteStore<ILinkTag[]>(
-    signalWhileVisible<any>(() => datafn.linkTag.signal(linkTagQuery), {
-      isVisible: resolveHostVisibility(),
-      resources: [Resource.linkTag],
-      isCatchingUp
+    datafn.linkTag.signal({
+      select: ["id", "label", "group", "updatedAt", "createdAt"]
     }),
     { initialData: [] }
   );
   const linkTags = $derived($linkTagStore.data);
-  const isListBehind = $derived($isCatchingUp || Boolean($linkTagStore.error));
-  let groupedTagsRead: Promise<ILinkTag[]> | undefined;
-  let lastGroupLookup: Promise<unknown> = Promise.resolve();
   const groups = $derived.by(() =>
     resolveLinkTagGroups(linkTags).filter((group): group is ILinkTagGroup =>
       Boolean(group)
@@ -84,54 +72,8 @@
     return Array.isArray(result) ? result[0] : result;
   }
 
-  /**
-   * The tags to change or compare with. The list on screen may miss changes
-   * until it has caught up after being covered, so they are read again then.
-   */
-  async function readCurrentTags() {
-    if (!isListBehind) return linkTags;
-    const result = await datafn.linkTag.query(linkTagQuery);
-    return (result.data ?? []) as ILinkTag[];
-  }
-
-  /**
-   * The tags for changes of whole groups. Those changes name the groups on
-   * screen, so all of them made while the list is behind share one read: a
-   * later read would no longer find tags the first change moved to another
-   * group.
-   */
-  function readGroupedTags() {
-    if (!isListBehind) return readCurrentTags();
-    if (!groupedTagsRead) {
-      const read = readCurrentTags();
-      groupedTagsRead = read;
-      read.catch(() => {
-        if (groupedTagsRead === read) groupedTagsRead = undefined;
-      });
-    }
-    return groupedTagsRead;
-  }
-
-  /** A read is shared only until the list shows something newer. */
-  $effect(() => {
-    void [linkTags, isListBehind, $isCatchingUp];
-    groupedTagsRead = undefined;
-  });
-
-  /**
-   * The tags of a group as submitted now. It resolves after the lookups
-   * submitted before it, so changes of groups are saved in that order.
-   */
-  async function resolveGroupItems(groupName: string) {
-    const read = readGroupedTags();
-    const turn = Promise.allSettled([lastGroupLookup, read]);
-    lastGroupLookup = turn;
-    await turn;
-    return (
-      resolveLinkTagGroups(await read).find(
-        (group) => group.group === groupName
-      )?.items ?? []
-    );
+  function resolveGroupItems(groupName: string) {
+    return groups.find((group) => group.group === groupName)?.items ?? [];
   }
 
   function resolveTagParts(label: string, group?: string) {
@@ -150,7 +92,7 @@
 
   async function saveLinkTag(label: string, group?: string) {
     const next = resolveTagParts(label, group);
-    const existingTag = (await readCurrentTags()).find(
+    const existingTag = linkTags.find(
       (tag) =>
         tag.label?.toLowerCase() === next.label.toLowerCase() &&
         (tag.group ?? "").toLowerCase() === next.group
@@ -209,9 +151,9 @@
     });
   }
 
-  async function onUpdategroup(e: CustomEvent<{ group: string; newgroup: string }>) {
+  function onUpdategroup(e: CustomEvent<{ group: string; newgroup: string }>) {
     const { group, newgroup } = e.detail;
-    const tags = (await resolveGroupItems(group)).map((item) => item.id);
+    const tags = resolveGroupItems(group).map((item) => item.id);
     logger.log({
       at: "LinkTagsControlPanel onUpdategroup",
       group,
@@ -219,7 +161,7 @@
       tags
     });
     if (tags)
-      await datafn.linkTag.mutate(
+      datafn.linkTag.mutate(
         tags.map((id) => ({
           operation: "merge",
           id,
@@ -230,7 +172,7 @@
 
   async function onBulkDelete(e: CustomEvent<string>) {
     const group = e.detail;
-    const tags = (await resolveGroupItems(group)).map((item) => item.id);
+    const tags = resolveGroupItems(group).map((item) => item.id);
     logger.log({ at: "LinkTagsControlPanel onBulkDelete", group, tags });
     if (tags)
       await datafn.linkTag.mutate(

@@ -76,16 +76,8 @@
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import {
     createPagedListStore,
-    mergePagedRecords,
     PAGED_LIST_PAGE_SIZE
   } from "@nucleum/datafn/paged-list.store";
-  import { writable } from "svelte/store";
-  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
-  import {
-    canReadLaterPages,
-    signalWhileVisible,
-    subscribeToChanges
-  } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     objectiveId = undefined,
@@ -105,9 +97,6 @@
     onSubTypeChange?: (subType: string) => void;
   } = $props();
 
-  const isVisible = resolveHostVisibility();
-  const isCatchingUp = writable(false);
-  const canReadPages = canReadLaterPages(isVisible, isCatchingUp);
   const instance = generateMiniRandomId();
   let tasks = $state<ITaskThumb[]>([]);
   let isLoadMoreVisible = $state(false);
@@ -128,10 +117,6 @@
   );
   let isRefreshing = $state(false);
   let isInSelectionMode = $state(false);
-  let isSearchOutdated = false;
-  let isSearchPageDue = false;
-  let runningSearches = 0;
-  let lastSearch = 0;
   let isShowSearchBar = $state(false);
   let bulkEditChangeUnsub = $state<(() => void) | undefined>(undefined);
   const isSearchActive = $derived(Boolean(searchQuery.trim()));
@@ -147,50 +132,30 @@
     sort: ["id"],
     ...(signalQuery.temporal ? { temporal: signalQuery.temporal } : {})
   }));
-  /** Resources whose changes re-run the list, and an archived search. */
-  const readResources = [Resource.task, Resource.objective];
-  const taskStore = $derived.by(() => {
-    const query = {
-      ...taskQuery,
-      limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
-    };
-    return toSvelteStore(
-      signalWhileVisible(() => datafn.task.signal(query), {
-        isVisible,
-        resources: readResources,
-        isCatchingUp
+  const taskStore = $derived.by(() =>
+    toSvelteStore(
+      datafn.task.signal({
+        ...taskQuery,
+        limit: isPaged ? PAGED_LIST_PAGE_SIZE : undefined
       }),
       { initialData: [] as ITaskThumb[] }
-    );
-  });
+    )
+  );
   /** Later pages of the current query; a new query starts a fresh pager. */
   const taskPager = $derived.by(() => {
     const query = taskQuery;
     return createPagedListStore<ITaskThumb>({
-      canRead: canReadPages,
       fetchPage: async ({ offset, limit }) => {
         const result = await datafn.task.query({ ...query, limit, offset });
         return (result.data ?? []) as ITaskThumb[];
       }
     });
   });
-  /**
-   * The later pages are re-read once the first page is up to date, so a list
-   * that catches up on return reads each of them once.
-   */
   $effect(() => {
-    if (!isPaged || $isCatchingUp) return;
+    if (!isPaged) return;
     const records = ($taskStore.data ?? []) as ITaskThumb[];
     taskPager.setFirstPage(records);
   });
-  const pagedTasks = $derived(
-    $isCatchingUp
-      ? mergePagedRecords(
-          ($taskStore.data ?? []) as ITaskThumb[],
-          $taskPager.items
-        )
-      : $taskPager.items
-  );
   /**
    * Loads the next page while the load-more marker is on screen, once the
    * first page and any page in flight have finished loading and more may
@@ -201,7 +166,6 @@
   $effect(() => {
     if (
       !isLoadMoreVisible ||
-      !$isVisible ||
       isSearchActive ||
       !isPaged ||
       $taskStore.loading ||
@@ -229,7 +193,7 @@
 
   const signalTasks = $derived.by(() =>
     normalizeTasks(
-      isPaged ? pagedTasks : (($taskStore.data ?? []) as ITaskThumb[])
+      isPaged ? $taskPager.items : (($taskStore.data ?? []) as ITaskThumb[])
     )
   );
   const displayedTasks = $derived(isSearchActive ? tasks : signalTasks);
@@ -354,8 +318,8 @@
       }
 
       if (p.url.searchParams.get(AppSearchParam.ARCHIVED)) {
-        isRefreshNeeded ||= !isArchivedFilterSelected;
         isArchivedFilterSelected = true;
+        isRefreshNeeded = true;
       } else if (isArchivedFilterSelected) {
         isArchivedFilterSelected = false;
         isRefreshNeeded = true;
@@ -363,15 +327,8 @@
       if (isRefreshNeeded) await refresh();
     });
 
-    const stopChanges = subscribeToChanges(readResources, () => {
-      if (isArchivedFilterSelected && isSearchActive)
-        refresh({ isInPlace: true });
-    });
-
     return () => {
       pageSub();
-      stopChanges();
-      isSearchOutdated = false;
     };
   });
 
@@ -382,28 +339,9 @@
     }
   });
 
-  /** Runs a search that came due while the list was covered. */
-  $effect(() => {
-    if (!$isVisible || (!isSearchOutdated && !isSearchPageDue)) return;
-    const isPagination = !isSearchOutdated;
-    isSearchOutdated = false;
-    untrack(() => {
-      if (isSearchActive) refresh({ isPagination, isInPlace: true });
-      else isSearchPageDue = false;
-    });
-  });
-
-  /**
-   * Reloads the list, or loads its next page. A search waits while the list is
-   * covered. With `isInPlace` it keeps its results until the new ones arrive:
-   * as many as it shows, and the next page if that is due too. Such a search
-   * runs after the ones in flight, so several changes share one. Every search
-   * and page yields to a newer search.
-   */
   async function refresh(params?: {
     isPagination?: boolean;
     scrollToDate?: boolean;
-    isInPlace?: boolean;
   }) {
     if (!isSearchActive) {
       if (params?.isPagination) taskPager.loadMore();
@@ -411,25 +349,8 @@
       if (params?.scrollToDate) scrollToDate();
       return;
     }
-    if (!$isVisible) {
-      if (params?.isPagination) isSearchPageDue = true;
-      else isSearchOutdated = true;
-      return;
-    }
-    const isReplay = Boolean(params?.isInPlace && !params.isPagination);
-    if (isReplay && runningSearches > 0) {
-      isSearchOutdated = true;
-      return;
-    }
-    if (!params?.isPagination) {
-      isSearchOutdated = false;
-      lastSearch += 1;
-    }
-    const currentSearch = lastSearch;
-    runningSearches += 1;
     try {
-      const isKeepingResults = params?.isInPlace && tasks.length > 0;
-      if (!params?.isPagination && !isKeepingResults) {
+      if (!params?.isPagination) {
         isRefreshing = true;
         tasks = [];
       }
@@ -437,11 +358,8 @@
       const limit =
         selectedSubType !== TaskSubTypeForSwitcher.BY_MONTH &&
         selectedSubType !== TaskSubTypeForSwitcher.BY_DATE
-          ? isKeepingResults && !params?.isPagination
-            ? Math.max(50, tasks.length + (isSearchPageDue ? 50 : 0))
-            : 50
+          ? 50
           : undefined;
-      isSearchPageDue = false;
       let result = await queryTasks({
         filters: taskQuery.filters,
         temporal: taskQuery.temporal,
@@ -449,7 +367,6 @@
         limit,
         offset: params?.isPagination ? tasks.length : undefined
       });
-      if (currentSearch !== lastSearch) return;
       if (isValidArray(result)) {
         result = normalizeTasks(result);
         if (params?.isPagination)
@@ -463,14 +380,9 @@
       isRefreshing = false;
       if (params?.scrollToDate) scrollToDate();
     } catch (e) {
-      logger.error({ at: "TaskLibrary - refresh", e });
-      if (currentSearch !== lastSearch) return;
       isRefreshing = false;
+      logger.error({ at: "TaskLibrary - refresh", e });
       toasts.error("Failed to refresh tasks. Please try again.");
-    } finally {
-      runningSearches -= 1;
-      if (isSearchOutdated && isSearchActive && $isVisible && !runningSearches)
-        refresh({ isInPlace: true });
     }
   }
 
@@ -499,8 +411,6 @@
     offset?: number;
   }) {
     if (params.query?.trim()) {
-      const offset = params.offset ?? 0;
-      const searchLimit = params.limit && offset + params.limit;
       const result = await datafn.search({
         query: params.query.trim(),
         resources: [Resource.task],
@@ -512,15 +422,15 @@
           ? { temporalByResource: { [Resource.task]: params.temporal } }
           : {}),
         select: ["*", "objective.*"],
-        limit: searchLimit,
-        limitPerResource: searchLimit,
+        limit: params.limit,
+        limitPerResource: params.limit,
         source: "auto",
         prefix: true,
         fuzzy: 0.2
       });
-      return (result.results?.map((entry: any) => entry.data) ?? [])
-        .filter(resolveStatusFilter())
-        .slice(offset, searchLimit);
+      return (result.results?.map((entry: any) => entry.data) ?? []).filter(
+        resolveStatusFilter()
+      );
     }
     const result = await datafn.task.query({
       select: ["*", "objective.*"],
