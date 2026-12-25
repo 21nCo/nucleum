@@ -152,7 +152,10 @@
 
   async function saveRecording(recording: IUnsavedRecording) {
     if (isSavingRecording) return;
-    if (embedBlockId && captureStore.isSavingEmbedRecording(embedBlockId)) {
+    if (
+      embedBlockId &&
+      captureStore.isSavingEmbedRecording(embedBlockId, recording.data)
+    ) {
       return;
     }
     isSavingRecording = true;
@@ -168,6 +171,7 @@
           source: captureSource()
         }
       );
+      if (captureStore.isDiscardedRecording(recording.data)) return;
       if (result || !unsavedRecording) onSaved?.(result);
     } catch (error) {
       const message = "Recording not saved. Keep this open and try again.";

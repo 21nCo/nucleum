@@ -6,11 +6,17 @@ import {
   within
 } from "@testing-library/svelte";
 import { get, writable } from "svelte/store";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance
+} from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  insertNodes: vi.fn(),
-  upload: vi.fn(),
   finishedRecordings: [] as Blob[],
   editorCaptureIds: [] as string[],
   openDraft: undefined as undefined | ((draft: unknown) => void)
@@ -83,28 +89,8 @@ vi.mock("@nucleum/shell/navigation/navigation", () => ({
     toggleSearchParam: vi.fn()
   }
 }));
-vi.mock("@nucleum/shared-state/files/file-upload", () => ({
-  fileUpload: { uploadFileV2: mocks.upload },
-  isUploadFailureShown: () => false
-}));
-vi.mock("@nucleum/features/memory/capture/capture-location", () => ({
-  resolveLocation: vi.fn(async () => undefined)
-}));
-vi.mock("./capture-metadata", () => ({
-  parseMetadata: vi.fn(async () => undefined)
-}));
-vi.mock(
-  "@nucleum/client/runtime/audio/audio.utils",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    convertWebMToWav: vi.fn(async (blob: Blob) => blob)
-  })
-);
-vi.mock("./capture-persistence", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  insertCapturedNodes: mocks.insertNodes
-}));
 
+import { insertNodes, shownErrors, upload } from "./capture-refusal.test.setup";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { Context } from "@nucleum/shared-state/app-context/app-store.type";
@@ -112,19 +98,9 @@ import {
   confirmationNotification,
   toasts
 } from "@nucleum/shared-state/notifications/notification.store";
-import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
 import type { ICapture } from "./capture.type";
-
-vi.stubGlobal(
-  "matchMedia",
-  vi.fn(() => ({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn()
-  }))
-);
 
 const { default: EmbedContent } =
   await import("@nucleum/features/memory/markdown/embed/EmbedContent.svelte");
@@ -143,10 +119,6 @@ const embedBlock = (id: IRecordId) => ({
   body: { subType: NodeType.AUDIO }
 });
 const refusal = () => new NoteNotStoredError({ ok: false });
-const shownErrors = () =>
-  get(toasts)
-    .filter((toast) => toast.type === AlertType.ERROR)
-    .map((toast) => toast.message);
 
 function showEmbed(id: IRecordId) {
   const onUpdate = vi.fn();
@@ -179,16 +151,27 @@ async function record({ view, press }: Embed, recording: Blob) {
   await fireEvent.click(await view.findByRole("button", { name: "Finish" }));
 }
 
+async function goBack({ view }: Embed) {
+  await fireEvent.click(view.getByRole("button", { name: "Go back" }));
+  await get(confirmationNotification)?.confirmAction?.callback?.();
+}
+
 describe("a recording in a note that the store refused", () => {
   let capture: ActiveCaptureStore;
+  let saves: MockInstance<ActiveCaptureStore["saveAudioRecording"]>;
+  const firstSaveEnd = () =>
+    waitFor(() =>
+      expect(saves.mock.settledResults[0].type).not.toBe("incomplete")
+    );
 
   beforeEach(() => {
     toasts.reset();
     mocks.finishedRecordings.length = 0;
-    mocks.upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
-    mocks.insertNodes.mockReset().mockRejectedValue(refusal());
+    upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
+    insertNodes.mockReset().mockRejectedValue(refusal());
     capture = ActiveCaptureStore.resolve(captureId);
     capture.reset();
+    saves = vi.spyOn(capture, "saveAudioRecording");
     capture.update((store) => ({
       ...store,
       isAvoidSaveLeaks: true,
@@ -198,6 +181,7 @@ describe("a recording in a note that the store refused", () => {
 
   afterEach(() => {
     cleanup();
+    saves.mockRestore();
     toasts.reset();
     confirmationNotification.set(undefined);
   });
@@ -210,22 +194,22 @@ describe("a recording in a note that the store refused", () => {
     expect(shownErrors()).toEqual([recordingRefusal]);
 
     toasts.reset();
-    mocks.insertNodes.mockClear();
+    insertNodes.mockClear();
     expect(await capture.save()).toBe(false);
     expect(await capture.save()).toBe(false);
-    expect(mocks.insertNodes).not.toHaveBeenCalled();
+    expect(insertNodes).not.toHaveBeenCalled();
     expect(shownErrors()).toEqual([noteRefusal]);
 
     embed.unmount();
     capture.load({ body: capture.get().body } as ICapture);
     const again = showEmbed(first);
     await again.view.findByText(/0:03/);
-    mocks.insertNodes.mockImplementation(async (node) => [node]);
+    insertNodes.mockImplementation(async (node) => [node]);
     await again.press("Save");
     await waitFor(() => expect(again.onUpdate).toHaveBeenCalledTimes(1));
 
-    expect(mocks.insertNodes).toHaveBeenCalledTimes(1);
-    expect(mocks.upload.mock.calls.at(-1)?.[2]).toBe(recording);
+    expect(insertNodes).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
     expect(await capture.save()).toBe(true);
   });
 
@@ -238,21 +222,21 @@ describe("a recording in a note that the store refused", () => {
       embed.unmount();
     }
 
-    mocks.insertNodes.mockImplementation(async (node) => [node]);
+    insertNodes.mockImplementation(async (node) => [node]);
     await showEmbed(second).press("Save");
     await waitFor(() =>
       expect(Object.keys(capture.get().unsavedEmbedRecordings!)).toEqual([
         first
       ])
     );
-    expect(mocks.upload.mock.calls.at(-1)?.[2]).toBe(recordings[1]);
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recordings[1]);
     expect(await capture.save()).toBe(false);
 
     await showEmbed(first).press("Save");
     await waitFor(() =>
       expect(capture.get().unsavedEmbedRecordings).toEqual({})
     );
-    expect(mocks.upload.mock.calls.at(-1)?.[2]).toBe(recordings[0]);
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recordings[0]);
   });
 
   it("no longer holds the note once it is discarded", async () => {
@@ -264,7 +248,7 @@ describe("a recording in a note that the store refused", () => {
     await get(confirmationNotification)?.confirmAction?.callback?.();
 
     await embed.view.findByRole("button", { name: "Record" });
-    mocks.insertNodes.mockImplementation(async (nodes) => nodes);
+    insertNodes.mockImplementation(async (nodes) => nodes);
     expect(await capture.save()).toBe(true);
   });
 
@@ -282,7 +266,7 @@ describe("a recording in a note that the store refused", () => {
       })
     ).rejects.toBeInstanceOf(NoteNotStoredError);
     capture.update((store) => ({ ...store, body: { blocks } as never }));
-    mocks.insertNodes.mockImplementation(async (nodes) => nodes);
+    insertNodes.mockImplementation(async (nodes) => nodes);
 
     expect(await capture.save()).toBe(true);
   });
@@ -292,9 +276,9 @@ describe("a recording in a note that the store refused", () => {
     await record(embed, new Blob(["fake recording"]));
     await embed.view.findByText("Save");
 
-    mocks.upload.mockResolvedValue(undefined);
+    upload.mockResolvedValue(undefined);
     await embed.press("Save");
-    await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
     await waitFor(() =>
       expect(capture.isSavingEmbedRecording(first)).toBe(false)
     );
@@ -303,12 +287,133 @@ describe("a recording in a note that the store refused", () => {
     expect(embed.onUpdate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["stored", "stored"],
+    ["stored", "refused"],
+    ["refused", "stored"],
+    ["refused", "refused"]
+  ])(
+    "stays discarded when its save ends %s, and the next one is %s",
+    async (firstEnd, nextEnd) => {
+      const [discarded, next] = [
+        new Blob(["fake one"]),
+        new Blob(["fake two"])
+      ];
+      let settle = () => {};
+      insertNodes.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          settle = () =>
+            firstEnd === "stored"
+              ? resolve([{ id: "node:discarded" }])
+              : reject(refusal());
+        })
+      );
+      if (nextEnd === "stored") {
+        insertNodes.mockResolvedValueOnce([{ id: "node:next" }]);
+      }
+      const embed = showEmbed(first);
+      await record(embed, discarded);
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      await goBack(embed);
+      await record(embed, next);
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(capture.isSavingEmbedRecording(first)).toBe(false)
+      );
+      settle();
+      await firstSaveEnd();
+
+      const updates = embed.onUpdate.mock.calls.map(([event]) => event.detail);
+      const kept = capture.get().unsavedEmbedRecordings?.[first]?.data;
+      if (nextEnd === "stored") {
+        expect(updates.map(({ id }) => id)).toEqual(["node:next"]);
+        expect(kept).toBeUndefined();
+        expect(shownErrors()).toEqual([]);
+      } else {
+        expect(updates).toEqual([]);
+        expect(kept).toBe(next);
+        await embed.view.findByText("Save");
+        expect(shownErrors()).toEqual([recordingRefusal]);
+      }
+    }
+  );
+
+  it.each(["stored", "refused"])(
+    "stays discarded when its save ends %s while the next one is recorded and saved",
+    async (firstEnd) => {
+      const next = new Blob(["fake two"]);
+      const ends: (() => void)[] = [];
+      for (const [id, end] of [
+        ["node:discarded", firstEnd],
+        ["node:next", "refused"]
+      ]) {
+        insertNodes.mockReturnValueOnce(
+          new Promise((resolve, reject) => {
+            ends.push(() =>
+              end === "stored" ? resolve([{ id }]) : reject(refusal())
+            );
+          })
+        );
+      }
+      const embed = showEmbed(first);
+      await record(embed, new Blob(["fake one"]));
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      await goBack(embed);
+      await record(embed, next);
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(2));
+
+      ends[0]();
+      await firstSaveEnd();
+      expect(embed.onUpdate).not.toHaveBeenCalled();
+      expect(capture.isSavingEmbedRecording(first, next)).toBe(true);
+      expect(await capture.save()).toBe(false);
+
+      ends[1]();
+      await embed.view.findByText("Save");
+      expect(capture.get().unsavedEmbedRecordings?.[first]?.data).toBe(next);
+    }
+  );
+
+  it("is not stored when it is discarded before its upload ends", async () => {
+    let finishUpload = (_files: unknown) => {};
+    upload.mockReturnValueOnce(
+      new Promise((resolve) => (finishUpload = resolve))
+    );
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    await goBack(embed);
+    finishUpload([{ id: "file:fake" }]);
+    await firstSaveEnd();
+
+    expect(insertNodes).not.toHaveBeenCalled();
+    expect(shownErrors()).toEqual([]);
+  });
+
+  it("holds the note in an embed whose earlier reference no longer resolves", async () => {
+    const blocks = (id: string) =>
+      ({ blocks: [{ ...embedBlock(first), body: { id } }] }) as never;
+    capture.update((store) => ({ ...store, body: blocks("node:gone") }));
+    await expect(
+      capture.saveAudioRecording(new Blob(["fake"]), 3, {
+        isEmbedContext: true,
+        embedBlockId: first
+      })
+    ).rejects.toBeInstanceOf(NoteNotStoredError);
+    insertNodes.mockImplementation(async (nodes) => nodes);
+    expect(await capture.save()).toBe(false);
+    expect(shownErrors()).toEqual([noteRefusal]);
+
+    capture.update((store) => ({ ...store, body: blocks("node:other") }));
+    expect(await capture.save()).toBe(true);
+  });
+
   it("holds the note while it is being saved, and is not saved twice", async () => {
     let finish = (_nodes: unknown) => {};
     const embed = showEmbed(first);
     await record(embed, new Blob(["fake recording"]));
     await embed.view.findByText("Save");
-    mocks.insertNodes
+    insertNodes
       .mockClear()
       .mockReturnValue(new Promise((resolve) => (finish = resolve)));
     await embed.press("Save");
@@ -317,21 +422,19 @@ describe("a recording in a note that the store refused", () => {
     const again = showEmbed(first);
     await again.press("Save");
     expect(await capture.save()).toBe(false);
-    await waitFor(() => expect(mocks.insertNodes).toHaveBeenCalled());
+    await waitFor(() => expect(insertNodes).toHaveBeenCalled());
     finish([{ id: "node:fake" }]);
     await waitFor(() =>
       expect(capture.isSavingEmbedRecording(first)).toBe(false)
     );
 
-    expect(mocks.insertNodes).toHaveBeenCalledTimes(1);
+    expect(insertNodes).toHaveBeenCalledTimes(1);
   });
 });
 
 it("a recording that is stored at once fills its embed and leaves the note free to save", async () => {
-  mocks.upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
-  mocks.insertNodes
-    .mockReset()
-    .mockImplementation(async (nodes) => [nodes].flat());
+  upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
+  insertNodes.mockReset().mockImplementation(async (nodes) => [nodes].flat());
   const capture = ActiveCaptureStore.resolve(captureId);
   capture.reset();
   capture.update((store) => ({

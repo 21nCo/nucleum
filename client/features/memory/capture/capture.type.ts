@@ -70,6 +70,8 @@ export type IUnsavedRecording = {
   data: Blob;
   duration: number;
   thumbnailBlob?: Blob;
+  /** What its embed block referred to when it was saved; a later change means the embed was filled with something else. */
+  embeddedId?: IRecordId;
 };
 
 export type IActiveCapture = IActiveResource &
