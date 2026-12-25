@@ -21,7 +21,7 @@
     onSelect?: ((event: CustomEvent<any>) => void) | undefined;
   } = $props();
 
-  let isLoading = $state(false);
+  let isLoading = $state(true);
   let searchQuery = $state("");
   let imageNodes = $state.raw<any[]>([]);
   let latestRequest = 0;
@@ -35,6 +35,12 @@
     if (request !== latestRequest) return;
     imageNodes = nodes;
     isLoading = false;
+  }
+
+  /** Shows the loading state until the images for the new input arrive. */
+  function onInput() {
+    latestRequest++;
+    isLoading = true;
   }
 
   async function queryImageNodes() {
@@ -77,14 +83,14 @@
       style={InputStyle.BORDERED}
       size={Size.sm}
       placeholder="Search Image nodes from library..."
-      onInput={() => latestRequest++}
+      {onInput}
       onDebouncedChange={refresh}
     />
     {#if isLoading}
       <Icon icon="svg-spinners:90-ring-with-bg" class="stroke-fgs1" />
     {/if}
   </div>
-  {#if imageNodes.length > 0}
+  {#if !isLoading && imageNodes.length > 0}
     <div class="flex overflow-auto">
       <Records
         resource={Resource.node}
@@ -95,7 +101,7 @@
         onClick={onSelect}
       />
     </div>
-  {:else}
+  {:else if !isLoading}
     <div class="flex flex-1 w-full items-center justify-center">
       <EmptyStatusView subText="No images found from library" />
     </div>

@@ -132,7 +132,7 @@ describe("recent records on first use", () => {
     ]);
   });
 
-  it("ends empty after a failed load and tries again on the next use", async () => {
+  it("ends empty after a failed load without opened records and tries again on the next use", async () => {
     mocks.query.mockRejectedValueOnce(new Error("query failed"));
     const store = new RecentsStore();
     await store.ensureLoaded();
@@ -152,7 +152,7 @@ describe("recent records on first use", () => {
     expect(ids(store)).toEqual(["node:fake"]);
   });
 
-  it("hides records opened before, during and after a failed load until a retry succeeds", async () => {
+  it("keeps showing records opened before, during and after a failed load", async () => {
     const open = (id: string, time: number) =>
       store.add({ id }, { type: Resource.node, timestamp: new Date(time) });
     mocks.query.mockRejectedValueOnce(new Error("query failed"));
@@ -161,9 +161,10 @@ describe("recent records on first use", () => {
     const load = store.ensureLoaded();
     open("node:during", 6000);
     await load;
-    expect(store.get()).toEqual({ recents: [], isInitialized: true });
+    expect(store.get().isInitialized).toBe(true);
+    expect(ids(store)).toEqual(["node:during", "node:before"]);
     open("node:after", 7000);
-    expect(store.resolve()).toEqual([]);
+    expect(ids(store)).toEqual(["node:after", "node:during", "node:before"]);
 
     mocks.query.mockResolvedValueOnce([
       { data: [{ id: "node:loaded", updatedAt: 1000 }] },
@@ -304,7 +305,7 @@ describe("recent records on first use", () => {
     expect(store.resolve()[0].label).toBe("new");
   });
 
-  it("ends empty when the request fails and the ready tables have no records", async () => {
+  it("shows only opened records when the request fails and the ready tables have none", async () => {
     useLocalTables([Resource.task]);
     mocks.query.mockImplementation(
       async (queries: { resource: Resource }[]) => {
@@ -320,7 +321,8 @@ describe("recent records on first use", () => {
       { type: Resource.node, timestamp: new Date(5000) }
     );
     await store.ensureLoaded();
-    expect(store.get()).toEqual({ recents: [], isInitialized: true });
+    expect(store.get().isInitialized).toBe(true);
+    expect(ids(store)).toEqual(["node:opened"]);
 
     useLocalTables([]);
     mocks.query.mockResolvedValue([{ data: [] }, { data: [] }, { data: [] }]);

@@ -152,10 +152,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private loading: Promise<void> | undefined;
   /** Records opened in this session, kept apart from the query rows. */
   private opened: RecentEntry[] = [];
-  /** The latest query rows of each resource. */
+  /** The query rows of the latest load. */
   private loaded: RecentsLoad["rows"] = new Map();
-  /** Whether the last load failed, which hides the opened records. */
-  private isFailed = false;
   constructor() {
     super("records-recents");
     this.publish(false);
@@ -174,9 +172,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   /**
    * Loads the recent records of all product resources on first use, with at
    * most one request. Later calls share that load. It never rejects: a failed
-   * load leaves the list empty and keeps the opened records for the next call,
-   * which tries again. A load that misses some resources shows the others and
-   * is also tried again.
+   * load adds nothing to the opened records, and the next call tries again. A
+   * load that misses some resources shows the others and is also tried again.
    */
   ensureLoaded(): Promise<void> {
     if (this.loading) return this.loading;
@@ -187,14 +184,11 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
         if (error) {
           logger.error({ at: "recentsStore.ensureLoaded" }, error);
           this.loading = undefined;
-          this.isFailed = ![...rows.values()].some((entries) => entries.length);
         }
-        if (this.isFailed) this.loaded.clear();
-        else rows.forEach((entries, type) => this.loaded.set(type, entries));
+        this.loaded = rows;
         this.publish(true);
       });
     this.loading = loading;
-    this.isFailed = false;
     this.publish(false);
     return loading;
   }
@@ -251,14 +245,13 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private replaceWith(rows: RecentsLoad["rows"]) {
     this.opened = [];
     this.loaded = rows;
-    this.isFailed = false;
   }
 
-  /** Shows opened records and query rows, or nothing after a failed load. */
+  /** Shows the opened records together with the query rows. */
   private publish(isInitialized: boolean) {
     const loaded = [...this.loaded.values()].flat();
     this.set({
-      recents: this.isFailed ? [] : mergeRecentEntries(this.opened, loaded),
+      recents: mergeRecentEntries(this.opened, loaded),
       isInitialized
     });
   }

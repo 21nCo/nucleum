@@ -8,6 +8,8 @@ import { configureRecordRenderer } from "@nucleum/shared-state/resources/record-
 
 afterEach(() => vi.restoreAllMocks());
 
+const EMPTY_TEXT = "No images found from library";
+
 it("shows the loading icon until the recent images arrive", async () => {
   const records = vi.fn();
   configureRecordRenderer(records as never);
@@ -20,9 +22,10 @@ it("shows the loading icon until the recent images arrive", async () => {
       finishLoad = resolve;
     })
   );
-  const { container } = render(CoverPickerFromLibrary);
+  const { container, queryByText } = render(CoverPickerFromLibrary);
   const loadingIcon = () => container.querySelector(".stroke-fgs1");
   await waitFor(() => expect(loadingIcon()).not.toBeNull());
+  expect(queryByText(EMPTY_TEXT)).toBeNull();
   expect(records).not.toHaveBeenCalled();
 
   for (const [id, contentType] of [
@@ -56,7 +59,7 @@ it("ignores recent images that arrive after typing has started", async () => {
   vi.spyOn(recentsStore, "resolve").mockReturnValue([
     { id: "node:fake-image", contentType: NodeType.IMAGE }
   ]);
-  const { container } = render(CoverPickerFromLibrary);
+  const { container, queryByText } = render(CoverPickerFromLibrary);
   await fireEvent.input(container.querySelector("input")!, {
     target: { value: "typed" }
   });
@@ -66,5 +69,23 @@ it("ignores recent images that arrive after typing has started", async () => {
   await tick();
 
   expect(records).not.toHaveBeenCalled();
+  expect(container.querySelector(".stroke-fgs1")).not.toBeNull();
+  expect(queryByText(EMPTY_TEXT)).toBeNull();
+});
+
+it("shows the empty text only after the load ends and hides it while typing", async () => {
+  configureRecordRenderer(vi.fn() as never);
+  const { default: CoverPickerFromLibrary } = await import(
+    "./CoverPickerFromLibrary.svelte"
+  );
+  vi.spyOn(recentsStore, "ensureLoaded").mockResolvedValue();
+  vi.spyOn(recentsStore, "resolve").mockReturnValue([]);
+  const { container, findByText, queryByText } = render(CoverPickerFromLibrary);
+  await findByText(EMPTY_TEXT);
+  expect(container.querySelector(".stroke-fgs1")).toBeNull();
+  await fireEvent.input(container.querySelector("input")!, {
+    target: { value: "typed" }
+  });
+  expect(queryByText(EMPTY_TEXT)).toBeNull();
   expect(container.querySelector(".stroke-fgs1")).not.toBeNull();
 });
