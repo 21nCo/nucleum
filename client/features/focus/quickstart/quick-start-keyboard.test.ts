@@ -189,6 +189,19 @@ describe("Quick Start list row", () => {
         );
       });
 
+      /** Another row only starts once the pending start, and a finish it left behind, are done. */
+      async function waitForNextStart() {
+        const other = { ...item, id: "objective:fake_b", label: "Fake other" };
+        quickStart.mockResolvedValue(undefined as never);
+        render(QuickStartThumbnail, {
+          props: { item: other, layout } as never
+        });
+        await waitFor(async () => {
+          await fireEvent.click(screen.getByText("Fake other"));
+          expect(quickStart).toHaveBeenLastCalledWith(other.id);
+        });
+      }
+
       it("finishes once, after the start settles", async () => {
         await user.keyboard("{Enter}");
         await user.keyboard("{Enter}");
@@ -219,7 +232,7 @@ describe("Quick Start list row", () => {
         await fireEvent.click(row, { detail: 0 });
 
         settleStart();
-        await new Promise((resolve) => setTimeout(resolve));
+        await waitForNextStart();
 
         expect(finishSession).not.toHaveBeenCalled();
       });
@@ -232,7 +245,7 @@ describe("Quick Start list row", () => {
         );
 
         settleStart();
-        await new Promise((resolve) => setTimeout(resolve));
+        await waitForNextStart();
 
         expect(finishSession).not.toHaveBeenCalled();
       });
