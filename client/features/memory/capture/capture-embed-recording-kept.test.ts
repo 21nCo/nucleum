@@ -17,11 +17,20 @@ import {
 } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  resizeObserver: vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  ),
   finishedRecordings: [] as Blob[],
   editorCaptureIds: [] as string[],
   exportImage: vi.fn(),
   storedNodes: undefined as
-    undefined | { query: () => unknown; signal: () => unknown },
+    | undefined
+    | { query: () => unknown; signal: () => unknown; mutate?: () => unknown },
   openDraft: undefined as undefined | ((draft: unknown) => void)
 }));
 
@@ -132,11 +141,22 @@ import { page } from "$app/stores";
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
 import type { ICapture } from "./capture.type";
-import type { IBlock } from "@nucleum/features/memory/markdown/md.type";
+import {
+  BlockAction,
+  type IBlock
+} from "@nucleum/features/memory/markdown/md.type";
+import {
+  getMdStore,
+  type MdStoreType
+} from "@nucleum/features/memory/markdown/markdown.store";
+import { appStore } from "@nucleum/shared-state/app-context/app.store";
+import { tick } from "svelte";
 
 const { default: EmbedContent } =
   await import("@nucleum/features/memory/markdown/embed/EmbedContent.svelte");
 
+const { default: Markdown } =
+  await import("@nucleum/features/memory/markdown/Markdown.svelte");
 const { default: Capture } = await import("./Capture.svelte");
 const { default: PortraitBackControl } =
   await import("@nucleum/shell/navigation/PortraitBackControl.svelte");
@@ -155,6 +175,7 @@ const embedBlock = (id: IRecordId) => ({
   contentType: NodeType.EMBED,
   body: { subType: NodeType.AUDIO }
 });
+const storedAudio = { id: "node:fake", contentType: NodeType.AUDIO };
 const refusal = () => new NoteNotStoredError({ ok: false });
 
 beforeEach(() => {
@@ -165,11 +186,17 @@ beforeEach(() => {
 
 function showEmbed(id: IRecordId, embeddedId?: string) {
   const onUpdate = vi.fn();
+  const editor = (body: object) => ({
+    blocks: [{ ...embedBlock(id), body }],
+    params: {}
+  });
+  const body = { ...embedBlock(id).body, id: embeddedId };
+  const mdStore = writable(editor(body));
   const { container, unmount, rerender } = render(EmbedContent, {
     props: {
       id,
-      body: { ...embedBlock(id).body, id: embeddedId },
-      mdStore: writable({ blocks: [], params: {} }),
+      body,
+      mdStore,
       onUpdate
     } as never,
     context: new Map<string, unknown>([
@@ -182,7 +209,10 @@ function showEmbed(id: IRecordId, embeddedId?: string) {
     fireEvent.click(
       within((await view.findByText(label)).parentElement!).getByRole("button")
     );
-  const turnInto = (subType: NodeType) => rerender({ body: { subType } });
+  const turnInto = (subType: NodeType) => {
+    mdStore.set(editor({ subType }));
+    return rerender({ body: { subType } });
+  };
   return { view, press, onUpdate, unmount, turnInto };
 }
 
@@ -661,7 +691,7 @@ describe("a recording in a note that the store refused", () => {
       return view;
     }
 
-    async function goBackInPortrait(isSwipe: boolean) {
+    async function goBackInPortrait() {
       configureProductConfigHost({
         appMenu: [],
         appMenuPt: [],
@@ -674,16 +704,7 @@ describe("a recording in a note that the store refused", () => {
         runResourceAction: vi.fn()
       });
       const { container, unmount } = render(PortraitBackControl);
-      if (isSwipe) {
-        await fireEvent.touchStart(window, {
-          touches: [{ clientX: 4, clientY: 200 }]
-        });
-        await fireEvent.touchEnd(window, {
-          changedTouches: [{ clientX: 240, clientY: 200 }]
-        });
-      } else {
-        await fireEvent.click(within(container).getByRole("button"));
-      }
+      await fireEvent.click(within(container).getByRole("button"));
       unmount();
     }
 
@@ -711,13 +732,7 @@ describe("a recording in a note that the store refused", () => {
         "the portrait back control",
         "?overlay=capture",
         AccessMode.OVERLAY,
-        () => goBackInPortrait(false)
-      ],
-      [
-        "the portrait back swipe",
-        "?page=capture",
-        AccessMode.PAGE,
-        () => goBackInPortrait(true)
+        () => goBackInPortrait()
       ]
     ] as const;
 
@@ -845,6 +860,19 @@ describe("a recording in a note that the store refused", () => {
       expect(onUpdate).not.toHaveBeenCalled();
       expect(view.getByText(other.label)).toBeTruthy();
       expect(await capture.save()).toBe(true);
+    });
+
+    it("names its Save button and tells that it is being saved", async () => {
+      const { view } = await showReplaced();
+      const save = holdInsert();
+      await fireEvent.click(view.getByRole("button", { name: "Save" }));
+
+      await waitFor(() =>
+        expect(view.getByRole("status").textContent).toMatch(/Saving/)
+      );
+      expect(view.getByRole("button", { name: "Save" })).toBeTruthy();
+      save();
+      await waitFor(() => expect(view.queryByRole("status")).toBeNull());
     });
 
     it("asks before it is discarded", async () => {
@@ -978,6 +1006,13 @@ describe("a recording in a note that the store refused", () => {
     contentType: NodeType.SIMPLE_TEXT,
     body: "Fake text"
   };
+  const holdInsert = () => {
+    let store = () => {};
+    insertNodes.mockReturnValueOnce(
+      new Promise((resolve) => (store = () => resolve([storedAudio])))
+    );
+    return () => store();
+  };
   const loadStored = (blocks?: unknown[]) =>
     capture.load({ body: blocks && { blocks } } as never);
 
@@ -1049,7 +1084,7 @@ describe("a recording in a note that the store refused", () => {
       insertNodes.mockReturnValueOnce(
         new Promise((resolve, reject) => {
           refuse = () => reject(refusal());
-          finish = () => resolve([{ id: "node:fake" }]);
+          finish = () => resolve([storedAudio]);
         })
       );
       const embed = showEmbed(first);
@@ -1076,6 +1111,190 @@ describe("a recording in a note that the store refused", () => {
       );
       insertNodes.mockImplementation(async (nodes) => [nodes].flat());
       expect(await capture.save()).toBe(end !== "refused");
+      const filled = again.onUpdate.mock.calls.map(([{ detail }]) => detail.id);
+      expect(filled).toEqual(end === "stored" ? ["node:fake"] : []);
+      expect(embed.onUpdate).not.toHaveBeenCalled();
+    }
+  );
+
+  it("fills an embed that is shown only after its recording is stored", async () => {
+    const save = holdInsert();
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    embed.unmount();
+    loadStored([{ ...text, id: first }]);
+    save();
+    await firstSaveEnd();
+
+    const { onUpdate } = showEmbed(blocksNow()[1].id);
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0][0].detail.id).toBe("node:fake");
+    expect(embed.onUpdate).not.toHaveBeenCalled();
+  });
+
+  it("fills its embed in a later view of the note", async () => {
+    const save = holdInsert();
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    embed.unmount();
+    const again = showEmbed(first);
+    await again.view.findByText("Saving...");
+    save();
+
+    await waitFor(() => expect(again.onUpdate).toHaveBeenCalledTimes(1));
+    expect(embed.onUpdate).not.toHaveBeenCalled();
+  });
+
+  const below = { ...text, id: "node:fake-below" as IRecordId, body: "Below" };
+  const otherAudio = {
+    ...embedBlock(second),
+    body: { subType: NodeType.AUDIO, id: "node:other-audio" }
+  };
+
+  it.each([
+    [
+      "the block is turned into text",
+      (editor: MdStoreType) =>
+        editor.alterBlock({
+          action: BlockAction.CONVERT,
+          blockId: first,
+          data: { toType: NodeType.SIMPLE_TEXT }
+        }),
+      [text, { id: first, contentType: NodeType.SIMPLE_TEXT, body: "" }, below]
+    ],
+    [
+      "the block is turned into an image",
+      (editor: MdStoreType) =>
+        editor.alterBlock({
+          action: BlockAction.CONVERT,
+          blockId: first,
+          data: { toType: NodeType.IMAGE }
+        }),
+      [
+        text,
+        { ...embedBlock(first), body: { subType: NodeType.IMAGE } },
+        below
+      ]
+    ],
+    [
+      "the block is deleted",
+      (editor: MdStoreType) => editor.deleteBlock(first, { isPreventFocus: true }),
+      [text, below]
+    ],
+    [
+      "the block is deleted above other audio",
+      (editor: MdStoreType) => {
+        editor.update((store) => ({
+          ...store,
+          blocks: [text, embedBlock(first), otherAudio] as never
+        }));
+        editor.deleteBlock(first, { isPreventFocus: true });
+      },
+      [text, otherAudio]
+    ],
+    [
+      "nothing changes",
+      () => undefined,
+      [
+        text,
+        {
+          ...embedBlock(first),
+          body: { subType: NodeType.AUDIO, id: "node:fake" }
+        },
+        below
+      ]
+    ],
+    [
+      "the editor closes",
+      () => cleanup(),
+      [
+        text,
+        {
+          ...embedBlock(first),
+          body: { subType: NodeType.AUDIO, id: "node:fake" }
+        },
+        below
+      ]
+    ]
+  ])(
+    "leaves the other blocks of the editor alone when %s during its save",
+    async (_when, change, expected) => {
+      const save = holdInsert();
+      const id = `editor-${_when}`;
+      const { container } = render(Markdown, {
+        props: {
+          id,
+          md: { blocks: [text, embedBlock(first), below] }
+        } as never,
+        context: new Map<string, unknown>([
+          [Context.CAPTURE, { id: captureId }],
+          [Context.CONTENT, { publish: vi.fn() }]
+        ])
+      });
+      const view = within(container);
+      const press = async (label: string) =>
+        fireEvent.click(
+          within((await view.findByText(label)).parentElement!).getByRole(
+            "button"
+          )
+        );
+      await record({ view, press } as Embed, new Blob(["fake recording"]));
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+
+      const editor = getMdStore(id);
+      change(editor);
+      await tick();
+      save();
+      await firstSaveEnd();
+      await tick();
+
+      expect(get(editor).blocks).toEqual(expected);
+      expect(capture.get().unsavedEmbedRecordings).toEqual({});
+    }
+  );
+
+  it("is removed again when it is discarded while its note is inserted", async () => {
+    const mutate = vi.fn(async (_mutation: object) => ({ ok: true }));
+    mocks.storedNodes = {
+      query: async () => ({ data: [] }),
+      signal: () => ({ get: () => [], subscribe: () => () => undefined }),
+      mutate: mutate as never
+    };
+    const finishSave = vi.spyOn(appStore, "addToRecents");
+    const save = holdInsert();
+    const embed = showEmbed(first);
+    await record(embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+    await goBack(embed);
+    save();
+    await firstSaveEnd();
+    mocks.storedNodes = undefined;
+
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({
+      operation: "delete",
+      id: insertNodes.mock.calls[0][0].id
+    });
+    expect(finishSave).not.toHaveBeenCalled();
+    expect(embed.onUpdate).not.toHaveBeenCalled();
+    expect(shownErrors()).toEqual([]);
+    finishSave.mockRestore();
+  });
+
+  it.each(["stored", "given up"])(
+    "takes the message about it away once its first save is %s",
+    async (end) => {
+      const save = holdInsert();
+      const embed = showEmbed(first);
+      await record(embed, new Blob(["fake recording"]));
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      expect(await capture.save()).toBe(false);
+      expect(shownErrors()).toEqual([noteRefusal]);
+
+      if (end === "given up") await goBack(embed);
+      else save();
+      await waitFor(() => expect(shownErrors()).toEqual([]));
     }
   );
 

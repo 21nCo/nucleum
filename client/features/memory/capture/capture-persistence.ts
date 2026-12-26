@@ -152,6 +152,13 @@ async function assertNodesStored(write: Promise<unknown>) {
   }
 }
 
+/** Removes a captured node for good, because the user gave it up while it was being inserted. */
+export async function removeCapturedNode(id: IRecordId) {
+  assertDatafnMutationSucceeded(
+    await datafn.node.mutate({ operation: "delete", id: id.toString() })
+  );
+}
+
 /**
  * Inserts captured nodes and their associated collection/property relations.
  * Throws {@link NoteNotStoredError} when the store does not take the nodes, so

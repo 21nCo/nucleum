@@ -19,7 +19,7 @@
   import view from "@21n/ui/environment/view.store";
   import context from "@nucleum/client/runtime/context.store";
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
-  import { refuseLayerClose } from "@nucleum/shell/navigation/top-layer";
+  import { refuseLayerClose } from "@nucleum/shell/navigation/layer-close-refusal";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { generateResourceId } from "@nucleum/datafn/id.utils";

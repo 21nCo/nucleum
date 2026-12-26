@@ -6,7 +6,15 @@ import {
   within
 } from "@testing-library/svelte";
 import { get } from "svelte/store";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance
+} from "vitest";
 
 const mocks = vi.hoisted(() => {
   Element.prototype.animate = (() => ({
@@ -57,13 +65,6 @@ import {
 import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
 import { ActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
 import { CaptureMethod } from "@nucleum/features/memory/capture/capture.type";
-import account from "@nucleum/client/runtime/account/account.store";
-import {
-  UserDataMode,
-  type UserAccount
-} from "@nucleum/client/runtime/account/account.type";
-import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { configureProductConfigHost } from "@nucleum/shared-state/product/product-config-host";
 import {
   confirmationNotification,
   toasts
@@ -72,10 +73,14 @@ import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { ActionType } from "@nucleum/client/config/action.type";
 import { AccessMode } from "@nucleum/datafn/resource.type";
+import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
+import { configureActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
+import RightPanel from "@nucleum/shell/rightPanel/RightPanel.svelte";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { navigation } from "@nucleum/shell/navigation/navigation";
-import { refuseLayerClose } from "@nucleum/shell/navigation/top-layer";
+import { refuseLayerClose } from "@nucleum/shell/navigation/layer-close-refusal";
 import { actionRunner } from "@nucleum/surfaces/commands/action-runner";
+import { preparePhoneHome } from "./memotron-home-phone.test.setup";
 import MemotronHomeOnMobile from "./MemotronHomeOnMobile.svelte";
 
 const captureId = "capture:phone-draft" as IRecordId;
@@ -86,22 +91,7 @@ const embed = {
 };
 
 beforeEach(() => {
-  account.set({ dataMode: UserDataMode.LOCAL } as UserAccount);
-  configureProductConfigHost({
-    appMenu: [],
-    appMenuPt: [],
-    homePath: "home",
-    homePathPt: "mobilehome"
-  });
-  configureCommandHost({
-    resolveAction: () => null,
-    runAction: vi.fn(),
-    runResourceAction: vi.fn()
-  });
-  upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
-  insertNodes
-    .mockReset()
-    .mockRejectedValue(new NoteNotStoredError({ ok: false }));
+  preparePhoneHome();
 });
 
 afterEach(() => {
@@ -195,31 +185,104 @@ it.each([CaptureMethod.MARKDOWN, CaptureMethod.UPLOAD, CaptureMethod.AUDIO])(
   }
 );
 
-it("keeps Capture open on a second press of its button while it refuses to close", () => {
-  const toggle = vi
-    .spyOn(navigation, "toggleSearchParam")
-    .mockImplementation(() => undefined);
-  const slug = "node_create";
-  appStore.update((store) => ({
-    ...store,
-    actions: [
-      {
-        action: slug,
-        label: "Capture",
-        type: ActionType.LIVE,
-        accessMode: AccessMode.OVERLAY
-      }
+describe("Capture that refuses to close", () => {
+  const capture = "node_create";
+  const other = "fake_tool";
+  let toggle: MockInstance<typeof navigation.toggleSearchParam>;
+  let close: MockInstance<typeof navigation.closeResource>;
+
+  beforeEach(() => {
+    toggle = vi
+      .spyOn(navigation, "toggleSearchParam")
+      .mockImplementation(() => undefined);
+    close = vi
+      .spyOn(navigation, "closeResource")
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    toggle.mockRestore();
+    close.mockRestore();
+    window.history.replaceState(null, "", "/");
+  });
+
+  const run = (slug: string, accessMode: AccessMode) => () => {
+    appStore.update((store) => ({
+      ...store,
+      actions: [
+        { action: slug, label: "Fake", type: ActionType.LIVE, accessMode }
+      ]
+    }));
+    actionRunner.runAction(slug);
+  };
+
+  it.each([
+    [
+      "a second press of its button",
+      AccessMode.OVERLAY,
+      run(capture, AccessMode.OVERLAY),
+      () =>
+        expect(toggle).toHaveBeenCalledExactlyOnceWith([AccessMode.OVERLAY])
+    ],
+    [
+      "another tool in its panel",
+      AccessMode.PANEL,
+      run(other, AccessMode.PANEL),
+      () =>
+        expect(toggle).toHaveBeenCalledExactlyOnceWith({
+          [AccessMode.PANEL]: other
+        })
+    ],
+    [
+      "an overlay in place of its page",
+      AccessMode.PAGE,
+      run(other, AccessMode.OVERLAY),
+      () =>
+        expect(toggle).toHaveBeenCalledExactlyOnceWith({
+          [AccessMode.PAGE]: null,
+          [AccessMode.BESIDE_PAGE]: null,
+          [AppSearchParam.MAX]: null,
+          [AccessMode.OVERLAY]: other
+        })
+    ],
+    [
+      "going back from its page",
+      AccessMode.PAGE,
+      () => expect(navigation.backInTrail()).toBe(true),
+      () =>
+        expect(close).toHaveBeenCalledExactlyOnceWith({
+          accessMode: AccessMode.PAGE,
+          isHistoryBack: true
+        })
     ]
-  }));
-  window.history.replaceState(null, "", `/?overlay=${slug}`);
-  const release = refuseLayerClose(AccessMode.OVERLAY, () => true);
+  ])("stays open on %s", (_way, layer, leave, expectLeft) => {
+    window.history.replaceState(null, "", `/?${layer}=${capture}`);
+    const release = refuseLayerClose(layer, () => true);
 
-  actionRunner.runAction(slug);
-  expect(toggle).not.toHaveBeenCalled();
+    leave();
+    expect(toggle).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
 
-  release();
-  actionRunner.runAction(slug);
-  expect(toggle).toHaveBeenCalledExactlyOnceWith([AccessMode.OVERLAY]);
-  toggle.mockRestore();
-  window.history.replaceState(null, "", "/");
+    release();
+    leave();
+    expectLeft();
+  });
+
+  it("stays open on the close button of its sheet", async () => {
+    configureActionRenderer((() => ({})) as never);
+    const view = render(RightPanel, {
+      action: { action: capture, label: "Capture" } as never,
+      isSheet: true
+    });
+    const press = () =>
+      fireEvent.click(view.getByTestId("right-panel-sheet-close"));
+    const release = refuseLayerClose(AccessMode.PANEL, () => true);
+
+    await press();
+    expect(toggle).not.toHaveBeenCalled();
+
+    release();
+    await press();
+    expect(toggle).toHaveBeenCalledExactlyOnceWith([AccessMode.PANEL]);
+  });
 });

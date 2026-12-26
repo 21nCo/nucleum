@@ -220,7 +220,7 @@
         }
       );
       if (captureStore.isDiscardedRecording(recording.data)) return;
-      if (captureStore.isReplacedRecording(recording.data)) {
+      if (captureStore.isSettledRecording(recording.data)) {
         onClear?.();
         return;
       }

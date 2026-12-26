@@ -12,10 +12,7 @@
   import { page } from "$app/stores";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
-  import {
-    closeTopLayer,
-    isLayerCloseRefused
-  } from "@nucleum/shell/navigation/top-layer";
+  import { closeTopLayer } from "@nucleum/shell/navigation/top-layer";
   import { isOverlayAbovePage } from "@nucleum/shell/navigator/navigator-layer";
   import { resolveModalOnFront } from "@21n/ui/actions/interaction-dom";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
@@ -56,7 +53,6 @@
       closeTopLayer({ isIncludePanel: false });
       return;
     }
-    if (isPageOpen && isLayerCloseRefused(AccessMode.PAGE)) return;
     if (navigation.backInTrail()) return;
     if (!isOnHome) navigation.gotoPath(`/${homeAction}`);
   }

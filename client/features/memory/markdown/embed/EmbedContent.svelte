@@ -113,6 +113,26 @@
     captureStore?.showEmbedReference(id, body?.id);
   });
 
+  /**
+   * The fill can run after this view is gone, for example when the block was
+   * turned, moved or deleted during the save. So it reads the block from the
+   * editor by its id.
+   */
+  $effect.pre(() => {
+    const blockId = id;
+    const editor = mdStore;
+    return captureStore?.showEmbed(blockId, (node, { embeddedId }) => {
+      const block = get(editor).blocks.find(({ id }) => id === blockId);
+      if (
+        block?.contentType === NodeType.EMBED &&
+        block.body?.subType === NodeType.AUDIO &&
+        (!block.body.id || block.body.id === embeddedId)
+      ) {
+        onSelectFromLibrary(new CustomEvent("select", { detail: node }));
+      }
+    });
+  });
+
   const titleNotRequiredTypes = [NodeType.KINDLE_BOOK];
   const resizableTypes = [
     NodeType.IMAGE,
@@ -614,10 +634,14 @@
         {#if !nodeContext?.id}
           The note waits until you save or discard it.
         {/if}
+        {#if isSavingEarlier}
+          <span class="sr-only">Saving...</span>
+        {/if}
       </span>
       <div class="flex shrink-0 items-center gap-2">
         <Button
           label="Save"
+          ariaLabel="Save"
           size={Size.sm}
           style={ButtonStyle.OUTLINED}
           isLoading={isSavingEarlier}

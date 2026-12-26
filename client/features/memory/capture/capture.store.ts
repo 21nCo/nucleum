@@ -111,6 +111,7 @@ import {
 } from "@nucleum/features/memory/capture/clipboard-content";
 import {
   insertCapturedNodes,
+  removeCapturedNode,
   NoteNotStoredError,
   persistCapturedNodeRelations,
   persistContentLinks,
@@ -194,6 +195,15 @@ function assertDraftWritten(result: unknown) {
 const resolveEditorLabel = (label: string) =>
   escapeHtmlKeepingEntities(label.replaceAll("](http://", "](https://"));
 
+/**
+ * Puts a stored recording into an embed block, unless the block is gone, is no
+ * audio embed any more or refers to something else by now.
+ */
+type FillEmbed = (
+  node: Pick<INode, "id" | "contentType">,
+  recording: IUnsavedRecording
+) => void;
+
 export class ActiveCaptureStore extends ActiveResourceStore<
   ICapture,
   IActiveCapture
@@ -216,8 +226,20 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /** Recordings given up while they were being saved. */
   private discardedRecordings = new WeakSet<Blob>();
 
-  /** Stored recordings whose embed block had got something else by then. */
-  private replacedRecordings = new WeakSet<Blob>();
+  /** Stored recordings that no longer need their recorder to fill an embed block. */
+  private settledRecordings = new WeakSet<Blob>();
+
+  /** The latest view of each embed block. One that is gone stays while a recording of the block is being saved. */
+  private embedViews = new Map<
+    IRecordId,
+    { fill: FillEmbed; isShown: boolean }
+  >();
+
+  /** Stored recordings for embed blocks that were not shown yet. */
+  private waitingEmbedFills = new Map<IRecordId, Parameters<FillEmbed>>();
+
+  /** Whether {@link holdForUnsavedEmbedRecording} showed a message that still applies. */
+  private isHoldShown = false;
 
   /** The last draft version saved as a note, whose late writes are dropped, the version its title was last edited in, and that title. */
   private savedVersion = -1;
@@ -484,6 +506,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   reset() {
     logger.log({ at: "CaptureStore.reset" });
     const seedStore = generateSeedStore();
+    this.waitingEmbedFills.clear();
     this.startDraftVersion();
     this.lastLabel = "";
     this.update(() => {
@@ -716,7 +739,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Takes the message of {@link holdForUnsavedEmbedRecording} away once nothing holds the note. */
   private dismissEndedHold() {
-    if (!this.resolveEmbedRecordingHold()) toasts.dismiss(holdToastId);
+    if (!this.isHoldShown || this.resolveEmbedRecordingHold()) return;
+    this.isHoldShown = false;
+    toasts.dismiss(holdToastId);
   }
 
   /** Drops the recording of an embed block, kept or being saved, when the user gives it up. */
@@ -731,19 +756,65 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Holds the note while an embed is recording, since a save removes the
    * recorder and with it the recording. `state` is running, paused, or stopped
-   * for a finished recording. Returns the function that ends the hold.
+   * for a finished recording. Returns the function that ends the hold. A
+   * recorder that changes state ends one hold and starts the next at once, so
+   * the message goes only when nothing holds the note after that.
    */
   holdForEmbedRecorder(state: PlayActionState) {
     const recorder = Symbol();
     this.embedRecorders.set(recorder, state);
     return () => {
       this.embedRecorders.delete(recorder);
+      queueMicrotask(() => this.dismissEndedHold());
     };
   }
 
-  /** Whether this recording is stored, but its embed block had got something else by then. */
-  isReplacedRecording(data: Blob) {
-    return this.replacedRecordings.has(data);
+  /** Whether this recording is stored and its recorder must not fill a block with it. */
+  isSettledRecording(data: Blob) {
+    return this.settledRecordings.has(data);
+  }
+
+  /**
+   * Tells the store how to fill an embed block on screen. A recording that was
+   * stored before the block was shown fills it now. Returns the function to
+   * call when the view is gone.
+   */
+  showEmbed(blockId: IRecordId, fill: FillEmbed) {
+    const shown = { fill, isShown: true };
+    this.embedViews.set(blockId, shown);
+    const waiting = this.waitingEmbedFills.get(blockId);
+    this.waitingEmbedFills.delete(blockId);
+    if (waiting) queueMicrotask(() => fill(...waiting));
+    return () => {
+      shown.isShown = false;
+      this.forgetGoneEmbed(blockId);
+    };
+  }
+
+  private forgetGoneEmbed(blockId: IRecordId) {
+    if (this.savingEmbedRecordings.has(blockId)) return;
+    if (!this.embedViews.get(blockId)?.isShown) this.embedViews.delete(blockId);
+  }
+
+  /**
+   * Fills the embed block a stored recording belongs to now, which can be
+   * another one than it was made in, or shown in a later view. A block that
+   * does not take it keeps its content, and the recording stays a note of its
+   * own. `madeIn` is the block it was made in.
+   */
+  private settleEmbedRecording(
+    blockId: IRecordId,
+    madeIn: IRecordId | undefined,
+    ...stored: Parameters<FillEmbed>
+  ) {
+    const [, recording] = stored;
+    const embed = this.embedViews.get(blockId);
+    if (!this.isEmbedReplaced(blockId, recording)) {
+      if (embed) embed.fill(...stored);
+      else if (blockId === madeIn) return;
+      else this.waitingEmbedFills.set(blockId, stored);
+    }
+    this.settledRecordings.add(recording.data);
   }
 
   /** Whether the user gave up this recording while it was being saved. */
@@ -931,6 +1002,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.update((store) => ({ ...store, method: CaptureMethod.MARKDOWN }));
     }
     this.showTurnedEmbedRecordings();
+    this.isHoldShown = true;
     toasts.dismiss(holdToastId);
     toasts.trigger({ id: holdToastId, message, type: AlertType.ERROR });
     return true;
@@ -1656,6 +1728,10 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       const result2 = await insertCapturedNodes(node, {
         context: captureAction
       });
+      if (this.isDiscardedRecording(data)) {
+        await removeCapturedNode(id);
+        return;
+      }
       if (!params?.isEmbedContext) {
         this.update((prev) => ({ ...prev, unsavedRecording: undefined }));
         await this.saveLinks(id);
@@ -1663,9 +1739,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         const savingBlockId = resolveSavingBlockId();
         if (savingBlockId) {
           this.keepEmbedRecording(savingBlockId);
-          if (this.isEmbedReplaced(savingBlockId, recording)) {
-            this.replacedRecordings.add(data);
-          }
+          this.settleEmbedRecording(
+            savingBlockId,
+            embedBlockId,
+            result2?.[0],
+            recording
+          );
         }
       }
       void this.finishSave(result2, {
@@ -1673,7 +1752,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
       });
-      return this.isDiscardedRecording(data) ? undefined : result2?.[0];
+      return result2?.[0];
     } catch (error) {
       if (this.isDiscardedRecording(data)) return;
       const savingBlockId = resolveSavingBlockId();
@@ -1688,7 +1767,10 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       throw error;
     } finally {
       const savingBlockId = resolveSavingBlockId();
-      if (savingBlockId) this.savingEmbedRecordings.delete(savingBlockId);
+      if (savingBlockId) {
+        this.savingEmbedRecordings.delete(savingBlockId);
+        this.forgetGoneEmbed(savingBlockId);
+      }
       if (embedBlockId) this.dismissEndedHold();
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }
