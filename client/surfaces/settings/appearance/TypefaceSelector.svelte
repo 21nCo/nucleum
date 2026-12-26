@@ -75,7 +75,7 @@
       }
     }}
     onchange={(event) => {
-      isOpen = !!(event as CustomEvent<{ open: boolean }>).detail?.open;
+      isOpen = event instanceof CustomEvent && event.detail?.open === true;
     }}
   >
     <Button
