@@ -101,7 +101,6 @@
     await objective.modify({
       label: nextLabel
     });
-    labelEditVal = "";
     objective.toggleEditMode(false);
   }
 </script>
@@ -142,7 +141,7 @@
               }}
               onCancel={() => {
                 objective.toggleEditMode(false);
-                labelEditVal = "";
+                labelEditVal = $objective.label;
               }}
             />
           </span>

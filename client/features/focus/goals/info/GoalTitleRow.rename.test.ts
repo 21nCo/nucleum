@@ -52,3 +52,22 @@ it("ignores the menu's Enter release and saves when Enter is pressed in the obje
   await waitFor(() => expect(get(state).isInEditMode).toBe(false));
   expect(modify).toHaveBeenCalledExactlyOnceWith({ label: "New name" });
 });
+
+it("keeps the objective name when Enter follows typing within a second", async () => {
+  const { state, modify, input } = openField();
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  modify.mockImplementation(async (value) =>
+    state.update((current) => ({ ...current, ...value }) as typeof current)
+  );
+  vi.useFakeTimers();
+  try {
+    await fireEvent.input(input, { target: { value: "New name" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await fireEvent.keyUp(input, { key: "Enter" });
+    await vi.advanceTimersByTimeAsync(2000);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(get(state)).toMatchObject({ label: "New name", isInEditMode: false });
+  expect(modify.mock.lastCall?.[0]).toEqual({ label: "New name" });
+});
