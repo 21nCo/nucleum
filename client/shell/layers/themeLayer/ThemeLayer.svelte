@@ -68,16 +68,29 @@
   let appliedTypeface = $state<string>();
   let settledTypeface = $state<string>();
   let hasRevealedApp = $state(false);
+  /**
+   * Startup shows the bundled default until the saved choice is known, so the
+   * weights a first app view needs are prepared once the app is ready.
+   */
   $effect(() => {
     const selected = typeface;
+    if (selected === DEFAULT_TYPEFACE && !isAppReady) {
+      appliedTypeface = selected;
+      return;
+    }
     const controller = new AbortController();
     if (!untrack(() => hasRevealedApp)) {
       appliedTypeface = undefined;
       settledTypeface = undefined;
     }
-    void prepareTypeface(selected, controller.signal, () => {
-      appliedTypeface = selected;
-    }).then((ready) => {
+    void prepareTypeface(
+      selected,
+      controller.signal,
+      () => {
+        appliedTypeface = selected;
+      },
+      !extensionContext
+    ).then((ready) => {
       if (controller.signal.aborted) return;
       appliedTypeface = ready ? selected : undefined;
       settledTypeface = selected;

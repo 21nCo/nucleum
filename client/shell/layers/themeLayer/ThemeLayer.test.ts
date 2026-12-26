@@ -3,6 +3,7 @@ import { render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Theme } from "@21n/theme/appearance.type";
+import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
 import { prepareTypeface } from "./font-loader";
 import ThemeLayer from "./ThemeLayer.svelte";
 
@@ -110,6 +111,23 @@ describe("app typeface loading", () => {
     expect(appFont()).toBe("Lexend, sans-serif");
   });
 
+  it("prepares the bundled default only when the app is ready to show it", async () => {
+    preferences.set({
+      appearance: { typeface: DEFAULT_TYPEFACE, darkTypeface: DEFAULT_TYPEFACE }
+    });
+    appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
+    vi.mocked(prepareTypeface).mockResolvedValue(true);
+    const theme = await renderTheme();
+    expect(appFont()).toBe(`${DEFAULT_TYPEFACE}, sans-serif`);
+    expect(prepareTypeface).not.toHaveBeenCalled();
+
+    appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prepareTypeface).toHaveBeenCalledOnce();
+    expect(appFont()).toBe(`${DEFAULT_TYPEFACE}, sans-serif`);
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+  });
+
   it("shows the startup fallback after 300 ms and applies a later successful download", async () => {
     const finish = pendingTypeface();
     const theme = await renderTheme();
@@ -124,7 +142,8 @@ describe("app typeface loading", () => {
     expect(prepareTypeface).toHaveBeenCalledExactlyOnceWith(
       "Sora",
       expect.any(AbortSignal),
-      expect.any(Function)
+      expect.any(Function),
+      true
     );
     finish(true);
     await tick();
@@ -149,7 +168,8 @@ describe("app typeface loading", () => {
     expect(prepareTypeface).toHaveBeenLastCalledWith(
       "Lexend",
       expect.any(AbortSignal),
-      expect.any(Function)
+      expect.any(Function),
+      true
     );
     expect(getComputedStyle(theme).visibility).toBe("visible");
     expect(appFont()).toBe("Sora, sans-serif");

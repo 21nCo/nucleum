@@ -1,6 +1,12 @@
 import { ensureStylesheet } from "@21n/ui/elements/avatarPicker/material-symbols-font";
 import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
 import { FONT_FAMILIES } from "./fonts.config";
+import {
+  discardRestoredTypeface,
+  restoreTypeface,
+  storeTypeface,
+  typefaceRestoration
+} from "./typeface-storage";
 
 const googleFamilies = new Map(
   FONT_FAMILIES.map((family) => [
@@ -16,13 +22,54 @@ export function activeTypefaceFamily(typeface: string): string {
   return typeface === "Sen" ? "Sen Variable" : typeface;
 }
 
-/** Requests a featured typeface once, sharing the request with the active theme. */
-export function requestTypeface(typeface: string): HTMLLinkElement | null {
+function stylesheetUrl(typeface: string) {
   const family = googleFamilies.get(typeface);
-  if (!family || typeof document === "undefined") return null;
-  const url = `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
-  ensureStylesheet(url, "featuredTypeface", `16px "${typeface}"`);
+  return family && `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
+}
+
+function findStylesheet(url: string) {
   return document.head.querySelector<HTMLLinkElement>(`link[href="${url}"]`);
+}
+
+/**
+ * Requests a featured typeface once, sharing the request with the active theme.
+ * A typeface restored from the browser needs no request.
+ */
+export function requestTypeface(typeface: string): HTMLLinkElement | null {
+  const url = stylesheetUrl(typeface);
+  if (!url || typeof document === "undefined") return null;
+  const restoration = typefaceRestoration(typeface);
+  if (restoration) {
+    void restoration.then((style) => {
+      if (!style) requestTypeface(typeface);
+    });
+    return null;
+  }
+  ensureStylesheet(url, "featuredTypeface", `16px "${typeface}"`);
+  return findStylesheet(url);
+}
+
+/** Loads the first-view weights of a face the document already declares. */
+async function loadFirstViewWeights(face: string): Promise<boolean> {
+  if (!document.fonts) return false;
+  try {
+    const weights = await Promise.all(
+      FIRST_VIEW_WEIGHTS.map((weight) =>
+        document.fonts.load(`${weight} 16px "${face}"`)
+      )
+    );
+    return weights.every((faces) => faces.length > 0);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a kept typeface into the document unless its stylesheet was requested already. */
+async function prepareStoredTypeface(typeface: string, url: string): Promise<boolean> {
+  if (findStylesheet(url) || !(await restoreTypeface(typeface, url))) return false;
+  if (await loadFirstViewWeights(typeface)) return true;
+  await discardRestoredTypeface(typeface);
+  return false;
 }
 
 /** Watches for the shared stylesheet loader's replacement after a failed request. */
@@ -56,12 +103,11 @@ function watchTypefaceRetry(
 }
 
 /** Waits for the selected face to load, fail, or be superseded by another selection. */
-export function prepareTypeface(
+function prepareRequestedTypeface(
   typeface: string,
   signal?: AbortSignal,
   onRetryReady?: () => void
 ): Promise<boolean> {
-  if (signal?.aborted || typeof document === "undefined") return Promise.resolve(false);
   const face = activeTypefaceFamily(typeface);
   const isBundled = face !== typeface || typeface === DEFAULT_TYPEFACE;
   const link = isBundled ? null : requestTypeface(typeface);
@@ -84,19 +130,37 @@ export function prepareTypeface(
     };
     const useFallback = () => finish(false);
     signal?.addEventListener("abort", useFallback, { signal: listeners.signal });
-    const loadFont = () => {
-      if (!document.fonts) return useFallback();
-      void Promise.all(
-        FIRST_VIEW_WEIGHTS.map((weight) => document.fonts.load(`${weight} 16px "${face}"`))
-      ).then(
-        (weights) => finish(weights.every((faces) => faces.length > 0)),
-        useFallback
-      );
-    };
+    const loadFont = () => void loadFirstViewWeights(face).then(finish);
     if (!link || link.sheet) loadFont();
     else {
       link.addEventListener("load", loadFont, { signal: listeners.signal });
       link.addEventListener("error", useFallback, { signal: listeners.signal });
     }
   });
+}
+
+/**
+ * Prepares the selected face, from the browser's kept copy when there is one,
+ * and keeps a downloaded face for the next start. Pass `canKeep` as false on
+ * pages the app does not own, whose storage belongs to another site.
+ */
+export async function prepareTypeface(
+  typeface: string,
+  signal?: AbortSignal,
+  onRetryReady?: () => void,
+  canKeep = true
+): Promise<boolean> {
+  if (signal?.aborted || typeof document === "undefined") return false;
+  const isBundled = activeTypefaceFamily(typeface) !== typeface;
+  const url = isBundled ? undefined : stylesheetUrl(typeface);
+  const canRestore =
+    typeof caches !== "undefined" &&
+    (canKeep || typefaceRestoration(typeface) !== undefined);
+  const isRestored =
+    url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url));
+  if (signal?.aborted) return false;
+  const isReady =
+    isRestored || (await prepareRequestedTypeface(typeface, signal, onRetryReady));
+  if (isReady && url && canKeep && !signal?.aborted) storeTypeface(typeface, url, signal);
+  return isReady;
 }
