@@ -11,8 +11,8 @@ export type HelpSection = {
   items: string[];
 };
 
-export const TROUBLESHOOT_ACTION = "troubleshoot";
-export const CHAT_ACTION = "chat";
+const TROUBLESHOOT_ACTION = "troubleshoot";
+const CHAT_ACTION = "chat";
 
 /**
  * Resolves the help center sections. Troubleshoot is code-owned: it always
