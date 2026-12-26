@@ -18,7 +18,9 @@
     debouncedChangeCallback = () => {},
     width = "w-full",
     isDisabled = false,
-    nativeAttributes = undefined,
+    codeEditor = false,
+    onfocus = undefined,
+    onblur = undefined,
     ref = $bindable()
   }: {
     size?: Size;
@@ -32,8 +34,10 @@
     debouncedChangeCallback?: (value: string) => void;
     width?: string;
     isDisabled?: boolean;
-    /** Render a native textarea using caller-provided styling and events. */
-    nativeAttributes?: Omit<HTMLTextareaAttributes, "value">;
+    /** Use a full-height monospace field without form chrome. */
+    codeEditor?: boolean;
+    onfocus?: HTMLTextareaAttributes["onfocus"];
+    onblur?: HTMLTextareaAttributes["onblur"];
     ref?: HTMLTextAreaElement;
   } = $props();
   let isFocused = $state(false);
@@ -63,36 +67,70 @@
   }, 1000);
 </script>
 
-{#if nativeAttributes}
-  <textarea {...nativeAttributes} bind:value bind:this={ref}></textarea>
+{#snippet field()}
+  <textarea
+    style:max-width={codeEditor ? undefined : "unset"}
+    class={codeEditor ? "code-editor rounded-md" : cn(width, inputClasses, {
+      "resize-none": !resizable,
+      "max-w-[unset]": $view.isPortrait,
+      "text-b2": size === Size.sm
+    })}
+    rows={codeEditor ? undefined : rows}
+    bind:value
+    onchange={codeEditor ? undefined : stopPropagation}
+    onkeydown={codeEditor ? undefined : stopPropagation}
+    onkeyup={codeEditor ? undefined : stopPropagation}
+    onblur={(event) => {
+      isFocused = false;
+      onblur?.(event);
+    }}
+    onfocus={(event) => {
+      isFocused = true;
+      onfocus?.(event);
+    }}
+    oninput={(event) => {
+      if (codeEditor) {
+        value = event.currentTarget.value;
+      } else {
+        stopPropagation(event);
+      }
+      onChange();
+    }}
+    onpaste={codeEditor ? undefined : stopPropagation}
+    {placeholder}
+    spellcheck={codeEditor ? false : undefined}
+    disabled={isDisabled}
+    bind:this={ref}
+  ></textarea>
+{/snippet}
+
+{#if codeEditor}
+  {@render field()}
 {:else}
   <InputBaseElement {style} {label} {isFocused}>
-    <textarea
-      style="max-width:unset;"
-      class={cn(width, inputClasses, {
-        "resize-none": !resizable,
-        "max-w-[unset]": $view.isPortrait,
-        "text-b2": size === Size.sm
-      })}
-      {rows}
-      bind:value
-      onchange={stopPropagation}
-      onkeydown={stopPropagation}
-      onkeyup={stopPropagation}
-      onblur={() => {
-        isFocused = false;
-      }}
-      onfocus={() => {
-        isFocused = true;
-      }}
-      oninput={(event) => {
-        stopPropagation(event);
-        onChange();
-      }}
-      onpaste={stopPropagation}
-      {placeholder}
-      disabled={isDisabled}
-      bind:this={ref}
-    />
+    {@render field()}
   </InputBaseElement>
 {/if}
+
+<style>
+  .code-editor {
+    box-sizing: border-box;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 300px;
+    padding: 16px;
+    border: none;
+    outline: none;
+    resize: none;
+    background: var(--uifn-component-bg, Canvas);
+    color: var(--uifn-component-fg, CanvasText);
+    font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .code-editor::placeholder {
+    color: var(--uifn-component-fg-muted, GrayText);
+  }
+</style>
