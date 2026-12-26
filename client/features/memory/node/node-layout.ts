@@ -30,6 +30,40 @@ export function isNodeContentShownNarrow(panel: string | undefined) {
   );
 }
 
+/** Views a web or media note shows its overview under, in its right panel. */
+const MEDIA_OVERVIEW_PANELS: readonly string[] = [
+  ResourcePanelType.OVERVIEW,
+  ResourcePanelType.INFO,
+  ResourcePanelType.CONTENT,
+  ResourcePanelType.DEFAULT
+];
+
+/** Whether a web or media note's right panel shows its overview. */
+export function isMediaOverviewOpen(panel: string | undefined) {
+  return !panel || MEDIA_OVERVIEW_PANELS.includes(panel);
+}
+
+/**
+ * Whether a web or media note shows its title panel with the content: always
+ * in its narrow layout, and at the wide width while its title is being edited
+ * with no other title on screen, neither in the top bar nor in the overview.
+ */
+export function isMediaTitlePanelShown(state: {
+  isConstrainedWidth: boolean;
+  isInEditMode: boolean;
+  /** Whether the title takes no edits, so there is no field to show. */
+  isReadOnly?: boolean;
+  isTitleInTopBar: boolean;
+  /** Whether the right panel sits beside the content. */
+  isRightPanelShown: boolean;
+  panel: string | undefined;
+}) {
+  if (state.isConstrainedWidth) return true;
+  if (!state.isInEditMode || state.isReadOnly || state.isTitleInTopBar)
+    return false;
+  return !state.isRightPanelShown || !isMediaOverviewOpen(state.panel);
+}
+
 /** Width in rem of the right panel beside a note's content. */
 export const NODE_OVERVIEW_PANEL_REM = 28;
 

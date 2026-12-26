@@ -9,10 +9,19 @@
   export type EditableTitleStore = Readable<{
     label?: string;
     isInEditMode?: boolean;
+    /** Title from before the rename, which cancelling a taken over draft restores. */
+    labelBeforeEdit?: string;
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
+    /** Title typed in a body field this title replaces, not saved yet. */
+    takeTitleDraft?(): string | undefined;
+    /**
+     * Saves a title without rolling back a newer editor. With
+     * `isFieldClosed`, a failed save opens the editor again with the title.
+     */
+    saveTitle?(label: string, isFieldClosed?: boolean): Promise<unknown>;
   };
 </script>
 
@@ -30,6 +39,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
 
   let {
     store,
@@ -73,6 +83,8 @@
   let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
+  /** Title Cancel restores, set only when this editor took over a typed one. */
+  let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
@@ -84,9 +96,11 @@
     queue.endSession();
     if (!isEditing) return;
     untrack(() => {
-      draft = $store.label ?? "";
+      const typed = store.takeTitleDraft?.();
+      draft = typed ?? $store.label ?? "";
       isCancelled = false;
-      isDirty = false;
+      isDirty = typed !== undefined;
+      originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
       void tick().then(() => inputRef?.select());
     });
   });
@@ -209,6 +223,17 @@
     };
   });
 
+  /** Opens the title for the menu's Rename, or returns to it when open. */
+  function startRename() {
+    if ($store.isInEditMode) void inputRef?.select();
+    else store.toggleEditMode(true);
+  }
+
+  $effect(() => {
+    if (isReadOnly) return;
+    return registerTitleRenamer(store.id, startRename);
+  });
+
   function reportSaveFailure(error: unknown) {
     logger.error({ at: "ContextZoneEditableTitle.save", error });
     if (error instanceof ReportedSaveError) return;
@@ -226,9 +251,25 @@
     };
   }
 
+  /** Restores the title from before a rename taken over from a body field. */
+  function restoreOriginalLabel() {
+    if (originalLabel === undefined || originalLabel === resolveLatestLabel())
+      return;
+    queue
+      .submit(originalLabel, (label) =>
+        store.saveTitle
+          ? store.saveTitle(label, true)
+          : store.modify({ label })
+      )
+      .save.catch(reportSaveFailure);
+  }
+
   function cancel() {
     isCancelled = true;
     queue.endSession();
+    if (store.takeTitleDraft?.() !== undefined)
+      originalLabel = $store.labelBeforeEdit;
+    restoreOriginalLabel();
     store.toggleEditMode(false);
   }
 

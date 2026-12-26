@@ -1020,6 +1020,16 @@ export type IActiveNode = INode &
     blocks?: INode[];
     forelinks?: LinkThumbnail[];
     isShowCoverPicker?: boolean;
+    /**
+     * Title the node had when its edit mode turned on, which cancelling
+     * restores. Set only while in edit mode.
+     */
+    labelBeforeEdit?: string;
+    /**
+     * Title typed in a body title field and not saved yet, so the title field
+     * that replaces it, there or in the top bar, goes on with it.
+     */
+    titleDraft?: string;
   };
 
 export type INodeThumb = INode & {

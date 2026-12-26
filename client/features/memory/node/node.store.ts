@@ -33,9 +33,10 @@ import {
   isSameResource,
   isRecordId,
   removeDuplicatesFilter,
-  determineResourceType,
-  isTrashedResource
+  determineResourceType
 } from "@nucleum/datafn/resource.utils";
+import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -379,6 +380,18 @@ export async function onNodeTrash(_ids: IRecordId[]): Promise<void> {}
  */
 export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
+/**
+ * Keeps the title a node had when its edit mode turned on for as long as it
+ * stays on. A pending title restore is the baseline for the next Cancel.
+ */
+function keepLabelBeforeEdit(node: IActiveNode) {
+  if (!node.isInEditMode) delete node.labelBeforeEdit;
+  else if (!("labelBeforeEdit" in node)) {
+    const queue = resolveTitleSaveQueue(node.id.toString());
+    node.labelBeforeEdit = queue.resolveLatestLabel(node.label ?? "") ?? node.label;
+  }
+}
+
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
 
 export class ActiveNodeStore extends CollectibleStore<
@@ -390,6 +403,63 @@ export class ActiveNodeStore extends CollectibleStore<
   constructor(node: IRecordId) {
     super(node);
     this.eventStore = resolveActiveNodeEventStore(node.toString());
+    this.subscribe((node: IActiveNode | undefined) => {
+      if (!node) return;
+      keepLabelBeforeEdit(node);
+      if (!node.isInEditMode) this.saveLeftTitleDraft();
+    });
+  }
+
+  /** The title typed in a body field so far, handed over to another editor. */
+  takeTitleDraft() {
+    const node = this.get();
+    const draft = node?.titleDraft;
+    delete node?.titleDraft;
+    return draft;
+  }
+
+  /**
+   * Saves a typed title left behind by a direct edit-mode update, behind the
+   * title saves already queued. When that fails, its field opens again with it.
+   */
+  private saveLeftTitleDraft() {
+    const draft = this.takeTitleDraft();
+    const node = this.get();
+    if (draft === undefined || isTitleReadOnly(node)) return;
+    const queue = resolveTitleSaveQueue(this.id.toString());
+    if (draft === queue.resolveLatestLabel(node.label ?? "")) return;
+    queue
+      .submit(draft, (label) => this.saveTitle(label, true))
+      .save.catch((error) => {
+        logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
+      });
+  }
+
+  /**
+   * Saves a confirmed title without rolling back a newer editor on failure.
+   * With `isFieldClosed`, a failed save opens the field again with the title,
+   * unless a newer title was submitted or the field is open already.
+   */
+  async saveTitle(label: string, isFieldClosed = false) {
+    try {
+      await this.updateBlockPropagator(this.id, { label });
+    } catch (error) {
+      const node = this.get();
+      const queue = resolveTitleSaveQueue(this.id.toString());
+      if (
+        isFieldClosed &&
+        !node.isInEditMode &&
+        queue.resolveLatestLabel(label) === label
+      )
+        this.set({
+          ...node,
+          isInEditMode: true,
+          titleDraft: label,
+          labelBeforeEdit: node.label
+        });
+      throw error;
+    }
+    this.update((node) => ({ ...node, label }));
   }
 
   /**
@@ -1112,16 +1182,12 @@ function canFocusNoteEditor(
   accessMode: AccessMode | undefined,
   pane: { isContentView: boolean; contentState?: NoteContentState }
 ) {
-  const activeNode = node as Partial<IActiveNode>;
   return (
     node.contentType === NodeType.NODULAR_MARKDOWN &&
     NOTE_EDIT_ACCESS_MODES.has(accessMode) &&
     pane.isContentView &&
     (pane.contentState === undefined || pane.contentState === "ready") &&
-    !activeNode.isInReadOnlyMode &&
-    !activeNode.isLocked &&
-    !activeNode.isArchived &&
-    !isTrashedResource(activeNode)
+    !isTitleReadOnly(node)
   );
 }
 
@@ -1171,7 +1237,7 @@ export function resolveNodeContextMenu(
      * pane, as the node store is shared by every view of the note.
      */
     contentState?: NoteContentState;
-    /** Pane the menu's note is open in, whose editor its Edit item focuses. */
+    /** Pane the menu's note is open in, whose editor its Edit item focuses and whose title Rename does. */
     paneId?: string;
     /**
      * Brings the pane's editor back while an editable state hides it, such
@@ -1191,6 +1257,8 @@ export function resolveNodeContextMenu(
     }
   });
   const nodeActions = new NodeActions(node);
+  const paneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
+  const renameItems = resourceActions.rename(paneId);
   const isMediaNode = node.contentType !== NodeType.NODULAR_MARKDOWN;
   if (accessPoint === ResourceAccessPoint.CLIPPER) {
     return [
@@ -1319,6 +1387,7 @@ export function resolveNodeContextMenu(
       state: [resourceActions.star()],
       edit: [
         resourceActions.edit(accessPoint),
+        ...renameItems,
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
@@ -1338,7 +1407,11 @@ export function resolveNodeContextMenu(
   } else if (params?.nodeView === NodeView.BIRD) {
     return buildResourceMenu({
       state: [resourceActions.star()],
-      edit: [resourceActions.addToCollection(), resourceActions.link()],
+      edit: [
+        ...renameItems,
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
       view: [
         nodeActions.linksPane(),
         nodeActions.sideNotesPane(),
@@ -1361,14 +1434,13 @@ export function resolveNodeContextMenu(
         ? nodeActions.removeCoverPhoto()
         : nodeActions.setCoverPhoto()
       : undefined;
-  const editorPaneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
   const editItems = canFocusNoteEditor(node, params?.accessMode, {
     isContentView: params?.isContentView ?? true,
     contentState: params?.contentState
   })
     ? [
         resourceActions.editInline(() =>
-          focusNoteEditor(node.id, editorPaneId, params?.revealEditor)
+          focusNoteEditor(node.id, paneId, params?.revealEditor)
         )
       ]
     : [];
@@ -1380,6 +1452,7 @@ export function resolveNodeContextMenu(
       : nodeActions.readingWidthOption(),
     edit: [
       ...editItems,
+      ...renameItems,
       resourceActions.addToCollection(),
       resourceActions.link(),
       ...(coverPhotoAction ? [coverPhotoAction] : [])

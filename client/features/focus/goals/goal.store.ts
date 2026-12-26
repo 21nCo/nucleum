@@ -441,6 +441,7 @@ export function resolveObjectiveContextMenu(
       state: [resourceActions.star()],
       edit: [
         resourceActions.edit(accessPoint),
+        ...resourceActions.rename(),
         resourceActions.addToCollection(),
         resourceActions.link(),
         ...(isRootObjective

@@ -5,6 +5,7 @@ import {
   updateActiveResource
 } from "@nucleum/shared-state/resources/active-resource.store";
 import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
+import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
 import { LinkType } from "@nucleum/datafn/link.type";
 import {
   ResourceAccessPoint,
@@ -37,6 +38,10 @@ import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type
 import { BulkEditor } from "@nucleum/features/records/bulk-editor";
 import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  isTitleReadOnly,
+  startTitleRename
+} from "@nucleum/features/records/title-rename";
 
 type IActionableResource = IResource &
   Partial<
@@ -359,11 +364,11 @@ export class ResourceActions<T extends IActionableResource> {
               }
             }
           );
-        } else {
-          updateActiveResource(this.resource.id, {
-            isInEditMode: !this.resource.isInEditMode
-          });
-        }
+        } else if (this.resource.isInEditMode) {
+          await finishEditMode(this.resource.id.toString(), () =>
+            updateActiveResource(this.resource.id, { isInEditMode: false })
+          );
+        } else updateActiveResource(this.resource.id, { isInEditMode: true });
       }
     };
   }
@@ -380,6 +385,24 @@ export class ResourceActions<T extends IActionableResource> {
         focus();
       }
     };
+  }
+  /**
+   * Rename item of an open resource, or none while its title is read-only:
+   * puts the cursor in the title the user can see. `paneId` is the pane it is
+   * open in, for a resource that also shows its title in the body.
+   */
+  rename(paneId?: string): IContextMenuItem[] {
+    if (isTitleReadOnly(this.resource)) return [];
+    return [
+      {
+        label: "Rename",
+        value: "rename",
+        icon: "edit",
+        callback: async () => {
+          startTitleRename(this.resource.id, paneId);
+        }
+      }
+    ];
   }
   toggleReadMode(): IContextMenuItem {
     return {
