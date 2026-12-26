@@ -109,7 +109,8 @@ import {
   insertCapturedNodes,
   NoteNotStoredError,
   persistCapturedNodeRelations,
-  persistContentLinks
+  persistContentLinks,
+  removeContentLink
 } from "@nucleum/features/memory/capture/capture-persistence";
 
 export const currentUserId: string = get(account)?.userInfo?.id ?? "";
@@ -118,8 +119,11 @@ const captureAction = resourceAction(Resource.node, ResourceActionType.CREATE);
 
 type PhoneUploadFile = ICaptureFile & {
   savedNode?: { id: IRecordId; label?: string | null };
-  /** The last accepted payload for each detail, kept with the selected file. */
-  savedUploadRelations?: Map<string, string>;
+  /** The last accepted write for each detail, kept with the selected file. Links also know how to take themselves back. */
+  savedUploadRelations?: Map<
+    string,
+    { payload: string; takeBack?: () => Promise<unknown> }
+  >;
 };
 
 export const clipboard = writable<IPasteCaptureData | null>(null);
@@ -156,6 +160,11 @@ function generateSeedStore(): IActiveCapture {
 }
 
 export type IActiveCaptureStore = InstanceType<typeof ActiveCaptureStore>;
+
+/** The title entered for a file, or the file's name when none was entered. */
+function resolveFileTitle(label: string | null | undefined, file: File) {
+  return label?.trim() ? label : file.name;
+}
 
 /** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
 function assertDraftWritten(result: unknown) {
@@ -793,6 +802,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
       const uploadDetails = params?.uploadDetails;
+      if (uploadDetails) await this.forgetMissingNotes([uploadDetails]);
       if (uploadDetails?.savedNode) {
         return await this.finishSingleUpload(uploadDetails, params);
       }
@@ -842,9 +852,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         id,
         contentType,
         file: fileId,
-        label:
-          (isValidString(captureStore.label) ? captureStore.label : null) ??
-          file.name,
+        label: resolveFileTitle(captureStore.label, file),
         body: {},
         metadata: {
           ...metadata
@@ -895,10 +903,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     try {
       const text = await file.text();
       const { label, propertyValues } = this.get();
-      const title = details === "single" ? isValidString(label) : undefined;
       return this.saveMarkdownFromText(
         text,
-        title ?? file.name,
+        details === "single" ? resolveFileTitle(label, file) : file.name,
         details ? (propertyValues ?? []) : undefined
       );
     } catch (e: any) {
@@ -1015,6 +1022,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   ) {
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
+      if (params?.saveUploadDetails) await this.forgetMissingNotes(files);
       if (
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
@@ -1127,7 +1135,33 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  /** Completes missing or edited details without replaying accepted writes. */
+  /**
+   * Forgets notes that were deleted or trashed since an earlier save, so this
+   * save stores their files as new notes with everything entered. Throws
+   * {@link NoteNotStoredError} when the store cannot tell.
+   */
+  private async forgetMissingNotes(files: PhoneUploadFile[]) {
+    for (const file of files) {
+      if (!file.savedNode) continue;
+      try {
+        const { data } = await datafn.node.query({
+          filters: { id: file.savedNode.id },
+          limit: 1,
+          metadata: { includeArchived: true }
+        });
+        if (data.length > 0) continue;
+      } catch (error) {
+        throw new NoteNotStoredError(error);
+      }
+      file.savedNode = undefined;
+      file.savedUploadRelations = undefined;
+    }
+  }
+
+  /**
+   * Completes missing or edited details without replaying accepted writes, and
+   * takes back links that an earlier save wrote and the form no longer has.
+   */
   private async saveUploadDetails(
     files: PhoneUploadFile[],
     mode: "single" | "multiple"
@@ -1148,7 +1182,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       const node = file.savedNode;
       if (!node) continue;
       if (mode === "single") {
-        const title = isValidString(label) ?? file.file.name;
+        const title = resolveFileTitle(label, file.file);
         if (title !== node.label) {
           const saved = await writeDetail(() =>
             datafn.node.mutate({
@@ -1165,10 +1199,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       const saveRelation = async (
         key: string,
         payload: string,
-        write: () => Promise<unknown>
+        write: () => Promise<unknown>,
+        takeBack?: () => Promise<unknown>
       ) => {
-        if (accepted.get(key) === payload) return;
-        if (await writeDetail(write)) accepted.set(key, payload);
+        if (accepted.get(key)?.payload === payload) return;
+        if (await writeDetail(write)) accepted.set(key, { payload, takeBack });
       };
       for (const property of propertyValues) {
         await saveRelation(
@@ -1181,14 +1216,24 @@ export class ActiveCaptureStore extends ActiveResourceStore<
             )
         );
       }
-      for (const link of links) {
-        if (mode === "multiple" && link.from !== "root") continue;
-        const record = this.resolveContentLink(link, node.id);
-        if (mode === "multiple") record.location = undefined;
+      const records = links
+        .filter((link) => mode === "single" || link.from === "root")
+        .map((link) => {
+          const record = this.resolveContentLink(link, node.id);
+          if (mode === "multiple") record.location = undefined;
+          const key = JSON.stringify([record.in, record.out, record.linkType]);
+          return { key, record };
+        });
+      for (const [key, { takeBack }] of accepted) {
+        if (!takeBack || records.some((entry) => entry.key === key)) continue;
+        if (await writeDetail(takeBack)) accepted.delete(key);
+      }
+      for (const { key, record } of records) {
         await saveRelation(
-          JSON.stringify(["link", record.in, record.out]),
-          JSON.stringify([record.linkType, record.location, record.tags]),
-          () => persistContentLinks([record])
+          key,
+          JSON.stringify([record.location, record.tags]),
+          () => persistContentLinks([record]),
+          () => removeContentLink(record)
         );
       }
     }

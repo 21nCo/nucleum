@@ -464,17 +464,20 @@ describe("the capture area of the Memotron phone home", () => {
         await store.directLink({ id, contentType: NodeType.NODULAR_MARKDOWN } as INodeThumb);
       }
       const refusal = { ok: false, error: "Test refusal" } as never;
+      let isRefusing = true;
       if (refusedRelation === "propertyValues") {
         vi.spyOn(capturePersistence, "persistCapturedNodeRelations")
           .mockResolvedValueOnce(refusal);
       } else {
         const target = refusedRelation === "collections" ? "collection:fake" : "node:retried-link";
         vi.spyOn(capturePersistence, "persistContentLinks")
-          .mockImplementationOnce(async (entries = []) => {
+          .mockImplementation(async (entries = []) => {
+            const isRefused = (link: { out: string }) =>
+              isRefusing && link.out === target;
             const accepted = await persistence.persistContentLinks(
-              entries.filter((link) => link.out !== target)
+              entries.filter((link) => !isRefused(link))
             );
-            return [...accepted, refusal];
+            return entries.some(isRefused) ? [...accepted, refusal] : accepted;
           });
       }
 
@@ -508,6 +511,23 @@ describe("the capture area of the Memotron phone home", () => {
         (file) => file.savedNode!.id
       );
 
+      const readRelations = (id: string) =>
+        datafn.node.select(id, {
+          select: ["id", "links.#", "collections.#", "propertyValues.#"]
+        });
+      const isRefused = (relation: string) => relation === refusedRelation;
+      for (const id of ids) {
+        const node = await readRelations(id);
+        expect(node?.links ?? []).toHaveLength(isRefused("links") ? 1 : 2);
+        expect(node?.collections ?? []).toHaveLength(
+          isRefused("collections") ? 0 : 1
+        );
+        expect(node?.propertyValues ?? []).toHaveLength(
+          isRefused("propertyValues") ? 0 : 1
+        );
+      }
+
+      isRefusing = false;
       await fireEvent.click(retry);
       await findByText("Select file");
 
@@ -515,10 +535,7 @@ describe("the capture area of the Memotron phone home", () => {
       expect(insertNodes).toHaveBeenCalledTimes(names.length);
       expect(removeDraft).toHaveBeenCalledOnce();
       for (const id of ids) {
-        const node = await datafn.node.select(id, {
-          select: ["id", "links.#", "collections.#", "propertyValues.#"]
-        });
-        expect(node).toMatchObject({
+        expect(await readRelations(id)).toMatchObject({
           links: [expect.anything(), expect.anything()],
           collections: [expect.anything()],
           propertyValues: [expect.anything()]
@@ -728,4 +745,156 @@ describe("the capture area of the Memotron phone home", () => {
     }
   );
 
+  it.each([{ names: ["one.pdf"] }, { names: ["one.md", "two.pdf"] }])(
+    "takes back a link and a collection removed from the form after a partly refused save of $names",
+    async ({ names }) => {
+      const { ids, store, save, allowLink, findByText } =
+        await openUploadWithRefusedLink(names);
+      const relations = { select: ["id", "links.#", "collections.#"] };
+      for (const id of ids) {
+        expect(await datafn.node.select(id, relations)).toMatchObject({
+          links: [expect.anything()],
+          collections: [expect.anything()]
+        });
+      }
+      store.removeDLink("node:retained-link");
+      store.removeDLink("collection:fake");
+
+      allowLink();
+      await save();
+      await findByText("Select file");
+
+      for (const id of ids) {
+        const node = await datafn.node.select(id, relations);
+        expect(node?.collections ?? []).toEqual([]);
+        expect(node?.links).toEqual([
+          expect.objectContaining({ to: "node:retried-link" })
+        ]);
+      }
+      expect(insertNodes).toHaveBeenCalledTimes(names.length);
+    }
+  );
+
+  it.each([
+    { how: "deleted", operation: "delete", names: ["one.pdf"] },
+    { how: "trashed", operation: "trash", names: ["one.md"] },
+    { how: "deleted", operation: "delete", names: ["one.pdf", "two.pdf"] }
+  ] as const)(
+    "saves $names as new notes when the saved ones were $how",
+    async ({ operation, names }) => {
+      const { container, ids, save, allowLink, findByText } =
+        await openUploadWithRefusedLink([...names]);
+      const input = container.querySelector<HTMLElement>("#capture-title")!;
+      input.textContent = "Corrected title";
+      await fireEvent.keyUp(input, { key: "e" });
+      for (const id of ids) await datafn.node.mutate({ operation, id });
+
+      allowLink();
+      await save();
+      await findByText("Select file");
+
+      const newIds = insertNodes.mock.calls
+        .slice(-names.length)
+        .map(([nodes]) => [nodes].flat()[0].id);
+      for (const [index, id] of newIds.entries()) {
+        expect(ids).not.toContain(id);
+        expect(
+          await datafn.node.select(id, {
+            select: [
+              "label",
+              "contentType",
+              "links.#",
+              "collections.#",
+              "propertyValues.#"
+            ]
+          })
+        ).toMatchObject({
+          label: names.length === 1 ? "Corrected title" : names[index],
+          contentType: names[index].endsWith(".md")
+            ? NodeType.NODULAR_MARKDOWN
+            : NodeType.PDF,
+          links: [expect.anything(), expect.anything()],
+          collections: [expect.anything()],
+          propertyValues: [expect.anything(), expect.anything()]
+        });
+      }
+      for (const id of ids) {
+        const { data } = await datafn.node.query({ filters: { id } });
+        expect(data).toEqual([]);
+      }
+    }
+  );
+
+  it("keeps the saved note when it was only archived", async () => {
+    const { ids, save, allowLink, findByText } =
+      await openUploadWithRefusedLink(["one.pdf"]);
+    await datafn.node.mutate({ operation: "archive", id: ids[0] });
+
+    allowLink();
+    await save();
+    await findByText("Select file");
+
+    expect(insertNodes).toHaveBeenCalledOnce();
+    const { data } = await datafn.node.query({
+      filters: { id: ids[0] },
+      select: ["id", "links.#"],
+      metadata: { includeArchived: true }
+    });
+    expect(data).toMatchObject([
+      { links: [expect.anything(), expect.anything()] }
+    ]);
+  });
+
+  const typedTitles = ["0", "false", "None"].flatMap((title) =>
+    ["one.pdf", "one.md"].map((name) => ({ title, name }))
+  );
+
+  it.each(typedTitles)(
+    "saves $name with the title $title",
+    async ({ title, name }) => {
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      const { container, findByText } = await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      const input = container.querySelector<HTMLElement>("#capture-title")!;
+      input.textContent = title;
+      await fireEvent.keyUp(input, { key: "e" });
+
+      const type = name.endsWith(".md") ? "text/markdown" : "application/pdf";
+      const file = Object.assign(new File(["Example"], name, { type }), {
+        text: async () => "Example"
+      });
+      await store.saveFile(file, undefined, {
+        uploadDetails: {
+          file,
+          contentType: name.endsWith(".md")
+            ? NodeType.NODULAR_MARKDOWN
+            : NodeType.PDF
+        }
+      });
+      await findByText("Select file");
+
+      expect(savedNodes()[0]).toMatchObject({ label: title });
+    }
+  );
+
+  it.each(typedTitles)(
+    "corrects the title of the saved $name to $title",
+    async ({ title, name }) => {
+      const { container, ids, save, allowLink, findByText } =
+        await openUploadWithRefusedLink([name]);
+      const input = container.querySelector<HTMLElement>("#capture-title")!;
+      input.textContent = title;
+      await fireEvent.keyUp(input, { key: "e" });
+
+      allowLink();
+      await save();
+      await findByText("Select file");
+
+      expect(
+        await datafn.node.select(ids[0], { select: ["label"] })
+      ).toMatchObject({ label: title });
+    }
+  );
 });
