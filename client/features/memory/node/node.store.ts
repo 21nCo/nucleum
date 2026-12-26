@@ -418,9 +418,11 @@ export class ActiveNodeStore extends CollectibleStore<
 
   /**
    * Lets a title typed in the note's own title, which saves by itself, replace
-   * one left unconfirmed in another field, also as the title Cancel restores.
+   * one left unconfirmed in another field or waiting to be saved, also as the
+   * title Cancel restores.
    */
   replaceTitleDraft(label: string) {
+    resolveTitleSaveQueue(this.id.toString()).skipWaiting();
     const node = this.get();
     if (!node?.isInEditMode) return;
     delete node.titleDraft;

@@ -14,6 +14,8 @@ export type TitleSaveQueue = {
     next: string,
     save: (label: string) => Promise<unknown>
   ): { save: Promise<unknown>; sequence: number };
+  /** Skips the saves not started yet, for a newer title saved outside the queue. */
+  skipWaiting(): void;
   /** Whether the save at `sequence` is the last one submitted. */
   isLatest(sequence: number): boolean;
   /** Position of the last submitted save, or 0 before any. */
@@ -42,6 +44,7 @@ function createTitleSaveQueue(): TitleSaveQueue {
   let saves: Promise<unknown> = Promise.resolve();
   let queued = 0;
   let sequence = 0;
+  let skippedUpTo = 0;
   let submitted: string | undefined;
   let latestSave: Promise<unknown> | undefined;
   let session = 0;
@@ -51,7 +54,9 @@ function createTitleSaveQueue(): TitleSaveQueue {
       submitted = next;
       let start: (() => void) | undefined;
       const pending = queued
-        ? saves.then(() => save(next))
+        ? saves.then(() =>
+            position > skippedUpTo ? save(next) : undefined
+          )
         : new Promise<unknown>((resolve, reject) => {
             start = () => {
               try {
@@ -73,6 +78,10 @@ function createTitleSaveQueue(): TitleSaveQueue {
         });
       start?.();
       return { save: pending, sequence: position };
+    },
+    skipWaiting() {
+      skippedUpTo = sequence;
+      submitted = undefined;
     },
     isLatest(position) {
       return position === sequence;

@@ -731,4 +731,25 @@ describe("Renaming a media item in its title field", () => {
     await save;
     expect(store.get().label).toBe("Note title");
   });
+
+  it.each([false, true])("keeps a title typed in the note itself over older titles waiting to be saved (rename cancelled: %s)", async (isCancelled) => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "First title");
+    const settle = holdSave();
+    const closing = close();
+    await waitFor(() => expect(savedLabels()).toEqual(["First title"]));
+    if (isCancelled) await cancel(panel);
+    else {
+      await type(panel, "Second title");
+      store.toggleEditMode(false);
+    }
+    panel.unmount();
+    typeInNote("Note title");
+    settle();
+    await closing;
+    await savesSettled();
+    expect(store.get().label).toBe("Note title");
+    expect(savedLabels()).toEqual(["First title"]);
+  });
 });
