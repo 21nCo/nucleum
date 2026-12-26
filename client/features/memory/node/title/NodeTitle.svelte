@@ -85,7 +85,8 @@
   }
 
   /**
-   * Saves the shared draft, whichever field edited it. A finish that outlives
+   * Saves the shared draft, whichever field edited it, or else the title the
+   * field shows, which a failed restore leaves different from the stored one. A finish that outlives
    * its editing session must leave the next session alone.
    */
   async function saveOpenTitle(close = false) {
@@ -95,7 +96,7 @@
     const isCurrent = () =>
       isFieldOpen && queue === titleQueue && queue.session === session;
     while (isCurrent()) {
-      const next = node.titleDraft ?? resolveTitle();
+      const next = node.titleDraft ?? draft;
       try {
         await saveTitle(next);
       } catch (error) {
@@ -106,7 +107,7 @@
         }
         return false;
       }
-      if (isCurrent() && next === (node.titleDraft ?? resolveTitle())) {
+      if (isCurrent() && next === (node.titleDraft ?? draft)) {
         if (close) propagateEditModeChange(false);
         return true;
       }

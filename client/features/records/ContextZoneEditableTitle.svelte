@@ -9,12 +9,16 @@
   export type EditableTitleStore = Readable<{
     label?: string;
     isInEditMode?: boolean;
+    /** Title from before the rename, which cancelling a taken over draft restores. */
+    labelBeforeEdit?: string;
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
     /** Title typed in a body field this title replaces, not saved yet. */
     takeTitleDraft?(): string | undefined;
+    /** Saves a title without reopening the editor when the save fails. */
+    saveTitle?(label: string): Promise<unknown>;
   };
 </script>
 
@@ -76,6 +80,8 @@
   let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
+  /** Title Cancel restores, set only when this editor took over a typed one. */
+  let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
@@ -89,6 +95,8 @@
     untrack(() => {
       const typed = store.takeTitleDraft?.();
       draft = typed ?? $store.label ?? "";
+      originalLabel =
+        typed === undefined ? undefined : $store.labelBeforeEdit ?? "";
       isCancelled = false;
       isDirty = typed !== undefined;
       void tick().then(() => inputRef?.select());
@@ -241,9 +249,21 @@
     };
   }
 
+  /** Restores the title from before a rename taken over from a body field. */
+  function restoreOriginalLabel() {
+    if (originalLabel === undefined || originalLabel === resolveLatestLabel())
+      return;
+    queue
+      .submit(originalLabel, (label) =>
+        store.saveTitle ? store.saveTitle(label) : store.modify({ label })
+      )
+      .save.catch(reportSaveFailure);
+  }
+
   function cancel() {
     isCancelled = true;
     queue.endSession();
+    restoreOriginalLabel();
     store.toggleEditMode(false);
   }
 

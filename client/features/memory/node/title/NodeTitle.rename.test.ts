@@ -367,4 +367,59 @@ describe("Renaming a media item in its title field", () => {
     expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false });
     expect(mutate).not.toHaveBeenCalled();
   });
+
+  it("restores the stored title on Cancel in the top bar while the field's save is pending", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Moved title");
+    let finishSave = () => {};
+    mutate.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSave = () => resolve({});
+      })
+    );
+    const closing = close();
+    await waitFor(() => expect(savedLabels()).toEqual(["Moved title"]));
+    panel.unmount();
+
+    const topBar = showTopBarTitle();
+    await waitFor(async () =>
+      expect((await field(topBar)).value).toBe("Moved title")
+    );
+    await cancel(topBar);
+    finishSave();
+    await closing;
+    await waitFor(() => expect(savedLabels()).toEqual(["Moved title", STORED]));
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+  });
+
+  it.each(["Enter", "Save"])("sends the shown title on %s after a restore failed in a reopened field", async (confirm) => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Cancelled title");
+    await store.saveTitle("Cancelled title");
+    let failRestore = () => {};
+    mutate.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        failRestore = () => reject(new Error("Fake failure"));
+      })
+    );
+    await cancel(panel);
+    startTitleRename(NODE_ID);
+    const input = await field(panel);
+    expect(input.value).toBe(STORED);
+    failRestore();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(store.get().label).toBe("Cancelled title");
+    expect(input.value).toBe(STORED);
+
+    if (confirm === "Enter") await fireEvent.keyDown(input, { key: "Enter" });
+    else await fireEvent.click(await panel.findByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+    expect(savedLabels()).toEqual(["Cancelled title", STORED, STORED]);
+  });
 });
