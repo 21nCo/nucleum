@@ -1,5 +1,4 @@
 export const FONT_FAMILIES = [
-  "Twenty One Native",
   "Space+Grotesk:wght@300..700",
   "Hanken+Grotesk:ital,wght@0,100..900;1,100..900",
   "Sen:wght@400..800",
@@ -41,11 +40,3 @@ export const FONT_FAMILIES = [
   "Albert+Sans:ital,wght@0,100..900;1,100..900",
   "Urbanist:ital,wght@0,100..900;1,100..900"
 ];
-
-export function generateGoogleFontsUrl(): string {
-  const baseUrl = "https://fonts.googleapis.com/css2";
-  const familyParams = FONT_FAMILIES.map((family) => `family=${family}`).join(
-    "&"
-  );
-  return `${baseUrl}?${familyParams}&display=swap`;
-}

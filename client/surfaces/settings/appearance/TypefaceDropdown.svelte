@@ -2,6 +2,8 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import Badge from "@21n/ui/elements/text/Badge.svelte";
+  import { intersection } from "@21n/ui/actions/intersection.action";
+  import { requestTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
 
   type FontOption = {
     label: string;
@@ -36,6 +38,7 @@
 >
   {#each fontOptions as font}
     <button
+      use:intersection={{ callback: () => requestTypeface(font.value) }}
       class={cn(
         "w-full text-left px-3 py-2 flex justify-between items-center",
         {
@@ -45,7 +48,7 @@
           "font-[401]": font.value === "Space Grotesk"
         }
       )}
-      style="font-family: '{font.value}'"
+      style="font-family: '{font.value}', var(--fontFamily-sans-0, system-ui), sans-serif"
       onclick={() => handleSelect(font.value)}
       role="option"
       aria-selected={font.value === currentValue}

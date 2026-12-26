@@ -58,7 +58,7 @@ function appendStylesheet(url: string, marker: string, fontValue: string) {
  * address stays recorded after a failure, so avatars add no request of their
  * own while the retry waits.
  */
-function ensureStylesheet(url: string, marker: string, fontValue: string) {
+export function ensureStylesheet(url: string, marker: string, fontValue: string) {
   if (requested.has(url) || typeof document === "undefined") return;
   requested.add(url);
   appendStylesheet(url, marker, fontValue);

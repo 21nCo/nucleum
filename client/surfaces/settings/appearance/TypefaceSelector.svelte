@@ -6,6 +6,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import TypefaceDropdown from "@nucleum/surfaces/settings/appearance/TypefaceDropdown.svelte";
   import FormControlLabel from "@21n/ui/elements/text/formLabel/FormControlLabel.svelte";
+  import { requestTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
 
   let {
     value,
@@ -101,6 +102,10 @@
       fontOptions[0];
   });
 
+  $effect(() => {
+    requestTypeface(selectedFont.value);
+  });
+
   /**
    * Handle change event from popover action
    * popover.action.ts dispatches a change event with detail.open when the popover visibility changes
@@ -142,7 +147,9 @@
     aria-haspopup="listbox"
     aria-expanded={isOpen}
   >
-    <span style="font-family: '{selectedFont.value}'">
+    <span
+      style="font-family: '{selectedFont.value}', var(--fontFamily-sans-0, system-ui), sans-serif"
+    >
       {selectedFont.label}
     </span>
     <Icon icon={isOpen ? "chevron-up" : "chevron-down"} size={Size.sm} />
