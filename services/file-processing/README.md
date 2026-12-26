@@ -76,7 +76,16 @@ container with:
   every host is loopback; the Durable Object
   applies the same rule
   (`@21n/file-processing/postgres-url`) and refuses to start the container
-  otherwise.
+  otherwise;
+- on dev only, `FILEFN_DATABASE_ROOT_CA_PEM` and `FILEFN_DEPLOY_ENVIRONMENT=dev`:
+  the certificate authority pinned for the region's database, from the Worker's
+  `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` (the `AUTHFN_<REGION>_ROOT_CA_PEM`
+  variable of the `dev` GitHub environment). The dev databases present a
+  certificate for `localhost` signed by an authority of their own. With the
+  variable set, the container always uses TLS, trusts only that authority and
+  requires the certificate to name `localhost`; the URL's TLS mode no longer
+  counts. In any other environment the variable stops the start. Without it
+  the rule above applies, on dev too.
 
 The image sets `FILEFN_DATABASE`, `FILEFN_NAMESPACE=filefn`,
 `FILEFN_PROCESSING_MAX_RETRIES=3` (the consumer's `max_retries`) and

@@ -1,0 +1,251 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createSecureContext, TLSSocket } from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { openFileFnDatabase } from '../../../file-processing/src/postgres.mjs';
+import * as filefnSchema from '../db/generated/filefn/filefn-schema.js';
+import { findDocker, run, startDisposablePostgres, waitUntil, type DisposablePostgres } from '../testing/disposable-postgres.js';
+import { resolveFileProcessingContainerEnv } from './processing.js';
+
+interface Certificate {
+  name: string;
+  cert: string;
+  key: string;
+}
+
+const directory = mkdtempSync(path.join(tmpdir(), 'nucleum-database-ca-test-'));
+const authorities: Record<string, string> = {};
+const certificates: Record<string, Certificate> = {};
+const NEW_KEY = ['-newkey', 'rsa:2048', '-nodes', '-sha256'];
+
+function openssl(...args: string[]) {
+  run('openssl', args, { cwd: directory });
+}
+
+function createAuthority(name: string) {
+  openssl('req', '-x509', ...NEW_KEY, '-days', '1', '-subj', '/CN=root-ca', '-keyout', `${name}.key`, '-out', `${name}.crt`);
+  authorities[name] = readFileSync(path.join(directory, `${name}.crt`), 'utf8');
+}
+
+function createCertificate(name: string, authority: string, host: string) {
+  writeFileSync(path.join(directory, `${name}.ext`), `subjectAltName=DNS:${host}\n`);
+  openssl('req', '-new', ...NEW_KEY, '-subj', `/CN=${host}`, '-keyout', `${name}.key`, '-out', `${name}.csr`);
+  openssl(
+    'x509', '-req', '-sha256', '-days', '1', '-in', `${name}.csr`, '-CA', `${authority}.crt`, '-CAkey', `${authority}.key`,
+    '-CAcreateserial', '-extfile', `${name}.ext`, '-out', `${name}.crt`
+  );
+  const read = (extension: string) => readFileSync(path.join(directory, `${name}.${extension}`), 'utf8');
+  certificates[name] = { name, cert: read('crt'), key: read('key') };
+}
+
+beforeAll(() => {
+  createAuthority('pinned');
+  createAuthority('other');
+  createCertificate('localhost', 'pinned', 'localhost');
+  createCertificate('renamed', 'pinned', 'db.example');
+});
+
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+/** Reads the files table through the container's own client, with `authority` pinned. */
+async function readFiles(url: string, authority: string) {
+  const database = openFileFnDatabase(
+    { FILEFN_DATABASE_URL: url, FILEFN_DATABASE_ROOT_CA_PEM: authorities[authority], FILEFN_DEPLOY_ENVIRONMENT: 'dev' },
+    filefnSchema
+  );
+  try {
+    return await database.findMany({ model: 'files', where: [] });
+  } finally {
+    await database.close();
+  }
+}
+
+/** The messages and codes of an error and its causes. */
+function reasons(error: unknown): string {
+  const { message, code, cause } = error as Error & { code?: string };
+  return [code, message, cause ? reasons(cause) : ''].join(' ');
+}
+
+const REFUSED: Array<[string, string | null, string, RegExp]> = [
+  ['a certificate of another authority', 'localhost', 'other', /SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_SIGNATURE_FAILURE/],
+  ['a certificate for another name', 'renamed', 'pinned', /ERR_TLS_CERT_ALTNAME_INVALID/],
+  ['a connection without TLS', null, 'pinned', /ERR_SSL|ECONNRESET|CONNECTION_CLOSED/]
+];
+
+const REACHED = 'handshake server reached';
+
+/**
+ * A server that speaks only the start of the Postgres protocol: it answers the
+ * TLS request (`S` with a certificate, `N` without) and then ends any session
+ * whose startup message arrives with the error `REACHED`.
+ */
+async function startHandshakeServer(certificate: Certificate | null) {
+  const sessions: Array<'tls' | 'plaintext'> = [];
+  const answer = (socket: Socket, kind: 'tls' | 'plaintext') =>
+    socket.once('data', (data) => {
+      if (data.length < 8 || data.readInt32BE(4) !== 196608) {
+        socket.destroy();
+        return;
+      }
+      sessions.push(kind);
+      const fields = Buffer.from(`SFATAL\0C28000\0M${REACHED}\0\0`);
+      const header = Buffer.from([0x45, 0, 0, 0, 0]);
+      header.writeInt32BE(fields.length + 4, 1);
+      socket.end(Buffer.concat([header, fields]));
+    });
+  const server: Server = createServer((socket) => {
+    socket.on('error', () => undefined);
+    socket.once('data', () => {
+      if (!certificate) {
+        socket.write('N');
+        answer(socket, 'plaintext');
+        return;
+      }
+      const secure = new TLSSocket(socket, { isServer: true, secureContext: createSecureContext(certificate) });
+      secure.on('error', () => undefined);
+      answer(secure, 'tls');
+      socket.write('S');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  return {
+    url: `postgres://127.0.0.1:${port}/files?sslmode=disable`,
+    sessions,
+    close: () => new Promise((resolve) => server.close(resolve))
+  };
+}
+
+describe('pinned database authority: TLS handshake', () => {
+  it('sends its startup message over TLS to a localhost certificate of the pinned authority', async () => {
+    const server = await startHandshakeServer(certificates.localhost);
+    const error = await readFiles(server.url, 'pinned').catch(reasons);
+    await server.close();
+    expect(error).toContain(REACHED);
+    expect(server.sessions).toEqual(['tls']);
+  });
+
+  it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
+    const server = await startHandshakeServer(certificate ? certificates[certificate] : null);
+    const error = await readFiles(server.url, authority).catch(reasons);
+    await server.close();
+    expect(error).toMatch(reason);
+    expect(server.sessions).toEqual([]);
+  });
+});
+
+const docker = findDocker();
+const dockerRuns = docker !== undefined && spawnSync(docker, ['info'], { stdio: 'ignore', timeout: 20_000 }).status === 0;
+
+describe.skipIf(!dockerRuns)('pinned database authority: PostgreSQL in Docker', () => {
+  let postgres: DisposablePostgres;
+
+  /** Restarts TLS with `certificate`, or turns it off, and waits until new sessions see it. */
+  async function serve(certificate: Certificate | null) {
+    const setting = certificate ? 'ssl_cert_file' : 'ssl';
+    const value = certificate ? `/tmp/${certificate.name}.crt` : 'off';
+    if (certificate) {
+      for (const [extension, input] of [['crt', certificate.cert], ['key', certificate.key]]) {
+        const file = `/tmp/${certificate.name}.${extension}`;
+        run(postgres.docker, ['exec', '-i', '-u', 'postgres', postgres.container, 'sh', '-c', `umask 077; cat > ${file}`], { input });
+      }
+      postgres.sql('postgres', `ALTER SYSTEM SET ssl_cert_file = '${value}'`);
+      postgres.sql('postgres', `ALTER SYSTEM SET ssl_key_file = '/tmp/${certificate.name}.key'`);
+    }
+    postgres.sql('postgres', `ALTER SYSTEM SET ssl = ${certificate ? 'on' : 'off'}`);
+    postgres.sql('postgres', 'SELECT pg_reload_conf()');
+    expect(await waitUntil(() => postgres.sql('postgres', `SHOW ${setting}`) === value, 40)).toBe(true);
+  }
+
+  beforeAll(async () => {
+    postgres = await startDisposablePostgres();
+    const migrations = fileURLToPath(new URL('../../drizzle/filefn/', import.meta.url));
+    for (const file of readdirSync(migrations).filter((name) => name.endsWith('.sql')).sort()) {
+      postgres.sql('postgres', readFileSync(path.join(migrations, file), 'utf8'));
+    }
+  }, 120_000);
+
+  afterAll(() => postgres?.stop());
+
+  it('reads the files table with the authority of the database pinned', async () => {
+    await serve(certificates.localhost);
+    expect(await readFiles(postgres.url('postgres'), 'pinned')).toEqual([]);
+  }, 30_000);
+
+  it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
+    await serve(certificate ? certificates[certificate] : null);
+    expect(await readFiles(postgres.url('postgres'), authority).catch(reasons)).toMatch(reason);
+  }, 30_000);
+});
+
+describe('pinned database authority: where it applies', () => {
+  const PEM = 'not a real certificate';
+  const URL_WITHOUT_TLS = 'postgres://db.example/files';
+  const storage = ['ACCOUNT_ID', 'ACCESS_KEY_ID', 'SECRET_ACCESS_KEY', 'BUCKET'].map((name) => [`FILEFN_R2_${name}`, 'test']);
+  const workerEnv = { ...Object.fromEntries(storage), FILEFN_PROCESSING_DATABASE_URL: URL_WITHOUT_TLS };
+  const resolve = (env: Record<string, string>) => resolveFileProcessingContainerEnv({ ...workerEnv, ...env }, 'useast');
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is passed to the container on dev', async () => {
+    expect(
+      await resolve({ FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM: PEM, FILEFN_PROCESSING_DEPLOY_ENVIRONMENT: 'dev' })
+    ).toMatchObject({ FILEFN_DATABASE_ROOT_CA_PEM: PEM, FILEFN_DEPLOY_ENVIRONMENT: 'dev' });
+  });
+
+  it.each(['pre', 'live', ''])('stops the Worker and the container when the environment is "%s"', async (environment) => {
+    const reason = /pinned database certificate authority is allowed only in the dev environment/;
+    await expect(
+      resolve({ FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM: PEM, FILEFN_PROCESSING_DEPLOY_ENVIRONMENT: environment })
+    ).rejects.toThrow(reason);
+    expect(() =>
+      openFileFnDatabase(
+        { FILEFN_DATABASE_URL: URL_WITHOUT_TLS, FILEFN_DATABASE_ROOT_CA_PEM: PEM, FILEFN_DEPLOY_ENVIRONMENT: environment },
+        filefnSchema
+      )
+    ).toThrow(reason);
+  });
+
+  it('keeps the certificate rule on dev without one', async () => {
+    const reason = /must use sslmode=verify-full/;
+    await expect(resolve({ FILEFN_PROCESSING_DEPLOY_ENVIRONMENT: 'dev' })).rejects.toThrow(reason);
+    expect(() =>
+      openFileFnDatabase({ FILEFN_DATABASE_URL: URL_WITHOUT_TLS, FILEFN_DEPLOY_ENVIRONMENT: 'dev' }, filefnSchema)
+    ).toThrow(reason);
+  });
+
+  it('is rendered for dev regions with a container only, each with its own', async () => {
+    const service = new URL('../../', import.meta.url);
+    const { renderConfig } = await import(new URL('scripts/wrangler-config.mjs', service).href);
+    const config = JSON.parse(readFileSync(new URL('config/environments.json', service), 'utf8'));
+    const render = (environment: string, mode: string): string => {
+      const changed = structuredClone(config);
+      changed.environments[environment].fileProcessingMode = mode;
+      return renderConfig(changed, environment);
+    };
+    const cases = ['dev', 'pre', 'live', 'local'].flatMap((environment) =>
+      ['local', 'remote', 'both'].map((mode) => [environment, mode] as const)
+    );
+    const regions = ['insouth', 'useast', 'euwest'];
+    for (const region of regions) vi.stubEnv(`AUTHFN_${region.toUpperCase()}_ROOT_CA_PEM`, '');
+    const before = cases.map((args) => render(...args));
+    for (const region of regions) vi.stubEnv(`AUTHFN_${region.toUpperCase()}_ROOT_CA_PEM`, `${region}\nauthority\n`);
+
+    cases.forEach(([environment, mode], index) => {
+      const rendered = render(environment, mode);
+      if (environment !== 'dev' || mode === 'local') {
+        expect(rendered, `${environment} ${mode}`).toBe(before[index]);
+        return;
+      }
+      for (const region of regions) {
+        const vars = rendered.split(`[env.dev-${region}.vars]`)[1].split('\n\n')[0];
+        expect(vars).toContain(`FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM = "${region}\\nauthority"`);
+        expect(vars).toContain('FILEFN_PROCESSING_DEPLOY_ENVIRONMENT = "dev"');
+      }
+    });
+  });
+});

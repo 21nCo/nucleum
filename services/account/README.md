@@ -188,7 +188,15 @@ In `remote` and `both` modes each regional Worker gets:
   `FILEFN_PROCESSING_DATABASE_URL` Secrets Store binding
   (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`), a URL
   with the exact lowercase `sslmode=verify-full`, `ssl=verify-full` or
-  `sslrootcert=system`.
+  `sslrootcert=system`;
+- on dev only, when the region's `AUTHFN_<REGION>_ROOT_CA_PEM` variable is set
+  on the `dev` GitHub environment, that certificate authority as the
+  `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` var, with
+  `FILEFN_PROCESSING_DEPLOY_ENVIRONMENT=dev`. The container then checks the
+  database certificate against exactly that authority and the name
+  `localhost`, whatever TLS mode the URL names. Without it the rule above
+  applies on dev too. Pre and live never render it, and a Worker that has it
+  without the dev marker refuses to start the container.
 
 Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base
