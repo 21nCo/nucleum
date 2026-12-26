@@ -143,6 +143,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
       cookie: { domain: cookieDomain(envConfig, domain) }
     }))
   );
+  const totpEnrollment = totpEnrollmentSettings(config, environment);
   const corsOrigins = webOrigins(config, environment, envConfig, options);
   const oauthReturnTo = [...corsOrigins, ...(config.nativeOAuthSchemes ?? [])];
   const oauthRedirectUris = ['google', 'apple'].map((provider) => [
@@ -169,6 +170,8 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('AUTHFN_CACHE_PREFIX', envConfig.cachePrefix),
     kv('AUTHFN_COOKIE_PREFIX', envConfig.cookiePrefix ?? config.cookiePrefix),
     kv('AUTHFN_COOKIE_SECURE', 'true'),
+    kv('AUTHFN_TOTP_ENROLLMENT_OPEN', String(totpEnrollment.open)),
+    kv('AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS', totpEnrollment.testAccountIds.join(',')),
     kv('ACCOUNT_LATENCY_DEBUG', String(envConfig.latencyDebug === true)),
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
@@ -288,6 +291,25 @@ export function fileProcessingMode(config, environment) {
     throw new Error(`${environment}: fileProcessingMode must be one of ${FILE_PROCESSING_MODES.join(', ')}, got ${JSON.stringify(mode)}`);
   }
   return mode;
+}
+
+/**
+ * The settings for who may enroll an authenticator in an environment: everyone when
+ * `totpEnrollmentOpen` is true, otherwise only the accounts whose IDs
+ * `totpEnrollmentTestAccountIds` lists. Unset settings mean restricted with no
+ * test accounts. Any other `totpEnrollmentOpen` value throws, and so does an
+ * entry that is not a plain account ID, such as an email address.
+ */
+export function totpEnrollmentSettings(config, environment) {
+  const { totpEnrollmentOpen: open = false, totpEnrollmentTestAccountIds: testAccountIds = [] } =
+    readEnvironment(config, environment);
+  if (typeof open !== 'boolean') {
+    throw new Error(`${environment}: totpEnrollmentOpen must be true or false, got ${JSON.stringify(open)}`);
+  }
+  if (!Array.isArray(testAccountIds) || !testAccountIds.every((id) => typeof id === 'string' && /^[\w-]+$/.test(id))) {
+    throw new Error(`${environment}: totpEnrollmentTestAccountIds must be a list of account IDs`);
+  }
+  return { open, testAccountIds };
 }
 
 /** Names of a region's processing queue and its dead-letter queue. */
