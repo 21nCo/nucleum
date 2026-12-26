@@ -15,9 +15,8 @@ export type DiagnosticSection = {
 
 const MAX_VALUE_LENGTH = 300;
 /**
- * Sanitizing reads at most this many characters, so its patterns run in
- * bounded time on adversarial input. Longer text is cut at a word boundary,
- * which keeps a partial secret or address from reaching the report.
+ * The input limit before redaction. Longer text is cut at the last space
+ * within this limit. If the prefix contains no space, only the ellipsis remains.
  */
 export const MAX_SANITIZED_LENGTH = 1000;
 
@@ -27,20 +26,26 @@ const EMAIL_LOCAL_CHAR = /[\w.+-]/;
 const EMAIL_DOMAIN_PATTERN = /[\w-]+(?:\.[\w-]+)+/y;
 const BEARER_PATTERN = /\b(Bearer|Basic)\s+[^\s"',;]+/gi;
 const JWT_PATTERN = /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g;
+const SECRET_KEY_SUFFIX =
+  /token|secret|password|passwd|pwd|authorization|cookie|credentials?|session[_-]?id|signature|key/;
+const SECRET_VALUE = /"[^"]*"?|'[^']*'?|[^\s"',;&}\]]+/;
 /**
  * A secret-like key followed by its value, in query (`token=x`), label
  * (`token: x`) and JSON (`"access_token": "x"`) forms. Keys match in any
  * case and inside camelCase or snake_case names (`accessToken`, `api_key`).
  */
-const SECRET_FIELD_PATTERN =
-  /(["']?)\b([\w-]*?(?:token|secret|password|passwd|pwd|api[_-]?key|apikey|private[_-]?key|authorization|cookie|credentials?|session[_-]?id|signature|key))\1(\s*[:=]\s*)("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s"',;&}\]]+)/gi;
+const SECRET_FIELD_PATTERN = new RegExp(
+  String.raw`(["']?)\b([\w-]*?(?:${SECRET_KEY_SUFFIX.source}))\1(\s*[:=]\s*)(${SECRET_VALUE.source})`,
+  "gi"
+);
 /** Namespaced account or guest ids and the DataFn database names built from them. */
-const NAMESPACE_ID_PATTERN = /(?<![A-Za-z\d])(user|guest)[:_][\w-]{6,}/gi;
+const NAMESPACE_ID_PATTERN = /(?<![a-z\d])(user|guest)[:_][\w-]{6,}/gi;
 const DATAFN_DB_NAME_PATTERN = /\bnucleum-datafn-[\w-]+/gi;
 const MIN_IDENTIFIER_LENGTH = 4;
 
+/** Escapes syntax characters for a standalone RegExp pattern without Unicode mode. */
 function escapeRegExp(text: string) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(/[\\^$.*+?()[{|]/g, "\\$&");
 }
 
 function redactSecretField(
@@ -125,7 +130,7 @@ export function collectDiagnosticIdentifiers(): string[] {
   const identifiers: string[] = [];
   if (storageDbName) identifiers.push(storageDbName);
   if (namespace) {
-    identifiers.push(namespace, namespace.replace(/:/g, "_"));
+    identifiers.push(namespace, namespace.replaceAll(":", "_"));
     const id = namespace.slice(namespace.indexOf(":") + 1);
     if (id !== namespace) identifiers.push(id);
   }
@@ -201,6 +206,15 @@ const ERROR_CATEGORY_PATTERNS: [DiagnosticErrorSummary, RegExp][] = [
   ]
 ];
 
+function readErrorMessage(error: unknown): string | undefined {
+  if (typeof error === "string") return error;
+  if (typeof error !== "object" || error === null || !("message" in error)) {
+    return undefined;
+  }
+  const { message } = error;
+  if (typeof message === "string") return message;
+}
+
 /**
  * Summarizes a sync error as one of {@link DIAGNOSTIC_ERROR_SUMMARIES}. The
  * message is free text that can carry record content, account ids and
@@ -210,12 +224,8 @@ export function summarizeDiagnosticError(
   error: unknown
 ): DiagnosticErrorSummary {
   if (error === undefined || error === null || error === "") return "none";
-  const message =
-    typeof error === "string"
-      ? error
-      : typeof error === "object" && "message" in error
-        ? String((error as { message?: unknown }).message ?? "")
-        : "";
+  const message = readErrorMessage(error);
+  if (message === undefined) return "unknown error";
   for (const [summary, pattern] of ERROR_CATEGORY_PATTERNS) {
     if (pattern.test(message)) return summary;
   }
