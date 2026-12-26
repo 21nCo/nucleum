@@ -83,10 +83,7 @@
   let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
-  /**
-   * Title Cancel restores, set only when this editor took over a typed title
-   * or opened with one that is still being saved.
-   */
+  /** Title Cancel restores, set only when this editor took over a typed one. */
   let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
 
@@ -100,15 +97,10 @@
     if (!isEditing) return;
     untrack(() => {
       const typed = store.takeTitleDraft?.();
-      const stored = $store.label ?? "";
-      draft = typed ?? resolveLatestLabel() ?? stored;
+      draft = typed ?? $store.label ?? "";
       isCancelled = false;
-      isDirty = typed !== undefined || !!queue.resolveLatestSave();
-      const before = $store.labelBeforeEdit;
-      originalLabel =
-        typed !== undefined || (isDirty && draft === before)
-          ? before
-          : undefined;
+      isDirty = typed !== undefined;
+      originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
       void tick().then(() => inputRef?.select());
     });
   });

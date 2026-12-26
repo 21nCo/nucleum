@@ -9,11 +9,6 @@
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
   import { AlertType, type IInlineStatus } from "@nucleum/shared-state/notifications/notification.type";
   import ResourceInlineCloseButton from "@nucleum/shell/navigation/components/ResourceInlineCloseButton.svelte";
-  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
-  import {
-    finishEditMode,
-    registerEditModeFinisher
-  } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
   import view from "@21n/ui/environment/view.store";
   import {
@@ -47,32 +42,16 @@
   );
   let labelEditVal = $state($objective.label);
   let inputRef = $state<TextInput | undefined>(undefined);
-  /** Set while this field holds a typed name that is not saved yet. */
-  let isTyped = false;
 
   const objectiveId = $derived($objective.id);
-  const queue = $derived(resolveTitleSaveQueue(objectiveId.toString()));
   const isFieldOpen = $derived(
     !isTitleInContextZone && !!$objective.isInEditMode
   );
 
-  /**
-   * While the field is open, the menu's Rename returns to it and closing edit
-   * mode saves the typed name first.
-   */
+  /** While the field is open, the menu's Rename returns to it. */
   $effect(() => {
     if (!isFieldOpen || !objectiveId) return;
-    const titleQueue = queue;
-    const releases = [
-      registerTitleRenamer(objectiveId, () => void inputRef?.focus()),
-      registerEditModeFinisher(objectiveId.toString(), saveTypedName, {
-        isFirst: true
-      })
-    ];
-    return () => {
-      titleQueue.endSession();
-      for (const release of releases) release();
-    };
+    return registerTitleRenamer(objectiveId, () => void inputRef?.focus());
   });
 
   function resolveBreadcrumbs() {
@@ -90,46 +69,16 @@
     return parentItems;
   }
 
-  /** Saves the typed name behind the saves already queued. */
-  async function saveName() {
-    if (!isTyped) return;
-    const next = labelEditVal ?? "";
-    await (next === queue.resolveLatestLabel($objective.label ?? "")
-      ? queue.resolveLatestSave()
-      : queue.submit(next, (label) => objective.modify({ label })).save);
-    if (next === (labelEditVal ?? "")) isTyped = false;
-  }
-
-  /**
-   * Saves what was typed until nothing newer is left, and reports whether the
-   * field may close: not after a failed save, which keeps the typed name in
-   * it, or once this editing session was cancelled.
-   */
-  async function saveTypedName() {
-    const titleQueue = queue;
-    const session = titleQueue.session;
-    while (isTyped) {
-      try {
-        await saveName();
-      } catch {
-        status = {
-          message: "Failed to save objective name",
-          type: AlertType.ERROR
-        };
-        return false;
-      }
-      if (session !== titleQueue.session) return false;
-    }
-    return true;
-  }
-
-  async function handleLabelChange() {
+  /** Saves the name while typing, also when the field closed since the last key. */
+  async function handleLabelChange(e: CustomEvent<string>) {
     status = {
       message: "Saving...",
       type: AlertType.PROGRESS
     };
     try {
-      await saveName();
+      await objective.modify({
+        label: e.detail
+      });
     } catch {
       status = {
         message: "Failed to save objective name",
@@ -143,10 +92,12 @@
     };
   }
 
-  function handleLabelSave() {
-    return finishEditMode(objectiveId.toString(), () =>
-      objective.toggleEditMode(false)
-    );
+  async function handleLabelSave(nextLabel: string | undefined) {
+    $objective.label = nextLabel;
+    await objective.modify({
+      label: nextLabel
+    });
+    objective.toggleEditMode(false);
   }
 </script>
 
@@ -167,7 +118,6 @@
           class="flex items-center gap-2 w-full"
           use:mount={() => {
             labelEditVal = $objective.label;
-            isTyped = false;
             inputRef?.focus();
           }}
         >
@@ -180,16 +130,14 @@
               width="w-full"
               parentBackgroundIndex={2}
               onDebouncedChange={handleLabelChange}
-              onInput={() => (isTyped = true)}
-              onSave={handleLabelSave}
+              onSave={(event) => handleLabelSave(event.detail?.value ?? labelEditVal)}
               onKeydown={({ detail }) => {
                 if (detail.key !== "Enter" || detail.repeat || detail.isComposing) return;
                 detail.preventDefault();
                 detail.stopPropagation();
-                void handleLabelSave();
+                void handleLabelSave(labelEditVal);
               }}
               onCancel={() => {
-                isTyped = false;
                 objective.toggleEditMode(false);
                 labelEditVal = $objective.label;
               }}
