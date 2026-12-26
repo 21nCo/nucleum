@@ -59,7 +59,9 @@
     } else if (event === "retrying" || event === "error") {
       feedback = {
         message:
-          event === "retrying" ? noteSaveMessages.retrying : noteSaveMessages.refused,
+          event === "retrying"
+            ? noteSaveMessages.retrying
+            : noteSaveMessages.refused,
         type: AlertType.ERROR
       };
     }
@@ -103,11 +105,9 @@
         isPreventProperCasing={scale === TimeScaleUnit.WEEK}
       />
       <span class="text-b2 text-fgs3">| {properCase(scale)} Notes </span>
-      <InlineFeedbackText
-        {feedback}
-        isAutoDissappear={feedback?.message !== noteSaveMessages.retrying}
-        size={Size.sm}
-      />
+      {#if feedback?.type !== AlertType.ERROR}
+        <InlineFeedbackText bind:feedback size={Size.sm} />
+      {/if}
     </div>
     <div class="flex items-center">
       <Button
@@ -126,6 +126,15 @@
       />
     </div>
   </div>
+  {#if feedback?.type === AlertType.ERROR}
+    <div class="px-4">
+      <InlineFeedbackText
+        bind:feedback
+        isAutoDissappear={feedback.message !== noteSaveMessages.retrying}
+        size={Size.sm}
+      />
+    </div>
+  {/if}
   <div class="px-1 flex-grow">
     <CalendarNotesPanel {date} {scale} {mdId} />
   </div>
