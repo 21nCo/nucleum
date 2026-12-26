@@ -6,8 +6,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/21nCo/super-functions.git",
       "state" : {
-        "branch" : "SF-33",
-        "revision" : "be6ace5fcb7308a6156935789e5cf71d4bc30b31"
+        "revision" : "af909072e1aa25f392119c8e35b765a652fd1dcd"
       }
     }
   ],

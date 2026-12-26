@@ -1197,7 +1197,7 @@ class AppStore: NSObject, ObservableObject, CLLocationManagerDelegate, JobManage
         return
       }
 
-      let fileName = resolveDownloadFileName(
+      let fileName = self.resolveDownloadFileName(
         fileName ?? httpResponse.suggestedFilename ?? url.lastPathComponent)
       let properFileUrl = tempLocalUrl.deletingPathExtension().appendingPathExtension(
         fileName.components(separatedBy: ".").last ?? "")
