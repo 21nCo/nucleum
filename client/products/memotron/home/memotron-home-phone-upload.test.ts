@@ -51,14 +51,8 @@ import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-per
 import { datafn } from "@nucleum/datafn/datafn.store";
 import type { INodeThumb } from "@nucleum/features/memory/node/node.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
-import account from "@nucleum/client/runtime/account/account.store";
-import {
-  UserDataMode,
-  type UserAccount
-} from "@nucleum/client/runtime/account/account.type";
 import context from "@nucleum/client/runtime/context.store";
-import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { configureProductConfigHost } from "@nucleum/shared-state/product/product-config-host";
+import { preparePhoneHome } from "./memotron-home-phone.test.setup";
 import MemotronHomeOnMobile from "./MemotronHomeOnMobile.svelte";
 
 const coverName = "Focus capture editor";
@@ -76,22 +70,7 @@ async function tap(target: HTMLElement) {
 describe("the capture area of the Memotron phone home", () => {
   beforeEach(() => {
     context.update((current) => ({ ...current, isTouchDevice: true }));
-    account.set({ dataMode: UserDataMode.LOCAL } as UserAccount);
-    configureProductConfigHost({
-      appMenu: [],
-      appMenuPt: [],
-      homePath: "home",
-      homePathPt: "mobilehome"
-    });
-    configureCommandHost({
-      resolveAction: () => null,
-      runAction: vi.fn(),
-      runResourceAction: vi.fn()
-    });
-    upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
-    insertNodes
-      .mockReset()
-      .mockRejectedValue(new NoteNotStoredError({ ok: false }));
+    preparePhoneHome();
   });
 
   afterEach(() => {

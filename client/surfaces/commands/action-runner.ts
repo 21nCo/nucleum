@@ -25,6 +25,7 @@ import { resourceAction } from "@nucleum/datafn/resource.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { resolveEffectiveLiveActionAccessMode } from "@nucleum/shared-state/commands/live-action-access";
 import { isOverlayAbovePage } from "@nucleum/shell/navigator/navigator-layer";
+import { isLayerCloseRefused } from "@nucleum/shell/navigation/layer-close-refusal";
 import { NOT_FOUND_PATH } from "@nucleum/shell/navigation/not-found";
 
 /** Executes the product command registry supplied by application composition. */
@@ -127,31 +128,29 @@ export const actionRunner = {
       }
     } else if (action.type === ActionType.LIVE) {
       const mode = resolveEffectiveLiveActionAccessMode(action, viewData);
-      const paramPresent = new URLSearchParams(window.location.search).get(
-        mode
-      );
-      if (paramPresent && paramPresent === slug) {
+      const openLayers = new URLSearchParams(window.location.search);
+      if (openLayers.get(mode) === slug) {
+        if (isLayerCloseRefused(mode)) return;
         navigation.toggleSearchParam([mode]);
       } else {
-        navigation.toggleSearchParam({
+        const isOpenIn = (layer: AccessMode) => openLayers.get(layer) === slug;
+        const closedLayers = [
           ...(mode === AccessMode.OVERLAY && !isOverlayAbovePage(slug)
-            ? {
-                [AccessMode.PAGE]: null,
-                [AccessMode.BESIDE_PAGE]: null,
-                [AppSearchParam.MAX]: null
-              }
-            : {}),
-          ...(mode === AccessMode.PANEL &&
-          new URLSearchParams(window.location.search).get(
-            AccessMode.OVERLAY
-          ) === slug
-            ? { [AccessMode.OVERLAY]: null, [AppSearchParam.MAX]: null }
-            : {}),
-          ...(mode === AccessMode.OVERLAY &&
-          new URLSearchParams(window.location.search).get(AccessMode.PANEL) ===
-            slug
-            ? { [AccessMode.PANEL]: null }
-            : {}),
+            ? [AccessMode.PAGE, AccessMode.BESIDE_PAGE, AppSearchParam.MAX]
+            : []),
+          ...(mode === AccessMode.PANEL && isOpenIn(AccessMode.OVERLAY)
+            ? [AccessMode.OVERLAY, AppSearchParam.MAX]
+            : []),
+          ...(mode === AccessMode.OVERLAY && isOpenIn(AccessMode.PANEL)
+            ? [AccessMode.PANEL]
+            : [])
+        ];
+        const isRefused = [mode, ...closedLayers].some((layer) =>
+          isLayerCloseRefused(layer as AccessMode)
+        );
+        if (isRefused) return;
+        navigation.toggleSearchParam({
+          ...Object.fromEntries(closedLayers.map((layer) => [layer, null])),
           [mode]: slug
         });
       }
