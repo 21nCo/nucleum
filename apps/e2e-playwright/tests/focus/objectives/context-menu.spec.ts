@@ -640,6 +640,31 @@ test("from record page - context menu on record page shows expected actions @con
   await dismissAnyModals(page);
 });
 
+test("from record page - Rename edits the title in the top bar @context-menu", async ({
+  page
+}) => {
+  test.setTimeout(90_000);
+  await ensureInAppOnHome(page);
+
+  const objectiveName = `E2E rec rename ${Date.now()}`;
+  const objective = await e2eSeed.focus.objective({ label: objectiveName });
+  await openObjectiveLibrary(page);
+  await getResourceThumbnail(page, objective.id).click();
+  const title = page.getByTestId("objective-context-title");
+  await expect(title).toHaveText(objectiveName, { timeout: 10_000 });
+
+  await openRecordPageContextMenu(page);
+  await clickContextMenuItem(page, "rename");
+  const input = page.getByTestId("objective-context-title-input");
+  await expect(input).toBeFocused();
+  await page.keyboard.type(`${objectiveName} new`);
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveText(`${objectiveName} new`);
+
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(title).toHaveText(`${objectiveName} new`, { timeout: 15_000 });
+});
+
 test("from record page - Star objective from record page context menu @context-menu", async ({
   page
 }) => {
