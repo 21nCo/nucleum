@@ -71,14 +71,15 @@
   });
 </script>
 
-{#snippet toastAction(toast: Toast)}
+{#snippet toastAction(toast: Toast, parentBgIndex = 1, className = "")}
   {#if toast.actionText && toast.callback}
     <Button
       label={toast.actionText}
       onclick={toast.callback}
       size={Size.xs}
       isPreventMinWidth={true}
-      class="self-center shrink-0"
+      {parentBgIndex}
+      class={cn("self-center shrink-0", className)}
     />
   {/if}
 {/snippet}
@@ -178,10 +179,10 @@
     >
       {#each [...$toasts].reverse() as toast (toast.id)}
         <div
-          class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
+          class="group/toast flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
-          {@render toastAction(toast)}
+          {@render toastAction(toast, 0, "group-hover/toast:bg-bgs3")}
           <button
             type="button"
             class="text-b3 text-fgs3 hover:text-fgs1 shrink-0"

@@ -1,6 +1,6 @@
 import "./CmdResults.test.mocks";
 import { stubCommandBarBrowser } from "./CommandBar.test.browser";
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Action } from "@nucleum/client/config/action.enum";
@@ -12,6 +12,8 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import modalEvent from "@nucleum/shell/overlays/modal.store";
+import context from "@nucleum/client/runtime/context.store";
+import { Embed } from "@nucleum/client/runtime/context.type";
 import CommandBar from "./CommandBar.svelte";
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
@@ -23,6 +25,11 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
 vi.mock("@nucleum/features/memory/capture/capture-persistence", () => ({
   saveQuickNote: vi.fn()
 }));
+
+vi.mock("@nucleum/shared-state/resources/action-renderer", async () => {
+  const { default: CommandBar } = await import("./CommandBar.svelte");
+  return { requireActionRenderer: () => CommandBar };
+});
 
 const save = vi.mocked(saveQuickNote);
 const noteId = "node:test-quick-note";
@@ -45,6 +52,8 @@ describe("super bar quick notes", () => {
     appStore.initializeProductInformation({ product: Product.NUCLEUM, env: "dev" });
     toasts.reset();
     save.mockReset();
+    modalEvent.reset();
+    context.update((current) => ({ ...current, embed: Embed.NONE }));
     vi.restoreAllMocks();
   });
 
@@ -138,6 +147,35 @@ describe("super bar quick notes", () => {
     await bar.press("Enter");
     await vi.waitFor(() => expect(hide).toHaveBeenCalledExactlyOnceWith(Action.CMD));
     expect(save.mock.calls).toEqual([["Buy milk"], ["Buy milk"]]);
+  });
+
+  it.each([
+    { path: "Escape outside the input", dismiss: (backdrop: HTMLElement) => fireEvent.keyDown(backdrop, { key: "Escape" }) },
+    { path: "a backdrop click", dismiss: (backdrop: HTMLElement) => fireEvent.click(backdrop) },
+    { path: "the phone Close button", dismiss: () => fireEvent.click(screen.getByText("Close")) }
+  ])("keeps a pending draft through $path, which closes the bar again after the failed write", async ({ dismiss }) => {
+    context.update((current) => ({ ...current, embed: Embed.HANDSET }));
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    const { default: ModalLayer } = await import("@nucleum/shell/overlays/ModalLayer.svelte");
+    const { container } = render(ModalLayer);
+    modalEvent.notify({ path: Action.CMD, isShow: true });
+    const input = await screen.findByTestId<HTMLInputElement>("command-bar-input");
+    const backdrop = container.querySelector<HTMLElement>("[data-blank-modal]")!;
+    await fireEvent.input(input, { target: { value: "`Buy milk" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+
+    await dismiss(backdrop);
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+    expect(input.value).toBe("Buy milk");
+    rejectSave(new Error("Test write failed"));
+    await vi.waitFor(() => expect(input.readOnly).toBe(false));
+    expect(input.value).toBe("Buy milk");
+
+    await dismiss(backdrop);
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: false });
   });
 
   it.each([

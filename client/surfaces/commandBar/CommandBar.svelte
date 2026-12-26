@@ -171,7 +171,7 @@
     if (mode === "note" && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (!isSavingNote) close();
+      close();
       return;
     }
     if (event.key === "Backspace" && value === "") {
@@ -280,10 +280,27 @@
         : (nextSearchAction.searchActionParams?.placeholder ??
           "select an item");
   }
+  /** Closes the bar and drops the draft, unless a pending write may still need it for a retry. */
   function close() {
+    if (isSavingNote) return;
     value = "";
     if (mode === "note") mode = undefined;
     modalEvent.hide(Action.CMD);
+  }
+
+  /**
+   * Stops the modal's own Escape and backdrop dismissal while a note is being
+   * written. Runs in the capture phase, before the modal's listeners.
+   */
+  function blockDismissalWhileSaving(event: KeyboardEvent | MouseEvent) {
+    if (!isSavingNote) return;
+    const isDismissal =
+      event instanceof KeyboardEvent
+        ? event.key === KeyboardKey.ESCAPE
+        : event.target instanceof Element && event.target.id === Action.CMD;
+    if (!isDismissal) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function resolveSearchAction() {
@@ -535,4 +552,8 @@
   </div>
 </KeyboardToolbar>
 
-<svelte:window onkeydown={shortcutListener} />
+<svelte:window
+  onkeydown={shortcutListener}
+  onkeydowncapture={blockDismissalWhileSaving}
+  onclickcapture={blockDismissalWhileSaving}
+/>

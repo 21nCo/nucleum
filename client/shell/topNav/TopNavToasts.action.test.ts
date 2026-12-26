@@ -47,4 +47,29 @@ describe("desktop toast actions", () => {
     await fireEvent.click(within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("fills the action one shade above the bar and the list it sits on", async () => {
+    toasts.trigger({
+      id: "test-app-update",
+      type: AlertType.INFO,
+      title: "App update available",
+      actionText: "Reload",
+      callback: vi.fn()
+    });
+    toasts.trigger({
+      id: "test-note-toast",
+      type: AlertType.SUCCESS,
+      message: "Note saved",
+      actionText: "Open",
+      callback: vi.fn()
+    });
+    const { getByTestId, getByRole } = render(TopNavToasts);
+    await fireEvent.click(getByRole("button", { name: "2 notifications" }));
+
+    const latest = within(getByTestId("top-bar-toast-latest")).getByRole("button", { name: /^Open$/ });
+    const listed = within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" });
+    expect([...latest.classList]).toContain("bg-bgs3");
+    expect([...listed.classList]).toEqual(expect.arrayContaining(["bg-bgs2", "group-hover/toast:bg-bgs3"]));
+    expect([...listed.classList]).not.toContain("bg-bgs3");
+  });
 });
