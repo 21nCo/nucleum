@@ -19,8 +19,11 @@ export interface CreateSignupBenefitsInput {
   logger: Logger;
 }
 
-/** Gives a user the signup benefits that are still missing; it never rejects. */
-export type GrantSignupBenefits = (userId: string) => Promise<void>;
+/**
+ * Gives a user the signup benefits that are still missing; it never rejects.
+ * `onComplete` runs only when the user has both; its failure is logged like any other step.
+ */
+export type GrantSignupBenefits = (userId: string, onComplete?: () => Promise<void>) => Promise<void>;
 
 /**
  * Creates the step that gives a new account its first-purchase discount and its
@@ -35,33 +38,39 @@ export function createSignupBenefits({
   database,
   logger
 }: CreateSignupBenefitsInput): GrantSignupBenefits {
-  return async (userId) => {
+  return async (userId, onComplete) => {
     let step = "lookup";
     try {
       const billing = await getBillFn();
       if (!billing) return;
       const subject = { principalId: userId };
       const { billingAccount, grants } = readData(await billing.getEntitlements(subject));
-      if (grants.some(({ kind }) => kind === "trial")) return;
-      step = "discount";
-      await database.upsert({
-        model: DISCOUNT_TIER_MODEL,
-        where: [{ field: "userId", operator: "eq", value: userId }],
-        create: { userId, tier: SIGNUP_DISCOUNT_TIER },
-        update: {}
-      });
-      step = "trial";
-      readData(await billing.services.grants.create({
-        billingAccountId: billingAccount.id,
-        subject,
-        planKey: SIGNUP_TRIAL_PLAN,
-        kind: "trial",
-        expiresAt: new Date(Date.now() + SIGNUP_TRIAL_MS).toISOString(),
-        operator: { id: "authfn-signup", type: "service" },
-        reason: "14-day trial of a new account"
-      }));
+      if (!grants.some(({ kind }) => kind === "trial")) {
+        step = "discount";
+        await database.upsert({
+          model: DISCOUNT_TIER_MODEL,
+          where: [{ field: "userId", operator: "eq", value: userId }],
+          create: { userId, tier: SIGNUP_DISCOUNT_TIER },
+          update: {}
+        });
+        step = "trial";
+        try {
+          readData(await billing.services.grants.create({
+            billingAccountId: billingAccount.id,
+            subject,
+            planKey: SIGNUP_TRIAL_PLAN,
+            kind: "trial",
+            expiresAt: new Date(Date.now() + SIGNUP_TRIAL_MS).toISOString(),
+            operator: { id: "authfn-signup", type: "service" },
+            reason: "14-day trial of a new account"
+          }));
+        } catch (error) {
+          if (!isTrialAlreadyGranted(error)) throw error;
+        }
+      }
+      step = "completion";
+      await onComplete?.();
     } catch (error) {
-      if (step === "trial" && isTrialAlreadyGranted(error)) return;
       logger.error("nucleus account signup benefit failed", { step, code: errorCode(error) });
     }
   };

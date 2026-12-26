@@ -25,12 +25,22 @@ export interface NucleusLifecyclePluginOptions {
 export interface NucleusLifecycleRuntimeConfig {
   /** Gives a newly created user the signup trial and discount without rejecting. */
   grantSignupBenefits?: GrantSignupBenefits;
+  /** Whether billing is switched on; without it, no account is marked as waiting for its signup benefits. */
+  isBillingEnabled?: () => Promise<boolean>;
 }
+
+/**
+ * Key in the `nucleus` user metadata of an account that still waits for its signup benefits.
+ * Only the server writes it, and it stays out of sessions and client answers.
+ */
+const SIGNUP_BENEFITS_PENDING = 'signupBenefitsPending';
 
 /** Applies the Nucleus account rules to new users and sessions, and serves the account bootstrap. */
 export function nucleusLifecyclePlugin(
   options: NucleusLifecyclePluginOptions = {}
 ): AuthFnPlugin<'nucleusLifecycle', NucleusLifecycleRuntimeConfig> {
+  /** Requests that created an account; the session they issue is no sign-in, so it does not retry. */
+  const signupRequests = new WeakSet<Request>();
   return {
     name: 'nucleusLifecycle',
     routes: (ctx) => createNucleusLifecycleRoutes(ctx, options),
@@ -48,12 +58,16 @@ export function nucleusLifecyclePlugin(
         }
         const metadata = isRecord(input.metadata) ? input.metadata : {};
         const regionId = ctx.environment?.regionId;
+        const isBillingEnabled = ctx.config
+          ? await readLifecycleRuntime(ctx.config).isBillingEnabled?.()
+          : false;
         return {
           ...input,
           metadata: {
             ...metadata,
             nucleus: {
-              ...readNucleusMetadata(metadata),
+              ...withoutSignupMark(readNucleusMetadata(metadata)),
+              ...(isBillingEnabled ? { [SIGNUP_BENEFITS_PENDING]: true } : {}),
               isBootstrapped: true,
               ...(regionId ? { regionId } : {}),
               product: 'nucleus'
@@ -62,6 +76,7 @@ export function nucleusLifecyclePlugin(
         };
       },
       afterUserCreate: async (ctx, user) => {
+        if (ctx.request) signupRequests.add(ctx.request);
         await ctx.config?.observability?.events.emit({
           domain: 'authfn',
           type: 'authfn.user.created',
@@ -74,7 +89,7 @@ export function nucleusLifecyclePlugin(
           }
         });
         if (ctx.config && typeof user.id === 'string') {
-          await readLifecycleRuntime(ctx.config).grantSignupBenefits?.(user.id);
+          await grantPendingSignupBenefits(ctx.config, user.id);
         }
       },
       beforeSessionIssue: async (ctx, input) => {
@@ -90,13 +105,17 @@ export function nucleusLifecyclePlugin(
           throw new AuthFnSessionRevokedError('Account is disabled');
         }
         const userNucleus = readNucleusMetadata(user?.metadata);
+        const isSignup = ctx.request !== undefined && signupRequests.has(ctx.request);
+        if (ctx.config && user && userNucleus[SIGNUP_BENEFITS_PENDING] === true && !isSignup) {
+          await grantPendingSignupBenefits(ctx.config, user.id);
+        }
 
         return {
           ...input,
           metadata: {
             ...(isRecord(input.metadata) ? input.metadata : {}),
             nucleus: {
-              ...userNucleus,
+              ...withoutSignupMark(userNucleus),
               regionId: ctx.environment?.regionId,
               product: 'nucleus'
             }
@@ -168,7 +187,7 @@ function createNucleusLifecycleRoutes(
           ...(isRecord(session.metadata) ? session.metadata : {}),
           nucleus: {
             ...readNucleusMetadata(session.metadata),
-            ...updatedNucleus
+            ...withoutSignupMark(updatedNucleus)
           }
         };
         await ctx.config.database.update({
@@ -182,7 +201,13 @@ function createNucleusLifecycleRoutes(
         });
 
         return jsonSuccess(request, {
-          user: updatedUser,
+          user: {
+            ...updatedUser,
+            metadata: {
+              ...(isRecord(updatedUser.metadata) ? updatedUser.metadata : {}),
+              nucleus: withoutSignupMark(updatedNucleus)
+            }
+          },
           session: {
             ...session,
             metadata: sessionMetadata,
@@ -196,6 +221,58 @@ function createNucleusLifecycleRoutes(
 
 function readLifecycleRuntime(config: AuthFnPluginRuntimeContext['config']): NucleusLifecycleRuntimeConfig {
   return readPluginRuntimeConfig<NucleusLifecycleRuntimeConfig>(config, 'nucleusLifecycle');
+}
+
+/** Gives an account its missing signup benefits and takes its mark away once it has both; it never rejects. */
+async function grantPendingSignupBenefits(
+  config: AuthFnPluginRuntimeContext['config'],
+  userId: string
+): Promise<void> {
+  await readLifecycleRuntime(config).grantSignupBenefits?.(userId, () => clearSignupMark(config, userId));
+}
+
+/**
+ * Takes the signup mark away. The user is read again, and a change since that read wins, so
+ * nothing else in the metadata is overwritten; the mark then stays for the next sign-in.
+ */
+async function clearSignupMark(config: AuthFnPluginRuntimeContext['config'], userId: string): Promise<void> {
+  const namespace = config.namespace ?? 'authfn';
+  const user = await config.database.findOne<AuthFnUserRecord>({
+    model: 'users',
+    where: [{ field: 'id', operator: 'eq', value: userId }],
+    namespace
+  });
+  const nucleus = readNucleusMetadata(user?.metadata);
+  if (!user || !(SIGNUP_BENEFITS_PENDING in nucleus)) return;
+  await config.database.updateMany({
+    model: 'users',
+    where: [
+      { field: 'id', operator: 'eq', value: userId },
+      { field: 'updatedAt', operator: 'lte', value: user.updatedAt }
+    ],
+    data: { metadata: { ...user.metadata, nucleus: withoutSignupMark(nucleus) }, updatedAt: new Date() },
+    namespace
+  });
+}
+
+function withoutSignupMark(nucleus: Record<string, unknown>): Record<string, unknown> {
+  const { [SIGNUP_BENEFITS_PENDING]: _mark, ...rest } = nucleus;
+  return rest;
+}
+
+/** Removes the signup mark from AuthFn's account details, which return the stored user metadata as it is. */
+export async function hideSignupMark(
+  request: Request,
+  _context: unknown,
+  next: () => Promise<Response>
+): Promise<Response> {
+  const response = await next();
+  if (!response.ok || request.method !== 'GET' || !new URL(request.url).pathname.endsWith('/account')) {
+    return response;
+  }
+  const answer = JSON.parse(await response.text(), (key, value: unknown) =>
+    key === SIGNUP_BENEFITS_PENDING ? undefined : value) as unknown;
+  return new Response(JSON.stringify(answer), response);
 }
 
 function readCsv(value: string | undefined): string[] {
