@@ -49,11 +49,12 @@ export interface AppScopeAccess {
 
 /**
  * One condition for an `AppScopeStore` read. `json_array_contains_any` matches
- * rows whose JSON array field holds at least one of the strings in `value`.
+ * rows whose JSON array field holds at least one of the strings in `value`;
+ * `gte` and `lt` compare in the order of the store.
  */
 export interface AppScopeWhere {
   field: string;
-  operator: 'eq' | 'in' | 'json_array_contains_any';
+  operator: 'eq' | 'in' | 'gte' | 'lt' | 'json_array_contains_any';
   value: unknown;
 }
 
@@ -297,6 +298,7 @@ interface SharedVisibility {
 
 function createSharedVisibility(store: AppScopeStore): SharedVisibility {
   const usesByTag = new Map<string, Promise<readonly TagUse[]>>();
+  let textLinks: Promise<Record<string, unknown>[]> | undefined;
   return {
     async readRecord(resource, id) {
       const rows = await store.findMany(resource, [{ field: 'id', operator: 'eq', value: id }]);
@@ -330,7 +332,8 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
       const wanted = [...new Set(tags)];
       const missing = wanted.filter((tag) => !usesByTag.has(tag));
       if (missing.length > 0) {
-        const lookup = readTagUses(store, policy, missing);
+        textLinks ??= readTextTagLinks(store, policy);
+        const lookup = readTagUses(store, policy, missing, textLinks);
         for (const tag of missing) usesByTag.set(tag, lookup.then((uses) => uses.get(tag) ?? []));
       }
       return new Map(await Promise.all(wanted.map(async (tag) =>
@@ -339,18 +342,45 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
   };
 }
 
-/** Reads the links that name any of `tags` and groups their endpoint resources by tag. */
+/**
+ * Reads the links whose tags are stored as JSON text instead of an array, which
+ * the membership filter never matches. DataFn accepts that form from callers
+ * with full access. No Nucleum client writes it, so this is normally empty.
+ *
+ * The bounds select text in both stores. Postgres orders `jsonb` as null, text,
+ * numbers, booleans, then filled arrays, and serves the range from the partial
+ * index `record_links_text_tags_idx`, which must name the same bounds. The
+ * memory adapter compares as JavaScript does, where the upper bound reads as a
+ * backslash: the character after the `[` that opens a list. The few other
+ * values inside the range are dropped here.
+ */
+async function readTextTagLinks(store: AppScopeStore, policy: LinkTagPolicy): Promise<Record<string, unknown>[]> {
+  const links = await store.findMany(policy.joinTable, [
+    { field: policy.tagsField, operator: 'gte', value: '' },
+    { field: policy.tagsField, operator: 'lt', value: ['\\'] }
+  ]);
+  return links.filter((link) => typeof link[policy.tagsField] === 'string');
+}
+
+/**
+ * Groups the endpoint resources of the links that name any of `tags` by tag:
+ * links with a tag array through the membership filter, and `textLinks`.
+ */
 async function readTagUses(
   store: AppScopeStore,
   policy: LinkTagPolicy,
-  tags: readonly string[]
+  tags: readonly string[],
+  textLinks: Promise<readonly Record<string, unknown>[]>
 ): Promise<Map<string, TagUse[]>> {
-  const uses = new Map<string, TagUse[]>(tags.filter(isStorableText).map((tag) => [tag, []]));
-  if (uses.size === 0) return uses;
-  const links = await store.findMany(policy.joinTable, [
-    { field: policy.tagsField, operator: 'json_array_contains_any', value: [...uses.keys()] }
+  const uses = new Map<string, TagUse[]>(tags.map((tag) => [tag, []]));
+  const storable = tags.filter(isStorableText);
+  const found = await Promise.all([
+    textLinks,
+    storable.length === 0 ? [] : store.findMany(policy.joinTable, [
+      { field: policy.tagsField, operator: 'json_array_contains_any', value: storable }
+    ])
   ]);
-  for (const link of links) {
+  for (const link of found.flat()) {
     for (const tag of parseTags(link[policy.tagsField])) {
       uses.get(tag)?.push([link[policy.fromResourceColumn], link[policy.toResourceColumn]]);
     }
@@ -359,9 +389,8 @@ async function readTagUses(
 }
 
 /**
- * True when Postgres `jsonb` can hold `value`: text with a NUL character or an
- * unpaired surrogate is never stored, so no link names it, and the membership
- * filter rejects it.
+ * True when Postgres `jsonb` can hold `value`: no stored array names text with a
+ * NUL character or an unpaired surrogate, and the membership filter rejects it.
  */
 function isStorableText(value: string): boolean {
   return !value.includes('\0') && !/[\uD800-\uDFFF]/u.test(value);

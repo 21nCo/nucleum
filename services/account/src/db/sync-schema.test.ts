@@ -35,14 +35,15 @@ describe("DataFn change-log mapping", () => {
 });
 
 describe("Link table mapping", () => {
-  it("adds the tag index to the generated table itself", () => {
+  it("adds the tag indexes to the generated table itself", () => {
     const links = getTableConfig(syncSchema.schema.record_links);
     expect(syncSchema.schema.record_links).toBe(generatedSchema.record_links);
     expect(links.primaryKeys).toHaveLength(1);
     expect(links.indexes.map(({ config }) => config.name)).toEqual([
       "idx_record_links___ns", "record_links_in_out_idx", "record_links_in_idx", "record_links_out_idx",
-      "record_links_tags_idx"
+      "record_links_tags_idx", "record_links_text_tags_idx"
     ]);
-    expect(links.indexes.at(-1)?.config).toMatchObject({ method: "gin", unique: false, columns: [{ name: "tags" }] });
+    expect(links.indexes.at(-2)?.config).toMatchObject({ method: "gin", unique: false, columns: [{ name: "tags" }] });
+    expect(links.indexes.at(-1)?.config).toMatchObject({ unique: false, columns: [{ name: "__ns" }], where: expect.anything() });
   });
 });

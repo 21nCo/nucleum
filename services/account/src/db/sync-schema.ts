@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { index, integer, pgTable, text, type PgTableExtraConfigValue } from "drizzle-orm/pg-core";
 import { accountFileDeletions } from "../datafn/file-deletions.schema.js";
 import { accountPurges } from "../datafn/account-purges.schema.js";
@@ -44,17 +45,20 @@ type LinkTable = typeof generatedSchema.record_links;
 type ExtraConfig = (columns: LinkTable) => PgTableExtraConfigValue[];
 
 /**
- * Adds a GIN index on `tags` to the generated link table, which the DataFn
- * generator cannot declare. App-scope checks look links up by the tags they
- * name, and only a GIN index with the default operator class serves that
- * filter. It matches JSON arrays alone, so a trigger in migration 0009 stores
- * tags written as JSON text as the array they hold.
+ * Adds two indexes to the generated link table that the DataFn generator cannot
+ * declare. App-scope checks look links up by the tags they name. The GIN index
+ * with the default operator class serves tags stored as JSON arrays. The
+ * partial index finds tags stored as JSON text; its bounds are those of
+ * `readTextTagLinks` in `datafn/app-scopes.ts`, and it is normally empty.
  */
 function indexLinkTags(table: LinkTable & { [extraConfig]?: ExtraConfig }): void {
   const generatedConfig = table[extraConfig];
   if (!generatedConfig) throw new Error("The generated link table declares no keys or indexes");
   table[extraConfig] = (columns) => [
-    ...generatedConfig(columns), index("record_links_tags_idx").using("gin", columns.tags)
+    ...generatedConfig(columns),
+    index("record_links_tags_idx").using("gin", columns.tags),
+    index("record_links_text_tags_idx").on(columns.__ns)
+      .where(sql`${columns.tags} >= '""'::jsonb AND ${columns.tags} < '["\\\\"]'::jsonb`)
   ];
 }
 indexLinkTags(generatedSchema.record_links);

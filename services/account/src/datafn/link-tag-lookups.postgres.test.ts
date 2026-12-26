@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
 import { bulkLinkRows, linkRow } from '../testing/link-rows.js';
@@ -102,15 +102,22 @@ it('serves link tag lookups from the tag index after an upgrade that keeps exist
     sql('ANALYZE record_links');
     expect(sql('SELECT count(*) FROM record_links')).toBe(String(links.length + 1));
 
+    /** How often each index served a query, once the server has counted this connection's reads. */
+    const scans = () => sql(`SELECT indexrelname, idx_scan FROM pg_stat_user_indexes
+      WHERE indexrelname LIKE 'record_links_%tags_idx' ORDER BY 1`);
+    expect(scans()).toBe('record_links_tags_idx|0\nrecord_links_text_tags_idx|0');
+
     const plan = sql(`EXPLAIN SELECT * FROM record_links WHERE __ns = '${namespace}'
       AND (jsonb_typeof(tags) = 'array' AND tags ?| '{"linkTag:memo","linkTag:point"}'::text[])`);
     expect(plan).toContain('record_links_tags_idx');
 
     expect(await readableTags(store, ['memo', 'shared', 'point', 'bulk-7', 'unused'])).toEqual(['memo', 'shared', 'bulk-7']);
-    expect(rowCounts).toEqual([3]);
+    expect([...rowCounts].sort()).toEqual([0, 3]);
+    await vi.waitFor(() => expect(scans()).toBe('record_links_tags_idx|1\nrecord_links_text_tags_idx|1'),
+      { timeout: 15_000, interval: 250 });
   }), 60_000);
 
-/** One link of each app per `prefix`, its tags stored as JSON text, some of which `jsonb` cannot hold. */
+/** One link of each app per `prefix`, its tags stored as JSON text, some of which a `jsonb` array cannot hold. */
 function textLinks(prefix: string) {
   return [
     linkRow(`node:${prefix}`, 'node:b', `["linkTag:${prefix}-memo"]`),
@@ -119,28 +126,27 @@ function textLinks(prefix: string) {
   ];
 }
 
-it('counts link tags stored as JSON text, written before or after the upgrade', () =>
+it('counts link tags stored as JSON text and leaves every stored value as it was', () =>
   withLinkDatabase('link_tag_text', async ({ sql, insert, upgrade, store }) => {
-    const typesOf = (ids: string) =>
-      sql(`SELECT DISTINCT jsonb_typeof(tags) FROM record_links WHERE "in" LIKE '${ids}' ORDER BY 1`);
-    const opaque = ['linkTag:plain', '{"linkTag:plain":true}', '"[]"'];
+    const storedTags = () => sql('SELECT "in", tags FROM record_links ORDER BY "in"').split('\n');
+    const others = ['linkTag:plain', '{"linkTag:plain":true}', '"[]"', [], ['\\'], 7, false, null];
     await insert([
       ...textLinks('old'),
-      ...opaque.map((tags, index) => linkRow(`node:opaque-${index}`, 'node:b', tags))
+      ...others.map((tags, index) => linkRow(`objective:other-${index}`, 'objective:b', tags)),
+      ...bulkLinkRows()
     ]);
-    expect(typesOf('%:old%')).toBe('string');
+    const before = storedTags();
     upgrade();
-    await insert([...textLinks('new'), linkRow('objective:later', 'objective:b', ['linkTag:before'])]);
-    sql(`UPDATE record_links SET tags = to_jsonb('["linkTag:later-point"]'::text) WHERE "in" = 'objective:later'`);
+    expect(storedTags()).toEqual(before);
 
-    expect(typesOf('%:old%')).toBe('array');
-    expect(typesOf('%:new%')).toBe('array');
-    expect(typesOf('objective:later')).toBe('array');
-    expect(sql(`SELECT tags #>> '{}' FROM record_links WHERE "in" LIKE 'node:opaque-%' ORDER BY "in"`).split('\n'))
-      .toEqual(opaque);
+    await insert(textLinks('new'));
+    const after = storedTags();
+    expect(after).toHaveLength(before.length + 3);
+    for (const { in: from, tags } of textLinks('new')) expect(after).toContain(`${from}|${JSON.stringify(tags)}`);
+
     const inGrant = ['old-memo', 'new-memo'];
-    const outOfGrant = ['old-point', 'old-odd', 'new-point', 'new-odd', 'later-point'];
-    expect(await readableTags(store, [...inGrant, ...outOfGrant])).toEqual(inGrant);
-    for (const tag of inGrant) expect(await mayRename(store, tag), tag).toBe(true);
+    const outOfGrant = ['old-point', 'old-odd', 'new-point', 'new-odd'];
+    expect(await readableTags(store, [...inGrant, ...outOfGrant, 'plain'])).toEqual(inGrant);
+    for (const tag of [...inGrant, 'plain']) expect(await mayRename(store, tag), tag).toBe(true);
     for (const tag of outOfGrant) expect(await mayRename(store, tag), tag).toBe(false);
   }), 60_000);
