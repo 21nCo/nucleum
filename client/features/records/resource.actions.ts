@@ -56,6 +56,9 @@ type ResourceLifecycleHooks = {
   onRestore?: (ids: IRecordId[]) => Promise<unknown> | unknown;
 };
 
+/** Tracks the pending archive date across menus for the same record. */
+const pendingArchiveDates = new Map<string, Date>();
+
 /** Bulk selection context of a resource shown at an access point. */
 export function resolveResourceSelectionContext(
   id: IRecordId,
@@ -190,39 +193,47 @@ export class ResourceActions<T extends IActionableResource> {
     operation: "archive" | "unarchive" | "trash" | "restore",
     changes: Partial<IResource & IResourceArchivable>
   ) {
+    const id = this.resource.id.toString();
     const result = await this.mutate({
       operation,
-      id: this.resource.id.toString(),
+      id,
       context: this.accessPoint
     });
     if (result !== undefined) assertDatafnMutationSucceeded(result);
-    updateActiveResource(
-      this.resource.id,
-      operation === "archive"
-        ? { ...changes, updatedAt: await this.readUpdatedAt() }
-        : changes
-    );
+    if (operation !== "archive") {
+      pendingArchiveDates.delete(id);
+      updateActiveResource(id, changes);
+      return;
+    }
+
+    const archiveDate = new Date();
+    pendingArchiveDates.set(id, archiveDate);
+    updateActiveResource(id, { ...changes, updatedAt: archiveDate });
+
+    const updatedAt = await this.readUpdatedAt(id);
+    if (pendingArchiveDates.get(id) !== archiveDate) return;
+    pendingArchiveDates.delete(id);
+    if (updatedAt != null) updateActiveResource(id, { updatedAt });
   }
 
   /**
    * The stored update time of the record, which the archived banner shows as
-   * the archive date. Falls back to the current time when the read fails, as
-   * the archive itself has succeeded by then.
+   * the archive date. Includes records under inactive ancestors as well as
+   * records that are themselves archived or trashed.
    */
-  private async readUpdatedAt() {
+  private async readUpdatedAt(id: string) {
     try {
-      const result = await datafn.table(this.resourceType()).query({
+      const record = await datafn.table(this.resourceType()).select(id, {
         select: ["id", "updatedAt"],
-        filters: { id: this.resource.id.toString() },
         metadata: {
           includeTrashed: true,
           includeArchived: true,
           includeAncestorInactive: true
         }
       });
-      return result.data?.[0]?.updatedAt ?? new Date();
+      return record?.updatedAt;
     } catch {
-      return new Date();
+      return undefined;
     }
   }
   copyLink(): IContextMenuItem {

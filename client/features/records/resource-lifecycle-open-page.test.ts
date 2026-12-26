@@ -6,7 +6,14 @@ const { mutate, query } = vi.hoisted(() => ({
 }));
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
-  datafn: { table: () => ({ mutate, query }) }
+  datafn: {
+    table: () => ({
+      mutate,
+      query,
+      select: async (id: string, options: object) =>
+        (await query({ ...options, filters: { id } })).data?.[0]
+    })
+  }
 }));
 vi.mock("@nucleum/client/runtime/account/session-token", () => ({
   resolveCurrentUserId: () => Promise.resolve("user:fake-owner")
@@ -128,6 +135,46 @@ describe("lifecycle actions on an open record", () => {
     expect(new Date(store.get().updatedAt).getTime()).toBeGreaterThanOrEqual(
       startedAt
     );
+  });
+
+  it("shows Archive before its date read finishes and keeps a later Unarchive", async () => {
+    const { record, store } = openRecord(
+      "node:pending-archive-date",
+      activeState
+    );
+    const storedDate = { data: [{ updatedAt: storedArchiveTime }] };
+    let finishRead!: (value: typeof storedDate) => void;
+    const pendingRead = new Promise<typeof storedDate>((resolve) => {
+      finishRead = resolve;
+    });
+    query.mockReturnValueOnce(pendingRead);
+
+    const archive = new ResourceActions(record).archive().callback?.();
+    let unarchived;
+    try {
+      await vi.waitFor(() =>
+        expect(query).toHaveBeenCalledWith({
+          select: ["id", "updatedAt"],
+          filters: { id: record.id },
+          metadata: {
+            includeTrashed: true,
+            includeArchived: true,
+            includeAncestorInactive: true
+          }
+        })
+      );
+      expect(store.get()).toMatchObject({ isArchived: true });
+
+      await new ResourceActions({ ...record, ...archivedState })
+        .archive()
+        .callback?.();
+      expect(store.get()).toMatchObject({ isArchived: false });
+      unarchived = store.get();
+    } finally {
+      finishRead(storedDate);
+      await archive;
+    }
+    expect(store.get()).toEqual(unarchived);
   });
 
   it("leaves other open records alone when the changed one is not open", async () => {
