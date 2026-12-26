@@ -5,7 +5,8 @@ import {
 import { expect, test } from "../fixtures/e2e-test";
 import {
   blockExternalAuthRequests,
-  openNodesLibrary
+  openNodesLibrary,
+  readNodeStarred
 } from "../memory/memory-test-helpers";
 import { ensureInAppOnHome } from "../utils/helpers";
 import { getResourceThumbnail } from "../utils/resource-matrix";
@@ -49,6 +50,12 @@ test.describe("letters on a highlighted list item", () => {
     await page.keyboard.press("s");
     await expect(star).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("resource-record-surface")).toBeHidden();
+    await expect
+      .poll(async () => Boolean(await readNodeStarred(page, node.id)), {
+        message: "S stars the highlighted note in the datafn store",
+        timeout: 10_000
+      })
+      .toBe(true);
 
     await page.reload();
     await ensureInAppOnHome(page);
