@@ -45,7 +45,10 @@ vi.mock("@21n/fonts/styles.css", () => ({}));
 vi.mock("@fontsource-variable/hanken-grotesk", () => ({}));
 vi.mock("@fontsource-variable/sen", () => ({}));
 
-vi.mock("./font-loader", () => ({ prepareTypeface: vi.fn() }));
+vi.mock("./font-loader", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./font-loader")>(),
+  prepareTypeface: vi.fn()
+}));
 
 const fallback = "system-ui, sans-serif";
 
@@ -120,7 +123,8 @@ describe("app typeface loading", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(prepareTypeface).toHaveBeenCalledExactlyOnceWith(
       "Sora",
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      expect.any(Function)
     );
     finish(true);
     await tick();
@@ -144,7 +148,8 @@ describe("app typeface loading", () => {
     await vi.advanceTimersByTimeAsync(3500);
     expect(prepareTypeface).toHaveBeenLastCalledWith(
       "Lexend",
-      expect.any(AbortSignal)
+      expect.any(AbortSignal),
+      expect.any(Function)
     );
     expect(getComputedStyle(theme).visibility).toBe("visible");
     expect(appFont()).toBe("Sora, sans-serif");
@@ -167,5 +172,15 @@ describe("app typeface loading", () => {
     await tick();
     expect(getComputedStyle(theme).visibility).toBe("visible");
     expect(appFont()).toBe(fallback);
+  });
+
+  it("applies the still-selected typeface after a retry succeeds", async () => {
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(false);
+    await renderTheme();
+    expect(appFont()).toBe(fallback);
+
+    vi.mocked(prepareTypeface).mock.lastCall?.[2]?.();
+    await tick();
+    expect(appFont()).toBe("Sora, sans-serif");
   });
 });

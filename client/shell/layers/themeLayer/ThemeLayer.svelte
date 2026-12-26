@@ -35,7 +35,10 @@
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
-  import { prepareTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
+  import {
+    activeTypefaceFamily,
+    prepareTypeface
+  } from "@nucleum/shell/layers/themeLayer/font-loader";
 
   const STARTUP_TYPEFACE_WAIT_MS = 300;
 
@@ -72,7 +75,9 @@
       appliedTypeface = undefined;
       settledTypeface = undefined;
     }
-    void prepareTypeface(selected, controller.signal).then((ready) => {
+    void prepareTypeface(selected, controller.signal, () => {
+      appliedTypeface = selected;
+    }).then((ready) => {
       if (controller.signal.aborted) return;
       appliedTypeface = ready ? selected : undefined;
       settledTypeface = selected;
@@ -93,7 +98,7 @@
     const element = extensionContext ? ref : document.documentElement;
     if (!element) return;
     const family = appliedTypeface
-      ? `${appliedTypeface}, ${fallBackTypefaceString}`
+      ? `${activeTypefaceFamily(appliedTypeface)}, ${fallBackTypefaceString}`
       : "system-ui, sans-serif";
     element.style.setProperty("--fontFamily-sans-0", family);
     if (extensionContext) element.style.fontFamily = family;
@@ -271,7 +276,7 @@
   function resolveNumberTypeface(typeface: string) {
     if (fontsWithoutTabularSupport.includes(typeface))
       return `Twenty One Native, ${numberGridFallback}`;
-    else return typeface;
+    else return activeTypefaceFamily(typeface);
   }
 
   function resolveNumberGridSize(typeface: string) {
@@ -286,7 +291,7 @@
   function resolveNumberGridTypeface(typeface: string) {
     if (fontsWithNoisyGridNumbers.includes(typeface))
       return numberGridFallback;
-    else return typeface;
+    else return activeTypefaceFamily(typeface);
   }
 </script>
 
