@@ -36,7 +36,6 @@ import {
   determineResourceType
 } from "@nucleum/datafn/resource.utils";
 import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
-import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -381,15 +380,15 @@ export async function onNodeTrash(_ids: IRecordId[]): Promise<void> {}
 export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
 /**
- * Keeps the title a node had when its edit mode turned on for as long as it
- * stays on. A pending title restore is the baseline for the next Cancel.
+ * Keeps the title a media item had when its edit mode turned on, for Cancel.
+ * Its title fields write what is typed into the shared node, and Rename opens
+ * them from the menu, so they find the original title only here. A note's own
+ * title saves by itself meanwhile, so a note keeps none.
  */
-function keepLabelBeforeEdit(node: IActiveNode) {
+function keepLabelBeforeEdit(node: IActiveNode | undefined) {
+  if (!node || node.contentType === NodeType.NODULAR_MARKDOWN) return;
   if (!node.isInEditMode) delete node.labelBeforeEdit;
-  else if (!("labelBeforeEdit" in node)) {
-    const queue = resolveTitleSaveQueue(node.id.toString());
-    node.labelBeforeEdit = queue.resolveLatestLabel(node.label ?? "") ?? node.label;
-  }
+  else if (!("labelBeforeEdit" in node)) node.labelBeforeEdit = node.label;
 }
 
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
@@ -403,89 +402,7 @@ export class ActiveNodeStore extends CollectibleStore<
   constructor(node: IRecordId) {
     super(node);
     this.eventStore = resolveActiveNodeEventStore(node.toString());
-    this.subscribe((node: IActiveNode | undefined) => {
-      if (!node) return;
-      keepLabelBeforeEdit(node);
-      if (!node.isInEditMode) this.saveLeftTitleDraft();
-    });
-  }
-
-  /** Hands a title from another editor back to the body field. */
-  keepTitleDraft(draft: string) {
-    const node = this.get();
-    if (node) node.titleDraft = draft;
-  }
-
-  /**
-   * Lets a title typed in the note's own title, which saves by itself, replace
-   * one left unconfirmed in another field or waiting to be saved, also as the
-   * title Cancel restores.
-   */
-  replaceTitleDraft(label: string) {
-    resolveTitleSaveQueue(this.id.toString()).skipWaiting();
-    const node = this.get();
-    if (!node?.isInEditMode) return;
-    delete node.titleDraft;
-    node.labelBeforeEdit = label;
-  }
-
-  /** The title typed in a body field so far, handed over to another editor. */
-  takeTitleDraft() {
-    const node = this.get();
-    const draft = node?.titleDraft;
-    delete node?.titleDraft;
-    return draft;
-  }
-
-  /**
-   * Saves a typed title left behind by a direct edit-mode update, behind the
-   * title saves already queued, also when one of them carries the same title:
-   * when that fails, only this save opens the field again with it.
-   */
-  private saveLeftTitleDraft() {
-    const draft = this.takeTitleDraft();
-    const node = this.get();
-    if (draft === undefined || isTitleReadOnly(node)) return;
-    const queue = resolveTitleSaveQueue(this.id.toString());
-    const stored = node.label ?? "";
-    if (draft === stored && draft === queue.resolveLatestLabel(stored)) return;
-    queue
-      .submit(draft, (label) => this.saveTitle(label, true))
-      .save.catch((error) => {
-        logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
-      });
-  }
-
-  /**
-   * Saves a confirmed title without rolling back a newer editor on failure.
-   * With `isFieldClosed`, a failed save opens the field again with the title,
-   * or leaves it to a field opened meanwhile in which nothing was typed yet,
-   * unless a newer title was submitted. A title typed in the note itself
-   * during the save stays.
-   */
-  async saveTitle(label: string, isFieldClosed = false) {
-    const previous = this.get()?.label;
-    try {
-      await this.updateBlockPropagator(this.id, { label });
-    } catch (error) {
-      const node = this.get();
-      const queue = resolveTitleSaveQueue(this.id.toString());
-      if (
-        isFieldClosed &&
-        node.titleDraft === undefined &&
-        queue.resolveLatestLabel(label) === label
-      )
-        this.set({
-          ...node,
-          isInEditMode: true,
-          titleDraft: label,
-          labelBeforeEdit: node.isInEditMode ? node.labelBeforeEdit : node.label
-        });
-      throw error;
-    }
-    this.update((node) =>
-      node.label === previous ? { ...node, label } : node
-    );
+    this.subscribe(keepLabelBeforeEdit);
   }
 
   /**

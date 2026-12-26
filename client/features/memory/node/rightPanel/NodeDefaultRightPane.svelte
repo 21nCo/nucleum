@@ -225,8 +225,9 @@
       <div class="flex w-full justify-between py-2">
         <NodeTitle
           node={$node}
-          onLabelChange={(label, isFieldClosed) =>
-            node.saveTitle(label, isFieldClosed)}
+          onLabelChange={() => {
+            if ($node.label !== undefined) node.modify({ label: $node.label });
+          }}
           onEditModeChange={(value) => {
             node.toggleEditMode(value);
           }}

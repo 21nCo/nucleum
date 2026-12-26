@@ -5,7 +5,6 @@ import {
   updateActiveResource
 } from "@nucleum/shared-state/resources/active-resource.store";
 import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
-import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
 import { LinkType } from "@nucleum/datafn/link.type";
 import {
   ResourceAccessPoint,
@@ -412,11 +411,11 @@ export class ResourceActions<T extends IActionableResource> {
               }
             }
           );
-        } else if (this.resource.isInEditMode) {
-          await finishEditMode(this.resource.id.toString(), () =>
-            updateActiveResource(this.resource.id, { isInEditMode: false })
-          );
-        } else updateActiveResource(this.resource.id, { isInEditMode: true });
+        } else {
+          updateActiveResource(this.resource.id, {
+            isInEditMode: !this.resource.isInEditMode
+          });
+        }
       }
     };
   }

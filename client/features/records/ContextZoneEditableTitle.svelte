@@ -9,23 +9,10 @@
   export type EditableTitleStore = Readable<{
     label?: string;
     isInEditMode?: boolean;
-    /** Title from before the rename, which cancelling a taken over draft restores. */
-    labelBeforeEdit?: string;
-    /** Title typed in a body field and not saved yet. */
-    titleDraft?: string;
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
     toggleEditMode(value: boolean): unknown;
-    /** Title typed in a body field this title replaces, not saved yet. */
-    takeTitleDraft?(): string | undefined;
-    /** Hands a title taken over from a body field back to it. */
-    keepTitleDraft?(draft: string): void;
-    /**
-     * Saves a title without rolling back a newer editor. With
-     * `isFieldClosed`, a failed save opens the editor again with the title.
-     */
-    saveTitle?(label: string, isFieldClosed?: boolean): Promise<unknown>;
   };
 </script>
 
@@ -87,11 +74,7 @@
   let inputRef = $state<TextInput | undefined>(undefined);
   let isCancelled = false;
   let isDirty = false;
-  /** Title Cancel restores, set only when this editor took over a typed one. */
-  let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
-  /** Position of the last title save when the title was last set here. */
-  let latestSequenceHere = 0;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
   const density = getTitleDensity();
@@ -102,45 +85,12 @@
     queue.endSession();
     if (!isEditing) return;
     untrack(() => {
-      const typed = store.takeTitleDraft?.();
-      draft = typed ?? resolveLatestLabel() ?? $store.label ?? "";
+      draft = $store.label ?? "";
       isCancelled = false;
-      latestSequenceHere = queue.latestSequence;
-      isDirty = typed !== undefined;
-      originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
-      retryFailedRestore();
+      isDirty = false;
       void tick().then(() => inputRef?.select());
     });
   });
-
-  /** Drops a taken over title once a newer one is typed in the note itself. */
-  $effect(() => {
-    const replacedBy = $store.labelBeforeEdit;
-    if (!isEditing || originalLabel === undefined || replacedBy === originalLabel)
-      return;
-    originalLabel = undefined;
-    isDirty = false;
-    draft = replacedBy ?? "";
-  });
-
-  /**
-   * When a restore still running as this editor opened fails, makes its title
-   * this editor's own, so Enter and Cancel send it again. A title typed in a
-   * body field meanwhile stays there.
-   */
-  function retryFailedRestore() {
-    const session = queue.session;
-    const restored = resolveLatestLabel();
-    queue.resolveLatestSave()?.catch(() => {
-      if (session !== queue.session) return;
-      const failed = get(store).titleDraft;
-      if (failed === undefined || failed !== restored) return;
-      store.takeTitleDraft?.();
-      if (!isDirty) draft = failed;
-      isDirty = true;
-      originalLabel = $store.labelBeforeEdit;
-    });
-  }
 
   const noSave: Promise<unknown> = Promise.resolve();
   let pendingLabel: string | undefined;
@@ -155,7 +105,6 @@
     if (next === resolveLatestLabel()) return;
     const { save, sequence } = submitLabel(next);
     pendingSave = save;
-    latestSequenceHere = sequence;
     pendingLabel = next;
     save
       .then(() => {
@@ -210,17 +159,8 @@
     saveLabel().catch(() => undefined);
   }
 
-  /**
-   * Queues a save of `next`. A title taken over from a body field is saved
-   * without rolling back what is typed there once it is handed back.
-   */
   function submitLabel(next: string) {
-    const isTakenOver = originalLabel !== undefined;
-    return queue.submit(next, (label) =>
-      isTakenOver && store.saveTitle
-        ? store.saveTitle(label)
-        : store.modify({ label })
-    );
+    return queue.submit(next, (label) => store.modify({ label }));
   }
 
   function resolveLatestLabel() {
@@ -287,55 +227,20 @@
     toasts.error("Could not save the title");
   }
 
-  /** Marks the title as typed here, in place of one typed in a body field. */
-  function onInput() {
-    isDirty = true;
-    latestSequenceHere = queue.latestSequence;
-    if (store.takeTitleDraft?.() !== undefined)
-      originalLabel = $store.labelBeforeEdit;
-  }
-
-  /** Whether another field has a title typed or saved after this one. */
-  function isReplacedElsewhere() {
-    return (
-      get(store)?.titleDraft !== undefined ||
-      !queue.isLatest(latestSequenceHere)
-    );
-  }
-
   function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
-        if (isCancelled || isReplacedElsewhere()) return;
+        if (isCancelled || !isDirty) return;
         const next = draft.trim();
-        if (originalLabel !== undefined && get(store)?.isInEditMode)
-          store.keepTitleDraft?.(next);
-        if (!isDirty) return;
         if (next === resolveLatestLabel()) return;
         submitLabel(next).save.catch(reportSaveFailure);
       }
     };
   }
 
-  /** Restores the title from before a rename taken over from a body field. */
-  function restoreOriginalLabel() {
-    if (originalLabel === undefined || originalLabel === resolveLatestLabel())
-      return;
-    queue
-      .submit(originalLabel, (label) =>
-        store.saveTitle
-          ? store.saveTitle(label, true)
-          : store.modify({ label })
-      )
-      .save.catch(reportSaveFailure);
-  }
-
   function cancel() {
     isCancelled = true;
     queue.endSession();
-    if (store.takeTitleDraft?.() !== undefined)
-      originalLabel = $store.labelBeforeEdit;
-    restoreOriginalLabel();
     store.toggleEditMode(false);
   }
 
@@ -380,7 +285,7 @@
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}
-      {onInput}
+      onInput={() => (isDirty = true)}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
       onBlur={onInputBlur}
       onSave={() => void finish()}

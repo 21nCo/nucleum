@@ -147,12 +147,6 @@
       .callback?.();
   }
 
-  /** Shows the title as typed, in place of one left in another title field. */
-  function setLabel(value: string | undefined) {
-    if (value !== $node.label) node.replaceTitleDraft((value ?? "").trim());
-    $node.label = value;
-  }
-
   /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
   async function onLabelChange(e: any) {
     await node.modify({ label: ($node.label ?? "").trim() });
@@ -348,7 +342,7 @@
                             <TextInput
                               id={`title-${$node.id}`}
                               size={Size.xl}
-                              bind:value={() => $node.label, setLabel}
+                              bind:value={$node.label}
                               inlineEditor={InlineMarkdownTextInput}
                               style={InputStyle.PLAIN}
                               placeholder="Node title"

@@ -9,7 +9,10 @@
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
   import { AlertType, type IInlineStatus } from "@nucleum/shared-state/notifications/notification.type";
   import ResourceInlineCloseButton from "@nucleum/shell/navigation/components/ResourceInlineCloseButton.svelte";
-  import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
+  import {
+    createEnterPress,
+    registerTitleRenamer
+  } from "@nucleum/features/records/title-rename";
   import view from "@21n/ui/environment/view.store";
   import {
     contextZone,
@@ -42,6 +45,7 @@
   );
   let labelEditVal = $state($objective.label);
   let inputRef = $state<TextInput | undefined>(undefined);
+  const enterPress = createEnterPress();
 
   const objectiveId = $derived($objective.id);
   const isFieldOpen = $derived(
@@ -69,7 +73,6 @@
     return parentItems;
   }
 
-  /** Saves the name while typing, also when the field closed since the last key. */
   async function handleLabelChange(e: CustomEvent<string>) {
     status = {
       message: "Saving...",
@@ -92,11 +95,13 @@
     };
   }
 
-  async function handleLabelSave(nextLabel: string | undefined) {
+  async function handleLabelSave(e: CustomEvent<{ value?: string }>) {
+    const nextLabel = e.detail?.value ?? labelEditVal;
     $objective.label = nextLabel;
     await objective.modify({
       label: nextLabel
     });
+    labelEditVal = "";
     objective.toggleEditMode(false);
   }
 </script>
@@ -130,16 +135,14 @@
               width="w-full"
               parentBackgroundIndex={2}
               onDebouncedChange={handleLabelChange}
-              onSave={(event) => handleLabelSave(event.detail?.value ?? labelEditVal)}
-              onKeydown={({ detail }) => {
-                if (detail.key !== "Enter" || detail.repeat || detail.isComposing) return;
-                detail.preventDefault();
-                detail.stopPropagation();
-                void handleLabelSave(labelEditVal);
+              onSave={handleLabelSave}
+              onKeydown={({ detail }) => enterPress.press(detail)}
+              onEnter={(event) => {
+                if (enterPress.release()) void handleLabelSave(event);
               }}
               onCancel={() => {
                 objective.toggleEditMode(false);
-                labelEditVal = $objective.label;
+                labelEditVal = "";
               }}
             />
           </span>

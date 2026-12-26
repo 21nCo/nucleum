@@ -27,6 +27,25 @@ export function isTitleReadOnly(resource: object | null | undefined) {
   );
 }
 
+/**
+ * Tells an Enter pressed in a title field from the release of the Enter that
+ * picked Rename in the menu, which lands in the field Rename just focused.
+ */
+export function createEnterPress() {
+  let isPressed = false;
+  return {
+    press(event: { key: string; repeat: boolean }) {
+      if (event.key === "Enter" && !event.repeat) isPressed = true;
+    },
+    /** Whether the Enter being released was pressed in the field. */
+    release() {
+      const wasPressed = isPressed;
+      isPressed = false;
+      return wasPressed;
+    }
+  };
+}
+
 /** How the mounted editable titles start renaming, by record, newest last. */
 const renamers = new Map<string, (() => void)[]>();
 
