@@ -26,17 +26,18 @@ afterAll(async () => {
   }
 });
 
-/** Holds callers until all arrive or an early completion releases the wait. */
+/** Holds callers until release and records how many had arrived when it opened. */
 function createBarrier(count: number) {
-  let release = () => {};
-  const opened = new Promise<void>((resolve) => { release = resolve; });
+  let open = (_arrivals: number) => {};
+  const opened = new Promise<number>((resolve) => { open = resolve; });
   let arrived = 0;
-  const arrive = () => {
+  const release = () => open(arrived);
+  const arrive = async () => {
     arrived += 1;
     if (arrived === count) release();
-    return opened;
+    await opened;
   };
-  return { arrive, release };
+  return { arrive, release, opened };
 }
 
 /** The signup benefits over one database, whose discount write waits at `beforeDiscount`. */
@@ -73,11 +74,13 @@ it.each([
   const logError = vi.spyOn(logger, "error");
   const databases = Array.from({ length: CONNECTIONS }, () => open(postgres.url(databaseName)));
   try {
-    const { arrive, release } = createBarrier(users.length * CONNECTIONS);
+    const expectedArrivals = users.length * CONNECTIONS;
+    const { arrive, release, opened } = createBarrier(expectedArrivals);
     const grants = databases.map(({ adapter }) => signupBenefitsOver(adapter, arrive));
     await Promise.all(users.flatMap((userId) => grants.map((grant) => grant(userId).finally(release))));
 
     expect(logError.mock.calls).toEqual([]);
+    expect(await opened).toBe(expectedArrivals);
     expect(postgres.sql(databaseName, "SELECT user_id || ' ' || tier FROM billing_discount_tiers ORDER BY user_id"))
       .toBe("test-early-adopter 50\ntest-user-1 35\ntest-user-2 35\ntest-user-3 35");
     expect(postgres.sql(

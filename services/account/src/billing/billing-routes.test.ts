@@ -144,6 +144,16 @@ describe("regional account billing routes", () => {
   });
 
   it("looks up only the authenticated actor's billing account when both users already have one", async () => {
+    const accounts = await harness.database.findMany<{ ownerId: string; ownerType: string }>({
+      model: "billingAccounts",
+      namespace: "billfn",
+      where: []
+    });
+    expect(accounts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ownerId, ownerType: "user" }),
+      expect.objectContaining({ ownerId: secondUserId, ownerType: "user" })
+    ]));
+
     const findAccount = vi.spyOn(harness.database, "findOne");
     try {
       const response = await request("/billfn/checkouts", secondUserHeaders, {
