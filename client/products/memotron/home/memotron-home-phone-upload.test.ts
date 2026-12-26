@@ -437,4 +437,92 @@ describe("the capture area of the Memotron phone home", () => {
 
     expect(editor.contains(getSelection()!.anchorNode)).toBe(true);
   });
+
+  it.each([
+    { names: ["one.pdf"], refusedRelation: "links", uploadCount: 1 },
+    {
+      names: ["one.pdf", "two.pdf"],
+      refusedRelation: "collections",
+      uploadCount: 2
+    },
+    { names: ["one.md"], refusedRelation: "propertyValues", uploadCount: 0 }
+  ])(
+    "retries a refused $refusedRelation write for $names on the saved notes",
+    async ({ names, refusedRelation, uploadCount }) => {
+      const persistence = await vi.importActual<typeof capturePersistence>(
+        "@nucleum/features/memory/capture/capture-persistence"
+      );
+      insertNodes.mockImplementation(persistence.insertCapturedNodes);
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      const { container, findByRole, findByText } = await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      const removeDraft = vi.spyOn(store, "deletePermanently");
+      await enterDetails(container, store);
+      for (const id of ["node:retained-link", "node:retried-link"]) {
+        await store.directLink({ id, contentType: NodeType.NODULAR_MARKDOWN } as INodeThumb);
+      }
+      const refusal = { ok: false, error: "Test refusal" } as never;
+      if (refusedRelation === "propertyValues") {
+        vi.spyOn(capturePersistence, "persistCapturedNodeRelations")
+          .mockResolvedValueOnce(refusal);
+      } else {
+        const target = refusedRelation === "collections" ? "collection:fake" : "node:retried-link";
+        vi.spyOn(capturePersistence, "persistContentLinks")
+          .mockImplementationOnce(async (entries = []) => {
+            const accepted = await persistence.persistContentLinks(
+              entries.filter((link) => link.out !== target)
+            );
+            return [...accepted, refusal];
+          });
+      }
+
+      const isBatch = names.length > 1;
+      const saveButton = isBatch ? "Save all" : "Save";
+      if (uploadCount) {
+        await addFiles(container, names);
+      } else {
+        const file = Object.assign(
+          new File(["# Example"], names[0], { type: "text/markdown" }),
+          { text: async () => "# Example" }
+        );
+        await fireEvent.change(
+          container.querySelector('input[type="file"][multiple]')!,
+          { target: { files: [file] } }
+        );
+      }
+      if (isBatch) {
+        await fireEvent.click(await findByRole("button", { name: saveButton }));
+      }
+
+      const retry = await findByRole("button", { name: saveButton });
+      await findByText(isBatch ? "2 files selected" : "1 file selected");
+      expect(container.querySelector("#capture-title")?.textContent).toBe(
+        "Fake title"
+      );
+      expect(store.get().links).toHaveLength(3);
+      expect(store.get().propertyValues).toEqual(entered.propertyValues);
+      expect(removeDraft).not.toHaveBeenCalled();
+      const ids = store.get().selectedFiles!.files.map(
+        (file) => file.savedNode!.id
+      );
+
+      await fireEvent.click(retry);
+      await findByText("Select file");
+
+      expect(upload).toHaveBeenCalledTimes(uploadCount);
+      expect(insertNodes).toHaveBeenCalledTimes(names.length);
+      expect(removeDraft).toHaveBeenCalledOnce();
+      for (const id of ids) {
+        const node = await datafn.node.select(id, {
+          select: ["id", "links.#", "collections.#", "propertyValues.#"]
+        });
+        expect(node).toMatchObject({
+          links: [expect.anything(), expect.anything()],
+          collections: [expect.anything()],
+          propertyValues: [expect.anything()]
+        });
+      }
+    }
+  );
 });

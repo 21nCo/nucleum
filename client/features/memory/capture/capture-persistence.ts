@@ -136,7 +136,7 @@ async function assertNodesStored(write: Promise<unknown>) {
  */
 export async function insertCapturedNodes(
   input: INodeCapture<any> | INodeCapture<any>[],
-  params?: { context?: string }
+  params?: { context?: string; deferRelations?: boolean }
 ) {
   function resolveMarkdownParentFields(mdParent: unknown) {
     if (!Array.isArray(mdParent)) return {};
@@ -175,14 +175,29 @@ export async function insertCapturedNodes(
     })
   );
   await assertNodesStored(insertion);
+  if (!params?.deferRelations) {
+    await persistCapturedNodeRelations(nodes, params?.context);
+  }
+  return nodes.map((node) => ({
+    ...node,
+    updatedAt: "updatedAt" in node ? node.updatedAt : new Date()
+  }));
+}
+
+/** Writes collection membership and property values for nodes already stored. */
+export async function persistCapturedNodeRelations(
+  nodes: {
+    id: IRecordId;
+    collections?: IRecordId[];
+    propertyValues?: ICollectionItemPropertyValue[];
+  }[],
+  context?: string
+) {
   const relationMutations = nodes
     .map((node): CaptureRelationMutation | undefined => {
       const relations: Record<string, unknown> = {};
-      const collections =
-        (node as { collections?: IRecordId[] }).collections ?? [];
-      const propertyValues =
-        (node as { propertyValues?: ICollectionItemPropertyValue[] })
-          .propertyValues ?? [];
+      const collections = node.collections ?? [];
+      const propertyValues = node.propertyValues ?? [];
       if (collections.length > 0) {
         relations.collections = collections.map((id) => ({
           $ref: id.toString(),
@@ -202,17 +217,13 @@ export async function insertCapturedNodes(
         operation: "relate",
         id: node.id,
         relations,
-        context: params?.context
+        context
       };
     })
     .filter((mutation): mutation is CaptureRelationMutation =>
       Boolean(mutation)
     );
   if (relationMutations.length > 0) {
-    await datafn.node.mutate(relationMutations as any);
+    return datafn.node.mutate(relationMutations as any);
   }
-  return nodes.map((node) => ({
-    ...node,
-    updatedAt: "updatedAt" in node ? node.updatedAt : new Date()
-  }));
 }

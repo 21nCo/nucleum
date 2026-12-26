@@ -31,12 +31,12 @@
   let {
     captureStore,
     onClear = undefined,
-    useMarkdownCaptureDetails = false,
+    saveUploadDetails = false,
     onFilesSaved = undefined
   }: {
     captureStore: IActiveCaptureStore;
     onClear?: (() => void) | undefined;
-    useMarkdownCaptureDetails?: boolean;
+    saveUploadDetails?: boolean;
     /**
      * Runs with the store the files were saved from, once every file is saved.
      * Read it before a save starts: a host may remove this view while saving.
@@ -121,14 +121,20 @@
     const store = captureStore;
     const retried = selectedFiles;
     const onSaved = onFilesSaved;
+    const selection = retried ?? resolveMultipleFilesData([file], MAX_FILE_SIZE_MB);
+    const uploadDetails = saveUploadDetails ? selection.files[0] : undefined;
     error = undefined;
     try {
       const saved = await store.saveFile(file, undefined, {
         source: captureSource(),
-        useMarkdownCaptureDetails,
+        uploadDetails,
         isErrorToastSuppressed: true
       });
       const isSaved = !!saved && "id" in saved;
+      if (!isSaved && uploadDetails?.savedNode) {
+        selectFiles(store, selection);
+        return;
+      }
       if (retried && !isSaved) {
         throw new Error("The selected file was not saved");
       }
@@ -136,7 +142,7 @@
       if (isSaved) onSaved?.(store);
     } catch (e: any) {
       if (store.reportNoteNotStored(e)) {
-        selectFiles(store, resolveMultipleFilesData([file], MAX_FILE_SIZE_MB));
+        selectFiles(store, selection);
         return;
       }
       logger.error({ at: "FileUploader.saveSingleFile", error: e });
@@ -157,7 +163,7 @@
     const store = captureStore;
     const saved = selectedFiles;
     const onSaved = onFilesSaved;
-    const useCaptureDetails = useMarkdownCaptureDetails;
+    const saveDetails = saveUploadDetails;
     error = undefined;
     store.update((prev) => ({ ...prev, isSaving: true }));
     await wait(10);
@@ -165,7 +171,7 @@
       const result = await store.saveMultipleFiles(saved.files, {
         uploadProgressId: uploadProgressElementId,
         source: captureSource(),
-        useMarkdownCaptureDetails: useCaptureDetails
+        saveUploadDetails: saveDetails
       });
       if (result) clearSaved(store, saved);
       if (result?.length) onSaved?.(store);

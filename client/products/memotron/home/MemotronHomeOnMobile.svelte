@@ -292,7 +292,7 @@
                 <FileUploader
                   {captureStore}
                   {onClear}
-                  useMarkdownCaptureDetails={true}
+          saveUploadDetails={true}
                   onFilesSaved={startNextFileDraft}
                 />
               {:else}

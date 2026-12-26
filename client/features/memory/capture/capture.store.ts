@@ -108,6 +108,7 @@ import {
 import {
   insertCapturedNodes,
   NoteNotStoredError,
+  persistCapturedNodeRelations,
   persistContentLinks
 } from "@nucleum/features/memory/capture/capture-persistence";
 
@@ -778,23 +779,28 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       creationContext?: IRecordId;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
-      useMarkdownCaptureDetails?: boolean;
+      uploadDetails?: ICaptureFile;
     }
   ) {
     contentType = contentType ?? resolveContentTypeForFile(file);
     if (!contentType) return { error: "File type not supported" };
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
+      const uploadDetails = params?.uploadDetails;
+      if (uploadDetails?.savedNode) {
+        return await this.finishSingleUpload(uploadDetails, params);
+      }
       if (
         contentType === NodeType.NODULAR_MARKDOWN &&
         !params?.isEmbedContext
       ) {
         const result = await this.saveMarkdownFromMdFile(
           file,
-          params?.useMarkdownCaptureDetails ? "single" : undefined
+          uploadDetails ? "single" : undefined
         );
-        if (params?.useMarkdownCaptureDetails && result?.[0]) {
-          await this.saveLinks(result[0].id);
+        if (uploadDetails && result?.[0]) {
+          uploadDetails.savedNode = result[0];
+          return await this.finishSingleUpload(uploadDetails, params);
         }
         void this.finishSave(result?.slice(0, 1), {
           isOpenOnSave: params?.isOpenOnSave,
@@ -846,8 +852,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           : undefined
       } as INodeCapture<IMediaNode>;
       const result = await insertCapturedNodes([node], {
-        context: captureAction
+        context: captureAction,
+        deferRelations: !!uploadDetails
       });
+      if (uploadDetails && result?.[0]) {
+        uploadDetails.savedNode = result[0];
+        return await this.finishSingleUpload(uploadDetails, params);
+      }
       if (!params?.isEmbedContext) {
         await this.saveLinks(id);
       }
@@ -862,11 +873,19 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  /** Imports a Markdown file, using Capture details when the upload form offers them. */
-  async saveMarkdownFromMdFile(
-    file: File,
-    details?: "single" | "multiple"
+  /** Completes a phone upload using the saved node even after a relation failure. */
+  private async finishSingleUpload(
+    item: ICaptureFile,
+    params?: { isOpenOnSave?: boolean; source?: CaptureSaveSource }
   ) {
+    const node = item.savedNode;
+    if (!node || !(await this.saveUploadRelations([node], "single"))) return;
+    void this.finishSave([node], params);
+    return node;
+  }
+
+  /** Imports a Markdown file, using Capture details when the upload form offers them. */
+  async saveMarkdownFromMdFile(file: File, details?: "single" | "multiple") {
     try {
       const text = await file.text();
       const { label, propertyValues } = this.get();
@@ -874,7 +893,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return this.saveMarkdownFromText(
         text,
         title ?? file.name,
-        details ? propertyValues : undefined
+        details ? (propertyValues ?? []) : undefined
       );
     } catch (e: any) {
       logger.error({
@@ -889,7 +908,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   async saveMarkdownFromText(
     text: string,
     title?: string,
-    propertyValues: ICollectionItemPropertyValue[] = []
+    uploadProperties?: ICollectionItemPropertyValue[]
   ) {
     const blocks: IBlock[] = textToMdBlocks(text);
     const structure = extractStructureForChildren(blocks);
@@ -903,7 +922,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     let root: INodeCapture<INode> = {
       id,
       label: title ?? text.split("\n")[0].trim().slice(0, 100),
-      propertyValues,
+      propertyValues: uploadProperties ?? [],
       body: "",
       text: mdText,
       mdChildOrder: rootStructure.map((x: any) => x.id),
@@ -941,7 +960,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const result: any = await insertCapturedNodes(
       [root, ...remainingResources],
       {
-        context: captureAction
+        context: captureAction,
+        deferRelations: !!uploadProperties
       }
     );
     return result;
@@ -984,7 +1004,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       uploadProgressId?: string;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
-      useMarkdownCaptureDetails?: boolean;
+      saveUploadDetails?: boolean;
     }
   ) {
     if (!params?.isEmbedContext) this.setIsSaving(true);
@@ -995,16 +1015,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       ) {
         const saves = await Promise.allSettled(
           files.map((item) =>
-            this.saveMarkdownFileOnce(item, params?.useMarkdownCaptureDetails)
+            this.saveMarkdownFileOnce(item, params?.saveUploadDetails)
           )
         );
         const refused = saves.find((save) => save.status === "rejected");
         if (refused) throw refused.reason;
         if (!this.isEveryFileSaved(files)) return;
-        const result = files.map((item) => item.savedNode);
-        if (params?.useMarkdownCaptureDetails) {
-          await this.saveLinksForMultiFileCapture(result);
-        }
+        const result = files.flatMap((item) => item.savedNode ?? []);
+        if (
+          params?.saveUploadDetails &&
+          !(await this.saveUploadRelations(result, "multiple"))
+        ) return;
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -1035,10 +1056,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           !params?.isEmbedContext
         ) {
           mdNodesResult.push(
-            await this.saveMarkdownFileOnce(
-              item,
-              params?.useMarkdownCaptureDetails
-            )
+            await this.saveMarkdownFileOnce(item, params?.saveUploadDetails)
           );
           continue;
         }
@@ -1079,16 +1097,19 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }
       for (const { item, node } of pending) {
         [item.savedNode] = await insertCapturedNodes(node, {
-          context: captureAction
+          context: captureAction,
+          deferRelations: params?.saveUploadDetails
         });
         mediaNodesResult.push(item.savedNode);
       }
       const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
         if (!this.isEveryFileSaved(files)) return;
-        await this.saveLinksForMultiFileCapture(
-          params?.useMarkdownCaptureDetails ? result : mediaNodesResult
-        );
+        if (params?.saveUploadDetails) {
+          if (!(await this.saveUploadRelations(result, "multiple"))) return;
+        } else {
+          await this.saveLinksForMultiFileCapture(mediaNodesResult);
+        }
       }
       void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,
@@ -1097,6 +1118,33 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       return result;
     } finally {
       if (!params?.isEmbedContext) this.setIsSaving(false);
+    }
+  }
+
+  /** Finishes upload details before the draft is cleared or the note opens. */
+  private async saveUploadRelations(
+    nodes: { id: IRecordId }[],
+    mode: "single" | "multiple"
+  ) {
+    try {
+      const { propertyValues } = this.get();
+      if (propertyValues?.length) {
+        assertDatafnMutationSucceeded(
+          await persistCapturedNodeRelations(
+            nodes.map(({ id }) => ({ id, propertyValues })),
+            captureAction
+          )
+        );
+      }
+      const links = mode === "single"
+        ? await this.saveLinks(nodes[0].id)
+        : await this.saveLinksForMultiFileCapture(nodes);
+      if (links) assertDatafnMutationSucceeded(links);
+      return true;
+    } catch (error) {
+      this.logDraftFailure("saveUploadRelations", error);
+      toasts.error("Note saved, but some details were not saved. Try again.");
+      return false;
     }
   }
 
