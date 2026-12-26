@@ -28,6 +28,9 @@
   import { time } from "@datafn/client";
   import { toSvelteStore } from "@datafn/svelte";
   import { resolveExpandedSessionItems } from "@nucleum/features/focus/logs/session-items.utils";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     date = $bindable(new Date()),
@@ -36,21 +39,30 @@
     date?: Date;
     context?: "journal" | "logs";
   } = $props();
+  const isVisible = resolveHostVisibility();
   let selectedId = $state<string | undefined>(undefined);
-  const sessionStore = $derived.by(() =>
-    toSvelteStore<ISessionThumb[]>(
-      datafn.session.signal({
-        select: ["*", "items.*#"],
-        temporal: time.day("startUnix", date),
-        sort: ["startUnix"],
-        metadata: {
-          includeTrashed: true,
-          includeArchived: true
+  const sessionStore = $derived.by(() => {
+    const temporal = time.day("startUnix", date);
+    return toSvelteStore<ISessionThumb[]>(
+      signalWhileVisible<any>(
+        () =>
+          datafn.session.signal({
+            select: ["*", "items.*#"],
+            temporal,
+            sort: ["startUnix"],
+            metadata: {
+              includeTrashed: true,
+              includeArchived: true
+            }
+          }),
+        {
+          isVisible,
+          resources: [Resource.session, Resource.objective, Resource.task]
         }
-      }),
+      ),
       { initialData: [] }
-    )
-  );
+    );
+  });
   const sessions = $derived.by(() =>
     $sessionStore.data.map((session) => ({
       ...session,

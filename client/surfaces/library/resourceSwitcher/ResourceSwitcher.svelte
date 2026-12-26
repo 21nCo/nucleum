@@ -18,6 +18,8 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore } from "@datafn/svelte";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   let {
     resources = [],
     selected = undefined,
@@ -32,6 +34,7 @@
     onSelect?: ((value: Resource) => void) | undefined;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   const resourceList: IResourceSwitchItem[] = resolveResourceSwitcher();
 
   let selectedValue = $state<Resource | undefined>(undefined);
@@ -92,31 +95,36 @@
       )
     ];
   });
-  const countStore = $derived.by(() =>
-    toSvelteDataStore(
-      datafn.resourceCountsSignal(
-        {
-          resources: isShowCount ? countResources : [],
-          queriesByResource: {
-            [Resource.node]: {
-              filters: {
-                contentType: { $in: [...rootNodeTypeList] },
-                metaType: { $is_empty: true },
-                creationContext: { $is_empty: true }
+  const countStore = $derived.by(() => {
+    const countedResources = isShowCount ? countResources : [];
+    return toSvelteDataStore(
+      signalWhileVisible(
+        () =>
+          datafn.resourceCountsSignal(
+            {
+              resources: countedResources,
+              queriesByResource: {
+                [Resource.node]: {
+                  filters: {
+                    contentType: { $in: [...rootNodeTypeList] },
+                    metaType: { $is_empty: true },
+                    creationContext: { $is_empty: true }
+                  }
+                },
+                [Resource.objective]: {
+                  filters: {
+                    parentId: { $is_empty: true }
+                  }
+                }
               }
             },
-            [Resource.objective]: {
-              filters: {
-                parentId: { $is_empty: true }
-              }
-            }
-          }
-        },
-        datafnHeavyComputedSignalOptions
+            datafnHeavyComputedSignalOptions
+          ),
+        { isVisible, resources: countResources }
       ),
       { initialData: {} }
-    )
-  );
+    );
+  });
 
   function resolveCount(resource: Resource) {
     const countResource =
