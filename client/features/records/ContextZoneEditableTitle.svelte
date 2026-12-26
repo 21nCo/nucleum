@@ -125,14 +125,17 @@
 
   /**
    * When a restore still running as this editor opened fails, makes its title
-   * this editor's own, so Enter and Cancel send it again.
+   * this editor's own, so Enter and Cancel send it again. A title typed in a
+   * body field meanwhile stays there.
    */
   function retryFailedRestore() {
     const session = queue.session;
+    const restored = resolveLatestLabel();
     queue.resolveLatestSave()?.catch(() => {
       if (session !== queue.session) return;
-      const failed = store.takeTitleDraft?.();
-      if (failed === undefined) return;
+      const failed = get(store).titleDraft;
+      if (failed === undefined || failed !== restored) return;
+      store.takeTitleDraft?.();
       if (!isDirty) draft = failed;
       isDirty = true;
       originalLabel = $store.labelBeforeEdit;

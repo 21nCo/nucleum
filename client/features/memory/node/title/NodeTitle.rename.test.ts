@@ -752,4 +752,29 @@ describe("Renaming a media item in its title field", () => {
     expect(store.get().label).toBe("Note title");
     expect(savedLabels()).toEqual(["First title"]);
   });
+
+  it("keeps a title typed in the overview when the restore that ran as the top bar opened fails", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Cancelled title");
+    await store.saveTitle("Cancelled title");
+    const settle = holdSave();
+    await cancel(panel);
+    panel.unmount();
+    startTitleRename(NODE_ID);
+    const topBar = showTopBarTitle();
+    const topBarInput = await within(topBar.container).findByPlaceholderText("Enter title");
+    const overview = showOverview();
+    const input = await within(overview.container).findByPlaceholderText("Enter title");
+    await fireEvent.input(topBarInput, { target: { value: "First title" } });
+    await fireEvent.input(input, { target: { value: "Second title" } });
+    settle(true);
+    await savesSettled();
+    overview.unmount();
+    topBar.unmount();
+    store.toggleEditMode(false);
+    await savesSettled();
+    await waitFor(() => expect(store.get().label).toBe("Second title"));
+    expect(savedLabels().at(-1)).toBe("Second title");
+  });
 });
