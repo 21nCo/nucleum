@@ -809,7 +809,7 @@ function createScopeView(
     for (const list of tagLists) {
       if (list === undefined || list === null) continue;
       if (!Array.isArray(list) || !list.every((tag) => typeof tag === 'string')) return false;
-      tags.push(...list);
+      for (const tag of list) tags.push(tag);
     }
     const uses = await shared.tagUses(policy, tags);
     return tags.every((tag) => {

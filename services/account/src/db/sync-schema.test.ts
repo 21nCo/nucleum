@@ -35,22 +35,14 @@ describe("DataFn change-log mapping", () => {
 });
 
 describe("Link table mapping", () => {
-  const generatedLinks = getTableConfig(generatedSchema.record_links);
-  const deployedLinks = getTableConfig(syncSchema.schema.record_links);
-  const indexShape = ({ config: { table, ...definition } }: (typeof deployedLinks.indexes)[number]) => ({
-    ...definition, table: getTableConfig(table).name
-  });
-
-  it("adds only the tag index to the generated table", () => {
-    expect(deployedLinks.name).toBe(generatedLinks.name);
-    expect(deployedLinks.columns.map((column) => ({ name: column.name, ...columnShape(column) })))
-      .toEqual(generatedLinks.columns.map((column) => ({ name: column.name, ...columnShape(column) })));
-    expect(deployedLinks.primaryKeys.map((key) => key.columns.map(({ name }) => name)))
-      .toEqual(generatedLinks.primaryKeys.map((key) => key.columns.map(({ name }) => name)));
-    const [tagIndex, ...otherIndexes] = deployedLinks.indexes.map(indexShape).reverse();
-    expect(otherIndexes.reverse()).toEqual(generatedLinks.indexes.map(indexShape));
-    expect(tagIndex).toMatchObject({
-      name: "record_links_tags_idx", method: "gin", unique: false, columns: [{ name: "tags" }]
-    });
+  it("adds the tag index to the generated table itself", () => {
+    const links = getTableConfig(syncSchema.schema.record_links);
+    expect(syncSchema.schema.record_links).toBe(generatedSchema.record_links);
+    expect(links.primaryKeys).toHaveLength(1);
+    expect(links.indexes.map(({ config }) => config.name)).toEqual([
+      "idx_record_links___ns", "record_links_in_out_idx", "record_links_in_idx", "record_links_out_idx",
+      "record_links_tags_idx"
+    ]);
+    expect(links.indexes.at(-1)?.config).toMatchObject({ method: "gin", unique: false, columns: [{ name: "tags" }] });
   });
 });

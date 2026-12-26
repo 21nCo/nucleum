@@ -1,4 +1,4 @@
-import { bigint, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, type PgTableExtraConfigValue } from "drizzle-orm/pg-core";
 import { accountFileDeletions } from "../datafn/file-deletions.schema.js";
 import { accountPurges } from "../datafn/account-purges.schema.js";
 import { diagnosticReports } from "../support/diagnostic-reports.schema.js";
@@ -38,33 +38,26 @@ export const __datafn_changes = pgTable("__datafn_changes", {
   index("__datafn_changes_namespace_server_seq_idx").on(table.namespace, table.server_seq)
 ]);
 
+/** Where Drizzle keeps the function that lists a table's keys and indexes. */
+const extraConfig = Symbol.for("drizzle:ExtraConfigBuilder");
+type LinkTable = typeof generatedSchema.record_links;
+type ExtraConfig = (columns: LinkTable) => PgTableExtraConfigValue[];
+
 /**
- * The generated link table plus a GIN index on `tags`, which the DataFn
+ * Adds a GIN index on `tags` to the generated link table, which the DataFn
  * generator cannot declare. App-scope checks look links up by the tags they
- * name, and only a GIN index with the default operator class serves that filter.
+ * name, and only a GIN index with the default operator class serves that
+ * filter. It matches JSON arrays alone, so a trigger in migration 0009 stores
+ * tags written as JSON text as the array they hold.
  */
-export const record_links = pgTable("record_links", {
-  __ns: text("__ns").notNull(),
-  createdAt: bigint("created_at", { mode: "number" }),
-  createdBy: text("created_by"),
-  fromResource: text("from_resource").notNull(),
-  id: text("id").notNull(),
-  in: text("in").notNull(),
-  linkType: text("link_type"),
-  location: text("location"),
-  out: text("out").notNull(),
-  tags: jsonb("tags"),
-  toResource: text("to_resource").notNull(),
-  updatedAt: bigint("updated_at", { mode: "number" }),
-  updatedBy: text("updated_by")
-}, (table) => [
-  primaryKey({ columns: [table.__ns, table.id] }),
-  index("idx_record_links___ns").on(table.__ns),
-  uniqueIndex("record_links_in_out_idx").on(table.__ns, table.fromResource, table.in, table.toResource, table.out, table.linkType),
-  index("record_links_in_idx").on(table.__ns, table.fromResource, table.in),
-  index("record_links_out_idx").on(table.__ns, table.toResource, table.out),
-  index("record_links_tags_idx").using("gin", table.tags)
-]);
+function indexLinkTags(table: LinkTable & { [extraConfig]?: ExtraConfig }): void {
+  const generatedConfig = table[extraConfig];
+  if (!generatedConfig) throw new Error("The generated link table declares no keys or indexes");
+  table[extraConfig] = (columns) => [
+    ...generatedConfig(columns), index("record_links_tags_idx").using("gin", columns.tags)
+  ];
+}
+indexLinkTags(generatedSchema.record_links);
 
 /** DataFn 0.9 includes this table in namespace erasure even without event capture. */
 export const __datafn_commit_events = pgTable("__datafn_commit_events", {
@@ -96,6 +89,5 @@ export const schema = {
   __datafn_revisions,
   accountFileDeletions,
   accountPurges,
-  diagnosticReports,
-  record_links
+  diagnosticReports
 };

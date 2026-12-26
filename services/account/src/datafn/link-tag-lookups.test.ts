@@ -118,6 +118,13 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     expect(await push(countingStore().store, relateTags(...tagLists))).toBe(false);
   });
 
+  it('checks a relation whose tag list is longer than a call can take as arguments', async () => {
+    const tags = Array.from({ length: 200_000 }, () => 'linkTag:new');
+    const findMany = vi.fn(async () => []);
+    expect(await push({ findMany }, relateTags(tags))).toBe(true);
+    expect(findMany).toHaveBeenCalledTimes(1);
+  });
+
   it('looks each tag up once in a request', async () => {
     const { store, reads } = countingStore();
     expect(await push(
