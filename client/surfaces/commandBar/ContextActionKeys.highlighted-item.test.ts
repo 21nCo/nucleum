@@ -15,7 +15,7 @@ import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
 import ResourceThumbnailBase from "@nucleum/features/records/ResourceThumbnailBase.svelte";
 import {
-  areSingleKeyShortcutsEnabled,
+  readSingleKeyShortcutsEnabled,
   syncSingleKeyShortcutsEnabled
 } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
@@ -127,7 +127,7 @@ describe("letters on a highlighted list item", () => {
     configureShortcutHost({ defaults: {}, configurableActions: () => [] });
     configureElementShortcutHost({
       resolve: () => undefined,
-      isSingleKeyEnabled: areSingleKeyShortcutsEnabled
+      isSingleKeyEnabled: readSingleKeyShortcutsEnabled
     });
     release.push(contextZone.host());
     release.push(contextZone.registerPane(BASE_CONTEXT_ZONE_PANE));
