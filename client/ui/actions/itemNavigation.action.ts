@@ -400,7 +400,7 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (event.defaultPrevented || event.altKey) return;
   if (isKeyedControl(resolveKeyTarget(event)) || hasOpenPopover()) return;
-  if (isNavigationSuppressed()) return;
+  if (isNavigationSuppressed() && event.key !== "Escape") return;
   const entry = resolveActiveEntry();
   if (!entry) return;
   if (isItemNavigationKey(event.key)) {

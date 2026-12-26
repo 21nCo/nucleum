@@ -250,6 +250,23 @@ describe("letters on a highlighted list item", () => {
     expect(ran).toEqual(["star node:page", "star node:a", "star node:page"]);
   });
 
+  it("returns letters to the open resource after Escape in another scroll pane", async () => {
+    openPage();
+    const list = mountList(["node:a"]);
+    const pane = document.createElement("div");
+    pane.style.overflowY = "auto";
+    Object.defineProperty(pane, "scrollHeight", { value: 200 });
+    document.body.append(pane);
+    await press("ArrowDown");
+    pane.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+
+    expect(await press("Escape")).toBe(true);
+    expect(list.querySelector("[data-item-highlighted]")).toBeNull();
+    expect(await press("ArrowDown")).toBe(false);
+    expect(await press("s")).toBe(true);
+    expect(ran).toEqual(["star node:page"]);
+  });
+
   it("acts on the highlighted item only while others are selected", async () => {
     mountList(["node:a", "node:b"]);
     bulkEditStore.activate({
