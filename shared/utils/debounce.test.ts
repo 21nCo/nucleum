@@ -24,4 +24,19 @@ describe("shared/utils/debounce", () => {
     expect(fn).toHaveBeenCalledTimes(1);
     expect(fn).toHaveBeenCalledWith(2);
   });
+
+  it("drops a waiting call when cancelled, and takes later ones", () => {
+    vi.useFakeTimers();
+    const fn = vi.fn();
+    const debounced = debouncer(fn, 200);
+
+    debounced(1);
+    debounced.cancel();
+    vi.advanceTimersByTime(200);
+    expect(fn).not.toHaveBeenCalled();
+
+    debounced(2);
+    vi.advanceTimersByTime(200);
+    expect(fn).toHaveBeenCalledExactlyOnceWith(2);
+  });
 });

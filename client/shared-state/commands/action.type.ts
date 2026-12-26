@@ -30,10 +30,7 @@ export type IAction = {
   isMeta?: boolean;
   /** Only shown with a matching resource context; receives that record's id. */
   resourceContext?: Resource;
-  /**
-   * @deprecated -
-   * TODO - check the need for this
-   */
+  /** Registered URL path for this action. Page routing also matches the action id. */
   path?: string;
   /**
    * function to be called when the action is triggered if the type is {@link ActionType.FUNCTION}

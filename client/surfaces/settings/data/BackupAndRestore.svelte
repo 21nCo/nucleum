@@ -1,3 +1,7 @@
+<script module lang="ts">
+  let activeOperation = $state<"backup" | "restore">();
+</script>
+
 <script lang="ts">
   import { fileDrop } from "@21n/ui/actions/fileDrop.action";
   import { fileStore } from "@nucleum/shared-state/files/file.store";
@@ -31,14 +35,14 @@
     showInfoToast
   } from "./data-settings-feedback";
 
-  let isBackupInProgress = $state(false);
-  let isRestoreInProgress = $state(false);
   let legacyLocalDataSummary = $state<LegacyLocalDataSummary | undefined>(
     undefined
   );
   let isLegacyLocalDataDetectionComplete = $state(false);
   let isLegacyLocalBackupInProgress = $state(false);
-  const hasLocalDatafnStorage = $derived(Boolean($datafnRuntime?.storage));
+  const isUnavailable = $derived(
+    !$datafnRuntime?.storage || activeOperation !== undefined
+  );
   const legacyLocalRecordCount = $derived(
     resolveLegacyImportableRecordCount(legacyLocalDataSummary)
   );
@@ -49,37 +53,40 @@
   });
 
   async function handleBackup() {
-    if (isBackupInProgress) return;
+    if (activeOperation) return;
     if (!$datafnRuntime?.storage) {
       showInfoToast("Local backup is not available in cloud direct mode");
       return;
     }
-    isBackupInProgress = true;
-    const product = $appStore.product;
-    const fileName = `${product}-backup-${parseAndFormatDate(new Date())}.json`;
-    await runWithStatusToast(
-      "datafn-backup",
-      {
-        progress: "Preparing backup...",
-        success: formatFileToastMessage("Backup downloaded as", fileName),
-        failure: "Unable to create backup"
-      },
-      async () => {
-        const blob = await createBackupBlob();
-        const isDelivered = await fileStore.downloadFromBlob(blob, {
-          fileName: fileName,
-          fileNameForEmbed: `${product}_backup`,
-          contentType: "application/json",
-          isHandleEmbedCase: true
-        });
-        if (!isDelivered) throw new Error("Backup delivery failed");
-      },
-      (error) => logger.error({ at: "DataSettings.handleBackup", error })
-    );
-    isBackupInProgress = false;
+    activeOperation = "backup";
+    try {
+      const product = $appStore.product;
+      const fileName = `${product}-backup-${parseAndFormatDate(new Date())}.json`;
+      await runWithStatusToast(
+        "datafn-backup",
+        {
+          progress: "Preparing backup...",
+          success: formatFileToastMessage("Backup downloaded as", fileName),
+          failure: "Unable to create backup"
+        },
+        async () => {
+          const blob = await createBackupBlob();
+          const isDelivered = await fileStore.downloadFromBlob(blob, {
+            fileName: fileName,
+            fileNameForEmbed: `${product}_backup`,
+            contentType: "application/json",
+            isHandleEmbedCase: true
+          });
+          if (!isDelivered) throw new Error("Backup delivery failed");
+        },
+        (error) => logger.error({ at: "DataSettings.handleBackup", error })
+      );
+    } finally {
+      activeOperation = undefined;
+    }
   }
   async function handleDrop(all: File[]) {
-    if (isRestoreInProgress) return;
+    if (activeOperation) return;
     if (!$datafnRuntime?.storage) {
       showInfoToast("Restore is not available in cloud direct mode");
       return;
@@ -89,29 +96,32 @@
       toasts.error("No backup file was selected");
       return;
     }
-    isRestoreInProgress = true;
-    await runWithStatusToast(
-      "datafn-restore",
-      {
-        progress: formatFileToastMessage(
-          "Restoring data from",
-          file.name,
-          "..."
-        ),
-        success: "Data restored successfully",
-        failure: "Unable to restore data"
-      },
-      async () => {
-        if (!file.size) throw new Error("Backup file is empty");
-        if (!$datafnRuntime) throw new Error("DataFn is not ready");
-        await restoreBackup(file, {
-          triggerCloneUp: () => $datafnRuntime?.mode === "sync"
-        });
-        await refreshNucleumDatafnStatus();
-      },
-      (error) => logger.error({ at: "DataSettings.handleDrop", error })
-    );
-    isRestoreInProgress = false;
+    activeOperation = "restore";
+    try {
+      await runWithStatusToast(
+        "datafn-restore",
+        {
+          progress: formatFileToastMessage(
+            "Restoring data from",
+            file.name,
+            "..."
+          ),
+          success: "Data restored successfully",
+          failure: "Unable to restore data"
+        },
+        async () => {
+          if (!file.size) throw new Error("Backup file is empty");
+          if (!$datafnRuntime) throw new Error("DataFn is not ready");
+          await restoreBackup(file, {
+            triggerCloneUp: () => $datafnRuntime?.mode === "sync"
+          });
+          await refreshNucleumDatafnStatus();
+        },
+        (error) => logger.error({ at: "DataSettings.handleDrop", error })
+      );
+    } finally {
+      activeOperation = undefined;
+    }
   }
 
   async function refreshLegacyLocalDataSummary() {
@@ -165,21 +175,21 @@
       icon="download"
       type={ButtonVariant.PRIMARY}
       onclick={handleBackup}
-      isLoading={isBackupInProgress}
-      isDisabled={!hasLocalDatafnStorage}
+      isLoading={activeOperation === "backup"}
+      isDisabled={isUnavailable}
     />
     <div
       use:fileDrop={{
         accept: "application/json",
         onDrop: handleDrop,
-        disabled: isRestoreInProgress
+        disabled: isUnavailable
       }}
     >
       <Button
         label="Restore"
         icon="restore"
-        isLoading={isRestoreInProgress}
-        isDisabled={!hasLocalDatafnStorage}
+        isLoading={activeOperation === "restore"}
+        isDisabled={isUnavailable}
       />
     </div>
   </div>
