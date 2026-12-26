@@ -8,6 +8,10 @@
 
   import { type IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import {
+    flushHeldSaves,
+    isHoldingSaves
+  } from "@nucleum/features/memory/node/held-note-saves";
+  import {
     canHaveTraces,
     socialPostNodeTypeList
   } from "@nucleum/features/memory/node/node.type";
@@ -70,16 +74,19 @@
   /** Set once the panel closes, so its editor's delayed save is dropped. */
   let isClosed = false;
 
-  function onNotesChange(e: CustomEvent<string | undefined>) {
+  /** Direct mode queues each edit, while offline storage keeps the editor's delay. */
+  function onNotesChange(e: CustomEvent<string | undefined>, isDirectEdit: boolean) {
     if (isClosed || isNotesReadOnly) return;
+    if (isHoldingSaves() !== isDirectEdit) return;
     _notes = e.detail ?? "";
-    node.modify({ notes: _notes }, { isDebounced: true });
+    node.modify({ notes: _notes }, { isDebounced: isDirectEdit });
   }
 
   /** Saves a side note typed here that its delayed save has not sent yet. */
   function flushNotes() {
     if (isClosed || isNotesReadOnly) return;
     if (_notes !== ($node.notes ?? "")) node.modify({ notes: _notes });
+    if (isHoldingSaves()) flushHeldSaves();
   }
 
   /** Opens the full Side note panel with the text typed so far. */
@@ -184,7 +191,8 @@
     {placeholder}
     bind:content={_notes}
     isReadOnly={isNotesReadOnly}
-    onDebouncedChange={onNotesChange}
+    onChange={(event) => onNotesChange(event, true)}
+    onDebouncedChange={(event) => onNotesChange(event, false)}
   />
 {/snippet}
 

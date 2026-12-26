@@ -149,11 +149,9 @@
   }
 
   /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
-  async function onLabelChange(e: any) {
-    await node.modify(
-      { label: ($node.label ?? "").trim() },
-      { isDebounced: true }
-    );
+  async function onLabelChange() {
+    if (isHoldingSaves()) return;
+    await node.modify({ label: ($node.label ?? "").trim() });
   }
 
   /** Holds the title from the first keystroke, so leaving the field saves it. */

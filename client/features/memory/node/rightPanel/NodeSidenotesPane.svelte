@@ -1,6 +1,11 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+  import {
+    flushHeldSaves,
+    isHoldingSaves
+  } from "@nucleum/features/memory/node/held-note-saves";
   import { focusById } from "@21n/ui/actions/focusById.action";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 
@@ -28,8 +33,10 @@
   function onChange(event: CustomEvent<string | undefined>) {
     if (isReadOnly) return;
     notesContent = event.detail ?? "";
-    node.modify({ notes: notesContent }, { isDebounced: true });
+    node.modify({ notes: notesContent }, { isDebounced: isHoldingSaves() });
   }
+
+  onDestroy(flushHeldSaves);
 </script>
 
 <div class="h-full w-full flex items-center justify-center overflow-y-auto">
