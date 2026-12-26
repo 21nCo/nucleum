@@ -527,7 +527,8 @@ function renderHostTemplate(template, values) {
   );
 }
 
-function routeZoneName(envConfig, domain) {
+/** The Cloudflare zone of a domain's routes: the environment's own zone, or else the domain itself. */
+export function routeZoneName(envConfig, domain) {
   return envConfig.hosts?.zoneName ?? domain;
 }
 

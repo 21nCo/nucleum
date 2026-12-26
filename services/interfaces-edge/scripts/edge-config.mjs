@@ -8,6 +8,7 @@ import {
   interfacesRoutingSecretName,
   missingSecretsStoreId,
   resolveSecretsStoreId,
+  routeZoneName,
   webOrigins,
   workerName
 } from '../../account/scripts/wrangler-config.mjs';
@@ -93,7 +94,7 @@ export function renderEdgeConfig(accountConfig, edgeConfig, environment, options
   }
   if (options.includeRoutes) {
     for (const entry of config.apps) {
-      const zoneName = envConfig.hosts?.zoneName ?? accountConfig.productDomains[entry.app];
+      const zoneName = routeZoneName(envConfig, accountConfig.productDomains[entry.app]);
       for (const pattern of edgeRoutePatterns(entry)) {
         lines.push('', '[[routes]]', kv('pattern', pattern), kv('zone_name', zoneName));
       }

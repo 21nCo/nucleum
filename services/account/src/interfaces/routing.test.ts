@@ -30,7 +30,7 @@ describe('interface routes behind the edge', () => {
   it('leaves the other routes open', async () => {
     const harness = createAccountTestHarness({ interfaceRouting: { readKeyring: async () => KEYRING } });
     expect((await harness.app.fetch(new Request(`${ACCOUNT_TEST_ORIGIN}/health`))).status).toBe(200);
-    expect((await harness.app.fetch(new Request(`${ACCOUNT_TEST_ORIGIN}/auth/session`))).status).not.toBe(503);
+    expect((await harness.app.fetch(new Request(`${ACCOUNT_TEST_ORIGIN}/auth/session`))).status).toBe(200);
   });
 
   it.each([undefined, 'not json', '{"active":{"keyId":"test","secret":"short"}}'])(

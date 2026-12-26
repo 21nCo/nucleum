@@ -121,6 +121,12 @@ describe("interfaces edge config", () => {
     config.apps[index][key] = config.apps[0].mcpHost;
     expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/stable host of more than one site/);
   });
+
+  it.each(["MCP.nucleum.example", "mcp.nucleum.example/path", "not a host"])("rejects the host %s, which no request would match", (host) => {
+    const config = edgeConfigFor(accountConfig, edgeConfig, "dev");
+    config.apps[0].mcpHost = host;
+    expect(() => parseEdgeConfig(JSON.stringify(config))).toThrow(/is not a canonical host/);
+  });
 });
 
 describe("writing the config", () => {
@@ -192,6 +198,27 @@ describe("interfaces edge Worker", () => {
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("5");
     expect(response.headers.get("access-control-allow-origin")).toBe("https://web.memotron.app");
+  });
+
+  it.each(ENVIRONMENTS)("answers the desktop app's preflight and lets it read an edge error in %s", async (environment) => {
+    const origin = "tauri://localhost";
+    const config = edgeConfigFor(accountConfig, edgeConfig, environment);
+    expect(config.corsOrigins).toContain(origin);
+    const env = {
+      INTERFACES_EDGE_CONFIG: JSON.stringify(config),
+      INTERFACES_ROUTING_KEYRING: JSON.stringify({ active: { keyId: "test", secret: "fake-secret-".repeat(4) } })
+    };
+    const resource = `https://${config.apps[0].mcpHost}/mcp/${config.apps[0].app}`;
+    const preflight = await worker.fetch(new Request(resource, {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "authorization" }
+    }), env);
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("authorization");
+    const error = await worker.fetch(new Request(resource, { method: "POST", headers: { origin } }), env);
+    expect(error.status).toBe(401);
+    expect(error.headers.get("access-control-allow-origin")).toBe(origin);
   });
 
   it("answers 503 without its config", async () => {

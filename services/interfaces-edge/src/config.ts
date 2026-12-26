@@ -40,6 +40,7 @@ export function parseEdgeConfig(raw: string | undefined): EdgeConfig {
     if (!Object.hasOwn(interfaceContract, app)) throw new Error(`${app} has no public interface.`);
     if (!mcpHost || !apiHost) throw new Error(`${app} has no MCP or API host.`);
     for (const host of [mcpHost, apiHost]) {
+      if (URL.parse(`https://${host}`)?.origin !== `https://${host}`) throw new Error(`${host} is not a canonical host.`);
       if (hosts.has(host)) throw new Error(`${host} is the stable host of more than one site.`);
       hosts.add(host);
     }
