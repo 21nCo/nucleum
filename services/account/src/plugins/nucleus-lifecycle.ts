@@ -23,11 +23,7 @@ export interface NucleusLifecyclePluginOptions {
 
 /** Runtime dependencies of the Nucleus lifecycle plugin. */
 export interface NucleusLifecycleRuntimeConfig {
-  /**
-   * Gives a new user the signup trial and discount. It runs when the user is
-   * created and again at each bootstrap, which adds what an earlier run could
-   * not write. It must not reject; without it, neither is given.
-   */
+  /** Gives a newly created user the signup trial and discount without rejecting. */
   grantSignupBenefits?: GrantSignupBenefits;
 }
 
@@ -184,7 +180,6 @@ function createNucleusLifecycleRoutes(
           },
           namespace: ctx.namespace
         });
-        await readLifecycleRuntime(ctx.config).grantSignupBenefits?.(user.id);
 
         return jsonSuccess(request, {
           user: updatedUser,

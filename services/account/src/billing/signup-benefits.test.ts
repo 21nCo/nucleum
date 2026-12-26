@@ -116,12 +116,10 @@ describe("signup benefits", () => {
     await expectBenefits(userId);
   });
 
-  it("changes nothing on a second creation event or bootstrap", async () => {
+  it("changes nothing on a second creation event", async () => {
     const user = await signUpWithPassword();
     const before = [await tiers(), await trials()];
     await grantSignupBenefits(user.userId);
-    await bootstrap(user);
-    await bootstrap(user);
     expect([await tiers(), await trials()]).toEqual(before);
     expect(logError).not.toHaveBeenCalled();
   });
@@ -129,7 +127,7 @@ describe("signup benefits", () => {
   it("does not give the discount again to an account that has its trial", async () => {
     const user = await signUpWithPassword();
     await harness.database.deleteMany({ model: DISCOUNT_TIER_MODEL, where: [] });
-    await bootstrap(user);
+    await grantSignupBenefits(user.userId);
     expect(await tiers()).toEqual([]);
   });
 
@@ -152,28 +150,29 @@ describe("signup benefits", () => {
   it.each([
     { step: "discount", tiersAfterSignup: 0 },
     { step: "trial", tiersAfterSignup: 1 }
-  ])("signs up when the $step fails, and the next bootstrap adds what is missing", async ({ step, tiersAfterSignup }) => {
+  ])("logs a failed $step, allows signup, and writes neither benefit on bootstrap", async ({ step, tiersAfterSignup }) => {
     const billing = (await services.getBillFn())!;
     const failure = Object.assign(new Error(`test failure for ${email}`), { code: "TEST_FAILURE" });
     if (step === "discount") vi.spyOn(harness.database, "upsert").mockRejectedValueOnce(failure);
     else vi.spyOn(billing.services.grants, "create").mockRejectedValueOnce(failure);
 
     const user = await signUpWithPassword();
-    expect(await tiers()).toHaveLength(tiersAfterSignup);
+    const tiersBeforeBootstrap = await tiers();
+    expect(tiersBeforeBootstrap).toHaveLength(tiersAfterSignup);
     expect(await trials()).toEqual([]);
     expect(logError.mock.calls).toEqual([
       ["nucleus account signup benefit failed", { step, code: "TEST_FAILURE" }]
     ]);
 
     await bootstrap(user);
-    await expectBenefits(user.userId);
+    expect(await tiers()).toEqual(tiersBeforeBootstrap);
+    expect(await trials()).toEqual([]);
     expect(logError).toHaveBeenCalledTimes(1);
   });
 
   it("writes neither where billing is switched off", async () => {
     billingEnv.BILLFN_ENABLED = "false";
-    const user = await signUpWithPassword();
-    await bootstrap(user);
+    await signUpWithPassword();
     expect([await tiers(), await trials()]).toEqual([[], []]);
     expect(logError).not.toHaveBeenCalled();
   });

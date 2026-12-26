@@ -27,8 +27,8 @@ export type GrantSignupBenefits = (userId: string) => Promise<void>;
  * 14-day trial. The discount is written first, so an account that has its trial
  * is complete and a repeated call leaves it alone. An account that already has
  * a discount keeps it. Where billing is switched off nothing is written. A
- * failure is logged and left to the next call, with only its code, because the
- * message of a failed query quotes the user ID.
+ * failure is logged with only the step and error code, because the message of
+ * a failed query quotes the user ID.
  */
 export function createSignupBenefits({
   getBillFn,
