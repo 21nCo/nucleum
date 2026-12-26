@@ -296,9 +296,10 @@ export function fileProcessingMode(config, environment) {
 /**
  * The settings for who may enroll an authenticator in an environment: everyone when
  * `totpEnrollmentOpen` is true, otherwise only the accounts whose IDs
- * `totpEnrollmentTestAccountIds` lists. Unset settings mean restricted with no
- * test accounts. Any other `totpEnrollmentOpen` value throws, and so does an
- * entry that is not a plain account ID, such as an email address.
+ * `totpEnrollmentTestAccountIds` lists. They are only rendered as Worker variables
+ * and do not restrict enrollment until TIDY-999 enforces them. Unset settings mean
+ * restricted with no test accounts. Any other `totpEnrollmentOpen` value throws,
+ * and so does an entry that is not a plain account ID, such as an email address.
  */
 export function totpEnrollmentSettings(config, environment) {
   const { totpEnrollmentOpen: open = false, totpEnrollmentTestAccountIds: testAccountIds = [] } =
