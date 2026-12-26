@@ -172,6 +172,27 @@ describe("letters on a highlighted list item", () => {
     expect(ran).toEqual(["star node:a", "star node:b"]);
   });
 
+  it("keeps letters on the shown item when another pane takes the arrow keys", async () => {
+    openPage();
+    const list = mountList(["node:a", "node:b"]);
+    const pane = document.createElement("div");
+    pane.style.overflowY = "auto";
+    Object.defineProperties(pane, {
+      clientHeight: { value: 100 },
+      scrollHeight: { value: 200 }
+    });
+    document.body.append(pane);
+    await press("ArrowDown");
+
+    pane.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(await press("s")).toBe(true);
+    expect(await press("ArrowDown")).toBe(false);
+    expect(
+      list.querySelector("[data-item-highlighted]")?.getAttribute("data-id")
+    ).toBe("node:a");
+    expect(ran).toEqual(["star node:a"]);
+  });
+
   it("trashes the item only after the confirmation", async () => {
     const notify = vi
       .spyOn(confirmationNotification, "notify")

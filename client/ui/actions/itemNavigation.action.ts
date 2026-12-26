@@ -104,15 +104,19 @@ function isReachable(entry: ItemNavigationEntry, layer: Element | null) {
   return layer ? layer.contains(entry.node) : true;
 }
 
-function resolveActiveEntry(): ItemNavigationEntry | undefined {
-  const layer = resolveFrontLayer();
+function isNavigationSuppressed() {
   if (
     suppressedBy?.isConnected &&
     suppressedBy.getClientRects().length > 0 &&
     suppressedAt === location.href
   )
-    return undefined;
+    return true;
   suppressedBy = undefined;
+  return false;
+}
+
+function resolveActiveEntry(): ItemNavigationEntry | undefined {
+  const layer = resolveFrontLayer();
   if (lastInteracted && isReachable(lastInteracted, layer))
     return lastInteracted;
   for (let index = entries.length - 1; index >= 0; index--) {
@@ -318,10 +322,9 @@ function resolveHighlighted(entry: ItemNavigationEntry) {
 }
 
 /**
- * The item whose highlight is shown in the list that takes the keys now, for
- * listeners that run their own keys on it. Undefined once Escape, Tab or a
- * click hides the highlight, or while the list cannot take keys, such as
- * behind a dialog.
+ * The shown highlight in the active list, for listeners that run keys on it.
+ * It remains a target while another scroll area takes the arrow keys. Lists
+ * behind a dialog or otherwise unreachable are excluded.
  */
 export function resolveHighlightedItem(): HTMLElement | undefined {
   const entry = resolveActiveEntry();
@@ -397,6 +400,7 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (event.defaultPrevented || event.altKey) return;
   if (isKeyedControl(resolveKeyTarget(event)) || hasOpenPopover()) return;
+  if (isNavigationSuppressed()) return;
   const entry = resolveActiveEntry();
   if (!entry) return;
   if (isItemNavigationKey(event.key)) {
