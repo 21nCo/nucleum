@@ -518,7 +518,12 @@ describe("the capture area of the Memotron phone home", () => {
       const isRefused = (relation: string) => relation === refusedRelation;
       for (const id of ids) {
         const node = await readRelations(id);
-        expect(node?.links ?? []).toHaveLength(isRefused("links") ? 1 : 2);
+        const linked = (node?.links ?? []) as { to: string }[];
+        expect(linked.map((link) => link.to).sort()).toEqual(
+          isRefused("links")
+            ? ["node:retained-link"]
+            : ["node:retained-link", "node:retried-link"]
+        );
         expect(node?.collections ?? []).toHaveLength(
           isRefused("collections") ? 0 : 1
         );
