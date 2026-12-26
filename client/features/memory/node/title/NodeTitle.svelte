@@ -22,7 +22,9 @@
     node: IActiveNode;
     accessPoint?: ResourceAccessPoint;
     /** Saves the title; the field closes once a returned promise resolves. */
-    onLabelChange?: ((label: string) => unknown) | undefined;
+    onLabelChange?:
+      | ((label: string, isFieldClosed?: boolean) => unknown)
+      | undefined;
     onEditModeChange?: ((value: boolean) => void) | undefined;
   } = $props();
   let previousLabel = node.label;
@@ -41,9 +43,9 @@
     if (!isClip) node.titleDraft = value;
   }
 
-  function propagateLabelChange(label: string) {
+  function propagateLabelChange(label: string, isFieldClosed = false) {
     if (isClip) node.label = label;
-    return onLabelChange?.(label);
+    return onLabelChange?.(label, isFieldClosed);
   }
 
   function propagateEditModeChange(value: boolean) {
@@ -76,11 +78,11 @@
     if (isFieldOpen) draft = node.titleDraft ?? resolveTitle();
   });
 
-  function saveTitle(next: string) {
+  function saveTitle(next: string, isFieldClosed = false) {
     if (next === queue.resolveLatestLabel(node.label ?? ""))
       return queue.resolveLatestSave();
     return queue.submit(next, (label) =>
-      Promise.resolve(propagateLabelChange(label))
+      Promise.resolve(propagateLabelChange(label, isFieldClosed))
     ).save;
   }
 
@@ -126,7 +128,7 @@
     delete node.titleDraft;
     isKeyboardEditorMounted = false;
     if (!isClip) queue.endSession();
-    const save = isClip ? propagateLabelChange(original) : saveTitle(original);
+    const save = isClip ? propagateLabelChange(original) : saveTitle(original, true);
     void Promise.resolve(save).catch((error) =>
       logger.error({ at: "NodeTitle.cancel", error })
     );

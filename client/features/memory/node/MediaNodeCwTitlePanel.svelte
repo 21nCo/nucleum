@@ -75,7 +75,8 @@
           <span class="flex items-center gap-4 flex-1 min-w-0">
             <NodeTitle
               node={$node}
-              onLabelChange={(label) => node.saveTitle(label)}
+              onLabelChange={(label, isFieldClosed) =>
+                node.saveTitle(label, isFieldClosed)}
               onEditModeChange={(value) => {
                 node.toggleEditMode(value);
               }}

@@ -428,19 +428,37 @@ export class ActiveNodeStore extends CollectibleStore<
     if (draft === undefined || isTitleReadOnly(node)) return;
     const queue = resolveTitleSaveQueue(this.id.toString());
     if (draft === queue.resolveLatestLabel(node.label ?? "")) return;
-    const { save, sequence } = queue.submit(draft, (label) =>
-      this.modify({ label })
-    );
-    save.catch((error) => {
-      logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
-      if (!queue.isLatest(sequence) || this.get().isInEditMode) return;
-      this.update((node) => ({ ...node, titleDraft: draft, isInEditMode: true }));
-    });
+    queue
+      .submit(draft, (label) => this.saveTitle(label, true))
+      .save.catch((error) => {
+        logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
+      });
   }
 
-  /** Saves a confirmed title without rolling back a newer editor on failure. */
-  async saveTitle(label: string) {
-    await this.updateBlockPropagator(this.id, { label });
+  /**
+   * Saves a confirmed title without rolling back a newer editor on failure.
+   * With `isFieldClosed`, a failed save opens the field again with the title,
+   * unless a newer title was submitted or the field is open already.
+   */
+  async saveTitle(label: string, isFieldClosed = false) {
+    try {
+      await this.updateBlockPropagator(this.id, { label });
+    } catch (error) {
+      const node = this.get();
+      const queue = resolveTitleSaveQueue(this.id.toString());
+      if (
+        isFieldClosed &&
+        !node.isInEditMode &&
+        queue.resolveLatestLabel(label) === label
+      )
+        this.set({
+          ...node,
+          isInEditMode: true,
+          titleDraft: label,
+          labelBeforeEdit: node.label
+        });
+      throw error;
+    }
     this.update((node) => ({ ...node, label }));
   }
 

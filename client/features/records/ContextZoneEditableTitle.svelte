@@ -17,8 +17,11 @@
     toggleEditMode(value: boolean): unknown;
     /** Title typed in a body field this title replaces, not saved yet. */
     takeTitleDraft?(): string | undefined;
-    /** Saves a title without reopening the editor when the save fails. */
-    saveTitle?(label: string): Promise<unknown>;
+    /**
+     * Saves a title without rolling back a newer editor. With
+     * `isFieldClosed`, a failed save opens the editor again with the title.
+     */
+    saveTitle?(label: string, isFieldClosed?: boolean): Promise<unknown>;
   };
 </script>
 
@@ -82,7 +85,7 @@
   let isDirty = false;
   /**
    * Title Cancel restores, set only when this editor took over a typed title
-   * or opened while a restored one was still being saved.
+   * or opened with one that is still being saved.
    */
   let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
@@ -100,8 +103,12 @@
       const stored = $store.label ?? "";
       draft = typed ?? resolveLatestLabel() ?? stored;
       isCancelled = false;
-      isDirty = typed !== undefined || draft !== stored;
-      originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
+      isDirty = typed !== undefined || !!queue.resolveLatestSave();
+      const before = $store.labelBeforeEdit;
+      originalLabel =
+        typed !== undefined || (isDirty && draft === before)
+          ? before
+          : undefined;
       void tick().then(() => inputRef?.select());
     });
   });
@@ -258,7 +265,9 @@
       return;
     queue
       .submit(originalLabel, (label) =>
-        store.saveTitle ? store.saveTitle(label) : store.modify({ label })
+        store.saveTitle
+          ? store.saveTitle(label, true)
+          : store.modify({ label })
       )
       .save.catch(reportSaveFailure);
   }

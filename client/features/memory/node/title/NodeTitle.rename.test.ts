@@ -480,4 +480,92 @@ describe("Renaming a media item in its title field", () => {
     await close();
     expect(store.get()).toMatchObject({ label: "Kept title", isInEditMode: false });
   });
+
+  /** Makes the next save wait until it is settled. */
+  const holdSave = () => {
+    let settle = (_fails?: boolean) => {};
+    mutate.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settle = (fails) => (fails ? reject(new Error("Fake failure")) : resolve({}));
+      })
+    );
+    return (fails?: boolean) => settle(fails);
+  };
+  const savesSettled = () =>
+    vi.waitFor(() =>
+      expect(resolveTitleSaveQueue(NODE_ID.toString()).resolveLatestSave()).toBeUndefined()
+    );
+
+  it.each([false, true])("keeps a second title typed while the one left by the menu's exit is saved (it fails: %s)", async (fails) => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "First title");
+    const settle = holdSave();
+    store.toggleEditMode(false);
+    await waitFor(() => expect(savedLabels()).toEqual(["First title"]));
+    startTitleRename(NODE_ID);
+    await type(panel, "Second title");
+    settle(fails);
+    await savesSettled();
+    expect(store.get().isInEditMode).toBe(true);
+    expect((await field(panel)).value).toBe("Second title");
+
+    await close();
+    expect(savedLabels()).toEqual(["First title", "Second title"]);
+    expect(store.get().label).toBe("Second title");
+  });
+
+  it.each(["Enter", "Cancel"])("sends the original title on %s in the top bar after a late save and a failed restore", async (how) => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Cancelled title");
+    const settleSave = holdSave();
+    const settleRestore = holdSave();
+    const closing = close();
+    await waitFor(() => expect(savedLabels()).toEqual(["Cancelled title"]));
+    await cancel(panel);
+    panel.unmount();
+    startTitleRename(NODE_ID);
+    const topBar = showTopBarTitle();
+    const input = await field(topBar);
+    await waitFor(() => expect(input.value).toBe(STORED));
+    settleSave();
+    await closing;
+    await waitFor(() => expect(savedLabels()).toEqual(["Cancelled title", STORED]));
+    settleRestore(true);
+    await savesSettled();
+    expect(store.get().label).toBe("Cancelled title");
+    expect(input.value).toBe(STORED);
+
+    if (how === "Enter") await fireEvent.keyDown(input, { key: "Enter" });
+    else await cancel(topBar);
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+    expect(savedLabels()).toEqual(["Cancelled title", STORED, STORED]);
+  });
+
+  it.each([false, true])("opens the title again with the original when restoring it on Cancel fails (top bar: %s)", async (isTopBar) => {
+    startTitleRename(NODE_ID);
+    let shown = showTitlePanel();
+    await type(shown, "Cancelled title");
+    await store.saveTitle("Cancelled title");
+    if (isTopBar) {
+      shown.unmount();
+      shown = showTopBarTitle();
+      await field(shown);
+    }
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    await cancel(shown);
+    await savesSettled();
+    await waitFor(() => expect(store.get().isInEditMode).toBe(true));
+    const input = await field(shown);
+    await waitFor(() => expect(input.value).toBe(STORED));
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+    expect(savedLabels()).toEqual(["Cancelled title", STORED, STORED]);
+  });
 });
