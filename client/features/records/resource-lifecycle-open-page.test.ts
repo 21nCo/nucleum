@@ -186,4 +186,21 @@ describe("lifecycle actions on an open record", () => {
 
     expect(store.get()).toEqual(record);
   });
+
+  it("completes a space archive without a separate archive date read", async () => {
+    const record = {
+      id: "space:archive",
+      createdAt: 0,
+      updatedAt: 0,
+      label: "Fake",
+      ...activeState
+    };
+
+    await new ResourceActions(record).archive().callback?.();
+
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "archive", id: record.id })
+    );
+    expect(query).not.toHaveBeenCalled();
+  });
 });

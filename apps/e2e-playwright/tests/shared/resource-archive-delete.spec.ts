@@ -7,6 +7,7 @@ import {
 } from "../../config/e2e.config";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 import { ensureInAppOnHome } from "../utils/helpers";
+import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import {
   getResourceContextMenuTrigger,
   getResourceRecordContextMenuTrigger,
@@ -57,6 +58,39 @@ async function runMenuAction(page: Page, trigger: Locator, action: string) {
   await menuItem(page, action).click();
 }
 
+/** Format the persisted archive date with the same browser preferences as the banner. */
+async function readStoredArchiveDate(
+  page: Page,
+  resource: ResourceKey,
+  id: string
+) {
+  return page.evaluate(
+    async ({ resource, id, datafnPath, preferencesPath, formattingPath }) => {
+      const { datafn } = await import(datafnPath);
+      const { userPreferences } = await import(preferencesPath);
+      const { formatDatetime } = await import(formattingPath);
+      const record = await datafn.table(resource).select(id, {
+        metadata: { includeArchived: true }
+      });
+      if (record?.updatedAt == null) {
+        throw new Error(`Missing stored archive date for ${id}`);
+      }
+      return formatDatetime(userPreferences.get(), new Date(record.updatedAt));
+    },
+    {
+      resource,
+      id,
+      datafnPath: resolveRepoFsImportPath("client/datafn/datafn.store.ts"),
+      preferencesPath: resolveRepoFsImportPath(
+        "client/shared-state/preferences/user-preferences.store.ts"
+      ),
+      formattingPath: resolveRepoFsImportPath(
+        "shared/utils/datetime/date-formatting.ts"
+      )
+    }
+  );
+}
+
 async function openLibrary(
   page: Page,
   projectName: string,
@@ -95,10 +129,14 @@ for (const resource of ["objective", "node", "collection"] as const) {
 
       await runMenuAction(page, trigger, action);
       await expect(status).toBeVisible();
-      const statusText = (await status.textContent()) ?? "";
+      const archiveStatusText =
+        action === "archive"
+          ? `This resource was archived on: ${await readStoredArchiveDate(page, resource, id)}`
+          : undefined;
+      if (archiveStatusText) await expect(status).toHaveText(archiveStatusText);
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(status).toBeVisible({ timeout: 20_000 });
-      if (action === "archive") await expect(status).toHaveText(statusText);
+      if (archiveStatusText) await expect(status).toHaveText(archiveStatusText);
 
       await runMenuAction(page, trigger, reverse);
       await expect(status).toBeHidden();

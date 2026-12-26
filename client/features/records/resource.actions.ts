@@ -200,7 +200,7 @@ export class ResourceActions<T extends IActionableResource> {
       context: this.accessPoint
     });
     if (result !== undefined) assertDatafnMutationSucceeded(result);
-    if (operation !== "archive") {
+    if (operation !== "archive" || this.resourceType() === Resource.space) {
       pendingArchiveDates.delete(id);
       updateActiveResource(id, changes);
       return;
