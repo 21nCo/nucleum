@@ -72,6 +72,7 @@ import {
   isAccountBillingEnabled,
   type CreateAccountBillFnInput
 } from "./billing/server.js";
+import { createSignupBenefits } from "./billing/signup-benefits.js";
 import {
   registerDiagnosticsRoutes,
   type DiagnosticReportStore
@@ -346,6 +347,11 @@ export function buildAccountServices(
     twoFactorKeyResolver: integrations.twoFactorKeyResolver,
     rateLimit: authRateLimit,
     observability,
+    grantSignupBenefits: createSignupBenefits({
+      getBillFn: () => getBillFn(),
+      database: infra.database,
+      logger: infra.logger
+    }),
     hooks: {
       beforeAccountDelete: async (_ctx, deletion) => {
         if (typeof deletion.userId !== "string" || deletion.userId.length === 0) {
