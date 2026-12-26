@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import Badge from "@21n/ui/elements/text/Badge.svelte";
@@ -18,7 +20,7 @@
     isFocused?: boolean;
     onSelect?: ((event: CustomEvent<IBlockBrowserItem>) => void) | undefined;
   } = $props();
-  let ref = $state<HTMLElement>();
+  let ref = $state<HTMLButtonElement>();
   let hasSelected = false;
   $effect(() => {
     if (isFocused && ref) {
@@ -36,8 +38,8 @@
   }
 </script>
 
-<button
-  bind:this={ref}
+<UnstyledButton
+  bind:ref
   class={cn(
     "flex items-center gap-3 text-b2 hover:bg-bgs2 p-2 rounded-md",
     width,
@@ -56,11 +58,11 @@
     event.stopPropagation();
     selectBlock();
   }}
-  use:tooltip={{
+  {@attach fromAction(tooltip, () => ({
     disabled: !block.tooltip,
     text: block.tooltip,
     direction: Placement.Bottom
-  }}
+  }))}
 >
   <div
     class="bg-bgs2 rounded-md p-1 border border-brs3 flex justify-center items-center"
@@ -77,4 +79,4 @@
       </span>
     {/if}
   </span>
-</button>
+</UnstyledButton>

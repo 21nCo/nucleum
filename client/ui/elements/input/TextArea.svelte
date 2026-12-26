@@ -5,6 +5,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
   import { debouncer } from "@21n/shared-utils/debounce";
+  import type { HTMLTextareaAttributes } from "svelte/elements";
   let {
     size = Size.md,
     value = $bindable(),
@@ -14,9 +15,13 @@
     rows = 5,
     resizable = true,
     changeCallback = () => {},
-    debouncedChangeCallback = () => {},
+    debouncedChangeCallback,
     width = "w-full",
-    isDisabled = false
+    isDisabled = false,
+    codeEditor = false,
+    onfocus = undefined,
+    onblur = undefined,
+    ref = $bindable()
   }: {
     size?: Size;
     value?: any;
@@ -29,18 +34,22 @@
     debouncedChangeCallback?: (value: string) => void;
     width?: string;
     isDisabled?: boolean;
+    /** Use a full-height monospace field without form chrome. */
+    codeEditor?: boolean;
+    onfocus?: HTMLTextareaAttributes["onfocus"];
+    onblur?: HTMLTextareaAttributes["onblur"];
+    ref?: HTMLTextAreaElement;
   } = $props();
   let isFocused = $state(false);
   export function focus() {
-    if (inputRef) inputRef.focus();
+    ref?.focus();
   }
   export function blur() {
-    if (inputRef) inputRef.blur();
+    ref?.blur();
   }
   export function reset() {
     value = "";
   }
-  let inputRef: any;
   let inputClasses: string =
     "text-input bg-transparent focus:outline-none focus:border-none";
 
@@ -50,40 +59,78 @@
 
   function onChange() {
     changeCallback(value);
-    debouncedChange();
+    if (debouncedChangeCallback) debouncedChange();
   }
 
   const debouncedChange = debouncer(() => {
-    debouncedChangeCallback(value);
+    debouncedChangeCallback?.(value);
   }, 1000);
 </script>
 
-<InputBaseElement {style} {label} {isFocused}>
+{#snippet field()}
   <textarea
-    style="max-width:unset;"
-    class={cn(width, inputClasses, {
-      "resize-none": !resizable,
-      "max-w-[unset]": $view.isPortrait,
-      "text-b2": size === Size.sm
-    })}
-    {rows}
+    style:max-width={codeEditor ? undefined : "unset"}
+    class={codeEditor
+      ? "code-editor rounded-md bg-code-surface text-code-foreground placeholder:text-code-placeholder"
+      : cn(width, inputClasses, {
+          "resize-none": !resizable,
+          "max-w-[unset]": $view.isPortrait,
+          "text-b2": size === Size.sm
+        })}
+    rows={codeEditor ? undefined : rows}
     bind:value
-    onchange={stopPropagation}
-    onkeydown={stopPropagation}
-    onkeyup={stopPropagation}
-    onblur={() => {
+    onchange={codeEditor ? undefined : stopPropagation}
+    onkeydown={codeEditor ? undefined : stopPropagation}
+    onkeyup={codeEditor ? undefined : stopPropagation}
+    onblur={(event) => {
       isFocused = false;
+      onblur?.(event);
     }}
-    onfocus={() => {
+    onfocus={(event) => {
       isFocused = true;
+      onfocus?.(event);
     }}
     oninput={(event) => {
-      stopPropagation(event);
+      if (codeEditor) {
+        value = event.currentTarget.value;
+      } else {
+        stopPropagation(event);
+      }
       onChange();
     }}
-    onpaste={stopPropagation}
+    onpaste={codeEditor ? undefined : stopPropagation}
     {placeholder}
+    spellcheck={codeEditor ? false : undefined}
     disabled={isDisabled}
-    bind:this={inputRef}
-  />
-</InputBaseElement>
+    bind:this={ref}
+  ></textarea>
+{/snippet}
+
+{#if codeEditor}
+  {@render field()}
+{:else}
+  <InputBaseElement {style} {label} {isFocused}>
+    {@render field()}
+  </InputBaseElement>
+{/if}
+
+<style>
+  .code-editor {
+    box-sizing: border-box;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 300px;
+    padding: 16px;
+    border: none;
+    resize: none;
+    font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .code-editor:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+</style>

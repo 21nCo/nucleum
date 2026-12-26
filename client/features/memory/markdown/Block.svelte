@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import {
@@ -1045,7 +1046,7 @@
 >
   {#if isLeftControlsEnabled}
     {#if isInSelectionMode}
-      <button
+      <UnstyledButton
         class="flex items-center justify-center"
         onclick={() => {
           emitSelect();
@@ -1069,7 +1070,7 @@
             isFilled={isSelected}
           />
         {/if}
-      </button>
+      </UnstyledButton>
     {:else if $mdStore.params?.isReadOnly}
       {#if isNodularizable}
         <div
