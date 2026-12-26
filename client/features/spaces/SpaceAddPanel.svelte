@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
@@ -145,14 +144,14 @@
   {#if targetSection}
     <div class="flex items-center gap-1 text-b3 text-fgs2">
       <span class="truncate">Adding to {targetSection.label}</span>
-      <button
-        type="button"
-        class="p-0.5 rounded hover:bg-bgs2-striped"
-        aria-label="Add to the top level instead"
+      <Button
+        icon="minus-circle"
+        size={Size.xs}
+        style={ButtonStyle.GHOST}
+        isSquare={true}
+        ariaLabel="Add to the top level instead"
         onclick={onClearTarget}
-      >
-        <Icon icon="minus-circle" size={Size.xs} class="stroke-fgs3" />
-      </button>
+      />
     </div>
   {/if}
   <div class="flex items-start gap-1" data-testid="space-add-controls">

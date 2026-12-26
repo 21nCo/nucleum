@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -187,8 +190,8 @@
     >
       {#each results as result (result.id)}
         {@const reason = blockReason(result.id)}
-        <li>
-          <button
+        <li use:tooltip={{ text: reason, direction: Placement.Bottom }}>
+          <UnstyledButton
             type="button"
             class={cn(
               "flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left",
@@ -198,7 +201,6 @@
               }
             )}
             disabled={Boolean(reason)}
-            title={reason}
             data-testid="space-picker-result"
             onclick={() => select(result)}
           >
@@ -219,7 +221,7 @@
                 <span class="text-b4 text-fgs3">{reason}</span>
               {/if}
             </span>
-          </button>
+          </UnstyledButton>
         </li>
       {:else}
         <li class="px-2 py-1 text-b3 text-fgs3">

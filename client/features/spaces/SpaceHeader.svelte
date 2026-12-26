@@ -1,10 +1,15 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { untrack } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import { get } from "svelte/store";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { SpaceView } from "@nucleum/features/spaces/space.type";
@@ -47,7 +52,9 @@
     { value: SpaceView.WALL, label: "Wall", icon: "widget" }
   ];
 
-  let titleInput = $state<HTMLInputElement>();
+  const renameTooltip = { text: "Rename", direction: Placement.Bottom };
+
+  let titleInput = $state<TextInput>();
   let draftTitle = $state("");
   const space = $derived($store);
   const editedStore = $derived(
@@ -94,13 +101,9 @@
 
   $effect(() => {
     if (!isTitleEditing || !titleInput) return;
-    const input = titleInput;
-    tick().then(() => {
-      input.focus();
-      if (!isDraftFresh) return;
-      isDraftFresh = false;
-      input.select();
-    });
+    if (isDraftFresh) void titleInput.select();
+    else void titleInput.focus();
+    isDraftFresh = false;
   });
 
   function commitDraft(target: ActiveSpaceStore) {
@@ -114,7 +117,9 @@
     commitDraft(editedStore);
   }
 
-  function onTitleKeydown(event: KeyboardEvent) {
+  function onTitleKeydown({
+    detail: { event }
+  }: CustomEvent<{ event: KeyboardEvent }>) {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -149,24 +154,25 @@
   >
     <div class="flex items-center gap-1 min-w-0">
       {#if onBack && parentLabel !== undefined}
-        <button
-          type="button"
-          class="flex items-center justify-center h-7 w-7 shrink-0 rounded-md text-fgs3 hover:bg-bgs2-striped hover:text-fgs1"
-          aria-label={`Back to ${parentLabel || "Untitled space"}`}
-          title={`Back to ${parentLabel || "Untitled space"}`}
-          data-testid="space-back"
+        <Button
+          icon="chevron-left"
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isSquare={true}
+          ariaLabel={`Back to ${parentLabel || "Untitled space"}`}
+          tooltip={`Back to ${parentLabel || "Untitled space"}`}
+          testId="space-back"
           onclick={onBack}
+        />
+        <UnstyledButton
+          type="button"
+          class="flex-1 min-w-0 truncate px-1 text-left text-b2 font-medium text-fgs1"
+          aria-label={`Rename ${title}`}
+          data-testid="space-focused-title"
+          onclick={() => store.setTitleEditing(true)}
+          {@attach fromAction(tooltip, () => renameTooltip)}
+          >{title}</UnstyledButton
         >
-          <Icon icon="chevron-left" size={Size.sm} class="stroke-current" />
-        </button>
-          <button
-            type="button"
-            class="flex-1 min-w-0 truncate px-1 text-left text-b2 font-medium text-fgs1"
-            title="Rename"
-            aria-label={`Rename ${title}`}
-            data-testid="space-focused-title"
-            onclick={() => store.setTitleEditing(true)}>{title}</button
-          >
       {:else}
         <span class="flex-1 px-1 text-b3 text-fgs3">Items</span>
       {/if}
@@ -179,7 +185,7 @@
     data-testid="space-header"
   >
     {#if onBack && parentLabel !== undefined}
-      <button
+      <UnstyledButton
         type="button"
         class="flex items-center gap-1 self-start max-w-full px-1 py-0.5 rounded-md text-b3 text-fgs2 hover:bg-bgs2-striped"
         aria-label={`Back to ${parentLabel || "Untitled space"}`}
@@ -188,37 +194,40 @@
       >
         <Icon icon="chevron-left" size={Size.sm} class="stroke-fgs2" />
         <span class="truncate">{parentLabel || "Untitled space"}</span>
-      </button>
+      </UnstyledButton>
     {/if}
     <div class="flex items-center gap-2 min-w-0">
       {#if space?.avatar}
         <AvatarRenderer avatar={space.avatar} size={Size.md} />
       {/if}
       {#if isTitleEditing}
-        <input
-          bind:this={titleInput}
-          bind:value={draftTitle}
-          class="flex-1 min-w-0 px-2 py-1 rounded-md border border-brs2 bg-bgs1 text-h4 font-semibold outline-none focus:border-aps1"
-          placeholder="Untitled space"
-          aria-label="Space name"
-          data-testid="space-title-input"
-          onkeydown={onTitleKeydown}
-          onblur={saveTitle}
-        />
+        <div class="flex-1 min-w-0 text-h4 font-semibold">
+          <TextInput
+            bind:this={titleInput}
+            bind:value={draftTitle}
+            height="h-9"
+            placeholder="Untitled space"
+            ariaLabel="Space name"
+            testId="space-title-input"
+            isPreventKeyboardToolbar={true}
+            onKeydown={onTitleKeydown}
+            onBlur={saveTitle}
+          />
+        </div>
       {:else}
-        <button
+        <UnstyledButton
           type="button"
           class={cn(
             "flex-1 min-w-0 px-1 rounded-md text-left text-h4 font-semibold truncate hover:bg-bgs2-striped",
             { "text-fgs3": !space?.label }
           )}
-          title="Rename"
           aria-label={`Rename ${title}`}
           data-testid="space-title"
           onclick={() => store.setTitleEditing(true)}
+          {@attach fromAction(tooltip, () => renameTooltip)}
         >
           {title}
-        </button>
+        </UnstyledButton>
       {/if}
     </div>
     <div class="flex items-center gap-1">
@@ -228,7 +237,7 @@
         aria-label="Space view"
       >
         {#each views as option (option.value)}
-          <button
+          <UnstyledButton
             type="button"
             class={cn(
               "flex items-center gap-1 px-2 py-1 rounded app-rounded:rounded-full text-b3",
@@ -243,25 +252,21 @@
           >
             <Icon icon={option.icon} size={Size.sm} class="stroke-current" />
             {option.label}
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
       <span class="flex-1"></span>
-      <button
-        type="button"
-        class="p-1.5 rounded-md hover:bg-bgs2-striped"
-        aria-pressed={isPinned}
-        aria-label="Pin to app menu"
-        title={isPinned ? "Unpin from app menu" : "Pin to app menu"}
-        data-testid="space-pin"
+      <Button
+        icon={isPinned ? "unpin" : "pin"}
+        size={Size.sm}
+        style={ButtonStyle.GHOST}
+        isSquare={true}
+        ariaPressed={isPinned}
+        ariaLabel="Pin to app menu"
+        tooltip={isPinned ? "Unpin from app menu" : "Pin to app menu"}
+        testId="space-pin"
         onclick={onTogglePin}
-      >
-        <Icon
-          icon={isPinned ? "unpin" : "pin"}
-          size={Size.sm}
-          class="stroke-fgs2"
-        />
-      </button>
+      />
       {@render editButton()}
     </div>
   </header>
