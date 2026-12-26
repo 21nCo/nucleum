@@ -244,6 +244,32 @@ describe("a recording in a note that the store refused", () => {
     expect(await capture.save()).toBe(true);
   });
 
+  it("rejects Clear in Capture until the refused recording is saved", async () => {
+    const captureView = render(Capture, { captureId });
+    const embed = showEmbed(first);
+    const recording = new Blob(["fake recording"]);
+    await record(embed, recording);
+    await embed.view.findByText("Save");
+
+    await fireEvent.click(
+      await captureView.findByRole("button", { name: "Clear" })
+    );
+    expect(shownErrors()).toContain(noteRefusal);
+    expect(capture.get().body).toMatchObject({
+      blocks: expect.arrayContaining([expect.objectContaining({ id: first })])
+    });
+
+    insertNodes.mockImplementation(async (node) => [node]);
+    await embed.press("Save");
+    await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+
+    await fireEvent.click(captureView.getByRole("button", { name: "Clear" }));
+    await waitFor(() =>
+      expect(captureView.queryByRole("button", { name: "Clear" })).toBeNull()
+    );
+  });
+
   it("is kept apart from the recording of another embed", async () => {
     const recordings = [new Blob(["fake one"]), new Blob(["fake two"])];
     for (const [index, id] of [first, second].entries()) {

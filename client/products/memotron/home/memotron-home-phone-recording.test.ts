@@ -51,10 +51,12 @@ vi.mock(
 
 import {
   insertNodes,
+  shownErrors,
   upload
 } from "@nucleum/features/memory/capture/capture-refusal.test.setup";
 import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
 import { ActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+import { CaptureMethod } from "@nucleum/features/memory/capture/capture.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
   UserDataMode,
@@ -62,7 +64,10 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { configureProductConfigHost } from "@nucleum/shared-state/product/product-config-host";
-import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
+import {
+  confirmationNotification,
+  toasts
+} from "@nucleum/shared-state/notifications/notification.store";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import MemotronHomeOnMobile from "./MemotronHomeOnMobile.svelte";
@@ -130,5 +135,56 @@ it.each(["saved", "discarded"])(
       expect(capture.get().unsavedEmbedRecordings).toEqual({})
     );
     expect(insertNodes).toHaveBeenCalledTimes(end === "saved" ? 2 : 1);
+  }
+);
+
+it.each([CaptureMethod.MARKDOWN, CaptureMethod.UPLOAD, CaptureMethod.AUDIO])(
+  "keeps the refused recording in front of the user when closing %s on the phone home",
+  async (method) => {
+    toasts.reset();
+    const capture = ActiveCaptureStore.resolve(captureId);
+    capture.reset();
+    const view = render(MemotronHomeOnMobile);
+    await waitFor(() => expect(mocks.openDraft).toBeDefined());
+    mocks.openDraft?.({ id: captureId, body: { blocks: [embed] } });
+
+    const recording = new Blob(["fake recording"]);
+    await expect(
+      capture.saveAudioRecording(recording, 3, {
+        isEmbedContext: true,
+        embedBlockId: embed.id
+      })
+    ).rejects.toBeInstanceOf(NoteNotStoredError);
+    const captureSave = await view.findByTestId("capture-save-button");
+    await capture.onTypeSelect(method);
+
+    if (method === CaptureMethod.UPLOAD) {
+      const uploader = await view.findByText("Drag and drop your files here");
+      await fireEvent.click(
+        within(uploader.closest(".border-dashed")!).getAllByRole("button")[0]
+      );
+    } else if (method === CaptureMethod.AUDIO) {
+      const start = await view.findByText("Start");
+      await fireEvent.click(
+        within(start.parentElement!.parentElement!).getAllByRole("button")[0]
+      );
+    } else {
+      await fireEvent.click(
+        within(captureSave.parentElement!).getAllByRole("button").at(-1)!
+      );
+    }
+
+    expect(shownErrors()).toContain(
+      "The recording in this note is not saved. Save or discard it first."
+    );
+    const saveRecording = await view.findByText("Save");
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    await fireEvent.click(
+      within(saveRecording.parentElement!).getByRole("button")
+    );
+    await waitFor(() => expect(capture.get().unsavedEmbedRecordings).toEqual({}));
+    expect(upload.mock.calls.at(-1)?.[2]).toBe(recording);
+    expect(insertNodes).toHaveBeenCalledTimes(2);
+    toasts.reset();
   }
 );

@@ -861,6 +861,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }));
   }
 
+  /** Keeps the note open and shows how to finish, save or discard its recording. */
+  holdForUnsavedEmbedRecording() {
+    const message = this.resolveEmbedRecordingHold();
+    if (!message) return false;
+
+    if (this.get().method !== CaptureMethod.MARKDOWN) {
+      this.update((store) => ({ ...store, method: CaptureMethod.MARKDOWN }));
+    }
+    this.showTurnedEmbedRecordings();
+    const id = "capture-unsaved-embed-recording";
+    toasts.dismiss(id);
+    toasts.trigger({ id, message, type: AlertType.ERROR });
+    return true;
+  }
+
   /**
    * Saves the markdown capture. `source` is the Capture that saves it, the
    * only surface the save closes. Returns false when the store did not take the
@@ -870,14 +885,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    */
   async save(params?: { source?: CaptureSaveSource }) {
     if (this.hasOwnSave()) return false;
-    const recordingHold = this.resolveEmbedRecordingHold();
-    if (recordingHold) {
-      this.showTurnedEmbedRecordings();
-      const id = "capture-unsaved-embed-recording";
-      toasts.dismiss(id);
-      toasts.trigger({ id, message: recordingHold, type: AlertType.ERROR });
-      return false;
-    }
+    if (this.holdForUnsavedEmbedRecording()) return false;
     this.setIsSaving(true);
     try {
       await this.saveMarkdownCapture(params);

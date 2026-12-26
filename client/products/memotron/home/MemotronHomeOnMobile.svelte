@@ -106,6 +106,10 @@
   }
 
   function onClear() {
+    if (captureStore.holdForUnsavedEmbedRecording()) {
+      mode = "capture";
+      return;
+    }
     reset();
   }
 

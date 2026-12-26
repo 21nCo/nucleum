@@ -192,6 +192,21 @@
     postMessageToParent(EmbedMessage.MENU_ITEM_SELECTED);
   }
 
+  function onClear() {
+    if (!captureStore.holdForUnsavedEmbedRecording()) reset();
+  }
+
+  function onDismiss() {
+    if (captureStore.holdForUnsavedEmbedRecording()) return;
+    if ($view.isConstrainedWidth) {
+      dismissCapture(reset, onClose);
+    } else if (onClose) {
+      onClose();
+    } else {
+      closeCaptureLayer(captureLayer);
+    }
+  }
+
   async function onSave() {
     const source = captureSource;
     if (await captureStore.save({ source })) {
@@ -259,7 +274,7 @@
               bind:this={captureTopBarRef}
               {captureStore}
               onFocusBody={() => writerRef?.focus()}
-              onClear={reset}
+              {onClear}
               {onSave}
             />
           {/if}
@@ -271,7 +286,7 @@
               })}
             >
               {#if $captureStore.method === CaptureMethod.UPLOAD && !($context.isEmbed && $context.os === OperatingSystem.IOS)}
-                <FileUploader {captureStore} onClear={reset} />
+                <FileUploader {captureStore} {onClear} />
               {:else if $captureStore.method === CaptureMethod.WEB}
                 <div
                   class="flex h-full w-full flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-brs3 bg-bgs2/60 px-6 text-center"
@@ -297,7 +312,7 @@
                   onChange={(e) => {
                     captureStore.onMdContentChanges(e);
                   }}
-                  onClear={reset}
+                  {onClear}
                 />
               {/if}
             </div>
@@ -334,7 +349,7 @@
             >
               <UnstyledButton
                 class="flex w-12 h-12 text-fgs3 hover:bg-bgs3 bg-bgs2 rounded-full items-center justify-center"
-                onclick={() => dismissCapture(reset, onClose)}
+                onclick={onDismiss}
               >
                 <Icon icon="cross" />
               </UnstyledButton>
@@ -346,8 +361,7 @@
                 icon="cross"
                 tooltip="Close capture"
                 label="Close"
-                onclick={() =>
-                  onClose ? onClose() : closeCaptureLayer(captureLayer)}
+                onclick={onDismiss}
               />
             </div>
           {/if}
