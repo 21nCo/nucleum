@@ -50,7 +50,10 @@ import {
   disposeNucleumDatafnSearchProvider
 } from "./search-provider";
 import { generateDatafnId } from "./record-id";
-import { openDatafnRuntime, runBeforeDatafnClose } from "./runtime-lifecycle";
+import {
+  datafnRuntime as runtimeStore,
+  runBeforeDatafnClose
+} from "./runtime-lifecycle";
 import {
   readRemoteDatafnE2eeSettings,
   writeRemoteDatafnE2eeSettings,
@@ -109,11 +112,7 @@ const initialStatus: NucleumDatafnStatus = {
 /** How long a change stays on the device after it was first sent, while the service has not taken it. */
 const CHANGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-const runtimeStore = writable<NucleumDatafnRuntime | null>(null);
-
-export const datafnRuntime = runtimeStore;
-
-runtimeStore.subscribe((runtime) => openDatafnRuntime.set(runtime));
+export { runtimeStore as datafnRuntime };
 
 export const nucleumDatafnStatus = writable<NucleumDatafnStatus>(initialStatus);
 

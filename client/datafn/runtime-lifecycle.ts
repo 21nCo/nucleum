@@ -1,11 +1,11 @@
 import { writable } from "svelte/store";
-import type { NucleumDatafnMode } from "./runtime-policy";
+import type { NucleumDatafnRuntime } from "./datafn.store";
 
-/** The DataFn runtime that is open: whose data it holds and how it saves. */
-export type OpenDatafnRuntime = { namespace: string; mode: NucleumDatafnMode };
-
-/** The open runtime, or null while none is; `datafn.store` keeps it current. */
-export const openDatafnRuntime = writable<OpenDatafnRuntime | null>(null);
+/**
+ * The open DataFn runtime, or null while none is. `datafn.store` sets it and
+ * exports it to its own users.
+ */
+export const datafnRuntime = writable<NucleumDatafnRuntime | null>(null);
 
 const BEFORE_CLOSE_LIMIT_MS = 3_000;
 

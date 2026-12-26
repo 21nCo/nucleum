@@ -2,10 +2,10 @@ import { get, writable, type Readable } from "svelte/store";
 import { compareObjects } from "@21n/shared-utils/obj.utils";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { datafn } from "@nucleum/datafn/datafn.store";
-import { resolveRetryDelay } from "@nucleum/datafn/rate-limit";
+import { isRateLimitError, resolveRetryDelay } from "@nucleum/datafn/rate-limit";
 import {
-  onBeforeDatafnClose,
-  openDatafnRuntime
+  datafnRuntime,
+  onBeforeDatafnClose
 } from "@nucleum/datafn/runtime-lifecycle";
 import type { Resource } from "@nucleum/datafn/resource.enum";
 import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
@@ -32,6 +32,7 @@ export const noteSaveMessages = {
 /** Refusals that sending the same change again cannot get past. */
 const PERMANENT_ERROR_CODES = new Set([
   "CONFLICT",
+  "DATAFN_PAYLOAD_TOO_LARGE",
   "DFQL_INVALID",
   "DFQL_UNKNOWN_FIELD",
   "DFQL_UNKNOWN_RELATION",
@@ -95,13 +96,16 @@ let sending = Promise.resolve();
 let isFlushRequested = false;
 let isInstalled = false;
 
+/** For each read under way, the changes confirmed since it started. */
+const openReads = new Set<HeldSave[]>();
+
 /**
  * Whether changes are held here rather than by DataFn: without offline storage,
  * and until the changes held so far are saved.
  */
 export function isHoldingSaves() {
   return (
-    get(openDatafnRuntime)?.mode === "sync-direct" ||
+    get(datafnRuntime)?.mode === "sync-direct" ||
     pending.length > 0 ||
     inFlight.length > 0
   );
@@ -149,36 +153,53 @@ export type HeldChanges = {
 };
 
 /**
- * Call before reading notes: sends the waiting changes first, and returns the
- * ones that may still be missing from the answer. Without them a note reopened
- * while its saves are refused would show, and then save, its older text.
+ * Reads notes with the waiting changes sent first, and gives `read` the ones
+ * that may still be missing from the answer. Without them a note reopened
+ * while its saves are refused would show, and then save, its older text. The
+ * changes are looked up when they are applied, so an edit made or confirmed
+ * while the read is under way wins over the older one it replaced.
  */
-export async function prepareNoteRead(): Promise<HeldChanges> {
-  const before: HeldSave[] = [];
+export async function readWithHeldChanges<T>(
+  read: (held: HeldChanges) => Promise<T>
+): Promise<T> {
   if (isHoldingSaves()) {
     flushHeldSaves();
     await untilSendSettles();
-    [...inFlight, ...pending].forEach((save) => combine(before, save));
   }
+  const confirmed: HeldSave[] = [];
   const resolveChanges = () => {
-    const changes = [...before];
+    const changes = [...confirmed];
     [...inFlight, ...pending].forEach((save) => combine(changes, save));
     return changes.map((save) => save.mutation);
   };
-  return {
-    apply(record) {
-      return resolveChanges()
-        .filter((change) => change.id === String(record.id))
-        .reduce(applyChange, record);
-    },
-    unsavedBlocks(ids) {
-      return resolveChanges().flatMap((change) =>
-        change.operation === "insert" && ids.includes(change.id)
-          ? [{ ...change.record }]
-          : []
-      );
-    }
-  };
+  openReads.add(confirmed);
+  try {
+    return await read({
+      apply(record) {
+        return resolveChanges()
+          .filter((change) => change.id === String(record.id))
+          .reduce(applyChange, record);
+      },
+      unsavedBlocks(ids) {
+        return resolveChanges().flatMap((change) =>
+          change.operation === "insert" && ids.includes(change.id)
+            ? [{ ...change.record }]
+            : []
+        );
+      }
+    });
+  } finally {
+    openReads.delete(confirmed);
+  }
+}
+
+/** The latest value of a property that is not saved yet, if there is one. */
+export function findHeldPropertyValue(recordId: string, propertyId: string) {
+  return [...inFlight, ...pending]
+    .filter(({ mutation }) => mutation.id === recordId)
+    .flatMap(({ mutation }) => mutation.relations?.propertyValues ?? [])
+    .filter((target) => target.$ref === propertyId)
+    .at(-1);
 }
 
 function applyChange<T extends { id: unknown }>(
@@ -206,7 +227,7 @@ function isFailing() {
 
 function hold(resource: Resource, input: NoteMutation) {
   install();
-  namespace = get(openDatafnRuntime)?.namespace ?? namespace;
+  namespace = get(datafnRuntime)?.namespace ?? namespace;
   const { debounceKey: _key, debounceMs, ...mutation } = input;
   return new Promise<unknown>((resolve, reject) => {
     if (pending.length === 0) heldSince = Date.now();
@@ -310,13 +331,13 @@ async function sendPending() {
   clearTimeout(timer);
   isFlushRequested = false;
   if (pending.length === 0) return;
-  if (get(openDatafnRuntime)?.namespace !== namespace) return;
+  if (!isAccountOpen(namespace)) return;
   const batch = pending.slice(0, MAX_CHANGES_PER_REQUEST);
   const sentNamespace = namespace;
   inFlight = batch;
   pending = pending.slice(MAX_CHANGES_PER_REQUEST);
   isFlushRequested = pending.length > 0;
-  const outcomes = await sendBatch(batch);
+  const outcomes = await sendBatch(batch, sentNamespace);
   if (namespace !== sentNamespace || inFlight !== batch) return;
   inFlight = [];
   settleBatch(batch, outcomes);
@@ -330,6 +351,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
   batch.forEach((save, index) => {
     const outcome = outcomes[index];
     if (outcome.ok) {
+      openReads.forEach((confirmed) => combine(confirmed, save));
       save.waiters.forEach((waiter) => waiter.resolve(undefined));
       return;
     }
@@ -388,20 +410,54 @@ function isPermanentError(error: unknown) {
   );
 }
 
-async function sendBatch(batch: HeldSave[]): Promise<SaveOutcome[]> {
-  try {
-    const result = await mutate(batch);
-    return batch.map((_, index) =>
-      resolveOutcome(Array.isArray(result) ? result[index] : result)
-    );
-  } catch (error) {
-    if (batch.length === 1 || !isPermanentError(error)) {
-      return batch.map(() => ({ ok: false, error }));
+/** Refusals of the moment, which say nothing about the changes themselves. */
+function isTransientError(error: unknown) {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return (
+    code === undefined || code === "TRANSPORT_ERROR" || isRateLimitError(error)
+  );
+}
+
+function isAccountOpen(expected: string | undefined) {
+  return get(datafnRuntime)?.namespace === expected;
+}
+
+/**
+ * Sends changes as one request. When the server refuses them over their
+ * content, each half is sent by itself, so that only the change at fault stays
+ * unsaved; an error the server does not explain gets one more try as a whole
+ * first. Nothing more is sent once the account the changes belong to closes.
+ */
+async function sendBatch(
+  batch: HeldSave[],
+  account: string | undefined
+): Promise<SaveOutcome[]> {
+  let error: unknown;
+  if (isAccountOpen(account)) {
+    try {
+      const result = await mutate(batch);
+      return batch.map((_, index) =>
+        resolveOutcome(Array.isArray(result) ? result[index] : result)
+      );
+    } catch (refusal) {
+      error = refusal;
     }
-    const outcomes: SaveOutcome[] = [];
-    for (const save of batch) outcomes.push(...(await sendBatch([save])));
-    return outcomes;
   }
+  const isSplit =
+    batch.length > 1 &&
+    !isTransientError(error) &&
+    (isPermanentError(error) || isFailing());
+  if (!isSplit) return batch.map(() => ({ ok: false, error }));
+  const middle = Math.ceil(batch.length / 2);
+  const rest = batch.slice(middle);
+  const outcomes = await sendBatch(batch.slice(0, middle), account);
+  const stop = outcomes.find(
+    (outcome) => !outcome.ok && isTransientError(outcome.error)
+  );
+  return [
+    ...outcomes,
+    ...(stop ? rest.map(() => stop) : await sendBatch(rest, account))
+  ];
 }
 
 function mutate(batch: HeldSave[]) {
@@ -429,7 +485,7 @@ function publishState() {
       ? "saving"
       : "saved";
   state.set(next);
-  if (next === "failing") {
+  if (next === "failing" && isAccountOpen(namespace)) {
     toasts.trigger({
       id: FAILED_TOAST_ID,
       type: AlertType.ERROR,
@@ -488,7 +544,7 @@ function onRuntimeChange(runtime: { namespace: string } | null) {
 function install() {
   if (isInstalled) return;
   isInstalled = true;
-  openDatafnRuntime.subscribe(onRuntimeChange);
+  datafnRuntime.subscribe(onRuntimeChange);
   onBeforeDatafnClose(sendBeforeRuntimeCloses);
   if (typeof window === "undefined") return;
   document.addEventListener("focusout", flushHeldSaves);
@@ -497,8 +553,6 @@ function install() {
   });
   window.addEventListener("pagehide", flushHeldSaves);
   window.addEventListener("beforeunload", (event) => {
-    if (isFailing() || (pending.length > 0 && inFlight.length > 0)) {
-      event.preventDefault();
-    }
+    if (pending.length > 0 || inFlight.length > 0) event.preventDefault();
   });
 }

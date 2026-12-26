@@ -66,7 +66,9 @@ function requestDatafnE2eePassword(message: string) {
 
 /**
  * Reads the encryption settings, waiting and asking again for as long as the
- * server refuses the read over its rate limit. Any other error is thrown.
+ * server refuses the read over its rate limit. Any other error is thrown. No
+ * published DataFn client retries this read itself; TIDY-1200 and TIDY-1046
+ * remove this loop once one does.
  */
 async function readSettingsPastRateLimit(
   metadataClient: ReturnType<typeof createRemoteE2eeMetadataClient>

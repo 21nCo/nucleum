@@ -11,7 +11,8 @@ import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
 import {
   flushHeldSaves,
-  heldSavesState
+  heldSavesState,
+  readWithHeldChanges
 } from "@nucleum/features/memory/node/held-note-saves";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
@@ -56,6 +57,54 @@ function refuseSaves(times = Number.POSITIVE_INFINITY) {
   let left = times;
   server.intercept = ({ endpoint }) =>
     endpoint === "mutation" && left-- > 0 ? refuseOverRateLimit(5) : undefined;
+}
+
+function refuseWith(code: string, isRefused: (item: any) => boolean) {
+  server.intercept = ({ endpoint, body }) =>
+    endpoint === "mutation" && body.some(isRefused)
+      ? Response.json(
+          { ok: false, error: { code, message: "No" } },
+          { status: 400 }
+        )
+      : undefined;
+}
+
+/** Holds the next request of an endpoint until the returned call lets it go. */
+function holdNext(endpoint: string) {
+  let release = () => {};
+  const isReleased = new Promise<undefined>((resolve) => {
+    release = () => resolve(undefined);
+  });
+  server.intercept = (request) => {
+    if (request.endpoint !== endpoint) return undefined;
+    server.intercept = undefined;
+    return isReleased as Promise<never>;
+  };
+  return release;
+}
+
+/** Whether the browser would ask before the page closes. */
+function isAskedBeforeLeaving() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+/** Everything the page has stored on the device, as text. */
+async function readDeviceStorage() {
+  const stored: unknown[] = [{ ...localStorage }, { ...sessionStorage }];
+  for (const { name } of await indexedDB.databases()) {
+    const open = indexedDB.open(name!);
+    await new Promise((resolve) => (open.onsuccess = resolve));
+    const database = open.result;
+    for (const store of database.objectStoreNames) {
+      const read = database.transaction(store).objectStore(store).getAll();
+      await new Promise((resolve) => (read.onsuccess = resolve));
+      stored.push(read.result);
+    }
+    database.close();
+  }
+  return JSON.stringify(stored);
 }
 
 function failedNotice() {
@@ -302,7 +351,107 @@ describe("saves refused over the rate limit", () => {
   });
 });
 
+describe("closing the page without offline storage", () => {
+  it("asks while an edit is held, on its way or refused, and not once saved", async () => {
+    expect(isAskedBeforeLeaving()).toBe(false);
+    void type("Held");
+    expect(isAskedBeforeLeaving()).toBe(true);
+
+    const release = holdNext("mutation");
+    await pass(1_500);
+    expect(server.mutations()).toHaveLength(1);
+    expect(isAskedBeforeLeaving()).toBe(true);
+    release();
+    await pass(0);
+    expect(isAskedBeforeLeaving()).toBe(false);
+
+    refuseSaves(1);
+    void node.modify({ label: "Refused" }, { isDebounced: true });
+    await pass(1_500);
+    expect(get(heldSavesState)).toBe("failing");
+    expect(isAskedBeforeLeaving()).toBe(true);
+    await pass(5_000);
+    expect(isAskedBeforeLeaving()).toBe(false);
+  });
+
+  it("keeps no copy of an unsaved edit on the device", async () => {
+    refuseSaves();
+    void type("Unsaved body text");
+    void node.modify({ label: "Unsaved title" }, { isDebounced: true });
+    void node.updateProperty({ id: "property:one", value: "Unsaved value" } as never);
+    await pass(1_500);
+    window.dispatchEvent(new Event("pagehide"));
+    await pass(10);
+    window.dispatchEvent(new Event("pageshow"));
+
+    let stored: string | undefined;
+    void readDeviceStorage().then((text) => (stored = text));
+    await vi.waitFor(() => expect(stored).toBeDefined());
+    expect(stored).not.toContain("Unsaved");
+  });
+});
+
+describe("reading a note while its edits are saved", () => {
+  it.each([
+    ["confirmed", "Newer"],
+    ["still held", "Newer"]
+  ])("shows the newer edit that is %s when the read ends", async (state, newer) => {
+    refuseSaves(1);
+    void type("Older");
+    await pass(1_500);
+
+    let endRead = () => {};
+    const reading = readWithHeldChanges(async (held) => {
+      const stored = { ...server.records.get(noteId)!, id: noteId, text: "Old" };
+      await new Promise<void>((resolve) => (endRead = resolve));
+      return held.apply(stored);
+    });
+    await pass(0);
+    void type(newer);
+    if (state === "confirmed") {
+      await pass(5_000);
+      expect(server.records.get(noteId)?.text).toBe(newer);
+    }
+    endRead();
+
+    expect((await reading).text).toBe(newer);
+  });
+});
+
 describe("saves the server turns down for good", () => {
+  it("still saves other notes when one change is too large", async () => {
+    refuseWith("DATAFN_PAYLOAD_TOO_LARGE", ({ record }) => record.body === "Huge");
+    const huge = expect(
+      node.updateBlock(blockId, { body: "Huge" }, { isDebounced: true })
+    ).rejects.toThrow();
+    for (const id of ["node:a", "node:b", "node:c"]) {
+      void node.updateBlock(id, { body: id }, { isDebounced: true });
+    }
+    await pass(1_500);
+
+    await huge;
+    expect(server.records.get("node:c")?.body).toBe("node:c");
+    expect(get(heldSavesState)).toBe("saved");
+  });
+
+  it("still saves other notes when one change keeps failing without a known reason", async () => {
+    refuseWith("SOMETHING_NEW", ({ id }) => id === blockId);
+    void node.updateBlock(blockId, { body: "Stuck" }, { isDebounced: true });
+    void node.updateBlock("node:a", { body: "Kept" }, { isDebounced: true });
+    await pass(4_000);
+
+    expect(server.records.get("node:a")?.body).toBe("Kept");
+    expect(get(heldSavesState)).toBe("failing");
+    void node.updateBlock("node:b", { body: "Later" }, { isDebounced: true });
+    await pass(4_000);
+    expect(server.records.get("node:b")?.body).toBe("Later");
+
+    server.intercept = undefined;
+    await pass(60_000);
+    expect(server.records.get(blockId)?.body).toBe("Stuck");
+    expect(get(heldSavesState)).toBe("saved");
+  });
+
   it("still saves the changes sent in the same request", async () => {
     server.intercept = ({ endpoint, body }) =>
       endpoint === "mutation" && body.some((item: any) => item.id === blockId)
@@ -371,6 +520,62 @@ describe("closing the account", () => {
     await dropped;
     expect(server.mutations()).toHaveLength(0);
     expect(get(heldSavesState)).toBe("saved");
+  });
+});
+
+describe("an account that closes during a save", () => {
+  /** Signs out while a save is under way for longer than closing waits. */
+  async function closeDuringSave() {
+    await pass(1_500);
+    expect(server.mutations()).toHaveLength(1);
+    const closing = destroyNucleumDatafn();
+    await pass(3_000);
+    await closing;
+  }
+
+  it("shows no warning after sign-out when the save is refused late", async () => {
+    let refuse = () => {};
+    server.intercept = ({ endpoint }) =>
+      endpoint === "mutation"
+        ? new Promise<Response>((resolve) => {
+            refuse = () => resolve(refuseOverRateLimit(5));
+          })
+        : undefined;
+    void type("Private text").catch(() => undefined);
+    await closeDuringSave();
+
+    refuse();
+    await pass(10);
+    expect(failedNotice()).toHaveLength(0);
+
+    server.intercept = undefined;
+    await openDirectDatafn("user-two");
+  });
+
+  it("sends nothing more of a refused request to the next account", async () => {
+    let refuse = () => {};
+    server.intercept = ({ endpoint }) =>
+      endpoint === "mutation"
+        ? new Promise<Response>((resolve) => {
+            refuse = () =>
+              resolve(
+                Response.json(
+                  { ok: false, error: { code: "FORBIDDEN", message: "No" } },
+                  { status: 403 }
+                )
+              );
+          })
+        : undefined;
+    const dropped = expect(type("Private text")).rejects.toThrow();
+    await closeDuringSave();
+    server.intercept = undefined;
+    await openDirectDatafn("user-two");
+    server.requests.length = 0;
+
+    refuse();
+    await pass(60_000);
+    await dropped;
+    expect(server.mutations()).toHaveLength(0);
   });
 });
 

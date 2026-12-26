@@ -4,7 +4,10 @@
     ICollectionItemPropertyValue,
     ICollectionView
   } from "@nucleum/features/collections/collection.type";
-  import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
+  import {
+    compareObjects,
+    isValidArrayWithData
+  } from "@21n/shared-utils/obj.utils";
   import BoardPane from "@nucleum/features/collections/boardView/BoardPane.svelte";
   import CollectionItems from "@nucleum/features/collections/CollectionItems.svelte";
   import {
@@ -27,8 +30,10 @@
     type IPropertyValue,
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
-  import { datafn } from "@nucleum/datafn/datafn.store";
-  import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
+  import {
+    readWithHeldChanges,
+    saveNoteMutation
+  } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     collection,
@@ -57,7 +62,10 @@
     if (!itemParam) return;
     const itemId = extractResourceIdFromElementId(itemParam);
     if (!itemId) return;
-    const item = await collection.selectItem(itemId);
+    const item = await readWithHeldChanges(async (held) => {
+      const stored = await collection.selectItem(itemId);
+      return stored && held.apply(stored);
+    });
     if (!item) return;
     let itemPropertyValues: ICollectionItemPropertyValue[] = Array.isArray(
       item.propertyValues
@@ -98,7 +106,17 @@
     if (!isChangesPresent) return;
     const resourceType = determineResourceType(itemId);
     if (resourceType === Resource.unknown) return;
-    await saveNoteMutation(resourceType, {
+    /** Moves the card at once, while its save may still wait or be retried. */
+    const showPropertyValues = (
+      propertyValues: ICollectionItem["propertyValues"]
+    ) => {
+      data = data.map((node: ICollectionItem) =>
+        isSameResource(node.id, itemId) ? { ...node, propertyValues } : node
+      );
+    };
+    const previousValues = item.propertyValues;
+    showPropertyValues(itemPropertyValues);
+    const save = saveNoteMutation(resourceType, {
       operation: "relate",
       id: itemId,
       relations: {
@@ -112,15 +130,15 @@
       debounceKey: "propertyValues-" + itemId,
       debounceMs: 1500
     });
-    data = data.map((node: ICollectionItem) => {
-      if (isSameResource(node.id.toString(), itemId)) {
-        return {
-          ...node,
-          propertyValues: itemPropertyValues
-        };
+    try {
+      await save;
+    } catch (error) {
+      const shown = data.find((node) => isSameResource(node.id, itemId));
+      if (compareObjects(shown?.propertyValues, itemPropertyValues)) {
+        showPropertyValues(previousValues);
       }
-      return node;
-    });
+      throw error;
+    }
 
     function assignValueIfApplicable(
       currentValue: IPropertyValue | null | undefined,

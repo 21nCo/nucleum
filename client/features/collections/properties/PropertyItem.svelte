@@ -32,6 +32,14 @@
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
   import { debouncer } from "@21n/shared-utils/debounce";
+  import {
+    findHeldPropertyValue,
+    flushHeldSaves,
+    heldSavesState,
+    isHoldingSaves
+  } from "@nucleum/features/memory/node/held-note-saves";
+  import { onDestroy, untrack } from "svelte";
+  import { get } from "svelte/store";
   import type { InputLabel } from "@21n/ui/elements/input/input.type";
   import type { ICollectionItem } from "@nucleum/features/collections/collection.type";
 
@@ -117,8 +125,38 @@
     return value;
   }
 
+  let container = $state<HTMLElement | undefined>();
+  let typedKey: string | undefined;
+
+  const fieldKey = $derived(`${item?.id ?? ""}|${property.id}`);
+
+  /**
+   * Whether text typed here must stay: until the server has confirmed it and
+   * the field is left, the stored value may still be an older one.
+   */
+  function isKeepingTyped(key: string) {
+    if (typedKey !== key) return false;
+    return (
+      get(heldSavesState) !== "saved" ||
+      Boolean(container?.contains(document.activeElement))
+    );
+  }
+
   $effect(() => {
-    _value = assignDefaultValue(value);
+    const held = item && findHeldPropertyValue(`${item.id}`, property.id);
+    const stored = assignDefaultValue(
+      held ? (held.value as IPropertyValue | null) : value
+    );
+    const key = fieldKey;
+    untrack(() => {
+      if (isKeepingTyped(key)) return;
+      typedKey = undefined;
+      _value = stored;
+    });
+  });
+
+  onDestroy(() => {
+    if (typedKey) flushHeldSaves();
   });
 
   function formatValue(value: any) {
@@ -200,9 +238,23 @@
   }
 
   const debouncedPropagateChange = debouncer(propagateChange, 1500);
+
+  /**
+   * Without offline storage the held saves own the delay, so that leaving the
+   * field, the note or the page finds what was typed last.
+   */
+  function onTextChange() {
+    if (!isHoldingSaves()) {
+      debouncedPropagateChange();
+      return;
+    }
+    typedKey = fieldKey;
+    propagateChange();
+  }
 </script>
 
 <div
+  bind:this={container}
   class={cn(
     "flex",
     context !== "collectionView" && {
@@ -264,7 +316,7 @@
       bind:value={_value}
       {label}
       placeholder="Enter text"
-      onChange={debouncedPropagateChange}
+      onChange={onTextChange}
     />
   {:else if property.type === PropertyType.NUMBER || property.type === PropertyType.EMAIL || property.type === PropertyType.URL}
     <TextInput
@@ -273,7 +325,7 @@
       bind:value={_value}
       {label}
       placeholder={`Enter ${property.type}`}
-      onChange={debouncedPropagateChange}
+      onChange={onTextChange}
       type={property.type}
     />
   {:else if property.type === PropertyType.CHECKBOX && typeof _value === "boolean"}

@@ -24,9 +24,9 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
-  prepareNoteRead,
   type HeldChanges,
   isHoldingSaves,
+  readWithHeldChanges,
   saveNoteMutation,
   saveNoteMutations
 } from "@nucleum/features/memory/node/held-note-saves";
@@ -292,11 +292,16 @@ export async function loadNoteBlocks(
   mdChildOrder: IRecordId[],
   noteId: IRecordId
 ) {
-  return expandNodeMdChildOrder(mdChildOrder, await prepareNoteRead(), noteId);
+  return readWithHeldChanges((held) =>
+    expandNodeMdChildOrder(mdChildOrder, held, noteId)
+  );
 }
 
-async function fetchNode(id: IRecordId) {
-  const held = await prepareNoteRead();
+function fetchNode(id: IRecordId) {
+  return readWithHeldChanges((held) => readNode(id, held));
+}
+
+async function readNode(id: IRecordId, held: HeldChanges) {
   const stored = (await selectNode(id, [
     "*",
     "parent.*",
