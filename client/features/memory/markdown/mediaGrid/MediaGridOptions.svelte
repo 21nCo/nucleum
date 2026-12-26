@@ -123,21 +123,25 @@
           />
         </div>
         <div class="h-full border border-r-brs3"></div>
-        <UnstyledButton
+        <Button
+          icon="plus"
+          size={Size.sm}
+          isSquare
+          style={ButtonStyle.PLAIN}
+          ariaLabel="Add an empty column"
           onclick={() => {
             if (columnArray.length == config.noOfColumns)
               config.noOfColumns += 1;
             else alert("Not more than one empty column can be added");
           }}
-        >
-          <Icon icon="plus" />
-        </UnstyledButton>
+        />
       </div>
     {/if}
 
     <div class="relative ml-auto flex items-center gap-3">
       <UnstyledButton
         class="relative flex items-center"
+        aria-label="Adjust grid spacing"
         onclick={() => (isGapSliderEnabled = !isGapSliderEnabled)}
       >
         {#if isGapSliderEnabled}
