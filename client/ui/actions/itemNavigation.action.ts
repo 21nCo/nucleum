@@ -317,6 +317,25 @@ function resolveHighlighted(entry: ItemNavigationEntry) {
   );
 }
 
+/**
+ * The item whose highlight is shown in the list that takes the keys now, for
+ * listeners that run their own keys on it. Undefined once Escape, Tab or a
+ * click hides the highlight, or while the list cannot take keys, such as
+ * behind a dialog.
+ */
+export function resolveHighlightedItem(): HTMLElement | undefined {
+  const entry = resolveActiveEntry();
+  return entry && resolveHighlighted(entry);
+}
+
+/** Whether an element sits in an item the arrow keys can highlight. */
+export function isInNavigableItem(element: Element) {
+  return entries.some(
+    ({ node, config }) =>
+      node.contains(element) && !!element.closest(config.itemSelector)
+  );
+}
+
 function claimKey(event: KeyboardEvent) {
   event.preventDefault();
   event.stopPropagation();

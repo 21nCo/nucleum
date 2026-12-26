@@ -2,10 +2,7 @@
 
 <script lang="ts">
   import { get } from "svelte/store";
-  import {
-    contextActions,
-    type ContextActionsEntry
-  } from "@nucleum/shell/topNav/contextZone/context-actions";
+  import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import {
     findContextActionByKey,
     flattenContextActions,
@@ -13,8 +10,11 @@
   } from "@nucleum/surfaces/commandBar/super-bar";
   import {
     CONFIRMED_RESOURCE_ACTIONS,
-    keyedContextActions
+    isResourceActionKey,
+    keyedContextActions,
+    requestItemActions
   } from "@nucleum/features/records/resource-action-keys";
+  import { resolveHighlightedItem } from "@21n/ui/actions/itemNavigation.action";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -31,15 +31,41 @@
   import { Embed } from "@nucleum/client/runtime/context.type";
   import { logger } from "@nucleum/client/runtime/logging/logger";
 
-  /** Whether an entry still holds the letters of the pane the user works in. */
-  function isActiveTarget(entry: ContextActionsEntry) {
-    return get(keyedContextActions)?.key === entry.key;
+  /**
+   * What the letters act on now: the list item highlighted with the arrow
+   * keys, or else the open resource of the pane the user works in.
+   * `isCurrent` tells whether it still holds the letters.
+   */
+  function resolveKeyTarget() {
+    const highlighted = resolveHighlightedItem();
+    if (highlighted) {
+      const id = highlighted.dataset.id;
+      return {
+        isHighlightedItem: true,
+        entry: requestItemActions(highlighted),
+        isCurrent: () => resolveHighlightedItem()?.dataset.id === id
+      };
+    }
+    const entry = get(keyedContextActions);
+    return {
+      isHighlightedItem: false,
+      entry,
+      isCurrent: () => get(keyedContextActions)?.key === entry?.key
+    };
+  }
+
+  function claimKey(event: KeyboardEvent) {
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   /**
-   * Runs the open resource's menu item whose single key was pressed, such as
-   * S to star, for the pane the user worked in last. Keys are ignored while
-   * typing, with a modifier held, or with a modal, dialog or popover in front.
+   * Runs the menu item whose single key was pressed, such as S to star, on
+   * the highlighted list item, or without one on the open resource of the
+   * pane the user worked in last. A highlighted item takes every resource
+   * action letter, so one its menu does not offer does nothing. Keys are
+   * ignored while typing, with a modifier held, or with a modal, dialog or
+   * popover in front.
    * A failed action or save is logged, so the next press runs again, and a
    * failed confirmed action keeps its confirmation open to retry. Edit
    * runs after the open editor saves, and only if the resource still holds
@@ -47,7 +73,8 @@
    */
   function onKeydown(event: KeyboardEvent) {
     if ($context.embed === Embed.HANDSET || !isPlainPageKey(event)) return;
-    const entry = get(keyedContextActions);
+    const { entry, isHighlightedItem, isCurrent } = resolveKeyTarget();
+    if (isHighlightedItem && isResourceActionKey(event.key)) claimKey(event);
     if (!entry) return;
     let menu;
     try {
@@ -61,8 +88,7 @@
     });
     const action = findContextActionByKey(actions, event.key);
     if (!action) return;
-    event.preventDefault();
-    event.stopPropagation();
+    claimKey(event);
     const value = action.item.value;
     const report = (error: unknown) =>
       logger.error({ at: "ContextActionKeys", action: value, error });
@@ -91,7 +117,7 @@
     }
     if (value === ResourceActionType.EDIT) {
       finishEditMode(entry.id, () => {
-        if (isActiveTarget(entry)) void run();
+        if (isCurrent()) void run();
       }).catch(report);
       return;
     }

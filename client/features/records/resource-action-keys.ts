@@ -11,10 +11,16 @@ import {
   isKeyTargetPane
 } from "@nucleum/shell/shortcuts/page-keys";
 import { singleKeyShortcutsEnabled } from "@nucleum/shared-state/preferences/single-key-shortcuts";
-import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
+import {
+  contextActions,
+  type ContextActionsRegistration
+} from "@nucleum/shell/topNav/contextZone/context-actions";
 import { contextZone } from "@nucleum/shell/topNav/contextZone/context-zone";
 
-/** Menu item values that run with a single key while a resource is open. */
+/**
+ * Menu item values that run with a single key while a resource is open or its
+ * list item is highlighted.
+ */
 export const RESOURCE_ACTION_KEYS: Readonly<Record<string, string>> = {
   star: "s",
   [ResourceActionType.EDIT]: "e",
@@ -48,6 +54,34 @@ export function resolveResourceActionKey(
   return Object.hasOwn(RESOURCE_ACTION_KEYS, name)
     ? RESOURCE_ACTION_KEYS[name]
     : undefined;
+}
+
+/** Whether a pressed key is one of the resource action keys. */
+export function isResourceActionKey(key: string) {
+  return Object.values(RESOURCE_ACTION_KEYS).some(
+    (actionKey) => actionKey.toLowerCase() === key.toLowerCase()
+  );
+}
+
+/** The menu actions a list item supplies for its single keys. */
+export type ItemActions = Pick<
+  ContextActionsRegistration,
+  "id" | "resource" | "resolve" | "onAction"
+>;
+
+/** Detail of the item actions event, which the item fills in. */
+export type ItemActionsRequest = { actions?: ItemActions };
+
+/** Event dispatched on a list item to ask for its menu actions. */
+export const itemActionsEvent = "itemactions";
+
+/** Asks a list item for its menu actions; undefined when it has no menu. */
+export function requestItemActions(
+  element: HTMLElement
+): ItemActions | undefined {
+  const detail: ItemActionsRequest = {};
+  element.dispatchEvent(new CustomEvent(itemActionsEvent, { detail }));
+  return detail.actions;
 }
 
 /**
