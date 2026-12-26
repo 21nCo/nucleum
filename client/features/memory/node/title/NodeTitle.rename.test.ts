@@ -4,6 +4,7 @@ import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
 import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
 import { ResourceActions } from "@nucleum/features/records/resource.actions";
@@ -411,7 +412,9 @@ describe("Renaming a media item in its title field", () => {
     const input = await field(panel);
     expect(input.value).toBe(STORED);
     failRestore();
-    await new Promise((resolve) => setTimeout(resolve));
+    await vi.waitFor(() =>
+      expect(resolveTitleSaveQueue(NODE_ID.toString()).resolveLatestSave()).toBeUndefined()
+    );
     expect(store.get().label).toBe("Cancelled title");
     expect(input.value).toBe(STORED);
 
@@ -421,5 +424,60 @@ describe("Renaming a media item in its title field", () => {
       expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
     );
     expect(savedLabels()).toEqual(["Cancelled title", STORED, STORED]);
+  });
+
+  it.each([false, true])("opens the top bar title with the restored title while its save is pending (restore fails: %s)", async (fails) => {
+    await store.saveTitle("Cancelled title");
+    store.update((node) => ({ ...node, isInEditMode: true, labelBeforeEdit: STORED }));
+    let settleRestore = () => {};
+    mutate.mockReturnValueOnce(
+      new Promise((resolve, reject) => {
+        settleRestore = () => (fails ? reject(new Error("Fake failure")) : resolve({}));
+      })
+    );
+    const panel = showTitlePanel();
+    await cancel(panel);
+    panel.unmount();
+    startTitleRename(NODE_ID);
+    const topBar = showTopBarTitle();
+    const input = await field(topBar);
+    await waitFor(() => expect(input.value).toBe(STORED));
+    settleRestore();
+    await vi.waitFor(() =>
+      expect(resolveTitleSaveQueue(NODE_ID.toString()).resolveLatestSave()).toBeUndefined()
+    );
+    expect(input.value).toBe(STORED);
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+  });
+
+  it("drops what was typed in the body field on Cancel in the top bar beside it", async () => {
+    startTitleRename(NODE_ID);
+    const topBar = within(showTopBarTitle().container);
+    const panel = showTitlePanel();
+    await fireEvent.input(
+      await within(panel.container).findByPlaceholderText("Enter title"),
+      { target: { value: "Discarded title" } }
+    );
+    await fireEvent.click(await topBar.findByRole("button", { name: "Cancel" }));
+    expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false });
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it("opens the field again with what was typed when saving it after the menu's exit fails", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Kept title");
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    store.toggleEditMode(false);
+    await waitFor(() => expect(store.get().isInEditMode).toBe(true));
+    expect((await field(panel)).value).toBe("Kept title");
+    expect(store.get().label).toBe(STORED);
+
+    await close();
+    expect(store.get()).toMatchObject({ label: "Kept title", isInEditMode: false });
   });
 });

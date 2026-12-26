@@ -419,15 +419,22 @@ export class ActiveNodeStore extends CollectibleStore<
   }
 
   /**
-   * Saves a typed title left behind by a direct edit-mode update.
+   * Saves a typed title left behind by a direct edit-mode update, behind the
+   * title saves already queued. When that fails, its field opens again with it.
    */
   private saveLeftTitleDraft() {
     const draft = this.takeTitleDraft();
     const node = this.get();
-    if (draft === undefined || draft === node.label || isTitleReadOnly(node))
-      return;
-    this.modify({ label: draft }).catch((error) => {
+    if (draft === undefined || isTitleReadOnly(node)) return;
+    const queue = resolveTitleSaveQueue(this.id.toString());
+    if (draft === queue.resolveLatestLabel(node.label ?? "")) return;
+    const { save, sequence } = queue.submit(draft, (label) =>
+      this.modify({ label })
+    );
+    save.catch((error) => {
       logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
+      if (!queue.isLatest(sequence) || this.get().isInEditMode) return;
+      this.update((node) => ({ ...node, titleDraft: draft, isInEditMode: true }));
     });
   }
 

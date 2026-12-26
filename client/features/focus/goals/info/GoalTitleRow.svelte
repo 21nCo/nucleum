@@ -69,7 +69,9 @@
     return parentItems;
   }
 
+  /** Saves the name while typing; a change reported after the field closed is stale. */
   async function handleLabelChange(e: CustomEvent<string>) {
+    if (!$objective.isInEditMode) return;
     status = {
       message: "Saving...",
       type: AlertType.PROGRESS
