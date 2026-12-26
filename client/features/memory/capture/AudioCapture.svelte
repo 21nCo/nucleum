@@ -281,7 +281,10 @@
     }
   }
 
-  /** Gives up the recording of this view only. Another view can have one of the same block. */
+  /**
+   * Gives up the recording of this view only. Another one of the same block is
+   * offered next, so the recorder stays open for it.
+   */
   function proceedToGoBack() {
     const shownData = isShowPreview ? undefined : shownRecording?.data;
     cleanup();
@@ -289,7 +292,7 @@
     if (embedBlockId && data) {
       captureStore.discardEmbedRecording(embedBlockId, data);
     }
-    onClear?.();
+    if (!embedBlockId || !unsavedRecording) onClear?.();
   }
 </script>
 

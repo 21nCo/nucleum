@@ -1274,8 +1274,13 @@ describe("a recording in a note that the store refused", () => {
 
     function openPane(name: string) {
       const id = `pane-${name}`;
-      const { container } = render(Markdown, {
-        props: { id, md: { blocks: [embedBlock(first), below] } } as never,
+      const onChange = vi.fn();
+      const { container, unmount } = render(Markdown, {
+        props: {
+          id,
+          md: { blocks: [embedBlock(first), below] },
+          onChange
+        } as never,
         context: new Map<string, unknown>([
           [Context.NODE, { id: noteId }],
           [Context.CONTENT, { publish: vi.fn() }]
@@ -1292,7 +1297,7 @@ describe("a recording in a note that the store refused", () => {
         const [block] = get(getMdStore(id)).blocks;
         return (block.body as { id?: string }).id;
       };
-      return { pane: { view, press } as Embed, audio };
+      return { pane: { view, press } as Embed, audio, onChange, unmount };
     }
 
     beforeEach(() => {
@@ -1308,6 +1313,24 @@ describe("a recording in a note that the store refused", () => {
 
       await waitFor(() => expect(left.audio()).toBe("node:recording-1"));
       expect(right.audio()).toBeUndefined();
+    });
+
+    it("writes it into the note when the note is opened again during the save", async () => {
+      const save = holdInsert();
+      const closed = openPane("closed");
+      await record(closed.pane, new Blob(["fake recording"]));
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      closed.unmount();
+      const opened = openPane("opened");
+      await opened.pane.view.findByText("Saving...");
+      closed.onChange.mockClear();
+      save();
+
+      await waitFor(() => expect(closed.onChange).toHaveBeenCalledTimes(1));
+      expect(closed.onChange.mock.calls[0][0].detail).toMatchObject({
+        source: first,
+        body: { subType: NodeType.AUDIO, id: storedAudio.id }
+      });
     });
 
     it("never replaces the recording that the other pane already made", async () => {
@@ -1418,6 +1441,25 @@ describe("a recording in a note that the store refused", () => {
     }
     expect(new Set(kept)).toEqual(new Set(recordings));
     views.forEach(({ unmount }) => unmount());
+    expect(await capture.save()).toBe(true);
+  });
+
+  it("offers the next recording at once when the first of two is discarded", async () => {
+    await keepRecording(new Blob(["fake one"]));
+    await keepRecording(new Blob(["fake two"]));
+    const { view } = showEmbed(first);
+    const discard = async () => {
+      await fireEvent.click(view.getAllByRole("button")[0]);
+      await get(confirmationNotification)?.confirmAction?.callback?.();
+      await tick();
+    };
+    await view.findByText("Save");
+
+    await discard();
+    expect(view.queryByText("Save")).not.toBeNull();
+    await discard();
+    expect(view.queryByText("Save")).toBeNull();
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
     expect(await capture.save()).toBe(true);
   });
 

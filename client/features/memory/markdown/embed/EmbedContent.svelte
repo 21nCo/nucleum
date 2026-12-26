@@ -124,15 +124,22 @@
    * Puts a recording that was made in this view into its block. That can come
    * after the view is gone, for example when the block was turned, moved or
    * deleted during the save. So it finds the block by id, fills nothing when
-   * the block shows other audio by now, and leaves a block that was opened
-   * again elsewhere to that view.
+   * the block shows other audio by now, and leaves a block of a Capture that
+   * was opened again elsewhere to the draft. A saved note has no draft, so its
+   * closed editor still writes the recording into the note.
    */
   const fillEmbed = $derived.by<FillEmbed>(() => {
     const blockId = id;
     const editor = mdStore;
     const store = captureStore;
     return (node, embeddedId) => {
-      if (isGone && !store?.isLatestEmbedView(blockId, embedView)) return false;
+      if (
+        isGone &&
+        !nodeContext?.id &&
+        !store?.isLatestEmbedView(blockId, embedView)
+      ) {
+        return false;
+      }
       const block = get(editor).blocks.find(({ id }) => id === blockId);
       if (
         block?.contentType !== NodeType.EMBED ||
