@@ -510,4 +510,93 @@ describe("Renaming a media item in its title field", () => {
     );
     expect(savedLabels()).toEqual(["Cancelled title", STORED, STORED]);
   });
+
+  it("opens the field again when edit mode closes directly during a save of the same title that fails", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Kept title");
+    const settle = holdSave();
+    const closing = close();
+    await waitFor(() => expect(savedLabels()).toEqual(["Kept title"]));
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    store.toggleEditMode(false);
+    settle(true);
+    await closing;
+    await waitFor(() => expect(store.get().isInEditMode).toBe(true));
+    expect(store.get().label).toBe(STORED);
+    expect((await field(panel)).value).toBe("Kept title");
+
+    await close();
+    expect(store.get()).toMatchObject({ label: "Kept title", isInEditMode: false });
+  });
+
+  /** Moves a title typed in the body field to the top bar and back again. */
+  const moveToTopBarAndBack = async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Moved title");
+    panel.unmount();
+    const topBar = showTopBarTitle();
+    await waitFor(async () => expect((await field(topBar)).value).toBe("Moved title"));
+    topBar.unmount();
+    return showTitlePanel();
+  };
+
+  it("keeps a title typed after the top bar handed the field back when the earlier save fails", async () => {
+    const settle = holdSave();
+    const panel = await moveToTopBarAndBack();
+    expect(savedLabels()).toEqual(["Moved title"]);
+    await type(panel, "Newer title");
+    settle(true);
+    await savesSettled();
+    expect((await field(panel)).value).toBe("Newer title");
+
+    await close();
+    expect(store.get()).toMatchObject({ label: "Newer title", isInEditMode: false });
+  });
+
+  it("restores the original title on Cancel after the title moved to the top bar twice", async () => {
+    const panel = await moveToTopBarAndBack();
+    expect((await field(panel)).value).toBe("Moved title");
+    panel.unmount();
+    const topBar = showTopBarTitle();
+    await waitFor(async () => expect((await field(topBar)).value).toBe("Moved title"));
+    await cancel(topBar);
+    await savesSettled();
+    await waitFor(() =>
+      expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false })
+    );
+    expect(savedLabels()).toEqual(["Moved title", STORED]);
+  });
+
+  it.each([
+    { how: "Enter", fails: true },
+    { how: "Cancel", fails: true },
+    { how: "Enter", fails: false }
+  ])("shows the original title in a top bar opened again during its restore (restore fails: $fails, then $how)", async ({ how, fails }) => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Cancelled title");
+    await store.saveTitle("Cancelled title");
+    panel.unmount();
+    const topBar = showTopBarTitle();
+    await field(topBar);
+    const settle = holdSave();
+    await cancel(topBar);
+    startTitleRename(NODE_ID);
+    const input = await field(topBar);
+    await waitFor(() => expect(input.value).toBe(STORED));
+    settle(fails);
+    await savesSettled();
+    expect(input.value).toBe(STORED);
+    if (!fails) await store.modify({ label: "Title from elsewhere" });
+
+    if (how === "Enter") await fireEvent.keyDown(input, { key: "Enter" });
+    else await cancel(topBar);
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    await savesSettled();
+    await waitFor(() =>
+      expect(store.get().label).toBe(fails ? STORED : "Title from elsewhere")
+    );
+  });
 });

@@ -410,6 +410,12 @@ export class ActiveNodeStore extends CollectibleStore<
     });
   }
 
+  /** Hands a title from another editor back to the body field. */
+  keepTitleDraft(draft: string) {
+    const node = this.get();
+    if (node) node.titleDraft = draft;
+  }
+
   /** The title typed in a body field so far, handed over to another editor. */
   takeTitleDraft() {
     const node = this.get();
@@ -420,14 +426,16 @@ export class ActiveNodeStore extends CollectibleStore<
 
   /**
    * Saves a typed title left behind by a direct edit-mode update, behind the
-   * title saves already queued. When that fails, its field opens again with it.
+   * title saves already queued, also when one of them carries the same title:
+   * when that fails, only this save opens the field again with it.
    */
   private saveLeftTitleDraft() {
     const draft = this.takeTitleDraft();
     const node = this.get();
     if (draft === undefined || isTitleReadOnly(node)) return;
     const queue = resolveTitleSaveQueue(this.id.toString());
-    if (draft === queue.resolveLatestLabel(node.label ?? "")) return;
+    const stored = node.label ?? "";
+    if (draft === stored && draft === queue.resolveLatestLabel(stored)) return;
     queue
       .submit(draft, (label) => this.saveTitle(label, true))
       .save.catch((error) => {
@@ -438,7 +446,8 @@ export class ActiveNodeStore extends CollectibleStore<
   /**
    * Saves a confirmed title without rolling back a newer editor on failure.
    * With `isFieldClosed`, a failed save opens the field again with the title,
-   * unless a newer title was submitted or the field is open already.
+   * or leaves it to a field opened meanwhile in which nothing was typed yet,
+   * unless a newer title was submitted.
    */
   async saveTitle(label: string, isFieldClosed = false) {
     try {
@@ -448,14 +457,14 @@ export class ActiveNodeStore extends CollectibleStore<
       const queue = resolveTitleSaveQueue(this.id.toString());
       if (
         isFieldClosed &&
-        !node.isInEditMode &&
+        node.titleDraft === undefined &&
         queue.resolveLatestLabel(label) === label
       )
         this.set({
           ...node,
           isInEditMode: true,
           titleDraft: label,
-          labelBeforeEdit: node.label
+          labelBeforeEdit: node.isInEditMode ? node.labelBeforeEdit : node.label
         });
       throw error;
     }

@@ -17,6 +17,8 @@
     toggleEditMode(value: boolean): unknown;
     /** Title typed in a body field this title replaces, not saved yet. */
     takeTitleDraft?(): string | undefined;
+    /** Hands a title taken over from a body field back to it. */
+    keepTitleDraft?(draft: string): void;
     /**
      * Saves a title without rolling back a newer editor. With
      * `isFieldClosed`, a failed save opens the editor again with the title.
@@ -97,13 +99,30 @@
     if (!isEditing) return;
     untrack(() => {
       const typed = store.takeTitleDraft?.();
-      draft = typed ?? $store.label ?? "";
+      draft = typed ?? resolveLatestLabel() ?? $store.label ?? "";
       isCancelled = false;
       isDirty = typed !== undefined;
       originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
+      retryFailedRestore();
       void tick().then(() => inputRef?.select());
     });
   });
+
+  /**
+   * When a restore still running as this editor opened fails, makes its title
+   * this editor's own, so Enter and Cancel send it again.
+   */
+  function retryFailedRestore() {
+    const session = queue.session;
+    queue.resolveLatestSave()?.catch(() => {
+      if (session !== queue.session) return;
+      const failed = store.takeTitleDraft?.();
+      if (failed === undefined) return;
+      if (!isDirty) draft = failed;
+      isDirty = true;
+      originalLabel = $store.labelBeforeEdit;
+    });
+  }
 
   const noSave: Promise<unknown> = Promise.resolve();
   let pendingLabel: string | undefined;
@@ -172,8 +191,17 @@
     saveLabel().catch(() => undefined);
   }
 
+  /**
+   * Queues a save of `next`. A title taken over from a body field is saved
+   * without rolling back what is typed there once it is handed back.
+   */
   function submitLabel(next: string) {
-    return queue.submit(next, (label) => store.modify({ label }));
+    const isTakenOver = originalLabel !== undefined;
+    return queue.submit(next, (label) =>
+      isTakenOver && store.saveTitle
+        ? store.saveTitle(label)
+        : store.modify({ label })
+    );
   }
 
   function resolveLatestLabel() {
@@ -243,8 +271,11 @@
   function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
-        if (isCancelled || !isDirty) return;
+        if (isCancelled) return;
         const next = draft.trim();
+        if (originalLabel !== undefined && get(store)?.isInEditMode)
+          store.keepTitleDraft?.(next);
+        if (!isDirty) return;
         if (next === resolveLatestLabel()) return;
         submitLabel(next).save.catch(reportSaveFailure);
       }
