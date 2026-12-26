@@ -110,8 +110,8 @@ export default {
   /**
    * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
    * then the purges of deleted accounts, then in `commit` deletion mode the
-   * count of pending file deletion events; each is attempted even when another
-   * fails.
+   * drain and count of pending file deletion events; each is attempted even
+   * when another fails.
    */
   async scheduled(
     _controller: ScheduledController,
@@ -129,6 +129,12 @@ export default {
         }
       }
       if (isCommitDeletionMode(env)) {
+        try {
+          await scope.services.drainFileDeletionEvents();
+        } catch (error) {
+          failures.push(error);
+          scope.logger.error("nucleus account file deletion event drain failed", { error });
+        }
         try {
           const pending = await countPendingFileDeletionEvents(scope.syncDatabase());
           scope.logger.info("nucleus account file deletion events pending", { ...pending });

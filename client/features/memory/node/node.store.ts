@@ -40,9 +40,9 @@ import {
   isSameResource,
   isRecordId,
   removeDuplicatesFilter,
-  determineResourceType,
-  isTrashedResource
+  determineResourceType
 } from "@nucleum/datafn/resource.utils";
+import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -1153,16 +1153,12 @@ function canFocusNoteEditor(
   accessMode: AccessMode | undefined,
   pane: { isContentView: boolean; contentState?: NoteContentState }
 ) {
-  const activeNode = node as Partial<IActiveNode>;
   return (
     node.contentType === NodeType.NODULAR_MARKDOWN &&
     NOTE_EDIT_ACCESS_MODES.has(accessMode) &&
     pane.isContentView &&
     (pane.contentState === undefined || pane.contentState === "ready") &&
-    !activeNode.isInReadOnlyMode &&
-    !activeNode.isLocked &&
-    !activeNode.isArchived &&
-    !isTrashedResource(activeNode)
+    !isTitleReadOnly(node)
   );
 }
 
@@ -1212,7 +1208,7 @@ export function resolveNodeContextMenu(
      * pane, as the node store is shared by every view of the note.
      */
     contentState?: NoteContentState;
-    /** Pane the menu's note is open in, whose editor its Edit item focuses. */
+    /** Pane the menu's note is open in, whose editor its Edit item focuses and whose title Rename does. */
     paneId?: string;
     /**
      * Brings the pane's editor back while an editable state hides it, such
@@ -1232,6 +1228,8 @@ export function resolveNodeContextMenu(
     }
   });
   const nodeActions = new NodeActions(node);
+  const paneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
+  const renameItems = resourceActions.rename(paneId);
   const isMediaNode = node.contentType !== NodeType.NODULAR_MARKDOWN;
   if (accessPoint === ResourceAccessPoint.CLIPPER) {
     return [
@@ -1360,6 +1358,7 @@ export function resolveNodeContextMenu(
       state: [resourceActions.star()],
       edit: [
         resourceActions.edit(accessPoint),
+        ...renameItems,
         resourceActions.addToCollection(),
         resourceActions.link()
       ],
@@ -1379,7 +1378,11 @@ export function resolveNodeContextMenu(
   } else if (params?.nodeView === NodeView.BIRD) {
     return buildResourceMenu({
       state: [resourceActions.star()],
-      edit: [resourceActions.addToCollection(), resourceActions.link()],
+      edit: [
+        ...renameItems,
+        resourceActions.addToCollection(),
+        resourceActions.link()
+      ],
       view: [
         nodeActions.linksPane(),
         nodeActions.sideNotesPane(),
@@ -1402,14 +1405,13 @@ export function resolveNodeContextMenu(
         ? nodeActions.removeCoverPhoto()
         : nodeActions.setCoverPhoto()
       : undefined;
-  const editorPaneId = params?.paneId ?? BASE_CONTEXT_ZONE_PANE.id;
   const editItems = canFocusNoteEditor(node, params?.accessMode, {
     isContentView: params?.isContentView ?? true,
     contentState: params?.contentState
   })
     ? [
         resourceActions.editInline(() =>
-          focusNoteEditor(node.id, editorPaneId, params?.revealEditor)
+          focusNoteEditor(node.id, paneId, params?.revealEditor)
         )
       ]
     : [];
@@ -1421,6 +1423,7 @@ export function resolveNodeContextMenu(
       : nodeActions.readingWidthOption(),
     edit: [
       ...editItems,
+      ...renameItems,
       resourceActions.addToCollection(),
       resourceActions.link(),
       ...(coverPhotoAction ? [coverPhotoAction] : [])
