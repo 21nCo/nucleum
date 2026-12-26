@@ -262,6 +262,62 @@ describe("Renaming a media item in its title field", () => {
     expect(store.get().label).toBe("Second draft");
   });
 
+  it.each([
+    { firstSavePending: true, confirm: false },
+    { firstSavePending: true, confirm: true },
+    { firstSavePending: false, confirm: false },
+    { firstSavePending: false, confirm: true }
+  ])("keeps the restored title on reopen (first save pending: $firstSavePending, confirm: $confirm)", async ({
+    firstSavePending,
+    confirm
+  }) => {
+    const panel = showTitlePanel();
+    startTitleRename(NODE_ID);
+    await type(panel, "Cancelled title");
+    let finishSave = () => {};
+    let finishRestore = () => {};
+    mutate
+      .mockReturnValueOnce(new Promise((resolve) => {
+        finishSave = () => resolve({});
+      }))
+      .mockReturnValueOnce(new Promise((resolve) => {
+        finishRestore = () => resolve({});
+      }));
+
+    try {
+      const closing = close();
+      await waitFor(() => expect(savedLabels()).toEqual(["Cancelled title"]));
+      await cancel(panel);
+      if (!firstSavePending) {
+        finishSave();
+        await waitFor(() => expect(savedLabels()).toEqual(["Cancelled title", STORED]));
+        expect(store.get().label).toBe("Cancelled title");
+      }
+
+      startTitleRename(NODE_ID);
+      const input = await field(panel);
+      const reopenedTitle = input.value;
+      if (confirm) await fireEvent.keyDown(input, { key: "Enter" });
+      else if (firstSavePending) await cancel(panel);
+
+      finishSave();
+      finishRestore();
+      await closing;
+      if (!confirm && !firstSavePending) {
+        await waitFor(() => expect(store.get().label).toBe(STORED));
+        await cancel(panel);
+      }
+      await waitFor(() => {
+        expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false });
+        expect(savedLabels()).toEqual(["Cancelled title", STORED]);
+      });
+      expect(reopenedTitle).toBe(STORED);
+    } finally {
+      finishSave();
+      finishRestore();
+    }
+  });
+
   it("ignores the menu's Enter release and saves when Enter is pressed in the title", async () => {
     startTitleRename(NODE_ID);
     const panel = showTitlePanel();

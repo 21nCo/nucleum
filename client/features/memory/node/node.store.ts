@@ -36,6 +36,7 @@ import {
   determineResourceType
 } from "@nucleum/datafn/resource.utils";
 import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -379,11 +380,14 @@ export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
 /**
  * Keeps the title a node had when its edit mode turned on for as long as it
- * stays on, for Cancel in a field that opened after an earlier one had saved.
+ * stays on. A pending title restore is the baseline for the next Cancel.
  */
 function keepLabelBeforeEdit(node: IActiveNode) {
   if (!node.isInEditMode) delete node.labelBeforeEdit;
-  else if (!("labelBeforeEdit" in node)) node.labelBeforeEdit = node.label;
+  else if (!("labelBeforeEdit" in node)) {
+    const queue = resolveTitleSaveQueue(node.id.toString());
+    node.labelBeforeEdit = queue.resolveLatestLabel(node.label ?? "") ?? node.label;
+  }
 }
 
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;

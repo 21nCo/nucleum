@@ -65,9 +65,15 @@
   const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
   const queue = $derived(resolveTitleSaveQueue(nodeId.toString()));
 
-  /** Shows the saved title until something is typed, here or in a field this one replaced. */
+  /** Uses the title a pending write will leave behind as the starting value. */
+  function resolveTitle() {
+    const label = node.label ?? "";
+    return isClip ? label : queue.resolveLatestLabel(label) ?? label;
+  }
+
+  /** Mirrors the current title or a draft from this field or the one it replaced. */
   $effect.pre(() => {
-    if (isFieldOpen) draft = node.titleDraft ?? node.label ?? "";
+    if (isFieldOpen) draft = node.titleDraft ?? resolveTitle();
   });
 
   function saveTitle(next: string) {
@@ -89,7 +95,7 @@
     const isCurrent = () =>
       isFieldOpen && queue === titleQueue && queue.session === session;
     while (isCurrent()) {
-      const next = node.titleDraft ?? node.label ?? "";
+      const next = node.titleDraft ?? resolveTitle();
       try {
         await saveTitle(next);
       } catch (error) {
@@ -100,7 +106,7 @@
         }
         return false;
       }
-      if (isCurrent() && next === (node.titleDraft ?? node.label ?? "")) {
+      if (isCurrent() && next === (node.titleDraft ?? resolveTitle())) {
         if (close) propagateEditModeChange(false);
         return true;
       }
@@ -164,7 +170,7 @@
             if (!isFieldOpen) return;
             const save = isClip
               ? propagateLabelChange(event.detail)
-              : saveTitle(node.titleDraft ?? node.label ?? "");
+              : saveTitle(node.titleDraft ?? resolveTitle());
             void Promise.resolve(save).catch(
               (error) => logger.error({ at: "NodeTitle.autosave", error })
             );
@@ -204,7 +210,7 @@
           isNodePageContext={true}
           {accessPoint}
           onClick={() => {
-            previousLabel = node.label;
+            previousLabel = resolveTitle();
             propagateEditModeChange(true);
           }}
         />
