@@ -50,6 +50,7 @@ import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
   createFileDeletionEvents,
+  drainFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -180,6 +181,8 @@ export interface AccountServices {
    * it does nothing.
    */
   retryFileDeletions: (options?: { limit?: number }) => Promise<FileDeletionRetryResult>;
+  /** Runs due DataFn file deletion events when commit mode is enabled. */
+  drainFileDeletionEvents: () => Promise<void>;
   /**
    * Runs the due purges of deleted accounts in this region: their DataFn
    * data, change log and search entries, and their FileFn files. Account
@@ -399,12 +402,15 @@ export function buildAccountServices(
     return billFn;
   };
   const createFileDeletions = (
-    syncDatabase: Adapter
+    syncDatabase: Adapter,
+    deletionSecrets?: readonly string[]
   ): FileDeletionCascade | undefined =>
     infra.files
       ? createFileDeletionCascade({
           database: syncDatabase,
           getFileFn,
+          drainEvents: deletionSecrets && ((limit) =>
+            runFileDeletionEvents(syncDatabase, deletionSecrets, limit)),
           runtime: infra.files.runtime,
           onError: (error, context) => {
             infra.logger.error("nucleus account file deletion failed", {
@@ -414,6 +420,13 @@ export function buildAccountServices(
           }
         })
       : undefined;
+  const runFileDeletionEvents = async (database: Adapter, secret: readonly string[], limit?: number) => {
+    const result = await drainFileDeletionEvents({ database, secret, getFileFn, limit });
+    if (result.claimed || result.rejected || result.stalled) {
+      infra.logger.info("nucleus account file deletion events drained", { ...result });
+    }
+    return result;
+  };
   let syncServer: Promise<SyncServer> | undefined;
   let syncSearchProvider: SearchProvider | undefined;
   let readSyncDatabase: SyncTransactionReads | undefined;
@@ -439,7 +452,7 @@ export function buildAccountServices(
           searchProvider: syncSearchProvider,
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
-          fileDeletions: createFileDeletions(syncDatabase),
+          fileDeletions: createFileDeletions(syncDatabase, deletionSecrets),
           fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
           accountExists,
           kvIdentity: infra.syncKvIdentity
@@ -508,6 +521,10 @@ export function buildAccountServices(
     getFileFn,
     getBillFn,
     retryFileDeletions,
+    drainFileDeletionEvents: async () => {
+      const secret = infra.files?.commitDeletionSecrets?.();
+      if (secret) await runFileDeletionEvents(await resolveSyncDatabase(infra.syncDatabase), secret);
+    },
     runAccountPurges: (options) => accountPurges.runDue(options),
     getSyncSearchIndex: () =>
       syncSearchProvider
