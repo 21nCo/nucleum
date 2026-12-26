@@ -123,10 +123,14 @@
     min-height: 300px;
     padding: 16px;
     border: none;
-    outline: none;
     resize: none;
     font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
     font-size: 14px;
     line-height: 1.5;
+  }
+
+  .code-editor:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
   }
 </style>

@@ -35,6 +35,9 @@
   } = $props();
   const maxLength = 500;
 
+  const showColumnControls = $derived(
+    config.isHovered && config.type === MediaGridType.COLUMNS
+  );
   let isGapSliderEnabled = $state(false);
   let isAltTextEnabled = $state(false);
 
@@ -52,7 +55,11 @@
   }
 </script>
 
-<div class="h-10 w-full bg-bgs1 flex items-center gap-4 px-4 py-1">
+<div
+  class="w-full bg-bgs1 flex items-center gap-x-4 gap-y-1 px-4 py-1 {showColumnControls
+    ? 'min-h-10 flex-wrap'
+    : 'h-10'}"
+>
   <PanelSwitcher
     parentBgIndex={2}
     items={[
@@ -90,18 +97,28 @@
     {/if}
   </div>
   {#if config.isHovered}
-    {#if config.type === MediaGridType.COLUMNS}
+    {#if showColumnControls}
       <div
-        class="inline-flex gap-1 w-20 h-7 px-2 bg-bgs2 rounded-full text-b3 text-fgs2"
+        class="inline-flex h-8 shrink-0 items-center gap-1 px-2 bg-bgs2 rounded-full text-b3 text-fgs2"
       >
         <div class="flex items-center justify-center px-1">
           {config.noOfColumns}
         </div>
-        <div class="inline-flex flex-col">
-          <UnstyledButton onclick={chevUp}>
+        <div class="inline-flex">
+          <UnstyledButton
+            type="button"
+            class="flex size-7 items-center justify-center"
+            aria-label="Increase number of columns"
+            onclick={chevUp}
+          >
             <Icon icon="chevron-up" size={Size.xs} />
           </UnstyledButton>
-          <UnstyledButton onclick={chevDown}>
+          <UnstyledButton
+            type="button"
+            class="flex size-7 items-center justify-center"
+            aria-label="Decrease number of columns"
+            onclick={chevDown}
+          >
             <Icon icon="chevron-down" size={Size.xs} />
           </UnstyledButton>
         </div>
