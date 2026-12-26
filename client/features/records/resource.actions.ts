@@ -148,6 +148,18 @@ export function createRangeSelection() {
   };
 }
 
+/** Takes a record out of a collection and returns the mutation result. */
+export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
+  return datafn.table(determineResourceType(id)).mutate({
+    operation: "unrelate",
+    id: id.toString(),
+    relations: {
+      collections: [collectionId.toString()]
+    },
+    context: collectionId.toString()
+  } as any);
+}
+
 export class ResourceActions<T extends IActionableResource> {
   accessPoint?: ResourceAccessPoint;
   accessMode?: AccessMode;
@@ -543,15 +555,7 @@ export class ResourceActions<T extends IActionableResource> {
       icon: resolveResourceActionIcon(ResourceActionType.UNLINK),
       callback: async () => {
         if (isCollection) {
-          const resource = determineResourceType(this.resource.id);
-          await datafn.table(resource).mutate({
-            operation: "unrelate",
-            id: this.resource.id.toString(),
-            relations: {
-              collections: [contextId.toString()]
-            },
-            context: contextId.toString()
-          } as any);
+          await removeFromCollection(this.resource.id, contextId);
           return;
         }
         const resource = determineResourceType(this.resource.id);
@@ -586,6 +590,32 @@ export class ResourceActions<T extends IActionableResource> {
         }
       }
     };
+  }
+  /**
+   * "Move to..." item of a resource shown in a collection, or none where
+   * `contextId` is not a collection. Its value differs from an objective's
+   * "Move", which picks a parent objective.
+   */
+  moveTo(contextId?: IRecordId): IContextMenuItem[] {
+    if (!contextId || determineResourceType(contextId) !== Resource.collection)
+      return [];
+    return [
+      {
+        label: "Move to...",
+        value: "moveTo",
+        icon: "move",
+        callback: async () => {
+          const host = requireResourceActionHost();
+          if (!host.requestMove)
+            throw new Error("Moving an item is not available here");
+          const { id, label, avatar } = this.resource;
+          host.requestMove({
+            item: { id, label, avatar },
+            collectionId: contextId
+          });
+        }
+      }
+    ];
   }
   link(): IContextMenuItem {
     return {
