@@ -196,7 +196,34 @@ export class ResourceActions<T extends IActionableResource> {
       context: this.accessPoint
     });
     if (result !== undefined) assertDatafnMutationSucceeded(result);
-    updateActiveResource(this.resource.id, changes);
+    updateActiveResource(
+      this.resource.id,
+      operation === "archive"
+        ? { ...changes, updatedAt: await this.readUpdatedAt() }
+        : changes
+    );
+  }
+
+  /**
+   * The stored update time of the record, which the archived banner shows as
+   * the archive date. Falls back to the current time when the read fails, as
+   * the archive itself has succeeded by then.
+   */
+  private async readUpdatedAt() {
+    try {
+      const result = await datafn.table(this.resourceType()).query({
+        select: ["id", "updatedAt"],
+        filters: { id: this.resource.id.toString() },
+        metadata: {
+          includeTrashed: true,
+          includeArchived: true,
+          includeAncestorInactive: true
+        }
+      });
+      return result.data?.[0]?.updatedAt ?? new Date();
+    } catch {
+      return new Date();
+    }
   }
   copyLink(): IContextMenuItem {
     return {

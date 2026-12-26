@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mutate = vi.hoisted(() => vi.fn());
+const { mutate, query } = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  query: vi.fn()
+}));
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
-  datafn: { table: () => ({ mutate }) }
+  datafn: { table: () => ({ mutate, query }) }
 }));
 vi.mock("@nucleum/client/runtime/account/session-token", () => ({
   resolveCurrentUserId: () => Promise.resolve("user:fake-owner")
@@ -16,6 +19,7 @@ type Action = "archive" | "trash";
 
 const activeState = { isArchived: false, trashedAt: null, trashedBy: null };
 const archivedState = { ...activeState, isArchived: true };
+const storedArchiveTime = 1_700_000_000_000;
 const trashedState = {
   ...activeState,
   trashedAt: new Date(0),
@@ -27,7 +31,7 @@ const directions = [
     operation: "archive",
     action: "archive" as Action,
     from: activeState,
-    to: archivedState
+    to: { ...archivedState, updatedAt: storedArchiveTime }
   },
   {
     operation: "unarchive",
@@ -63,6 +67,9 @@ function openRecord(id: string, state: (typeof directions)[number]["from"]) {
 describe("lifecycle actions on an open record", () => {
   beforeEach(() => {
     mutate.mockReset().mockResolvedValue({ ok: true });
+    query
+      .mockReset()
+      .mockResolvedValue({ data: [{ updatedAt: storedArchiveTime }] });
   });
 
   it.each(cases)(
@@ -109,6 +116,19 @@ describe("lifecycle actions on an open record", () => {
       expect(onChange).not.toHaveBeenCalled();
     }
   );
+
+  it("shows the current time as the archive date when the stored one cannot be read", async () => {
+    const { record, store } = openRecord("node:unread", activeState);
+    query.mockRejectedValueOnce(new Error("Fake read failure"));
+
+    const startedAt = Date.now();
+    await new ResourceActions(record).archive().callback?.();
+
+    expect(store.get()).toMatchObject({ isArchived: true });
+    expect(new Date(store.get().updatedAt).getTime()).toBeGreaterThanOrEqual(
+      startedAt
+    );
+  });
 
   it("leaves other open records alone when the changed one is not open", async () => {
     const { record, store } = openRecord("node:open", activeState);

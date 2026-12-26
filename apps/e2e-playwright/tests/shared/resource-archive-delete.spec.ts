@@ -1,6 +1,7 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { expect, test, type E2ESeed } from "../fixtures/e2e-test";
 import {
+  isStaticE2EBuild,
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
@@ -66,6 +67,10 @@ async function openLibrary(
 }
 
 test.beforeEach(async ({ page }) => {
+  test.skip(
+    isStaticE2EBuild,
+    "Lifecycle fixtures require the Vite DataFn module"
+  );
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
   await ensureInAppOnHome(page);
@@ -90,8 +95,10 @@ for (const resource of ["objective", "node", "collection"] as const) {
 
       await runMenuAction(page, trigger, action);
       await expect(status).toBeVisible();
+      const statusText = (await status.textContent()) ?? "";
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(status).toBeVisible({ timeout: 20_000 });
+      if (action === "archive") await expect(status).toHaveText(statusText);
 
       await runMenuAction(page, trigger, reverse);
       await expect(status).toBeHidden();
