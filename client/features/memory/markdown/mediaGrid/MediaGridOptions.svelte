@@ -105,22 +105,22 @@
           {config.noOfColumns}
         </div>
         <div class="inline-flex">
-          <UnstyledButton
-            type="button"
-            class="flex size-7 items-center justify-center"
-            aria-label="Increase number of columns"
+          <Button
+            icon="chevron-up"
+            size={Size.sm}
+            isSquare
+            style={ButtonStyle.PLAIN}
+            ariaLabel="Distribute items into another column"
             onclick={chevUp}
-          >
-            <Icon icon="chevron-up" size={Size.xs} />
-          </UnstyledButton>
-          <UnstyledButton
-            type="button"
-            class="flex size-7 items-center justify-center"
-            aria-label="Decrease number of columns"
+          />
+          <Button
+            icon="chevron-down"
+            size={Size.sm}
+            isSquare
+            style={ButtonStyle.PLAIN}
+            ariaLabel="Decrease number of columns"
             onclick={chevDown}
-          >
-            <Icon icon="chevron-down" size={Size.xs} />
-          </UnstyledButton>
+          />
         </div>
         <div class="h-full border border-r-brs3"></div>
         <UnstyledButton
