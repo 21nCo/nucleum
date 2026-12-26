@@ -304,6 +304,31 @@ describe('file deletion commit event delivery', () => {
     }
   );
 
+  it.each(['before the drain', 'after a failed attempt'] as const)(
+    'deletes the old file when its record id is reused for another file %s', async (moment) => {
+      const fixture = createFixture();
+      const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+      const replacementId = 'file_test_commit_replacement';
+      await createFileFnFile(fixture, replacementId, actor);
+      try {
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+        if (moment === 'after a failed attempt') {
+          fixture.failFileFn.next = true;
+          expect(await drain()).toMatchObject({ retried: 1, delivered: 0 });
+        }
+        const reused = fileTestMutation('insert', file.recordId, fileTestRecord(replacementId));
+        expect((await postAs(server, actor, 'mutation', reused)).status).toBe(200);
+        expect(await drain(() => Date.now() + 60_000)).toMatchObject({ delivered: 1, skipped: 0 });
+        expect(await storedFileEvents(database)).toEqual([]);
+        expect(await fileExists(fixture, file.fileId)).toBe(false);
+        expect(await fileExists(fixture, replacementId)).toBe(true);
+        expect(fixture.deletedKeys).toEqual([file.storageKey]);
+      } finally {
+        await server.close();
+      }
+    }
+  );
+
   it.each([false, true])('retries FileFn failure with reattachment=%s', async (reattached) => {
     const fixture = createFixture();
     const { file, server, actor, database, drain } = await prepareDeletion(fixture);

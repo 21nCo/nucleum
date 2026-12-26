@@ -200,7 +200,10 @@ export function createFileDeletionCascade(
     const byId: WhereClause[] = [{ field: 'id', operator: 'eq', value: pending.id }];
     try {
       const namespace = resolveAccountUserNamespace(pending.principalId);
-      if (await hasFileReference(records, namespace, pending.recordId, pending.fileId)) {
+      if (
+        (await findFileRecord(records, namespace, pending.recordId)) ||
+        (await hasFileReference(records, namespace, pending.fileId))
+      ) {
         await table.delete({ model: FILE_DELETIONS_MODEL, where: byId });
         return 'kept';
       }
@@ -422,14 +425,12 @@ function findFileRecord(records: FileRecordReads, namespace: string, recordId: s
   });
 }
 
-/** Keeps the file if the deleted record was restored or another record still uses it. */
+/** Whether any `file` record in the namespace points at the FileFn file. */
 async function hasFileReference(
   records: FileRecordReads,
   namespace: string,
-  recordId: string,
   fileId: string
 ): Promise<boolean> {
-  if (await findFileRecord(records, namespace, recordId)) return true;
   const referencing = await records.findMany({
     model: FILE_RESOURCE,
     where: [{ field: 'fileId', operator: 'eq', value: fileId }],
@@ -672,6 +673,8 @@ function eventFile(event: DatafnCommitEvent): Pick<PendingFileDeletion, 'fileId'
  * DataFn replays an authorized decision after interruption, so delivery takes
  * the namespace fence again and holds it through FileFn's call. A reference
  * committed before delivery wins, including one written after authorization.
+ * An event exists only once its deletion committed, so a record that reuses
+ * the deleted id keeps the file only when it points at that same file.
  */
 export function drainFileDeletionEvents(input: DrainFileDeletionEventsInput): Promise<DrainCommitEventsResult> {
   const { database, secret, getFileFn, limit, now } = input;
@@ -685,7 +688,7 @@ export function drainFileDeletionEvents(input: DrainFileDeletionEventsInput): Pr
     async resolve(event, { db }) {
       const file = eventFile(event);
       if (!file) return { action: 'defer', delayMs: RETRY_MAX_MS };
-      return await hasFileReference(scopeFileRecords(db), event.namespace, event.recordId, file.fileId)
+      return await hasFileReference(scopeFileRecords(db), event.namespace, file.fileId)
         ? { action: 'skip' }
         : { action: 'cleanup' };
     },
@@ -698,7 +701,7 @@ export function drainFileDeletionEvents(input: DrainFileDeletionEventsInput): Pr
       await database.transaction(async (trx) => {
         await takeCommitEventFence(trx, event.namespace);
         const records = scopeFileRecords(trx);
-        if (await hasFileReference(records, event.namespace, event.recordId, file.fileId)) return;
+        if (await hasFileReference(records, event.namespace, file.fileId)) return;
         await deleteOwnedFile(fileFn, file);
       }, transactionOptions);
     }
