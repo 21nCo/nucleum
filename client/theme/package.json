@@ -6,7 +6,11 @@
   "exports": {
     "./*": "./*"
   },
+  "scripts": {
+    "generate": "node generate-schemes.js",
+    "generate:check": "node generate-schemes.js --check"
+  },
   "dependencies": {
-    "tailwindcss-themer": "^2.0.3"
+    "postcss": "^8.4.21"
   }
 }

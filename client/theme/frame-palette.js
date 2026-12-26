@@ -6,8 +6,8 @@
  * the selected frame accent. ThemeLayer remaps the role variables to the frame
  * copies inside `.app-chrome` and back to the content copies inside
  * `.app-content`. The tokens are only read through those CSS variables:
- * the Tailwind theme emits them as the same `--colors-*` RGB triplets the
- * themer writes, without making them Tailwind colours.
+ * `generated/schemes.css` declares them as `--colors-*` RGB triplets, like the
+ * shared roles, without making them Tailwind colours.
  */
 export const FRAME_PALETTE_ROLES = [
   "bgs1",
@@ -113,8 +113,7 @@ export function resolveDarkFrameSource(scheme, schemes) {
  * Unrounded RGB channels (0 to 255) of an `hsl(h s% l%)` colour, or undefined
  * when the value is not in that form. Colour schemes write plain unsigned
  * numbers with percentages up to 100, and only those are read. The order of
- * the arithmetic matches the themer's, so both write the same digits for the
- * same colour.
+ * the arithmetic decides the last digits written to `generated/schemes.css`.
  *
  * @param {string | undefined} value
  * @returns {[number, number, number] | undefined}
@@ -149,8 +148,8 @@ function hslToRgb(value) {
 }
 
 /**
- * Converts an `hsl(h s% l%)` colour to the comma-separated RGB triplet the
- * themer writes for `--colors-*` variables.
+ * Converts an `hsl(h s% l%)` colour to the comma-separated RGB triplet that
+ * `--colors-*` variables hold.
  *
  * @param {string} value
  * @returns {string}
