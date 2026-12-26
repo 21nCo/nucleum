@@ -7,7 +7,7 @@ import {
   datafnRuntime,
   onBeforeDatafnClose
 } from "@nucleum/datafn/runtime-lifecycle";
-import type { Resource } from "@nucleum/datafn/resource.enum";
+import { Resource } from "@nucleum/datafn/resource.enum";
 import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
@@ -111,6 +111,10 @@ export function isHoldingSaves() {
   );
 }
 
+function tableOf(resource: Resource): ReturnType<typeof datafn.table> {
+  return resource === Resource.node ? datafn.node : datafn.table(resource);
+}
+
 /**
  * Saves a change of a note, title or property. Without offline storage DataFn
  * sends every change at once and drops the ones the server refuses, so here
@@ -123,7 +127,7 @@ export async function saveNoteMutation(
   resource: Resource,
   mutation: NoteMutation
 ): Promise<unknown> {
-  if (!isHoldingSaves()) return datafn.table(resource).mutate(mutation);
+  if (!isHoldingSaves()) return tableOf(resource).mutate(mutation);
   return hold(resource, mutation);
 }
 
@@ -132,7 +136,7 @@ export async function saveNoteMutations(
   resource: Resource,
   mutations: NoteMutation[]
 ): Promise<unknown> {
-  if (!isHoldingSaves()) return datafn.table(resource).mutate(mutations);
+  if (!isHoldingSaves()) return tableOf(resource).mutate(mutations);
   return Promise.all(mutations.map((mutation) => hold(resource, mutation)));
 }
 
@@ -464,7 +468,7 @@ function mutate(batch: HeldSave[]) {
   return datafn.mutate(
     batch.map(({ mutation }) => ({
       ...mutation,
-      version: datafn.table(mutation.resource).version
+      version: tableOf(mutation.resource).version
     }))
   );
 }
