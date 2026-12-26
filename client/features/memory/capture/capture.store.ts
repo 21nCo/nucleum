@@ -741,9 +741,23 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Whether a block is no audio embed any more, so it cannot offer the recording made in it. */
   private isTurnedFromAudio(block: IBlock) {
+    return (
+      block.contentType !== NodeType.EMBED ||
+      block.body?.subType !== NodeType.AUDIO
+    );
+  }
+
+  /** An audio or generic embed with a new reference has replaced its recording. */
+  private holdsEmbedRecording(block: IBlock) {
+    const recording = this.resolveEmbedRecording(block.id);
+    if (!recording) return false;
     if (block.contentType !== NodeType.EMBED) return true;
-    const subType = block.body?.subType;
-    return Boolean(subType) && subType !== NodeType.AUDIO;
+    const { id, subType } = block.body ?? {};
+    return (
+      !id ||
+      id === recording.embeddedId ||
+      (Boolean(subType) && this.isTurnedFromAudio(block))
+    );
   }
 
   /**
@@ -757,16 +771,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   private resolveHeldEmbedBlocks() {
     const { body } = this.get();
     if (!body || !("blocks" in body)) return [];
-    return body.blocks.filter((block) => {
-      const recording = this.resolveEmbedRecording(block.id);
-      if (!recording) return false;
-      const embeddedId = this.resolveEmbeddedId(block.id);
-      return (
-        this.isTurnedFromAudio(block) ||
-        !embeddedId ||
-        embeddedId === recording.embeddedId
-      );
-    });
+    return body.blocks.filter((block) => this.holdsEmbedRecording(block));
   }
 
   /**
@@ -821,7 +826,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     if (!body || !("blocks" in body)) return body;
     const blocks = body.blocks.flatMap((block): IBlock[] => {
       if (
-        !this.resolveEmbedRecording(block.id) ||
+        !this.holdsEmbedRecording(block) ||
         !this.isTurnedFromAudio(block)
       ) {
         return [block];

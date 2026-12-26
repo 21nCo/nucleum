@@ -660,6 +660,7 @@ describe("a recording in a note that the store refused", () => {
   it.each([
     ["text", { ...text, id: first }],
     ["an empty line", { ...text, id: first, body: "" }],
+    ["an embed without a subtype", { ...embedBlock(first), body: {} }],
     [
       "an image embed",
       { ...embedBlock(first), body: { subType: NodeType.IMAGE } }
