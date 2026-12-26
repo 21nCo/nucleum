@@ -1,8 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Orientation } from "@21n/ui/elements/direction.enum";
-import { resolveDeviceTypefaceStack } from "@nucleum/shared-state/appearance/typeface";
+import { Theme } from "@21n/theme/appearance.type";
+import { AnalyticsCardType } from "@nucleum/features/focus/analytics/analytics.types";
+import AnalyticsChart from "@nucleum/features/focus/analytics/page/AnalyticsChart.svelte";
+import appearance from "@nucleum/shared-state/appearance/appearance.store";
+import { builtInAppearanceProfiles } from "@nucleum/shared-state/appearance/appearance-profiles";
+import {
+  featuredFallbackStack,
+  resolveDeviceTypefaceStack
+} from "@nucleum/shared-state/appearance/typeface";
+import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+import AppearanceProfileCard from "./AppearanceProfileCard.svelte";
 import TypefaceSelector from "./TypefaceSelector.svelte";
+
+const drawnChart = vi.hoisted(() => ({
+  props: undefined as { options: { typeface: string } } | undefined
+}));
+vi.mock("@21n/ui/compositions/charts/EChart.svelte", () => ({
+  default: (_anchor: unknown, props: typeof drawnChart.props) => {
+    drawnChart.props = props;
+  }
+}));
 
 const showFonts = "Show fonts on this device";
 
@@ -101,5 +120,57 @@ describe("device fonts", () => {
       expect.objectContaining({ detail: "Example Mono" })
     );
     expect(readBytes).not.toHaveBeenCalled();
+  });
+
+  it("masks a saved profile's summary only when it names a device font", () => {
+    const [profile] = builtInAppearanceProfiles;
+    const summary = (darkTypeface: string) => {
+      const { container, unmount } = render(AppearanceProfileCard, {
+        profile: { ...profile, settings: { ...profile.settings, darkTypeface } },
+        isApplied: false,
+        onApply: vi.fn()
+      });
+      const text = container.querySelector(
+        '[data-testid="appearance-profile-summary"]'
+      );
+      expect(text?.textContent).toContain(darkTypeface);
+      const isMasked = text?.matches(".ph-no-capture.ph-mask");
+      unmount();
+      return isMasked;
+    };
+
+    expect(summary("Example Mono")).toBe(true);
+    expect(summary("Inter")).toBe(false);
+  });
+
+  it("draws charts in the shown mode's font and in a featured font on print", async () => {
+    userPreferences.setAppearance({
+      typeface: "Inter",
+      darkTypeface: "Example Serif"
+    });
+    const theme = vi.spyOn(appearance, "subscribe");
+    const shown = { theme: Theme.DARK, colorScheme: { isDark: true, colors: {} } };
+    theme.mockImplementation((run: any) => {
+      run(shown);
+      return () => {};
+    });
+    render(AnalyticsChart, {
+      chart: {
+        id: "example-chart",
+        type: AnalyticsCardType.DONUT,
+        period: { scale: "DAYS", value: { type: "RELATIVE", param: -7 } }
+      } as any,
+      rawData: [
+        { focus: 60, brek: 0, objectiveLabel: "Example", start: "2026-01-01T10:00:00Z" }
+      ] as any,
+      objectiveColors: []
+    });
+    const font = () => drawnChart.props?.options.typeface;
+
+    expect(font()).toBe(resolveDeviceTypefaceStack("Example Serif"));
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(font()).toBe(featuredFallbackStack);
+    window.dispatchEvent(new Event("afterprint"));
+    expect(font()).toBe(resolveDeviceTypefaceStack("Example Serif"));
   });
 });

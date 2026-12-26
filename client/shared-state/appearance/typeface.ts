@@ -60,7 +60,10 @@ export function quoteTypeface(family: string): string {
   )}"`;
 }
 
+/** The featured stack that stands in for a device font, also in print. */
+export const featuredFallbackStack = `${quoteTypeface(DEFAULT_TYPEFACE)}, system-ui, sans-serif`;
+
 /** Builds the device font stack. CSS skips the first family if it is absent. */
 export function resolveDeviceTypefaceStack(family: string): string {
-  return `${quoteTypeface(family)}, ${quoteTypeface(DEFAULT_TYPEFACE)}, system-ui, sans-serif`;
+  return `${quoteTypeface(family)}, ${featuredFallbackStack}`;
 }

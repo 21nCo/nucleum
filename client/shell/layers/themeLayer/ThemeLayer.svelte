@@ -66,6 +66,17 @@
     ) ?? defaultTypeface
   );
   const isDeviceTypeface = $derived(!isFeaturedTypeface(typeface));
+  /**
+   * Session replay records inline styles, so a device font reaches the page
+   * through a style element that the recorder leaves out.
+   */
+  const deviceTypefaceRule = $derived.by(() => {
+    if (!isDeviceTypeface) return "";
+    const stack = resolveDeviceTypefaceStack(typeface);
+    return extensionContext
+      ? `#nthemeclipper{--fontFamily-sans-0:${stack};font-family:${stack}}`
+      : `:root{--fontFamily-sans-0:${stack}}`;
+  });
   /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
   function syncTypeface() {
     const preferenceAppearance =
@@ -206,7 +217,7 @@
    */
   function refreshTailwind() {
     fontFamily = isDeviceTypeface
-      ? resolveDeviceTypefaceStack(typeface)
+      ? ""
       : typeface + ", " + fallBackTypefaceString;
     if (extensionContext && ref) {
       const element = ref as unknown as HTMLElement;
@@ -325,6 +336,9 @@
     ? "var(--fontFamily-sans-0)"
     : resolveNumberGridTypeface(typeface)}
 >
+  <svelte:element this={"style"} class="ph-no-capture">
+    {deviceTypefaceRule}
+  </svelte:element>
   <ColorLayer>
     {@render children?.()}
   </ColorLayer>
