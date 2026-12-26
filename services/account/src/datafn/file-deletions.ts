@@ -1,10 +1,18 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import type { DataFnAction } from '@datafn/server';
+import {
+  datafnCommitEventsPlugin,
+  ensureCommitEventTables,
+  type DataFnAction,
+  type DatafnCommitEventsPlugin
+} from '@datafn/server';
 import { FileFnError, type FileFn, type FileFnRuntime } from '@filefn/server';
 import {
   NotFoundError,
   wrapWithRowLevelNamespace,
   type Adapter,
+  type CreateParams,
+  type TransactionAdapter,
   type WhereClause
 } from '@superfunctions/db';
 import { resolveAccountUserNamespace } from './namespace.js';
@@ -12,7 +20,14 @@ import { resolveAccountUserNamespace } from './namespace.js';
 /** Model of the pending FileFn deletion table in the regional sync database. */
 export const FILE_DELETIONS_MODEL = 'accountFileDeletions';
 
+/** Type of the DataFn commit event owed for a permanently deleted `file` record. */
+export const FILE_DELETION_EVENT_TYPE = 'file.record-deleted';
+
 const FILE_RESOURCE = 'file';
+const RECEIPTS_TABLE = '__datafn_idempotency';
+const KEPT_FILES_KEY = 'nucleum-replaced-files';
+const COMMIT_EVENTS_TABLE = '__datafn_commit_events';
+const COUNT_PAGE_SIZE = 1000;
 const CAPTURE_LEASE_MS = 10 * 60 * 1000;
 const RETRY_BASE_MS = 60 * 1000;
 const RETRY_MAX_MS = 24 * 60 * 60 * 1000;
@@ -20,6 +35,7 @@ const DEFAULT_RETRY_LIMIT = 100;
 const SWEEP_INTERVAL_MS = 60 * 1000;
 const SWEEP_LIMIT = 20;
 const RECORD_WRITE_OPERATIONS = new Set(['insert', 'merge', 'replace']);
+const RERUN_ERROR_CODES = new Set(['INTERNAL', 'MUTATION_FAILED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX_ERROR_LENGTH = 500;
 
 /** One pending FileFn deletion owned by `principalId`. */
@@ -446,23 +462,8 @@ export function fileRecordDeletions(
 ): FileRecordDeletion[] {
   const setFileIds = new Map<string, { fileId: string; write: FileRecordWrite }[]>();
   const deletions: FileRecordDeletion[] = [];
-  for (const { slot, mutation } of writeMutations(action, payload)) {
-    if (
-      !isRecord(mutation) ||
-      mutation.resource !== FILE_RESOURCE ||
-      typeof mutation.id !== 'string' ||
-      mutation.id.length === 0
-    ) {
-      continue;
-    }
-    const recordId = mutation.id;
-    const write: FileRecordWrite = {
-      slot,
-      recordId,
-      ...(typeof mutation.mutationId === 'string' && mutation.mutationId.length > 0
-        ? { mutationId: mutation.mutationId }
-        : {})
-    };
+  for (const { mutation, write } of fileRecordWrites(action, payload)) {
+    const { recordId } = write;
     if (mutation.operation === 'delete') {
       deletions.push({ recordId, write, fileIds: [...(setFileIds.get(recordId) ?? [])] });
       continue;
@@ -478,6 +479,31 @@ export function fileRecordDeletions(
     }
   }
   return deletions;
+}
+
+/** The mutations of a DataFn write payload that name a `file` record, in request order. */
+function* fileRecordWrites(
+  action: DataFnAction,
+  payload: unknown
+): Generator<{ mutation: Record<string, unknown>; write: FileRecordWrite }> {
+  for (const { slot, mutation } of writeMutations(action, payload)) {
+    if (
+      !isRecord(mutation) ||
+      mutation.resource !== FILE_RESOURCE ||
+      typeof mutation.id !== 'string' ||
+      mutation.id.length === 0
+    ) {
+      continue;
+    }
+    const write: FileRecordWrite = {
+      slot,
+      recordId: mutation.id,
+      ...(typeof mutation.mutationId === 'string' && mutation.mutationId.length > 0
+        ? { mutationId: mutation.mutationId }
+        : {})
+    };
+    yield { mutation, write };
+  }
 }
 
 /**
@@ -530,6 +556,52 @@ function appliedWrites(
   };
 }
 
+/**
+ * Reads which payload mutations DataFn refused for good: it answers a repeat
+ * of such a mutation with the same refusal instead of running it again. A
+ * request refused as a whole refuses none of them, apart from a single
+ * mutation, whose conflict DataFn answers as the error of the request. A
+ * transact that rolled back refuses none either: the refusal of the step that
+ * failed was rolled back with it.
+ */
+function refusedWrites(
+  action: DataFnAction,
+  payload: unknown,
+  body: unknown
+): (write: FileRecordWrite) => boolean {
+  if (!isRecord(body)) return () => false;
+  const result = isRecord(body.result) ? body.result : {};
+  if (action === 'push') {
+    const refused = new Map<unknown, boolean>();
+    for (const error of Array.isArray(result.errors) ? result.errors as unknown[] : []) {
+      if (!isRecord(error)) continue;
+      refused.set(error.mutationId, isFinalError(error) && refused.get(error.mutationId) !== false);
+    }
+    return (write) => refused.get(write.mutationId) === true;
+  }
+  if (action === 'mutation' && !Array.isArray(payload) && isRecord(body.error)) {
+    const { code, details } = body.error;
+    const refused = (code === 'CONFLICT' || code === 'RELATION_RESTRICTED') &&
+      isFinalError({ ...(isRecord(details) && details), code });
+    return () => refused;
+  }
+  if (isRecord(result.error) && result.error.code === 'TRANSACTION_ROLLED_BACK') return () => false;
+  let results: unknown = result.results;
+  if (action === 'mutation') results = Array.isArray(payload) ? body.result : [body.result];
+  return (write) => {
+    const answer: unknown = Array.isArray(results) ? results[write.slot] : undefined;
+    return isRecord(answer) && answer.ok === false && Array.isArray(answer.errors) &&
+      answer.errors.length > 0 && answer.errors.every(isFinalError);
+  };
+}
+
+/** Mirrors which stored failures DataFn replays; it runs a mutation with any other failure again. */
+function isFinalError(error: unknown): boolean {
+  return isRecord(error) && error.retryable !== true &&
+    !RERUN_ERROR_CODES.has(String(error.code)) &&
+    !(error.code === 'CONFLICT' && error.path === 'id');
+}
+
 function writeMutations(
   action: DataFnAction,
   payload: unknown
@@ -551,6 +623,357 @@ function writeMutations(
     else if (typeof step.operation === 'string') mutations.push({ slot, mutation: step });
   });
   return mutations;
+}
+
+/**
+ * Payload of a {@link FILE_DELETION_EVENT_TYPE} event. The event itself names
+ * the namespace and the deleted record. `principalId` is the account that
+ * deleted the record in its own namespace; null means no such account could be
+ * mapped, and the event must stay pending rather than delete anything.
+ */
+export type FileDeletionEventPayload = {
+  fileId: string;
+  principalId: string | null;
+};
+
+/**
+ * Schedules FileFn deletions as DataFn commit events, stored in the same
+ * database transaction as the record's deletion. It replaces
+ * {@link FileDeletionCascade.capture} and `settle` as the producer; a server
+ * runs one or the other, never both.
+ */
+export interface FileDeletionEvents {
+  /** Commit events plugin to install on the DataFn server. */
+  plugin: DatafnCommitEventsPlugin;
+  /**
+   * The database to give the DataFn server: a write that sets the file of a
+   * record its request also deletes keeps that file and the one it replaced,
+   * in the write's own transaction, until a deletion of that record commits.
+   */
+  observe(database: Adapter): Adapter;
+  /** Runs one DataFn request, so its writes know its account and which records it deletes. */
+  track<T>(request: () => Promise<T>): Promise<T>;
+  /** Reads which records the current request deletes; call it only once the request is authorized. */
+  authorize(request: AuthorizedFileWrite): void;
+  /**
+   * Drops the files the current request kept for a deletion DataFn refused for
+   * good, so a later deletion does not owe them. Files of a deletion that can
+   * still be retried stay. Never rejects: the write is already answered, and a
+   * file left behind only adds an event, which deletes nothing by itself.
+   */
+  settle(database: Adapter, response: Response): Promise<void>;
+}
+
+/** A DataFn write the server accepted. */
+export interface AuthorizedFileWrite {
+  action: DataFnAction;
+  payload: unknown;
+  /** Namespace the write runs in. */
+  namespace: string;
+  /**
+   * The account whose files the request may delete. Null marks a caller
+   * `/files` would refuse, such as an app-scoped token: its deletions are
+   * stored without an account.
+   */
+  principalId: string | null;
+}
+
+/** One deletion a request asks for; `key` stays the same when the client sends it again. */
+interface RequestedDeletion {
+  key: string;
+  write: FileRecordWrite;
+  /** DataFn checks an `if` first, and refuses the deletion when the record is gone. `push` ignores it. */
+  guarded: boolean;
+}
+
+/**
+ * The files one write kept, as stored. Guarded ones belong to the deletions of
+ * their own request: a guard may still refuse those, and then nothing is owed.
+ */
+interface KeptFiles {
+  files: string[];
+  guarded: boolean;
+}
+
+/** The DataFn request running in the current async context. */
+interface FileDeletionRequest {
+  authorized?: AuthorizedFileWrite;
+  /** The deletions the request asks for, by `file` record, in request order. */
+  deletes: Map<string, RequestedDeletion[]>;
+  /** Records whose files the request kept and no deletion took since. */
+  kept: Set<string>;
+}
+
+/**
+ * Creates the commit event producer. `secret` seals each event; the first
+ * entry of a list seals new events and the others still verify older ones. A
+ * deletion stores one event for the record's `fileId` and one for each file
+ * an applied write set or replaced on the record in a request that also asked
+ * to delete it, even when another request changed the file in between or a
+ * retry makes the deletion. An event that
+ * cannot be stored rolls the deletion back. A deletion with no authority, or
+ * by an account outside the record's namespace, is stored without a principal
+ * so it stays recoverable.
+ */
+export function createFileDeletionEvents(secret: readonly string[]): FileDeletionEvents {
+  const requests = new AsyncLocalStorage<FileDeletionRequest>();
+  const transactions = new AsyncLocalStorage<TransactionAdapter>();
+  return {
+    plugin: datafnCommitEventsPlugin({
+      resources: [FILE_RESOURCE],
+      secret,
+      async onDelete({ namespace, id, record, enqueueCommitEvent }) {
+        const trx = transactions.getStore();
+        const request = requests.getStore();
+        const keys = request?.deletes.get(id)?.map(({ key }) => key) ?? [];
+        const owed = new Set(trx ? await takeKeptFiles(trx, namespace, id, keys) : []);
+        request?.kept.delete(id);
+        if (isFileId(record.fileId)) owed.add(record.fileId);
+        const principalId = request?.authorized?.principalId;
+        const mapped = typeof principalId === 'string' &&
+          resolveAccountUserNamespace(principalId) === namespace;
+        for (const fileId of owed) {
+          const payload: FileDeletionEventPayload = {
+            fileId,
+            principalId: mapped ? principalId : null
+          };
+          await enqueueCommitEvent({ type: FILE_DELETION_EVENT_TYPE, payload });
+        }
+      }
+    }),
+    observe: (database) => withOverrides(database, {
+      transaction: (callback, options) => database.transaction((trx) => {
+        const request = requests.getStore();
+        return transactions.run(trx, () =>
+          callback(request?.deletes.size ? keepFiles(trx, request) : trx));
+      }, options)
+    }),
+    track: (request) => requests.run({ deletes: new Map(), kept: new Set() }, request),
+    authorize(authorized) {
+      const request = requests.getStore();
+      if (!request) return;
+      request.authorized = authorized;
+      for (const { mutation, write } of fileRecordWrites(authorized.action, authorized.payload)) {
+        if (mutation.operation !== 'delete') continue;
+        const guarded = authorized.action !== 'push' && Boolean(mutation.if);
+        const deletion = { key: deletionKey(mutation), write, guarded };
+        const earlier = request.deletes.get(write.recordId);
+        if (earlier) earlier.push(deletion);
+        else request.deletes.set(write.recordId, [deletion]);
+      }
+    },
+    async settle(database, response) {
+      const request = requests.getStore();
+      if (!request?.authorized || request.deletes.size === 0) return;
+      const { action, payload, namespace } = request.authorized;
+      const body: unknown = await response.clone().json().catch(() => undefined);
+      const applied = appliedWrites(action, payload, body);
+      const refused = refusedWrites(action, payload, body);
+      try {
+        for (const [recordId, deletions] of request.deletes) {
+          if (!request.kept.has(recordId) && !deletions.some(({ write }) => refused(write))) continue;
+          await settleKeptFiles(database, namespace, recordId, deletions, ({ write }) =>
+            applied(write) || refused(write));
+        }
+      } catch {
+        return;
+      }
+    }
+  };
+}
+
+/** Identifies a deletion across retries; one without client and mutation id counts as new each time. */
+function deletionKey({ clientId, mutationId }: Record<string, unknown>): string {
+  return clientId && mutationId ? JSON.stringify([clientId, mutationId]) : randomUUID();
+}
+
+/** The transaction handle, keeping each file its writes set or replace on a record `request` deletes. */
+function keepFiles(trx: TransactionAdapter, request: FileDeletionRequest): TransactionAdapter {
+  const keep = async (
+    { model, namespace }: Pick<CreateParams, 'model' | 'namespace'>,
+    recordId: unknown,
+    fileIds: unknown[]
+  ): Promise<void> => {
+    const files = [...new Set(fileIds.filter(isFileId))];
+    if (model !== FILE_RESOURCE || !namespace || files.length === 0) return;
+    const deletions = request.deletes.get(String(recordId));
+    const deletion = deletions?.at(-1);
+    if (!deletions || !deletion) return;
+    const guarded = deletions.every((requested) => requested.guarded);
+    await addKeptFiles(trx, namespace, String(recordId), deletion.key, { files, guarded });
+    request.kept.add(String(recordId));
+  };
+  /** Reads the file before a write when its predicates can match a record slated for deletion. */
+  const stored = ({ model, where, namespace }: Parameters<TransactionAdapter['findOne']>[0]) => {
+    if (model !== FILE_RESOURCE) return null;
+    if (where.every(({ connector }) => connector !== 'OR')) {
+      const id = where.find(({ field, operator }) => field === 'id' && operator === 'eq')?.value;
+      if (typeof id === 'string' && !request.deletes.has(id)) return null;
+    }
+    return trx.findOne<Record<string, unknown>>({ model, where, namespace });
+  };
+  return withOverrides(trx, {
+    create: async (params) => {
+      await keep(params, params.data.id, [params.data.fileId]);
+      return trx.create(params);
+    },
+    update: async (params) => {
+      const record = params.data.fileId === undefined ? null : await stored(params);
+      if (record) await keep(params, record.id, [record.fileId, params.data.fileId]);
+      return trx.update(params);
+    },
+    upsert: async (params) => {
+      const record = await stored(params);
+      if (!record) await keep(params, params.create.id, [params.create.fileId]);
+      else if (params.update.fileId !== undefined) {
+        await keep(params, record.id, [record.fileId, params.update.fileId]);
+      }
+      return trx.upsert(params);
+    }
+  });
+}
+
+/**
+ * Finds the rows that keep a record's files, one per write, or only those of
+ * the deletion `key`. They live in DataFn's receipt table, which an account's
+ * erasure clears; DataFn names no client on its own receipts, so the two never
+ * meet.
+ */
+function keptFiles(namespace: string, recordId: string, key?: string) {
+  const where = [
+    { field: 'namespace', op: 'eq' as const, value: namespace },
+    { field: 'client_id', op: 'eq' as const, value: `${KEPT_FILES_KEY}:${recordId}` }
+  ];
+  return key === undefined ? where : [...where, { field: 'mutation_id', op: 'eq' as const, value: key }];
+}
+
+async function addKeptFiles(
+  trx: TransactionAdapter,
+  namespace: string,
+  recordId: string,
+  key: string,
+  kept: KeptFiles
+): Promise<void> {
+  await trx.internal.create(RECEIPTS_TABLE, {
+    id: `${KEPT_FILES_KEY}:${randomUUID()}`,
+    namespace,
+    client_id: `${KEPT_FILES_KEY}:${recordId}`,
+    mutation_id: key,
+    result: JSON.stringify(kept),
+    created_at: new Date().toISOString()
+  });
+}
+
+/**
+ * Removes and returns a record's kept files, in the transaction that deletes
+ * the record. Guarded ones are left unless one of the deletions `keys` kept them.
+ */
+async function takeKeptFiles(
+  trx: TransactionAdapter,
+  namespace: string,
+  recordId: string,
+  keys: string[]
+): Promise<string[]> {
+  const rows = (await trx.internal.findMany(RECEIPTS_TABLE, keptFiles(namespace, recordId)))
+    .map((row) => ({ id: row.id, key: String(row.mutation_id), ...(JSON.parse(String(row.result)) as KeptFiles) }))
+    .filter(({ key, guarded }) => !guarded || keys.includes(key));
+  if (rows.length > 0) {
+    await trx.internal.delete(RECEIPTS_TABLE, [{ field: 'id', op: 'in', value: rows.map(({ id }) => id) }]);
+  }
+  return rows.flatMap(({ files }) => files);
+}
+
+/**
+ * Drops the files kept for the settled deletions of a record. When another of
+ * the request's deletions can still be retried, they stay for that one.
+ */
+async function settleKeptFiles(
+  database: Adapter,
+  namespace: string,
+  recordId: string,
+  deletions: RequestedDeletion[],
+  settled: (deletion: RequestedDeletion) => boolean
+): Promise<void> {
+  const open = deletions.filter((deletion) => !settled(deletion)).map(({ key }) => key);
+  const next = open.at(-1);
+  for (const key of new Set(deletions.filter(settled).map((deletion) => deletion.key))) {
+    if (open.includes(key)) continue;
+    const where = keptFiles(namespace, recordId, key);
+    if (next === undefined) await database.internal.delete(RECEIPTS_TABLE, where);
+    else await database.internal.update(RECEIPTS_TABLE, where, { mutation_id: next });
+  }
+}
+
+/** `target` with some members replaced; the others run on the target itself, which may use private state. */
+function withOverrides<T extends object>(target: T, overrides: Partial<T>): T {
+  return new Proxy(target, {
+    get(object, property) {
+      if (Object.hasOwn(overrides, property)) return Reflect.get(overrides, property);
+      const value: unknown = Reflect.get(object, property, object);
+      return typeof value === 'function' ? value.bind(object) : value;
+    }
+  });
+}
+
+function isFileId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/** Pending file deletion events, by whether they name the account whose file they may delete. */
+export interface PendingFileDeletionEvents {
+  withAccount: number;
+  /** Events a drain cannot decide, so they stay pending until someone handles them. */
+  withoutAccount: number;
+}
+
+/** Counts the file deletion events still stored in the regional sync database, a page at a time. */
+export async function countPendingFileDeletionEvents(
+  database: Adapter
+): Promise<PendingFileDeletionEvents> {
+  await ensureCommitEventTables(database);
+  const count: PendingFileDeletionEvents = { withAccount: 0, withoutAccount: 0 };
+  let after = '';
+  for (;;) {
+    const events = await database.internal.findMany(COMMIT_EVENTS_TABLE, [
+      { field: 'type', op: 'eq', value: FILE_DELETION_EVENT_TYPE },
+      { field: 'id', op: 'gt', value: after }
+    ], { orderBy: 'id', limit: COUNT_PAGE_SIZE });
+    for (const event of events) {
+      const payload = JSON.parse(String(event.payload)) as FileDeletionEventPayload;
+      count[payload.principalId === null ? 'withoutAccount' : 'withAccount'] += 1;
+    }
+    if (events.length < COUNT_PAGE_SIZE) return count;
+    after = String(events[events.length - 1].id);
+  }
+}
+
+/**
+ * True when `FILEFN_DELETION_MODE` selects the commit event producer, the only
+ * one that needs `DATAFN_COMMIT_EVENT_SECRET`.
+ */
+export function isCommitDeletionMode(env: { FILEFN_DELETION_MODE?: string }): boolean {
+  return env.FILEFN_DELETION_MODE?.trim().toLowerCase() === 'commit';
+}
+
+/**
+ * Reads the file deletion producer from `FILEFN_DELETION_MODE`. Unset, blank
+ * or `request` keeps the request-time producer and returns undefined;
+ * `commit` returns the comma-separated secrets in
+ * `DATAFN_COMMIT_EVENT_SECRET`. Any other mode throws, and
+ * {@link createFileDeletionEvents} rejects a missing or short secret, so a
+ * misconfigured service fails instead of losing deletions.
+ */
+export function readCommitDeletionSecrets(
+  env: Record<string, string | undefined>
+): string[] | undefined {
+  if (!isCommitDeletionMode(env)) {
+    if (/^\s*(request\s*)?$/i.test(env.FILEFN_DELETION_MODE ?? '')) return undefined;
+    throw new Error('FILEFN_DELETION_MODE must be request or commit');
+  }
+  return (env.DATAFN_COMMIT_EVENT_SECRET ?? '')
+    .split(',')
+    .map((secret) => secret.trim())
+    .filter(Boolean);
 }
 
 /** Exponential backoff after `attempts` failures: one minute doubling up to a day. */

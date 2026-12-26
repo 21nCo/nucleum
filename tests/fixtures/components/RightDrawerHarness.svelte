@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Component, Snippet } from "svelte";
+  import type { Placement } from "@21n/ui/elements/direction.enum";
   let {
     drawer: Drawer,
     alignment,
@@ -8,10 +9,10 @@
     drawer: Component<{
       id: string;
       title: string;
-      alignment: string;
+      alignment: Placement;
       children: Snippet;
     }>;
-    alignment: string;
+    alignment: Placement;
     onInnerKey?: (event: KeyboardEvent) => void;
   } = $props();
 </script>

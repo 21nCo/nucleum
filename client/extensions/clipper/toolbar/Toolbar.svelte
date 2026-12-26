@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { IHighlighter } from "@nucleum/features/memory/common/highlighters/highlight.type";
   import { onMount } from "svelte";
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import HightlightColorItem from "@nucleum/features/memory/common/highlighters/HightlightColorItem.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import Divider from "@21n/ui/elements/Divider.svelte";
@@ -130,7 +132,8 @@
   }
 </script>
 
-<button
+<div
+  role="group"
   class={cn(
     "fixed bg-bgs1 border border-brs3 rounded-full min-h-fit min-w-fit flex gap-4 justify-center items-center shadow-md",
     {
@@ -156,31 +159,31 @@
 >
   {#if !isScreenShotOnly && !$syncStore.id}
     {#if $webpage?.id}
-      <button
+      <UnstyledButton
         class="flex border border-transparent outline-dotted outline-fgs2 hover:outline-aps1 rounded-full"
-        use:tooltip={{
+        {@attach fromAction(tooltip, () => ({
           text: "This page is already saved. Click to link",
           direction: Placement.Left
-        }}
+        }))}
         onclick={() => {
           onSaved?.();
         }}
       >
         <Icon icon="check-circle" class="fill-fgs2" isFilled={true} />
-      </button>
+      </UnstyledButton>
     {:else}
-      <button
+      <UnstyledButton
         onclick={() => {
           onSave?.();
         }}
-        use:tooltip={{
+        {@attach fromAction(tooltip, () => ({
           text: `**Save ${contentTypeStr.toLowerCase()}** (Cmd/Ctrl + J)`,
           direction: Placement.Left
-        }}
+        }))}
         class="p-1 hover:bg-bgs2 rounded-md flex justify-center items-center"
       >
         <Icon icon="mynaui:plus-hexagon" class="text-fgs2" />
-      </button>
+      </UnstyledButton>
     {/if}
   {:else if $syncStore.id}
     <Toggle
@@ -265,38 +268,38 @@
         })}
     />
   {/if}
-  <button
+  <UnstyledButton
     onclick={() => {
       onCollapse?.();
     }}
-    use:tooltip={{
+    {@attach fromAction(tooltip, () => ({
       text: "**Minimize toolbar** (Alt + M)",
       direction: Placement.Left
-    }}
+    }))}
     class="p-1 hover:bg-bgs2 rounded-md flex justify-center items-center"
   >
     <Icon icon="minus-circle" class="text-ass1" />
-  </button>
-  <button
+  </UnstyledButton>
+  <UnstyledButton
     onclick={() => {
       onClose?.();
     }}
-    use:tooltip={{
+    {@attach fromAction(tooltip, () => ({
       text: "**Hide toolbar** (Alt + X)",
       direction: Placement.Left
-    }}
+    }))}
     class="p-1 hover:bg-bgs2 rounded-md flex justify-center items-center"
   >
     <Icon icon="x-circle" class="text-ars1" />
-  </button>
-  <button
-    use:tooltip={{
+  </UnstyledButton>
+  <UnstyledButton
+    {@attach fromAction(tooltip, () => ({
       disabled: isDragging,
       text: "Drag to move toolbar",
       direction: Placement.Left
-    }}
+    }))}
     class="flex justify-center items-center"
   >
     <Icon icon="rearrange-horizontal" />
-  </button>
-</button>
+  </UnstyledButton>
+</div>

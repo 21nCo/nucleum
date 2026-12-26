@@ -22,6 +22,7 @@
 
   function persistLabel() {
     if ($captureStore.isSaving || $captureStore.isAvoidSaveLeaks) return;
+    if (captureStore.isLabelOfSavedNote()) return;
     logger.log({
       at: "CaptureTitle.persistLabel",
       captureId: $captureStore.id,
@@ -48,7 +49,7 @@
     placeholder="Title"
     isPreventDefaultOnEnter={true}
     onChange={() => {
-      captureStore.refreshEmptyState();
+      captureStore.onLabelChanges();
     }}
     onDebouncedChange={persistLabel}
     onEnter={() => {

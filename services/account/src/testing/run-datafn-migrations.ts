@@ -42,6 +42,18 @@ DO $$ BEGIN
 END $$;
 `;
 
+const ancestorInactiveTables = [
+  { table: "node", columns: ", content_type", values: ", 'fixture'" },
+  { table: "objective", columns: ", status, type", values: ", 'fixture', 'fixture'" },
+  { table: "task", columns: ", date_unix", values: ", 0" }
+];
+
+/** Builds the insert of one fixture row per given id and `is_ancestor_inactive` value. */
+function insertAncestorInactive({ table, columns, values }: (typeof ancestorInactiveTables)[number], rows: Record<string, "NULL" | "true">): string {
+  const tuples = Object.entries(rows).map(([id, value]) => `('fixture', '${id}', 0, 0, ${value}${values})`);
+  return `INSERT INTO "${table}" (__ns, id, created_at, updated_at, is_ancestor_inactive${columns}) VALUES ${tuples.join(", ")};`;
+}
+
 const namespace = "user:test-storage-migration";
 const legacyTag = "linkTag:test-migration-legacy";
 const newTag = "linkTag:test-migration-new";
@@ -70,11 +82,21 @@ try {
     if (mode === "upgrade") {
       apply(migrations[0]);
       sql(initialData);
+      for (const table of ancestorInactiveTables) {
+        sql(insertAncestorInactive(table, { "ancestor-missing": "NULL", "ancestor-true": "true" }));
+      }
       for (const migration of migrations.slice(1, 6)) apply(migration);
       sql(legacyStorage);
       for (const migration of migrations.slice(6)) apply(migration);
       assert.equal(sql("SELECT count(*) FROM __datafn_changes WHERE id = 'test-legacy-change' AND rev IS NULL AND rev_certified IS NULL;"), "1");
       assert.equal(sql("SELECT count(*) FROM __datafn_permissions_global WHERE id = 'test-legacy-grant' AND grant_identity IS NULL AND grant_incarnation IS NULL;"), "1");
+      for (const { table } of ancestorInactiveTables) {
+        assert.equal(
+          sql(`SELECT id, is_ancestor_inactive FROM "${table}" WHERE __ns = 'fixture' ORDER BY id;`),
+          "ancestor-missing|f\nancestor-true|t",
+          `Existing ${table} rows have the wrong is_ancestor_inactive`
+        );
+      }
     } else {
       for (const migration of migrations) apply(migration);
       sql(initialData);
@@ -97,6 +119,13 @@ try {
       }
     }
     sql(verification);
+    for (const table of ancestorInactiveTables) {
+      assert.throws(
+        () => sql(insertAncestorInactive(table, { "ancestor-refused": "NULL" })),
+        /null value in column "is_ancestor_inactive" .* violates not-null constraint/,
+        `A new ${table.table} row was not refused for its missing is_ancestor_inactive`
+      );
+    }
 
     const storage = createNodeSyncDatabase(postgres.url(database));
     try {
@@ -114,7 +143,7 @@ try {
       await storage.close();
     }
     console.log(
-      `${mode}: ${migrations.length} migrations, ${columns} mapped columns, public links, capture defaults, session cascades, and DataFn reads/writes passed`
+      `${mode}: ${migrations.length} migrations, ${columns} mapped columns, public links, capture defaults, session cascades, inactive ancestors, and DataFn reads/writes passed`
     );
   }
 } finally {

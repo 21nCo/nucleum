@@ -1,5 +1,6 @@
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
+import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
 import type { SyncServer } from './server.js';
 import {
@@ -42,6 +43,8 @@ export interface AccountPurgeFiles {
 export interface CreateAccountPurgesInput {
   /** Unscoped regional sync database holding the purge and file-deletion tables. */
   database: () => Promise<Adapter>;
+  /** Regional account database, whose discount tier row of the account a purge deletes. */
+  accountDatabase?: Adapter;
   /** Region whose jobs this queue writes and runs. */
   regionId: string;
   /** The region's sync server, whose `eraseNamespace` removes the DataFn data and search entries. */
@@ -69,8 +72,8 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, clears its pending file deletions and tombstones
- * its identity placement. It is
+ * completed upload sessions, clears its pending file deletions, deletes its
+ * discount tier and tombstones its identity placement. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
@@ -221,6 +224,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
+      if (input.accountDatabase) await deleteDiscountTier(input.accountDatabase, principalId);
       if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
@@ -333,6 +337,36 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       return result;
     }
   };
+}
+
+/**
+ * Deletes the account's discount tier. A database without the table, whose
+ * BillFn migrations have not run, holds nothing to delete. The table lock waits
+ * for a running discount tier import, which may still add the account's row, and
+ * a purge that waits too long is retried. Read committed isolation, whatever the
+ * database's default, lets the delete see a row committed during that wait; the
+ * memory adapter refuses an isolation level, so it gets none. A failure is
+ * reported without its error, because the message of a failed query quotes the
+ * user ID and the purge logs and stores what it throws.
+ */
+async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
+  const { configurableIsolation } = database.capabilities.transactions;
+  try {
+    await database.transaction(async (trx) => {
+      if (trx.rawSql) {
+        const [table] = await trx.rawSql.query(`SELECT to_regclass('${DISCOUNT_TIER_TABLE}') IS NULL AS missing`);
+        if (table.missing === true) return;
+        await trx.rawSql.execute("SET LOCAL lock_timeout = '5s'");
+        await trx.rawSql.execute(`LOCK TABLE ${DISCOUNT_TIER_TABLE} IN SHARE ROW EXCLUSIVE MODE`);
+      }
+      await trx.deleteMany({
+        model: DISCOUNT_TIER_MODEL,
+        where: [{ field: 'userId', operator: 'eq', value: userId }]
+      });
+    }, configurableIsolation ? { isolationLevel: 'read_committed' } : undefined);
+  } catch {
+    throw new Error('The discount tier could not be deleted');
+  }
 }
 
 /**

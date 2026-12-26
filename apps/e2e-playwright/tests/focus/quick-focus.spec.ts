@@ -269,9 +269,7 @@ test("finished quick focus updates today's pinned objective total", async ({
     .locator("button")
     .filter({ hasText: objectiveName })
     .first();
-  const pinnedGoalAction = pinnedGoalCard
-    .locator(":scope > [role='button']")
-    .first();
+  const pinnedGoalAction = pinnedGoalCard;
   await pinnedGoalAction.click({ timeout: 5_000 });
   await expect(pinnedGoalCard.getByText(/Now/i)).toBeVisible({
     timeout: 15_000

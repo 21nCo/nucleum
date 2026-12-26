@@ -31,6 +31,7 @@ import {
   identityKeyForUserId,
   resolveAccountCredentialPlacementIndexId
 } from "./lookup/placements.js";
+import type { NucleusLifecycleRuntimeConfig } from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -92,6 +93,8 @@ export interface CreateAccountAuthInput {
   observability?: SuperfunctionObservability<AuthFnEvent>;
   /** Runtime lifecycle hooks; a throwing `before` hook refuses the operation. */
   hooks?: AuthFnServerConfig["hooks"];
+  /** Gives a new user the signup trial and discount; without it, neither is given. */
+  grantSignupBenefits?: NucleusLifecycleRuntimeConfig["grantSignupBenefits"];
 }
 
 /**
@@ -192,6 +195,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
         encryptionKeyResolver: input.twoFactorKeyResolver
       },
+      nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
       ...(placementDirectory
         ? { nucleusPlacements: { directory: placementDirectory, regionId: input.regionId } }
         : {})

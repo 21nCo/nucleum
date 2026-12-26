@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Hono } from "hono";
-import { cors } from "hono/cors";
 import {
   wrapWithRowLevelNamespace,
   wrapWithSchema,
@@ -46,10 +45,11 @@ import {
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
-import type { SyncServer } from "./datafn/server.js";
+import type { KvIdentityCheck, SyncServer } from "./datafn/server.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
+  createFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -61,6 +61,7 @@ import {
   createAccountPlacementDirectory,
   tombstoneAccountIdentityPlacement
 } from "./lookup/placements.js";
+import { registerAccountCors } from "./http/cors.js";
 import { createAccountRequestObservationMiddleware } from "./http/observability.js";
 import type { AccountFileProcessing } from "./files/processing.js";
 import { createAccountFileFn, createAccountOwnedFiles } from "./files/server.js";
@@ -71,9 +72,18 @@ import {
   isAccountBillingEnabled,
   type CreateAccountBillFnInput
 } from "./billing/server.js";
+import { createSignupBenefits } from "./billing/signup-benefits.js";
+import {
+  registerDiagnosticsRoutes,
+  type DiagnosticReportStore
+} from "./support/diagnostics-routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
 import { registerInterfaceMcpRoutes } from "./mcp/routes.js";
 import type { InterfaceApiServices } from "./api/router.js";
+import {
+  registerInterfaceRouting,
+  type AccountInterfaceRouting
+} from "./interfaces/routing.js";
 
 /** Required infrastructure dependencies for the account app. */
 export type AccountSyncDatabaseProvider =
@@ -86,8 +96,11 @@ export interface AccountInfra {
   stores: RuntimeStores;
   logger: Logger;
   syncSearchProvider?: SearchProvider;
+  syncKvIdentity?: KvIdentityCheck;
   files?: AccountFilesInfra;
   billing?: AccountBillingInfra;
+  /** Keeps diagnostic reports; without it `/support/diagnostics` answers 503. */
+  diagnosticReports?: DiagnosticReportStore;
 }
 
 /** Regional database override and runtime settings used only when billing is requested. */
@@ -112,6 +125,11 @@ export interface AccountFilesInfra {
     | AccountFileProcessing
     | undefined
     | Promise<AccountFileProcessing | undefined>;
+  /**
+   * Secrets for scheduling file deletions as DataFn commit events; undefined
+   * (or no provider) keeps the request-time producer.
+   */
+  commitDeletionSecrets?: () => readonly string[] | undefined;
 }
 
 /** Deployment-specific configuration that varies per runtime (node, worker, tests). */
@@ -119,6 +137,8 @@ export interface AccountDeployment {
   regionId?: string;
   regions?: AuthFnMultiRegionRegionConfig[];
   regionLookupStore?: ConditionalKVStoreAdapter;
+  /** Set when `/mcp` and `/v1` serve only requests the interfaces edge routed here. */
+  interfaceRouting?: AccountInterfaceRouting;
   corsOrigins?: string[];
   observability?: SuperfunctionObservability<AccountObservationEvent>;
   resolveClientIp?: AuthFnRateLimitConfig["resolveClientIp"];
@@ -250,7 +270,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
  * The sync database with the current sync write's checks run inside each
  * transaction it opens, after the transaction's work and before it commits.
  */
-function withSyncWriteChecks(database: Adapter): Adapter {
+export function withSyncWriteChecks(database: Adapter): Adapter {
   return new Proxy(database, {
     get(target, property) {
       if (property !== "transaction") {
@@ -258,14 +278,17 @@ function withSyncWriteChecks(database: Adapter): Adapter {
         // Bound to the adapter itself, whose methods may use private state.
         return typeof value === "function" ? value.bind(target) : value;
       }
-      return <R>(callback: (trx: TransactionAdapter) => Promise<R>): Promise<R> =>
+      return <R>(
+        callback: (trx: TransactionAdapter) => Promise<R>,
+        options?: Parameters<Adapter["transaction"]>[1]
+      ): Promise<R> =>
         target.transaction(async (trx) => {
           const result = await callback(trx);
           const check = syncWriteChecks.getStore();
           // Only the reads below run on the transaction, which lacks transaction() and close().
           if (check) await check(namespacedReads(trx as unknown as Adapter));
           return result;
-        });
+        }, options);
     }
   });
 }
@@ -324,6 +347,11 @@ export function buildAccountServices(
     twoFactorKeyResolver: integrations.twoFactorKeyResolver,
     rateLimit: authRateLimit,
     observability,
+    grantSignupBenefits: createSignupBenefits({
+      getBillFn: () => getBillFn(),
+      database: infra.database,
+      logger: infra.logger
+    }),
     hooks: {
       beforeAccountDelete: async (_ctx, deletion) => {
         if (typeof deletion.userId !== "string" || deletion.userId.length === 0) {
@@ -398,6 +426,7 @@ export function buildAccountServices(
         syncSearchProvider =
           infra.syncSearchProvider ??
           createSyncSearchProvider({ observability, regionId });
+        const deletionSecrets = infra.files?.commitDeletionSecrets?.();
         return createSyncServer({
           auth: {
             authenticate: (request) => auth.provider.authenticate(request),
@@ -411,7 +440,9 @@ export function buildAccountServices(
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
           fileDeletions: createFileDeletions(syncDatabase),
-          accountExists
+          fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
+          accountExists,
+          kvIdentity: infra.syncKvIdentity
         });
       })
       .catch((error) => {
@@ -432,6 +463,7 @@ export function buildAccountServices(
   };
   const accountPurges = createAccountPurges({
     database: () => resolveSyncDatabase(infra.syncDatabase),
+    accountDatabase: infra.database,
     regionId,
     getSyncServer,
     getFiles: async () =>
@@ -510,6 +542,7 @@ export function buildAccountServices(
 /**
  * Registers the production HTTP surface (CORS, latency logging, health,
  * OpenAPI, sync, and auth routes) onto an app for the given services.
+ * Diagnostic reports come before latency logging, which must not see them.
  */
 export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   const {
@@ -524,67 +557,17 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
   const { logger } = services.infra;
   const { workerColo } = services.deployment;
 
-  if (corsOrigins.length > 0) {
-    app.use("*", async (c, next) => {
-      const origin = c.req.header("origin");
-      const isAllowedOrigin = !origin || corsOrigins.includes(origin);
-      if (!isAllowedOrigin && c.req.method === "OPTIONS") {
-        return c.body(null, 403);
-      }
-      await next();
-      if (!isAllowedOrigin) {
-        c.res.headers.delete("access-control-allow-credentials");
-      }
-      return undefined;
-    });
-    app.use(
-      "*",
-      cors({
-        origin: (origin) => (corsOrigins.includes(origin) ? origin : null),
-        allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allowHeaders: [
-          "content-type",
-          "authorization",
-          "x-authfn-csrf",
-          "x-request-id",
-          "x-datafn-client-id",
-          "x-datafn-mutation-id",
-          "x-datafn-public-link-token",
-          "x-datafn-schema-hash",
-          "x-datafn-sync-cursor",
-          "x-filefn-client-version",
-          "x-idempotency-key",
-          "idempotency-key",
-          "x-upload-session-token",
-          "mcp-protocol-version"
-        ],
-        exposeHeaders: [
-          "x-request-id",
-          "server-timing",
-          "x-account-db-call-count",
-          "x-account-db-duration-ms",
-          "x-account-db-max-duration-ms",
-          "x-account-cache-call-count",
-          "x-account-cache-duration-ms",
-          "x-account-lookup-call-count",
-          "x-account-lookup-duration-ms",
-          "x-account-region",
-          "x-account-worker-colo",
-          "x-datafn-region",
-          "content-disposition",
-          "content-range",
-          "etag",
-          "location",
-          "idempotent-replayed",
-          "www-authenticate",
-          "allow",
-          "retry-after"
-        ],
-        credentials: true,
-        maxAge: 600
-      })
-    );
-  }
+  registerAccountCors(app, corsOrigins);
+
+  registerDiagnosticsRoutes({
+    app,
+    auth,
+    store: services.infra.diagnosticReports,
+    stores: services.infra.stores,
+    regionId,
+    logger,
+    resolveClientIp: services.deployment.resolveClientIp
+  });
 
   app.use(
     "*",
@@ -623,6 +606,15 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     inWriteTransaction: services.inSyncWriteTransaction,
     logError: (message, failure) => logger.error(message, { failure })
   };
+  registerInterfaceRouting({
+    app,
+    routing: services.deployment.interfaceRouting,
+    regionId,
+    lookupStore: services.deployment.regionLookupStore,
+    atomicKv: services.infra.stores.atomicKv,
+    observability,
+    logError: interfaceServices.logError
+  });
   registerInterfaceApiRoutes({ app, services: interfaceServices });
   registerInterfaceMcpRoutes({ app, services: interfaceServices, allowedOrigins: corsOrigins });
   registerAccountAuthRoutes({ app, auth });

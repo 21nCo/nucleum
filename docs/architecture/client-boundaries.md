@@ -33,7 +33,7 @@ Diagrams and the direct-import matrix live in [client dependency map](client-dep
 
 | Layer | Owns |
 | --- | --- |
-| `elements` | Atomic controls and UI-only types. Keyboard and interaction-mode contracts live in `elements/keyboard`. |
+| `elements` | Atomic controls and UI-only types. Keyboard contracts live in `elements/keyboard`. |
 | `compositions` | Domain-neutral compound UI, including charts, maps, breadcrumbs, nested lists, search controls, file presentation, keyboard listeners, duration inputs, scroll containers, and time selectors. |
 | `actions` | Generic DOM behavior. Capability-specific actions stay beside their consumer. |
 | `icons`, `illustrations`, `branding` | Portable icons, artwork, and pure visual marks. |

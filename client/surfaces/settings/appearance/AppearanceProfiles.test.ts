@@ -295,4 +295,18 @@ describe("AppearanceProfiles name editor", () => {
       document.removeEventListener("keyup", outsideKeyup);
     }
   });
+
+  it("renders the modified profile banner with quoted name and no trailing full stop", () => {
+    mocks.appearanceProfiles.set({
+      profiles: [night],
+      applied: night,
+      isModified: true
+    });
+    render(AppearanceProfiles);
+
+    const banner = screen.getByTestId("appearance-profile-modified");
+    expect(banner.textContent).toContain("You changed 'Night'");
+    expect(banner.textContent).not.toContain("You changed Night.");
+    expect(banner.textContent).not.toContain("You changed 'Night'.");
+  });
 });

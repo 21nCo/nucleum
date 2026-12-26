@@ -60,6 +60,7 @@ export function createAccountTestHarness(
     regionLookupStore?: InMemoryRegionLookupStore;
     enableRateLimit?: boolean;
     corsOrigins?: string[];
+    interfaceRouting?: AccountDeployment["interfaceRouting"];
     files?: AccountFilesInfra;
     resolveClientIp?: AccountDeployment["resolveClientIp"];
     twoFactorKeyResolver?: AccountIntegrations["twoFactorKeyResolver"];
@@ -140,6 +141,7 @@ export function createAccountTestHarness(
       regionLookupStore,
       regions,
       corsOrigins: input.corsOrigins,
+      interfaceRouting: input.interfaceRouting,
       resolveClientIp: input.resolveClientIp
     },
     integrations: {

@@ -20,11 +20,13 @@ if (!environment || !config.environments[environment] || (outdirArg !== undefine
   console.error(usage);
   process.exit(1);
 }
-if (phase !== undefined && (
+const coordinatedWorkflow = '/.github/workflows/account-service-deploy.yml@refs/heads/dev';
+if ((phase !== undefined || (environment === 'dev' && !dryRun)) && (
   !['migrate', 'workers'].includes(phase) || dryRun || environment !== 'dev' ||
-  process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/dev' || !process.env.GITHUB_SHA
+  process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/dev' || !process.env.GITHUB_SHA ||
+  !process.env.GITHUB_WORKFLOW_REF?.endsWith(coordinatedWorkflow)
 )) {
-  console.error('--phase=migrate|workers requires a non-dry-run dev deployment in GitHub Actions on the dev branch.');
+  console.error('Dev account deploys run only as --phase=migrate|workers in the Account Service Deploy workflow on the dev branch. Use --dry-run to build locally.');
   process.exit(1);
 }
 const outdir = outdirArg ? path.resolve(process.env.INIT_CWD ?? process.cwd(), outdirArg) : null;
@@ -41,13 +43,6 @@ if (missing.length > 0) {
 }
 
 const credentialsEnv = config.environments[environment].cloudflareCredentialsEnv;
-const hasDevCredentialAliases = Boolean(
-  credentialsEnv && process.env[credentialsEnv.accountId]?.trim() && process.env[credentialsEnv.token]?.trim()
-);
-if (credentialsEnv && !hasDevCredentialAliases && !/^(1|true)$/i.test(process.env.CI ?? '') && !dryRun) {
-  console.error(`Cannot deploy ${environment} manually; set ${credentialsEnv.accountId} and ${credentialsEnv.token} (CI passes the selected credentials as CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN).`);
-  process.exit(1);
-}
 applyCloudflareCredentialAliases(credentialsEnv);
 if (phase === 'workers' && (!process.env.CLOUDFLARE_ACCOUNT_ID?.trim() || !process.env.CLOUDFLARE_API_TOKEN?.trim())) {
   console.error('Missing Cloudflare token or account ID for dev (CLOUDFLARE_DEV_API_TOKEN / CLOUDFLARE_DEV_ACCOUNT_ID).');

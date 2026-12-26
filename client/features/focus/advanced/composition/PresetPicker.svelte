@@ -6,6 +6,7 @@
   import { activeSession } from "@nucleum/features/focus/session.store";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import Presets from "@nucleum/features/focus/advanced/presets/Presets.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -63,15 +64,17 @@
       onPresetSelect={onPresetSelection}
     />
     {#if isInEditMode}
-      <Button
-        parentBgIndex={parentBackgroundIndex}
-        onclick={onAddNewClicked}
-        type={ButtonVariant.PRIMARY}
-        style={ButtonStyle.OUTLINED}
-        size={Size.sm}
-        label="Add new preset"
-        icon="plus"
-      />
+      <div role="presentation" class="flex" onkeydown={keepSpaceKey}>
+        <Button
+          parentBgIndex={parentBackgroundIndex}
+          onclick={onAddNewClicked}
+          type={ButtonVariant.PRIMARY}
+          style={ButtonStyle.OUTLINED}
+          size={Size.sm}
+          label="Add new preset"
+          icon="plus"
+        />
+      </div>
     {/if}
     <div
       class={cn("flex flex-col gap-2 py-3", {

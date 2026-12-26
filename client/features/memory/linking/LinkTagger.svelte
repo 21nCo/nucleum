@@ -132,11 +132,12 @@
   }
 </script>
 
-<button
+<div
+  role="presentation"
   onclick={(event) => {
     event.stopPropagation();
   }}
-  class="w-full"
+  class="w-full text-center"
 >
   <TextSearchInput
     bind:this={searchInputRef}
@@ -148,4 +149,4 @@
     emptyStateLabel="No relations found. Press enter to create a new relation"
     placeholder="Start typing to add relations"
   />
-</button>
+</div>

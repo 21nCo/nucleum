@@ -322,3 +322,193 @@ export const widget_tokens = pgTable(
     idx_nucleus_widget_tokens_user: index('idx_nucleus_widget_tokens_user').on(table.userId)
   })
 );
+
+
+export const oauth_provider_grants = pgTable(
+  'nucleus_account_oauth_provider_grants',
+  {
+  claimId: text('claim_id'),
+  clientId: text('client_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  id: text('id').primaryKey().notNull(),
+  resource: text('resource').notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  revokedReason: text('revoked_reason'),
+  scopes: json('scopes').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  userId: text('user_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_grants_user_id: index('idx_authfn_oauth_provider_grants_user_id').on(table.userId)
+  })
+);
+
+
+export const oauth_provider_codes = pgTable(
+  'nucleus_account_oauth_provider_codes',
+  {
+  claimId: text('claim_id'),
+  clientId: text('client_id').notNull(),
+  codeChallenge: text('code_challenge').notNull(),
+  codeHash: text('code_hash').notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  grantId: text('grant_id').notNull(),
+  id: text('id').primaryKey().notNull(),
+  redirectUri: text('redirect_uri').notNull(),
+  resource: text('resource').notNull(),
+  scopes: json('scopes').notNull(),
+  userId: text('user_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_codes_code_hash: uniqueIndex('idx_authfn_oauth_provider_codes_code_hash').on(table.codeHash)
+  })
+);
+
+
+export const oauth_provider_tokens = pgTable(
+  'nucleus_account_oauth_provider_tokens',
+  {
+  claimId: text('claim_id'),
+  clientId: text('client_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  grantId: text('grant_id').notNull(),
+  id: text('id').primaryKey().notNull(),
+  issuingClaimId: text('issuing_claim_id').notNull(),
+  kind: text('kind').notNull(),
+  placementRetiredIndexId: text('placement_retired_index_id'),
+  resource: text('resource').notNull(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  rotatedAt: timestamp('rotated_at', { withTimezone: true }),
+  scopes: json('scopes').notNull(),
+  sourceId: text('source_id').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  userId: text('user_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_tokens_grant_id: index('idx_authfn_oauth_provider_tokens_grant_id').on(table.grantId),
+    idx_authfn_oauth_provider_tokens_token_hash: uniqueIndex('idx_authfn_oauth_provider_tokens_token_hash').on(table.tokenHash)
+  })
+);
+
+
+export const oauth_provider_consents = pgTable(
+  'nucleus_account_oauth_provider_consents',
+  {
+  clientId: text('client_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  generation: text('generation').notNull(),
+  id: text('id').primaryKey().notNull(),
+  resource: text('resource').notNull(),
+  scopes: json('scopes').notNull(),
+  userId: text('user_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_consents_user_id: index('idx_authfn_oauth_provider_consents_user_id').on(table.userId)
+  })
+);
+
+
+export const oauth_provider_disconnects = pgTable(
+  'nucleus_account_oauth_provider_disconnects',
+  {
+  clientId: text('client_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  generation: text('generation').notNull(),
+  id: text('id').primaryKey().notNull(),
+  resource: text('resource').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  userId: text('user_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_disconnects_user_id: index('idx_authfn_oauth_provider_disconnects_user_id').on(table.userId)
+  })
+);
+
+
+export const oauth_provider_clients = pgTable('nucleus_account_oauth_provider_clients', {
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  id: text('id').primaryKey().notNull(),
+  name: text('name'),
+  redirectUris: json('redirect_uris').notNull(),
+});
+
+
+export const oauth_provider_document_clients = pgTable('nucleus_account_oauth_provider_document_clients', {
+  claimId: text('claim_id').notNull(),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+  id: text('id').primaryKey().notNull(),
+  name: text('name'),
+  redirectUris: json('redirect_uris').notNull(),
+});
+
+
+export const oauth_provider_registration_events = pgTable(
+  'nucleus_account_oauth_provider_registration_events',
+  {
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  id: text('id').primaryKey().notNull(),
+  ipKey: text('ip_key').notNull(),
+  kind: text('kind').notNull(),
+  windowId: text('window_id').notNull(),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_registration_events_window: index('idx_authfn_oauth_provider_registration_events_window').on(table.kind, table.windowId)
+  })
+);
+
+
+export const oauth_provider_device_codes = pgTable(
+  'nucleus_account_oauth_provider_device_codes',
+  {
+  claimId: text('claim_id'),
+  clientId: text('client_id').notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decision: text('decision'),
+  decisionClaimId: text('decision_claim_id'),
+  deviceCodeHash: text('device_code_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  grantId: text('grant_id'),
+  id: text('id').primaryKey().notNull(),
+  interval: integer('interval').notNull(),
+  pollClaim: text('poll_claim').notNull(),
+  pruneKey: text('prune_key').notNull(),
+  resource: text('resource').notNull(),
+  scopes: json('scopes').notNull(),
+  userCodeHash: text('user_code_hash').notNull(),
+  userId: text('user_id'),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_device_codes_device_code_hash: uniqueIndex('idx_authfn_oauth_provider_device_codes_device_code_hash').on(table.deviceCodeHash),
+    idx_authfn_oauth_provider_device_codes_prune_key: index('idx_authfn_oauth_provider_device_codes_prune_key').on(table.pruneKey),
+    idx_authfn_oauth_provider_device_codes_user_code_hash: uniqueIndex('idx_authfn_oauth_provider_device_codes_user_code_hash').on(table.userCodeHash)
+  })
+);
+
+
+export const oauth_provider_events = pgTable(
+  'nucleus_account_oauth_provider_events',
+  {
+  claimId: text('claim_id').notNull(),
+  clientId: text('client_id').notNull(),
+  committedAt: timestamp('committed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  grantId: text('grant_id'),
+  id: text('id').primaryKey().notNull(),
+  kind: text('kind').notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+  resource: text('resource').notNull(),
+  tokenKind: text('token_kind'),
+  userId: text('user_id').notNull(),
+  witnessField: text('witness_field').notNull(),
+  witnessId: text('witness_id'),
+  witnessModel: text('witness_model'),
+  },
+  (table) => ({
+    idx_authfn_oauth_provider_events_user_id: index('idx_authfn_oauth_provider_events_user_id').on(table.userId)
+  })
+);

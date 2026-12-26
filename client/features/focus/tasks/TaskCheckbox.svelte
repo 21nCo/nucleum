@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CheckboxInput from "@21n/ui/elements/toggle/CheckboxInput.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -25,7 +26,6 @@
 
   function handleToggle(event: MouseEvent) {
     event.stopPropagation();
-    isChecked = !isChecked;
     datafn.task.mutate({
       operation: "merge",
       id,
@@ -41,9 +41,10 @@
   }
 </script>
 
-<button
-  aria-label={isChecked ? "Mark task incomplete" : "Mark task complete"}
-  data-testid={`task-checkbox:${id}`}
+<CheckboxInput
+  bind:checked={isChecked}
+  label={isChecked ? "Mark task incomplete" : "Mark task complete"}
+  testId={`task-checkbox:${id}`}
   onclick={handleToggle}
 >
   <div
@@ -64,4 +65,4 @@
       />
     {/if}
   </div>
-</button>
+</CheckboxInput>

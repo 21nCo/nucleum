@@ -182,6 +182,9 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('ACCOUNT_REGIONS_JSON', JSON.stringify(regionRecords)),
     kv('ACCOUNT_EMAIL_FROM', config.emailFrom)
   ];
+  if (interfacesRoutedByEdge(envConfig)) {
+    lines.push(kv('ACCOUNT_INTERFACES_ROUTING', 'gateway'));
+  }
   if (envConfig.filefnR2Bucket) {
     lines.push(kv('FILEFN_R2_BUCKET', fileFnR2Bucket(envConfig, regionId)));
   }
@@ -369,12 +372,12 @@ export function resolveSecretsStoreId(config, environment) {
 /**
  * Returns a human-readable error when the environment's resolved Secrets Store
  * ID (after the `secretsStoreIdEnv` override) is missing or a `REPLACE_WITH_*`
- * placeholder, or null when the ID is usable or no secrets are configured.
+ * placeholder, or null when the ID is usable or the environment has no secrets.
  */
 export function missingSecretsStoreId(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  if (!config.secretsStore?.names || Object.keys(config.secretsStore.names).length === 0) return null;
+  if (Object.keys(secretNameTemplates(config, envConfig)).length === 0) return null;
   if (!isPlaceholder(storeId)) return null;
   const hint = envConfig.secretsStoreIdEnv ? `set ${envConfig.secretsStoreIdEnv} or ` : '';
   return `${environment}: ${hint}replace secretsStoreId (${storeId ?? 'missing'}) in services/account/config/environments.json`;
@@ -388,7 +391,7 @@ export function missingSecretsStoreId(config, environment) {
 export function secretStoreBindingsForEnvironment(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  const names = config.secretsStore?.names ?? {};
+  const names = secretNameTemplates(config, envConfig);
   if (!storeId) return [];
   const omitted = new Set(envConfig.omitSecretsStoreBindings ?? []);
   return Object.entries(names)
@@ -398,6 +401,37 @@ export function secretStoreBindingsForEnvironment(config, environment) {
       storeId,
       secretName: renderSecretName(template, environment)
     }));
+}
+
+/** Secret name templates by binding: the configured ones, and the routing keyring in gateway mode. */
+function secretNameTemplates(config, envConfig) {
+  return {
+    ...config.secretsStore?.names,
+    ...(interfacesRoutedByEdge(envConfig) ? { [INTERFACES_ROUTING_KEYRING]: INTERFACES_ROUTING_SECRET } : {})
+  };
+}
+
+/** Worker binding of the keyring the interfaces edge signs routing assertions with. */
+export const INTERFACES_ROUTING_KEYRING = 'INTERFACES_ROUTING_KEYRING';
+
+const INTERFACES_ROUTING_SECRET = `NUCLEUS_ACCOUNT_{ENV}_${INTERFACES_ROUTING_KEYRING}`;
+
+/** Secrets Store name of the environment's routing keyring, shared by the edge and every region. */
+export function interfacesRoutingSecretName(environment) {
+  return renderSecretName(INTERFACES_ROUTING_SECRET, environment);
+}
+
+/**
+ * Whether the environment's regions serve `/mcp` and `/v1` only through the
+ * interfaces edge: its `interfacesRouting` is `gateway`, not `direct` (the
+ * default). Any other value throws.
+ */
+function interfacesRoutedByEdge(envConfig) {
+  const { interfacesRouting: routing = 'direct' } = envConfig;
+  if (routing !== 'direct' && routing !== 'gateway') {
+    throw new Error(`interfacesRouting must be direct or gateway, got ${JSON.stringify(routing)}`);
+  }
+  return routing === 'gateway';
 }
 
 /**
@@ -456,7 +490,8 @@ export function localBrowserOrigins(config, localHttpsPort) {
   });
 }
 
-function webOrigins(config, environment, envConfig, options = {}) {
+/** The browser origins an environment's account Workers and interfaces edge allow. */
+export function webOrigins(config, environment, envConfig = readEnvironment(config, environment), options = {}) {
   const origins = environment === 'local'
     ? localBrowserOrigins(config, resolveLocalHttpsPort(environment, options))
     : productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
@@ -492,7 +527,8 @@ function renderHostTemplate(template, values) {
   );
 }
 
-function routeZoneName(envConfig, domain) {
+/** The Cloudflare zone of a domain's routes: the environment's own zone, or else the domain itself. */
+export function routeZoneName(envConfig, domain) {
   return envConfig.hosts?.zoneName ?? domain;
 }
 
@@ -500,7 +536,8 @@ function productDomains(config) {
   return Array.from(new Set(Object.values(config.productDomains ?? { default: config.accountDomain }).filter(Boolean)));
 }
 
-function accountAuthority(config, environment, regionId, domain = config.accountDomain, options = {}) {
+/** The origin of a region's account host for a product domain; the interfaces edge forwards to it. */
+export function accountAuthority(config, environment, regionId, domain = config.accountDomain, options = {}) {
   const localHttpsPort = resolveLocalHttpsPort(environment, options);
   const portSuffix = localHttpsPort ? `:${localHttpsPort}` : '';
   return `https://${accountHost(config, environment, regionId, domain)}${portSuffix}`;
@@ -530,7 +567,8 @@ function cookieDomain(envConfig, domain) {
   return `.${value.replace(/^\./, '')}`;
 }
 
-function workerName(config, environment, regionId) {
+/** The script name of a region's account Worker; the interfaces edge binds to it. */
+export function workerName(config, environment, regionId) {
   return `${config.workerNamePrefix}-${environment}-${regionId}`;
 }
 

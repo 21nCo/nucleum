@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { InputStyle, type InputLabel } from "@21n/ui/elements/input/input.type";
   import { cn } from "@21n/ui/environment/presentation";
   import InputBaseElement from "@21n/ui/elements/InputBaseElement.svelte";
@@ -54,7 +55,7 @@
       <div class={cn("flex gap-2")}>
         {#each Array(count) as _, item}
           {@const _icon = +item + 1 <= value ? resolvedAvatar + "-fill" : resolvedAvatar}
-          <button
+          <UnstyledButton
             onclick={() => {
               value = +item + 1;
               emitChange(value);
@@ -62,7 +63,7 @@
             class="flex items-center h-full"
           >
             <Icon icon={`ph:${_icon}`} />
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
     {:else}

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import type { MouseEventHandler } from "svelte/elements";
   import { hoverable } from "@21n/ui/actions/hover.action";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -19,14 +21,14 @@
   let isHovered: boolean = false;
 </script>
 
-<button
+<UnstyledButton
   class="flex gap-2 items-center justify-between grow rounded-md h-16 p-3 bg-bgs2 border border-transparent hover:border-brs3 transition-all duration-300 hover:bg-bgs3"
   onclick={onclick}
-  use:hoverable={{
+  {@attach fromAction(hoverable, () => ({
     onHover: (val) => {
       isHovered = val;
     }
-  }}
+  }))}
 >
   <div class="flex gap-2 items-center">
     <Icon {icon} />
@@ -35,4 +37,4 @@
   {#if isAwayAction && isHovered}
     <Icon icon="weblink" size={Size.sm} />
   {/if}
-</button>
+</UnstyledButton>

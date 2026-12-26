@@ -117,7 +117,8 @@ vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
   const { derived } = await import("svelte/store");
-  const { createUploadSyncEvents } = await import("../../../tests/fixtures/file-upload");
+  const { createUploadSyncEvents } =
+    await import("../../../tests/fixtures/file-upload");
   const { emit, subscribe } = createUploadSyncEvents();
   let pulls = 0;
   const pullNow = async () => {
@@ -1563,7 +1564,7 @@ describe("replay authorization across the session lifetime", () => {
     return bind;
   }
 
-  async function restoreRegionlessAccountWithHeldBind() {
+  async function restoreRegionlessHeld() {
     await captureOfflineThenLeave();
     await clientStorage.set(ClientStorageKey.USER_INFO, {
       ...userInfo,
@@ -1579,6 +1580,11 @@ describe("replay authorization across the session lifetime", () => {
     });
     await page.sessionAccess.performLoginStatusCheck();
     await vi.waitFor(() => expect(bind.isHeld).toBe(true));
+    return { page, bind };
+  }
+
+  async function restoreRegionlessAccountWithHeldBind() {
+    const { page, bind } = await restoreRegionlessHeld();
     isOnline = true;
     authfn.session = userB;
     expect(await page.accountSession.checkIfSessionExpired()).toBe(false);
@@ -1973,9 +1979,9 @@ describe("replay authorization across the session lifetime", () => {
           seen += 1;
           if (seen === nth) {
             hold.isHeld = true;
-            return gate.then(() => open()).then((root) =>
-              signalWhenListed(root, hold)
-            );
+            return gate
+              .then(() => open())
+              .then((root) => signalWhenListed(root, hold));
           }
         }
         return open();
@@ -2027,25 +2033,6 @@ describe("replay authorization across the session lifetime", () => {
         EUWEST_FILES
       ]);
     });
-
-    async function restoreRegionlessHeld() {
-      await captureOfflineThenLeave();
-      await clientStorage.set(ClientStorageKey.USER_INFO, {
-        ...userInfo,
-        region: undefined
-      });
-      isOnline = false;
-      const page = await loadPage();
-      const bind = await holdStoredRegionBind();
-      await page.accountSession.init();
-      page.account.set({
-        ...cloudAccount,
-        userInfo: { ...userInfo, region: undefined }
-      });
-      await page.sessionAccess.performLoginStatusCheck();
-      await vi.waitFor(() => expect(bind.isHeld).toBe(true));
-      return { page, bind };
-    }
 
     it("creates no client from a restore's pending stored-region bind after the session expired", async () => {
       const { page, bind } = await restoreRegionlessHeld();
@@ -2405,6 +2392,21 @@ describe("replay authorization across the session lifetime", () => {
       return hold;
     }
 
+    /** Aborts a session resolution while `hold` holds it, then releases it. */
+    async function expectAbortWhileHeldToSignOut(hold: {
+      isHeld: boolean;
+      release: () => void;
+    }) {
+      const { resolveAuthSession } =
+        await import("@nucleum/client/runtime/account/auth");
+      const controller = new AbortController();
+      const pending = resolveAuthSession({ signal: controller.signal });
+      await vi.waitFor(() => expect(hold.isHeld).toBe(true));
+      controller.abort();
+      hold.release();
+      expect((await pending).status).toBe("signed-out");
+    }
+
     it("P24: a cached-cloud check whose stored-session read spans sign-out reports expired and sends nothing", async () => {
       const { page } = await restoreCachedOffline();
       const hold = await holdStoredSessionRead();
@@ -2424,14 +2426,7 @@ describe("replay authorization across the session lifetime", () => {
     it("P24-direct: resolveAuthSession aborted during the stored-session read resolves signed-out", async () => {
       await restoreCachedOffline();
       const hold = await holdStoredSessionRead();
-      const { resolveAuthSession } =
-        await import("@nucleum/client/runtime/account/auth");
-      const controller = new AbortController();
-      const pending = resolveAuthSession({ signal: controller.signal });
-      await vi.waitFor(() => expect(hold.isHeld).toBe(true));
-      controller.abort();
-      hold.release();
-      expect((await pending).status).toBe("signed-out");
+      await expectAbortWhileHeldToSignOut(hold);
     });
 
     it("P24-control: an uncanceled cached restore check reports active", async () => {
@@ -2450,14 +2445,7 @@ describe("replay authorization across the session lifetime", () => {
       isOnline = true;
       await loadPage();
       const hold = await holdStoredSessionRead();
-      const { resolveAuthSession } =
-        await import("@nucleum/client/runtime/account/auth");
-      const controller = new AbortController();
-      const pending = resolveAuthSession({ signal: controller.signal });
-      await vi.waitFor(() => expect(hold.isHeld).toBe(true));
-      controller.abort();
-      hold.release();
-      expect((await pending).status).toBe("signed-out");
+      await expectAbortWhileHeldToSignOut(hold);
     });
 
     it("P25: a live resolution aborted while it stores the session resolves signed-out", async () => {
@@ -2513,14 +2501,7 @@ describe("replay authorization across the session lifetime", () => {
       authfn.session = null;
       await loadPage();
       const hold = holdAuthStorage("remove", ClientStorageKey.USER);
-      const { resolveAuthSession } =
-        await import("@nucleum/client/runtime/account/auth");
-      const controller = new AbortController();
-      const pending = resolveAuthSession({ signal: controller.signal });
-      await vi.waitFor(() => expect(hold.isHeld).toBe(true));
-      controller.abort();
-      hold.release();
-      expect((await pending).status).toBe("signed-out");
+      await expectAbortWhileHeldToSignOut(hold);
     });
 
     it("still reports a session AuthFn reports missing as expired when not aborted", async () => {

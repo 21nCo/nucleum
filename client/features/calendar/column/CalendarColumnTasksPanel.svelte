@@ -16,6 +16,8 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { time } from "@datafn/client";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     date,
@@ -26,16 +28,18 @@
   } = $props();
 
   let isInSelectionMode = $state(false);
+  const isVisible = resolveHostVisibility();
 
-  const taskStore = $derived.by(() =>
-    toSvelteStore(
-      datafn.task.signal({
-        temporal: time.day("dateUnix", date),
-        select: ["*", "objective.*"]
-      }),
+  const taskStore = $derived.by(() => {
+    const temporal = time.day("dateUnix", date);
+    return toSvelteStore(
+      signalWhileVisible(
+        () => datafn.task.signal({ temporal, select: ["*", "objective.*"] }),
+        { isVisible, resources: [Resource.task, Resource.objective] }
+      ),
       { initialData: [] }
-    )
-  );
+    );
+  });
 
   const multiSelectContext = $derived({
     resource: Resource.task,
