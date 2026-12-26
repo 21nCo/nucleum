@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveCollectionContextMenu } from "../collection.store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { type ICollectionThumb } from "@nucleum/features/collections/collection.type";
@@ -16,6 +17,7 @@
   import PreviewStackCard from "@nucleum/features/records/preview/PreviewStackCard.svelte";
   import CollectionThumbCaption from "./CollectionThumbCaption.svelte";
   import { collectionPreview } from "./collection-preview";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   let {
     item: itemProp,
     arrangement = Arrangement.LIST,
@@ -33,6 +35,7 @@
     itemCount?: number | undefined;
     onClick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
+  const isVisible = resolveHostVisibility();
   let item = $state<ICollectionThumb | undefined>(itemProp);
   let isSelected = $state(false);
   let isGrid = $derived(
@@ -41,7 +44,9 @@
   /** Rebuilt only when the collection or its resource changes, not on every edit. */
   let previewId = $derived(isGrid ? item?.id?.toString() : undefined);
   let previewResource = $derived(item?.resource ?? Resource.node);
-  let previewStore = $derived(collectionPreview(previewId, previewResource));
+  let previewStore = $derived(
+    collectionPreview(previewId, isVisible, previewResource)
+  );
   let preview = $derived($previewStore);
 
   $effect(() => {
@@ -77,7 +82,7 @@
         {onClick}
       />
     {:else if arrangement === Arrangement.LIST}
-      <button
+      <UnstyledButton
         class="userdata ph-no-capture flex items-center h-16 gap-3 w-full rounded-md bg-bgs2 border border-transparent hover:border-bgs2 p-3"
         onclick={onClick}
       >
@@ -106,7 +111,7 @@
             </span>
           {/if}
         </div>
-      </button>
+      </UnstyledButton>
     {/if}
   </ResourceThumbnailBase>
 {/if}

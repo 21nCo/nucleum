@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -156,7 +158,7 @@
 
 <!-- TODO - Cover photo popover with upload, from link, solid colors, graphics and unsplash options -->
 {#if (cover && !isInEditMode) || isInEditMode}
-  <button
+  <UnstyledButton
     class={cn("relative flex justify-center items-center", {
       "bg-bgs2 bg-opacity-50 cursor-pointer": !cover,
       "border-y border-y-brs3": !cover || isInEditMode,
@@ -170,8 +172,10 @@
       ? `min-height: ${height}px; max-height: ${height}px;`
       : `min-width: ${size?.width ?? 300}px; max-width: ${size?.width ?? 300}px;`}
     onclick={onClick}
-    use:hoverable={{ onHover: onHoverChange }}
-    use:resizable={resolveResizeParams(placement, isInEditMode)}
+    {@attach fromAction(hoverable, () => ({ onHover: onHoverChange }))}
+    {@attach fromAction(resizable, () =>
+      resolveResizeParams(placement, isInEditMode)
+    )}
   >
     {#if cover}
       <CoverRenderer
@@ -253,7 +257,7 @@
         </span>
       </div>
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}
 
 <style>

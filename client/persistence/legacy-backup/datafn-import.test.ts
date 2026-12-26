@@ -141,7 +141,6 @@ describe("legacy backup DataFn import", () => {
         })
       ])
     );
-    // DataFn derives isAncestorInactive; the legacy isParentInactive is not imported.
     expect(
       payload.resources.objective?.find((record) => record.id === "goal:child")
     ).not.toHaveProperty("isAncestorInactive");

@@ -10,6 +10,7 @@
   import type { IClip } from "@nucleum/features/memory/node/node.type";
   import ExtensionBaseLayer from "@nucleum/extensions/ExtensionBaseLayer.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import account from "@nucleum/client/runtime/account/account.store";
@@ -449,11 +450,11 @@
                       <span>Saved</span>
                     </div>
                   {:else}
-                    <button
+                    <UnstyledButton
                       class="min-w-fit bg-aps1 text-bgs1 px-3 py-1.5 rounded-md whitespace-nowrap"
                       onclick={onSavePageClick}
                     >
-                      Save {resolveCurrentContentTypeString().toLowerCase()}</button
+                      Save {resolveCurrentContentTypeString().toLowerCase()}</UnstyledButton
                     >
                   {/if}
                 </span>

@@ -7,7 +7,9 @@ import {
   type AuthFnSession,
   type AuthFnUserRecord
 } from 'authfn';
+import { readPluginRuntimeConfig } from 'authfn/core/plugin-runtime';
 import { isAuthFnUserDisabled } from 'authfn/core/users';
+import type { GrantSignupBenefits } from '../billing/signup-benefits.js';
 import { authenticateAccountMutation } from './request-auth.js';
 import { createAuthFnRouteMeta } from 'authfn/http/router';
 import { jsonSuccess } from 'authfn/http/envelopes';
@@ -19,7 +21,16 @@ export interface NucleusLifecyclePluginOptions {
   regionIds?: string[];
 }
 
-export function nucleusLifecyclePlugin(options: NucleusLifecyclePluginOptions = {}): AuthFnPlugin {
+/** Runtime dependencies of the Nucleus lifecycle plugin. */
+export interface NucleusLifecycleRuntimeConfig {
+  /** Gives a newly created user the signup trial and discount without rejecting. */
+  grantSignupBenefits?: GrantSignupBenefits;
+}
+
+/** Applies the Nucleus account rules to new users and sessions, and serves the account bootstrap. */
+export function nucleusLifecyclePlugin(
+  options: NucleusLifecyclePluginOptions = {}
+): AuthFnPlugin<'nucleusLifecycle', NucleusLifecycleRuntimeConfig> {
   return {
     name: 'nucleusLifecycle',
     routes: (ctx) => createNucleusLifecycleRoutes(ctx, options),
@@ -62,6 +73,9 @@ export function nucleusLifecyclePlugin(options: NucleusLifecyclePluginOptions = 
             product: 'nucleus'
           }
         });
+        if (ctx.config && typeof user.id === 'string') {
+          await readLifecycleRuntime(ctx.config).grantSignupBenefits?.(user.id);
+        }
       },
       beforeSessionIssue: async (ctx, input) => {
         const userId = typeof input.userId === 'string' ? input.userId : undefined;
@@ -178,6 +192,10 @@ function createNucleusLifecycleRoutes(
       }
     }
   ];
+}
+
+function readLifecycleRuntime(config: AuthFnPluginRuntimeContext['config']): NucleusLifecycleRuntimeConfig {
+  return readPluginRuntimeConfig<NucleusLifecycleRuntimeConfig>(config, 'nucleusLifecycle');
 }
 
 function readCsv(value: string | undefined): string[] {

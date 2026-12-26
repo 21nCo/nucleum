@@ -276,7 +276,11 @@
   }
 </script>
 
-<FeedbackPaneBase bind:isHovering {onHover}>
+<FeedbackPaneBase
+  bind:isHovering
+  isTabStop={$feedbackPane.isShowStatusOnly === true}
+  {onHover}
+>
   {#if !$feedbackPane.isShowStatusOnly}
     <div class="flex flex-col w-full gap-2">
       <div class="flex w-full justify-between items-center">

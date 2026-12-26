@@ -124,7 +124,10 @@ describe("regional account billing routes", () => {
       namespace: "billfn",
       where: []
     });
-    expect(accounts).toMatchObject([{ ownerId: secondUserId, ownerType: "user" }]);
+    expect(accounts).toMatchObject([
+      { ownerId, ownerType: "user" },
+      { ownerId: secondUserId, ownerType: "user" }
+    ]);
   });
 
   it("uses the AuthFn actor when checkout includes a body subject and refuses the unavailable plan", async () => {
@@ -138,6 +141,37 @@ describe("regional account billing routes", () => {
       namespace: "billfn",
       where: [{ field: "ownerId", operator: "eq", value: ownerId }]
     })).toMatchObject([{ ownerId, ownerType: "user" }]);
+  });
+
+  it("looks up only the authenticated actor's billing account when both users already have one", async () => {
+    const accounts = await harness.database.findMany<{ ownerId: string; ownerType: string }>({
+      model: "billingAccounts",
+      namespace: "billfn",
+      where: []
+    });
+    expect(accounts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ownerId, ownerType: "user" }),
+      expect.objectContaining({ ownerId: secondUserId, ownerType: "user" })
+    ]));
+
+    const findAccount = vi.spyOn(harness.database, "findOne");
+    try {
+      const response = await request("/billfn/checkouts", secondUserHeaders, {
+        subject: { actorId: ownerId },
+        planKey: "test-unavailable-plan",
+        provider: "dodo"
+      });
+      expect(response.status).toBe(404);
+      const accountLookups = findAccount.mock.calls
+        .map(([query]) => query)
+        .filter(({ model, namespace }) => model === "billingAccounts" && namespace === "billfn")
+        .map(({ where }) => where);
+      expect(accountLookups).toEqual([
+        [{ field: "id", operator: "eq", value: `ba_user_${secondUserId}` }]
+      ]);
+    } finally {
+      findAccount.mockRestore();
+    }
   });
 
   it("requires the AuthFn CSRF token for cookie-authenticated checkout", async () => {

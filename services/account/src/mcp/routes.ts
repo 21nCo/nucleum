@@ -9,12 +9,13 @@ import {
   createInterfaceApiRouter,
   createRecordSet,
   invalidJsonProblem,
-  MAX_BODY_BYTES,
   toProblem,
   type InterfaceApiServices
 } from '../api/router.js';
+import { MAX_BODY_BYTES } from '../api/limits.js';
 import { ApiProblem } from '../api/problem.js';
 import { createInterfaceMcpServer, type McpCaller } from './tools.js';
+import { readCurrentFocusSession } from './tools/current-focus-session.js';
 
 export interface RegisterInterfaceMcpRoutesInput {
   app: Hono;
@@ -49,8 +50,9 @@ interface McpAuthInfo {
  * the v1 API's 65,536 bytes answers its 413 `body_too_large` problem before
  * the transport parses it, whether or not it declares a `Content-Length`,
  * and a body that fails while it is read answers the v1 400 `invalid_json`.
- * Tools call the app's v1 API as the token, through a router built for the
- * app on its first API call and reused after. A failure outside
+ * Resource tools call the app's v1 API through a router reused after its
+ * first call. The focus tool reads through the authenticated DataFn route.
+ * A failure outside
  * a tool answers with the problem the v1 API would give, and only its class
  * is logged, never its message, which can quote stored content.
  */
@@ -204,7 +206,8 @@ async function authenticate(
         ...(body ? { body: JSON.stringify(body) } : {})
       }));
     },
-    createRecordSet: (write) => createRecordSet(app, services, request, write)
+    createRecordSet: (write) => createRecordSet(app, services, request, write),
+    readFocusSession: () => readCurrentFocusSession(request, services)
   };
   return {
     token: authorization.replace(/^bearer\s+/i, ''),

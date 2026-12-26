@@ -361,8 +361,9 @@ export async function downloadNode(node: IRecordId | INode) {
 export async function onNodeArchive(_ids: IRecordId[]): Promise<void> {}
 
 /**
- * Node lifecycle hook for unarchive. DataFn clears `isAncestorInactive` on
- * descendant nodes, so the hook writes nothing.
+ * Node lifecycle hook for unarchive. DataFn recomputes `isAncestorInactive` on
+ * descendant nodes from their ancestor chain, so another inactive ancestor
+ * keeps them inactive and the hook writes nothing.
  */
 export async function onNodeUnarchive(_ids: IRecordId[]): Promise<void> {}
 
@@ -373,8 +374,9 @@ export async function onNodeUnarchive(_ids: IRecordId[]): Promise<void> {}
 export async function onNodeTrash(_ids: IRecordId[]): Promise<void> {}
 
 /**
- * Node lifecycle hook for restore. DataFn clears `isAncestorInactive` on
- * descendant nodes, so the hook writes nothing.
+ * Node lifecycle hook for restore. DataFn recomputes `isAncestorInactive` on
+ * descendant nodes from their ancestor chain, so another inactive ancestor
+ * keeps them inactive and the hook writes nothing.
  */
 export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 

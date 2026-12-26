@@ -10,6 +10,10 @@ export interface AccountWorkerEnv {
   AUTHFN_REGION_LOOKUP?: DurableObjectNamespace;
   ACCOUNT_RUNTIME_STORES?: DurableObjectNamespace;
   AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
+  /** `gateway` when `/mcp` and `/v1` serve only requests the interfaces edge routed here. */
+  ACCOUNT_INTERFACES_ROUTING?: string;
+  /** JSON keyring that verifies the interfaces edge's routing assertions. */
+  INTERFACES_ROUTING_KEYRING?: CloudflareSecretsStoreBinding | string;
   DATABASE_URL?: string;
   DATAFN_DATABASE_URL?: string;
   BILLFN_ENABLED?: string;
@@ -19,6 +23,10 @@ export interface AccountWorkerEnv {
   BILLFN_DODO_WEBHOOK_SECRET?: CloudflareSecretsStoreBinding | string;
   BILLFN_INTERNAL_TOKEN?: CloudflareSecretsStoreBinding | string;
   BILLFN_OPS_TOKEN?: CloudflareSecretsStoreBinding | string;
+  /** `request` (default) or `commit`; see `readCommitDeletionSecrets`. */
+  FILEFN_DELETION_MODE?: string;
+  /** Comma-separated secrets sealing DataFn commit events; the first seals new ones. */
+  DATAFN_COMMIT_EVENT_SECRET?: CloudflareSecretsStoreBinding | string;
   /** `local` (default), `remote` or `both`; see `services/account/config/environments.json`. */
   FILEFN_PROCESSING_MODE?: string;
   /** The region's `filefn.processing` queue producer (`remote` and `both` modes). */
