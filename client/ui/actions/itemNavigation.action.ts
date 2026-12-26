@@ -321,14 +321,43 @@ function resolveHighlighted(entry: ItemNavigationEntry) {
   );
 }
 
+/** Whether any part of an element is in view, not scrolled or clipped away. */
+function isInView(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  let { top, left } = rect;
+  let bottom = Math.min(top + rect.height, window.innerHeight);
+  let right = Math.min(left + rect.width, window.innerWidth);
+  top = Math.max(top, 0);
+  left = Math.max(left, 0);
+  for (
+    let parent = element.parentElement;
+    parent && parent !== document.body;
+    parent = parent.parentElement
+  ) {
+    const { overflowX, overflowY } = getComputedStyle(parent);
+    const clip = parent.getBoundingClientRect();
+    if (/auto|scroll|hidden|clip/.test(overflowY)) {
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.top + clip.height);
+    }
+    if (/auto|scroll|hidden|clip/.test(overflowX)) {
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.left + clip.width);
+    }
+  }
+  return bottom - top >= 1 && right - left >= 1;
+}
+
 /**
- * The shown highlight in the active list, for listeners that run keys on it.
- * It remains a target while another scroll area takes the arrow keys. Lists
- * behind a dialog or otherwise unreachable are excluded.
+ * The highlight the user can see in the active list, for listeners that run
+ * keys on it. It remains a target while another scroll area takes the arrow
+ * keys, but not once it is scrolled out of view. Lists behind a dialog or
+ * otherwise unreachable are excluded.
  */
 export function resolveHighlightedItem(): HTMLElement | undefined {
   const entry = resolveActiveEntry();
-  return entry && resolveHighlighted(entry);
+  const highlighted = entry && resolveHighlighted(entry);
+  return highlighted && isInView(highlighted) ? highlighted : undefined;
 }
 
 /** Whether an element sits in an item the arrow keys can highlight. */
@@ -344,7 +373,11 @@ function claimKey(event: KeyboardEvent) {
   event.stopPropagation();
 }
 
-/** Escape clears the list's selection first, then the highlight. */
+/**
+ * Escape clears the list's selection first, then the highlight. The key goes
+ * on as normal when the highlighted item has left the list, or is out of view
+ * while another scroll area holds the keys.
+ */
 function handleEscape(entry: ItemNavigationEntry, event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey) return;
   if (entry.config.hasSelection?.()) {
@@ -352,8 +385,11 @@ function handleEscape(entry: ItemNavigationEntry, event: KeyboardEvent) {
     return;
   }
   if (!entry.isShown) return;
+  const highlighted = resolveHighlighted(entry);
+  const isTaken =
+    !!highlighted && (!isNavigationSuppressed() || isInView(highlighted));
   clearHighlight(entry);
-  claimKey(event);
+  if (isTaken) claimKey(event);
 }
 
 function isPlainSpace(event: KeyboardEvent) {

@@ -267,6 +267,79 @@ describe("letters on a highlighted list item", () => {
     expect(ran).toEqual(["star node:page"]);
   });
 
+  /** Makes an element a scroll area of the given height at the page's top. */
+  function makeScrollArea(element: HTMLElement, height: number) {
+    element.style.overflowY = "auto";
+    Object.defineProperties(element, {
+      clientHeight: { value: height },
+      scrollHeight: { value: height * 2 }
+    });
+    element.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, width: 100, height }) as DOMRect;
+  }
+
+  function mountPane() {
+    const pane = document.createElement("div");
+    makeScrollArea(pane, 100);
+    document.body.append(pane);
+    return pane;
+  }
+
+  function scrollItemTo(list: HTMLElement, id: string, top: number) {
+    list.querySelector<HTMLElement>(
+      `[data-id='${id}']`
+    )!.getBoundingClientRect = () =>
+      ({ top, left: 0, width: 100, height: 40 }) as DOMRect;
+  }
+
+  it.each([
+    ["above", -60],
+    ["below", 120]
+  ])(
+    "gives letters to the open resource while the highlight is scrolled %s the list's view",
+    async (_, top) => {
+      openPage();
+      const list = mountList(["node:a", "node:b"]);
+      makeScrollArea(list, 100);
+      await press("ArrowDown");
+
+      scrollItemTo(list, "node:a", top);
+      await press("a");
+      scrollItemTo(list, "node:a", 0);
+      await press("a");
+      expect(ran).toEqual(["archive node:page", "archive node:a"]);
+    }
+  );
+
+  it.each([false, true])(
+    "leaves Escape alone once the highlighted item left the list, with another scroll pane clicked: %s",
+    async (isPaneClicked) => {
+      openPage();
+      const list = mountList(["node:a", "node:b"]);
+      const pane = mountPane();
+      await press("ArrowDown");
+      list.querySelector("[data-id='node:a']")!.remove();
+      await settle();
+      if (isPaneClicked)
+        pane.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+
+      expect(await press("Escape")).toBe(false);
+      await press("s");
+      expect(ran).toEqual(["star node:page"]);
+    }
+  );
+
+  it("leaves Escape to another scroll pane while the highlight is out of view", async () => {
+    const list = mountList(["node:a", "node:b"]);
+    makeScrollArea(list, 100);
+    const pane = mountPane();
+    await press("ArrowDown");
+    scrollItemTo(list, "node:a", -60);
+    pane.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+
+    expect(await press("Escape")).toBe(false);
+  });
+
   it("acts on the highlighted item only while others are selected", async () => {
     mountList(["node:a", "node:b"]);
     bulkEditStore.activate({
