@@ -215,9 +215,12 @@ list rotates, the first entry sealing new events). Only one producer runs at a
 time, and rows already in `account_file_deletions` are retried in both modes.
 In `commit` mode, the hourly cron and throttled request sweep drain due events
 and delete unreferenced files the account owns, so keep every shared environment
-on `request` until the pending row migration (TIDY-682) ships and both
-[TIDY-1202](https://linear.app/21n/issue/TIDY-1202) and
-[FILE-204](https://linear.app/21n/issue/FILE-204) are done.
+on `request` until the pending row migration (TIDY-682) ships and
+[TIDY-1202](https://linear.app/21n/issue/TIDY-1202),
+[FILE-204](https://linear.app/21n/issue/FILE-204), and the FileFn upgrade
+([TIDY-800](https://linear.app/21n/issue/TIDY-800)) are done. The pinned
+FileFn version (`@filefn/server` 0.6.0) keeps no record of a copy that storage
+refused to remove.
 The Worker reads the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
