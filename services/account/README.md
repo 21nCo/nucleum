@@ -217,10 +217,11 @@ In `commit` mode, the hourly cron and throttled request sweep drain due events
 and delete unreferenced files the account owns, so keep every shared environment
 on `request` until the pending row migration (TIDY-682) ships and
 [TIDY-1202](https://linear.app/21n/issue/TIDY-1202),
-[FILE-204](https://linear.app/21n/issue/FILE-204), and the FileFn upgrade
-([TIDY-800](https://linear.app/21n/issue/TIDY-800)) are done. The pinned
-FileFn version (`@filefn/server` 0.6.0) keeps no record of a copy that storage
-refused to remove.
+[FILE-204](https://linear.app/21n/issue/FILE-204), the FileFn upgrade
+([TIDY-800](https://linear.app/21n/issue/TIDY-800)), and the removal of
+left-behind copies ([TIDY-1195](https://linear.app/21n/issue/TIDY-1195)) are
+done. The pinned FileFn version (`@filefn/server` 0.6.0) keeps no record of a
+copy that an interrupted removal left behind or that storage refused to remove.
 The Worker reads the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
