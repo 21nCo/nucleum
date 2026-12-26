@@ -17,6 +17,10 @@
     resolveModeAppStyle,
     resolveModeTypeface
   } from "@nucleum/shared-state/appearance/appearance-mode";
+  import {
+    isFeaturedTypeface,
+    resolveDeviceTypefaceStack
+  } from "@nucleum/shared-state/appearance/typeface";
   import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
@@ -61,6 +65,7 @@
       $appearance?.theme
     ) ?? defaultTypeface
   );
+  const isDeviceTypeface = $derived(!isFeaturedTypeface(typeface));
   /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
   function syncTypeface() {
     const preferenceAppearance =
@@ -200,7 +205,9 @@
    * Note: most of the colors are reassigned to new object instead of posting $appearance.colorScheme directly as the original json contains keys which are not accepted by the iOS app.
    */
   function refreshTailwind() {
-    fontFamily = typeface + ", " + fallBackTypefaceString;
+    fontFamily = isDeviceTypeface
+      ? resolveDeviceTypefaceStack(typeface)
+      : typeface + ", " + fallBackTypefaceString;
     if (extensionContext && ref) {
       const element = ref as unknown as HTMLElement;
       element.style.setProperty("--fontFamily-sans-0", fontFamily);
@@ -300,6 +307,7 @@
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
+  data-device-typeface={isDeviceTypeface ? "" : undefined}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
     schemes: colorSchemes
@@ -308,9 +316,14 @@
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
   style:--app-shell-gap={appStyleTokens["--app-shell-gap"]}
-  style:--number-typeface={resolveNumberTypeface(typeface)}
+  style:--featured-print-typeface={defaultTypeface}
+  style:--number-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : resolveNumberTypeface(typeface)}
   style:--number-grid-size={resolveNumberGridSize(typeface)}
-  style:--number-grid-typeface={resolveNumberGridTypeface(typeface)}
+  style:--number-grid-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : resolveNumberGridTypeface(typeface)}
 >
   <ColorLayer>
     {@render children?.()}
@@ -319,6 +332,13 @@
 </div>
 
 <style>
+  @media print {
+    [data-device-typeface] {
+      --fontFamily-sans-0: var(--featured-print-typeface), system-ui, sans-serif;
+      font-family: var(--fontFamily-sans-0);
+    }
+  }
+
   :global([data-frame-palette]) {
     --colors-frame-ground: var(--colors-fbgs2);
   }
