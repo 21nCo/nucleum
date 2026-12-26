@@ -121,28 +121,33 @@
   }
 
   let latestSave = 0;
+  let isSavePending = $state(false);
 
   /**
    * Shows the progress of the edits just made: "success" only once all of them
-   * are confirmed and none was made since, and "error" as soon as one is
-   * refused, also while it is being tried again.
+   * are confirmed and none was made since. A retry stays pending until the
+   * server confirms or permanently refuses the save.
    */
   async function trackSaves(saves: Promise<unknown>[]) {
     const save = ++latestSave;
-    propagateSavingFeedback(
-      $heldSavesState === "failing" ? "error" : "start"
-    );
+    isSavePending = true;
     try {
       await Promise.all(saves);
       if (save === latestSave) propagateSavingFeedback("success");
     } catch (error) {
       logger.error({ at: "NodeContent.save", error });
       if (save === latestSave) propagateSavingFeedback("error");
+    } finally {
+      if (save === latestSave) isSavePending = false;
     }
   }
 
   $effect(() => {
-    if ($heldSavesState === "failing") propagateSavingFeedback("error");
+    if (isSavePending) {
+      propagateSavingFeedback(
+        $heldSavesState === "failing" ? "retrying" : "start"
+      );
+    }
   });
 
   async function handleEvent(event: string, data: any) {

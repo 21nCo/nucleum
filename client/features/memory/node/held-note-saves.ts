@@ -23,6 +23,12 @@ const MAX_CHANGES_PER_REQUEST = 500;
 
 const FAILED_TOAST_ID = "held-note-saves-failed";
 
+/** Save messages shared by the app-wide warning and calendar note feedback. */
+export const noteSaveMessages = {
+  retrying: "Changes not saved yet. Trying again...",
+  refused: "Some changes could not be saved"
+};
+
 /** Refusals that sending the same change again cannot get past. */
 const PERMANENT_ERROR_CODES = new Set([
   "CONFLICT",
@@ -345,7 +351,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     shouldRetry = true;
     unsaved.push({ ...save, isRetry: true });
   });
-  if (isAnyRefused) toasts.error("Some changes could not be saved");
+  if (isAnyRefused) toasts.error(noteSaveMessages.refused);
   if (unsaved.length > 0) {
     const newer = pending;
     pending = unsaved;
@@ -427,7 +433,7 @@ function publishState() {
     toasts.trigger({
       id: FAILED_TOAST_ID,
       type: AlertType.ERROR,
-      message: "Changes not saved yet. Trying again...",
+      message: noteSaveMessages.retrying,
       isNonDismissable: true,
       isPersistent: true
     });
