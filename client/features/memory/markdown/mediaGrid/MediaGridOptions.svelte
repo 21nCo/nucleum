@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -34,6 +35,9 @@
   } = $props();
   const maxLength = 500;
 
+  const showColumnControls = $derived(
+    config.isHovered && config.type === MediaGridType.COLUMNS
+  );
   let isGapSliderEnabled = $state(false);
   let isAltTextEnabled = $state(false);
 
@@ -51,7 +55,11 @@
   }
 </script>
 
-<div class="h-10 w-full bg-bgs1 flex items-center gap-4 px-4 py-1">
+<div
+  class="w-full bg-bgs1 flex items-center px-4 py-1 {showColumnControls
+    ? 'min-h-10 flex-wrap gap-x-2 gap-y-1'
+    : 'h-10 gap-4'}"
+>
   <PanelSwitcher
     parentBgIndex={2}
     items={[
@@ -89,37 +97,51 @@
     {/if}
   </div>
   {#if config.isHovered}
-    {#if config.type === MediaGridType.COLUMNS}
+    {#if showColumnControls}
       <div
-        class="inline-flex gap-1 w-20 h-7 px-2 bg-bgs2 rounded-full text-b3 text-fgs2"
+        class="inline-flex h-8 shrink-0 items-center gap-1 px-2 bg-bgs2 rounded-full text-b3 text-fgs2"
       >
         <div class="flex items-center justify-center px-1">
           {config.noOfColumns}
         </div>
-        <div class="inline-flex flex-col">
-          <button onclick={chevUp}>
-            <Icon icon="chevron-up" size={Size.xs} />
-          </button>
-          <button onclick={chevDown}>
-            <Icon icon="chevron-down" size={Size.xs} />
-          </button>
+        <div class="inline-flex">
+          <Button
+            icon="chevron-up"
+            size={Size.sm}
+            isSquare
+            style={ButtonStyle.PLAIN}
+            ariaLabel="Distribute items into another column"
+            onclick={chevUp}
+          />
+          <Button
+            icon="chevron-down"
+            size={Size.sm}
+            isSquare
+            style={ButtonStyle.PLAIN}
+            ariaLabel="Decrease number of columns"
+            onclick={chevDown}
+          />
         </div>
         <div class="h-full border border-r-brs3"></div>
-        <button
+        <Button
+          icon="plus"
+          size={Size.sm}
+          isSquare
+          style={ButtonStyle.PLAIN}
+          ariaLabel="Add an empty column"
           onclick={() => {
             if (columnArray.length == config.noOfColumns)
               config.noOfColumns += 1;
             else alert("Not more than one empty column can be added");
           }}
-        >
-          <Icon icon="plus" />
-        </button>
+        />
       </div>
     {/if}
 
     <div class="relative ml-auto flex items-center gap-3">
-      <button
+      <UnstyledButton
         class="relative flex items-center"
+        aria-label="Adjust grid spacing"
         onclick={() => (isGapSliderEnabled = !isGapSliderEnabled)}
       >
         {#if isGapSliderEnabled}
@@ -142,7 +164,7 @@
           </div>
         {/if}
         <Icon icon="sliders-horizontal" />
-      </button>
+      </UnstyledButton>
       <Button
         icon="trash"
         tooltip="Delete"

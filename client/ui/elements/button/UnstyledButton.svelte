@@ -5,10 +5,14 @@
   /** For controls whose appearance and layout are supplied by their caller. */
   let {
     children,
+    ref = $bindable(),
     ...attributes
-  }: HTMLButtonAttributes & { children?: Snippet } = $props();
+  }: HTMLButtonAttributes & {
+    children?: Snippet;
+    ref?: HTMLButtonElement;
+  } = $props();
 </script>
 
-<button {...attributes}>
+<button {...attributes} bind:this={ref}>
   {@render children?.()}
 </button>

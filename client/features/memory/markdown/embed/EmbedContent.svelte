@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import MediaContentResolver from "@nucleum/features/memory/node/content/MediaContentResolver.svelte";
@@ -345,7 +347,7 @@
 
 {#if body.id && _mediaBlock && !isLoading}
   {#key refreshId}
-    <button
+    <UnstyledButton
       class={cn("flex flex-col w-full", {
         "pt-4": isShowTitle && isShowPreview,
         "py-2": !isShowTitle,
@@ -354,13 +356,13 @@
       style={isResizable
         ? `min-height: ${height}px; height: ${height}px; max-height: ${height}px;`
         : ""}
-      use:resizable={{
+      {@attach fromAction(resizable, () => ({
         enabled: !$context.isTouchDevice && isResizable && !isEditingTitle,
         minHeight: 300,
         maxHeight: 1600,
-        edges: ["bottom"],
+        edges: ["bottom" as const],
         onResize: onResize
-      }}
+      }))}
       onclick={(e) => {
         if (resolveEmbedTarget(e.target)?.classList.contains("resizer")) return;
         if (_mediaBlock?.contentType === NodeType.FILE) return;
@@ -389,7 +391,7 @@
       {/if}
       {#if isShowTitle}
         {#if isEditingTitle && !$mdStore.params?.isReadOnly}
-          <button
+          <UnstyledButton
             class="flex justify-center items-center w-full h-16 rounded-md"
             onclick={(event) => {
               event.stopPropagation();
@@ -423,9 +425,9 @@
               }}
               isShowSaveControl={true}
             />
-          </button>
+          </UnstyledButton>
         {:else}
-          <button
+          <UnstyledButton
             class={cn(
               "flex w-full justify-between items-center gap-2 rounded-md",
               {
@@ -457,7 +459,7 @@
                     : "Unknown size"}
                 </span>
               {:else if !isShowPreview && _mediaBlock?.url}
-                <button
+                <UnstyledButton
                   class="text-xs text-left text-fgs4 whitespace-nowrap shrink-0 hover:underline"
                   onclick={(e) => {
                     if (_mediaBlock?.url) {
@@ -467,7 +469,7 @@
                   }}
                 >
                   {_mediaBlock.url.replace(/^https?:\/\//, "").split("?")[0]}
-                </button>
+                </UnstyledButton>
               {/if}
             </div>
             {#if isHovering}
@@ -533,10 +535,10 @@
                 {/if}
               </div>
             {/if}
-          </button>
+          </UnstyledButton>
         {/if}
       {/if}
-    </button>
+    </UnstyledButton>
     {#if !isShowPreview}
       <FileUploadFailedIndicator fileId={mediaUploadFileId} class="mt-1 w-fit" />
     {/if}
