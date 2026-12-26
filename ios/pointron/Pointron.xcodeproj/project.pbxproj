@@ -81,8 +81,6 @@
 		22A619A82B76114F00742B70 /* WebViewTwo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619942B76114F00742B70 /* WebViewTwo.swift */; };
 		22A619AA2B76114F00742B70 /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619952B76114F00742B70 /* Extensions.swift */; };
 		22A619AB2B76114F00742B70 /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619952B76114F00742B70 /* Extensions.swift */; };
-		22A619AC2B76114F00742B70 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 22A619962B76114F00742B70 /* README.md */; };
-		22A619AD2B76114F00742B70 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 22A619962B76114F00742B70 /* README.md */; };
 		22A619AE2B76114F00742B70 /* dingding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619982B76114F00742B70 /* dingding.mp3 */; };
 		22A619AF2B76114F00742B70 /* dingding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619982B76114F00742B70 /* dingding.mp3 */; };
 		22A619B02B76114F00742B70 /* upchime.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619992B76114F00742B70 /* upchime.mp3 */; };
@@ -177,7 +175,6 @@
 		22A619932B76114F00742B70 /* Logger.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
 		22A619942B76114F00742B70 /* WebViewTwo.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WebViewTwo.swift; sourceTree = "<group>"; };
 		22A619952B76114F00742B70 /* Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Extensions.swift; sourceTree = "<group>"; };
-		22A619962B76114F00742B70 /* README.md */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		22A619982B76114F00742B70 /* dingding.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = dingding.mp3; sourceTree = "<group>"; };
 		22A619992B76114F00742B70 /* upchime.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = upchime.mp3; sourceTree = "<group>"; };
 		22A6199A2B76114F00742B70 /* ping.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ping.wav; sourceTree = "<group>"; };
@@ -313,7 +310,6 @@
 				228800BB2B9C0429007CEC2F /* WebView */,
 				22A619932B76114F00742B70 /* Logger.swift */,
 				22A619952B76114F00742B70 /* Extensions.swift */,
-				22A619962B76114F00742B70 /* README.md */,
 				22A619972B76114F00742B70 /* Sounds */,
 				22A6199B2B76114F00742B70 /* Models.swift */,
 				22A6199D2B76114F00742B70 /* Utils.swift */,
@@ -565,7 +561,6 @@
 				22A619B32B76114F00742B70 /* ping.wav in Resources */,
 				22A619B12B76114F00742B70 /* upchime.mp3 in Resources */,
 				22A619AF2B76114F00742B70 /* dingding.mp3 in Resources */,
-				22A619AD2B76114F00742B70 /* README.md in Resources */,
 				22123C882ADE742D003C7C65 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -590,7 +585,6 @@
 			files = (
 				22A619B22B76114F00742B70 /* ping.wav in Resources */,
 				228800C62B9C1858007CEC2F /* www in Resources */,
-				22A619AC2B76114F00742B70 /* README.md in Resources */,
 				22FFA88E2AD3E45200103446 /* Preview Assets.xcassets in Resources */,
 				22A619AE2B76114F00742B70 /* dingding.mp3 in Resources */,
 				22FFA88A2AD3E45200103446 /* Assets.xcassets in Resources */,

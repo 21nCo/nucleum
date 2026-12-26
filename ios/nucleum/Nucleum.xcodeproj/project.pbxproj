@@ -49,7 +49,6 @@
 		2203DA5B2B74BEE70015509D /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2203DA5A2B74BEE70015509D /* Preview Assets.xcassets */; };
 		2203DA742B74C0480015509D /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2203DA622B74C0460015509D /* Logger.swift */; };
 		2203DA762B74C0480015509D /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2203DA642B74C0460015509D /* Extensions.swift */; };
-		2203DA772B74C0480015509D /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 2203DA652B74C0460015509D /* README.md */; };
 		2203DA782B74C0480015509D /* dingding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 2203DA672B74C0460015509D /* dingding.mp3 */; };
 		2203DA792B74C0480015509D /* upchime.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 2203DA682B74C0460015509D /* upchime.mp3 */; };
 		2203DA7A2B74C0480015509D /* ping.wav in Resources */ = {isa = PBXBuildFile; fileRef = 2203DA692B74C0460015509D /* ping.wav */; };
@@ -148,7 +147,6 @@
 		2203DA5A2B74BEE70015509D /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		2203DA622B74C0460015509D /* Logger.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
 		2203DA642B74C0460015509D /* Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Extensions.swift; sourceTree = "<group>"; };
-		2203DA652B74C0460015509D /* README.md */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		2203DA672B74C0460015509D /* dingding.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = dingding.mp3; sourceTree = "<group>"; };
 		2203DA682B74C0460015509D /* upchime.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = upchime.mp3; sourceTree = "<group>"; };
 		2203DA692B74C0460015509D /* ping.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ping.wav; sourceTree = "<group>"; };
@@ -290,7 +288,6 @@
 				228800D52B9C70A4007CEC2F /* WebView */,
 				2203DA622B74C0460015509D /* Logger.swift */,
 				2203DA642B74C0460015509D /* Extensions.swift */,
-				2203DA652B74C0460015509D /* README.md */,
 				2203DA662B74C0460015509D /* Sounds */,
 				2203DA6A2B74C0460015509D /* Models.swift */,
 				2203DA6C2B74C0460015509D /* Utils.swift */,
@@ -506,7 +503,6 @@
 			files = (
 				2203DA7A2B74C0480015509D /* ping.wav in Resources */,
 				228800EE2B9C739B007CEC2F /* www in Resources */,
-				2203DA772B74C0480015509D /* README.md in Resources */,
 				2203DA5B2B74BEE70015509D /* Preview Assets.xcassets in Resources */,
 				2203DA782B74C0480015509D /* dingding.mp3 in Resources */,
 				2203DA572B74BEE70015509D /* Assets.xcassets in Resources */,
