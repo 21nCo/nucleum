@@ -39,7 +39,9 @@
 
   onMount(() => panel.focus({ preventScroll: true }));
 
-  async function loadDeviceFonts() {
+  /** Keeps the permission click inside the popover as its button enters loading. */
+  async function loadDeviceFonts(event: MouseEvent) {
+    event.stopPropagation();
     if (!source || isLoading) return;
     isLoading = true;
     couldNotLoad = false;
