@@ -78,6 +78,7 @@
   "client/features/memory/capture/ShareContentSaver.svelte",
   "client/features/memory/capture/Writer.svelte",
   "client/features/memory/capture/browser-tab-data.ts",
+  "client/features/memory/capture/capture-persistence.ts",
   "client/features/memory/capture/capture.store.ts",
   "client/features/memory/capture/capture.type.ts",
   "client/features/memory/capture/capture.utils.ts",

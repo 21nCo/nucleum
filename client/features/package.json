@@ -83,6 +83,7 @@
     "./memory/capture/ShareContentSaver.svelte": "./memory/capture/ShareContentSaver.svelte",
     "./memory/capture/Writer.svelte": "./memory/capture/Writer.svelte",
     "./memory/capture/browser-tab-data": "./memory/capture/browser-tab-data.ts",
+    "./memory/capture/capture-persistence": "./memory/capture/capture-persistence.ts",
     "./memory/capture/capture.store": "./memory/capture/capture.store.ts",
     "./memory/capture/capture.type": "./memory/capture/capture.type.ts",
     "./memory/capture/capture.utils": "./memory/capture/capture.utils.ts",

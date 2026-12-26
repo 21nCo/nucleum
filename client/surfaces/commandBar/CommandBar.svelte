@@ -1,13 +1,12 @@
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { ActionType } from "@nucleum/client/config/action.type";
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import SearchActionResults from "@nucleum/surfaces/commandBar/SearchActionResults.svelte";
   import CmdResults from "@nucleum/surfaces/commandBar/CmdResults.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
-  import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import { Action } from "@nucleum/client/config/action.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -28,6 +27,8 @@
   import { quadInOut } from "svelte/easing";
   import {
     resolveCommandsPrefix,
+    resolveNotePrefix,
+    SUPER_BAR_NOTE_PREFIX,
     type SuperBarEntry,
     type SuperBarScope
   } from "@nucleum/surfaces/commandBar/super-bar";
@@ -36,9 +37,16 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import {
     isTrashedResource,
+    resolveProductResources,
     resolveResourceIcon
   } from "@nucleum/datafn/resource.utils";
-  import type { Resource } from "@nucleum/datafn/resource.enum";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { AccessMode } from "@nucleum/datafn/resource.type";
+  import { saveQuickNote } from "@nucleum/features/memory/capture/capture-persistence";
+  import { appStore } from "@nucleum/shared-state/app-context/app.store";
+  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+  import { navigation } from "@nucleum/shell/navigation/navigation";
   import {
     liveResource,
     resolvePlainResourceLabel
@@ -64,7 +72,14 @@
   let isFocusing = $state(false);
   let selectedKind = $state<SuperBarEntry["kind"] | undefined>(undefined);
   let isContextDismissed = $state(false);
-  let isCommandsMode = $state(false);
+  let mode = $state<"commands" | "note" | undefined>();
+  let isSavingNote = $state(false);
+  let isDestroyed = false;
+  const canCaptureNote = $derived(
+    scope === "all" &&
+      !isPerformingSearchAction &&
+      resolveProductResources($appStore.product)?.includes(Resource.node)
+  );
   const activeContext = contextActions.selectedRecord;
   const activeMenu = contextActions.activeMenu;
   const contextRecord = $derived(
@@ -96,21 +111,29 @@
       !isContextDismissed &&
       scope === "all" &&
       !isPerformingSearchAction &&
-      !isCommandsMode
+      !mode
   );
   const defaultPlaceholder = $derived(
     scope === "search"
       ? "Start typing to search"
-      : isCommandsMode
-        ? "Search for a command"
-        : "Search anything, run a command or ask Rhombus"
+      : mode === "note"
+        ? "Write a note"
+        : mode === "commands"
+          ? "Search for a command"
+          : "Search anything, run a command or ask Rhombus"
   );
   $effect(() => {
-    if (isCommandsMode || isPerformingSearchAction || scope !== "all") return;
-    const rest = resolveCommandsPrefix(value);
-    if (rest === undefined) return;
-    isCommandsMode = true;
-    value = rest;
+    if (mode || isPerformingSearchAction || scope !== "all") return;
+    const note = canCaptureNote ? resolveNotePrefix(value) : undefined;
+    if (note !== undefined) {
+      mode = "note";
+      value = note;
+      return;
+    }
+    const query = resolveCommandsPrefix(value);
+    if (query === undefined) return;
+    mode = "commands";
+    value = query;
   });
   let placeholder = $state("");
   $effect(() => {
@@ -120,6 +143,9 @@
   });
   onMount(() => {
     inputRef?.focus();
+  });
+  onDestroy(() => {
+    isDestroyed = true;
   });
   let appliedCommand: string | undefined;
   $effect(() => {
@@ -137,10 +163,20 @@
   });
   function handleKeyDown(event: KeyboardEvent) {
     if (event.isComposing || event.keyCode === 229) return;
+    if (mode === "note" && event.key === " ") {
+      event.stopPropagation();
+      return;
+    }
+    if (mode === "note" && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
     if (event.key === "Backspace" && value === "") {
-      if (isCommandsMode) {
+      if (mode) {
         event.preventDefault();
-        isCommandsMode = false;
+        if (!isSavingNote) mode = undefined;
         return;
       }
       if (isContextShown) {
@@ -157,7 +193,8 @@
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      resultsRef?.select(event);
+      if (mode === "note") void submitNote();
+      else resultsRef?.select(event);
       return;
     }
     if (event.key === "Backspace" && !$view.isConstrainedWidth) {
@@ -165,6 +202,30 @@
         resetContext();
       } else if (value == "") close();
     }
+  }
+
+  /** Keeps the draft available on failure and leaves navigation to the toast action. */
+  async function submitNote() {
+    const label = value.trim();
+    if (!label || isSavingNote) return;
+    isSavingNote = true;
+    let id: Awaited<ReturnType<typeof saveQuickNote>>;
+    try {
+      id = await saveQuickNote(label);
+    } catch {
+      toasts.error("Could not save the note. Try again.");
+      return;
+    } finally {
+      isSavingNote = false;
+    }
+    if (!isDestroyed && mode === "note") close();
+    toasts.trigger({
+      id,
+      type: AlertType.SUCCESS,
+      message: "Note saved",
+      actionText: "Open",
+      callback: () => navigation.openResource(id, AccessMode.PAGE)
+    });
   }
 
   function resetContext() {
@@ -192,7 +253,7 @@
     if (!nextSearchAction) return;
     value = "";
     searchAction = nextSearchAction;
-    isCommandsMode = false;
+    mode = undefined;
     isPerformingSearchAction = true;
     placeholder =
       typeof nextSearchAction.searchActionParams?.placeholder === "function"
@@ -202,6 +263,7 @@
   }
   function close() {
     value = "";
+    if (mode === "note") mode = undefined;
     modalEvent.hide(Action.CMD);
   }
 
@@ -290,13 +352,13 @@
       "flex mo:flex-col w-full bg-bgs1 justify-between items-center mo:rounded-none rounded-t-md"
     )}
   >
-    {#if isCommandsMode}
+    {#if mode}
       <span
         class="flex items-center gap-1 shrink-0 ml-4 -mr-2 px-2 py-1 rounded-md bg-bgs2 text-b3 text-fgs2"
         data-testid="super-bar-mode-chip"
       >
-        <Icon icon="command" size={Size.xs} />
-        Commands
+        <Icon icon={mode === "note" ? resolveResourceIcon(Resource.node) : "command"} size={Size.xs} />
+        {mode === "note" ? "Note" : "Commands"}
       </span>
     {:else if isContextShown && $activeContext}
       <span
@@ -318,6 +380,7 @@
       bind:this={inputRef}
       type="text"
       bind:value
+      readonly={isSavingNote}
       onkeydown={handleKeyDown}
       onfocus={() => {
         isFocusing = true;
@@ -330,7 +393,9 @@
         <div
           class="px-2 flex justify-center items-center gap-2 rounded-md py-1 text-b3 text-fgs3 min-w-fit w-fit bg-bgs2"
         >
-          {#if value && !isPerformingSearchAction && selectedKind === "result"}
+          {#if mode === "note"}
+            {#if isSavingNote}Saving...{:else}Press <b>Enter</b> to save{/if}
+          {:else if value && !isPerformingSearchAction && selectedKind === "result"}
             <b>Enter</b> to open,
             <b>{$context.os === OperatingSystem.MACOS ? "Cmd" : "Ctrl"} Enter</b
             > to open beside
@@ -356,7 +421,7 @@
       <!-- {:else}
         <EmptyStatusView size={Size.sm} subText="start typing to search..." />
       {/if} -->
-    {:else}
+    {:else if mode !== "note"}
       <CmdResults
         search={value}
         {scope}
@@ -365,7 +430,7 @@
         hasContextRecord={Boolean(
           $contextRecord?.resource && !isTrashedResource($contextRecord.resource)
         )}
-        isCommandsOnly={isCommandsMode}
+        isCommandsOnly={mode === "commands"}
         bind:this={resultsRef}
         bind:selectedKind
         {onSearchAction}
@@ -390,13 +455,11 @@
           }}
           parentBgIndex={2}
           isAlwaysShown={true}
-        /> for commands, <ShortcutText
-          shortcut={{
-            key: "`"
-          }}
-          parentBgIndex={2}
-          isAlwaysShown={true}
-        /> for quick note
+        /> for commands{#if canCaptureNote}, <ShortcutText
+            shortcut={{ key: SUPER_BAR_NOTE_PREFIX }}
+            parentBgIndex={2}
+            isAlwaysShown={true}
+          /> for quick note{/if}
       </span>
       <span class="inline-flex items-center gap-1">
         Press
@@ -428,6 +491,7 @@
       size={Size.sm}
       style={ButtonStyle.DEFAULT}
       isPreventMinWidth={true}
+      isDisabled={isSavingNote}
       onclick={() => {
         value = "";
       }}

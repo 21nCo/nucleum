@@ -32,6 +32,15 @@ export const SUPER_BAR_COMMAND_LIMIT = 5;
 /** Prefix that narrows the super bar to commands only. */
 export const SUPER_BAR_COMMANDS_PREFIX = ">";
 
+/** Prefix that switches the super bar to quick note capture. */
+export const SUPER_BAR_NOTE_PREFIX = "`";
+
+/** Returns the note text when the input starts with a backtick. */
+export function resolveNotePrefix(value: string): string | undefined {
+  if (!value.startsWith(SUPER_BAR_NOTE_PREFIX)) return undefined;
+  return value.slice(SUPER_BAR_NOTE_PREFIX.length).trimStart();
+}
+
 /**
  * Reads a typed `>` prefix: returns the query without the prefix and the
  * whitespace that follows it when the input starts with the prefix, otherwise

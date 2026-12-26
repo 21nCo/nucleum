@@ -5,9 +5,10 @@
   import { fly } from "svelte/transition";
   import { quadIn } from "svelte/easing";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-  import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+  import { AlertType, type Toast } from "@nucleum/shared-state/notifications/notification.type";
   import ToastNotificationContent from "@nucleum/shell/notifications/ToastNotificationContent.svelte";
   import { cn } from "@21n/ui/environment/presentation";
+  import Button from "@21n/ui/elements/button/Button.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tick } from "svelte";
@@ -69,6 +70,18 @@
     return () => toasts.resume(ids);
   });
 </script>
+
+{#snippet toastAction(toast: Toast)}
+  {#if toast.actionText && toast.callback}
+    <Button
+      label={toast.actionText}
+      onclick={toast.callback}
+      size={Size.xs}
+      isPreventMinWidth={true}
+      class="self-center shrink-0"
+    />
+  {/if}
+{/snippet}
 
 <div
   bind:this={root}
@@ -135,6 +148,7 @@
         >
           <ToastNotificationContent notification={latest} />
         </button>
+        {@render toastAction(latest)}
       {/key}
       {#if isLatestDismissable}
         <button
@@ -167,6 +181,7 @@
           class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
+          {@render toastAction(toast)}
           <button
             type="button"
             class="text-b3 text-fgs3 hover:text-fgs1 shrink-0"

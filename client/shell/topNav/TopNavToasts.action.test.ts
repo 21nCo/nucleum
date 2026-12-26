@@ -1,0 +1,50 @@
+import { fireEvent, render, within } from "@testing-library/svelte";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import TopNavToasts from "./TopNavToasts.svelte";
+
+describe("desktop toast actions", () => {
+  beforeAll(() => {
+    Element.prototype.animate = vi.fn(() => ({
+      cancel: () => undefined,
+      finished: Promise.resolve()
+    })) as never;
+  });
+
+  afterEach(() => toasts.reset());
+
+  it.each([false, true])("runs the visible action once in the raised host: %s", async (isRaised) => {
+    const open = vi.fn();
+    toasts.trigger({
+      id: "test-note-toast",
+      type: AlertType.SUCCESS,
+      message: "Note saved",
+      actionText: "Open",
+      callback: open
+    });
+    const { getByRole } = render(TopNavToasts, { props: { isRaised } });
+
+    await fireEvent.click(getByRole("button", { name: /^Open$/ }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps actions available in the list and omits them for ordinary notifications", async () => {
+    const reload = vi.fn();
+    toasts.trigger({
+      id: "test-app-update",
+      type: AlertType.INFO,
+      title: "App update available",
+      actionText: "Reload",
+      callback: reload
+    });
+    toasts.success("Link copied");
+    const { getByTestId, getByRole, queryByRole } = render(TopNavToasts);
+
+    expect(queryByRole("button", { name: /^Reload$/ })).toBeNull();
+    expect(within(getByTestId("top-bar-toast-latest")).getAllByRole("button")).toHaveLength(2);
+    await fireEvent.click(getByRole("button", { name: "2 notifications" }));
+    await fireEvent.click(within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});

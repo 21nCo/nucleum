@@ -1,0 +1,132 @@
+import "./CmdResults.test.mocks";
+import { stubCommandBarBrowser } from "./CommandBar.test.browser";
+import { fireEvent, render } from "@testing-library/svelte";
+import { get } from "svelte/store";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { Action } from "@nucleum/client/config/action.enum";
+import { Product } from "@nucleum/client/config/product.type";
+import { AccessMode } from "@nucleum/datafn/resource.type";
+import { saveQuickNote } from "@nucleum/features/memory/capture/capture-persistence";
+import { appStore } from "@nucleum/shared-state/app-context/app.store";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { navigation } from "@nucleum/shell/navigation/navigation";
+import modalEvent from "@nucleum/shell/overlays/modal.store";
+import CommandBar from "./CommandBar.svelte";
+
+vi.mock("@nucleum/shared-state/commands/command-host", () => ({
+  requireCommandHost: () => ({
+    resolveAction: () => null,
+    runAction: vi.fn()
+  })
+}));
+vi.mock("@nucleum/features/memory/capture/capture-persistence", () => ({
+  saveQuickNote: vi.fn()
+}));
+
+const save = vi.mocked(saveQuickNote);
+const noteId = "node:test-quick-note";
+
+function mountBar(props: { scope?: "all" | "search" } = {}) {
+  const bar = render(CommandBar, { props });
+  const input = bar.getByTestId("command-bar-input") as HTMLInputElement;
+  return {
+    ...bar,
+    input,
+    type: (value: string) => fireEvent.input(input, { target: { value } }),
+    press: (key: string) => fireEvent.keyDown(input, { key })
+  };
+}
+
+describe("super bar quick notes", () => {
+  beforeAll(stubCommandBarBrowser);
+
+  afterEach(() => {
+    appStore.initializeProductInformation({ product: Product.NUCLEUM, env: "dev" });
+    toasts.reset();
+    save.mockReset();
+    vi.restoreAllMocks();
+  });
+
+  it("recognizes a leading backtick and preserves backticks inside the note", async () => {
+    const bar = mountBar();
+    await bar.type("Buy `milk`");
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(bar.input.value).toBe("Buy `milk`");
+
+    await bar.type("` Buy `milk`");
+    expect(bar.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    expect(bar.input.value).toBe("Buy `milk`");
+    expect(bar.queryByTestId("super-bar-group-result")).toBeNull();
+  });
+
+  it("saves once while Enter repeats and opens the saved note only from the toast", async () => {
+    const hide = vi.spyOn(modalEvent, "hide").mockImplementation(() => {});
+    const open = vi.spyOn(navigation, "openResource").mockImplementation(() => {});
+    let finishSave!: (id: Awaited<ReturnType<typeof saveQuickNote>>) => void;
+    save.mockReturnValue(new Promise((resolve) => {
+      finishSave = resolve;
+    }));
+    const bar = mountBar();
+    const url = window.location.href;
+
+    await bar.type("`Buy milk");
+    await bar.press("Enter");
+    await bar.press("Enter");
+    expect(save).toHaveBeenCalledExactlyOnceWith("Buy milk");
+    expect(hide).not.toHaveBeenCalled();
+    finishSave(noteId);
+
+    await vi.waitFor(() => expect(hide).toHaveBeenCalledExactlyOnceWith(Action.CMD));
+    expect(window.location.href).toBe(url);
+    expect(open).not.toHaveBeenCalled();
+    const [toast] = get(toasts);
+    expect(toast).toMatchObject({ type: AlertType.SUCCESS, actionText: "Open" });
+    toast.callback?.();
+    expect(open).toHaveBeenCalledExactlyOnceWith(noteId, AccessMode.PAGE);
+  });
+
+  it("ignores blank Enter, leaves note mode on empty Backspace and cancels on Escape", async () => {
+    const hide = vi.spyOn(modalEvent, "hide").mockImplementation(() => {});
+    const bar = mountBar();
+    await bar.type("`");
+    await bar.press("Enter");
+    expect(bar.getByTestId("super-bar-mode-chip")).toBeTruthy();
+    await bar.press("Backspace");
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(hide).not.toHaveBeenCalled();
+
+    await bar.type("`Discard this");
+    await bar.press("Escape");
+    expect(hide).toHaveBeenCalledExactlyOnceWith(Action.CMD);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("retains the entered text and shows an error after a failed write", async () => {
+    const hide = vi.spyOn(modalEvent, "hide").mockImplementation(() => {});
+    save.mockRejectedValueOnce(new Error("Test write failed"));
+    const bar = mountBar();
+    await bar.type("`Buy milk");
+    await bar.press("Enter");
+
+    await vi.waitFor(() => expect(get(toasts)).toEqual([
+      expect.objectContaining({ type: AlertType.ERROR })
+    ]));
+    expect(bar.input.value).toBe("Buy milk");
+    expect(bar.input.readOnly).toBe(false);
+    expect(hide).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { product: Product.POINTRON, scope: "all" },
+    { product: Product.NUCLEUM, scope: "search" }
+  ] as const)("treats backticks as regular text in $product / $scope", async ({ product, scope }) => {
+    appStore.initializeProductInformation({ product, env: "dev" });
+    const bar = mountBar({ scope });
+    await bar.type("`Buy milk");
+
+    expect(bar.input.value).toBe("`Buy milk");
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(bar.queryByText("for quick note")).toBeNull();
+  });
+});

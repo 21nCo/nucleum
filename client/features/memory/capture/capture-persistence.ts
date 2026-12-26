@@ -6,10 +6,12 @@ import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { type ICollectionItemPropertyValue } from "@nucleum/features/collections/collection.type";
-import { determineResourceType } from "@nucleum/datafn/resource.utils";
+import { determineResourceType, resourceAction } from "@nucleum/datafn/resource.utils";
 import context from "@nucleum/client/runtime/context.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { appStore } from "@nucleum/shared-state/app-context/app.store";
+import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
 
 type CaptureRelationMutation = {
   operation: "relate";
@@ -215,4 +217,15 @@ export async function insertCapturedNodes(
     ...node,
     updatedAt: "updatedAt" in node ? node.updatedAt : new Date()
   }));
+}
+
+/** Saves a titled note to the library without a Capture draft or collection. */
+export async function saveQuickNote(label: string): Promise<IRecordId> {
+  const id = generateResourceId(Resource.node);
+  const [note] = await insertCapturedNodes(
+    { id, label, body: "", contentType: NodeType.NODULAR_MARKDOWN },
+    { context: resourceAction(Resource.node, ResourceActionType.CREATE) }
+  );
+  appStore.addToRecents({ record: note, type: Resource.node, timestamp: new Date() });
+  return id;
 }
