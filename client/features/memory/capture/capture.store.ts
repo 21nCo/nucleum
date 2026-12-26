@@ -109,12 +109,23 @@ import {
 import {
   insertCapturedNodes,
   NoteNotStoredError,
-  persistContentLinks
+  persistCapturedNodeRelations,
+  persistContentLinks,
+  removeContentLink
 } from "@nucleum/features/memory/capture/capture-persistence";
 
 export const currentUserId: string = get(account)?.userInfo?.id ?? "";
 
 const captureAction = resourceAction(Resource.node, ResourceActionType.CREATE);
+
+type PhoneUploadFile = ICaptureFile & {
+  savedNode?: { id: IRecordId; label?: string | null };
+  /** The last accepted write for each detail, kept with the selected file. Links also know how to take themselves back. */
+  savedUploadRelations?: Map<
+    string,
+    { payload: string; takeBack?: () => Promise<unknown> }
+  >;
+};
 
 export const clipboard = writable<IPasteCaptureData | null>(null);
 
@@ -150,6 +161,11 @@ function generateSeedStore(): IActiveCapture {
 }
 
 export type IActiveCaptureStore = InstanceType<typeof ActiveCaptureStore>;
+
+/** The title entered for a file, or the file's name when none was entered. */
+function resolveFileTitle(label: string | null | undefined, file: File) {
+  return label?.trim() ? label : file.name;
+}
 
 /** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
 function assertDraftWritten(result: unknown) {
@@ -805,17 +821,30 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       creationContext?: IRecordId;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
+      uploadDetails?: PhoneUploadFile;
     }
   ) {
     contentType = contentType ?? resolveContentTypeForFile(file);
     if (!contentType) return { error: "File type not supported" };
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
+      const uploadDetails = params?.uploadDetails;
+      if (uploadDetails) await this.forgetMissingNotes([uploadDetails]);
+      if (uploadDetails?.savedNode) {
+        return await this.finishSingleUpload(uploadDetails, params);
+      }
       if (
         contentType === NodeType.NODULAR_MARKDOWN &&
         !params?.isEmbedContext
       ) {
-        const result = await this.saveMarkdownFromMdFile(file);
+        const result = await this.saveMarkdownFromMdFile(
+          file,
+          uploadDetails ? "single" : undefined
+        );
+        if (uploadDetails && result?.[0]) {
+          uploadDetails.savedNode = result[0];
+          return await this.finishSingleUpload(uploadDetails, params);
+        }
         void this.finishSave(result?.slice(0, 1), {
           isOpenOnSave: params?.isOpenOnSave,
           isEmbedContext: params?.isEmbedContext,
@@ -850,9 +879,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         id,
         contentType,
         file: fileId,
-        label:
-          (isValidString(captureStore.label) ? captureStore.label : null) ??
-          file.name,
+        label: resolveFileTitle(captureStore.label, file),
         body: {},
         metadata: {
           ...metadata
@@ -866,8 +893,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           : undefined
       } as INodeCapture<IMediaNode>;
       const result = await insertCapturedNodes([node], {
-        context: captureAction
+        context: captureAction,
+        deferRelations: !!uploadDetails
       });
+      if (uploadDetails && result?.[0]) {
+        uploadDetails.savedNode = result[0];
+        return await this.finishSingleUpload(uploadDetails, params);
+      }
       if (!params?.isEmbedContext) {
         await this.saveLinks(id);
       }
@@ -882,10 +914,27 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  async saveMarkdownFromMdFile(file: File) {
+  /** Completes a phone upload using the saved node even after a relation failure. */
+  private async finishSingleUpload(
+    item: PhoneUploadFile,
+    params?: { isOpenOnSave?: boolean; source?: CaptureSaveSource }
+  ) {
+    const node = item.savedNode;
+    if (!node || !(await this.saveUploadDetails([item], "single"))) return;
+    void this.finishSave([node], params);
+    return node;
+  }
+
+  /** Imports a Markdown file, using Capture details when the upload form offers them. */
+  async saveMarkdownFromMdFile(file: File, details?: "single" | "multiple") {
     try {
       const text = await file.text();
-      return this.saveMarkdownFromText(text, file.name);
+      const { label, propertyValues } = this.get();
+      return this.saveMarkdownFromText(
+        text,
+        details === "single" ? resolveFileTitle(label, file) : file.name,
+        details ? (propertyValues ?? []) : undefined
+      );
     } catch (e: any) {
       logger.error({
         at: "CaptureStore - saveMarkdownFromMdFile",
@@ -896,7 +945,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  async saveMarkdownFromText(text: string, title?: string) {
+  async saveMarkdownFromText(
+    text: string,
+    title?: string,
+    uploadProperties?: ICollectionItemPropertyValue[]
+  ) {
     const blocks: IBlock[] = textToMdBlocks(text);
     const structure = extractStructureForChildren(blocks);
     const rootStructure = extractRootStructure(structure, hierarchyFactorLimit);
@@ -909,7 +962,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     let root: INodeCapture<INode> = {
       id,
       label: title ?? text.split("\n")[0].trim().slice(0, 100),
-      propertyValues: [],
+      propertyValues: uploadProperties ?? [],
       body: "",
       text: mdText,
       mdChildOrder: rootStructure.map((x: any) => x.id),
@@ -947,15 +1000,22 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const result: any = await insertCapturedNodes(
       [root, ...remainingResources],
       {
-        context: captureAction
+        context: captureAction,
+        deferRelations: !!uploadProperties
       }
     );
     return result;
   }
 
-  private async saveMarkdownFileOnce(item: ICaptureFile) {
+  private async saveMarkdownFileOnce(
+    item: ICaptureFile,
+    useCaptureDetails?: boolean
+  ) {
     if (item.savedNode) return item.savedNode;
-    const result = await this.saveMarkdownFromMdFile(item.file);
+    const result = await this.saveMarkdownFromMdFile(
+      item.file,
+      useCaptureDetails ? "multiple" : undefined
+    );
     item.savedNode = result?.[0];
     return item.savedNode;
   }
@@ -974,7 +1034,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Saves each file as its own note. Outside a note, resolves to undefined and
-   * keeps Capture open when a file was not saved.
+   * keeps Capture open when a file was not saved. With `saveUploadDetails`, the
+   * notes that were stored get their details also when another file failed, so
+   * leaving the upload does not lose them.
    */
   async saveMultipleFiles(
     files: ICaptureFile[],
@@ -984,21 +1046,33 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       uploadProgressId?: string;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
+      saveUploadDetails?: boolean;
     }
   ) {
     if (!params?.isEmbedContext) this.setIsSaving(true);
+    let filesWithDetails: ICaptureFile[] = [];
     try {
+      if (params?.saveUploadDetails) {
+        await this.forgetMissingNotes(files);
+        filesWithDetails = files;
+      }
       if (
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
       ) {
         const saves = await Promise.allSettled(
-          files.map((item) => this.saveMarkdownFileOnce(item))
+          files.map((item) =>
+            this.saveMarkdownFileOnce(item, params?.saveUploadDetails)
+          )
         );
         const refused = saves.find((save) => save.status === "rejected");
         if (refused) throw refused.reason;
-        if (!this.isEveryFileSaved(files)) return;
-        const result = files.map((item) => item.savedNode);
+        const hasDetails = await this.saveUploadDetails(
+          filesWithDetails,
+          "multiple"
+        );
+        if (!this.isEveryFileSaved(files) || !hasDetails) return;
+        const result = files.flatMap((item) => item.savedNode ?? []);
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -1028,7 +1102,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           item.contentType === NodeType.NODULAR_MARKDOWN &&
           !params?.isEmbedContext
         ) {
-          mdNodesResult.push(await this.saveMarkdownFileOnce(item));
+          mdNodesResult.push(
+            await this.saveMarkdownFileOnce(item, params?.saveUploadDetails)
+          );
           continue;
         }
         if (item.savedNode) {
@@ -1068,23 +1144,141 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }
       for (const { item, node } of pending) {
         [item.savedNode] = await insertCapturedNodes(node, {
-          context: captureAction
+          context: captureAction,
+          deferRelations: params?.saveUploadDetails
         });
         mediaNodesResult.push(item.savedNode);
       }
       const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
-        if (!this.isEveryFileSaved(files)) return;
-        await this.saveLinksForMultiFileCapture(mediaNodesResult);
+        const hasDetails = await this.saveUploadDetails(
+          filesWithDetails,
+          "multiple"
+        );
+        if (!this.isEveryFileSaved(files) || !hasDetails) return;
+        if (!params?.saveUploadDetails) {
+          await this.saveLinksForMultiFileCapture(mediaNodesResult);
+        }
       }
       void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
       });
       return result;
+    } catch (error) {
+      await this.saveUploadDetails(filesWithDetails, "multiple");
+      throw error;
     } finally {
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }
+  }
+
+  /**
+   * Forgets notes that were deleted or trashed since an earlier save, so this
+   * save stores their files as new notes with everything entered. Throws
+   * {@link NoteNotStoredError} when the store cannot tell.
+   */
+  private async forgetMissingNotes(files: PhoneUploadFile[]) {
+    for (const file of files) {
+      if (!file.savedNode) continue;
+      try {
+        const { data } = await datafn.node.query({
+          filters: { id: file.savedNode.id },
+          limit: 1,
+          metadata: { includeArchived: true }
+        });
+        if (data.length > 0) continue;
+      } catch (error) {
+        throw new NoteNotStoredError(error);
+      }
+      file.savedNode = undefined;
+      file.savedUploadRelations = undefined;
+    }
+  }
+
+  /**
+   * Completes missing or edited details without replaying accepted writes, and
+   * takes back links that an earlier save wrote and the form no longer has.
+   */
+  private async saveUploadDetails(
+    files: PhoneUploadFile[],
+    mode: "single" | "multiple"
+  ) {
+    const { label, propertyValues = [], links = [] } = this.get();
+    let refused = false;
+    const writeDetail = async (write: () => Promise<unknown>) => {
+      try {
+        assertDatafnMutationSucceeded(await write());
+        return true;
+      } catch (error) {
+        this.logDraftFailure("saveUploadDetails", error);
+        refused = true;
+        return false;
+      }
+    };
+    for (const file of files) {
+      const node = file.savedNode;
+      if (!node) continue;
+      if (mode === "single") {
+        const title = resolveFileTitle(label, file.file);
+        if (title !== node.label) {
+          const saved = await writeDetail(() =>
+            datafn.node.mutate({
+              operation: "merge",
+              id: node.id,
+              record: { label: title },
+              context: resourceAction(Resource.node, ResourceActionType.EDIT)
+            })
+          );
+          if (saved) node.label = title;
+        }
+      }
+      const accepted = (file.savedUploadRelations ??= new Map());
+      const saveRelation = async (
+        key: string,
+        payload: string,
+        write: () => Promise<unknown>,
+        takeBack?: () => Promise<unknown>
+      ) => {
+        if (accepted.get(key)?.payload === payload) return;
+        if (await writeDetail(write)) accepted.set(key, { payload, takeBack });
+      };
+      for (const property of propertyValues) {
+        await saveRelation(
+          `property:${property.id}`,
+          JSON.stringify([property.collectionId, property.value]),
+          () =>
+            persistCapturedNodeRelations(
+              [{ id: node.id, propertyValues: [property] }],
+              captureAction
+            )
+        );
+      }
+      const records = links
+        .filter((link) => mode === "single" || link.from === "root")
+        .map((link) => {
+          const record = this.resolveContentLink(link, node.id);
+          if (mode === "multiple") record.location = undefined;
+          const key = JSON.stringify([record.in, record.out, record.linkType]);
+          return { key, record };
+        });
+      for (const [key, { takeBack }] of accepted) {
+        if (!takeBack || records.some((entry) => entry.key === key)) continue;
+        if (await writeDetail(takeBack)) accepted.delete(key);
+      }
+      for (const { key, record } of records) {
+        await saveRelation(
+          key,
+          JSON.stringify([record.location, record.tags]),
+          () => persistContentLinks([record]),
+          () => removeContentLink(record)
+        );
+      }
+    }
+    if (refused) {
+      toasts.error("Note saved, but some details were not saved. Try again.");
+    }
+    return !refused;
   }
 
   updateProperty = async (property: ICollectionItemPropertyValue) => {
@@ -1416,6 +1610,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     await this.deletePermanently();
   }
 
+  private resolveContentLink(link: ICaptureLink, rootId: IRecordId) {
+    return {
+      in: link.from === "root" ? rootId : link.from,
+      out: link.to,
+      linkType: link.linkType,
+      toType: link.toType,
+      location: link.location,
+      tags: link.tags
+    };
+  }
+
   private async saveLinks(rootId: IRecordId) {
     const val = this.get();
     const rootLinks = [
@@ -1427,16 +1632,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     logger.debug({ at: "CaptureStore.saveLinks", rootLinks, blockLinks, val });
     if (!isValidArrayWithData(rootLinks) && !isValidArrayWithData(blockLinks))
       return;
-    const links = [...(rootLinks ?? []), ...(blockLinks ?? [])].map((x) => {
-      return {
-        in: x.from,
-        out: x.to,
-        linkType: x.linkType,
-        toType: x.toType,
-        location: x.location,
-        tags: x.tags
-      };
-    });
+    const links = [...(rootLinks ?? []), ...(blockLinks ?? [])].map((link) =>
+      this.resolveContentLink(link, rootId)
+    );
     logger.log({ at: "CaptureStore.save", rootLinks, blockLinks, links });
     return persistContentLinks(links);
   }
