@@ -2,7 +2,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import type { AccessMode } from "@nucleum/datafn/resource.type";
-  import { ResourcePanelType } from "@nucleum/shared-state/resources/resource-panel.type";
+  import { isMediaOverviewOpen } from "@nucleum/features/memory/node/node-layout";
   import NodeRightPaneContent from "@nucleum/features/memory/node/rightPanel/NodeRightPaneContent.svelte";
   import NodeDefaultRightPane from "./NodeDefaultRightPane.svelte";
   import { fly } from "svelte/transition";
@@ -23,13 +23,7 @@
     isHeadingShown?: boolean;
   } = $props();
   /** The overview side panel, as beside a note; other panels open in its place. */
-  let isOverview = $derived(
-    !$node.panel ||
-      $node.panel === ResourcePanelType.OVERVIEW ||
-      $node.panel === ResourcePanelType.INFO ||
-      $node.panel === ResourcePanelType.CONTENT ||
-      $node.panel === ResourcePanelType.DEFAULT
-  );
+  let isOverview = $derived(isMediaOverviewOpen($node.panel));
 </script>
 
 <aside
