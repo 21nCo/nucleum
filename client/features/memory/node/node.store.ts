@@ -458,9 +458,11 @@ export class ActiveNodeStore extends CollectibleStore<
    * Saves a confirmed title without rolling back a newer editor on failure.
    * With `isFieldClosed`, a failed save opens the field again with the title,
    * or leaves it to a field opened meanwhile in which nothing was typed yet,
-   * unless a newer title was submitted.
+   * unless a newer title was submitted. A title typed in the note itself
+   * during the save stays.
    */
   async saveTitle(label: string, isFieldClosed = false) {
+    const previous = this.get()?.label;
     try {
       await this.updateBlockPropagator(this.id, { label });
     } catch (error) {
@@ -479,7 +481,9 @@ export class ActiveNodeStore extends CollectibleStore<
         });
       throw error;
     }
-    this.update((node) => ({ ...node, label }));
+    this.update((node) =>
+      node.label === previous ? { ...node, label } : node
+    );
   }
 
   /**

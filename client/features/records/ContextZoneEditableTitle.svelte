@@ -113,6 +113,16 @@
     });
   });
 
+  /** Drops a taken over title once a newer one is typed in the note itself. */
+  $effect(() => {
+    const replacedBy = $store.labelBeforeEdit;
+    if (!isEditing || originalLabel === undefined || replacedBy === originalLabel)
+      return;
+    originalLabel = undefined;
+    isDirty = false;
+    draft = replacedBy ?? "";
+  });
+
   /**
    * When a restore still running as this editor opened fails, makes its title
    * this editor's own, so Enter and Cancel send it again.

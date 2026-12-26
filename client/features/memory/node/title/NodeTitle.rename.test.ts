@@ -615,17 +615,23 @@ describe("Renaming a media item in its title field", () => {
     );
   });
 
-  it.each(["Enter", "Cancel", "Cancel in the field"])("keeps a title changed in the note itself over one left in the overview (then %s)", async (how) => {
-    startTitleRename(NODE_ID);
-    const overview = showOverview() as unknown as Shown;
-    await type(overview, "Left title");
-    overview.unmount();
+  /** Shows the note with its own title and types `value` there. */
+  const typeInNote = (value: string) => {
     vi.stubGlobal("IntersectionObserver", class {
       observe() {}
       disconnect() {}
     });
     const note = render(NonMediaNode, { props: { node: store } });
-    inlineTitle.props.content = "Note title";
+    inlineTitle.props.content = value;
+    return note;
+  };
+
+  it.each(["Enter", "Cancel", "Cancel in the field"])("keeps a title changed in the note itself over one left in the overview (then %s)", async (how) => {
+    startTitleRename(NODE_ID);
+    const overview = showOverview() as unknown as Shown;
+    await type(overview, "Left title");
+    overview.unmount();
+    const note = typeInNote("Note title");
     await store.modify({ label: "Note title" });
     note.unmount();
 
@@ -687,5 +693,42 @@ describe("Renaming a media item in its title field", () => {
     await waitFor(() => expect(store.get().label).toBe("Third title"));
     await savesSettled();
     expect(savedLabels().at(-1)).toBe("Third title");
+  });
+
+  it.each([
+    { how: "Enter", fails: false },
+    { how: "Cancel", fails: false },
+    { how: "removed", fails: false },
+    { how: "closed", fails: false },
+    { how: "removed", fails: true },
+    { how: "closed", fails: true }
+  ])("keeps a title changed in the note itself while the top bar title is open (top bar save fails: $fails, then $how)", async ({ how, fails }) => {
+    if (fails) mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    const { topBar, topBarInput } = await showTopBarBesideOverview();
+    await waitFor(() => expect(savedLabels()).toEqual(["First title"]));
+    await savesSettled();
+    typeInNote("Note title");
+    await store.modify({ label: "Note title" });
+    await waitFor(() => expect(topBarInput.value).toBe("Note title"));
+
+    if (how === "Enter") await fireEvent.keyDown(topBarInput, { key: "Enter" });
+    else if (how === "Cancel") await fireEvent.keyDown(topBarInput, { key: "Escape" });
+    else if (how === "removed") topBar.unmount();
+    store.toggleEditMode(false);
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    await savesSettled();
+    expect(store.get().label).toBe("Note title");
+    expect(savedLabels()).toEqual(["First title", "Note title"]);
+  });
+
+  it("keeps a title typed in the note itself while an earlier title is being saved", async () => {
+    startTitleRename(NODE_ID);
+    const settle = holdSave();
+    const save = store.saveTitle("First title");
+    await waitFor(() => expect(savedLabels()).toEqual(["First title"]));
+    typeInNote("Note title");
+    settle();
+    await save;
+    expect(store.get().label).toBe("Note title");
   });
 });
