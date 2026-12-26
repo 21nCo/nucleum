@@ -24,6 +24,13 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
+  prepareNoteRead,
+  type HeldChanges,
+  isHoldingSaves,
+  saveNoteMutation,
+  saveNoteMutations
+} from "@nucleum/features/memory/node/held-note-saves";
+import {
   generateMarkdownText,
   resolveNodeContentLabel,
   resolveNodeIcon
@@ -181,6 +188,7 @@ async function selectNode(
 
 async function expandNodeMdChildOrder(
   mdChildOrder: Array<IRecordId | INode>,
+  held: HeldChanges,
   parentId?: IRecordId,
   seen = new Set<IRecordId>()
 ): Promise<INode[]> {
@@ -213,7 +221,10 @@ async function expandNodeMdChildOrder(
     }
   });
   const childById = new Map(
-    childRecords.map((child) => [child.id.toString(), child])
+    [
+      ...held.unsavedBlocks(childIds).map(normalizeNodeRecord),
+      ...childRecords
+    ].map((child) => [child.id.toString(), held.apply(child)])
   );
   const nodes = (
     await Promise.all(
@@ -225,6 +236,7 @@ async function expandNodeMdChildOrder(
         if (child.mdChildOrder && Array.isArray(child.mdChildOrder)) {
           child.children = await expandNodeMdChildOrder(
             child.mdChildOrder,
+            held,
             child.id,
             seen
           );
@@ -276,21 +288,27 @@ function nestExpandedNodeChildren(
 }
 
 /** Loads a note's blocks, nested as the editor expects, from its stored block order. */
-export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId) {
-  return expandNodeMdChildOrder(mdChildOrder, noteId);
+export async function loadNoteBlocks(
+  mdChildOrder: IRecordId[],
+  noteId: IRecordId
+) {
+  return expandNodeMdChildOrder(mdChildOrder, await prepareNoteRead(), noteId);
 }
 
 async function fetchNode(id: IRecordId) {
-  const response = (await selectNode(id, [
+  const held = await prepareNoteRead();
+  const stored = (await selectNode(id, [
     "*",
     "parent.*",
     "file.*",
     "collections",
     "mdChildOrder"
   ])) as NodeWithExpandedChildren | undefined;
+  const response = stored && held.apply(stored);
   if (response?.mdChildOrder && Array.isArray(response.mdChildOrder)) {
     response.children = await expandNodeMdChildOrder(
       response.mdChildOrder,
+      held,
       response.id
     );
   }
@@ -418,16 +436,18 @@ export class ActiveNodeStore extends CollectibleStore<
         (x) => x.id && childIds.some(resourceInList(x.id))
       );
 
-      const currentNodeResult = await datafn.node.query({
-        filters: { id },
-        limit: 1,
-        metadata: {
-          includeTrashed: true,
-          includeArchived: true
-        }
-      } as any);
-      const currentNode = currentNodeResult.data?.[0] as INode | undefined;
-      if (!currentNode) return;
+      if (!isHoldingSaves()) {
+        const currentNodeResult = await datafn.node.query({
+          filters: { id },
+          limit: 1,
+          metadata: {
+            includeTrashed: true,
+            includeArchived: true
+          }
+        } as any);
+        const currentNode = currentNodeResult.data?.[0] as INode | undefined;
+        if (!currentNode) return;
+      }
       const mdText = generateMarkdownText(childrenNodes);
       logger.log({
         at: "ActiveNodeStore.updateBlockPropagator - end",
@@ -435,7 +455,7 @@ export class ActiveNodeStore extends CollectibleStore<
         mdText,
         id: id.toString()
       });
-      const result = await datafn.node.mutate({
+      const result = await saveNoteMutation(Resource.node, {
         operation: "merge",
         id,
         record: pruneUndefined({
@@ -451,7 +471,7 @@ export class ActiveNodeStore extends CollectibleStore<
       });
       return result;
     }
-    const result = await datafn.node.mutate({
+    const result = await saveNoteMutation(Resource.node, {
       operation: "merge",
       id,
       record: pruneUndefined({
@@ -476,9 +496,23 @@ export class ActiveNodeStore extends CollectibleStore<
     try {
       await this.updateBlockPropagator(this.id, val, params);
     } catch (error) {
-      if (previous) this.set(previous);
+      if (previous) this.revertUnchanged(previous, val);
       throw error;
     }
+  }
+
+  /**
+   * Puts back what a refused save changed, except values edited again since,
+   * and leaves everything else as it is now.
+   */
+  private revertUnchanged(previous: IActiveNode, refused: Partial<INode>) {
+    this.update((current) => {
+      const reverted: Record<string, unknown> = {};
+      for (const key of Object.keys(refused) as (keyof INode)[]) {
+        if (current[key] === refused[key]) reverted[key] = previous[key];
+      }
+      return { ...current, ...reverted } as IActiveNode;
+    });
   }
 
   init = async (params: {
@@ -644,7 +678,7 @@ export class ActiveNodeStore extends CollectibleStore<
     params?: { body?: any; mdParent?: IRecordId[] }
   ) => {
     logger.log({ at: "ActiveNodeStore.createBlock", id, contentType, params });
-    await datafn.node.mutate({
+    await saveNoteMutation(Resource.node, {
       operation: "insert",
       id,
       record: {
@@ -672,7 +706,8 @@ export class ActiveNodeStore extends CollectibleStore<
       mdParent?: IRecordId[];
     }[]
   ) => {
-    await datafn.node.mutate(
+    await saveNoteMutations(
+      Resource.node,
       blocks.map((x) => ({
         operation: "insert",
         id: x.id,
@@ -695,7 +730,7 @@ export class ActiveNodeStore extends CollectibleStore<
   };
 
   deleteBlock = async (id: IRecordId) => {
-    const result = await datafn.node.mutate({
+    const result = await saveNoteMutation(Resource.node, {
       operation: "trash",
       id
     });
@@ -704,7 +739,8 @@ export class ActiveNodeStore extends CollectibleStore<
   };
 
   deleteMany = async (ids: IRecordId[]) => {
-    const result = await datafn.node.mutate(
+    const result = await saveNoteMutations(
+      Resource.node,
       ids.map((id) => ({
         operation: "trash",
         id

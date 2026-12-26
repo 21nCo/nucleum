@@ -19,6 +19,10 @@
     isValidArrayWithData,
     shallowDiff
   } from "@21n/shared-utils/obj.utils";
+  import {
+    flushHeldSaves,
+    heldSavesState
+  } from "@nucleum/features/memory/node/held-note-saves";
   import NodularMarkdown from "@nucleum/features/memory/markdown/NodularMarkdown.svelte";
   import {
     getNotePaneEditor,
@@ -115,6 +119,31 @@
       calendarContentContext.publish(event, data);
     }
   }
+
+  let latestSave = 0;
+
+  /**
+   * Shows the progress of the edits just made: "success" only once all of them
+   * are confirmed and none was made since, and "error" as soon as one is
+   * refused, also while it is being tried again.
+   */
+  async function trackSaves(saves: Promise<unknown>[]) {
+    const save = ++latestSave;
+    propagateSavingFeedback(
+      $heldSavesState === "failing" ? "error" : "start"
+    );
+    try {
+      await Promise.all(saves);
+      if (save === latestSave) propagateSavingFeedback("success");
+    } catch (error) {
+      logger.error({ at: "NodeContent.save", error });
+      if (save === latestSave) propagateSavingFeedback("error");
+    }
+  }
+
+  $effect(() => {
+    if ($heldSavesState === "failing") propagateSavingFeedback("error");
+  });
 
   async function handleEvent(event: string, data: any) {
     logger.log({
@@ -344,6 +373,7 @@
 
   onDestroy(() => {
     isDestroyed = true;
+    flushHeldSaves();
     reportNoteContentState(node.get().id, contentPane.id, undefined);
     paneEditor?.setContentState(resolveUnmountedNoteContentState(contentState));
     if (focusEventSub && typeof focusEventSub === "function") {
@@ -363,17 +393,18 @@
     const block = e.detail.block;
     if (!block.source && !block.id) return;
     const id = block.id ?? block.source;
-
-    propagateSavingFeedback("start");
+    const saves: Promise<unknown>[] = [];
 
     if ("body" in block) {
-      node.updateBlock(
-        id,
-        { body: block.body },
-        {
-          isDebounced: true,
-          debounceKey: "body"
-        }
+      saves.push(
+        node.updateBlock(
+          id,
+          { body: block.body },
+          {
+            isDebounced: true,
+            debounceKey: "body"
+          }
+        )
       );
       if (e.detail?.childrenWithStructure && e.detail?.md?.blocks) {
         const parent = e.detail.childrenWithStructure.find((x: any) =>
@@ -387,33 +418,35 @@
           const mdText = generateMarkdownText(childrenNodes);
           const parentId = parent?.id ?? $node?.id;
           if (parentId) {
-            node.updateBlock(
-              parentId,
-              { text: mdText },
-              {
-                isDebounced: true,
-                debounceKey: "text"
-              }
+            saves.push(
+              node.updateBlock(
+                parentId,
+                { text: mdText },
+                {
+                  isDebounced: true,
+                  debounceKey: "text"
+                }
+              )
             );
           }
         }
       }
     } else if ("label" in block) {
-      node.updateBlock(
-        id,
-        { label: block.label },
-        {
-          isDebounced: true,
-          debounceKey: "label"
-        }
+      saves.push(
+        node.updateBlock(
+          id,
+          { label: block.label },
+          {
+            isDebounced: true,
+            debounceKey: "label"
+          }
+        )
       );
     } else if ("metadata" in block) {
-      node.updateBlock(id, { metadata: block.metadata });
+      saves.push(node.updateBlock(id, { metadata: block.metadata }));
     }
 
-    setTimeout(() => {
-      propagateSavingFeedback("success");
-    }, 600);
+    void trackSaves(saves);
   }
 
   function onReStructure(e: CustomEvent) {
@@ -422,20 +455,16 @@
     try {
       const differences = shallowDiff(previousRootStructure, e.detail.root);
       if (isValidArrayWithData(differences)) {
-        propagateSavingFeedback("start");
-
-        node.updateBlock(
-          $node.id,
-          { mdChildOrder: deepCopy(e.detail.root) },
-          {
-            isDebounced: true,
-            debounceKey: "mdChildOrder"
-          }
-        );
-
-        setTimeout(() => {
-          propagateSavingFeedback("success");
-        }, 600);
+        void trackSaves([
+          node.updateBlock(
+            $node.id,
+            { mdChildOrder: deepCopy(e.detail.root) },
+            {
+              isDebounced: true,
+              debounceKey: "mdChildOrder"
+            }
+          )
+        ]);
       }
       previousRootStructure = deepCopy(e.detail.root);
       const structure = e.detail.children;

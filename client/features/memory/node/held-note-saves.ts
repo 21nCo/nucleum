@@ -1,0 +1,498 @@
+import { get, writable, type Readable } from "svelte/store";
+import { compareObjects } from "@21n/shared-utils/obj.utils";
+import { logger } from "@nucleum/client/runtime/logging/logger";
+import { datafn } from "@nucleum/datafn/datafn.store";
+import { resolveRetryDelay } from "@nucleum/datafn/rate-limit";
+import {
+  onBeforeDatafnClose,
+  openDatafnRuntime
+} from "@nucleum/datafn/runtime-lifecycle";
+import type { Resource } from "@nucleum/datafn/resource.enum";
+import { ReportedSaveError } from "@nucleum/features/records/reported-save-error";
+import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+
+/** How long a save waits for the next keystroke. */
+export const HELD_SAVE_DELAY_MS = 1_500;
+
+/** The longest a save waits while typing goes on without a pause. */
+export const HELD_SAVE_MAX_DELAY_MS = 15_000;
+
+/** The most changes the server takes in one request. */
+const MAX_CHANGES_PER_REQUEST = 500;
+
+const FAILED_TOAST_ID = "held-note-saves-failed";
+
+/** Refusals that sending the same change again cannot get past. */
+const PERMANENT_ERROR_CODES = new Set([
+  "CONFLICT",
+  "DFQL_INVALID",
+  "DFQL_UNKNOWN_FIELD",
+  "DFQL_UNKNOWN_RELATION",
+  "DFQL_UNKNOWN_RESOURCE",
+  "DFQL_UNSUPPORTED",
+  "FORBIDDEN",
+  "LIMIT_EXCEEDED",
+  "NOT_FOUND",
+  "RELATION_RESTRICTED"
+]);
+
+type RelationTarget = { $ref: string } & Record<string, unknown>;
+
+/** One DataFn mutation of a single record, as a table's `mutate` takes it. */
+export type NoteMutation = {
+  operation: string;
+  id: string;
+  record?: Record<string, unknown>;
+  relations?: Record<string, RelationTarget[]>;
+  context?: unknown;
+  system?: boolean;
+  debounceKey?: string;
+  /** Set when the save may wait for more typing; otherwise it is sent at once. */
+  debounceMs?: number;
+};
+
+type HeldMutation = Omit<NoteMutation, "debounceKey" | "debounceMs"> & {
+  resource: Resource;
+};
+
+type Waiter = {
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+};
+
+type HeldSave = {
+  mutation: HeldMutation;
+  waiters: Waiter[];
+  isRetry: boolean;
+};
+
+type SaveOutcome = { ok: true } | { ok: false; error: unknown };
+
+/** `failing` lasts from a refused save until the server confirms a later one. */
+export type HeldSavesState = "saved" | "saving" | "failing";
+
+const state = writable<HeldSavesState>("saved");
+
+/** Whether every held save is confirmed by the server, for views that show it. */
+export const heldSavesState: Readable<HeldSavesState> = {
+  subscribe: state.subscribe
+};
+
+let pending: HeldSave[] = [];
+let inFlight: HeldSave[] = [];
+let namespace: string | undefined;
+let heldSince = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let failedAttempts = 0;
+let sending = Promise.resolve();
+let isFlushRequested = false;
+let isInstalled = false;
+
+/**
+ * Whether changes are held here rather than by DataFn: without offline storage,
+ * and until the changes held so far are saved.
+ */
+export function isHoldingSaves() {
+  return (
+    get(openDatafnRuntime)?.mode === "sync-direct" ||
+    pending.length > 0 ||
+    inFlight.length > 0
+  );
+}
+
+/**
+ * Saves a change of a note, title or property. Without offline storage DataFn
+ * sends every change at once and drops the ones the server refuses, so here
+ * they are held, combined with the other waiting changes into one request, and
+ * sent again until the server confirms them. The promise settles then, or when
+ * the server turns the change down for good. With offline storage DataFn does
+ * all of this itself and the change goes straight to it.
+ */
+export async function saveNoteMutation(
+  resource: Resource,
+  mutation: NoteMutation
+): Promise<unknown> {
+  if (!isHoldingSaves()) return datafn.table(resource).mutate(mutation);
+  return hold(resource, mutation);
+}
+
+/** {@link saveNoteMutation} for several changes that belong together. */
+export async function saveNoteMutations(
+  resource: Resource,
+  mutations: NoteMutation[]
+): Promise<unknown> {
+  if (!isHoldingSaves()) return datafn.table(resource).mutate(mutations);
+  return Promise.all(mutations.map((mutation) => hold(resource, mutation)));
+}
+
+/**
+ * Sends the waiting changes now, such as when a note closes. While saves are
+ * being refused they keep waiting for the next attempt.
+ */
+export function flushHeldSaves() {
+  if (isFailing()) return;
+  requestSend();
+}
+
+/** Lays the changes the server may not have yet over records read from it. */
+export type HeldChanges = {
+  apply<T extends { id: unknown }>(record: T): T;
+  /** The blocks among `ids` whose creation is not saved yet. */
+  unsavedBlocks(ids: string[]): Record<string, unknown>[];
+};
+
+/**
+ * Call before reading notes: sends the waiting changes first, and returns the
+ * ones that may still be missing from the answer. Without them a note reopened
+ * while its saves are refused would show, and then save, its older text.
+ */
+export async function prepareNoteRead(): Promise<HeldChanges> {
+  const before: HeldSave[] = [];
+  if (isHoldingSaves()) {
+    flushHeldSaves();
+    await untilSendSettles();
+    [...inFlight, ...pending].forEach((save) => combine(before, save));
+  }
+  const resolveChanges = () => {
+    const changes = [...before];
+    [...inFlight, ...pending].forEach((save) => combine(changes, save));
+    return changes.map((save) => save.mutation);
+  };
+  return {
+    apply(record) {
+      return resolveChanges()
+        .filter((change) => change.id === String(record.id))
+        .reduce(applyChange, record);
+    },
+    unsavedBlocks(ids) {
+      return resolveChanges().flatMap((change) =>
+        change.operation === "insert" && ids.includes(change.id)
+          ? [{ ...change.record }]
+          : []
+      );
+    }
+  };
+}
+
+function applyChange<T extends { id: unknown }>(
+  record: T,
+  change: HeldMutation
+): T {
+  const next: T = { ...record, ...change.record };
+  const targets = change.relations?.propertyValues;
+  if (!targets) return next;
+  const refs = new Set(targets.map((target) => target.$ref));
+  const values = (record as { propertyValues?: { id: unknown }[] })
+    .propertyValues;
+  return {
+    ...next,
+    propertyValues: [
+      ...(values ?? []).filter((value) => !refs.has(String(value.id))),
+      ...targets.map(({ $ref, ...value }) => ({ ...value, id: $ref }))
+    ]
+  };
+}
+
+function isFailing() {
+  return failedAttempts > 0;
+}
+
+function hold(resource: Resource, input: NoteMutation) {
+  install();
+  namespace = get(openDatafnRuntime)?.namespace ?? namespace;
+  const { debounceKey: _key, debounceMs, ...mutation } = input;
+  return new Promise<unknown>((resolve, reject) => {
+    if (pending.length === 0) heldSince = Date.now();
+    const isChanged = combine(pending, {
+      mutation: { ...mutation, resource },
+      waiters: [{ resolve, reject }],
+      isRetry: false
+    });
+    publishState();
+    if (!debounceMs) {
+      flushHeldSaves();
+      return;
+    }
+    if (isChanged) scheduleHeldSend();
+  });
+}
+
+function scheduleHeldSend() {
+  if (isFailing()) return;
+  const longest = heldSince + HELD_SAVE_MAX_DELAY_MS - Date.now();
+  schedule(Math.min(HELD_SAVE_DELAY_MS, Math.max(0, longest)));
+}
+
+function schedule(delay: number) {
+  clearTimeout(timer);
+  timer = setTimeout(requestSend, delay);
+}
+
+/**
+ * Adds a newer save to a list, into the waiting save of the same record when
+ * there is one, with the newer values winning. Saves of one record keep their
+ * order around any change they cannot be folded into, such as a deletion.
+ * Returns whether the list now holds other values than before.
+ */
+function combine(list: HeldSave[], next: HeldSave) {
+  for (let index = list.length - 1; index >= 0; index--) {
+    const older = list[index];
+    if (
+      older.mutation.id !== next.mutation.id ||
+      older.mutation.resource !== next.mutation.resource
+    ) {
+      continue;
+    }
+    const mutation = foldMutations(older.mutation, next.mutation);
+    if (mutation) {
+      const isChanged = !compareObjects(older.mutation, mutation);
+      list[index] = {
+        mutation,
+        waiters: [...older.waiters, ...next.waiters],
+        isRetry: older.isRetry || next.isRetry
+      };
+      return isChanged;
+    }
+    if (!["merge", "relate"].includes(older.mutation.operation)) break;
+  }
+  list.push(next);
+  return true;
+}
+
+function foldMutations(
+  older: HeldMutation,
+  newer: HeldMutation
+): HeldMutation | undefined {
+  const isMergeInto =
+    newer.operation === "merge" &&
+    (older.operation === "merge" || older.operation === "insert");
+  const isRelate =
+    newer.operation === "relate" && older.operation === "relate";
+  if (!isMergeInto && !isRelate) return undefined;
+  const folded = { ...older };
+  if (newer.context !== undefined) folded.context = newer.context;
+  if (!newer.system) delete folded.system;
+  if (isMergeInto) folded.record = { ...older.record, ...newer.record };
+  if (isRelate) {
+    folded.relations = { ...older.relations };
+    for (const [name, targets] of Object.entries(newer.relations ?? {})) {
+      const refs = new Set(targets.map((target) => target.$ref));
+      const kept = (older.relations?.[name] ?? []).filter(
+        (target) => !refs.has(target.$ref)
+      );
+      folded.relations[name] = [...kept, ...targets];
+    }
+  }
+  return folded;
+}
+
+function requestSend() {
+  if (inFlight.length > 0) {
+    isFlushRequested = true;
+    return;
+  }
+  sending = sendPending();
+}
+
+/**
+ * Sends everything that waits as one request. Only one request is under way at
+ * a time, and changes it could not save go back under the newer ones, so an
+ * earlier attempt never overwrites a later edit.
+ */
+async function sendPending() {
+  clearTimeout(timer);
+  isFlushRequested = false;
+  if (pending.length === 0) return;
+  if (get(openDatafnRuntime)?.namespace !== namespace) return;
+  const batch = pending.slice(0, MAX_CHANGES_PER_REQUEST);
+  const sentNamespace = namespace;
+  inFlight = batch;
+  pending = pending.slice(MAX_CHANGES_PER_REQUEST);
+  isFlushRequested = pending.length > 0;
+  const outcomes = await sendBatch(batch);
+  if (namespace !== sentNamespace || inFlight !== batch) return;
+  inFlight = [];
+  settleBatch(batch, outcomes);
+}
+
+function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
+  const unsaved: HeldSave[] = [];
+  let retryError: unknown;
+  let shouldRetry = false;
+  let isAnyRefused = false;
+  batch.forEach((save, index) => {
+    const outcome = outcomes[index];
+    if (outcome.ok) {
+      save.waiters.forEach((waiter) => waiter.resolve(undefined));
+      return;
+    }
+    if (isAlreadyInserted(save, outcome.error)) {
+      unsaved.push({
+        ...save,
+        mutation: { ...save.mutation, operation: "merge" }
+      });
+      return;
+    }
+    if (isPermanentError(outcome.error)) {
+      isAnyRefused = true;
+      logger.error({ at: "heldNoteSaves.refused", error: outcome.error });
+      const reported = new ReportedSaveError("The change was refused");
+      save.waiters.forEach((waiter) => waiter.reject(reported));
+      return;
+    }
+    retryError = outcome.error;
+    shouldRetry = true;
+    unsaved.push({ ...save, isRetry: true });
+  });
+  if (isAnyRefused) toasts.error("Some changes could not be saved");
+  if (unsaved.length > 0) {
+    const newer = pending;
+    pending = unsaved;
+    newer.forEach((save) => combine(pending, save));
+  }
+  if (shouldRetry) {
+    failedAttempts += 1;
+    schedule(resolveRetryDelay(retryError, failedAttempts));
+  } else {
+    failedAttempts = 0;
+    if (unsaved.length > 0 || isFlushRequested) schedule(0);
+    else if (pending.length > 0) scheduleHeldSend();
+  }
+  publishState();
+}
+
+/**
+ * An insert sent again after a lost answer may already be stored; it then only
+ * needs the changes made since.
+ */
+function isAlreadyInserted(save: HeldSave, error: unknown) {
+  const { code, path } = (error ?? {}) as { code?: unknown; path?: unknown };
+  return (
+    save.isRetry &&
+    save.mutation.operation === "insert" &&
+    code === "CONFLICT" &&
+    path === "id"
+  );
+}
+
+function isPermanentError(error: unknown) {
+  return PERMANENT_ERROR_CODES.has(
+    String((error as { code?: unknown } | null | undefined)?.code)
+  );
+}
+
+async function sendBatch(batch: HeldSave[]): Promise<SaveOutcome[]> {
+  try {
+    const result = await mutate(batch);
+    return batch.map((_, index) =>
+      resolveOutcome(Array.isArray(result) ? result[index] : result)
+    );
+  } catch (error) {
+    if (batch.length === 1 || !isPermanentError(error)) {
+      return batch.map(() => ({ ok: false, error }));
+    }
+    const outcomes: SaveOutcome[] = [];
+    for (const save of batch) outcomes.push(...(await sendBatch([save])));
+    return outcomes;
+  }
+}
+
+function mutate(batch: HeldSave[]) {
+  return datafn.mutate(
+    batch.map(({ mutation }) => ({
+      ...mutation,
+      version: datafn.table(mutation.resource).version
+    }))
+  );
+}
+
+function resolveOutcome(result: unknown): SaveOutcome {
+  const value = result as
+    | { ok?: unknown; error?: unknown; errors?: unknown[] }
+    | null
+    | undefined;
+  if (value && value.ok !== false) return { ok: true };
+  return { ok: false, error: value?.error ?? value?.errors?.[0] };
+}
+
+function publishState() {
+  const next: HeldSavesState = isFailing()
+    ? "failing"
+    : pending.length > 0 || inFlight.length > 0
+      ? "saving"
+      : "saved";
+  state.set(next);
+  if (next === "failing") {
+    toasts.trigger({
+      id: FAILED_TOAST_ID,
+      type: AlertType.ERROR,
+      message: "Changes not saved yet. Trying again...",
+      isNonDismissable: true,
+      isPersistent: true
+    });
+  } else {
+    toasts.dismiss(FAILED_TOAST_ID);
+  }
+}
+
+/** Waits until every save is confirmed or the current attempt is refused. */
+async function untilSendSettles() {
+  while (inFlight.length > 0) {
+    await sending;
+    if (isFailing()) return;
+    if (isFlushRequested) requestSend();
+  }
+}
+
+async function sendBeforeRuntimeCloses() {
+  flushHeldSaves();
+  await untilSendSettles();
+}
+
+/** Drops what belongs to an account that is no longer open. */
+function discard() {
+  const dropped = [...inFlight, ...pending];
+  pending = [];
+  inFlight = [];
+  failedAttempts = 0;
+  isFlushRequested = false;
+  clearTimeout(timer);
+  const error = new ReportedSaveError("The account changed");
+  dropped.forEach((save) =>
+    save.waiters.forEach((waiter) => waiter.reject(error))
+  );
+  publishState();
+}
+
+function onRuntimeChange(runtime: { namespace: string } | null) {
+  if (pending.length === 0 && inFlight.length === 0) return;
+  if (!runtime) {
+    clearTimeout(timer);
+    toasts.dismiss(FAILED_TOAST_ID);
+    return;
+  }
+  if (runtime.namespace !== namespace) {
+    discard();
+    return;
+  }
+  schedule(0);
+}
+
+function install() {
+  if (isInstalled) return;
+  isInstalled = true;
+  openDatafnRuntime.subscribe(onRuntimeChange);
+  onBeforeDatafnClose(sendBeforeRuntimeCloses);
+  if (typeof window === "undefined") return;
+  document.addEventListener("focusout", flushHeldSaves);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushHeldSaves();
+  });
+  window.addEventListener("pagehide", flushHeldSaves);
+  window.addEventListener("beforeunload", (event) => {
+    if (isFailing() || (pending.length > 0 && inFlight.length > 0)) {
+      event.preventDefault();
+    }
+  });
+}

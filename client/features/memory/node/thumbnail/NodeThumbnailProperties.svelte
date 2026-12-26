@@ -9,7 +9,8 @@
   import PropertyItem from "@nucleum/features/collections/properties/PropertyItem.svelte";
   import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import type { INodePropertyValue } from "@nucleum/features/memory/node/node.type";
-  import { datafn } from "@nucleum/datafn/datafn.store";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
   let {
     values = [],
     properties = [],
@@ -29,7 +30,7 @@
       value
     };
     values = [...values, newValue];
-    await datafn.node.mutate({
+    await saveNoteMutation(Resource.node, {
       operation: "relate",
       id: nodeId,
       relations: {
@@ -43,7 +44,7 @@
       },
       debounceKey: "property" + id.toString(),
       debounceMs: 1500
-    } as any);
+    });
   }
 </script>
 

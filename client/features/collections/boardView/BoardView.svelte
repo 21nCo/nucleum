@@ -28,6 +28,7 @@
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     collection,
@@ -97,7 +98,7 @@
     if (!isChangesPresent) return;
     const resourceType = determineResourceType(itemId);
     if (resourceType === Resource.unknown) return;
-    await datafn.table(resourceType).mutate({
+    await saveNoteMutation(resourceType, {
       operation: "relate",
       id: itemId,
       relations: {

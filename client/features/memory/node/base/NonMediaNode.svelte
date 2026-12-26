@@ -15,6 +15,7 @@
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+  import { isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
   import NodeRightPane from "@nucleum/features/memory/node/rightPanel/NodeRightPane.svelte";
   import NodeTitleBreadcrumbs from "@nucleum/features/memory/node/title/NodeTitleBreadcrumbs.svelte";
   import NodeContent from "@nucleum/features/memory/node/content/NodeContent.svelte";
@@ -149,7 +150,21 @@
 
   /** Saves the title as typed; a cleared title saves empty and shows the placeholder. */
   async function onLabelChange(e: any) {
-    await node.modify({ label: ($node.label ?? "").trim() });
+    await node.modify(
+      { label: ($node.label ?? "").trim() },
+      { isDebounced: true }
+    );
+  }
+
+  /** Holds the title from the first keystroke, so leaving the field saves it. */
+  function onLabelInput(e: CustomEvent<string | undefined>) {
+    if (!isHoldingSaves()) return;
+    node
+      .modify(
+        { label: (e.detail ?? "").trim() },
+        { isDebounced: true, isPreventBackPropagation: true }
+      )
+      .catch(() => undefined);
   }
 
   async function onViewSwitch(e: CustomEvent<NodeView>) {
@@ -347,6 +362,7 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
+                              onChange={onLabelInput}
                               onDebouncedChange={onLabelChange}
                               onKeydown={(e) => {
                                 const event = e.detail;

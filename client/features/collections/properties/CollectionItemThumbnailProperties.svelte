@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { datafn } from "@nucleum/datafn/datafn.store";
+  import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
   import {
     determineResourceType,
     isSameResource,
@@ -48,7 +48,7 @@
     values = [...values, property];
     const resourceType = determineResourceType(item.id);
     if (resourceType === Resource.unknown) return;
-    await datafn.table(resourceType).mutate({
+    await saveNoteMutation(resourceType, {
       operation: "relate",
       id: item.id.toString(),
       relations: {

@@ -2,7 +2,7 @@
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
-  import { combineSignals, time } from "@datafn/client";
+  import { time } from "@datafn/client";
   import { Resource } from "@nucleum/datafn/resource.enum";
   import { type IRecordId } from "@nucleum/schema/legacy/data.type";
   import { formatSeconds } from "@21n/ui/elements/time/duration-format";
@@ -17,7 +17,7 @@
     determineResourceType,
     resolveProductResources
   } from "@nucleum/datafn/resource.utils";
-  import { rootNodeTypeList } from "@nucleum/features/memory/node/node.type";
+  import { createDayActivitySignal } from "@nucleum/features/calendar/column/day-activity";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore, toSvelteStore } from "@datafn/svelte";
   import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
@@ -81,22 +81,13 @@
       { initialData: [] }
     );
   });
-  const createdActivityStore = $derived.by(() => {
+  const dayActivityStore = $derived.by(() => {
     const day = dayDate;
+    const resources = resolveCreatedActivityResources();
     return toSvelteStore(
-      signalWhileVisible(() => createCreatedActivitySignal(day), {
+      signalWhileVisible(() => createDayActivitySignal(resources, day), {
         isVisible,
-        resources: resolveCreatedActivityResources()
-      }),
-      { initialData: [] }
-    );
-  });
-  const deletedActivityStore = $derived.by(() => {
-    const day = dayDate;
-    return toSvelteStore(
-      signalWhileVisible(() => createDeletedActivitySignal(day), {
-        isVisible,
-        resources: resolveCreatedActivityResources()
+        resources
       }),
       { initialData: [] }
     );
@@ -166,10 +157,19 @@
       resourceId: log.resourceId
     }))
   );
+  const dayActivityLogs = $derived.by(() =>
+    $dayActivityStore.data.map(({ action, resource, record }) => ({
+      action,
+      resourceLabel: resolveResourceRecordLabel(resource, record),
+      timestamp: new Date(
+        (action === "Created" ? record.createdAt : record.trashedAt) ?? NaN
+      ),
+      resourceId: record.id
+    }))
+  );
   const logs = $derived.by(() =>
     [
-      ...$createdActivityStore.data,
-      ...$deletedActivityStore.data,
+      ...dayActivityLogs,
       ...accessLogs,
       ...focusLogs
     ].sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
@@ -179,64 +179,9 @@
       $accessLogStore.refreshing ||
       $focusSessionStore.loading ||
       $focusSessionStore.refreshing ||
-      $createdActivityStore.loading ||
-      $createdActivityStore.refreshing ||
-      $deletedActivityStore.loading ||
-      $deletedActivityStore.refreshing
+      $dayActivityStore.loading ||
+      $dayActivityStore.refreshing
   );
-
-  function createCreatedActivitySignal(date: Date) {
-    const resources = resolveCreatedActivityResources();
-    const signals = resources.map((resource) =>
-      datafn.table(resource).signal({
-        select: ["id", "label", "event", "createdAt", "contentType"],
-        filters: resolveCreatedActivityFilters(resource),
-        temporal: time.day("createdAt", date),
-        sort: ["-createdAt"],
-        limit: 200
-      })
-    );
-    return combineSignals(signals, () =>
-      signals.flatMap((signal, index) => {
-        const resource = resources[index];
-        const records = signal.get();
-        if (!Array.isArray(records)) return [];
-        return records.map((record: any) => ({
-          action: "Created",
-          resourceLabel: resolveCreatedResourceLabel(resource, record),
-          timestamp: new Date(record.createdAt),
-          resourceId: record.id
-        }));
-      })
-    );
-  }
-
-  function createDeletedActivitySignal(date: Date) {
-    const resources = resolveCreatedActivityResources();
-    const signals = resources.map((resource) =>
-      datafn.table(resource).signal({
-        select: ["id", "label", "event", "trashedAt", "contentType"],
-        filters: resolveCreatedActivityFilters(resource),
-        metadata: { includeTrashed: true },
-        temporal: time.day("trashedAt", date),
-        sort: ["-trashedAt"],
-        limit: 200
-      })
-    );
-    return combineSignals(signals, () =>
-      signals.flatMap((signal, index) => {
-        const resource = resources[index];
-        const records = signal.get();
-        if (!Array.isArray(records)) return [];
-        return records.map((record: any) => ({
-          action: "Deleted",
-          resourceLabel: resolveCreatedResourceLabel(resource, record),
-          timestamp: new Date(record.trashedAt),
-          resourceId: record.id
-        }));
-      })
-    );
-  }
 
   function resolveAccessLogResourceIds(logs: AccessLogRecord[]) {
     return Array.from(
@@ -279,22 +224,9 @@
     );
   }
 
-  function resolveCreatedActivityFilters(resource: Resource) {
-    if (resource !== Resource.node) return undefined;
-    return {
-      contentType: { $in: [...rootNodeTypeList] },
-      metaType: { $is_empty: true },
-      creationContext: { $is_empty: true }
-    };
-  }
-
   function resolveAccessLogAction(action?: string) {
     if (action === "open") return "Opened";
     return action ?? "Opened";
-  }
-
-  function resolveCreatedResourceLabel(resource: Resource, record: any) {
-    return resolveResourceRecordLabel(resource, record);
   }
 
   function resolveResourceRecordLabel(

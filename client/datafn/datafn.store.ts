@@ -50,6 +50,7 @@ import {
   disposeNucleumDatafnSearchProvider
 } from "./search-provider";
 import { generateDatafnId } from "./record-id";
+import { openDatafnRuntime, runBeforeDatafnClose } from "./runtime-lifecycle";
 import {
   readRemoteDatafnE2eeSettings,
   writeRemoteDatafnE2eeSettings,
@@ -111,6 +112,8 @@ const CHANGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const runtimeStore = writable<NucleumDatafnRuntime | null>(null);
 
 export const datafnRuntime = runtimeStore;
+
+runtimeStore.subscribe((runtime) => openDatafnRuntime.set(runtime));
 
 export const nucleumDatafnStatus = writable<NucleumDatafnStatus>(initialStatus);
 
@@ -404,6 +407,7 @@ export async function initializeNucleumDatafn(
       if (get(runtimeStore) === runtime) {
         clearNucleumDatafnStatusBinding();
       }
+      await runBeforeDatafnClose();
       await flushNucleumDatafnMutations();
       stopNucleumDatafnSync();
       await closeNucleumDatafnRuntimeStorage(storage);

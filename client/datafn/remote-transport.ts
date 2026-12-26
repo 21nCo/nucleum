@@ -6,6 +6,7 @@ import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/accoun
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { fetchThroughPageClose } from "./page-close-fetch";
 
 const PAGE_LIST_ID = `kv:${Resource.navigatorHistory}`;
 
@@ -25,10 +26,12 @@ function isPageListSave(input: RequestInfo | URL, body: unknown) {
 /** Sends DataFn requests, a save of the page list with `account` in its header. */
 function createAccountFetch(account: string): typeof fetch {
   return (input, init) => {
-    if (!isPageListSave(input, init?.body)) return fetch(input, init);
+    if (!isPageListSave(input, init?.body)) {
+      return fetchThroughPageClose(input, init);
+    }
     const headers = new Headers(init?.headers);
     headers.set("x-nucleum-account", account);
-    return fetch(input, { ...init, headers });
+    return fetchThroughPageClose(input, { ...init, headers });
   };
 }
 
@@ -43,12 +46,14 @@ export async function createNucleumDatafnHttpOptions(
   } = {}
 ): Promise<DatafnHttpTransportOptions> {
   return {
+    fetch: input.account
+      ? createAccountFetch(input.account)
+      : fetchThroughPageClose,
     auth: await createNucleumAuthFnTransportAuth({
       plugins: input.publicLinkToken
         ? [createDatafnPublicLinkAuthPlugin(input.publicLinkToken)]
         : []
     }),
-    ...(input.account && { fetch: createAccountFetch(input.account) }),
     onError: ({ endpoint, status, result }) => {
       if (isAccountMismatch((result as { error?: unknown } | null)?.error))
         return;

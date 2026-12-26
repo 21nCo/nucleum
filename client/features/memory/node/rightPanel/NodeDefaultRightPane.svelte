@@ -73,7 +73,7 @@
   function onNotesChange(e: CustomEvent<string | undefined>) {
     if (isClosed || isNotesReadOnly) return;
     _notes = e.detail ?? "";
-    node.modify({ notes: _notes });
+    node.modify({ notes: _notes }, { isDebounced: true });
   }
 
   /** Saves a side note typed here that its delayed save has not sent yet. */

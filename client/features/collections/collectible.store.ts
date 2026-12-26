@@ -17,6 +17,7 @@ import {
 } from "@nucleum/features/collections/collection.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { saveNoteMutation } from "@nucleum/features/memory/node/held-note-saves";
 import type {
   IActiveResource,
   IResource
@@ -184,7 +185,7 @@ export class CollectibleStore<
     }));
     const resourceType = determineResourceType(resource.id);
     if (resourceType === Resource.unknown) return undefined;
-    return datafn.table(resourceType).mutate({
+    return saveNoteMutation(resourceType, {
       operation: "relate",
       id: resource.id.toString(),
       relations: {

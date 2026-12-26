@@ -13,6 +13,7 @@
   } from "@nucleum/shell/navigation/navigation";
 
   import { ActiveNodeStore } from "@nucleum/features/memory/node/node.store";
+  import { flushHeldSaves } from "@nucleum/features/memory/node/held-note-saves";
   import {
     AccessMode,
     ResourceAccessPoint
@@ -261,6 +262,7 @@
   });
 
   onDestroy(() => {
+    flushHeldSaves();
     releaseDnDPage?.();
   });
 

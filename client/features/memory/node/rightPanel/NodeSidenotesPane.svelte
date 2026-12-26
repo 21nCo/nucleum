@@ -28,7 +28,7 @@
   function onChange(event: CustomEvent<string | undefined>) {
     if (isReadOnly) return;
     notesContent = event.detail ?? "";
-    node.modify({ notes: notesContent });
+    node.modify({ notes: notesContent }, { isDebounced: true });
   }
 </script>
 

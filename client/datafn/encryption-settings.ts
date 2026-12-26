@@ -15,6 +15,7 @@ import {
 } from "@nucleum/datafn/datafnE2ee.store";
 
 import { generateDatafnId } from "./record-id";
+import { isRateLimitError, resolveRetryDelay } from "./rate-limit";
 import { compareObjects } from "@21n/shared-utils/obj.utils";
 
 type RemoteE2eeMetadataContext = {
@@ -63,7 +64,30 @@ function requestDatafnE2eePassword(message: string) {
   return password;
 }
 
-/** Reads encryption metadata through a temporary metadata client and always disposes it. */
+/**
+ * Reads the encryption settings, waiting and asking again for as long as the
+ * server refuses the read over its rate limit. Any other error is thrown.
+ */
+async function readSettingsPastRateLimit(
+  metadataClient: ReturnType<typeof createRemoteE2eeMetadataClient>
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await metadataClient.kv.get<NucleumDatafnE2eeSettings>(
+        DATAFN_E2EE_KV_KEY
+      );
+    } catch (error) {
+      if (!isRateLimitError(error)) throw error;
+      const delay = resolveRetryDelay(error, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+
+/**
+ * Reads encryption metadata through a temporary metadata client and always
+ * disposes it. A read refused over the rate limit is waited out.
+ */
 export async function readRemoteDatafnE2eeSettings(input: {
   dapId: string;
   namespace: string;
@@ -75,10 +99,7 @@ export async function readRemoteDatafnE2eeSettings(input: {
     clientId: input.dapId
   });
   try {
-    const settings =
-      await metadataClient.kv.get<NucleumDatafnE2eeSettings>(
-        DATAFN_E2EE_KV_KEY
-      );
+    const settings = await readSettingsPastRateLimit(metadataClient);
     return isDatafnE2eeSettings(settings) ? settings : null;
   } finally {
     await metadataClient.destroy();
