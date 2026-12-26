@@ -3,7 +3,12 @@ import { fileURLToPath } from "node:url";
 import { createDatafnServer, drainCommitEvents } from "@datafn/server";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { withSyncWriteChecks } from "../app.js";
-import { createFileDeletionEvents, FILE_DELETION_EVENT_TYPE, FILE_DELETIONS_MODEL } from "../datafn/file-deletions.js";
+import {
+  countPendingFileDeletionEvents,
+  createFileDeletionEvents,
+  FILE_DELETION_EVENT_TYPE,
+  FILE_DELETIONS_MODEL
+} from "../datafn/file-deletions.js";
 import { createNodeSyncDatabase } from "../db/datafn-node.js";
 import { startDatafnStorageServer, type DatafnStorageContext } from "./datafn-storage.js";
 import { startDisposablePostgres } from "./disposable-postgres.js";
@@ -21,10 +26,14 @@ import {
  * migrations on a disposable PostgreSQL: an event is stored only with a
  * committed permanent delete, once per record however often or from however
  * many servers it is attempted, never without its event, and one without an
- * ownership mapping stays pending until a later drain can decide it. The
- * servers use the wrapped adapter of the account service, on a database that
- * defaults to repeatable read, so competing deletes need the isolation level
- * DataFn asks for.
+ * ownership mapping stays pending until a later drain can decide it. A file
+ * replaced in the request that deletes its record gets its own event, also
+ * when the record had it before the request, and when only a retry of that
+ * request, or of its deletion alone, can delete the record. A deletion its
+ * guard refuses leaves nothing for a later one. The servers use the
+ * wrapped adapter of the account service, on a database that defaults to
+ * repeatable read, so competing deletes need the isolation level DataFn asks
+ * for.
  */
 const actor = "test-owner";
 const namespace = `user:${actor}`;
@@ -139,6 +148,93 @@ try {
     assert.equal(delivered.at(-1), unmapped);
     assert.deepEqual(await storedFileEvents(first.adapter), []);
     console.log("missing mapping: the event stays pending and a later drain settles it");
+
+    const replacing = (id: string) => [
+      insertTestFile(id, `object_${id}`),
+      fileTestMutation("merge", id, { fileId: `replacement_${id}` }),
+      fileTestMutation("delete", id)
+    ];
+    const owedFiles = async (id: string) =>
+      (await eventsFor(id)).map(({ payload }) => (payload as { fileId: string }).fileId).sort();
+    const bothFiles = (id: string) => [`object_${id}`, `replacement_${id}`];
+    const replacedAtOnce = "file:replaced-at-once";
+    const steps = replacing(replacedAtOnce).map((mutation) => ({ mutation }));
+    assert.equal((await postAs(server, actor, "transact", { atomic: true, steps })).status, 200);
+    assert.deepEqual(await owedFiles(replacedAtOnce), bothFiles(replacedAtOnce));
+    const replacedOnRetry = "file:replaced-on-retry";
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${replacedOnRetry}');`);
+    const push = { clientId: "file-deletion-events-test", mutations: replacing(replacedOnRetry) };
+    await postAs(server, actor, "push", push);
+    assert.equal(recordCount(replacedOnRetry), "1");
+    assert.equal(postgres.sql("postgres", `SELECT file_id FROM file WHERE id = '${replacedOnRetry}';`), `replacement_${replacedOnRetry}`);
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    assert.equal((await postAs(competing, actor, "push", push)).status, 200);
+    assert.equal(recordCount(replacedOnRetry), "0");
+    assert.deepEqual(await owedFiles(replacedOnRetry), bothFiles(replacedOnRetry));
+    for (const [storedBefore, resent] of [["file:stored-before", 0], ["file:delete-resent", 1]] as const) {
+      await insert(storedBefore);
+      postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${storedBefore}');`);
+      const mutations = [
+        fileTestMutation("merge", storedBefore, { fileId: `replacement_${storedBefore}` }),
+        fileTestMutation("delete", storedBefore)
+      ];
+      const clientId = "file-deletion-events-test";
+      await postAs(server, actor, "push", { clientId, mutations });
+      assert.equal(recordCount(storedBefore), "1");
+      assert.equal(postgres.sql("postgres", `SELECT file_id FROM file WHERE id = '${storedBefore}';`), `replacement_${storedBefore}`);
+      assert.deepEqual(await owedFiles(storedBefore), []);
+      postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+      const retry = { clientId, mutations: mutations.slice(resent) };
+      assert.equal((await postAs(competing, actor, "push", retry)).status, 200);
+      assert.equal(recordCount(storedBefore), "0");
+      assert.deepEqual(await owedFiles(storedBefore), bothFiles(storedBefore));
+    }
+    const keptRows = () => postgres.sql("postgres", "SELECT count(*) FROM __datafn_idempotency WHERE id LIKE 'nucleum-replaced-files:%';");
+    assert.equal(keptRows(), "0");
+    console.log("replaced file: each file of the request gets one event, also when the delete is retried");
+
+    const guarded = "file:guarded";
+    await insert(guarded);
+    await postAs(server, actor, "mutation", [
+      fileTestMutation("merge", guarded, { fileId: `replacement_${guarded}` }),
+      { ...fileTestMutation("delete", guarded), if: { name: "other.png" } }
+    ]);
+    assert.equal(recordCount(guarded), "1");
+    assert.equal(keptRows(), "0");
+    await postAs(competing, actor, "mutation", fileTestMutation("delete", guarded));
+    assert.deepEqual(await owedFiles(guarded), [`replacement_${guarded}`]);
+    console.log("refused delete: a later delete owes only the file the record has");
+
+    const retried = "file:guarded-retry";
+    await insert(retried);
+    const guardedDelete = { ...fileTestMutation("delete", retried), if: { name: "test.png" } };
+    const retryAtomically = () => postAs(competing, actor, "transact", { atomic: true, steps: [{ mutation: guardedDelete }] });
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${retried}');`);
+    await postAs(server, actor, "mutation", [fileTestMutation("merge", retried, { fileId: `replacement_${retried}` }), guardedDelete]);
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    await postAs(server, actor, "mutation", fileTestMutation("merge", retried, { name: "renamed.png" }));
+    await retryAtomically();
+    assert.equal(recordCount(retried), "1");
+    assert.equal(keptRows(), "1");
+    await postAs(server, actor, "mutation", fileTestMutation("merge", retried, { name: "test.png" }));
+    await retryAtomically();
+    assert.equal(recordCount(retried), "0");
+    assert.deepEqual(await owedFiles(retried), bothFiles(retried));
+    assert.equal(keptRows(), "0");
+    console.log("rolled-back retry: a guard that fails in a transact keeps the replaced file for the next retry");
+
+    const scoped = "file:scoped-token";
+    await insert(scoped);
+    const scopes = ["memotron:read", "memotron:write"];
+    const scopedResponse = await postAs(
+      server, actor, "mutation", fileTestMutation("delete", scoped), scopes, { "x-test-api-key": "yes" }
+    );
+    assert.equal(scopedResponse.status, 200);
+    assert.deepEqual((await eventsFor(scoped)).map(({ payload }) => payload), [{ fileId: `object_${scoped}`, principalId: null }]);
+    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 11, withoutAccount: 1 });
+    assert.equal(postgres.sql("postgres", `SELECT count(*) FROM __datafn_commit_events
+      WHERE type = '${FILE_DELETION_EVENT_TYPE}' AND payload::jsonb ->> 'principalId' IS NULL;`), "1");
+    console.log("app-scoped token: the event has no account and is counted apart");
   } finally {
     await Promise.allSettled(servers.map((target) => target.close()));
     await Promise.allSettled([first.close(), second.close()]);

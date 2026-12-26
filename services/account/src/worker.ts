@@ -21,7 +21,11 @@ import {
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
 import { runScheduledAccountPurges } from "./datafn/account-purges.js";
-import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
+import {
+  countPendingFileDeletionEvents,
+  isCommitDeletionMode,
+  readCommitDeletionSecrets
+} from "./datafn/file-deletions.js";
 import type { KvIdentityCheck } from "./datafn/server.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
@@ -98,7 +102,8 @@ export default {
 
   /**
    * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
-   * then the purges of deleted accounts, each attempted even when the other
+   * then the purges of deleted accounts, then in `commit` deletion mode the
+   * count of pending file deletion events; each is attempted even when another
    * fails.
    */
   async scheduled(
@@ -114,6 +119,15 @@ export default {
           await task(scope.services, scope.logger);
         } catch (error) {
           failures.push(error);
+        }
+      }
+      if (isCommitDeletionMode(env)) {
+        try {
+          const pending = await countPendingFileDeletionEvents(scope.syncDatabase());
+          scope.logger.info("nucleus account file deletion events pending", { ...pending });
+        } catch (error) {
+          failures.push(error);
+          scope.logger.error("nucleus account file deletion event count failed", { error });
         }
       }
       if (failures.length > 0) {
@@ -145,12 +159,23 @@ async function openWorkerScope(
     env: {}
   };
   await copyWorkerEnvToProcessEnv(env, globalProcess.process.env);
+  const commitEventValue = isCommitDeletionMode(env)
+    ? await readWorkerEnvValue("DATAFN_COMMIT_EVENT_SECRET", env.DATAFN_COMMIT_EVENT_SECRET)
+    : undefined;
+  const commitDeletionConfig = {
+    FILEFN_DELETION_MODE: env.FILEFN_DELETION_MODE,
+    DATAFN_COMMIT_EVENT_SECRET: commitEventValue
+  };
 
   const logger = createLogger();
   const database = createCloudflareDatabase(env);
   let syncDatabase:
     | ReturnType<typeof createCloudflareSyncDatabase>
     | undefined;
+  const openSyncDatabase = () => {
+    syncDatabase ??= createCloudflareSyncDatabase(env);
+    return syncDatabase.adapter;
+  };
   let fileDatabase: AccountFileDatabase | undefined;
   const fileDeferredWork = createFileDeferredWork(ctx, (error) => {
     logger.error("nucleus account deferred file work failed", { error });
@@ -167,10 +192,7 @@ async function openWorkerScope(
   const services = buildAccountServices({
     infra: {
       database: database.adapter,
-      syncDatabase: () => {
-        syncDatabase ??= createCloudflareSyncDatabase(env);
-        return syncDatabase.adapter;
-      },
+      syncDatabase: openSyncDatabase,
       syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
@@ -184,7 +206,7 @@ async function openWorkerScope(
         },
         storage: (regionId) => createAccountFileStorage(workerEnv, regionId),
         runtime: ctx ? fileDeferredWork.runtime : undefined,
-        commitDeletionSecrets: () => readCommitDeletionSecrets(workerEnv),
+        commitDeletionSecrets: () => readCommitDeletionSecrets(commitDeletionConfig),
         processing: () =>
           createQueuedFileProcessing({
             mode: readFileProcessingMode(env.FILEFN_PROCESSING_MODE),
@@ -224,6 +246,7 @@ async function openWorkerScope(
   return {
     services,
     logger,
+    syncDatabase: openSyncDatabase,
     close: () =>
       closeAfterDeferredWork({
         ctx,
@@ -242,6 +265,7 @@ async function copyWorkerEnvToProcessEnv(
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
     if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
+    if (key === "DATAFN_COMMIT_EVENT_SECRET" || key === "FILEFN_DELETION_MODE") continue;
     const resolved = readWorkerEnvValue(key, value);
     if (typeof resolved === "string") {
       target[key] = resolved;
