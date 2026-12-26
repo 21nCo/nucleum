@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AFB100000000000000001001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000001002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
+		AFB100000000000000002001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000002002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
 		AFA2AF148DF683F34D4961 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		AFA2CF977281C7133E7230 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		AFA298A683D4D3755BF890 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
@@ -217,6 +223,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA2CF977281C7133E7230 /* AuthFnClient in Frameworks */,
+				AFB100000000000000002001 /* BillFnClient in Frameworks */,
+				AFB100000000000000002002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,6 +234,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA2AF148DF683F34D4961 /* AuthFnClient in Frameworks */,
+				AFB100000000000000001001 /* BillFnClient in Frameworks */,
+				AFB100000000000000001002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -468,6 +480,9 @@
 			name = "Pointron for Mac";
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = "Pointron for Mac";
 			productReference = 2235B6B72B98B13300E72E5B /* Pointron.app */;
@@ -490,6 +505,9 @@
 			name = Pointron;
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = Pointron;
 			productReference = 22FFA8822AD3E45000103446 /* Pointron.app */;
@@ -695,8 +713,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/21nCo/super-functions.git";
 			requirement = {
-				branch = "SF-33";
-				kind = branch;
+				kind = revision;
+				revision = af909072e1aa25f392119c8e35b765a652fd1dcd;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -706,6 +724,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
 			productName = AuthFnClient;
+		};
+		AFB100000000000000000001 /* BillFnClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnClient;
+		};
+		AFB100000000000000000002 /* BillFnStoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnStoreKit;
+		};
+		AFB100000000000000000003 /* BillFnWebViewBridgeHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnWebViewBridgeHost;
 		};
 /* End XCSwiftPackageProductDependency section */
 

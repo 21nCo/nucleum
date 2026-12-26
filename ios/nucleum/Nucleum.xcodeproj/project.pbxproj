@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AFB100000000000000001001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000001002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
+		AFB100000000000000002001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000002002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
 		AFA2AD663BEECEA3FB9465 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		AFA27B478E17AD7553AEAD /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		0A06BF752E1D993200429B60 /* AIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A4678832DACFD080050BA98 /* AIService.swift */; };
@@ -75,7 +81,19 @@
 		228800F82B9C7462007CEC2F /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2203DA642B74C0460015509D /* Extensions.swift */; };
 		22A6193C2B7508A600742B70 /* BaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A6193B2B7508A600742B70 /* BaseView.swift */; };
 		22C602D32B81F05A00C5D5D2 /* CameraTestView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22C602D22B81F05A00C5D5D2 /* CameraTestView.swift */; };
+		AFB200000000000000000001 /* NucleumStoreKitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFB200000000000000000003 /* NucleumStoreKitTests.swift */; };
+		AFB200000000000000000002 /* Nucleum.storekit in Resources */ = {isa = PBXBuildFile; fileRef = AFB200000000000000000004 /* Nucleum.storekit */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		AFB200000000000000000006 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 2203DA472B74BEE30015509D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 2203DA4E2B74BEE30015509D;
+			remoteInfo = Nucleum;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		0A42F7952E1EAB39002DBB6C /* Embed Frameworks */ = {
@@ -157,6 +175,9 @@
 		22A6193B2B7508A600742B70 /* BaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BaseView.swift; sourceTree = "<group>"; };
 		22A6193D2B750DA900742B70 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		22C602D22B81F05A00C5D5D2 /* CameraTestView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTestView.swift; sourceTree = "<group>"; };
+		AFB200000000000000000003 /* NucleumStoreKitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NucleumStoreKitTests.swift; sourceTree = "<group>"; };
+		AFB200000000000000000004 /* Nucleum.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = Nucleum.storekit; sourceTree = "<group>"; };
+		AFB200000000000000000005 /* NucleumStoreKitTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NucleumStoreKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -165,6 +186,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA2AD663BEECEA3FB9465 /* AuthFnClient in Frameworks */,
+				AFB100000000000000001001 /* BillFnClient in Frameworks */,
+				AFB100000000000000001002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */,
 				0A4678742DACDBA50050BA98 /* whisper.xcframework in Frameworks */,
 				0AD92AE22D81A1C200E77E0F /* StoreKit.framework in Frameworks */,
 			);
@@ -175,6 +199,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA27B478E17AD7553AEAD /* AuthFnClient in Frameworks */,
+				AFB100000000000000002001 /* BillFnClient in Frameworks */,
+				AFB100000000000000002002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */,
 				0A42F7932E1EAB39002DBB6C /* whisper.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -209,6 +236,7 @@
 				228800ED2B9C739A007CEC2F /* www */,
 				2203DA512B74BEE30015509D /* Nucleum */,
 				228800DF2B9C732B007CEC2F /* Nucleum for Mac */,
+				AFB200000000000000000007 /* NucleumStoreKitTests */,
 				0AD92AE02D81A1C200E77E0F /* Frameworks */,
 				2203DA502B74BEE30015509D /* Products */,
 			);
@@ -219,6 +247,7 @@
 			children = (
 				2203DA4F2B74BEE30015509D /* Nucleum.app */,
 				228800DE2B9C732B007CEC2F /* Nucleum.app */,
+				AFB200000000000000000005 /* NucleumStoreKitTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -348,6 +377,15 @@
 			path = "Preview Content";
 			sourceTree = "<group>";
 		};
+		AFB200000000000000000007 /* NucleumStoreKitTests */ = {
+			isa = PBXGroup;
+			children = (
+				AFB200000000000000000003 /* NucleumStoreKitTests.swift */,
+				AFB200000000000000000004 /* Nucleum.storekit */,
+			);
+			path = NucleumStoreKitTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -367,6 +405,9 @@
 			name = Nucleum;
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = Nucleum;
 			productReference = 2203DA4F2B74BEE30015509D /* Nucleum.app */;
@@ -388,10 +429,30 @@
 			name = "Nucleum for Mac";
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = "Nucleum for Mac";
 			productReference = 228800DE2B9C732B007CEC2F /* Nucleum.app */;
 			productType = "com.apple.product-type.application";
+		};
+		AFB200000000000000000008 /* NucleumStoreKitTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AFB200000000000000000013 /* Build configuration list for PBXNativeTarget "NucleumStoreKitTests" */;
+			buildPhases = (
+				AFB200000000000000000009 /* Sources */,
+				AFB200000000000000000010 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AFB200000000000000000012 /* PBXTargetDependency */,
+			);
+			name = NucleumStoreKitTests;
+			productName = NucleumStoreKitTests;
+			productReference = AFB200000000000000000005 /* NucleumStoreKitTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -412,6 +473,10 @@
 					228800DD2B9C732B007CEC2F = {
 						CreatedOnToolsVersion = 15.3;
 					};
+					AFB200000000000000000008 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 2203DA4E2B74BEE30015509D;
+					};
 				};
 			};
 			buildConfigurationList = 2203DA4A2B74BEE30015509D /* Build configuration list for PBXProject "Nucleum" */;
@@ -429,6 +494,7 @@
 			targets = (
 				2203DA4E2B74BEE30015509D /* Nucleum */,
 				228800DD2B9C732B007CEC2F /* Nucleum for Mac */,
+				AFB200000000000000000008 /* NucleumStoreKitTests */,
 			);
 		};
 /* End PBXProject section */
@@ -455,6 +521,14 @@
 				228800EF2B9C739B007CEC2F /* www in Resources */,
 				228800E82B9C732E007CEC2F /* Preview Assets.xcassets in Resources */,
 				228800E52B9C732E007CEC2F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AFB200000000000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AFB200000000000000000002 /* Nucleum.storekit in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -526,15 +600,31 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AFB200000000000000000009 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AFB200000000000000000001 /* NucleumStoreKitTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AFB200000000000000000012 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 2203DA4E2B74BEE30015509D /* Nucleum */;
+			targetProxy = AFB200000000000000000006 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCRemoteSwiftPackageReference section */
 		AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/21nCo/super-functions.git";
 			requirement = {
-				branch = "SF-33";
-				kind = branch;
+				kind = revision;
+				revision = af909072e1aa25f392119c8e35b765a652fd1dcd;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -544,6 +634,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
 			productName = AuthFnClient;
+		};
+		AFB100000000000000000001 /* BillFnClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnClient;
+		};
+		AFB100000000000000000002 /* BillFnStoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnStoreKit;
+		};
+		AFB100000000000000000003 /* BillFnWebViewBridgeHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnWebViewBridgeHost;
 		};
 /* End XCSwiftPackageProductDependency section */
 
@@ -2088,6 +2193,42 @@
 			};
 			name = "Live Release";
 		};
+		AFB200000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = SAZVPX4CAA;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.nucleum.storekit-tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nucleum.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nucleum";
+			};
+			name = Debug;
+		};
+		AFB200000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = SAZVPX4CAA;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.nucleum.storekit-tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Nucleum.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Nucleum";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -2138,6 +2279,15 @@
 				AFC578B8A43DA09C98C23 /* Pre Release */,
 				AFC7575ED62C855D3B04B /* Live Debug */,
 				AFC77189A033D9CDF6E03 /* Live Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AFB200000000000000000013 /* Build configuration list for PBXNativeTarget "NucleumStoreKitTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AFB200000000000000000014 /* Debug */,
+				AFB200000000000000000015 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
