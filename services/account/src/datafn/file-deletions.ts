@@ -803,10 +803,15 @@ function keepFiles(trx: TransactionAdapter, request: FileDeletionRequest): Trans
     await addKeptFiles(trx, namespace, String(recordId), deletion.key, { files, guarded });
     request.kept.add(String(recordId));
   };
-  const stored = ({ model, where, namespace }: Parameters<TransactionAdapter['findOne']>[0]) =>
-    model === FILE_RESOURCE
-      ? trx.findOne<Record<string, unknown>>({ model, where, namespace })
-      : null;
+  /** Reads the file before a write when its predicates can match a record slated for deletion. */
+  const stored = ({ model, where, namespace }: Parameters<TransactionAdapter['findOne']>[0]) => {
+    if (model !== FILE_RESOURCE) return null;
+    if (where.every(({ connector }) => connector !== 'OR')) {
+      const id = where.find(({ field, operator }) => field === 'id' && operator === 'eq')?.value;
+      if (typeof id === 'string' && !request.deletes.has(id)) return null;
+    }
+    return trx.findOne<Record<string, unknown>>({ model, where, namespace });
+  };
   return withOverrides(trx, {
     create: async (params) => {
       await keep(params, params.data.id, [params.data.fileId]);

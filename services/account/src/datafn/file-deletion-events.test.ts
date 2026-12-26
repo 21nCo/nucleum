@@ -630,6 +630,18 @@ describe('file deletions in the account Worker', () => {
     await expect(fetchWith('commit', () => Promise.reject(new Error('Secrets Store unavailable')))).rejects.toThrow(/unavailable/);
   });
 
+  it('uses the current invocation when an earlier invocation had a commit event secret', async () => {
+    const readSecret = async () => TEST_COMMIT_EVENT_SECRET;
+    expect(await fetchWith('commit', readSecret)).toEqual([TEST_COMMIT_EVENT_SECRET]);
+    workerScope.inputs.length = 0;
+    const missing = await fetchWith('commit', async () => '');
+    expect(() => createFileDeletionEvents(missing!)).toThrow(/secret/);
+    workerScope.inputs.length = 0;
+    const unexpectedRead = vi.fn(readSecret);
+    expect(await fetchWith(undefined, unexpectedRead)).toBeUndefined();
+    expect(unexpectedRead).not.toHaveBeenCalled();
+  });
+
   it('logs the pending event count from the cron in commit mode only', async () => {
     const message = 'nucleus account file deletion events pending';
     await worker.scheduled({} as ScheduledController, workerEnv({}), ctx());

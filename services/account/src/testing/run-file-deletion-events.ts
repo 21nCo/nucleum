@@ -166,6 +166,7 @@ try {
     const push = { clientId: "file-deletion-events-test", mutations: replacing(replacedOnRetry) };
     await postAs(server, actor, "push", push);
     assert.equal(recordCount(replacedOnRetry), "1");
+    assert.equal(postgres.sql("postgres", `SELECT file_id FROM file WHERE id = '${replacedOnRetry}';`), `replacement_${replacedOnRetry}`);
     postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
     assert.equal((await postAs(competing, actor, "push", push)).status, 200);
     assert.equal(recordCount(replacedOnRetry), "0");
@@ -180,6 +181,7 @@ try {
       const clientId = "file-deletion-events-test";
       await postAs(server, actor, "push", { clientId, mutations });
       assert.equal(recordCount(storedBefore), "1");
+      assert.equal(postgres.sql("postgres", `SELECT file_id FROM file WHERE id = '${storedBefore}';`), `replacement_${storedBefore}`);
       assert.deepEqual(await owedFiles(storedBefore), []);
       postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
       const retry = { clientId, mutations: mutations.slice(resent) };
@@ -224,7 +226,10 @@ try {
     const scoped = "file:scoped-token";
     await insert(scoped);
     const scopes = ["memotron:read", "memotron:write"];
-    assert.equal((await postAs(server, actor, "mutation", fileTestMutation("delete", scoped), scopes)).status, 200);
+    const scopedResponse = await postAs(
+      server, actor, "mutation", fileTestMutation("delete", scoped), scopes, { "x-test-api-key": "yes" }
+    );
+    assert.equal(scopedResponse.status, 200);
     assert.deepEqual((await eventsFor(scoped)).map(({ payload }) => payload), [{ fileId: `object_${scoped}`, principalId: null }]);
     assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 11, withoutAccount: 1 });
     assert.equal(postgres.sql("postgres", `SELECT count(*) FROM __datafn_commit_events

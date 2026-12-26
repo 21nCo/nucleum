@@ -159,6 +159,13 @@ async function openWorkerScope(
     env: {}
   };
   await copyWorkerEnvToProcessEnv(env, globalProcess.process.env);
+  const commitEventValue = isCommitDeletionMode(env)
+    ? await readWorkerEnvValue("DATAFN_COMMIT_EVENT_SECRET", env.DATAFN_COMMIT_EVENT_SECRET)
+    : undefined;
+  const commitDeletionConfig = {
+    FILEFN_DELETION_MODE: env.FILEFN_DELETION_MODE,
+    DATAFN_COMMIT_EVENT_SECRET: commitEventValue
+  };
 
   const logger = createLogger();
   const database = createCloudflareDatabase(env);
@@ -199,7 +206,7 @@ async function openWorkerScope(
         },
         storage: (regionId) => createAccountFileStorage(workerEnv, regionId),
         runtime: ctx ? fileDeferredWork.runtime : undefined,
-        commitDeletionSecrets: () => readCommitDeletionSecrets(workerEnv),
+        commitDeletionSecrets: () => readCommitDeletionSecrets(commitDeletionConfig),
         processing: () =>
           createQueuedFileProcessing({
             mode: readFileProcessingMode(env.FILEFN_PROCESSING_MODE),
@@ -256,10 +263,9 @@ async function copyWorkerEnvToProcessEnv(
   env: AccountWorkerEnv,
   target: Record<string, string>
 ): Promise<void> {
-  const commitDeletions = isCommitDeletionMode(env);
   for (const [key, value] of Object.entries(env)) {
     if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
-    if (key === "DATAFN_COMMIT_EVENT_SECRET" && !commitDeletions) continue;
+    if (key === "DATAFN_COMMIT_EVENT_SECRET" || key === "FILEFN_DELETION_MODE") continue;
     const resolved = readWorkerEnvValue(key, value);
     if (typeof resolved === "string") {
       target[key] = resolved;
