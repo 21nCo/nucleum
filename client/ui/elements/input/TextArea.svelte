@@ -15,7 +15,7 @@
     rows = 5,
     resizable = true,
     changeCallback = () => {},
-    debouncedChangeCallback = () => {},
+    debouncedChangeCallback,
     width = "w-full",
     isDisabled = false,
     codeEditor = false,
@@ -59,11 +59,11 @@
 
   function onChange() {
     changeCallback(value);
-    debouncedChange();
+    if (debouncedChangeCallback) debouncedChange();
   }
 
   const debouncedChange = debouncer(() => {
-    debouncedChangeCallback(value);
+    debouncedChangeCallback?.(value);
   }, 1000);
 </script>
 

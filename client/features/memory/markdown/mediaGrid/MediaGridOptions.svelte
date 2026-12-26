@@ -56,9 +56,9 @@
 </script>
 
 <div
-  class="w-full bg-bgs1 flex items-center gap-x-4 gap-y-1 px-4 py-1 {showColumnControls
-    ? 'min-h-10 flex-wrap'
-    : 'h-10'}"
+  class="w-full bg-bgs1 flex items-center px-4 py-1 {showColumnControls
+    ? 'min-h-10 flex-wrap gap-x-2 gap-y-1'
+    : 'h-10 gap-4'}"
 >
   <PanelSwitcher
     parentBgIndex={2}
