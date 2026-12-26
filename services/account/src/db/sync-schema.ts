@@ -1,10 +1,11 @@
 import { index, integer, pgTable, text } from "drizzle-orm/pg-core";
 import { accountFileDeletions } from "../datafn/file-deletions.schema.js";
 import { accountPurges } from "../datafn/account-purges.schema.js";
+import { diagnosticReports } from "../support/diagnostic-reports.schema.js";
 import { schema as generatedSchema } from "./generated/datafn/datafn-schema.drizzle.js";
 
 export * from "./generated/datafn/datafn-schema.drizzle.js";
-export { accountFileDeletions, accountPurges };
+export { accountFileDeletions, accountPurges, diagnosticReports };
 
 /**
  * DataFn uses revision storage that the 0.1.6 generator omits.
@@ -66,5 +67,6 @@ export const schema = {
   __datafn_commit_events,
   __datafn_revisions,
   accountFileDeletions,
-  accountPurges
+  accountPurges,
+  diagnosticReports
 };
