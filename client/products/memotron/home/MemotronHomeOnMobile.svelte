@@ -117,18 +117,18 @@
   }
 
   /**
-   * Keeps what was entered for saved files from being saved with the next
-   * capture. The new `refreshId` empties the title field, which reads its
-   * value only when it is shown.
+   * Starts the next upload on a new draft ID so its writes cannot race the
+   * saved draft's cleanup. Keeps the upload view and its links toggle open.
    */
-  function clearFileDetails(store: IActiveCaptureStore) {
-    store.update((prev) => ({
+  function startNextFileDraft(store: IActiveCaptureStore) {
+    if (store !== captureStore) return;
+    const { isLinksExpanded, isEmpty } = store.get();
+    initializeCaptureStore();
+    captureStore.update((prev) => ({
       ...prev,
-      label: "",
-      links: [],
-      propertyValues: [],
-      expandedType: null,
-      refreshId: new Date().getTime()
+      method: CaptureMethod.UPLOAD,
+      isLinksExpanded,
+      isEmpty
     }));
   }
 
@@ -184,7 +184,7 @@
             easing: quintOut
           }}
         >
-          {#key $captureStore.refreshId}
+          {#key `${captureId}:${$captureStore.refreshId}`}
             <CaptureTopBar
               {captureStore}
               isHomeContext={true}
@@ -292,7 +292,8 @@
                 <FileUploader
                   {captureStore}
                   {onClear}
-                  onFilesSaved={clearFileDetails}
+                  useMarkdownCaptureDetails={true}
+                  onFilesSaved={startNextFileDraft}
                 />
               {:else}
                 {#key $captureStore.refreshId}

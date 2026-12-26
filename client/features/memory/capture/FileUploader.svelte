@@ -31,10 +31,12 @@
   let {
     captureStore,
     onClear = undefined,
+    useMarkdownCaptureDetails = false,
     onFilesSaved = undefined
   }: {
     captureStore: IActiveCaptureStore;
     onClear?: (() => void) | undefined;
+    useMarkdownCaptureDetails?: boolean;
     /**
      * Runs with the store the files were saved from, once every file is saved.
      * Read it before a save starts: a host may remove this view while saving.
@@ -123,6 +125,7 @@
     try {
       const saved = await store.saveFile(file, undefined, {
         source: captureSource(),
+        useMarkdownCaptureDetails,
         isErrorToastSuppressed: true
       });
       const isSaved = !!saved && "id" in saved;
@@ -154,13 +157,15 @@
     const store = captureStore;
     const saved = selectedFiles;
     const onSaved = onFilesSaved;
+    const useCaptureDetails = useMarkdownCaptureDetails;
     error = undefined;
     store.update((prev) => ({ ...prev, isSaving: true }));
     await wait(10);
     try {
       const result = await store.saveMultipleFiles(saved.files, {
         uploadProgressId: uploadProgressElementId,
-        source: captureSource()
+        source: captureSource(),
+        useMarkdownCaptureDetails: useCaptureDetails
       });
       if (result) clearSaved(store, saved);
       if (result?.length) onSaved?.(store);

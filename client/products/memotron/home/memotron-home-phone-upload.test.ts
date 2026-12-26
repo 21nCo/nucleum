@@ -45,7 +45,11 @@ import {
   CollectionType,
   type ICollectionThumb
 } from "@nucleum/features/collections/collection.type";
+import * as capturePersistence from "@nucleum/features/memory/capture/capture-persistence";
 import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
+import { datafn } from "@nucleum/datafn/datafn.store";
+import type { INodeThumb } from "@nucleum/features/memory/node/node.type";
+import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
   UserDataMode,
@@ -229,6 +233,121 @@ describe("the capture area of the Memotron phone home", () => {
   };
   const savedNodes = () =>
     insertNodes.mock.calls.map(([nodes]) => nodes).flat();
+
+  it.each([
+    [["one.md"], ["Fake title"]],
+    [["one.md", "two.md"], ["one.md", "two.md"]],
+    [["one.md", "two.pdf"], ["one.md", "two.pdf"]]
+  ])(
+    "saves the details of Markdown uploads %j before clearing the form",
+    async (names, labels) => {
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      const persistLinks = vi.spyOn(capturePersistence, "persistContentLinks");
+      insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+      const { container, findByRole, findByText } = await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      await enterDetails(container, store);
+      await store.directLink({
+        id: "node:linked",
+        contentType: NodeType.NODULAR_MARKDOWN
+      } as INodeThumb);
+
+      await fireEvent.change(
+        container.querySelector('input[type="file"][multiple]')!,
+        {
+          target: {
+            files: names.map((name) =>
+              name.endsWith(".md")
+                ? Object.assign(
+                    new File(["# Example"], name, { type: "text/markdown" }),
+                    { text: async () => "# Example" }
+                  )
+                : new File(["fake"], name, { type: "application/pdf" })
+            )
+          }
+        }
+      );
+      if (names.length > 1) {
+        await fireEvent.click(await findByRole("button", { name: "Save all" }));
+      }
+
+      await findByText("Select file");
+      await waitFor(() =>
+        expect(container.querySelector("#capture-title")?.textContent).toBe("")
+      );
+      const markdownNodes = savedNodes().filter(
+        (node) => node.contentType === NodeType.NODULAR_MARKDOWN
+      );
+      const markdownLabels = labels.filter((_, index) =>
+        names[index].endsWith(".md")
+      );
+      expect(markdownNodes).toEqual(
+        markdownLabels.map((label) =>
+          expect.objectContaining({ ...entered, label })
+        )
+      );
+      for (const { id } of markdownNodes) {
+        expect(persistLinks).toHaveBeenCalledWith(
+          expect.arrayContaining([
+            expect.objectContaining({ in: id, out: "node:linked" })
+          ])
+        );
+      }
+    }
+  );
+
+  it("persists a new upload title while the saved draft is still being removed", async () => {
+    const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    const { container, findByRole, findByText } = await openUpload();
+    const savedStore = resolveStore.mock.results.at(-1)!
+      .value as IActiveCaptureStore;
+    let finishCleanup: () => void = () => undefined;
+    const cleanupDraft = new Promise<void>((resolve) => {
+      finishCleanup = resolve;
+    });
+    const deleteDraft = savedStore.deletePermanently.bind(savedStore);
+    const remove = vi
+      .spyOn(savedStore, "deletePermanently")
+      .mockImplementation(async () => {
+        await cleanupDraft;
+        await deleteDraft();
+      });
+    await enterDetails(container, savedStore);
+
+    try {
+      await addFiles(container, ["one.pdf", "two.pdf"]);
+      await fireEvent.click(await findByRole("button", { name: "Save all" }));
+      await findByText("Select file");
+      await waitFor(() => expect(remove).toHaveBeenCalledOnce());
+
+      const nextStore = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      const title = container.querySelector<HTMLElement>("#capture-title")!;
+      title.textContent = "Next upload title";
+      await fireEvent.keyUp(title, { key: "e" });
+
+      await waitFor(
+        async () => {
+          const { data } = await datafn.capture.query({
+            filters: { id: nextStore.id }
+          });
+          expect(data[0]?.label).toBe("Next upload title");
+        },
+        { timeout: 3000 }
+      );
+      expect(nextStore.id).not.toEqual(savedStore.id);
+    } finally {
+      finishCleanup();
+      await remove.mock.results[0]?.value;
+    }
+
+    const { data } = await datafn.capture.query({
+      filters: { id: savedStore.id }
+    });
+    expect(data).toEqual([]);
+  });
 
   it.each([
     ["a file", ["one.pdf"], "Fake title"],

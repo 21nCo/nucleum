@@ -778,6 +778,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       creationContext?: IRecordId;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
+      useMarkdownCaptureDetails?: boolean;
     }
   ) {
     contentType = contentType ?? resolveContentTypeForFile(file);
@@ -788,7 +789,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         contentType === NodeType.NODULAR_MARKDOWN &&
         !params?.isEmbedContext
       ) {
-        const result = await this.saveMarkdownFromMdFile(file);
+        const result = await this.saveMarkdownFromMdFile(
+          file,
+          params?.useMarkdownCaptureDetails ? "single" : undefined
+        );
+        if (params?.useMarkdownCaptureDetails && result?.[0]) {
+          await this.saveLinks(result[0].id);
+        }
         void this.finishSave(result?.slice(0, 1), {
           isOpenOnSave: params?.isOpenOnSave,
           isEmbedContext: params?.isEmbedContext,
@@ -855,10 +862,20 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  async saveMarkdownFromMdFile(file: File) {
+  /** Imports a Markdown file, using Capture details when the upload form offers them. */
+  async saveMarkdownFromMdFile(
+    file: File,
+    details?: "single" | "multiple"
+  ) {
     try {
       const text = await file.text();
-      return this.saveMarkdownFromText(text, file.name);
+      const { label, propertyValues } = this.get();
+      const title = details === "single" ? isValidString(label) : undefined;
+      return this.saveMarkdownFromText(
+        text,
+        title ?? file.name,
+        details ? propertyValues : undefined
+      );
     } catch (e: any) {
       logger.error({
         at: "CaptureStore - saveMarkdownFromMdFile",
@@ -869,7 +886,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  async saveMarkdownFromText(text: string, title?: string) {
+  async saveMarkdownFromText(
+    text: string,
+    title?: string,
+    propertyValues: ICollectionItemPropertyValue[] = []
+  ) {
     const blocks: IBlock[] = textToMdBlocks(text);
     const structure = extractStructureForChildren(blocks);
     const rootStructure = extractRootStructure(structure, hierarchyFactorLimit);
@@ -882,7 +903,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     let root: INodeCapture<INode> = {
       id,
       label: title ?? text.split("\n")[0].trim().slice(0, 100),
-      propertyValues: [],
+      propertyValues,
       body: "",
       text: mdText,
       mdChildOrder: rootStructure.map((x: any) => x.id),
@@ -926,9 +947,15 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     return result;
   }
 
-  private async saveMarkdownFileOnce(item: ICaptureFile) {
+  private async saveMarkdownFileOnce(
+    item: ICaptureFile,
+    useCaptureDetails?: boolean
+  ) {
     if (item.savedNode) return item.savedNode;
-    const result = await this.saveMarkdownFromMdFile(item.file);
+    const result = await this.saveMarkdownFromMdFile(
+      item.file,
+      useCaptureDetails ? "multiple" : undefined
+    );
     item.savedNode = result?.[0];
     return item.savedNode;
   }
@@ -957,6 +984,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       uploadProgressId?: string;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
+      useMarkdownCaptureDetails?: boolean;
     }
   ) {
     if (!params?.isEmbedContext) this.setIsSaving(true);
@@ -966,12 +994,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         !params?.isEmbedContext
       ) {
         const saves = await Promise.allSettled(
-          files.map((item) => this.saveMarkdownFileOnce(item))
+          files.map((item) =>
+            this.saveMarkdownFileOnce(item, params?.useMarkdownCaptureDetails)
+          )
         );
         const refused = saves.find((save) => save.status === "rejected");
         if (refused) throw refused.reason;
         if (!this.isEveryFileSaved(files)) return;
         const result = files.map((item) => item.savedNode);
+        if (params?.useMarkdownCaptureDetails) {
+          await this.saveLinksForMultiFileCapture(result);
+        }
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -1001,7 +1034,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           item.contentType === NodeType.NODULAR_MARKDOWN &&
           !params?.isEmbedContext
         ) {
-          mdNodesResult.push(await this.saveMarkdownFileOnce(item));
+          mdNodesResult.push(
+            await this.saveMarkdownFileOnce(
+              item,
+              params?.useMarkdownCaptureDetails
+            )
+          );
           continue;
         }
         if (item.savedNode) {
@@ -1048,7 +1086,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
         if (!this.isEveryFileSaved(files)) return;
-        await this.saveLinksForMultiFileCapture(mediaNodesResult);
+        await this.saveLinksForMultiFileCapture(
+          params?.useMarkdownCaptureDetails ? result : mediaNodesResult
+        );
       }
       void this.finishSave(result, {
         isEmbedContext: params?.isEmbedContext,
