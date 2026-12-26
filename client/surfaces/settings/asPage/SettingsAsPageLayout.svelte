@@ -22,15 +22,26 @@
   let {
     isShowBackButton = false,
     backClearance,
+    onBack = undefined,
     children = undefined,
     right = undefined
   }: {
     isShowBackButton?: boolean;
     /** CSS length reserving room for the floating Back control. */
     backClearance?: string;
+    /** Leaves Settings from its index; a subpage goes back to the index. */
+    onBack?: () => void;
     children?: Snippet | undefined;
     right?: Snippet | undefined;
   } = $props();
+  /**
+   * Ends the index above the floating Back control, so no row slides under it.
+   * A window too short for that keeps the index's height; the clearance inside
+   * the index still lets its last rows scroll free.
+   */
+  const listInset = $derived(
+    backClearance && `clamp(0px, 100vh - 12rem, ${backClearance})`
+  );
   const selectedSetting = $derived(
     $page.url.searchParams.get(AppSearchParam.SETTING)
   );
@@ -54,46 +65,51 @@
         navigation.toggleSearchParam([AppSearchParam.SETTING]);
       }}
     />
-    <div class="flex flex-col flex-grow">
-      {@render children?.()}
+    <div
+      data-testid="settings-subpage-scroll"
+      class="flex flex-col flex-grow basis-96"
+    >
+      <div class="grow shrink-0" style:padding-bottom={backClearance}>
+        {@render children?.()}
+      </div>
     </div>
   </div>
 {:else if isCpHome || !$view.isPortrait}
   <div class="flex w-full h-full bg-bgs2">
-    <Panel
-      title="Settings"
-      {isShowBackButton}
-      parentBgIndex={2}
-      onBack={() => {
-        navigation.toggleSearchParam([AppSearchParam.SETTING]);
-      }}
-    >
+    <Panel title="Settings" {isShowBackButton} parentBgIndex={2} {onBack}>
       {#snippet nonPadded()}
         <div
-          class="flex flex-col gap-8 grow overflow-auto pb-20"
-          style:padding-bottom={backClearance}
+          data-testid="settings-index-scroll"
+          class="grow overflow-auto"
+          style:margin-bottom={listInset}
         >
-          <div class="pt-4">
-            <ProfileCpSection
-              onclick={() =>
-                navigation.toggleSearchParam({
-                  [AppSearchParam.SETTING]: "account"
-                })}
-              parentBackgroundIndex={0}
-            />
-          </div>
-          {#if cpConfiguration}
-            {#each cpConfiguration as item}
-              <SettingsList
-                sectionName={item.isHideTitle ? "" : item.section}
-                items={item.children}
-                orientation={item.orientation
-                  ? item.orientation
-                  : Orientation.Horizontal}
+          <div
+            class="flex flex-col gap-8 {listInset ? '' : 'pb-20'}"
+            style:padding-bottom={listInset &&
+              `calc(${backClearance} - ${listInset})`}
+          >
+            <div class="pt-4">
+              <ProfileCpSection
+                onclick={() =>
+                  navigation.toggleSearchParam({
+                    [AppSearchParam.SETTING]: "account"
+                  })}
+                parentBackgroundIndex={0}
               />
-            {/each}
-          {/if}
-          <SettingsFooter />
+            </div>
+            {#if cpConfiguration}
+              {#each cpConfiguration as item}
+                <SettingsList
+                  sectionName={item.isHideTitle ? "" : item.section}
+                  items={item.children}
+                  orientation={item.orientation
+                    ? item.orientation
+                    : Orientation.Horizontal}
+                />
+              {/each}
+            {/if}
+            <SettingsFooter />
+          </div>
         </div>
       {/snippet}
       {#snippet topRightActions()}
