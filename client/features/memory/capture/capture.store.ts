@@ -1007,7 +1007,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /**
    * Saves each file as its own note. Outside a note, resolves to undefined and
-   * keeps Capture open when a file was not saved.
+   * keeps Capture open when a file was not saved. With `saveUploadDetails`, the
+   * notes that were stored get their details also when another file failed, so
+   * leaving the upload does not lose them.
    */
   async saveMultipleFiles(
     files: ICaptureFile[],
@@ -1021,8 +1023,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   ) {
     if (!params?.isEmbedContext) this.setIsSaving(true);
+    let filesWithDetails: ICaptureFile[] = [];
     try {
-      if (params?.saveUploadDetails) await this.forgetMissingNotes(files);
+      if (params?.saveUploadDetails) {
+        await this.forgetMissingNotes(files);
+        filesWithDetails = files;
+      }
       if (
         files.every((x) => x.contentType === NodeType.NODULAR_MARKDOWN) &&
         !params?.isEmbedContext
@@ -1034,12 +1040,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         );
         const refused = saves.find((save) => save.status === "rejected");
         if (refused) throw refused.reason;
-        if (!this.isEveryFileSaved(files)) return;
+        const hasDetails = await this.saveUploadDetails(
+          filesWithDetails,
+          "multiple"
+        );
+        if (!this.isEveryFileSaved(files) || !hasDetails) return;
         const result = files.flatMap((item) => item.savedNode ?? []);
-        if (
-          params?.saveUploadDetails &&
-          !(await this.saveUploadDetails(files, "multiple"))
-        ) return;
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
           source: params?.source
@@ -1118,10 +1124,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }
       const result = [...mediaNodesResult, ...mdNodesResult];
       if (!params?.isEmbedContext) {
-        if (!this.isEveryFileSaved(files)) return;
-        if (params?.saveUploadDetails) {
-          if (!(await this.saveUploadDetails(files, "multiple"))) return;
-        } else {
+        const hasDetails = await this.saveUploadDetails(
+          filesWithDetails,
+          "multiple"
+        );
+        if (!this.isEveryFileSaved(files) || !hasDetails) return;
+        if (!params?.saveUploadDetails) {
           await this.saveLinksForMultiFileCapture(mediaNodesResult);
         }
       }
@@ -1130,6 +1138,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         source: params?.source
       });
       return result;
+    } catch (error) {
+      await this.saveUploadDetails(filesWithDetails, "multiple");
+      throw error;
     } finally {
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }

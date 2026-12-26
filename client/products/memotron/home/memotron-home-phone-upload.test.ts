@@ -215,6 +215,14 @@ describe("the capture area of the Memotron phone home", () => {
     await store.updateProperty({ id: "property:fake", value: "Fake value" });
   }
 
+  function createFile(name: string) {
+    if (!name.endsWith(".md")) {
+      return new File(["fake"], name, { type: "application/pdf" });
+    }
+    const file = new File(["# Example"], name, { type: "text/markdown" });
+    return Object.assign(file, { text: async () => "# Example" });
+  }
+
   async function addFiles(container: HTMLElement, names: string[]) {
     await fireEvent.change(
       container.querySelector('input[type="file"][multiple]')!,
@@ -848,6 +856,99 @@ describe("the capture area of the Memotron phone home", () => {
       { links: [expect.anything(), expect.anything()] }
     ]);
   });
+
+  it.each(
+    [
+      { names: ["one.pdf", "two.pdf"], failure: "note" },
+      { names: ["one.md", "two.md"], failure: "note" },
+      { names: ["one.md", "two.pdf"], failure: "note" },
+      { names: ["one.pdf", "two.pdf"], failure: "upload" },
+      { names: ["one.md", "two.pdf"], failure: "upload" }
+    ].flatMap((entry) =>
+      ["Go back", "Save all"].map((next) => ({ ...entry, next }))
+    )
+  )(
+    "keeps the details of the stored note in $names when the second $failure fails, followed by $next",
+    async ({ names, failure, next }) => {
+      const persistence = await vi.importActual<typeof capturePersistence>(
+        "@nucleum/features/memory/capture/capture-persistence"
+      );
+      let isFailing = true;
+      const storedIds: string[] = [];
+      insertNodes.mockImplementation(async (nodes, params) => {
+        const [root] = [nodes].flat();
+        if (isFailing && failure === "note" && root.label === names[1]) {
+          throw new NoteNotStoredError({ ok: false });
+        }
+        storedIds.push(root.id);
+        return persistence.insertCapturedNodes(nodes, params);
+      });
+      upload.mockImplementation(async (_type, name) =>
+        isFailing && failure === "upload" && name === names[1]
+          ? undefined
+          : [{ id: "file:fake" }]
+      );
+      const linkWrites = vi.spyOn(capturePersistence, "persistContentLinks");
+      const propertyWrites = vi.spyOn(
+        capturePersistence,
+        "persistCapturedNodeRelations"
+      );
+      const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+      const { container, findByRole, findByText, getByText } =
+        await openUpload();
+      const store = resolveStore.mock.results.at(-1)!
+        .value as IActiveCaptureStore;
+      await enterDetails(container, store);
+      await store.directLink({
+        id: "node:linked",
+        contentType: NodeType.NODULAR_MARKDOWN
+      } as INodeThumb);
+      await fireEvent.change(
+        container.querySelector('input[type="file"][multiple]')!,
+        { target: { files: names.map(createFile) } }
+      );
+
+      const saveAll = () => findByRole("button", { name: "Save all" });
+      await fireEvent.click(await saveAll());
+      await waitFor(() => {
+        expect(storedIds).toHaveLength(1);
+        expect(store.get().isSaving).toBe(false);
+      });
+      isFailing = false;
+      if (next === "Go back") {
+        const uploader = getByText("2 files selected").closest(
+          ".border-dashed"
+        )! as HTMLElement;
+        await fireEvent.click(within(uploader).getAllByRole("button")[0]);
+        await findByText("Record");
+      } else {
+        await fireEvent.click(await saveAll());
+        await findByText("Select file");
+      }
+
+      expect(storedIds).toHaveLength(next === "Go back" ? 1 : 2);
+      const relations: string[] = ["links.#", "collections.#", "propertyValues.#"];
+      for (const id of storedIds) {
+        expect(
+          await datafn.node.select(id, { select: relations })
+        ).toMatchObject({
+          links: [expect.objectContaining({ to: "node:linked" })],
+          collections: [expect.objectContaining({ to: "collection:fake" })],
+          propertyValues: [expect.objectContaining({ value: "Fake value" })]
+        });
+        const writtenLinks = linkWrites.mock.calls
+          .flatMap(([links]) => links ?? [])
+          .filter((link) => link.in === id)
+          .map((link) => link.out);
+        expect(writtenLinks.sort()).toEqual(["collection:fake", "node:linked"]);
+        expect(
+          propertyWrites.mock.calls
+            .flatMap(([nodes]) => nodes)
+            .filter((node) => node.id === id)
+        ).toHaveLength(1);
+      }
+    }
+  );
 
   const typedTitles = ["0", "false", "None"].flatMap((title) =>
     ["one.pdf", "one.md"].map((name) => ({ title, name }))
