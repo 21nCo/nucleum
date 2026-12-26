@@ -413,8 +413,7 @@ export class ActiveNodeStore extends CollectibleStore<
   }
 
   /**
-   * Saves a typed title that edit mode closed over, such as from the menu's
-   * Exit edit mode. Save and Cancel in the field leave none behind.
+   * Saves a typed title left behind by a direct edit-mode update.
    */
   private saveLeftTitleDraft() {
     const draft = this.takeTitleDraft();
@@ -424,6 +423,12 @@ export class ActiveNodeStore extends CollectibleStore<
     this.modify({ label: draft }).catch((error) => {
       logger.error({ at: "ActiveNodeStore.saveLeftTitleDraft", error });
     });
+  }
+
+  /** Saves a confirmed title without rolling back a newer editor on failure. */
+  async saveTitle(label: string) {
+    await this.updateBlockPropagator(this.id, { label });
+    this.update((node) => ({ ...node, label }));
   }
 
   /**

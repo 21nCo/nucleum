@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -6,6 +6,7 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { startTitleRename } from "@nucleum/features/records/title-rename";
 import { finishEditMode } from "@nucleum/shared-state/resources/edit-mode-finish";
 import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
+import { ResourceActions } from "@nucleum/features/records/resource.actions";
 
 const NODE_ID = "node:fake-image" as unknown as IRecordId;
 const STORED = "Stored title";
@@ -200,6 +201,78 @@ describe("Renaming a media item in its title field", () => {
     await close();
     expect(mutate).not.toHaveBeenCalled();
     expect(store.get().isInEditMode).toBe(false);
+  });
+
+  it("keeps the draft for retry when Exit edit mode from the menu fails to save", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "Menu draft");
+    const exit = () =>
+      new ResourceActions(store.get()).edit(ResourceAccessPoint.SELF).callback!();
+
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    await exit();
+    expect(store.get()).toMatchObject({ label: STORED, isInEditMode: true });
+    expect((await field(panel)).value).toBe("Menu draft");
+
+    await exit();
+    expect(savedLabels()).toEqual(["Menu draft", "Menu draft"]);
+    expect(store.get()).toMatchObject({ label: "Menu draft", isInEditMode: false });
+  });
+
+  it.each([false, true])("saves the shared draft from the second mounted field (overview first: %s)", async (overviewFirst) => {
+    startTitleRename(NODE_ID);
+    const mount = [showTitlePanel, showOverview];
+    if (overviewFirst) mount.reverse();
+    const [first, second] = mount.map((show) => within(show().container));
+    const firstInput = await first.findByPlaceholderText<HTMLInputElement>("Enter title");
+    await fireEvent.input(await second.findByPlaceholderText("Enter title"), {
+      target: { value: "Shared draft" }
+    });
+    expect(firstInput.value).toBe(STORED);
+
+    await close();
+    expect(savedLabels()).toEqual(["Shared draft"]);
+    expect(store.get()).toMatchObject({ label: "Shared draft", isInEditMode: false });
+  });
+
+  it.each([false, true])("leaves a reopened session alone after an old save settles (rejected: %s)", async (rejected) => {
+    const panel = showTitlePanel();
+    startTitleRename(NODE_ID);
+    await type(panel, "First draft");
+    let settleSave: (error?: Error) => void;
+    const save = new Promise<Record<string, unknown>>((resolve, reject) => {
+      settleSave = (error) => error ? reject(error) : resolve({});
+    });
+    mutate.mockReturnValueOnce(save);
+    const closing = close();
+    await waitFor(() => expect(savedLabels()).toEqual(["First draft"]));
+
+    await cancel(panel);
+    startTitleRename(NODE_ID);
+    await type(panel, "Second draft");
+    settleSave!(rejected ? new Error("Fake failure") : undefined);
+    await closing;
+    await waitFor(() => expect(savedLabels()).toEqual(["First draft", STORED]));
+    expect(store.get().isInEditMode).toBe(true);
+    expect((await field(panel)).value).toBe("Second draft");
+
+    await close();
+    expect(savedLabels()).toEqual(["First draft", STORED, "Second draft"]);
+    expect(store.get().label).toBe("Second draft");
+  });
+
+  it("ignores the menu's Enter release and saves when Enter is pressed in the title", async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    const input = await field(panel);
+    await fireEvent.keyUp(input, { key: "Enter" });
+    expect(store.get().isInEditMode).toBe(true);
+    await type(panel, "Keyboard title");
+
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    expect(savedLabels()).toEqual(["Keyboard title"]);
   });
 
   const showTopBarTitle = () =>

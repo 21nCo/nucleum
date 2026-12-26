@@ -91,8 +91,7 @@
     };
   }
 
-  async function handleLabelSave(e: CustomEvent<{ value?: string }>) {
-    const nextLabel = e.detail?.value ?? labelEditVal;
+  async function handleLabelSave(nextLabel: string | undefined) {
     $objective.label = nextLabel;
     await objective.modify({
       label: nextLabel
@@ -131,8 +130,13 @@
               width="w-full"
               parentBackgroundIndex={2}
               onDebouncedChange={handleLabelChange}
-              onSave={handleLabelSave}
-              onEnter={handleLabelSave}
+              onSave={(event) => handleLabelSave(event.detail?.value ?? labelEditVal)}
+              onKeydown={({ detail }) => {
+                if (detail.key !== "Enter" || detail.repeat || detail.isComposing) return;
+                detail.preventDefault();
+                detail.stopPropagation();
+                void handleLabelSave(labelEditVal);
+              }}
               onCancel={() => {
                 objective.toggleEditMode(false);
                 labelEditVal = "";

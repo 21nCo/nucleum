@@ -49,8 +49,19 @@ function createTitleSaveQueue(): TitleSaveQueue {
     submit(next, save) {
       const position = ++sequence;
       submitted = next;
+      let start: (() => void) | undefined;
+      const pending = queued
+        ? saves.then(() => save(next))
+        : new Promise<unknown>((resolve, reject) => {
+            start = () => {
+              try {
+                void save(next).then(resolve, reject);
+              } catch (error) {
+                reject(error);
+              }
+            };
+          });
       queued += 1;
-      const pending = saves.then(() => save(next));
       latestSave = pending;
       pending.catch(() => {
         if (position === sequence) submitted = undefined;
@@ -60,6 +71,7 @@ function createTitleSaveQueue(): TitleSaveQueue {
         .finally(() => {
           queued -= 1;
         });
+      start?.();
       return { save: pending, sequence: position };
     },
     isLatest(position) {

@@ -12,6 +12,7 @@
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
+  import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
@@ -28,6 +29,7 @@
   let isKeyboardEditorMounted = false;
   let keyboardEditorRef: TextInputOnKeyboardToolbar;
   let textInputRef: TextInput;
+  let releaseRenamer: (() => void) | undefined;
 
   /** A clip has no store: its label is written here, and its field closes right away. */
   const isClip = $derived(accessPoint === ResourceAccessPoint.CLIPPER);
@@ -45,6 +47,7 @@
   }
 
   function propagateEditModeChange(value: boolean) {
+    if (!value) releaseRenamer?.();
     onEditModeChange?.(value);
   }
 
@@ -60,55 +63,66 @@
 
   const nodeId = $derived(node.id);
   const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
+  const queue = $derived(resolveTitleSaveQueue(nodeId.toString()));
 
   /** Shows the saved title until something is typed, here or in a field this one replaced. */
   $effect.pre(() => {
     if (isFieldOpen) draft = node.titleDraft ?? node.label ?? "";
   });
 
-  let pendingFinish: Promise<boolean> | undefined;
-
-  /**
-   * Saves the typed title, then closes the field. When the save fails the
-   * field stays open with the title in it, so confirming again retries it.
-   */
-  function finish() {
-    pendingFinish ??= saveAndClose().finally(() => (pendingFinish = undefined));
-    return pendingFinish;
+  function saveTitle(next: string) {
+    if (next === queue.resolveLatestLabel(node.label ?? ""))
+      return queue.resolveLatestSave();
+    return queue.submit(next, (label) =>
+      Promise.resolve(propagateLabelChange(label))
+    ).save;
   }
 
-  async function saveAndClose() {
-    if (isClip) {
-      void propagateLabelChange(draft);
-      propagateEditModeChange(false);
-      return true;
-    }
-    let saved = node.label ?? "";
-    while (isFieldOpen && draft !== saved) {
-      const next = draft;
+  /**
+   * Saves the shared draft, whichever field edited it. A finish that outlives
+   * its editing session must leave the next session alone.
+   */
+  async function saveOpenTitle(close = false) {
+    if (!isFieldOpen) return true;
+    const titleQueue = queue;
+    const session = titleQueue.session;
+    const isCurrent = () =>
+      isFieldOpen && queue === titleQueue && queue.session === session;
+    while (isCurrent()) {
+      const next = node.titleDraft ?? node.label ?? "";
       try {
-        await propagateLabelChange(next);
+        await saveTitle(next);
       } catch (error) {
         logger.error({ at: "NodeTitle.save", error });
-        focusField();
+        if (isCurrent()) {
+          draft = node.titleDraft ?? draft;
+          focusField();
+        }
         return false;
       }
-      saved = next;
+      if (isCurrent() && next === (node.titleDraft ?? node.label ?? "")) {
+        if (close) propagateEditModeChange(false);
+        return true;
+      }
     }
-    if (!isFieldOpen) return true;
-    delete node.titleDraft;
+    return false;
+  }
+
+  function finish() {
+    if (!isClip) return saveOpenTitle(true);
+    void propagateLabelChange(draft);
     propagateEditModeChange(false);
-    return true;
   }
 
   function cancel() {
     const original = resolveOriginalLabel() ?? "";
     delete node.titleDraft;
     isKeyboardEditorMounted = false;
-    if (isClip || original !== (node.label ?? "") || pendingFinish)
-      void Promise.resolve(propagateLabelChange(original)).catch((error) =>
-        logger.error({ at: "NodeTitle.cancel", error })
-      );
+    if (!isClip) queue.endSession();
+    const save = isClip ? propagateLabelChange(original) : saveTitle(original);
+    void Promise.resolve(save).catch((error) =>
+      logger.error({ at: "NodeTitle.cancel", error })
+    );
     propagateEditModeChange(false);
   }
 
@@ -118,11 +132,19 @@
    */
   $effect(() => {
     if (!isFieldOpen || !nodeId) return;
-    const releases = [
-      registerTitleRenamer(nodeId, focusField),
-      registerEditModeFinisher(nodeId.toString(), finish)
-    ];
-    return () => releases.forEach((release) => release());
+    const titleQueue = !isClip ? queue : undefined;
+    const unregisterRenamer = registerTitleRenamer(nodeId, focusField);
+    releaseRenamer = unregisterRenamer;
+    const unregisterFinisher = registerEditModeFinisher(nodeId.toString(), async () => {
+      if (!isClip) return saveOpenTitle();
+      finish();
+      return true;
+    });
+    return () => {
+      titleQueue?.endSession();
+      unregisterRenamer();
+      unregisterFinisher();
+    };
   });
 </script>
 
@@ -140,7 +162,10 @@
           bind:this={keyboardEditorRef}
           onDebouncedChange={(event) => {
             if (!isFieldOpen) return;
-            void Promise.resolve(propagateLabelChange(event.detail)).catch(
+            const save = isClip
+              ? propagateLabelChange(event.detail)
+              : saveTitle(node.titleDraft ?? node.label ?? "");
+            void Promise.resolve(save).catch(
               (error) => logger.error({ at: "NodeTitle.autosave", error })
             );
           }}
@@ -161,7 +186,14 @@
         onMount={focusField}
         isPreserveKeyboardToolbar={isKeyboardEditorMounted}
         isShowSaveControl={true}
-        onEnter={finish}
+        onEnter={isClip ? finish : undefined}
+        onKeydown={({ detail }) => {
+          if (isClip || detail.key !== "Enter" || detail.repeat || detail.isComposing)
+            return;
+          detail.preventDefault();
+          detail.stopPropagation();
+          void finish();
+        }}
         onSave={finish}
         onCancel={cancel}
       />
