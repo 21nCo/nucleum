@@ -267,133 +267,56 @@ describe("recent records on first use", () => {
     }
   );
 
-  it("applies unsynced edits to the rows of tables still hydrating", async () => {
-    const edit = (id: string, operation: string, fields = {}) => ({
-      mutation: { resource: Resource.task, id, operation, ...fields },
-      timestampMs: 9000
-    });
-    useLocalTables(resources, [
-      edit("task:renamed", "merge", { record: { label: "new" } }),
-      edit("task:archived", "archive"),
-      edit("task:trashed", "trash"),
-      edit("task:deleted", "delete"),
-      edit("task:restored", "archive"),
-      edit("task:restored", "unarchive"),
-      { ...edit("task:synced", "archive"), settled: true }
-    ]);
-    const names = ["renamed", "archived", "trashed", "deleted", "restored", "synced"];
+  it("starts a single query for each hydrating table when edits are pending", async () => {
+    useLocalTables([Resource.node, Resource.task], [{}]);
     mocks.query.mockResolvedValue([
-      { data: [{ id: "node:fake", updatedAt: 1000 }] },
-      {
-        data: names.map((name, index) => ({
-          id: `task:${name}`,
-          label: "old",
-          updatedAt: 2000 - index
-        }))
-      },
-      { data: [] }
+      { data: [{ id: "collection:local", updatedAt: 1000 }] }
     ]);
+    let answerNode: (result: { data: unknown[] }) => void = () => {};
+    const nodeQuery = vi.fn(() => new Promise((resolve) => {
+      answerNode = resolve;
+    }));
+    const taskQuery = vi.fn().mockResolvedValue({
+      data: [{ id: "task:edited-by-datafn", updatedAt: 3000 }]
+    });
+    mocks.table.mockImplementation((type) => ({
+      query: type === Resource.node ? nodeQuery : taskQuery
+    }));
+
     const store = new RecentsStore();
-    await store.ensureLoaded();
-    expect(mocks.query).toHaveBeenCalledOnce();
+    const loading = store.ensureLoaded();
+    await vi.waitFor(() => expect(taskQuery).toHaveBeenCalledOnce());
+    expect(nodeQuery).toHaveBeenCalledOnce();
+    expect(mocks.table.mock.calls).toEqual([[Resource.node], [Resource.task]]);
+    expect(queriedResources()).toEqual([[Resource.collection]]);
+    const query = {
+      limit: 20,
+      sort: ["-updatedAt"],
+      metadata: { includeTrashed: false, includeArchived: false }
+    };
+    expect(nodeQuery).toHaveBeenCalledWith(query);
+    expect(taskQuery).toHaveBeenCalledWith(query);
+    answerNode({ data: [{ id: "node:server", updatedAt: 2000 }] });
+    await loading;
     expect(ids(store)).toEqual([
-      "task:renamed",
-      "task:restored",
-      "task:synced",
-      "node:fake"
+      "task:edited-by-datafn",
+      "node:server",
+      "collection:local"
     ]);
-    expect(store.resolve()[0].label).toBe("new");
   });
 
-  it("keeps the other values of an object field that an unsynced edit changes", async () => {
+  it("batches hydrating tables when the changelog has no pending edits", async () => {
     useLocalTables(resources, [
-      {
-        mutation: {
-          resource: Resource.node,
-          id: "node:fake",
-          operation: "merge",
-          record: { config: { readingWidth: "full" } }
-        },
-        timestampMs: 9000
-      }
+      { settled: true },
+      { repairPending: true },
+      { staging: true }
     ]);
-    mocks.query.mockResolvedValue([
-      {
-        data: [
-          {
-            id: "node:fake",
-            config: { readingWidth: "narrow", isFake: true },
-            updatedAt: new Date(1000)
-          }
-        ]
-      },
-      { data: [] },
-      { data: [] }
-    ]);
-    const store = new RecentsStore();
-    await store.ensureLoaded();
-    expect(store.resolve()).toEqual([
-      {
-        id: "node:fake",
-        config: { readingWidth: "full", isFake: true },
-        updatedAt: new Date(9000)
-      }
-    ]);
-  });
+    mocks.query.mockResolvedValue(resources.map(() => ({ data: [] })));
 
-  it("replays an objective move addressed to its old and new parents", async () => {
-    configureRecentsHost({ resources: () => [Resource.objective] });
-    const oldParent = "objective:old";
-    const newParent = "objective:new";
-    const child = "objective:child";
-    useLocalTables([Resource.objective], [
-      {
-        mutation: {
-          resource: Resource.objective,
-          operation: "unrelate",
-          id: oldParent,
-          relations: { children: [child] }
-        },
-        timestampMs: 2000
-      },
-      {
-        mutation: {
-          resource: Resource.objective,
-          operation: "relate",
-          id: newParent,
-          relations: { children: [child] }
-        },
-        timestampMs: 3000
-      },
-      {
-        mutation: {
-          resource: Resource.objective,
-          operation: "merge",
-          id: child,
-          record: { sortOrder: 1 }
-        },
-        timestampMs: 4000
-      }
-    ]);
-    mocks.query.mockResolvedValue([
-      {
-        data: [
-          { id: oldParent, parentPath: "", updatedAt: 1000 },
-          { id: newParent, parentPath: "", updatedAt: 1000 },
-          { id: child, parentId: oldParent, parentPath: oldParent, updatedAt: 1000 }
-        ]
-      }
-    ]);
+    await new RecentsStore().ensureLoaded();
 
-    const store = new RecentsStore();
-    await store.ensureLoaded();
-
-    expect(store.resolve().find(({ id }) => id === child)).toMatchObject({
-      parentId: newParent,
-      parentPath: newParent,
-      sortOrder: 1
-    });
-    expect(queriedResources()).toEqual([[Resource.objective]]);
+    expect(queriedResources()).toEqual([resources]);
+    expect(mocks.table).not.toHaveBeenCalled();
   });
 
   it("shows only opened records when the request fails and the ready tables have none", async () => {
@@ -526,6 +449,34 @@ describe("a load without an answer", () => {
     await load;
     return { store, request };
   }
+
+  it("keeps single-table answers that arrive before and after the timeout", async () => {
+    useLocalTables(resources, [{}]);
+    let answerTask: (result: { data: unknown[] }) => void = () => {};
+    mocks.table.mockImplementation((type) => ({
+      query: () => {
+        if (type === Resource.node) {
+          return Promise.resolve({ data: [{ id: "node:answered", updatedAt: 1 }] });
+        }
+        return new Promise((resolve) => {
+          if (type === Resource.task) answerTask = resolve;
+        });
+      }
+    }));
+
+    const store = new RecentsStore();
+    const onLateRows = vi.fn();
+    const loading = store.ensureLoaded(onLateRows);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await loading;
+    expect(ids(store)).toEqual(["node:answered"]);
+    expect(onLateRows).not.toHaveBeenCalled();
+
+    answerTask({ data: [{ id: "task:late", updatedAt: 2 }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(store)).toEqual(["task:late", "node:answered"]);
+    expect(onLateRows).toHaveBeenCalledOnce();
+  });
 
   it("ends after 10 seconds, keeps opened records and asks again on the next use", async () => {
     const { store } = await unansweredStore();

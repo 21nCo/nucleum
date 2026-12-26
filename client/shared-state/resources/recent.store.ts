@@ -1,10 +1,8 @@
 import { isSameResource } from "@nucleum/datafn/resource.utils";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
-import { nucleumDatafnSchema } from "@nucleum/schema/datafn";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { resourceInList } from "@nucleum/datafn/resource.utils";
-import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import type { IRecentsStore } from "@nucleum/shared-state/resources/recent.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import {
@@ -12,7 +10,6 @@ import {
   datafnRuntime,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
-import { createDatafnClient, MemoryStorageAdapter } from "@datafn/client";
 import { get } from "svelte/store";
 import { requireRecentsHost } from "./recent-host";
 
@@ -85,122 +82,6 @@ const ANSWER_LIMIT_MS = 10_000;
 /** How long before that limit tables that became ready are read locally. */
 const READY_READ_MS = 1_000;
 
-/** Applies one unsynced edit to a queried record, or drops a deleted one. */
-async function applyPendingEdit(
-  scratch: MemoryStorageAdapter,
-  resource: Resource,
-  record: any,
-  mutation: Record<string, unknown>,
-  timestampMs: number
-) {
-  switch (mutation.operation) {
-    case "delete":
-      return undefined;
-    case "trash":
-      return { ...record, trashedAt: new Date(timestampMs) };
-    case "restore":
-      return { ...record, trashedAt: null };
-    case "archive":
-      return { ...record, isArchived: true };
-    case "unarchive":
-      return { ...record, isArchived: false };
-    case "merge": {
-      const fields = (mutation.record ?? {}) as object;
-      return {
-        ...(await scratch.mergeRecord(resource, record.id, { ...fields })),
-        updatedAt: new Date(timestampMs)
-      };
-    }
-    case "insert":
-    case "replace":
-      return {
-        ...record,
-        ...(mutation.record as object | undefined),
-        updatedAt: new Date(timestampMs)
-      };
-    default:
-      return record;
-  }
-}
-
-/**
- * Applies the unsynced edits on this device to rows from the server and drops
- * the records they delete, trash or archive. DataFn does this for a single
- * query of a table that is still loading, but not for an array query. Replay
- * relation edits on the returned page in memory so DataFn updates both sides
- * of a relation and any descendant paths without touching persisted state.
- */
-async function withPendingEdits(
-  rows: RecentsLoad["rows"],
-  storage: RecentsStorage
-): Promise<RecentsLoad["rows"]> {
-  const changes = await storage
-    .changelogList({ limit: ALL_CHANGES, includeDeferred: true })
-    .catch(() => []);
-  const pending = changes.filter(
-    (change) => !change.settled && !change.repairPending && !change.staging
-  );
-  if (pending.length === 0) return rows;
-  const scratch = new MemoryStorageAdapter();
-  for (const [resource, entries] of rows) {
-    for (const entry of entries) {
-      if (entry.record.id) await scratch.upsertRecord(resource, entry.record);
-    }
-  }
-  let relationClient:
-    | ReturnType<typeof createDatafnClient<typeof nucleumDatafnSchema>>
-    | undefined;
-  try {
-    for (const { mutation, timestampMs } of pending) {
-      if (
-        typeof mutation.resource !== "string" ||
-        typeof mutation.id !== "string"
-      ) {
-        continue;
-      }
-      const resource = mutation.resource as Resource;
-      const record = await scratch.getRecord(resource, mutation.id);
-      if (mutation.operation === "relate" || mutation.operation === "unrelate") {
-        if (!record && mutation.operation === "relate") continue;
-        relationClient ??= createDatafnClient({
-          schema: nucleumDatafnSchema,
-          clientId: "recents-overlay",
-          sync: { mode: "local-only" },
-          storage: scratch
-        });
-        await relationClient.mutate(mutation).catch(() => undefined);
-      } else if (record) {
-        const updated = await applyPendingEdit(
-          scratch,
-          resource,
-          record,
-          mutation,
-          timestampMs
-        );
-        if (updated) await scratch.upsertRecord(resource, updated);
-        else await scratch.deleteRecord(resource, mutation.id);
-      }
-    }
-    const edited: RecentsLoad["rows"] = new Map();
-    for (const [resource, entries] of rows) {
-      const records = await Promise.all(
-        entries.map(({ record }) =>
-          record.id ? scratch.getRecord(resource, record.id) : record
-        )
-      );
-      edited.set(
-        resource,
-        toRecentEntries(resource, records.filter(
-          (record) => record && activeResourceFilter(record)
-        ))
-      );
-    }
-    return edited;
-  } finally {
-    await relationClient?.destroy();
-  }
-}
-
 /** Shared recent-record state, loaded on first use and ordered by timestamp. */
 export class RecentsStore extends ObservableStore<IRecentsStore> {
   private readonly LIMIT = 20;
@@ -238,8 +119,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   }
 
   /**
-   * Loads the recent records of all product resources on first use, with at
-   * most one request. Later calls share that load. It never rejects: a failed
+   * Loads the recent records of all product resources on first use. Later
+   * calls share that load. It never rejects: a failed
    * load adds nothing to the list and hides nothing, and the next call tries
    * again. A load that misses some resources shows the others and is also tried
    * again. A load without an answer in time counts as failed, but its answer is
@@ -263,7 +144,9 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     const id = ++this.latestLoad;
     this.runningLoad = id;
     const readyRows: RecentsLoad["rows"] = new Map();
+    const answeredRows: RecentsLoad["rows"] = new Map();
     const loading = new Promise<void>((resolve) => {
+      let timeoutError: Error | undefined;
       const finish = (load: RecentsLoad) => {
         this.finishLoad(id, load);
         resolve();
@@ -277,12 +160,25 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
       );
       const timer = setTimeout(async () => {
         const error = new Error("No answer to the recents request in time");
-        finish({ rows: readyRows, error });
+        timeoutError = error;
+        finish({ rows: new Map([...answeredRows, ...readyRows]), error });
         const rows = await this.readReadyTables(readyRows);
+        rows.forEach((entries, type) => readyRows.set(type, entries));
         this.finishLoad(id, { rows, error });
       }, ANSWER_LIMIT_MS);
-      void this.queryAll(readyRows)
-        .catch((error): RecentsLoad => ({ rows: new Map(), error }))
+      void this.queryAll(readyRows, (type, entries) => {
+        answeredRows.set(type, entries);
+        if (timeoutError && !readyRows.has(type)) {
+          this.finishLoad(id, {
+            rows: new Map([[type, entries]]),
+            error: timeoutError
+          });
+        }
+      })
+        .catch((error): RecentsLoad => ({
+          rows: new Map([...answeredRows, ...readyRows]),
+          error
+        }))
         .then((load) => {
           clearTimeout(readTimer);
           clearTimeout(timer);
@@ -412,32 +308,63 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   }
 
   /**
-   * Reads the tables that are ready on this device locally and all others in
-   * one request, because DataFn sends a whole array query to the server when
-   * one of its tables is not ready. A table that becomes ready during that
-   * request is read locally after it. The rows of the ready tables are also put
-   * into `readyRows` at once, for a load whose request gets no answer in time.
+   * Reads ready tables locally. With unsent edits, DataFn overlays the edits
+   * only on single-table queries, so those queries run together for the other
+   * resources. Otherwise the other resources share a single request.
    */
-  private async queryAll(readyRows: RecentsLoad["rows"]): Promise<RecentsLoad> {
+  private async queryAll(
+    readyRows: RecentsLoad["rows"],
+    onAnswer: (type: Resource, entries: RecentEntry[]) => void
+  ): Promise<RecentsLoad> {
     const resources = requireRecentsHost().resources() ?? [];
     const storage = get(datafnRuntime)?.storage;
     if (!storage) return this.queryBatch(resources);
     const [ready, others] = await splitByReadiness(resources, storage);
+    const localQuery = this.queryBatch(ready, readyRows);
+    const changes = others.length
+      ? await storage
+          .changelogList({ limit: ALL_CHANGES, includeDeferred: true })
+          .catch(() => undefined)
+      : [];
+    const needsOverlay = !changes || changes.some(
+      (change) => !change.settled && !change.repairPending && !change.staging
+    );
     const [local, remote] = await Promise.all([
-      this.queryBatch(ready, readyRows),
-      this.queryBatch(others)
+      localQuery,
+      needsOverlay
+        ? this.queryIndividually(others, onAnswer)
+        : this.queryBatch(others)
     ]);
     const [nowReady, unready] = await splitByReadiness(others, storage);
     const late = await this.queryBatch(nowReady);
-    const edited = await withPendingEdits(
-      new Map([...remote.rows].filter(([type]) => unready.includes(type))),
-      storage
-    );
+    const remoteRows = [...remote.rows].filter(([type]) => unready.includes(type));
     return {
-      rows: new Map([...local.rows, ...edited, ...late.rows]),
+      rows: new Map([...local.rows, ...remoteRows, ...late.rows]),
       error:
-        local.error ?? late.error ?? (unready.length ? remote.error : undefined)
+        local.error ?? late.error ??
+        (unready.some((type) => !remote.rows.has(type)) ? remote.error : undefined)
     };
+  }
+
+  /** Keeps successful single-table answers when another table fails or times out. */
+  private async queryIndividually(
+    resources: Resource[],
+    onAnswer: (type: Resource, entries: RecentEntry[]) => void
+  ): Promise<RecentsLoad> {
+    const rows: RecentsLoad["rows"] = new Map();
+    let error: unknown;
+    await Promise.all(
+      resources.map(async (type) => {
+        try {
+          const entries = toRecentEntries(type, await this.recentResources(type));
+          rows.set(type, entries);
+          onAnswer(type, entries);
+        } catch (cause) {
+          error ??= cause;
+        }
+      })
+    );
+    return { rows, error };
   }
 
   /** Reads these resources in one array query and never rejects. */
