@@ -267,7 +267,7 @@ export const libraryCommands = {
   move_item: {
     action: Action.MOVE_ITEM,
     type: ActionType.SEARCH_CMD,
-    cmdLabel: "Move to a collection or space",
+    cmdLabel: "Move item to",
     isMeta: true,
     searchActionParams: {
       placeholder: "select a collection or a space",
