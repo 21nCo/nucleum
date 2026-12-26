@@ -1020,11 +1020,6 @@ export type IActiveNode = INode &
     blocks?: INode[];
     forelinks?: LinkThumbnail[];
     isShowCoverPicker?: boolean;
-    /**
-     * Title a media item had when its edit mode turned on, which cancelling
-     * restores. Set only while in edit mode.
-     */
-    labelBeforeEdit?: string;
   };
 
 export type INodeThumb = INode & {

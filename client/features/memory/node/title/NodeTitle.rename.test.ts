@@ -92,6 +92,17 @@ const open = async (id: IRecordId, contentType: NodeType) => {
 
 const showOverview = () =>
   render(NodeDefaultRightPane, { props: { node: store } });
+const showTopBarTitle = () =>
+  render(ContextZoneEditableTitle, {
+    props: {
+      store,
+      label: STORED,
+      placeholder: "Enter title",
+      inputLabel: "Title",
+      renameLabel: "Rename",
+      testId: "example-title"
+    }
+  });
 type Shown = Pick<ReturnType<typeof showOverview>, "container" | "unmount">;
 
 const field = (shown: Shown) =>
@@ -130,35 +141,6 @@ describe("Renaming a media item in its title field", () => {
       ([operation]) => (operation.record as { label?: string }).label
     );
 
-  it("restores the stored title on Cancel after the overview replaced the field", async () => {
-    startTitleRename(NODE_ID);
-    const panel = showTitlePanel();
-    await type(panel, "Half typed");
-    panel.unmount();
-
-    const overview = showOverview();
-    expect((await field(overview)).value).toBe("Half typed");
-    await press("Cancel");
-
-    expect(store.get()).toMatchObject({ label: STORED, isInEditMode: false });
-    expect(savedLabels()).not.toContain("Half typed");
-  });
-
-  it("restores the latest saved title when a field that stayed open renames again", async () => {
-    const panel = showTitlePanel();
-    startTitleRename(NODE_ID);
-    await type(panel, "Second title");
-    await press("Save");
-    expect(store.get().isInEditMode).toBe(false);
-
-    startTitleRename(NODE_ID);
-    await type(panel, "Third title");
-    await press("Cancel");
-
-    expect(store.get().label).toBe("Second title");
-    expect(savedLabels()).not.toContain("Third title");
-  });
-
   it("returns to the open field on a second Rename, keeping what was typed", async () => {
     startTitleRename(NODE_ID);
     const panel = showTitlePanel();
@@ -186,6 +168,25 @@ describe("Renaming a media item in its title field", () => {
     await waitFor(() => expect(store.get().isInEditMode).toBe(false));
     expect(savedLabels()).toEqual(["Keyboard title"]);
   });
+
+  it("keeps a title saved in the top bar on Cancel in a field opened after it", async () => {
+    store.toggleEditMode(true);
+    const topBar = showTopBarTitle();
+    await type(topBar, "Saved title");
+    const input = await field(topBar);
+    input.focus();
+    input.blur();
+    await waitFor(() => expect(savedLabels()).toEqual(["Saved title"]));
+    topBar.unmount();
+
+    await type(showTitlePanel(), "Other title");
+    await press("Cancel");
+    expect(store.get()).toMatchObject({
+      label: "Saved title",
+      isInEditMode: false
+    });
+    expect(savedLabels().at(-1)).toBe("Saved title");
+  });
 });
 
 describe("Titles of a note open in several fields", () => {
@@ -211,17 +212,6 @@ describe("Titles of a note open in several fields", () => {
   });
 
   const showNote = () => render(NonMediaNode, { props: { node: store } });
-  const showTopBarTitle = () =>
-    render(ContextZoneEditableTitle, {
-      props: {
-        store,
-        label: STORED,
-        placeholder: "Enter title",
-        inputLabel: "Title",
-        renameLabel: "Rename",
-        testId: "example-title"
-      }
-    });
   const typeInNote = (text: string) => {
     noteTitle.text = text;
     noteTitle.props.content = text;

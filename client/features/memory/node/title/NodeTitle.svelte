@@ -38,11 +38,6 @@
     onEditModeChange?.(value);
   }
 
-  /** The title Cancel goes back to, also when Rename opened this field. */
-  function resolveOriginalLabel() {
-    return "labelBeforeEdit" in node ? node.labelBeforeEdit : previousLabel;
-  }
-
   const nodeId = $derived(node.id);
   const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
 
@@ -76,7 +71,7 @@
             propagateEditModeChange(false);
           }}
           onCancel={() => {
-            node.label = resolveOriginalLabel();
+            node.label = previousLabel;
             isKeyboardEditorMounted = false;
             propagateLabelChange(node.label ?? "");
             propagateEditModeChange(false);
@@ -106,7 +101,7 @@
           propagateEditModeChange(false);
         }}
         onCancel={() => {
-          node.label = resolveOriginalLabel();
+          node.label = previousLabel;
           propagateLabelChange(node.label ?? "");
           propagateEditModeChange(false);
         }}

@@ -379,18 +379,6 @@ export async function onNodeTrash(_ids: IRecordId[]): Promise<void> {}
  */
 export async function onNodeRestore(_ids: IRecordId[]): Promise<void> {}
 
-/**
- * Keeps the title a media item had when its edit mode turned on, for Cancel.
- * Its title fields write what is typed into the shared node, and Rename opens
- * them from the menu, so they find the original title only here. A note's own
- * title saves by itself meanwhile, so a note keeps none.
- */
-function keepLabelBeforeEdit(node: IActiveNode | undefined) {
-  if (!node || node.contentType === NodeType.NODULAR_MARKDOWN) return;
-  if (!node.isInEditMode) delete node.labelBeforeEdit;
-  else if (!("labelBeforeEdit" in node)) node.labelBeforeEdit = node.label;
-}
-
 export type IActiveNodeStore = InstanceType<typeof ActiveNodeStore>;
 
 export class ActiveNodeStore extends CollectibleStore<
@@ -402,7 +390,6 @@ export class ActiveNodeStore extends CollectibleStore<
   constructor(node: IRecordId) {
     super(node);
     this.eventStore = resolveActiveNodeEventStore(node.toString());
-    this.subscribe(keepLabelBeforeEdit);
   }
 
   /**
