@@ -88,6 +88,7 @@ import {
   textToMdBlocks
 } from "@nucleum/features/memory/markdown/markdown.utils";
 import type { IBlock } from "@nucleum/features/memory/markdown/md.type";
+import { escapeHtmlKeepingEntities } from "@21n/ui/elements/markdown/markdown.utils";
 import { ActiveResourceStore } from "@nucleum/shared-state/resources/active-resource.store";
 import type { CaptureSaveSource } from "@nucleum/features/memory/capture/capture-instances";
 import { convertWebMToWav } from "@nucleum/client/runtime/audio/audio.utils";
@@ -160,6 +161,10 @@ function assertDraftWritten(result: unknown) {
   }
 }
 
+/** The title as its editor writes it back, with every web link as https and HTML escaped. */
+const resolveEditorLabel = (label: string) =>
+  escapeHtmlKeepingEntities(label.replaceAll("](http://", "](https://"));
+
 export class ActiveCaptureStore extends ActiveResourceStore<
   ICapture,
   IActiveCapture
@@ -169,6 +174,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
   private draftVersion = 0;
+
+  /** The last draft version saved as a note, whose late writes are dropped, the version its title was last edited in, and that title. */
+  private savedVersion = -1;
+  private labelVersion = 0;
+  private lastLabel = "";
 
   constructor(capture: IRecordId) {
     super(capture);
@@ -414,15 +424,18 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         ...draft,
         ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
+        isAvoidSaveLeaks: false,
         refreshId: new Date().getTime()
       };
     });
+    this.lastLabel = resolveEditorLabel(this.get().label ?? "");
   }
 
   reset() {
     logger.log({ at: "CaptureStore.reset" });
     const seedStore = generateSeedStore();
     this.startDraftVersion();
+    this.lastLabel = "";
     this.update(() => {
       return {
         ...seedStore,
@@ -545,6 +558,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   async persistContent(version = this.draftVersion, isErrorShown = false) {
     const val = this.get();
     if (val.isSaving || val.isAvoidSaveLeaks) return;
+    if (version <= this.savedVersion) return;
     try {
       assertDraftWritten(
         await this.mergeDraft({
@@ -561,6 +575,19 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.isContentFailureShown = true;
       toasts.error("Draft not saved. Keep this open and try again.");
     }
+  }
+
+  /** Notes a title edit, which {@link isLabelOfSavedNote} tells from one of an earlier draft. The title also reports key presses and links it shows, which change no text. */
+  onLabelChanges() {
+    const label = resolveEditorLabel(this.get().label ?? "");
+    if (label !== this.lastLabel) this.labelVersion = this.draftVersion;
+    this.lastLabel = label;
+    this.refreshEmptyState();
+  }
+
+  /** Whether the title was last edited before the draft was saved as a note. */
+  isLabelOfSavedNote() {
+    return this.labelVersion <= this.savedVersion;
   }
 
   private debouncedPersistContent = debouncer(this.persistContent, 1000);
@@ -1313,6 +1340,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Stops further draft writes and turns pending ones into writes of an earlier draft. */
   private markDraftSaved() {
+    this.savedVersion = this.draftVersion;
     this.draftVersion += 1;
     this.update((prev) => ({ ...prev, isAvoidSaveLeaks: true }));
   }
