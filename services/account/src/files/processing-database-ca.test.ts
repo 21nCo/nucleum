@@ -51,12 +51,10 @@ beforeAll(() => {
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
-/** Reads the files table through the container's own client, with `authority` pinned. */
-async function readFiles(url: string, authority: string) {
-  const database = openFileFnDatabase(
-    { FILEFN_DATABASE_URL: url, FILEFN_DATABASE_ROOT_CA_PEM: authorities[authority], FILEFN_DEPLOY_ENVIRONMENT: 'dev' },
-    filefnSchema
-  );
+/** Reads the files table through the container's own client, with `authority` pinned when it is given. */
+async function readFiles(url: string, authority?: string) {
+  const pinned = authority && { FILEFN_DATABASE_ROOT_CA_PEM: authorities[authority], FILEFN_DEPLOY_ENVIRONMENT: 'dev' };
+  const database = openFileFnDatabase({ FILEFN_DATABASE_URL: url, ...(pinned || {}) }, filefnSchema);
   try {
     return await database.findMany({ model: 'files', where: [] });
   } finally {
@@ -81,10 +79,12 @@ const REACHED = 'handshake server reached';
 /**
  * A server that speaks only the start of the Postgres protocol: it answers the
  * TLS request (`S` with a certificate, `N` without) and then ends any session
- * whose startup message arrives with the error `REACHED`.
+ * whose startup message arrives with the error `REACHED`. `startups` holds the
+ * parameter names and values of each startup message.
  */
 async function startHandshakeServer(certificate: Certificate | null) {
   const sessions: Array<'tls' | 'plaintext'> = [];
+  const startups: string[][] = [];
   const answer = (socket: Socket, kind: 'tls' | 'plaintext') =>
     socket.once('data', (data) => {
       if (data.length < 8 || data.readInt32BE(4) !== 196608) {
@@ -92,6 +92,7 @@ async function startHandshakeServer(certificate: Certificate | null) {
         return;
       }
       sessions.push(kind);
+      startups.push(data.toString('utf8', 8).split('\0'));
       const fields = Buffer.from(`SFATAL\0C28000\0M${REACHED}\0\0`);
       const header = Buffer.from([0x45, 0, 0, 0, 0]);
       header.writeInt32BE(fields.length + 4, 1);
@@ -116,6 +117,7 @@ async function startHandshakeServer(certificate: Certificate | null) {
   return {
     url: `postgres://127.0.0.1:${port}/files?sslmode=disable`,
     sessions,
+    startups,
     close: () => new Promise((resolve) => server.close(resolve))
   };
 }
@@ -128,6 +130,19 @@ describe('pinned database authority: TLS handshake', () => {
     expect(error).toContain(REACHED);
     expect(server.sessions).toEqual(['tls']);
   });
+
+  it.each(['sslrootcert=system', 'sslrootcert=/etc/ca.pem&sslmode=verify-full'])(
+    'keeps %s out of the startup message, where PostgreSQL refuses it',
+    async (query) => {
+      const server = await startHandshakeServer(certificates.localhost);
+      const error = await readFiles(server.url.replace('sslmode=disable', query), 'pinned').catch(reasons);
+      await server.close();
+      expect(error).toContain(REACHED);
+      expect(server.startups).toHaveLength(1);
+      expect(server.startups[0]).toContain('application_name');
+      expect(server.startups[0]).not.toContain('sslrootcert');
+    }
+  );
 
   it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
     const server = await startHandshakeServer(certificate ? certificates[certificate] : null);
@@ -174,6 +189,19 @@ describe.skipIf(!dockerRuns)('pinned database authority: PostgreSQL in Docker', 
   it('reads the files table with the authority of the database pinned', async () => {
     await serve(certificates.localhost);
     expect(await readFiles(postgres.url('postgres'), 'pinned')).toEqual([]);
+  }, 30_000);
+
+  it.each(['sslrootcert=system', 'sslmode=verify-full', 'ssl=verify-full'])(
+    'reads the files table when the URL also says %s',
+    async (query) => {
+      await serve(certificates.localhost);
+      expect(await readFiles(`${postgres.url('postgres')}?${query}`, 'pinned')).toEqual([]);
+    },
+    30_000
+  );
+
+  it('reads the files table over loopback without a pinned authority when the URL names a certificate file', async () => {
+    expect(await readFiles(`${postgres.url('postgres')}?sslrootcert=/etc/ca.pem`)).toEqual([]);
   }, 30_000);
 
   it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {

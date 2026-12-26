@@ -29,6 +29,9 @@ function pinnedTls(rootCa) {
  * postgres.js connects lazily, so nothing connects unless both checks pass.
  * On dev (`FILEFN_DEPLOY_ENVIRONMENT=dev`) a `FILEFN_DATABASE_ROOT_CA_PEM`
  * replaces the URL's TLS mode with `pinnedTls`; elsewhere it throws.
+ * `sslrootcert` is a client setting, but postgres.js also copies it from the
+ * URL into the startup message, where PostgreSQL refuses it as an unknown
+ * parameter, so it is removed from the client's startup parameters.
  */
 export function openFileFnDatabase(env, schema) {
   const url = env.FILEFN_DATABASE_URL?.trim();
@@ -48,6 +51,7 @@ export function openFileFnDatabase(env, schema) {
         : 'FILEFN_CONTAINER_CONFIG_INVALID: postgres.js would connect to a non-loopback FILEFN_DATABASE_URL host without ssl=verify-full'
     );
   }
+  delete sql.options.connection.sslrootcert;
   const adapter = drizzleAdapter({ db: drizzle(sql, { schema }), dialect: 'postgres' });
   adapter.close = async () => {
     await sql.end({ timeout: 5 });

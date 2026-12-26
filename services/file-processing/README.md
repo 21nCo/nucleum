@@ -47,7 +47,9 @@ database module (`src/database.mjs`, over the account service's generated
 FileFn schema; `src/postgres.mjs` refuses a `FILEFN_DATABASE_URL` unless
 every host postgres.js would connect to is loopback or postgres.js would use
 `ssl=verify-full`, which it does only for the exact lowercase
-`sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`. `src/postgres-url.mjs` derives
+`sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`; on dev alone,
+a pinned certificate authority replaces that rule, see
+`FILEFN_DATABASE_ROOT_CA_PEM` below. `src/postgres-url.mjs` derives
 the host list and TLS mode with postgres.js's own URL steps (host list after
 the first `@`, comma-separated), and the container checks the parsed options
 of its client again before using it) and `src/container.mjs`, which starts

@@ -384,7 +384,8 @@ export function fileProcessingDatabaseSecretName(environment, regionId) {
 }
 
 /**
- * The certificate authority pinned for a dev region's account Postgres
+ * The certificate authority pinned for a dev region's Postgres instance, which
+ * holds both its account and its DataFn database, with the FileFn tables
  * (`AUTHFN_<REGION>_ROOT_CA_PEM`, which the dev migrations use too), or
  * undefined when it is unset or the environment is not `dev`.
  */

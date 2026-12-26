@@ -196,7 +196,10 @@ In `remote` and `both` modes each regional Worker gets:
   database certificate against exactly that authority and the name
   `localhost`, whatever TLS mode the URL names. Without it the rule above
   applies on dev too. Pre and live never render it, and a Worker that has it
-  without the dev marker refuses to start the container.
+  without the dev marker refuses to start the container. The FileFn tables are
+  in the region's DataFn database, which on dev runs on the same Postgres
+  instance as its account database, so `AUTHFN_<REGION>_ROOT_CA_PEM` and
+  `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
 Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base
