@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { readable } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,33 @@ function renderDrawer() {
       children
     }
   });
+}
+
+/**
+ * Adds an app with a first control and the Account & settings button after it.
+ */
+function renderAppWithSettingsButton({ isHidden = false } = {}) {
+  const app = document.createElement("div");
+  app.innerHTML = `<button data-testid="app-start">Home</button>`;
+  const settingsHost = document.createElement("div");
+  settingsHost.hidden = isHidden;
+  app.append(settingsHost);
+  document.body.append(app);
+  render(TopNavLeftLogo, { target: settingsHost });
+}
+
+function openModalBeneath() {
+  const beneath = document.createElement("div");
+  beneath.setAttribute("data-blank-modal", "0");
+  beneath.innerHTML = `<button data-testid="beneath-start">Done</button>`;
+  document.body.append(beneath);
+}
+
+function focusRemovableOpener() {
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  opener.focus();
+  return opener;
 }
 
 describe("Modal right-side drawer", () => {
@@ -432,68 +459,46 @@ describe("Modal right-side drawer", () => {
   });
 
   it.each([
-    ["removed", true],
-    ["the body", false]
+    {
+      name: "returns focus to the Account & settings button when the opener is removed",
+      hasOpener: true,
+      expected: "topnav-account-settings"
+    },
+    {
+      name: "returns focus to the Account & settings button when the opener is the body",
+      expected: "topnav-account-settings"
+    },
+    {
+      name: "prefers a modal left open beneath the drawer over the Account & settings button",
+      hasModalBeneath: true,
+      expected: "beneath-start"
+    },
+    {
+      name: "falls back to the app's first control when the Account & settings button is hidden",
+      isSettingsHidden: true,
+      expected: "app-start"
+    }
   ])(
-    "returns focus to the Account & settings button when the opener is %s",
-    async (_label, isRemovedAfterOpening) => {
-      const app = document.createElement("div");
-      app.innerHTML = `<button data-testid="app-start">Home</button>`;
-      document.body.append(app);
-      const settingsHost = document.createElement("div");
-      app.append(settingsHost);
-      render(TopNavLeftLogo, { target: settingsHost });
-      const opener = document.createElement("button");
-      document.body.append(opener);
-      opener.focus();
-      if (!isRemovedAfterOpening) opener.blur();
-
+    "$name",
+    async ({ hasOpener, hasModalBeneath, isSettingsHidden, expected }) => {
+      renderAppWithSettingsButton({ isHidden: isSettingsHidden });
+      if (hasModalBeneath) openModalBeneath();
+      const opener = hasOpener ? focusRemovableOpener() : undefined;
       const { getByTestId, rerender } = renderDrawer();
       await tick();
-      if (isRemovedAfterOpening) opener.remove();
+      opener?.remove();
 
       await rerender({ show: false });
       await waitFor(() =>
-        expect(document.activeElement).toBe(
-          getByTestId("topnav-account-settings")
-        )
+        expect(document.activeElement).toBe(getByTestId(expected))
       );
     }
   );
 
-  it("prefers a modal left open beneath the drawer over the Account & settings button", async () => {
-    const app = document.createElement("div");
-    document.body.append(app);
-    render(TopNavLeftLogo, { target: app });
-    const beneath = document.createElement("div");
-    beneath.setAttribute("data-blank-modal", "0");
-    beneath.innerHTML = `<button data-testid="beneath-start">Done</button>`;
-    document.body.append(beneath);
-
-    const { getByTestId, rerender } = renderDrawer();
-    await tick();
-
-    await rerender({ show: false });
-    await waitFor(() =>
-      expect(document.activeElement).toBe(getByTestId("beneath-start"))
-    );
-  });
-
-  it("falls back to the app's first control when the Account & settings button is hidden", async () => {
-    const app = document.createElement("div");
-    app.innerHTML = `<button data-testid="app-start">Home</button>`;
-    const hiddenHost = document.createElement("div");
-    hiddenHost.hidden = true;
-    app.append(hiddenHost);
-    document.body.append(app);
-    render(TopNavLeftLogo, { target: hiddenHost });
-
-    const { getByTestId, rerender } = renderDrawer();
-    await tick();
-
-    await rerender({ show: false });
-    await waitFor(() =>
-      expect(document.activeElement).toBe(getByTestId("app-start"))
+  it("names the Account & settings button it returns focus to", () => {
+    renderAppWithSettingsButton();
+    expect(screen.getByRole("button", { name: "Account & settings" })).toBe(
+      screen.getByTestId("topnav-account-settings")
     );
   });
 
