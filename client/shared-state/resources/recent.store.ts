@@ -1,5 +1,6 @@
 import { isSameResource } from "@nucleum/datafn/resource.utils";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
+import { nucleumDatafnSchema } from "@nucleum/schema/datafn";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { resourceInList } from "@nucleum/datafn/resource.utils";
@@ -11,7 +12,7 @@ import {
   datafnRuntime,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
-import { MemoryStorageAdapter } from "@datafn/client";
+import { createDatafnClient, MemoryStorageAdapter } from "@datafn/client";
 import { get } from "svelte/store";
 import { requireRecentsHost } from "./recent-host";
 
@@ -84,15 +85,9 @@ const ANSWER_LIMIT_MS = 10_000;
 /** How long before that limit tables that became ready are read locally. */
 const READY_READ_MS = 1_000;
 
-/** Merges fields into a record with DataFn's own rule for object fields. */
-async function mergeFields(resource: Resource, record: any, fields: object) {
-  const scratch = new MemoryStorageAdapter();
-  await scratch.upsertRecord(resource, record);
-  return scratch.mergeRecord(resource, record.id, { ...fields });
-}
-
 /** Applies one unsynced edit to a queried record, or drops a deleted one. */
 async function applyPendingEdit(
+  scratch: MemoryStorageAdapter,
   resource: Resource,
   record: any,
   mutation: Record<string, unknown>,
@@ -112,7 +107,7 @@ async function applyPendingEdit(
     case "merge": {
       const fields = (mutation.record ?? {}) as object;
       return {
-        ...(await mergeFields(resource, record, fields)),
+        ...(await scratch.mergeRecord(resource, record.id, { ...fields })),
         updatedAt: new Date(timestampMs)
       };
     }
@@ -131,7 +126,9 @@ async function applyPendingEdit(
 /**
  * Applies the unsynced edits on this device to rows from the server and drops
  * the records they delete, trash or archive. DataFn does this for a single
- * query of a table that is still loading, but not for an array query.
+ * query of a table that is still loading, but not for an array query. Replay
+ * relation edits on the returned page in memory so DataFn updates both sides
+ * of a relation and any descendant paths without touching persisted state.
  */
 async function withPendingEdits(
   rows: RecentsLoad["rows"],
@@ -144,27 +141,64 @@ async function withPendingEdits(
     (change) => !change.settled && !change.repairPending && !change.staging
   );
   if (pending.length === 0) return rows;
-  const edited: RecentsLoad["rows"] = new Map();
+  const scratch = new MemoryStorageAdapter();
   for (const [resource, entries] of rows) {
-    const records: any[] = [];
     for (const entry of entries) {
-      let record = entry.record;
-      for (const { mutation, timestampMs } of pending) {
-        if (mutation.resource !== resource || mutation.id !== record?.id) {
-          continue;
-        }
-        record = await applyPendingEdit(
+      if (entry.record.id) await scratch.upsertRecord(resource, entry.record);
+    }
+  }
+  let relationClient:
+    | ReturnType<typeof createDatafnClient<typeof nucleumDatafnSchema>>
+    | undefined;
+  try {
+    for (const { mutation, timestampMs } of pending) {
+      if (
+        typeof mutation.resource !== "string" ||
+        typeof mutation.id !== "string"
+      ) {
+        continue;
+      }
+      const resource = mutation.resource as Resource;
+      const record = await scratch.getRecord(resource, mutation.id);
+      if (mutation.operation === "relate" || mutation.operation === "unrelate") {
+        if (!record && mutation.operation === "relate") continue;
+        relationClient ??= createDatafnClient({
+          schema: nucleumDatafnSchema,
+          clientId: "recents-overlay",
+          sync: { mode: "local-only" },
+          storage: scratch
+        });
+        await relationClient.mutate(mutation).catch(() => undefined);
+      } else if (record) {
+        const updated = await applyPendingEdit(
+          scratch,
           resource,
           record,
           mutation,
           timestampMs
         );
+        if (updated) await scratch.upsertRecord(resource, updated);
+        else await scratch.deleteRecord(resource, mutation.id);
       }
-      if (record && activeResourceFilter(record)) records.push(record);
     }
-    edited.set(resource, toRecentEntries(resource, records));
+    const edited: RecentsLoad["rows"] = new Map();
+    for (const [resource, entries] of rows) {
+      const records = await Promise.all(
+        entries.map(({ record }) =>
+          record.id ? scratch.getRecord(resource, record.id) : record
+        )
+      );
+      edited.set(
+        resource,
+        toRecentEntries(resource, records.filter(
+          (record) => record && activeResourceFilter(record)
+        ))
+      );
+    }
+    return edited;
+  } finally {
+    await relationClient?.destroy();
   }
-  return edited;
 }
 
 /** Shared recent-record state, loaded on first use and ordered by timestamp. */
@@ -179,8 +213,8 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private endedLoad = 0;
   /** The number of the latest load that read each resource. */
   private readBy = new Map<Resource, number>();
-  /** Told about rows that arrive after their load ended without them. */
-  private lateListeners = new Set<() => void>();
+  /** Late-result callbacks and the load each caller was waiting for. */
+  private lateListeners = new Map<() => void, number>();
   /** Records opened in this session, kept apart from the query rows. */
   private opened: RecentEntry[] = [];
   /** The query rows of the latest load. */
@@ -213,10 +247,13 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    * after the returned promise has ended without them.
    */
   ensureLoaded(onLateRows?: () => void): Promise<void> {
+    const id = this.loading ? this.runningLoad : this.latestLoad + 1;
     const loading = this.loading ?? this.startLoad();
     if (onLateRows) {
       void loading.then(() => {
-        if (this.loading !== loading) this.lateListeners.add(onLateRows);
+        if (id > this.endedLoad && this.loading !== loading) {
+          this.lateListeners.set(onLateRows, id);
+        }
       });
     }
     return loading;
@@ -279,8 +316,12 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     this.loaded = new Map([...kept, ...taken]);
     taken.forEach(([type]) => this.readBy.set(type, id));
     this.publish(isRunning || this.get().isInitialized);
-    const listeners = taken.length > 0 ? [...this.lateListeners] : [];
-    if (!error) this.lateListeners.clear();
+    const listeners = taken.length > 0 ? [...this.lateListeners.keys()] : [];
+    if (!error) {
+      for (const [listener, load] of this.lateListeners) {
+        if (load <= id) this.lateListeners.delete(listener);
+      }
+    }
     listeners.forEach((listener) => listener());
   }
 

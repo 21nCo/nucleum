@@ -341,6 +341,61 @@ describe("recent records on first use", () => {
     ]);
   });
 
+  it("replays an objective move addressed to its old and new parents", async () => {
+    configureRecentsHost({ resources: () => [Resource.objective] });
+    const oldParent = "objective:old";
+    const newParent = "objective:new";
+    const child = "objective:child";
+    useLocalTables([Resource.objective], [
+      {
+        mutation: {
+          resource: Resource.objective,
+          operation: "unrelate",
+          id: oldParent,
+          relations: { children: [child] }
+        },
+        timestampMs: 2000
+      },
+      {
+        mutation: {
+          resource: Resource.objective,
+          operation: "relate",
+          id: newParent,
+          relations: { children: [child] }
+        },
+        timestampMs: 3000
+      },
+      {
+        mutation: {
+          resource: Resource.objective,
+          operation: "merge",
+          id: child,
+          record: { sortOrder: 1 }
+        },
+        timestampMs: 4000
+      }
+    ]);
+    mocks.query.mockResolvedValue([
+      {
+        data: [
+          { id: oldParent, parentPath: "", updatedAt: 1000 },
+          { id: newParent, parentPath: "", updatedAt: 1000 },
+          { id: child, parentId: oldParent, parentPath: oldParent, updatedAt: 1000 }
+        ]
+      }
+    ]);
+
+    const store = new RecentsStore();
+    await store.ensureLoaded();
+
+    expect(store.resolve().find(({ id }) => id === child)).toMatchObject({
+      parentId: newParent,
+      parentPath: newParent,
+      sortOrder: 1
+    });
+    expect(queriedResources()).toEqual([[Resource.objective]]);
+  });
+
   it("shows only opened records when the request fails and the ready tables have none", async () => {
     useLocalTables([Resource.task]);
     mocks.query.mockImplementation(
@@ -604,6 +659,26 @@ describe("a load without an answer", () => {
     expect(mocks.query).toHaveBeenCalledOnce();
     expect(onLateRows).toHaveBeenCalledOnce();
     expect(onLateRowsOfLoaded).not.toHaveBeenCalled();
+  });
+
+  it("still tells a waiting picker when its retry answers after an older late reply", async () => {
+    const { store, request } = await unansweredStore();
+    const retry = deferredQuery();
+    const onLateRows = vi.fn(() => ids(store));
+    const load = store.ensureLoaded(onLateRows);
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await load;
+
+    request.resolve(nodeRows("node:older"));
+    await vi.advanceTimersByTimeAsync(0);
+    retry.resolve(nodeRows("node:newer"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onLateRows.mock.results.map(({ value }) => value)).toEqual([
+      ["node:opened", "node:older"],
+      ["node:opened", "node:newer"]
+    ]);
+    expect(mocks.query).toHaveBeenCalledTimes(2);
   });
 
   it("keeps newer rows of a partial retry when the first answer comes late", async () => {
