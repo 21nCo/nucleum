@@ -416,6 +416,17 @@ export class ActiveNodeStore extends CollectibleStore<
     if (node) node.titleDraft = draft;
   }
 
+  /**
+   * Lets a title typed in the note's own title, which saves by itself, replace
+   * one left unconfirmed in another field, also as the title Cancel restores.
+   */
+  replaceTitleDraft(label: string) {
+    const node = this.get();
+    if (!node?.isInEditMode) return;
+    delete node.titleDraft;
+    node.labelBeforeEdit = label;
+  }
+
   /** The title typed in a body field so far, handed over to another editor. */
   takeTitleDraft() {
     const node = this.get();

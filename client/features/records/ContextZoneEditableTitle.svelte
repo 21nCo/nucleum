@@ -11,6 +11,8 @@
     isInEditMode?: boolean;
     /** Title from before the rename, which cancelling a taken over draft restores. */
     labelBeforeEdit?: string;
+    /** Title typed in a body field and not saved yet. */
+    titleDraft?: string;
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
@@ -88,6 +90,8 @@
   /** Title Cancel restores, set only when this editor took over a typed one. */
   let originalLabel: string | undefined;
   let pendingSave: Promise<unknown> | undefined;
+  /** Position of the last title save when the title was last set here. */
+  let latestSequenceHere = 0;
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
   const density = getTitleDensity();
@@ -101,6 +105,7 @@
       const typed = store.takeTitleDraft?.();
       draft = typed ?? resolveLatestLabel() ?? $store.label ?? "";
       isCancelled = false;
+      latestSequenceHere = queue.latestSequence;
       isDirty = typed !== undefined;
       originalLabel = isDirty ? $store.labelBeforeEdit : undefined;
       retryFailedRestore();
@@ -137,6 +142,7 @@
     if (next === resolveLatestLabel()) return;
     const { save, sequence } = submitLabel(next);
     pendingSave = save;
+    latestSequenceHere = sequence;
     pendingLabel = next;
     save
       .then(() => {
@@ -268,10 +274,26 @@
     toasts.error("Could not save the title");
   }
 
+  /** Marks the title as typed here, in place of one typed in a body field. */
+  function onInput() {
+    isDirty = true;
+    latestSequenceHere = queue.latestSequence;
+    if (store.takeTitleDraft?.() !== undefined)
+      originalLabel = $store.labelBeforeEdit;
+  }
+
+  /** Whether another field has a title typed or saved after this one. */
+  function isReplacedElsewhere() {
+    return (
+      get(store)?.titleDraft !== undefined ||
+      !queue.isLatest(latestSequenceHere)
+    );
+  }
+
   function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
-        if (isCancelled) return;
+        if (isCancelled || isReplacedElsewhere()) return;
         const next = draft.trim();
         if (originalLabel !== undefined && get(store)?.isInEditMode)
           store.keepTitleDraft?.(next);
@@ -345,7 +367,7 @@
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}
-      onInput={() => (isDirty = true)}
+      {onInput}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
       onBlur={onInputBlur}
       onSave={() => void finish()}

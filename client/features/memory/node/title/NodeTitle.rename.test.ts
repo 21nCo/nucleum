@@ -1,3 +1,4 @@
+import "@tests/fixtures/match-media";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessMode, ResourceAccessPoint } from "@nucleum/datafn/resource.type";
@@ -12,8 +13,10 @@ import { ResourceActions } from "@nucleum/features/records/resource.actions";
 const NODE_ID = "node:fake-image" as unknown as IRecordId;
 const STORED = "Stored title";
 
-const { mutate } = vi.hoisted(() => ({
-  mutate: vi.fn(async (_operation: Record<string, unknown>) => ({}))
+const { mutate, inlineTitle } = vi.hoisted(() => ({
+  mutate: vi.fn(async (_operation: Record<string, unknown>) => ({})),
+  /** Props of the last inline editor shown, such as a note's own title. */
+  inlineTitle: { props: {} as { content?: string } }
 }));
 
 vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
@@ -46,6 +49,14 @@ vi.mock(
 );
 vi.mock(
   "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte",
+  () => ({
+    default: (_anchor: unknown, props: { content?: string }) => {
+      inlineTitle.props = props;
+    }
+  })
+);
+vi.mock(
+  "@nucleum/features/memory/node/content/NodeContent.svelte",
   () => ({ default: () => {} })
 );
 
@@ -57,6 +68,9 @@ const { default: MediaNodeCwTitlePanel } = await import(
 );
 const { default: NodeDefaultRightPane } = await import(
   "@nucleum/features/memory/node/rightPanel/NodeDefaultRightPane.svelte"
+);
+const { default: NonMediaNode } = await import(
+  "@nucleum/features/memory/node/base/NonMediaNode.svelte"
 );
 
 describe("Renaming a media item in its title field", () => {
@@ -76,6 +90,7 @@ describe("Renaming a media item in its title field", () => {
   afterEach(() => {
     cleanup();
     release();
+    vi.unstubAllGlobals();
   });
 
   const showTitlePanel = () =>
@@ -598,5 +613,79 @@ describe("Renaming a media item in its title field", () => {
     await waitFor(() =>
       expect(store.get().label).toBe(fails ? STORED : "Title from elsewhere")
     );
+  });
+
+  it.each(["Enter", "Cancel", "Cancel in the field"])("keeps a title changed in the note itself over one left in the overview (then %s)", async (how) => {
+    startTitleRename(NODE_ID);
+    const overview = showOverview() as unknown as Shown;
+    await type(overview, "Left title");
+    overview.unmount();
+    vi.stubGlobal("IntersectionObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    const note = render(NonMediaNode, { props: { node: store } });
+    inlineTitle.props.content = "Note title";
+    await store.modify({ label: "Note title" });
+    note.unmount();
+
+    const isField = how === "Cancel in the field";
+    const shown = isField ? (showOverview() as unknown as Shown) : showTopBarTitle();
+    const input = await field(shown);
+    await waitFor(() => expect(input.value).toBe("Note title"));
+    if (how === "Enter") await fireEvent.keyDown(input, { key: "Enter" });
+    else await cancel(shown);
+    await waitFor(() => expect(store.get().isInEditMode).toBe(false));
+    await savesSettled();
+    expect(store.get().label).toBe("Note title");
+    expect(savedLabels()).toEqual(["Note title"]);
+  });
+
+  /** Shows the top bar title with a typed title it took over, and the overview beside it. */
+  const showTopBarBesideOverview = async () => {
+    startTitleRename(NODE_ID);
+    const panel = showTitlePanel();
+    await type(panel, "First title");
+    panel.unmount();
+    const topBar = showTopBarTitle();
+    const topBarInput = await within(topBar.container).findByPlaceholderText<HTMLInputElement>("Enter title");
+    await waitFor(() => expect(topBarInput.value).toBe("First title"));
+    const overview = showOverview();
+    const input = await within(overview.container).findByPlaceholderText<HTMLInputElement>("Enter title");
+    return { topBar, topBarInput, input };
+  };
+
+  it("keeps a title typed in the overview when the top bar title beside it goes away", async () => {
+    const { topBar, input } = await showTopBarBesideOverview();
+    await fireEvent.input(input, { target: { value: "Second title" } });
+    topBar.unmount();
+    await close();
+    await savesSettled();
+    expect(store.get()).toMatchObject({ label: "Second title", isInEditMode: false });
+  });
+
+  it("keeps a title typed in the overview after the top bar title failed to save, when edit mode closes", async () => {
+    mutate.mockRejectedValueOnce(new Error("Fake failure"));
+    const { input } = await showTopBarBesideOverview();
+    await waitFor(() => expect(savedLabels()).toEqual(["First title"]));
+    await savesSettled();
+    expect(store.get().label).toBe(STORED);
+    await fireEvent.input(input, { target: { value: "Second title" } });
+    store.toggleEditMode(false);
+    await waitFor(() => expect(store.get().label).toBe("Second title"));
+    await savesSettled();
+    expect(savedLabels().at(-1)).toBe("Second title");
+    expect(store.get()).toMatchObject({ label: "Second title", isInEditMode: false });
+  });
+
+  it.each(["removed", "closed"])("keeps a title typed in the top bar after one in the overview (top bar %s)", async (how) => {
+    const { topBar, topBarInput, input } = await showTopBarBesideOverview();
+    await fireEvent.input(input, { target: { value: "Second title" } });
+    await fireEvent.input(topBarInput, { target: { value: "Third title" } });
+    if (how === "removed") topBar.unmount();
+    store.toggleEditMode(false);
+    await waitFor(() => expect(store.get().label).toBe("Third title"));
+    await savesSettled();
+    expect(savedLabels().at(-1)).toBe("Third title");
   });
 });
