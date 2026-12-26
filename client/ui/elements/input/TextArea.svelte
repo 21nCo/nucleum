@@ -70,11 +70,13 @@
 {#snippet field()}
   <textarea
     style:max-width={codeEditor ? undefined : "unset"}
-    class={codeEditor ? "code-editor rounded-md" : cn(width, inputClasses, {
-      "resize-none": !resizable,
-      "max-w-[unset]": $view.isPortrait,
-      "text-b2": size === Size.sm
-    })}
+    class={codeEditor
+      ? "code-editor rounded-md bg-code-surface text-code-foreground placeholder:text-code-placeholder"
+      : cn(width, inputClasses, {
+          "resize-none": !resizable,
+          "max-w-[unset]": $view.isPortrait,
+          "text-b2": size === Size.sm
+        })}
     rows={codeEditor ? undefined : rows}
     bind:value
     onchange={codeEditor ? undefined : stopPropagation}
@@ -123,14 +125,8 @@
     border: none;
     outline: none;
     resize: none;
-    background: var(--uifn-component-bg, Canvas);
-    color: var(--uifn-component-fg, CanvasText);
     font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
     font-size: 14px;
     line-height: 1.5;
-  }
-
-  .code-editor::placeholder {
-    color: var(--uifn-component-fg-muted, GrayText);
   }
 </style>

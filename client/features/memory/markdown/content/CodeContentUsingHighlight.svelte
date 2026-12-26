@@ -167,7 +167,7 @@
 {/snippet}
 
 <div
-  class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md code-block"
+  class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md bg-code-surface"
   use:hoverable={{
     onHover: (e) => {
       isHovering = e;
@@ -218,7 +218,7 @@
     style="min-height: 300px; height: {containerHeight};"
   >
     {#if readOnly}
-      <pre class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
+      <pre class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
         class="language-{language || 'plaintext'}"
       >{@render codeText()}</code></pre>
     {:else if isEditing}
@@ -243,7 +243,7 @@
         }}
       >
         <pre
-          class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
+          class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
           style="min-height: 300px;"
         ><code
             class="language-{language || 'plaintext'}"
@@ -254,15 +254,7 @@
 </div>
 
 <style>
-  .code-block {
-    --code-background: #1e1e1e;
-    background: var(--code-background);
-  }
-
   .code-container {
-    --uifn-component-bg: var(--code-background);
-    --uifn-component-fg: #d4d4d4;
-    --uifn-component-fg-muted: #6a6a6a;
     transition: height 0.1s ease-out;
     box-sizing: border-box;
   }
@@ -278,11 +270,6 @@
     word-wrap: break-word;
   }
 
-  .hljs {
-    background: var(--uifn-component-bg) !important;
-    color: var(--uifn-component-fg);
-  }
-  
   :global(.hljs-keyword) {
     color: #569cd6;
   }
