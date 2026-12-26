@@ -511,10 +511,9 @@ describe("the capture area of the Memotron phone home", () => {
         (file) => file.savedNode!.id
       );
 
+      const relations: string[] = ["links.#", "collections.#", "propertyValues.#"];
       const readRelations = (id: string) =>
-        datafn.node.select(id, {
-          select: ["id", "links.#", "collections.#", "propertyValues.#"]
-        });
+        datafn.node.select(id, { select: relations });
       const isRefused = (relation: string) => relation === refusedRelation;
       for (const id of ids) {
         const node = await readRelations(id);
