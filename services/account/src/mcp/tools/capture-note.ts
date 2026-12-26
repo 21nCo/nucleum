@@ -1,7 +1,8 @@
 import { structuredResult, type McpFnObjectSchema, type McpFnToolDefinition } from '@mcpfn/core';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { validationProblem, type ApiFieldError } from '../../api/problem.js';
-import { MAX_BODY_BYTES, MAX_RECORD_SET, type RecordSetWrite } from '../../api/router.js';
+import { MAX_BODY_BYTES } from '../../api/limits.js';
+import { MAX_RECORD_SET, type RecordSetWrite } from '../../api/router.js';
 import { buildNoteTree, noteTreeSize } from './note-tree.js';
 import {
   IDEMPOTENCY_ARGUMENT,

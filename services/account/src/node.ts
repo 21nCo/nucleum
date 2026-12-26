@@ -21,10 +21,17 @@ import {
   type AccountFileProcessing
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountLookupStore } from "./lookup/dynamodb.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability } from "./observability/events.js";
 import { createAccountNodeRuntimeStores } from "./runtime-stores.js";
+
+if (resolveInterfaceRouting(process.env.ACCOUNT_INTERFACES_ROUTING, async () => undefined)) {
+  throw new Error(
+    "ACCOUNT_INTERFACES_ROUTING needs the Worker's durable runtime store; the Node service supports only direct"
+  );
+}
 
 const logger = createLogger();
 const database = createNodeDatabase();
