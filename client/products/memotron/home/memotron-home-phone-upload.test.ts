@@ -6,6 +6,7 @@ import {
   within
 } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryStorageAdapter } from "@datafn/client";
 
 vi.hoisted(() => {
   Element.prototype.animate = (() => ({
@@ -525,4 +526,206 @@ describe("the capture area of the Memotron phone home", () => {
       }
     }
   );
+
+  /** Sets up an upload whose direct link is refused until the test allows it. */
+  async function openUploadWithRefusedLink(names: string[], throws = false) {
+    const persistence = await vi.importActual<typeof capturePersistence>(
+      "@nucleum/features/memory/capture/capture-persistence"
+    );
+    insertNodes.mockImplementation(persistence.insertCapturedNodes);
+    const resolveStore = vi.spyOn(ActiveCaptureStore, "resolve");
+    const view = await openUpload();
+    const store = resolveStore.mock.results.at(-1)!
+      .value as IActiveCaptureStore;
+    await enterDetails(view.container, store);
+    await store.updateProperty({
+      id: "property:edited-on-form",
+      value: "Earlier form value"
+    });
+    for (const id of ["node:retried-link", "node:retained-link"]) {
+      await store.directLink({
+        id,
+        contentType: NodeType.NODULAR_MARKDOWN
+      } as INodeThumb);
+    }
+    let refuse = true;
+    const linkWrites = vi
+      .spyOn(capturePersistence, "persistContentLinks")
+      .mockImplementation(async (entries = []) => {
+        const refused =
+          refuse && entries.some((link) => link.out === "node:retried-link");
+        const accepted = await persistence.persistContentLinks(
+          refused
+            ? entries.filter((link) => link.out !== "node:retried-link")
+            : entries
+        );
+        if (!refused) return accepted;
+        if (throws) throw new Error("Test link failure");
+        return [
+          ...accepted,
+          { ok: false, error: "Test link refusal" } as never
+        ];
+      });
+    await fireEvent.change(
+      view.container.querySelector('input[type="file"][multiple]')!,
+      {
+        target: {
+          files: names.map((name) =>
+            name.endsWith(".md")
+              ? Object.assign(
+                  new File(["# Example"], name, { type: "text/markdown" }),
+                  {
+                    text: async () => "# Example"
+                  }
+                )
+              : new File(["fake"], name, { type: "application/pdf" })
+          )
+        }
+      }
+    );
+    const save = async () => {
+      await fireEvent.click(
+        await view.findByRole("button", {
+          name: names.length === 1 ? "Save" : "Save all"
+        })
+      );
+    };
+    if (names.length > 1) await save();
+    await view.findByText(
+      `${names.length} ${names.length === 1 ? "file" : "files"} selected`
+    );
+    const ids = store
+      .get()
+      .selectedFiles!.files.map((file) => file.savedNode!.id);
+    return {
+      ...view,
+      ids,
+      store,
+      save,
+      persistence,
+      linkWrites,
+      allowLink: () => {
+        refuse = false;
+      }
+    };
+  }
+
+  it.each([
+    { name: "one.pdf", title: "Corrected title" },
+    { name: "one.md", title: "" }
+  ])(
+    "saves the edited title on the existing $name note",
+    async ({ name, title }) => {
+      const { container, ids, save, allowLink, findByText } =
+        await openUploadWithRefusedLink([name]);
+      const input = container.querySelector<HTMLElement>("#capture-title")!;
+      input.textContent = title;
+      await fireEvent.keyUp(input, { key: "Backspace" });
+
+      allowLink();
+      await save();
+      await findByText("Select file");
+
+      expect(insertNodes).toHaveBeenCalledOnce();
+      expect(upload).toHaveBeenCalledTimes(name.endsWith(".md") ? 0 : 1);
+      expect(
+        await datafn.node.select(ids[0], { select: ["label"] })
+      ).toMatchObject({ label: title || name });
+    }
+  );
+
+  it("keeps a corrected title for another retry when its write is refused", async () => {
+    const { container, ids, save, allowLink, findByText } =
+      await openUploadWithRefusedLink(["one.pdf"]);
+    const input = container.querySelector<HTMLElement>("#capture-title")!;
+    input.textContent = "Corrected title";
+    await fireEvent.keyUp(input, { key: "e" });
+    const merge = MemoryStorageAdapter.prototype.mergeRecord;
+    const writes = vi
+      .spyOn(MemoryStorageAdapter.prototype, "mergeRecord")
+      .mockImplementation(function (this: MemoryStorageAdapter, ...args) {
+        if (args[0] === "node" && args[1] === ids[0]) {
+          return Promise.reject(new Error("Test title refusal"));
+        }
+        return merge.apply(this, args);
+      });
+
+    allowLink();
+    await save();
+    await findByText("1 file selected");
+    expect(container.querySelector("#capture-title")?.textContent).toBe(
+      "Corrected title"
+    );
+    expect(
+      await datafn.node.select(ids[0], { select: ["label"] })
+    ).toMatchObject({ label: "Fake title" });
+
+    writes.mockRestore();
+    await save();
+    await findByText("Select file");
+    expect(
+      await datafn.node.select(ids[0], { select: ["label"] })
+    ).toMatchObject({ label: "Corrected title" });
+  });
+
+  it.each([
+    { names: ["one.pdf"], throws: false },
+    { names: ["one.md", "two.pdf"], throws: true }
+  ])(
+    "retries only missing or edited details for $names",
+    async ({ names, throws }) => {
+      const {
+        ids,
+        store,
+        save,
+        allowLink,
+        findByText,
+        persistence,
+        linkWrites
+      } = await openUploadWithRefusedLink(names, throws);
+      const changedProperty = {
+        id: "property:edited-on-form",
+        value: "Form edit"
+      };
+      await store.updateProperty(changedProperty);
+      for (const id of ids) {
+        await persistence.persistCapturedNodeRelations([
+          {
+            id,
+            propertyValues: [
+              { id: "property:fake", value: "Newer saved value" }
+            ]
+          }
+        ]);
+      }
+      linkWrites.mockClear();
+
+      allowLink();
+      await save();
+      await findByText("Select file");
+
+      for (const [index, id] of ids.entries()) {
+        expect(
+          await datafn.node.select(id, {
+            select: ["label", "links.#", "propertyValues.#"]
+          })
+        ).toMatchObject({
+          label: names.length === 1 ? "Fake title" : names[index],
+          links: [expect.anything(), expect.anything()],
+          propertyValues: expect.arrayContaining([
+            expect.objectContaining({ value: "Newer saved value" }),
+            expect.objectContaining({ value: changedProperty.value })
+          ])
+        });
+      }
+      expect(
+        linkWrites.mock.calls.flatMap(([links]) =>
+          links?.map((link) => link.out)
+        )
+      ).toEqual(ids.map(() => "node:retried-link"));
+      expect(insertNodes).toHaveBeenCalledTimes(names.length);
+      expect(upload).toHaveBeenCalledOnce();
+    }
+  );
+
 });

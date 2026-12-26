@@ -116,6 +116,12 @@ export const currentUserId: string = get(account)?.userInfo?.id ?? "";
 
 const captureAction = resourceAction(Resource.node, ResourceActionType.CREATE);
 
+type PhoneUploadFile = ICaptureFile & {
+  savedNode?: { id: IRecordId; label?: string | null };
+  /** The last accepted payload for each detail, kept with the selected file. */
+  savedUploadRelations?: Map<string, string>;
+};
+
 export const clipboard = writable<IPasteCaptureData | null>(null);
 
 function generateSeedStore(): IActiveCapture {
@@ -779,7 +785,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       creationContext?: IRecordId;
       source?: CaptureSaveSource;
       isErrorToastSuppressed?: boolean;
-      uploadDetails?: ICaptureFile;
+      uploadDetails?: PhoneUploadFile;
     }
   ) {
     contentType = contentType ?? resolveContentTypeForFile(file);
@@ -875,11 +881,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Completes a phone upload using the saved node even after a relation failure. */
   private async finishSingleUpload(
-    item: ICaptureFile,
+    item: PhoneUploadFile,
     params?: { isOpenOnSave?: boolean; source?: CaptureSaveSource }
   ) {
     const node = item.savedNode;
-    if (!node || !(await this.saveUploadRelations([node], "single"))) return;
+    if (!node || !(await this.saveUploadDetails([item], "single"))) return;
     void this.finishSave([node], params);
     return node;
   }
@@ -1024,7 +1030,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         const result = files.flatMap((item) => item.savedNode ?? []);
         if (
           params?.saveUploadDetails &&
-          !(await this.saveUploadRelations(result, "multiple"))
+          !(await this.saveUploadDetails(files, "multiple"))
         ) return;
         void this.finishSave(result, {
           isEmbedContext: params?.isEmbedContext,
@@ -1106,7 +1112,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (!params?.isEmbedContext) {
         if (!this.isEveryFileSaved(files)) return;
         if (params?.saveUploadDetails) {
-          if (!(await this.saveUploadRelations(result, "multiple"))) return;
+          if (!(await this.saveUploadDetails(files, "multiple"))) return;
         } else {
           await this.saveLinksForMultiFileCapture(mediaNodesResult);
         }
@@ -1121,31 +1127,75 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }
   }
 
-  /** Finishes upload details before the draft is cleared or the note opens. */
-  private async saveUploadRelations(
-    nodes: { id: IRecordId }[],
+  /** Completes missing or edited details without replaying accepted writes. */
+  private async saveUploadDetails(
+    files: PhoneUploadFile[],
     mode: "single" | "multiple"
   ) {
-    try {
-      const { propertyValues } = this.get();
-      if (propertyValues?.length) {
-        assertDatafnMutationSucceeded(
-          await persistCapturedNodeRelations(
-            nodes.map(({ id }) => ({ id, propertyValues })),
-            captureAction
-          )
+    const { label, propertyValues = [], links = [] } = this.get();
+    let refused = false;
+    const writeDetail = async (write: () => Promise<unknown>) => {
+      try {
+        assertDatafnMutationSucceeded(await write());
+        return true;
+      } catch (error) {
+        this.logDraftFailure("saveUploadDetails", error);
+        refused = true;
+        return false;
+      }
+    };
+    for (const file of files) {
+      const node = file.savedNode;
+      if (!node) continue;
+      if (mode === "single") {
+        const title = isValidString(label) ?? file.file.name;
+        if (title !== node.label) {
+          const saved = await writeDetail(() =>
+            datafn.node.mutate({
+              operation: "merge",
+              id: node.id,
+              record: { label: title },
+              context: resourceAction(Resource.node, ResourceActionType.EDIT)
+            })
+          );
+          if (saved) node.label = title;
+        }
+      }
+      const accepted = (file.savedUploadRelations ??= new Map());
+      const saveRelation = async (
+        key: string,
+        payload: string,
+        write: () => Promise<unknown>
+      ) => {
+        if (accepted.get(key) === payload) return;
+        if (await writeDetail(write)) accepted.set(key, payload);
+      };
+      for (const property of propertyValues) {
+        await saveRelation(
+          `property:${property.id}`,
+          JSON.stringify([property.collectionId, property.value]),
+          () =>
+            persistCapturedNodeRelations(
+              [{ id: node.id, propertyValues: [property] }],
+              captureAction
+            )
         );
       }
-      const links = mode === "single"
-        ? await this.saveLinks(nodes[0].id)
-        : await this.saveLinksForMultiFileCapture(nodes);
-      if (links) assertDatafnMutationSucceeded(links);
-      return true;
-    } catch (error) {
-      this.logDraftFailure("saveUploadRelations", error);
-      toasts.error("Note saved, but some details were not saved. Try again.");
-      return false;
+      for (const link of links) {
+        if (mode === "multiple" && link.from !== "root") continue;
+        const record = this.resolveContentLink(link, node.id);
+        if (mode === "multiple") record.location = undefined;
+        await saveRelation(
+          JSON.stringify(["link", record.in, record.out]),
+          JSON.stringify([record.linkType, record.location, record.tags]),
+          () => persistContentLinks([record])
+        );
+      }
     }
+    if (refused) {
+      toasts.error("Note saved, but some details were not saved. Try again.");
+    }
+    return !refused;
   }
 
   updateProperty = async (property: ICollectionItemPropertyValue) => {
@@ -1476,6 +1526,17 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     await this.deletePermanently();
   }
 
+  private resolveContentLink(link: ICaptureLink, rootId: IRecordId) {
+    return {
+      in: link.from === "root" ? rootId : link.from,
+      out: link.to,
+      linkType: link.linkType,
+      toType: link.toType,
+      location: link.location,
+      tags: link.tags
+    };
+  }
+
   private async saveLinks(rootId: IRecordId) {
     const val = this.get();
     const rootLinks = [
@@ -1487,16 +1548,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     logger.debug({ at: "CaptureStore.saveLinks", rootLinks, blockLinks, val });
     if (!isValidArrayWithData(rootLinks) && !isValidArrayWithData(blockLinks))
       return;
-    const links = [...(rootLinks ?? []), ...(blockLinks ?? [])].map((x) => {
-      return {
-        in: x.from,
-        out: x.to,
-        linkType: x.linkType,
-        toType: x.toType,
-        location: x.location,
-        tags: x.tags
-      };
-    });
+    const links = [...(rootLinks ?? []), ...(blockLinks ?? [])].map((link) =>
+      this.resolveContentLink(link, rootId)
+    );
     logger.log({ at: "CaptureStore.save", rootLinks, blockLinks, links });
     return persistContentLinks(links);
   }
