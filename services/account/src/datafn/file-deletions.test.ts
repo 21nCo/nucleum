@@ -4,6 +4,7 @@ import { getSchema } from '@filefn/server';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { wrapWithSchema, type Adapter } from '@superfunctions/db';
 import type { StorageAdapter } from '@superfunctions/storage';
+import { createFileMutations, fileTestRecord } from '../testing/file-deletion-server.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { FileFn } from '@filefn/server';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
@@ -132,24 +133,7 @@ async function signUp(harness: AccountTestHarness): Promise<Headers> {
   return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
 }
 
-let mutationSequence = 0;
-
-function fileMutation(
-  operation: string,
-  id: string,
-  record?: Record<string, unknown>
-): Record<string, unknown> {
-  mutationSequence += 1;
-  return {
-    resource: 'file',
-    version: 1,
-    operation,
-    id,
-    ...(record ? { record } : {}),
-    clientId: 'file-deletions-test',
-    mutationId: `file-deletions-${mutationSequence}`
-  };
-}
+const fileMutation = createFileMutations('file-deletions');
 
 async function pushAll(
   fixture: Fixture,
@@ -170,14 +154,7 @@ async function push(
 }
 
 function fileRecord(recordId: string, fileId: string): Record<string, unknown> {
-  return {
-    id: recordId,
-    label: 'photo.png',
-    type: 'image/png',
-    size: 4,
-    name: 'photo.png',
-    fileId
-  };
+  return { id: recordId, ...fileTestRecord(fileId, 'photo.png') };
 }
 
 /** Creates a `file` record pointing at a new FileFn file owned by the record's actor. */

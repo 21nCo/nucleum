@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		AFB100000000000000001001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000001002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
+		AFB100000000000000002001 /* BillFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000001 /* BillFnClient */; };
+		AFB100000000000000002002 /* BillFnStoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000002 /* BillFnStoreKit */; };
+		AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */ = {isa = PBXBuildFile; productRef = AFB100000000000000000003 /* BillFnWebViewBridgeHost */; };
 		AFA2AF148DF683F34D4961 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		AFA2CF977281C7133E7230 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
 		AFA298A683D4D3755BF890 /* AuthFnClient in Frameworks */ = {isa = PBXBuildFile; productRef = AFA100000000000000000002 /* AuthFnClient */; };
@@ -75,8 +81,6 @@
 		22A619A82B76114F00742B70 /* WebViewTwo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619942B76114F00742B70 /* WebViewTwo.swift */; };
 		22A619AA2B76114F00742B70 /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619952B76114F00742B70 /* Extensions.swift */; };
 		22A619AB2B76114F00742B70 /* Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22A619952B76114F00742B70 /* Extensions.swift */; };
-		22A619AC2B76114F00742B70 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 22A619962B76114F00742B70 /* README.md */; };
-		22A619AD2B76114F00742B70 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = 22A619962B76114F00742B70 /* README.md */; };
 		22A619AE2B76114F00742B70 /* dingding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619982B76114F00742B70 /* dingding.mp3 */; };
 		22A619AF2B76114F00742B70 /* dingding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619982B76114F00742B70 /* dingding.mp3 */; };
 		22A619B02B76114F00742B70 /* upchime.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 22A619992B76114F00742B70 /* upchime.mp3 */; };
@@ -171,7 +175,6 @@
 		22A619932B76114F00742B70 /* Logger.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Logger.swift; sourceTree = "<group>"; };
 		22A619942B76114F00742B70 /* WebViewTwo.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WebViewTwo.swift; sourceTree = "<group>"; };
 		22A619952B76114F00742B70 /* Extensions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Extensions.swift; sourceTree = "<group>"; };
-		22A619962B76114F00742B70 /* README.md */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		22A619982B76114F00742B70 /* dingding.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = dingding.mp3; sourceTree = "<group>"; };
 		22A619992B76114F00742B70 /* upchime.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = upchime.mp3; sourceTree = "<group>"; };
 		22A6199A2B76114F00742B70 /* ping.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = ping.wav; sourceTree = "<group>"; };
@@ -217,6 +220,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA2CF977281C7133E7230 /* AuthFnClient in Frameworks */,
+				AFB100000000000000002001 /* BillFnClient in Frameworks */,
+				AFB100000000000000002002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000002003 /* BillFnWebViewBridgeHost in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,6 +231,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				AFA2AF148DF683F34D4961 /* AuthFnClient in Frameworks */,
+				AFB100000000000000001001 /* BillFnClient in Frameworks */,
+				AFB100000000000000001002 /* BillFnStoreKit in Frameworks */,
+				AFB100000000000000001003 /* BillFnWebViewBridgeHost in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -301,7 +310,6 @@
 				228800BB2B9C0429007CEC2F /* WebView */,
 				22A619932B76114F00742B70 /* Logger.swift */,
 				22A619952B76114F00742B70 /* Extensions.swift */,
-				22A619962B76114F00742B70 /* README.md */,
 				22A619972B76114F00742B70 /* Sounds */,
 				22A6199B2B76114F00742B70 /* Models.swift */,
 				22A6199D2B76114F00742B70 /* Utils.swift */,
@@ -468,6 +476,9 @@
 			name = "Pointron for Mac";
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = "Pointron for Mac";
 			productReference = 2235B6B72B98B13300E72E5B /* Pointron.app */;
@@ -490,6 +501,9 @@
 			name = Pointron;
 			packageProductDependencies = (
 				AFA100000000000000000002 /* AuthFnClient */,
+				AFB100000000000000000001 /* BillFnClient */,
+				AFB100000000000000000002 /* BillFnStoreKit */,
+				AFB100000000000000000003 /* BillFnWebViewBridgeHost */,
 			);
 			productName = Pointron;
 			productReference = 22FFA8822AD3E45000103446 /* Pointron.app */;
@@ -547,7 +561,6 @@
 				22A619B32B76114F00742B70 /* ping.wav in Resources */,
 				22A619B12B76114F00742B70 /* upchime.mp3 in Resources */,
 				22A619AF2B76114F00742B70 /* dingding.mp3 in Resources */,
-				22A619AD2B76114F00742B70 /* README.md in Resources */,
 				22123C882ADE742D003C7C65 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -572,7 +585,6 @@
 			files = (
 				22A619B22B76114F00742B70 /* ping.wav in Resources */,
 				228800C62B9C1858007CEC2F /* www in Resources */,
-				22A619AC2B76114F00742B70 /* README.md in Resources */,
 				22FFA88E2AD3E45200103446 /* Preview Assets.xcassets in Resources */,
 				22A619AE2B76114F00742B70 /* dingding.mp3 in Resources */,
 				22FFA88A2AD3E45200103446 /* Assets.xcassets in Resources */,
@@ -695,8 +707,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/21nCo/super-functions.git";
 			requirement = {
-				branch = "SF-33";
-				kind = branch;
+				kind = revision;
+				revision = af909072e1aa25f392119c8e35b765a652fd1dcd;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -706,6 +718,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
 			productName = AuthFnClient;
+		};
+		AFB100000000000000000001 /* BillFnClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnClient;
+		};
+		AFB100000000000000000002 /* BillFnStoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnStoreKit;
+		};
+		AFB100000000000000000003 /* BillFnWebViewBridgeHost */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFA100000000000000000001 /* XCRemoteSwiftPackageReference "super-functions" */;
+			productName = BillFnWebViewBridgeHost;
 		};
 /* End XCSwiftPackageProductDependency section */
 

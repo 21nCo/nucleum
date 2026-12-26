@@ -8,15 +8,23 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { time } from "@datafn/client";
   import { toSvelteStore } from "@datafn/svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let { date }: { date: Date } = $props();
+  const isVisible = resolveHostVisibility();
   const nodeStore = $derived.by(() => {
     if (date) {
       return toSvelteStore<INodeThumb[]>(
-        datafn.node.signal({
-          select: ["*", "parent.*", "file.*"],
-          temporal: time.day("createdAt", date)
-        }),
+        signalWhileVisible<any>(
+          () =>
+            datafn.node.signal({
+              select: ["*", "parent.*", "file.*"],
+              temporal: time.day("createdAt", date)
+            }),
+          { isVisible, resources: [Resource.node, Resource.file] }
+        ),
         { initialData: [] }
       );
     }

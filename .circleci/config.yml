@@ -74,6 +74,9 @@ jobs:
       - run:
           name: Run app checks (type/schema validation)
           command: npm run check:apps
+      - run:
+          name: Type-check the interfaces edge
+          command: npm --workspace @21n/interfaces-edge run typecheck
 
   test:
     executor: node-executor

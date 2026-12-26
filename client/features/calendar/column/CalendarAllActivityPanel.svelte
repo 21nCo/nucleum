@@ -20,6 +20,8 @@
   import { rootNodeTypeList } from "@nucleum/features/memory/node/node.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteDataStore, toSvelteStore } from "@datafn/svelte";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   import { properCase } from "@21n/shared-utils/text.utils";
 
   type ActivityLog = {
@@ -46,6 +48,7 @@
   type LabelRecordById = Record<string, LabelRecord>;
 
   let { date }: { date: Date } = $props();
+  const isVisible = resolveHostVisibility();
   const dayDate = $derived(
     new Date(date.getFullYear(), date.getMonth(), date.getDate())
   );
@@ -53,53 +56,100 @@
     $appStore.product === Product.POINTRON ||
       $appStore.product === Product.NUCLEUM
   );
-  const focusSessionStore = $derived.by(() =>
-    toSvelteStore<any[]>(
+  const focusSessionStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore<any[]>(
       isFocusProduct
-        ? datafn.sessionLog.signal({
-            temporal: time.day("startUnix", dayDate),
-            select: ["*", "objective.*", "task.*", "session.*"],
-            sort: ["-startUnix"]
-          })
+        ? signalWhileVisible<any>(
+            () =>
+              datafn.sessionLog.signal({
+                temporal: time.day("startUnix", day),
+                select: ["*", "objective.*", "task.*", "session.*"],
+                sort: ["-startUnix"]
+              }),
+            {
+              isVisible,
+              resources: [
+                Resource.sessionLog,
+                Resource.objective,
+                Resource.task,
+                Resource.session
+              ]
+            }
+          )
         : datafn.emptySignal([]),
       { initialData: [] }
-    )
-  );
-  const createdActivityStore = $derived.by(() =>
-    toSvelteStore(createCreatedActivitySignal(dayDate), { initialData: [] })
-  );
-  const deletedActivityStore = $derived.by(() =>
-    toSvelteStore(createDeletedActivitySignal(dayDate), { initialData: [] })
-  );
-  const accessLogStore = $derived.by(() =>
-    toSvelteStore<AccessLogRecord[]>(
-      datafn.accessLog.signal({
-        temporal: time.day("createdAt", dayDate),
-        sort: ["-createdAt"]
+    );
+  });
+  const createdActivityStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore(
+      signalWhileVisible(() => createCreatedActivitySignal(day), {
+        isVisible,
+        resources: resolveCreatedActivityResources()
       }),
       { initialData: [] }
-    )
-  );
-  const accessLogLabelStore = $derived.by(() =>
-    toSvelteDataStore(
-      datafn.recordsByIdsSignal({
-        ids: resolveAccessLogResourceIds($accessLogStore.data),
-        selectByResource: {
-          [Resource.collection]: ["id", "label"],
-          [Resource.event]: ["id", "label", "event"],
-          [Resource.node]: ["id", "label"],
-          [Resource.objective]: ["id", "label"],
-          [Resource.space]: ["id", "label"],
-          [Resource.task]: ["id", "label"]
-        },
-        metadata: {
-          includeArchived: true,
-          includeTrashed: true
-        }
+    );
+  });
+  const deletedActivityStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore(
+      signalWhileVisible(() => createDeletedActivitySignal(day), {
+        isVisible,
+        resources: resolveCreatedActivityResources()
       }),
+      { initialData: [] }
+    );
+  });
+  const accessLogStore = $derived.by(() => {
+    const day = dayDate;
+    return toSvelteStore<AccessLogRecord[]>(
+      signalWhileVisible<any>(
+        () =>
+          datafn.accessLog.signal({
+            temporal: time.day("createdAt", day),
+            sort: ["-createdAt"]
+          }),
+        { isVisible, resources: [Resource.accessLog] }
+      ),
+      { initialData: [] }
+    );
+  });
+  const accessLogLabelStore = $derived.by(() => {
+    const ids = resolveAccessLogResourceIds($accessLogStore.data);
+    return toSvelteDataStore(
+      signalWhileVisible<any>(
+        () =>
+          datafn.recordsByIdsSignal({
+            ids,
+            selectByResource: {
+              [Resource.collection]: ["id", "label"],
+              [Resource.event]: ["id", "label", "event"],
+              [Resource.node]: ["id", "label"],
+              [Resource.objective]: ["id", "label"],
+              [Resource.space]: ["id", "label"],
+              [Resource.task]: ["id", "label"]
+            },
+            metadata: {
+              includeArchived: true,
+              includeTrashed: true
+            }
+          }),
+        {
+          isVisible,
+          resources: [
+            Resource.collection,
+            Resource.event,
+            Resource.node,
+            Resource.objective,
+            Resource.space,
+            Resource.task
+          ]
+        }
+      ),
       { initialData: {} as LabelRecordById }
-    )
-  );
+    );
+  });
   const focusLogs = $derived.by(() =>
     $focusSessionStore.data.map((log: any) => ({
       action: `○ Focus`,
