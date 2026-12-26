@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text } from "drizzle-orm/pg-core";
+import { bigint, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from "drizzle-orm/pg-core";
 import { accountFileDeletions } from "../datafn/file-deletions.schema.js";
 import { accountPurges } from "../datafn/account-purges.schema.js";
 import { diagnosticReports } from "../support/diagnostic-reports.schema.js";
@@ -38,6 +38,34 @@ export const __datafn_changes = pgTable("__datafn_changes", {
   index("__datafn_changes_namespace_server_seq_idx").on(table.namespace, table.server_seq)
 ]);
 
+/**
+ * The generated link table plus a GIN index on `tags`, which the DataFn
+ * generator cannot declare. App-scope checks look links up by the tags they
+ * name, and only a GIN index with the default operator class serves that filter.
+ */
+export const record_links = pgTable("record_links", {
+  __ns: text("__ns").notNull(),
+  createdAt: bigint("created_at", { mode: "number" }),
+  createdBy: text("created_by"),
+  fromResource: text("from_resource").notNull(),
+  id: text("id").notNull(),
+  in: text("in").notNull(),
+  linkType: text("link_type"),
+  location: text("location"),
+  out: text("out").notNull(),
+  tags: jsonb("tags"),
+  toResource: text("to_resource").notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }),
+  updatedBy: text("updated_by")
+}, (table) => [
+  primaryKey({ columns: [table.__ns, table.id] }),
+  index("idx_record_links___ns").on(table.__ns),
+  uniqueIndex("record_links_in_out_idx").on(table.__ns, table.fromResource, table.in, table.toResource, table.out, table.linkType),
+  index("record_links_in_idx").on(table.__ns, table.fromResource, table.in),
+  index("record_links_out_idx").on(table.__ns, table.toResource, table.out),
+  index("record_links_tags_idx").using("gin", table.tags)
+]);
+
 /** DataFn 0.9 includes this table in namespace erasure even without event capture. */
 export const __datafn_commit_events = pgTable("__datafn_commit_events", {
   id: text("id").primaryKey(),
@@ -68,5 +96,6 @@ export const schema = {
   __datafn_revisions,
   accountFileDeletions,
   accountPurges,
-  diagnosticReports
+  diagnosticReports,
+  record_links
 };

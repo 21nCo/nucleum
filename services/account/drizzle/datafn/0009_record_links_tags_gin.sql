@@ -1,0 +1,1 @@
+CREATE INDEX "record_links_tags_idx" ON "record_links" USING gin ("tags");
