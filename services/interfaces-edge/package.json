@@ -9,11 +9,11 @@
   },
   "dependencies": {
     "@21n/account-service": "*",
-    "@authfn/multi-region": "0.4.0",
+    "@authfn/multi-region": "0.4.1",
     "@mcpfn/auth": "0.2.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@nucleum/schema": "*",
-    "authfn": "0.13.0",
+    "authfn": "0.13.1",
     "hono": "^4.13.19"
   },
   "devDependencies": {
