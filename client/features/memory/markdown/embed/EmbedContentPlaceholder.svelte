@@ -28,28 +28,28 @@
   import { getContext } from "svelte";
   import view from "@21n/ui/environment/view.store";
   import {
-    ActiveCaptureStore,
+    resolveEmbedCaptureStore,
     type IActiveCaptureStore
   } from "@nucleum/features/memory/capture/capture.store";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
   import { Resource } from "@nucleum/datafn/resource.enum";
+  import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   const nodeContext = getContext<any>(Context.NODE);
   const captureContext = getContext<any>(Context.CAPTURE);
-  const captureStore = $derived.by<IActiveCaptureStore | undefined>(() => {
-    if (!nodeContext?.id && !captureContext?.id) return undefined;
-    const id = nodeContext?.id
-      ? nodeContext?.id + "capture"
-      : captureContext?.id;
-    return ActiveCaptureStore.resolve(id);
-  });
+  const captureStore = $derived<IActiveCaptureStore | undefined>(
+    resolveEmbedCaptureStore(nodeContext?.id, captureContext?.id)
+  );
   let {
+    blockId = undefined,
     linkInputValue = $bindable(""),
     subType,
     onLinkInput = undefined,
     onSelect = undefined
   }: {
+    /** The embed block, under which the capture store keeps a recording it could not store. */
+    blockId?: IRecordId | undefined;
     linkInputValue?: string;
     subType?: NodeType | undefined;
     onLinkInput?: ((event: CustomEvent<string>) => void) | undefined;
@@ -99,6 +99,20 @@
   let isSaveInProgress = $state(false);
   let isAudioCaptureInProgress = $state(false);
   let ref: HTMLElement | undefined = undefined;
+
+  const isAudio = $derived(subType === NodeType.AUDIO);
+  const hasUnsavedRecording = $derived(
+    Boolean(
+      blockId &&
+      ($captureStore?.unsavedEmbedRecordings?.[blockId] ||
+        captureStore?.isSavingEmbedRecording(blockId))
+    )
+  );
+
+  $effect.pre(() => {
+    if (!isAudio) isAudioCaptureInProgress = false;
+    else if (hasUnsavedRecording) isAudioCaptureInProgress = true;
+  });
 
   const label = $derived(subType ? resolveLabel(subType) : undefined);
 
@@ -188,7 +202,7 @@
 
   function onAudioCaptureSave(node: any) {
     isAudioCaptureInProgress = false;
-    emitSelect(node);
+    if (isAudio) emitSelect(node);
   }
 
   async function onCreateNewTask() {
@@ -222,6 +236,7 @@
         {captureStore}
         accessPoint={ResourceAccessPoint.MARKDOWN_EMBED}
         creationContext={nodeContext?.id}
+        embedBlockId={blockId}
         onSaved={onAudioCaptureSave}
         onClear={() => (isAudioCaptureInProgress = false)}
       />

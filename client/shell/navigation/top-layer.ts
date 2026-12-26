@@ -163,6 +163,38 @@ const layerParams: Partial<Record<TopLayer, AccessMode>> = {
   "beside-base": AccessMode.BESIDE_BASE
 };
 
+const closeRefusals = new Map<AccessMode, Set<() => boolean>>();
+
+/**
+ * Lets what is shown in a layer refuse to close it. `refuses` runs when the
+ * user closes the layer, and tells the user why when it returns true. Returns
+ * the function that ends it.
+ */
+export function refuseLayerClose(layer: AccessMode, refuses: () => boolean) {
+  const refusals = closeRefusals.get(layer) ?? new Set();
+  closeRefusals.set(layer, refusals.add(refuses));
+  return () => {
+    refusals.delete(refuses);
+  };
+}
+
+/** Whether something shown in `layer` refuses to close it now. */
+export function isLayerCloseRefused(layer: AccessMode) {
+  return [...(closeRefusals.get(layer) ?? [])].some((refuses) => refuses());
+}
+
+/** Whether `layer` stays open. Leaving full screen counts only when it closes the page. */
+function isTopLayerCloseRefused(
+  layer: TopLayer,
+  searchParams: URLSearchParams
+) {
+  if (layer === "full-screen" && !isPageOpenedInFullScreen(searchParams)) {
+    return false;
+  }
+  const param = layer === "full-screen" ? AccessMode.PAGE : layerParams[layer];
+  return !!param && isLayerCloseRefused(param);
+}
+
 /**
  * Whether closing `layer` goes through `navigation.minimizeFullScreen()`: the
  * full screen layer, or, in portrait, a page opened straight into full screen,
@@ -208,7 +240,8 @@ function closeOverlayInPlace(searchParams: URLSearchParams): boolean {
  * leaving full screen; Esc includes both. Full screen minimizes: a page opened
  * straight into it returns to the view it was opened from, and portrait,
  * which shows such a page as a plain page, closes it the same way. Returns
- * the closed layer.
+ * the closed layer, or undefined when nothing closed, also because the layer
+ * refused it with {@link refuseLayerClose}.
  */
 export function closeTopLayer(options?: {
   isIncludePanel?: boolean;
@@ -227,6 +260,7 @@ export function closeTopLayer(options?: {
     bulkEditStore.reset();
     return layer;
   }
+  if (isTopLayerCloseRefused(layer, searchParams)) return undefined;
   if (isFullScreenExit(layer, searchParams)) {
     navigation.minimizeFullScreen();
     return layer;

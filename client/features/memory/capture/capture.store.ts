@@ -9,6 +9,7 @@ import { navigation } from "@nucleum/shell/navigation/navigation";
 import { fileUpload } from "@nucleum/shared-state/files/file-upload";
 import { resolveUrl } from "@nucleum/features/memory/capture/browser-tab-data";
 import { get, writable } from "svelte/store";
+import { SvelteMap } from "svelte/reactivity";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { LinkType } from "@nucleum/datafn/link.type";
 import {
@@ -32,11 +33,13 @@ import {
   type ICapture,
   type ICaptureFile,
   type ICaptureLink,
-  type IPasteCaptureData
+  type IPasteCaptureData,
+  type IUnsavedRecording
 } from "@nucleum/features/memory/capture/capture.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { PlayActionState } from "@nucleum/shared-state/events/event.enum";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import {
   generateMarkdownText,
@@ -116,6 +119,7 @@ import {
 export const currentUserId: string = get(account)?.userInfo?.id ?? "";
 
 const captureAction = resourceAction(Resource.node, ResourceActionType.CREATE);
+const holdToastId = "capture-unsaved-embed-recording";
 
 type PhoneUploadFile = ICaptureFile & {
   savedNode?: { id: IRecordId; label?: string | null };
@@ -166,6 +170,15 @@ function resolveFileTitle(label: string | null | undefined, file: File) {
   return label?.trim() ? label : file.name;
 }
 
+/** The capture store of an embed: the one of the note it is in, or of the Capture it is written in. */
+export function resolveEmbedCaptureStore(
+  nodeId: IRecordId | undefined,
+  captureId: IRecordId | undefined
+): IActiveCaptureStore | undefined {
+  const id = nodeId ? nodeId + "capture" : captureId;
+  return id ? ActiveCaptureStore.resolve(id as IRecordId) : undefined;
+}
+
 /** Throws when DataFn resolves a draft write as refused, keeping its reported errors as the cause. */
 function assertDraftWritten(result: unknown) {
   if (!result) return;
@@ -185,6 +198,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Changes when the draft is saved, reset or loaded again, so a late write can tell that it belongs to an earlier draft. */
   private draftVersion = 0;
+
+  /** The latest recording being saved for each embed block. A reopened embed follows it. */
+  private savingEmbedRecordings = new SvelteMap<IRecordId, IUnsavedRecording>();
+
+  /** The state of each embed recorder whose recording is not stored or kept yet. */
+  private embedRecorders = new Map<symbol, PlayActionState>();
+
+  /** What the embed blocks of a saved note refer to, since only a Capture has its blocks in the store. */
+  private shownEmbedReferences = new Map<IRecordId, IRecordId | undefined>();
+
+  /** Recordings given up while they were being saved. */
+  private discardedRecordings = new WeakSet<Blob>();
+
+  /** Stored recordings whose embed block had got something else by then. */
+  private replacedRecordings = new WeakSet<Blob>();
 
   constructor(capture: IRecordId) {
     super(capture);
@@ -420,14 +448,20 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   /**
    * Shows a stored draft. It starts a new draft version, so its first failed
    * save is shown even when an earlier failure was. A recording that was not
-   * saved yet is shown again, so it can still be saved.
+   * saved yet is shown again, so it can still be saved, also when the stored
+   * draft is older than the embed it was made in or has its block as text.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
+    const loaded = { ...this.get(), ...draft };
+    const body = this.offerTurnedEmbedRecordings(
+      this.keepHeldEmbedBlocks(loaded.body)
+    );
     this.update((store) => {
       return {
         ...store,
         ...draft,
+        body,
         ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
         refreshId: new Date().getTime()
@@ -636,14 +670,255 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     ].some((method) => method === this.get().method);
   }
 
+  /** Keeps the recording of an embed block, or drops it when none is given. */
+  private keepEmbedRecording(
+    blockId: IRecordId,
+    recording?: IUnsavedRecording
+  ) {
+    this.update((prev) => {
+      const { [blockId]: _previous, ...others } =
+        prev.unsavedEmbedRecordings ?? {};
+      return {
+        ...prev,
+        unsavedEmbedRecordings: recording
+          ? { ...others, [blockId]: recording }
+          : others
+      };
+    });
+  }
+
+  /** Takes the message of {@link holdForUnsavedEmbedRecording} away once nothing holds the note. */
+  private dismissEndedHold() {
+    if (!this.resolveEmbedRecordingHold()) toasts.dismiss(holdToastId);
+  }
+
+  /** Drops the recording of an embed block, kept or being saved, when the user gives it up. */
+  discardEmbedRecording(blockId: IRecordId) {
+    const saving = this.savingEmbedRecordings.get(blockId);
+    if (saving) this.discardedRecordings.add(saving.data);
+    this.savingEmbedRecordings.delete(blockId);
+    this.keepEmbedRecording(blockId);
+    this.dismissEndedHold();
+  }
+
+  /**
+   * Holds the note while an embed is recording, since a save removes the
+   * recorder and with it the recording. `state` is running, paused, or stopped
+   * for a finished recording. Returns the function that ends the hold.
+   */
+  holdForEmbedRecorder(state: PlayActionState) {
+    const recorder = Symbol();
+    this.embedRecorders.set(recorder, state);
+    return () => {
+      this.embedRecorders.delete(recorder);
+    };
+  }
+
+  /** Whether this recording is stored, but its embed block had got something else by then. */
+  isReplacedRecording(data: Blob) {
+    return this.replacedRecordings.has(data);
+  }
+
+  /** Whether the user gave up this recording while it was being saved. */
+  isDiscardedRecording(data: Blob) {
+    return this.discardedRecordings.has(data);
+  }
+
+  /**
+   * Whether a recording of an embed block is being saved, also when the save
+   * started in an earlier view of the block. With `data`, only that recording.
+   */
+  isSavingEmbedRecording(blockId: IRecordId, data?: Blob) {
+    const saving = this.resolveSavingEmbedRecording(blockId);
+    return Boolean(saving && (!data || saving.data === data));
+  }
+
+  /** The recording of an embed block that is being saved. */
+  resolveSavingEmbedRecording(blockId: IRecordId) {
+    return this.savingEmbedRecordings.get(blockId);
+  }
+
+  /** Tells the store what an embed block on screen refers to. */
+  showEmbedReference(blockId: IRecordId, embeddedId: IRecordId | undefined) {
+    this.shownEmbedReferences.set(blockId, embeddedId || undefined);
+  }
+
+  /** The resource an embed block of the note refers to, also when it no longer resolves. */
+  resolveEmbeddedId(blockId: IRecordId): IRecordId | undefined {
+    const { body } = this.get();
+    const block =
+      body && "blocks" in body
+        ? body.blocks.find((block) => block.id === blockId)
+        : undefined;
+    if (!block) return this.shownEmbedReferences.get(blockId);
+    if (block.contentType !== NodeType.EMBED) return undefined;
+    return block.body?.id || undefined;
+  }
+
+  /**
+   * Why the note cannot be saved yet because of a recording in it, as the
+   * message for the user. Undefined when no recording holds the note.
+   */
+  private resolveEmbedRecordingHold() {
+    const states = [...this.embedRecorders.values()];
+    if (states.includes(PlayActionState.RUNNING)) {
+      return "A recording in this note is still running. Finish it first.";
+    }
+    if (states.includes(PlayActionState.PAUSED)) {
+      return "A recording in this note is paused. Finish it first.";
+    }
+    if (states.length > 0 || this.resolveHeldEmbedBlocks().length > 0) {
+      return "The recording in this note is not saved. Save or discard it first.";
+    }
+    return undefined;
+  }
+
+  /** The recording of a block that is being saved or was kept. */
+  private resolveEmbedRecording(blockId: IRecordId) {
+    return (
+      this.savingEmbedRecordings.get(blockId) ??
+      this.get().unsavedEmbedRecordings?.[blockId]
+    );
+  }
+
+  /** Whether a block is no audio embed any more, so it cannot offer the recording made in it. */
+  private isTurnedFromAudio(block: IBlock) {
+    return (
+      block.contentType !== NodeType.EMBED ||
+      block.body?.subType !== NodeType.AUDIO
+    );
+  }
+
+  /**
+   * Whether an embed block now refers to something else than when `recording`
+   * was made in it. The recording then never fills the block.
+   */
+  private isEmbedReplaced(blockId: IRecordId, recording: IUnsavedRecording) {
+    const id = this.resolveEmbeddedId(blockId);
+    return Boolean(id) && id !== (recording.embeddedId || undefined);
+  }
+
+  /**
+   * The blocks of the note with a finished recording that is not stored yet.
+   * One whose embed was deleted does not count. An embed filled with other
+   * audio does: it offers the earlier recording below that audio. So does a
+   * block turned into another type, since the user did not give up the
+   * recording with that.
+   */
+  private resolveHeldEmbedBlocks() {
+    const { body } = this.get();
+    if (!body || !("blocks" in body)) return [];
+    return body.blocks.filter((block) => this.resolveEmbedRecording(block.id));
+  }
+
+  /**
+   * The body of a loaded draft, with the blocks that hold a recording now. The
+   * stored draft can be older than such a block, when its last write was
+   * refused. A block the user deleted holds none, so it does not come back.
+   */
+  private keepHeldEmbedBlocks(body: IActiveCapture["body"]) {
+    const held = this.resolveHeldEmbedBlocks();
+    const { body: current } = this.get();
+    if (held.length === 0 || !current || !("blocks" in current)) return body;
+    const blocks = body && "blocks" in body ? [...body.blocks] : [];
+    for (const block of held) {
+      const loaded = blocks.find(({ id }) => id === block.id);
+      if (!loaded) {
+        const index = current.blocks.indexOf(block);
+        const previous = current.blocks.slice(0, index).map(({ id }) => id);
+        const after = blocks.reduce(
+          (last, { id }, at) => (previous.includes(id) ? at : last),
+          -1
+        );
+        blocks.splice(after + 1, 0, block);
+      }
+    }
+    return { ...body, blocks };
+  }
+
+  /** Moves the recording of an embed block, kept or being saved, to an empty embed block. */
+  private moveEmbedRecording(from: IRecordId, to: IRecordId) {
+    const saving = this.savingEmbedRecordings.get(from);
+    if (saving) {
+      saving.embeddedId = undefined;
+      this.savingEmbedRecordings.delete(from);
+      this.savingEmbedRecordings.set(to, saving);
+    }
+    const kept = this.get().unsavedEmbedRecordings?.[from];
+    if (kept) {
+      this.keepEmbedRecording(from);
+      this.keepEmbedRecording(to, { ...kept, embeddedId: undefined });
+    }
+  }
+
+  /**
+   * The body with an audio embed of its own for each recording whose block is
+   * no audio embed any more, below that block. The recording moves there, so it
+   * can be saved or discarded. The editor has to be shown anew after it.
+   */
+  private offerTurnedEmbedRecordings(body: IActiveCapture["body"]) {
+    if (!body || !("blocks" in body)) return body;
+    const blocks = body.blocks.flatMap((block): IBlock[] => {
+      if (
+        !this.resolveEmbedRecording(block.id) ||
+        !this.isTurnedFromAudio(block)
+      ) {
+        return [block];
+      }
+      const id = generateResourceId(Resource.node);
+      this.moveEmbedRecording(block.id, id);
+      const embed: IBlock = {
+        id,
+        contentType: NodeType.EMBED,
+        body: { subType: NodeType.AUDIO }
+      };
+      return [block, embed];
+    });
+    return blocks.length === body.blocks.length ? body : { ...body, blocks };
+  }
+
+  /**
+   * Shows the recordings of turned blocks in embeds of their own. Waits while
+   * another embed records or saves, since the editor is shown anew.
+   */
+  private showTurnedEmbedRecordings() {
+    if (this.embedRecorders.size > 0 || this.savingEmbedRecordings.size > 0) {
+      return;
+    }
+    const { body: current } = this.get();
+    const body = this.offerTurnedEmbedRecordings(current);
+    if (body === current) return;
+    this.update((store) => ({
+      ...store,
+      body,
+      refreshId: new Date().getTime()
+    }));
+  }
+
+  /** Keeps the note open and shows how to finish, save or discard its recording. */
+  holdForUnsavedEmbedRecording() {
+    const message = this.resolveEmbedRecordingHold();
+    if (!message) return false;
+
+    if (this.get().method !== CaptureMethod.MARKDOWN) {
+      this.update((store) => ({ ...store, method: CaptureMethod.MARKDOWN }));
+    }
+    this.showTurnedEmbedRecordings();
+    toasts.dismiss(holdToastId);
+    toasts.trigger({ id: holdToastId, message, type: AlertType.ERROR });
+    return true;
+  }
+
   /**
    * Saves the markdown capture. `source` is the Capture that saves it, the
    * only surface the save closes. Returns false when the store did not take the
-   * note, or when a recording, photo or file is being captured: Capture then
-   * keeps its content and the draft, and the caller must not reset it.
+   * note, when a recording, photo or file is being captured, or when the note
+   * holds a recording that is not stored: Capture then keeps its content and
+   * the draft, and the caller must not reset it.
    */
   async save(params?: { source?: CaptureSaveSource }) {
     if (this.hasOwnSave()) return false;
+    if (this.holdForUnsavedEmbedRecording()) return false;
     this.setIsSaving(true);
     try {
       await this.saveMarkdownCapture(params);
@@ -1263,19 +1538,46 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     }));
   };
 
+  /**
+   * Saves a finished recording as an audio note. With `embedBlockId`, one that
+   * could not be converted, uploaded or stored is kept for another try in that
+   * embed block. Otherwise only one the store refuses is kept, for the whole
+   * Capture. A newer recording of the same block takes the place of an earlier
+   * one, and one discarded during its save is neither kept nor returned.
+   * `embeddedId` is what the block referred to when the recording was made. The
+   * thumbnail may still be in the making, so the recording can be discarded
+   * from the moment it is finished.
+   */
   async saveAudioRecording(
     data: Blob,
     duration: number,
     params?: {
       isOpenOnSave?: boolean;
       isEmbedContext?: boolean;
+      embedBlockId?: IRecordId;
+      embeddedId?: IRecordId;
       creationContext?: IRecordId;
-      thumbnailBlob?: Blob;
+      thumbnailBlob?: Blob | Promise<Blob | undefined>;
       source?: CaptureSaveSource;
     }
   ) {
+    const embedBlockId = params?.embedBlockId;
+    const recording: IUnsavedRecording = { data, duration };
+    if (embedBlockId) {
+      recording.embeddedId =
+        params && "embeddedId" in params
+          ? params.embeddedId
+          : this.resolveEmbeddedId(embedBlockId);
+      this.savingEmbedRecordings.set(embedBlockId, recording);
+    }
+    const resolveSavingBlockId = () =>
+      [...this.savingEmbedRecordings].find(
+        ([, saving]) => saving === recording
+      )?.[0];
     if (!params?.isEmbedContext) this.setIsSaving(true);
     try {
+      recording.thumbnailBlob = await params?.thumbnailBlob;
+      if (this.isDiscardedRecording(data)) return;
       const contentType = "audio/wav";
       const wavData = await convertWebMToWav(data);
       const id = generateResourceId(Resource.node);
@@ -1288,10 +1590,13 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         `${fileName}.wav`,
         wavData,
         {
-          thumbnailBlob: params?.thumbnailBlob
+          thumbnailBlob: recording.thumbnailBlob
         }
       );
-      if (!result) return;
+      if (!result) {
+        if (embedBlockId) throw new Error("The recording was not uploaded");
+        return;
+      }
       const fileId = result[0].id;
       const location = await resolveLocation();
       const metadata = await parseMetadata(
@@ -1320,27 +1625,44 @@ export class ActiveCaptureStore extends ActiveResourceStore<
           duration
         }
       };
+      if (this.isDiscardedRecording(data)) return;
       const result2 = await insertCapturedNodes(node, {
         context: captureAction
       });
       if (!params?.isEmbedContext) {
         this.update((prev) => ({ ...prev, unsavedRecording: undefined }));
         await this.saveLinks(id);
+      } else {
+        const savingBlockId = resolveSavingBlockId();
+        if (savingBlockId) {
+          this.keepEmbedRecording(savingBlockId);
+          if (this.isEmbedReplaced(savingBlockId, recording)) {
+            this.replacedRecordings.add(data);
+          }
+        }
       }
       void this.finishSave(result2, {
         isOpenOnSave: params?.isOpenOnSave,
         isEmbedContext: params?.isEmbedContext,
         source: params?.source
       });
-      return result2?.[0];
+      return this.isDiscardedRecording(data) ? undefined : result2?.[0];
     } catch (error) {
-      if (!params?.isEmbedContext && error instanceof NoteNotStoredError) {
-        const thumbnailBlob = params?.thumbnailBlob;
-        const unsavedRecording = { data, duration, thumbnailBlob };
-        this.update((prev) => ({ ...prev, unsavedRecording }));
+      if (this.isDiscardedRecording(data)) return;
+      const savingBlockId = resolveSavingBlockId();
+      if (savingBlockId) {
+        this.keepEmbedRecording(savingBlockId, recording);
+      } else if (
+        !params?.isEmbedContext &&
+        error instanceof NoteNotStoredError
+      ) {
+        this.update((prev) => ({ ...prev, unsavedRecording: recording }));
       }
       throw error;
     } finally {
+      const savingBlockId = resolveSavingBlockId();
+      if (savingBlockId) this.savingEmbedRecordings.delete(savingBlockId);
+      if (embedBlockId) this.dismissEndedHold();
       if (!params?.isEmbedContext) this.setIsSaving(false);
     }
   }

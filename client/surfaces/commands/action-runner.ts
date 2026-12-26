@@ -25,6 +25,7 @@ import { resourceAction } from "@nucleum/datafn/resource.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { resolveEffectiveLiveActionAccessMode } from "@nucleum/shared-state/commands/live-action-access";
 import { isOverlayAbovePage } from "@nucleum/shell/navigator/navigator-layer";
+import { isLayerCloseRefused } from "@nucleum/shell/navigation/top-layer";
 import { NOT_FOUND_PATH } from "@nucleum/shell/navigation/not-found";
 
 /** Executes the product command registry supplied by application composition. */
@@ -122,6 +123,7 @@ export const actionRunner = {
         mode
       );
       if (paramPresent && paramPresent === slug) {
+        if (isLayerCloseRefused(mode)) return;
         navigation.toggleSearchParam([mode]);
       } else {
         navigation.toggleSearchParam({

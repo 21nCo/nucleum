@@ -31,7 +31,10 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import type { MdStoreType } from "@nucleum/features/memory/markdown/markdown.store";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
-  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import {
+    confirmationNotification,
+    toasts
+  } from "@nucleum/shared-state/notifications/notification.store";
   import { formatBytes } from "@21n/shared-utils/text.utils";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -53,7 +56,9 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
+  import { resolveEmbedCaptureStore } from "@nucleum/features/memory/capture/capture.store";
   const nodeContext = getContext<any>(Context.NODE);
+  const captureContext = getContext<any>(Context.CAPTURE);
   const contentContext = getContext<any>(Context.CONTENT);
   let {
     id,
@@ -84,6 +89,29 @@
   let isEditingTitle = $state(false);
   let titleInputValue = $state("");
   let titleInputRef: TextInput | undefined;
+
+  const captureStore = $derived(
+    body?.subType === NodeType.AUDIO && !$mdStore.params?.isReadOnly
+      ? resolveEmbedCaptureStore(nodeContext?.id, captureContext?.id)
+      : undefined
+  );
+
+  const unsavedRecording = $derived($captureStore?.unsavedEmbedRecordings?.[id]);
+
+  /**
+   * Whether a recording made here while the audio did not resolve is still not
+   * saved. It is shown in place of that audio, so it can be saved or discarded.
+   * One made before the embed got other audio is offered below that audio.
+   */
+  const isRecordingKept = $derived(
+    unsavedRecording !== undefined &&
+      unsavedRecording.embeddedId === (body?.id || undefined)
+  );
+  let isEarlierSaveFailed = $state(false);
+
+  $effect.pre(() => {
+    captureStore?.showEmbedReference(id, body?.id);
+  });
 
   const titleNotRequiredTypes = [NodeType.KINDLE_BOOK];
   const resizableTypes = [
@@ -337,13 +365,46 @@
     }, 100);
   }
 
+  /** Stores the earlier recording as an audio note of its own, and keeps it when that fails. */
+  async function saveEarlierRecording() {
+    if (!captureStore || !unsavedRecording) return;
+    const { data, duration, embeddedId, thumbnailBlob } = unsavedRecording;
+    isEarlierSaveFailed = false;
+    try {
+      await captureStore.saveAudioRecording(data, duration, {
+        isEmbedContext: true,
+        embedBlockId: id,
+        embeddedId,
+        creationContext: nodeContext?.id,
+        thumbnailBlob
+      });
+    } catch (error) {
+      logger.error({ at: "EmbedContent.saveEarlierRecording", error });
+      isEarlierSaveFailed = true;
+    }
+  }
+
+  function discardEarlierRecording() {
+    confirmationNotification.notify({
+      title: "Are you sure you want to discard the earlier recording?",
+      message: "You will lose your recording.",
+      confirmAction: {
+        label: "Discard",
+        callback: async () => {
+          captureStore?.discardEmbedRecording(id);
+          isEarlierSaveFailed = false;
+        }
+      }
+    });
+  }
+
   async function onNodeChange() {
     if (body.id) await assignNodeMediaContent(body.id);
     refreshId = new Date().getTime();
   }
 </script>
 
-{#if body.id && _mediaBlock && !isLoading}
+{#if body.id && _mediaBlock && !isLoading && !isRecordingKept}
   {#key refreshId}
     <button
       class={cn("flex flex-col w-full", {
@@ -541,6 +602,37 @@
       <FileUploadFailedIndicator fileId={mediaUploadFileId} class="mt-1 w-fit" />
     {/if}
   {/key}
+  {#if unsavedRecording}
+    {@const isSavingEarlier = captureStore?.isSavingEmbedRecording(id)}
+    <div
+      class="flex w-full items-center justify-between gap-3 px-3 py-2 mo:flex-col mo:items-start"
+    >
+      <span class="text-b3 text-fgs2" role="status">
+        {isEarlierSaveFailed
+          ? "The earlier recording could not be saved. Try again."
+          : "An earlier recording made here is not saved."}
+        {#if !nodeContext?.id}
+          The note waits until you save or discard it.
+        {/if}
+      </span>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          label="Save"
+          size={Size.sm}
+          style={ButtonStyle.OUTLINED}
+          isLoading={isSavingEarlier}
+          onclick={saveEarlierRecording}
+        />
+        <Button
+          label="Discard"
+          size={Size.sm}
+          style={ButtonStyle.OUTLINED}
+          isDisabled={isSavingEarlier}
+          onclick={discardEarlierRecording}
+        />
+      </div>
+    </div>
+  {/if}
 {:else if body?.url && isYoutubeEmbedSubType(body?.subType)}
   <YoutubeVideoPreview url={body.url} />
 {:else if body?.subType === NodeType.COLLECTION_AS_EMBED && body?.id}
@@ -568,6 +660,7 @@
   </div>
 {:else if !$mdStore.params?.isReadOnly}
   <EmbedContentPlaceholder
+    blockId={id}
     subType={body?.subType && body.subType !== NodeType.UNKNOWN
       ? body.subType
       : undefined}
