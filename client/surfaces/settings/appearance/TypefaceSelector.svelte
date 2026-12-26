@@ -6,7 +6,6 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import FormControlLabel from "@21n/ui/elements/text/formLabel/FormControlLabel.svelte";
   import { popover } from "@21n/ui/actions/popover.action";
-  import { bg } from "@21n/ui/environment/presentation";
   import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
   import {
     isFeaturedTypeface,
@@ -14,10 +13,7 @@
     resolveDeviceTypefaceStack
   } from "@nucleum/shared-state/appearance/typeface";
   import TypefaceDropdown from "./TypefaceDropdown.svelte";
-  import {
-    deviceFontFamilies,
-    isDeviceTypefaceAvailable
-  } from "./device-fonts";
+  import { deviceFontFamilies } from "./device-fonts";
 
   let {
     value,
@@ -35,19 +31,16 @@
 
   let isOpen = $state(false);
   let trigger = $state<HTMLDivElement>();
-  let isMissing = $state(false);
   const family = $derived(value || DEFAULT_TYPEFACE);
   const isFeatured = $derived(isFeaturedTypeface(family));
+  const isMissing = $derived(
+    !isFeatured && $deviceFontFamilies?.every(
+      (name) => name.toLowerCase() !== family.toLowerCase()
+    ) === true
+  );
   const selectedLabel = $derived(
     isMissing ? `${family} (not on this device)` : family
   );
-
-  $effect(() => {
-    const names = $deviceFontFamilies;
-    isMissing = !isFeatured && (names
-      ? !names.some((name) => name.toLowerCase() === family.toLowerCase())
-      : !isDeviceTypefaceAvailable(family));
-  });
 
   function close() {
     trigger?.dispatchEvent(new CustomEvent("hide"));
@@ -61,6 +54,8 @@
   {/if}
   <div
     bind:this={trigger}
+    class:ph-no-capture={!isFeatured}
+    class:ph-mask={!isFeatured}
     use:popover={{
       content: TypefaceDropdown,
       placement: Placement.BottomCenter,
@@ -81,8 +76,8 @@
     <Button
       {size}
       parentBgIndex={parentBackgroundIndex}
-      style={ButtonStyle.GHOST}
-      class={`justify-between border border-brs3 px-3 ${bg(parentBackgroundIndex)}`}
+      style={ButtonStyle.OUTLINED}
+      class="justify-between"
       isExpandToFullWidth
       ariaLabel={`${label.label}: ${selectedLabel}`}
       ariaHaspopup="dialog"
@@ -91,6 +86,7 @@
     >
       <span
         class="min-w-0 truncate"
+        data-device-typeface-preview={isFeatured ? undefined : ""}
         style:font-family={isFeatured
           ? quoteTypeface(family)
           : resolveDeviceTypefaceStack(family)}

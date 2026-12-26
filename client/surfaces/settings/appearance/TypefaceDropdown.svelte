@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import Icon from "@21n/ui/elements/Icon.svelte";
   import Badge from "@21n/ui/elements/text/Badge.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -56,15 +57,19 @@
   }
 </script>
 
-{#snippet fontList(fonts: readonly string[])}
-  <ul class="min-h-0 overflow-y-auto py-1">
+{#snippet fontList(fonts: readonly string[], isDevice = false)}
+  <ul
+    class="min-h-0 overflow-y-auto py-1"
+    class:ph-no-capture={isDevice}
+    class:ph-mask={isDevice}
+  >
     {#each fonts as font (font)}
       {@const selected = font.toLowerCase() === currentValue}
       <li>
         <Button
           {size}
           style={ButtonStyle.GHOST}
-          class={cn("justify-between px-3", { "bg-bgs2": selected })}
+          class="justify-between"
           isExpandToFullWidth
           ariaLabel={selected ? `${font}, selected` : undefined}
           onclick={() => {
@@ -76,12 +81,20 @@
             class={cn("min-w-0 truncate text-left", {
               "font-[401]": font === "Space Grotesk"
             })}
+            data-device-typeface-preview={isDevice ? "" : undefined}
             style:font-family={quoteTypeface(font)}
           >
             {font}
           </span>
-          {#if font === DEFAULT_TYPEFACE}
-            <Badge text="Default" />
+          {#if font === DEFAULT_TYPEFACE || selected}
+            <div class="flex shrink-0 items-center gap-1">
+              {#if font === DEFAULT_TYPEFACE}
+                <Badge text="Default" />
+              {/if}
+              {#if selected}
+                <Icon icon="check" size={Size.sm} />
+              {/if}
+            </div>
           {/if}
         </Button>
       </li>
@@ -94,7 +107,7 @@
   role="dialog"
   aria-label="Font choices"
   tabindex="-1"
-  class="flex h-60 max-h-[60dvh] w-full flex-col overflow-hidden rounded-md border border-brs2 bg-bgs1"
+  class="flex h-60 max-h-60 w-full flex-col overflow-hidden rounded-md border border-brs2 bg-bgs1"
   onkeydown={(event) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -115,7 +128,7 @@
     >
       <h3 class="px-3 pt-2 text-b3 font-medium text-fgs2">On this device</h3>
       {#if $deviceFontFamilies?.length}
-        {@render fontList($deviceFontFamilies)}
+        {@render fontList($deviceFontFamilies, true)}
       {:else if $deviceFontFamilies}
         <p class="px-3 py-2 text-b3 text-fgs2">No additional fonts found.</p>
       {:else}

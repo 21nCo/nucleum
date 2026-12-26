@@ -12,6 +12,10 @@
   import { resolveSaturationAndLightness, retrieveCurrentColors } from "@21n/theme/color-presentation";
   import { ChartVariant } from "@nucleum/features/focus/analytics/chartVariant.enum";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import {
+    isFeaturedTypeface,
+    resolveDeviceTypefaceStack
+  } from "@nucleum/shared-state/appearance/typeface";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
     AnalyticsCardGrouping,
@@ -155,8 +159,9 @@
     }
   );
   const options = $derived.by<any>(() => {
+    const typeface = $userPreferences?.appearance?.typeface ?? "Sen";
     let nextOptions: any = {
-      typeface: $userPreferences?.appearance?.typeface ?? "Sen",
+      typeface: isFeaturedTypeface(typeface) ? typeface : resolveDeviceTypefaceStack(typeface),
       ...(chart.type === AnalyticsCardType.BAR
         ? { stackedBarMode: chart.stackedBarMode ?? "value" }
         : {}),

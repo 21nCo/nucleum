@@ -334,8 +334,12 @@
 <style>
   @media print {
     [data-device-typeface] {
-      --fontFamily-sans-0: var(--featured-print-typeface), system-ui, sans-serif;
-      font-family: var(--fontFamily-sans-0);
+      --fontFamily-sans-0: var(--featured-print-typeface), system-ui, sans-serif !important;
+      font-family: var(--fontFamily-sans-0) !important;
+    }
+
+    [data-app-style] :global([data-device-typeface-preview]) {
+      font-family: var(--featured-print-typeface), system-ui, sans-serif !important;
     }
   }
 

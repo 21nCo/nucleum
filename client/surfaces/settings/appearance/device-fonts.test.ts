@@ -47,16 +47,14 @@ describe("device fonts", () => {
     expect(screen.queryByRole("button", { name: showFonts })).toBeNull();
   });
 
-  it("keeps a synced missing family's name and displays the fallback", async () => {
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      measureText: () => ({ width: 100 })
-    } as unknown as CanvasRenderingContext2D);
+  it("keeps the synced name and fallback when the font's presence is unknown", async () => {
     const query = vi.fn();
     vi.stubGlobal("queryLocalFonts", query);
-    const onSelect = renderPicker("Missing Example Serif");
+    const onSelect = renderPicker("Example Serif");
 
-    const label = await screen.findByText("Missing Example Serif (not on this device)");
+    const label = await screen.findByText("Example Serif", { exact: true });
     expect(label.style.fontFamily).toContain('"Twenty One Native", system-ui, sans-serif');
+    expect(label.closest(".ph-no-capture.ph-mask")).not.toBeNull();
     expect(query).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   });
@@ -84,15 +82,18 @@ describe("device fonts", () => {
       { family: "Inter", blob: readBytes }
     ]);
     vi.stubGlobal("queryLocalFonts", query);
-    const onSelect = renderPicker();
+    const onSelect = renderPicker("Missing Example Serif");
 
     expect(query).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole("button", { name: /Twenty One Native/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /Missing Example Serif/ }));
     expect(query).not.toHaveBeenCalled();
     await fireEvent.click(await screen.findByRole("button", { name: showFonts }));
 
     expect(query).toHaveBeenCalledTimes(1);
     const deviceFont = await screen.findByRole("button", { name: "Example Mono" });
+    expect(deviceFont.closest(".ph-no-capture.ph-mask")).not.toBeNull();
+    const label = await screen.findByText("Missing Example Serif (not on this device)");
+    expect(label.style.fontFamily).toContain('"Twenty One Native", system-ui, sans-serif');
     expect(screen.getAllByRole("button", { name: "Inter" })).toHaveLength(1);
     expect(onSelect).not.toHaveBeenCalled();
     await fireEvent.click(deviceFont);
