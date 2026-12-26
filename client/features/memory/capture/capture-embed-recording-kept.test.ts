@@ -1463,6 +1463,39 @@ describe("a recording in a note that the store refused", () => {
     expect(await capture.save()).toBe(true);
   });
 
+  it.each(["stored", "refused"])(
+    "leaves the next recording alone when its try is %s while the question to discard it is open",
+    async (end) => {
+      const next = new Blob(["fake two"]);
+      const offered = () => capture.get().unsavedEmbedRecordings?.[first]?.data;
+      await keepRecording(new Blob(["fake one"]));
+      await keepRecording(next);
+      const { view, press } = showEmbed(first);
+      await view.findByText("Save");
+      let endTry = () => {};
+      insertNodes.mockClear();
+      insertNodes.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          endTry = () =>
+            end === "stored" ? resolve([storedAudio]) : reject(refusal());
+        })
+      );
+      await press("Save");
+      await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+      await fireEvent.click(view.getAllByRole("button")[0]);
+      endTry();
+      await waitFor(() =>
+        expect(saves.mock.settledResults.at(-1)?.type).not.toBe("incomplete")
+      );
+      await get(confirmationNotification)?.confirmAction?.callback?.();
+      await tick();
+
+      expect(offered()).toBe(next);
+      capture.discardEmbedRecording(first);
+      expect(offered()).toBeUndefined();
+    }
+  );
+
   it("takes the message about it away when its block is deleted", async () => {
     await keepRecording();
     expect(await capture.save()).toBe(false);

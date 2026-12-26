@@ -1788,7 +1788,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       if (blockId) {
         this.dropKeptRecording(blockId, data);
         const queued = this.queuedEmbedRecordings.get(blockId) ?? [];
-        this.queuedEmbedRecordings.set(blockId, [...queued, recording]);
+        this.queuedEmbedRecordings.set(blockId, [recording, ...queued]);
       } else if (
         !params?.isEmbedContext &&
         error instanceof NoteNotStoredError

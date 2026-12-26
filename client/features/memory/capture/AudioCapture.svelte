@@ -265,6 +265,7 @@
   }
 
   function onGoBack() {
+    const shownData = isShowPreview ? undefined : shownRecording?.data;
     if (recordingState !== PlayActionState.NOT_STARTED || shownRecording) {
       confirmationNotification.notify({
         title: "Are you sure you want to go back?",
@@ -272,7 +273,7 @@
         confirmAction: {
           label: "Go back",
           callback: async () => {
-            proceedToGoBack();
+            proceedToGoBack(shownData);
           }
         }
       });
@@ -285,8 +286,7 @@
    * Gives up the recording of this view only. Another one of the same block is
    * offered next, so the recorder stays open for it.
    */
-  function proceedToGoBack() {
-    const shownData = isShowPreview ? undefined : shownRecording?.data;
+  function proceedToGoBack(shownData?: Blob) {
     cleanup();
     const data = shownData ?? finishedData;
     if (embedBlockId && data) {
