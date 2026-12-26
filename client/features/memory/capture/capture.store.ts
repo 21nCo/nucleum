@@ -1729,7 +1729,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
         context: captureAction
       });
       if (this.isDiscardedRecording(data)) {
-        await removeCapturedNode(id);
+        await removeCapturedNode(id).catch((error) =>
+          this.logDraftFailure("discardEmbedRecording", error)
+        );
         return;
       }
       if (!params?.isEmbedContext) {
