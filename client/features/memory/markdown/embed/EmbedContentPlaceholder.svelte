@@ -29,6 +29,7 @@
   import view from "@21n/ui/environment/view.store";
   import {
     resolveEmbedCaptureStore,
+    type FillEmbed,
     type IActiveCaptureStore
   } from "@nucleum/features/memory/capture/capture.store";
   import { Context } from "@nucleum/shared-state/app-context/app-store.type";
@@ -43,6 +44,8 @@
   );
   let {
     blockId = undefined,
+    embeddedId = undefined,
+    fillEmbed = undefined,
     linkInputValue = $bindable(""),
     subType,
     onLinkInput = undefined,
@@ -50,6 +53,10 @@
   }: {
     /** The embed block, under which the capture store keeps a recording it could not store. */
     blockId?: IRecordId | undefined;
+    /** What the block refers to, also when it does not resolve. */
+    embeddedId?: IRecordId | undefined;
+    /** Puts a stored recording into the block. */
+    fillEmbed?: FillEmbed | undefined;
     linkInputValue?: string;
     subType?: NodeType | undefined;
     onLinkInput?: ((event: CustomEvent<string>) => void) | undefined;
@@ -200,11 +207,6 @@
     }
   }
 
-  function onAudioCaptureSave(node: any) {
-    isAudioCaptureInProgress = false;
-    if (isAudio) emitSelect(node);
-  }
-
   async function onCreateNewTask() {
     const task = {
       id: generateResourceId(Resource.task),
@@ -237,7 +239,8 @@
         accessPoint={ResourceAccessPoint.MARKDOWN_EMBED}
         creationContext={nodeContext?.id}
         embedBlockId={blockId}
-        onSaved={onAudioCaptureSave}
+        {embeddedId}
+        {fillEmbed}
         onClear={() => (isAudioCaptureInProgress = false)}
       />
     {/if}

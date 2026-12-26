@@ -14,7 +14,10 @@
   import { onDestroy } from "svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-  import type { IActiveCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import type {
+    FillEmbed,
+    IActiveCaptureStore
+  } from "@nucleum/features/memory/capture/capture.store";
   import type { IUnsavedRecording } from "@nucleum/features/memory/capture/capture.type";
   import InlineErrorMessage from "@21n/ui/elements/text/InlineErrorMessage.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -31,6 +34,8 @@
     accessPoint = ResourceAccessPoint.CAPTURE,
     creationContext = undefined,
     embedBlockId = undefined,
+    embeddedId = undefined,
+    fillEmbed = undefined,
     onSaved = undefined,
     onClear = undefined
   }: {
@@ -39,6 +44,10 @@
     creationContext?: IRecordId | undefined;
     /** Embed block the recording is made in; the capture store keeps a recording it could not save under it. */
     embedBlockId?: IRecordId | undefined;
+    /** What that block refers to in this view. */
+    embeddedId?: IRecordId | undefined;
+    /** Puts a stored recording into that block of this view. */
+    fillEmbed?: FillEmbed | undefined;
     onSaved?: ((result: any) => void) | undefined;
     onClear?: (() => void) | undefined;
   } = $props();
@@ -55,6 +64,8 @@
   let isSavingRecording = false;
   /** What the embed block referred to when the recording started. */
   let recordedReference: IRecordId | undefined;
+  /** The recording finished in this view, until it is stored or kept. */
+  let finishedData: Blob | undefined;
   let isRecordingUnsaved = $state(false);
   let isRecordingFinished = $state(false);
   const unsavedRecording = $derived.by(() => {
@@ -91,9 +102,8 @@
 
   function startRecording() {
     isShowPreview = true;
-    if (embedBlockId) {
-      recordedReference = captureStore.resolveEmbeddedId(embedBlockId);
-    }
+    recordedReference = embeddedId || undefined;
+    finishedData = undefined;
     if (record?.isRecording()) {
       record.unAll();
       record.destroy();
@@ -183,6 +193,7 @@
    */
   async function onFinish() {
     const data = blobRefernce;
+    finishedData = data;
     const duration = recordingDuration;
     const waveForm = resolveWaveFormBlob();
     await saveRecording({
@@ -193,15 +204,21 @@
     });
   }
 
+  /**
+   * The save can end after this view and its block are gone, so what it needs
+   * of them is read before.
+   */
   async function saveRecording(
     recording: Omit<IUnsavedRecording, "thumbnailBlob"> & {
       thumbnailBlob?: Blob | Promise<Blob | undefined>;
     }
   ) {
     if (isSavingRecording) return;
+    const blockId = embedBlockId;
+    const fill = fillEmbed;
     if (
-      embedBlockId &&
-      captureStore.isSavingEmbedRecording(embedBlockId, recording.data)
+      blockId &&
+      captureStore.isSavingEmbedRecording(blockId, recording.data)
     ) {
       return;
     }
@@ -213,22 +230,20 @@
         {
           isEmbedContext: accessPoint === ResourceAccessPoint.MARKDOWN_EMBED,
           creationContext,
-          embedBlockId,
+          embedBlockId: blockId,
           embeddedId: recording.embeddedId,
+          fillEmbed: fill,
           thumbnailBlob: recording.thumbnailBlob,
           source: captureSource()
         }
       );
       if (captureStore.isDiscardedRecording(recording.data)) return;
-      if (captureStore.isSettledRecording(recording.data)) {
-        onClear?.();
-        return;
-      }
-      if (result || !unsavedRecording) onSaved?.(result);
+      if (fill) onClear?.();
+      else if (result || !unsavedRecording) onSaved?.(result);
     } catch (error) {
       const message = "Recording not saved. Keep this open and try again.";
       if (!captureStore.reportNoteNotStored(error, message)) {
-        if (!embedBlockId) throw error;
+        if (!blockId) throw error;
         logger.error({ at: "AudioCapture.saveRecording", error });
         if (!isUploadFailureShown(error)) toasts.error(message);
       }
@@ -266,9 +281,14 @@
     }
   }
 
+  /** Gives up the recording of this view only. Another view can have one of the same block. */
   function proceedToGoBack() {
+    const shownData = isShowPreview ? undefined : shownRecording?.data;
     cleanup();
-    if (embedBlockId) captureStore.discardEmbedRecording(embedBlockId);
+    const data = shownData ?? finishedData;
+    if (embedBlockId && data) {
+      captureStore.discardEmbedRecording(embedBlockId, data);
+    }
     onClear?.();
   }
 </script>

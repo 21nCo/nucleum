@@ -150,13 +150,15 @@ import {
   type MdStoreType
 } from "@nucleum/features/memory/markdown/markdown.store";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
-import { tick } from "svelte";
+import { mount, tick, unmount } from "svelte";
 
 const { default: EmbedContent } =
   await import("@nucleum/features/memory/markdown/embed/EmbedContent.svelte");
 
 const { default: Markdown } =
   await import("@nucleum/features/memory/markdown/Markdown.svelte");
+const { default: NodularMarkdown } =
+  await import("@nucleum/features/memory/markdown/NodularMarkdown.svelte");
 const { default: Capture } = await import("./Capture.svelte");
 const { default: PortraitBackControl } =
   await import("@nucleum/shell/navigation/PortraitBackControl.svelte");
@@ -220,7 +222,9 @@ type Embed = ReturnType<typeof showEmbed>;
 
 async function record({ view, press }: Embed, recording: Blob) {
   mocks.finishedRecordings.push(recording);
-  await fireEvent.click(await view.findByRole("button", { name: "Record" }));
+  if (!view.queryByText("Start")) {
+    await fireEvent.click(await view.findByRole("button", { name: "Record" }));
+  }
   await press("Start");
   await fireEvent.click(await view.findByRole("button", { name: "Finish" }));
 }
@@ -638,7 +642,7 @@ describe("a recording in a note that the store refused", () => {
     });
 
     it.each(["saved", "discarded"])(
-      "is still offered and can be %s",
+      "is still offered, can be %s and never replaces that audio",
       async (end) => {
         await expect(
           capture.saveAudioRecording(new Blob(["fake"]), 3, {
@@ -654,9 +658,12 @@ describe("a recording in a note that the store refused", () => {
         insertNodes.mockImplementation(async (nodes) => [nodes].flat());
         if (end === "saved") {
           await embed.press("Save");
-          await waitFor(() => expect(embed.onUpdate).toHaveBeenCalledTimes(1));
-          const [event] = embed.onUpdate.mock.calls[0];
-          expect(event.detail.id).toBe(insertNodes.mock.calls.at(-1)?.[0].id);
+          await waitFor(() =>
+            expect(capture.get().unsavedEmbedRecordings).toEqual({})
+          );
+          expect(insertNodes).toHaveBeenCalledTimes(2);
+          await embed.view.findByText(earlier.label);
+          expect(embed.onUpdate).not.toHaveBeenCalled();
         } else {
           await fireEvent.click(embed.view.getAllByRole("button")[0]);
           await get(confirmationNotification)?.confirmAction?.callback?.();
@@ -1078,6 +1085,7 @@ describe("a recording in a note that the store refused", () => {
   it.each(["refused", "discarded", "stored"])(
     "follows its save into that embed when the draft is loaded before it is %s",
     async (end) => {
+      const link = vi.spyOn(capture, "addMentionLink").mockResolvedValue();
       const recording = new Blob(["fake recording"]);
       let refuse = () => {};
       let finish = () => {};
@@ -1111,13 +1119,18 @@ describe("a recording in a note that the store refused", () => {
       );
       insertNodes.mockImplementation(async (nodes) => [nodes].flat());
       expect(await capture.save()).toBe(end !== "refused");
-      const filled = again.onUpdate.mock.calls.map(([{ detail }]) => detail.id);
-      expect(filled).toEqual(end === "stored" ? ["node:fake"] : []);
+      expect(blocksNow()[1].body).toEqual(
+        end === "stored"
+          ? { subType: NodeType.AUDIO, id: "node:fake" }
+          : { subType: NodeType.AUDIO }
+      );
+      expect(link).toHaveBeenCalledTimes(end === "stored" ? 1 : 0);
+      link.mockRestore();
       expect(embed.onUpdate).not.toHaveBeenCalled();
     }
   );
 
-  it("fills an embed that is shown only after its recording is stored", async () => {
+  it("fills an embed of the draft that is not shown yet", async () => {
     const save = holdInsert();
     const embed = showEmbed(first);
     await record(embed, new Blob(["fake recording"]));
@@ -1127,13 +1140,11 @@ describe("a recording in a note that the store refused", () => {
     save();
     await firstSaveEnd();
 
-    const { onUpdate } = showEmbed(blocksNow()[1].id);
-    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate.mock.calls[0][0].detail.id).toBe("node:fake");
+    expect(blocksNow()[1].body).toMatchObject({ id: "node:fake" });
     expect(embed.onUpdate).not.toHaveBeenCalled();
   });
 
-  it("fills its embed in a later view of the note", async () => {
+  it("fills its block of the draft when it is shown again elsewhere", async () => {
     const save = holdInsert();
     const embed = showEmbed(first);
     await record(embed, new Blob(["fake recording"]));
@@ -1143,7 +1154,9 @@ describe("a recording in a note that the store refused", () => {
     await again.view.findByText("Saving...");
     save();
 
-    await waitFor(() => expect(again.onUpdate).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(blocksNow()[0].body).toMatchObject({ id: "node:fake" })
+    );
     expect(embed.onUpdate).not.toHaveBeenCalled();
   });
 
@@ -1254,6 +1267,168 @@ describe("a recording in a note that the store refused", () => {
       expect(capture.get().unsavedEmbedRecordings).toEqual({});
     }
   );
+
+  describe("in a saved note that is open in two panes", () => {
+    const noteId = "node:fake-split-note";
+    let made = 0;
+
+    function openPane(name: string) {
+      const id = `pane-${name}`;
+      const { container } = render(Markdown, {
+        props: { id, md: { blocks: [embedBlock(first), below] } } as never,
+        context: new Map<string, unknown>([
+          [Context.NODE, { id: noteId }],
+          [Context.CONTENT, { publish: vi.fn() }]
+        ])
+      });
+      const view = within(container);
+      const press = async (label: string) =>
+        fireEvent.click(
+          within((await view.findByText(label)).parentElement!).getByRole(
+            "button"
+          )
+        );
+      const audio = () => {
+        const [block] = get(getMdStore(id)).blocks;
+        return (block.body as { id?: string }).id;
+      };
+      return { pane: { view, press } as Embed, audio };
+    }
+
+    beforeEach(() => {
+      made = 0;
+      insertNodes.mockImplementation(async () => [
+        { id: `node:recording-${++made}`, contentType: NodeType.AUDIO }
+      ]);
+    });
+
+    it("fills the pane it was made in", async () => {
+      const [left, right] = [openPane("left"), openPane("right")];
+      await record(left.pane, new Blob(["fake one"]));
+
+      await waitFor(() => expect(left.audio()).toBe("node:recording-1"));
+      expect(right.audio()).toBeUndefined();
+    });
+
+    it("never replaces the recording that the other pane already made", async () => {
+      const [left, right] = [openPane("first"), openPane("next")];
+      await record(left.pane, new Blob(["fake one"]));
+      await waitFor(() =>
+        expect([left, right].filter((pane) => pane.audio())).toHaveLength(1)
+      );
+      const [filled, empty] = left.audio() ? [left, right] : [right, left];
+      await record(empty.pane, new Blob(["fake two"]));
+      await waitFor(() => expect(made).toBe(2));
+      await empty.pane.view.findByRole("button", { name: "Record" });
+
+      expect(filled.audio()).toBe("node:recording-1");
+      expect(empty.audio()).toBeUndefined();
+    });
+  });
+
+  it("fills its block of the draft while another heading is focused", async () => {
+    const heading = (id: string) => ({
+      id: id as IRecordId,
+      contentType: NodeType.HEADING1,
+      label: id
+    });
+    const blocks = [heading("node:one"), embedBlock(first), heading("node:two")];
+    capture.update((store) => ({ ...store, body: { blocks } as never }));
+    const save = holdInsert();
+    const target = document.body.appendChild(document.createElement("div"));
+    const editor = mount(NodularMarkdown, {
+      target,
+      props: {
+        isNodular: true,
+        mdId: captureId,
+        params: { isPreventFocusOnLoad: true },
+        get md() {
+          return capture.get().body as never;
+        },
+        set md(body) {
+          capture.update((store) => ({ ...store, body }));
+        }
+      } as never,
+      context: new Map<string, unknown>([
+        [Context.CAPTURE, { id: captureId }],
+        [Context.CONTENT, { publish: vi.fn() }]
+      ])
+    }) as unknown as { focus: (id: string) => void; unFocus: () => void };
+    const view = within(target);
+    const press = async (label: string) =>
+      fireEvent.click(
+        within((await view.findByText(label)).parentElement!).getByRole(
+          "button"
+        )
+      );
+    await record({ view, press } as Embed, new Blob(["fake recording"]));
+    await waitFor(() => expect(insertNodes).toHaveBeenCalledTimes(1));
+
+    editor.focus("node:two");
+    await tick();
+    expect(get(getMdStore(captureId)).blocks.map(({ id }) => id)).toEqual([
+      "node:two"
+    ]);
+    save();
+    await firstSaveEnd();
+    editor.unFocus();
+    await tick();
+
+    const filled = { subType: NodeType.AUDIO, id: "node:fake" };
+    expect(blocksNow()[1].body).toEqual(filled);
+    expect(get(getMdStore(captureId)).blocks[1].body).toEqual(filled);
+    await unmount(editor);
+    target.remove();
+  });
+
+  it("is kept when its save fails after another view recorded in the same block", async () => {
+    const recordings = [new Blob(["fake one"]), new Blob(["fake two"])];
+    const refusals: (() => void)[] = [];
+    insertNodes.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) =>
+          refusals.push(() => reject(refusal()))
+        )
+    );
+    const views = [showEmbed(first), showEmbed(first)];
+    for (const { view, press } of views) {
+      await fireEvent.click(await view.findByRole("button", { name: "Record" }));
+      await press("Start");
+      await view.findByRole("button", { name: "Finish" });
+    }
+    for (const [index, { view }] of views.entries()) {
+      mocks.finishedRecordings.push(recordings[index]);
+      await fireEvent.click(view.getByRole("button", { name: "Finish" }));
+      await waitFor(() => expect(refusals).toHaveLength(index + 1));
+    }
+    refusals.forEach((refuse) => refuse());
+    await waitFor(() =>
+      expect(saves.mock.settledResults.map(({ type }) => type)).toEqual([
+        "rejected",
+        "rejected"
+      ])
+    );
+
+    insertNodes.mockImplementation(async (nodes) => [nodes].flat());
+    const kept: (Blob | undefined)[] = [];
+    for (const _recording of recordings) {
+      kept.push(capture.get().unsavedEmbedRecordings?.[first]?.data);
+      expect(await capture.save()).toBe(false);
+      capture.discardEmbedRecording(first);
+    }
+    expect(new Set(kept)).toEqual(new Set(recordings));
+    views.forEach(({ unmount }) => unmount());
+    expect(await capture.save()).toBe(true);
+  });
+
+  it("takes the message about it away when its block is deleted", async () => {
+    await keepRecording();
+    expect(await capture.save()).toBe(false);
+    capture.update((store) => ({ ...store, body: { blocks: [text] } as never }));
+    capture.onMdContentChanges(new CustomEvent("change", { detail: {} }));
+
+    await waitFor(() => expect(shownErrors()).toEqual([]));
+  });
 
   it("is removed again when it is discarded while its note is inserted", async () => {
     const mutate = vi.fn(async (_mutation: object) => ({ ok: true }));

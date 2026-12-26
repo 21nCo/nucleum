@@ -9,7 +9,7 @@
     type INodeThumb
   } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
-  import { getContext, untrack } from "svelte";
+  import { getContext, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { IEmbedBlockBody } from "@nucleum/features/memory/markdown/md.type";
   import EmbedContentPlaceholder from "@nucleum/features/memory/markdown/embed/EmbedContentPlaceholder.svelte";
@@ -56,7 +56,10 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
-  import { resolveEmbedCaptureStore } from "@nucleum/features/memory/capture/capture.store";
+  import {
+    resolveEmbedCaptureStore,
+    type FillEmbed
+  } from "@nucleum/features/memory/capture/capture.store";
   const nodeContext = getContext<any>(Context.NODE);
   const captureContext = getContext<any>(Context.CAPTURE);
   const contentContext = getContext<any>(Context.CONTENT);
@@ -109,28 +112,39 @@
   );
   let isEarlierSaveFailed = $state(false);
 
+  const embedView = {};
+  let isGone = false;
+  onDestroy(() => (isGone = true));
+
   $effect.pre(() => {
-    captureStore?.showEmbedReference(id, body?.id);
+    captureStore?.showEmbed(id, embedView, body?.id);
   });
 
   /**
-   * The fill can run after this view is gone, for example when the block was
-   * turned, moved or deleted during the save. So it reads the block from the
-   * editor by its id.
+   * Puts a recording that was made in this view into its block. That can come
+   * after the view is gone, for example when the block was turned, moved or
+   * deleted during the save. So it finds the block by id, fills nothing when
+   * the block shows other audio by now, and leaves a block that was opened
+   * again elsewhere to that view.
    */
-  $effect.pre(() => {
+  const fillEmbed = $derived.by<FillEmbed>(() => {
     const blockId = id;
     const editor = mdStore;
-    return captureStore?.showEmbed(blockId, (node, { embeddedId }) => {
+    const store = captureStore;
+    return (node, embeddedId) => {
+      if (isGone && !store?.isLatestEmbedView(blockId, embedView)) return false;
       const block = get(editor).blocks.find(({ id }) => id === blockId);
       if (
-        block?.contentType === NodeType.EMBED &&
-        block.body?.subType === NodeType.AUDIO &&
-        (!block.body.id || block.body.id === embeddedId)
+        block?.contentType !== NodeType.EMBED ||
+        id !== blockId ||
+        block.body?.subType !== NodeType.AUDIO ||
+        (block.body.id && (_mediaBlock || block.body.id !== embeddedId))
       ) {
-        onSelectFromLibrary(new CustomEvent("select", { detail: node }));
+        return false;
       }
-    });
+      onSelectFromLibrary(new CustomEvent("select", { detail: node }));
+      return true;
+    };
   });
 
   const titleNotRequiredTypes = [NodeType.KINDLE_BOOK];
@@ -685,6 +699,8 @@
 {:else if !$mdStore.params?.isReadOnly}
   <EmbedContentPlaceholder
     blockId={id}
+    embeddedId={body?.id}
+    {fillEmbed}
     subType={body?.subType && body.subType !== NodeType.UNKNOWN
       ? body.subType
       : undefined}
