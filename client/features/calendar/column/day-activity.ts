@@ -48,36 +48,28 @@ function resolveDayWindow(field: string, date: Date) {
   return time.day(field, date, { timezone: timeZone });
 }
 
+const ACTIONS = [
+  ["Created", "createdAt"],
+  ["Deleted", "trashedAt"]
+] as const;
+
 function createReads(resources: Resource[], date: Date) {
-  return resources.flatMap((resource) => [
-    {
-      action: "Created" as const,
+  return resources.flatMap((resource) =>
+    ACTIONS.map(([action, field]) => ({
+      action,
       resource,
       query: {
         resource,
         version: datafn.table(resource).version,
-        select: resolveFields(resource, "createdAt"),
+        select: resolveFields(resource, field),
         filters: resolveFilters(resource),
-        temporal: resolveDayWindow("createdAt", date),
-        sort: ["-createdAt"],
+        ...(action === "Deleted" && { metadata: { includeTrashed: true } }),
+        temporal: resolveDayWindow(field, date),
+        sort: [`-${field}`],
         limit: PAGED_LIST_MAX_REQUEST_LIMIT
       }
-    },
-    {
-      action: "Deleted" as const,
-      resource,
-      query: {
-        resource,
-        version: datafn.table(resource).version,
-        select: resolveFields(resource, "trashedAt"),
-        filters: resolveFilters(resource),
-        metadata: { includeTrashed: true },
-        temporal: resolveDayWindow("trashedAt", date),
-        sort: ["-trashedAt"],
-        limit: PAGED_LIST_MAX_REQUEST_LIMIT
-      }
-    }
-  ]);
+    }))
+  );
 }
 
 /**

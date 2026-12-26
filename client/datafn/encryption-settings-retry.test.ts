@@ -5,6 +5,7 @@ import { datafnRuntime, destroyNucleumDatafn } from "./datafn.store";
 import {
   createDirectServer,
   openDirectDatafn,
+  refuse,
   refuseOverRateLimit
 } from "../../tests/fixtures/direct-datafn";
 
@@ -12,6 +13,12 @@ let server: ReturnType<typeof createDirectServer>;
 
 function settingsReads() {
   return server.requests.filter(({ body }) => body?.resource === "kv").length;
+}
+
+function refuseTwice(retryAfterSeconds?: number) {
+  let refusals = 2;
+  server.intercept = () =>
+    refusals-- > 0 ? refuseOverRateLimit(retryAfterSeconds) : undefined;
 }
 
 beforeEach(() => {
@@ -28,11 +35,7 @@ afterEach(async () => {
 
 describe("startup read of the encryption settings", () => {
   it("waits as long as the server asks and then opens", async () => {
-    let refusals = 2;
-    server.intercept = ({ body }) =>
-      body?.resource === "kv" && refusals-- > 0
-        ? refuseOverRateLimit(20)
-        : undefined;
+    refuseTwice(20);
     const opening = openDirectDatafn();
 
     await vi.waitFor(() => expect(settingsReads()).toBe(1));
@@ -49,9 +52,7 @@ describe("startup read of the encryption settings", () => {
   });
 
   it("waits longer after each refusal that names no time", async () => {
-    let refusals = 2;
-    server.intercept = () =>
-      refusals-- > 0 ? refuseOverRateLimit() : undefined;
+    refuseTwice();
     const opening = openDirectDatafn();
 
     await vi.waitFor(() => expect(settingsReads()).toBe(1));
@@ -65,11 +66,7 @@ describe("startup read of the encryption settings", () => {
   });
 
   it("still fails at once on any other error", async () => {
-    server.intercept = () =>
-      Response.json(
-        { ok: false, error: { code: "INTERNAL", message: "Broken" } },
-        { status: 500 }
-      );
+    server.intercept = () => refuse("INTERNAL");
 
     await expect(openDirectDatafn()).rejects.toMatchObject({
       code: "INTERNAL"

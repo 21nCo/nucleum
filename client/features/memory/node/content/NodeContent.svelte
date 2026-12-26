@@ -399,17 +399,17 @@
     if (!block.source && !block.id) return;
     const id = block.id ?? block.source;
     const saves: Promise<unknown>[] = [];
+    const save = (...edit: Parameters<typeof node.updateBlock>) =>
+      saves.push(node.updateBlock(...edit));
 
     if ("body" in block) {
-      saves.push(
-        node.updateBlock(
-          id,
-          { body: block.body },
-          {
-            isDebounced: true,
-            debounceKey: "body"
-          }
-        )
+      save(
+        id,
+        { body: block.body },
+        {
+          isDebounced: true,
+          debounceKey: "body"
+        }
       );
       if (e.detail?.childrenWithStructure && e.detail?.md?.blocks) {
         const parent = e.detail.childrenWithStructure.find((x: any) =>
@@ -423,32 +423,28 @@
           const mdText = generateMarkdownText(childrenNodes);
           const parentId = parent?.id ?? $node?.id;
           if (parentId) {
-            saves.push(
-              node.updateBlock(
-                parentId,
-                { text: mdText },
-                {
-                  isDebounced: true,
-                  debounceKey: "text"
-                }
-              )
+            save(
+              parentId,
+              { text: mdText },
+              {
+                isDebounced: true,
+                debounceKey: "text"
+              }
             );
           }
         }
       }
     } else if ("label" in block) {
-      saves.push(
-        node.updateBlock(
-          id,
-          { label: block.label },
-          {
-            isDebounced: true,
-            debounceKey: "label"
-          }
-        )
+      save(
+        id,
+        { label: block.label },
+        {
+          isDebounced: true,
+          debounceKey: "label"
+        }
       );
     } else if ("metadata" in block) {
-      saves.push(node.updateBlock(id, { metadata: block.metadata }));
+      save(id, { metadata: block.metadata });
     }
 
     void trackSaves(saves);
@@ -460,16 +456,16 @@
     try {
       const differences = shallowDiff(previousRootStructure, e.detail.root);
       if (isValidArrayWithData(differences)) {
-        void trackSaves([
-          node.updateBlock(
-            $node.id,
-            { mdChildOrder: deepCopy(e.detail.root) },
-            {
-              isDebounced: true,
-              debounceKey: "mdChildOrder"
-            }
-          )
-        ]);
+        const save = node.updateBlock(
+          $node.id,
+          { mdChildOrder: deepCopy(e.detail.root) },
+          {
+            isDebounced: true,
+            debounceKey: "mdChildOrder"
+          }
+        );
+
+        void trackSaves([save]);
       }
       previousRootStructure = deepCopy(e.detail.root);
       const structure = e.detail.children;

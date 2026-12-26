@@ -2,6 +2,8 @@ import { get, writable, type Readable } from "svelte/store";
 import { compareObjects } from "@21n/shared-utils/obj.utils";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { sendForAccount } from "@nucleum/datafn/account-bound-saves";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { isRateLimitError, resolveRetryDelay } from "@nucleum/datafn/rate-limit";
 import {
   datafnRuntime,
@@ -76,8 +78,11 @@ type HeldSave = {
 
 type SaveOutcome = { ok: true } | { ok: false; error: unknown };
 
-/** `failing` lasts from a refused save until the server confirms a later one. */
-export type HeldSavesState = "saved" | "saving" | "failing";
+/**
+ * `failing` lasts from a refused save until the server confirms a later one,
+ * `refused` while an edit turned down for good may still be on screen.
+ */
+export type HeldSavesState = "saved" | "saving" | "failing" | "refused";
 
 const state = writable<HeldSavesState>("saved");
 
@@ -88,6 +93,8 @@ export const heldSavesState: Readable<HeldSavesState> = {
 
 let pending: HeldSave[] = [];
 let inFlight: HeldSave[] = [];
+/** The fields of edits turned down for good, by record; never their text. */
+const refusedFields = new Set<string>();
 let namespace: string | undefined;
 let heldSince = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -225,6 +232,28 @@ function applyChange<T extends { id: unknown }>(
   };
 }
 
+function fieldsOf({ record, relations }: HeldMutation) {
+  const targets = Object.values(relations ?? {}).flat();
+  return [
+    ...Object.keys(record ?? {}).filter((field) => field !== "id"),
+    ...targets.map((target) => target.$ref)
+  ];
+}
+
+/**
+ * Stops asking before the page closes over edits of a record that were turned
+ * down for good, once no editor shows them any more. Without `fields`, all.
+ */
+export function forgetRefusedEdits(id: string, fields?: string[]) {
+  refusedFields.forEach((key) => {
+    const isForgotten = fields
+      ? fields.some((field) => key === `${id}|${field}`)
+      : key.startsWith(`${id}|`);
+    if (isForgotten) refusedFields.delete(key);
+  });
+  publishState();
+}
+
 function isFailing() {
   return failedAttempts > 0;
 }
@@ -233,6 +262,7 @@ function hold(resource: Resource, input: NoteMutation) {
   install();
   namespace = get(datafnRuntime)?.namespace ?? namespace;
   const { debounceKey: _key, debounceMs, ...mutation } = input;
+  if (mutation.operation === "trash") forgetRefusedEdits(mutation.id);
   return new Promise<unknown>((resolve, reject) => {
     if (pending.length === 0) heldSince = Date.now();
     const isChanged = combine(pending, {
@@ -356,6 +386,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     const outcome = outcomes[index];
     if (outcome.ok) {
       openReads.forEach((confirmed) => combine(confirmed, save));
+      forgetRefusedEdits(save.mutation.id, fieldsOf(save.mutation));
       save.waiters.forEach((waiter) => waiter.resolve(undefined));
       return;
     }
@@ -368,6 +399,9 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
     }
     if (isPermanentError(outcome.error)) {
       isAnyRefused = true;
+      fieldsOf(save.mutation).forEach((field) =>
+        refusedFields.add(`${save.mutation.id}|${field}`)
+      );
       logger.error({ at: "heldNoteSaves.refused", error: outcome.error });
       const reported = new ReportedSaveError("The change was refused");
       save.waiters.forEach((waiter) => waiter.reject(reported));
@@ -418,7 +452,10 @@ function isPermanentError(error: unknown) {
 function isTransientError(error: unknown) {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return (
-    code === undefined || code === "TRANSPORT_ERROR" || isRateLimitError(error)
+    code === undefined ||
+    code === "TRANSPORT_ERROR" ||
+    isAccountMismatch(error) ||
+    isRateLimitError(error)
   );
 }
 
@@ -437,9 +474,10 @@ async function sendBatch(
   account: string | undefined
 ): Promise<SaveOutcome[]> {
   let error: unknown;
-  if (isAccountOpen(account)) {
+  if (account !== undefined && isAccountOpen(account)) {
     try {
-      const result = await mutate(batch);
+      const ids = batch.map(({ mutation }) => mutation.id);
+      const result = await sendForAccount(account, ids, () => mutate(batch));
       return batch.map((_, index) =>
         resolveOutcome(Array.isArray(result) ? result[index] : result)
       );
@@ -487,7 +525,9 @@ function publishState() {
     ? "failing"
     : pending.length > 0 || inFlight.length > 0
       ? "saving"
-      : "saved";
+      : refusedFields.size > 0
+        ? "refused"
+        : "saved";
   state.set(next);
   if (next === "failing" && isAccountOpen(namespace)) {
     toasts.trigger({
@@ -521,6 +561,7 @@ function discard() {
   const dropped = [...inFlight, ...pending];
   pending = [];
   inFlight = [];
+  refusedFields.clear();
   failedAttempts = 0;
   isFlushRequested = false;
   clearTimeout(timer);
@@ -532,7 +573,7 @@ function discard() {
 }
 
 function onRuntimeChange(runtime: { namespace: string } | null) {
-  if (pending.length === 0 && inFlight.length === 0) return;
+  if (get(state) === "saved") return;
   if (!runtime) {
     clearTimeout(timer);
     toasts.dismiss(FAILED_TOAST_ID);
@@ -557,6 +598,6 @@ function install() {
   });
   window.addEventListener("pagehide", flushHeldSaves);
   window.addEventListener("beforeunload", (event) => {
-    if (pending.length > 0 || inFlight.length > 0) event.preventDefault();
+    if (get(state) !== "saved") event.preventDefault();
   });
 }

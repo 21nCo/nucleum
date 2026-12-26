@@ -6,6 +6,7 @@ import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/accoun
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { resolveBoundAccount } from "./account-bound-saves";
 import { fetchThroughPageClose } from "./page-close-fetch";
 
 const PAGE_LIST_ID = `kv:${Resource.navigatorHistory}`;
@@ -23,14 +24,15 @@ function isPageListSave(input: RequestInfo | URL, body: unknown) {
   return changes.some(({ id }) => id === PAGE_LIST_ID);
 }
 
-/** Sends DataFn requests, a save of the page list with `account` in its header. */
+/** Sends DataFn requests, naming the account of a bound save or of the page list. */
 function createAccountFetch(account: string): typeof fetch {
   return (input, init) => {
-    if (!isPageListSave(input, init?.body)) {
+    const bound = resolveBoundAccount(init?.body);
+    if (!bound && !isPageListSave(input, init?.body)) {
       return fetchThroughPageClose(input, init);
     }
     const headers = new Headers(init?.headers);
-    headers.set("x-nucleum-account", account);
+    headers.set("x-nucleum-account", bound ?? account);
     return fetchThroughPageClose(input, { ...init, headers });
   };
 }

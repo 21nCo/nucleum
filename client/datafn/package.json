@@ -20,6 +20,7 @@
     "svelte": "^5.55.0"
   },
   "exports": {
+    "./account-bound-saves": "./account-bound-saves.ts",
     "./datafn-linking.store": "./datafn-linking.store.ts",
     "./datafn-sharing.store": "./datafn-sharing.store.ts",
     "./datafn.store": "./datafn.store.ts",

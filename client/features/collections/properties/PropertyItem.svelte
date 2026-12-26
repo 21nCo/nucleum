@@ -31,6 +31,7 @@
   } from "@nucleum/features/collections/properties/property.utils";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { resourceInList } from "@nucleum/datafn/resource.utils";
+  import { isExtensionEnvironment } from "@21n/shared-utils/browser-environment";
   import { debouncer } from "@21n/shared-utils/debounce";
   import {
     findHeldPropertyValue,
@@ -241,10 +242,11 @@
 
   /**
    * Without offline storage the held saves own the delay, so that leaving the
-   * field, the note or the page finds what was typed last.
+   * field, the note or the page finds what was typed last. The clipper sends
+   * its changes elsewhere, one request each, so there the delay stays here.
    */
   function onTextChange() {
-    if (!isHoldingSaves()) {
+    if (!isHoldingSaves() || isExtensionEnvironment()) {
       debouncedPropagateChange();
       return;
     }

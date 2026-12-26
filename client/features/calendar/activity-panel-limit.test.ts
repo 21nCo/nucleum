@@ -10,6 +10,7 @@ import {
 import {
   createDirectServer,
   openDirectDatafn,
+  refuse,
   refuseOverRateLimit
 } from "../../../tests/fixtures/direct-datafn";
 
@@ -39,16 +40,10 @@ beforeEach(async () => {
   server.intercept = ({ endpoint, body }) => {
     if (endpoint !== "query" || !Array.isArray(body)) return undefined;
     if (body.some((query) => query.limit > 100)) {
-      return Response.json(
-        { ok: false, error: { code: "LIMIT_EXCEEDED", message: "limit>100" } },
-        { status: 400 }
-      );
+      return refuse("LIMIT_EXCEEDED");
     }
     if (body.some(hasUnknownField)) {
-      return Response.json(
-        { ok: false, error: { code: "DFQL_UNKNOWN_FIELD", message: "select" } },
-        { status: 400 }
-      );
+      return refuse("DFQL_UNKNOWN_FIELD");
     }
     return Response.json({
       ok: true,
@@ -73,7 +68,7 @@ afterEach(async () => {
 });
 
 describe("Activity tab of a day", () => {
-  it("shows created and deleted items from one accepted read", async () => {
+  it("shows created and deleted items of the day here from one accepted read", async () => {
     const signal = createDayActivitySignal(resources, new Date(2026, 0, 5));
     const values: DayActivityEntry[][] = [];
     const stop = signal.subscribe((value) => values.push(value));
@@ -91,13 +86,6 @@ describe("Activity tab of a day", () => {
     ]);
     expect(server.requests).toHaveLength(1);
     expect(server.requests[0].body).toHaveLength(6);
-    stop();
-  });
-
-  it("names the time zone of the day, which the server cannot know", async () => {
-    const signal = createDayActivitySignal(resources, new Date(2026, 0, 5));
-    const stop = signal.subscribe(() => {});
-    await vi.waitFor(() => expect(server.requests).toHaveLength(1));
 
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const zones = server.requests[0].body.map(

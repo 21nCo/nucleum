@@ -31,6 +31,7 @@
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
+  import { isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     store,
@@ -238,6 +239,13 @@
     };
   }
 
+  /** Without offline storage, sends or asks about a draft that never lost focus. */
+  function onPageLeave(event: Event) {
+    if (isCancelled || !isDirty || !isEditing || !isHoldingSaves()) return;
+    if (event.type === "beforeunload") event.preventDefault();
+    else if (document.hidden) saveLabel().catch(() => undefined);
+  }
+
   function cancel() {
     isCancelled = true;
     queue.endSession();
@@ -258,6 +266,9 @@
     }
   }
 </script>
+
+<svelte:window onbeforeunload={onPageLeave} />
+<svelte:document onvisibilitychange={onPageLeave} />
 
 {@render leading?.()}
 {#if isReadOnly}

@@ -154,17 +154,6 @@
     await node.modify({ label: ($node.label ?? "").trim() });
   }
 
-  /** Holds the title from the first keystroke, so leaving the field saves it. */
-  function onLabelInput(e: CustomEvent<string | undefined>) {
-    if (!isHoldingSaves()) return;
-    node
-      .modify(
-        { label: (e.detail ?? "").trim() },
-        { isDebounced: true, isPreventBackPropagation: true }
-      )
-      .catch(() => undefined);
-  }
-
   async function onViewSwitch(e: CustomEvent<NodeView>) {
     selectedView = e.detail;
     navigation.toggleSearchParamRecordSpecific($node.id, {
@@ -360,7 +349,7 @@
                               style={InputStyle.PLAIN}
                               placeholder="Node title"
                               width="w-full"
-                              onChange={onLabelInput}
+                              onChange={(e: CustomEvent<string>) => node.holdLabel(e.detail)}
                               onDebouncedChange={onLabelChange}
                               onKeydown={(e) => {
                                 const event = e.detail;

@@ -31,6 +31,7 @@
     PropertyType
   } from "@nucleum/features/collections/properties/property.type";
   import {
+    forgetRefusedEdits,
     readWithHeldChanges,
     saveNoteMutation
   } from "@nucleum/features/memory/node/held-note-saves";
@@ -136,6 +137,8 @@
       const shown = data.find((node) => isSameResource(node.id, itemId));
       if (compareObjects(shown?.propertyValues, itemPropertyValues)) {
         showPropertyValues(previousValues);
+        const moved = itemPropertyValues.map(({ id }) => id.toString());
+        forgetRefusedEdits(itemId, moved);
       }
       throw error;
     }

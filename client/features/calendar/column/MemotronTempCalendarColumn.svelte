@@ -33,6 +33,7 @@
   function handleContentEvent(event: string) {
     clearTimeout(savedTimer);
     debouncedShowFeedback.cancel();
+    if (feedback?.type === AlertType.SUCCESS) feedback = undefined;
     if (event === "retrying" || event === "error") showFeedback(event);
     else debouncedShowFeedback(event);
   }

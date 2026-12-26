@@ -1,39 +1,25 @@
+import "@tests/fixtures/match-media";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  datafnRuntime,
-  destroyNucleumDatafn
-} from "@nucleum/datafn/datafn.store";
+import { datafnRuntime } from "@nucleum/datafn/datafn.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import {
   flushHeldSaves,
   saveNoteMutation
 } from "@nucleum/features/memory/node/held-note-saves";
 import {
-  createDirectServer,
-  openDirectDatafn,
-  refuseOverRateLimit
+  isAskedBeforeLeaving,
+  pass,
+  useDirectDatafn
 } from "../../../../tests/fixtures/direct-datafn";
-
-vi.hoisted(() => {
-  window.matchMedia = ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  })) as unknown as typeof window.matchMedia;
-});
 
 import PropertyItem from "./PropertyItem.svelte";
 
 const noteId = "node:note";
 
-let server: ReturnType<typeof createDirectServer>;
+const test = useDirectDatafn();
+afterEach(cleanup);
 let onChange: ReturnType<typeof vi.fn>;
-
-function pass(ms: number) {
-  return vi.advanceTimersByTimeAsync(ms);
-}
 
 function renderField(type = "text", value: unknown = "Old") {
   const props = {
@@ -58,14 +44,10 @@ function renderField(type = "text", value: unknown = "Old") {
 }
 
 function savedValue() {
-  return server.records.get(noteId)?.properties?.["property:one"];
+  return test.server.records.get(noteId)?.properties?.["property:one"];
 }
 
-beforeEach(async () => {
-  server = createDirectServer();
-  await openDirectDatafn();
-  server.requests.length = 0;
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+beforeEach(() => {
   onChange = vi.fn((event: CustomEvent) => {
     void saveNoteMutation(Resource.node, {
       operation: "relate",
@@ -78,16 +60,7 @@ beforeEach(async () => {
   });
 });
 
-afterEach(async () => {
-  server.intercept = undefined;
-  cleanup();
-  await pass(60_000);
-  vi.useRealTimers();
-  await destroyNucleumDatafn();
-  vi.unstubAllGlobals();
-});
-
-describe("a property field without offline storage", () => {
+describe("a property field", () => {
   it.each([
     ["text", "Typed"],
     ["number", "42"],
@@ -96,13 +69,14 @@ describe("a property field without offline storage", () => {
   ])("sends a typed %s at once when the field is left", async (type, text) => {
     const field = renderField(type, null);
     await field.type(text);
+    expect(isAskedBeforeLeaving()).toBe(true);
     await pass(100);
-    expect(server.mutations()).toHaveLength(0);
+    expect(test.server.mutations()).toHaveLength(0);
 
     field.input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     await pass(0);
 
-    expect(server.mutations()).toHaveLength(1);
+    expect(test.server.mutations()).toHaveLength(1);
     expect(String(savedValue())).toBe(text);
   });
 
@@ -120,16 +94,7 @@ describe("a property field without offline storage", () => {
     window.dispatchEvent(new Event("pageshow"));
   });
 
-  it("has the browser ask before the page closes from the first keystroke", async () => {
-    const field = renderField();
-    await field.type("T");
-    const event = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(event);
-
-    expect(event.defaultPrevented).toBe(true);
-  });
-
-  it("holds one save while the typing goes on", async () => {
+  it("holds one save while the typing goes on, then follows changes from elsewhere", async () => {
     const field = renderField();
     for (const text of ["h", "he", "hel", "hell", "hello"]) {
       await field.type(text);
@@ -137,8 +102,11 @@ describe("a property field without offline storage", () => {
     }
     await pass(1_500);
 
-    expect(server.mutations()).toHaveLength(1);
+    expect(test.server.mutations()).toHaveLength(1);
     expect(savedValue()).toBe("hello");
+    field.input.blur();
+    await field.store("From another device");
+    expect(field.input.value).toBe("From another device");
   });
 
   it("keeps newer typing while an older save is confirmed", async () => {
@@ -151,48 +119,25 @@ describe("a property field without offline storage", () => {
     expect(field.input.value).toBe("hello world");
 
     await pass(1_500);
-    await field.store("hello");
+    await field.store("Old");
     expect(field.input.value).toBe("hello world");
-    await field.store("hello world");
     expect(savedValue()).toBe("hello world");
   });
 
-  it("keeps the typed text while its save is refused, also once left", async () => {
-    server.intercept = ({ endpoint }) =>
-      endpoint === "mutation" ? refuseOverRateLimit(5) : undefined;
+  it("keeps the typed text while its save is refused, also when opened again", async () => {
+    test.server.refuseForNow();
     const field = renderField();
     await field.type("hello");
     await pass(1_500);
     field.input.blur();
     await field.store("Older");
-
     expect(field.input.value).toBe("hello");
-  });
 
-  it("shows the unsaved text when the field is opened again", async () => {
-    server.intercept = ({ endpoint }) =>
-      endpoint === "mutation" ? refuseOverRateLimit(5) : undefined;
-    const field = renderField();
-    await field.type("hello");
-    await pass(1_500);
     field.view.unmount();
-
     expect(renderField().input.value).toBe("hello");
   });
 
-  it("shows a change from elsewhere once the field is left and saved", async () => {
-    const field = renderField();
-    await field.type("hello");
-    field.input.blur();
-    await pass(1_500);
-    await field.store("From another device");
-
-    expect(field.input.value).toBe("From another device");
-  });
-});
-
-describe("a property field with offline storage", () => {
-  it("keeps its own delay", async () => {
+  it("keeps its own delay with offline storage", async () => {
     datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
     onChange = vi.fn();
     const field = renderField();

@@ -13,15 +13,19 @@
     createEnterPress,
     registerTitleRenamer
   } from "@nucleum/features/records/title-rename";
+  import { isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
     onLabelChange = undefined,
+    onLabelInput = undefined,
     onEditModeChange = undefined
   }: {
     node: IActiveNode;
     accessPoint?: ResourceAccessPoint;
     onLabelChange?: ((label: string) => void) | undefined;
+    /** Every keystroke, for an owner that holds titles while they are typed. */
+    onLabelInput?: ((label: string) => void) | undefined;
     onEditModeChange?: ((value: boolean) => void) | undefined;
   } = $props();
   let previousLabel = node.label;
@@ -32,6 +36,12 @@
 
   function propagateLabelChange(label: string) {
     onLabelChange?.(label);
+  }
+
+  function setTypedLabel(label: string | undefined) {
+    if ((label ?? "") === (node.label ?? "")) return;
+    node.label = label;
+    onLabelInput?.(label ?? "");
   }
 
   function propagateEditModeChange(value: boolean) {
@@ -58,9 +68,10 @@
     {#if node.isInEditMode}
       {#if $context.isTouchDevice}
         <TextInputOnKeyboardToolbar
-          bind:value={node.label}
+          bind:value={() => node.label, setTypedLabel}
           bind:this={keyboardEditorRef}
           onDebouncedChange={(event) => {
+            if (onLabelInput && isHoldingSaves()) return;
             propagateLabelChange(event.detail);
           }}
           onMount={() => {
@@ -72,6 +83,7 @@
           }}
           onCancel={() => {
             node.label = previousLabel;
+            onLabelInput?.(previousLabel ?? "");
             isKeyboardEditorMounted = false;
             propagateLabelChange(node.label ?? "");
             propagateEditModeChange(false);
@@ -80,7 +92,7 @@
       {/if}
       <TextInput
         size={Size.xl}
-        bind:value={node.label}
+        bind:value={() => node.label, setTypedLabel}
         bind:this={textInputRef}
         placeholder="Enter title"
         width="w-full"
@@ -102,6 +114,7 @@
         }}
         onCancel={() => {
           node.label = previousLabel;
+          onLabelInput?.(previousLabel ?? "");
           propagateLabelChange(node.label ?? "");
           propagateEditModeChange(false);
         }}

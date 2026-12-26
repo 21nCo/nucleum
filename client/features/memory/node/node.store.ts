@@ -24,6 +24,7 @@ import { resolveCollectionTypes } from "@nucleum/features/collections/collection
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { IToggleItem } from "@21n/ui/elements/toggle/toggle.type";
 import {
+  forgetRefusedEdits,
   type HeldChanges,
   isHoldingSaves,
   readWithHeldChanges,
@@ -288,10 +289,7 @@ function nestExpandedNodeChildren(
 }
 
 /** Loads a note's blocks, nested as the editor expects, from its stored block order. */
-export async function loadNoteBlocks(
-  mdChildOrder: IRecordId[],
-  noteId: IRecordId
-) {
+export function loadNoteBlocks(mdChildOrder: IRecordId[], noteId: IRecordId) {
   return readWithHeldChanges((held) =>
     expandNodeMdChildOrder(mdChildOrder, held, noteId)
   );
@@ -441,18 +439,15 @@ export class ActiveNodeStore extends CollectibleStore<
         (x) => x.id && childIds.some(resourceInList(x.id))
       );
 
-      if (!isHoldingSaves()) {
-        const currentNodeResult = await datafn.node.query({
-          filters: { id },
-          limit: 1,
-          metadata: {
-            includeTrashed: true,
-            includeArchived: true
-          }
-        } as any);
-        const currentNode = currentNodeResult.data?.[0] as INode | undefined;
-        if (!currentNode) return;
-      }
+      const readCurrentNode = () => datafn.node.query({
+        filters: { id },
+        limit: 1,
+        metadata: {
+          includeTrashed: true,
+          includeArchived: true
+        }
+      } as any);
+      if (!isHoldingSaves() && !(await readCurrentNode()).data?.[0]) return;
       const mdText = generateMarkdownText(childrenNodes);
       logger.log({
         at: "ActiveNodeStore.updateBlockPropagator - end",
@@ -494,7 +489,8 @@ export class ActiveNodeStore extends CollectibleStore<
 
   async modify(val: Partial<INode>, params?: IResourceMutationParams) {
     const shouldUpdateActive = !params?.isPreventBackPropagation;
-    const previous = shouldUpdateActive ? this.get() : undefined;
+    const previous =
+      shouldUpdateActive && !params?.isDebounced ? this.get() : undefined;
     if (shouldUpdateActive) {
       this.update((prev) => ({ ...prev, ...val }) as IActiveNode);
     }
@@ -507,13 +503,31 @@ export class ActiveNodeStore extends CollectibleStore<
   }
 
   /**
+   * Without offline storage, holds a title from the first keystroke, so that
+   * leaving its field, the note or the page saves it.
+   */
+  holdLabel = (label: string | undefined) => {
+    if (!isHoldingSaves()) return;
+    this.modify(
+      { label: (label ?? "").trim() },
+      { isDebounced: true, isPreventBackPropagation: true }
+    ).catch(() => undefined);
+  };
+
+  /**
    * Puts back what a refused save changed, except values edited again since,
-   * and leaves everything else as it is now.
+   * and leaves everything else as it is now. Typing that goes on is not put
+   * back: the value before it is the keystroke before, which nobody saved.
    */
   private revertUnchanged(previous: IActiveNode, refused: Partial<INode>) {
+    const keys = Object.keys(refused) as (keyof INode)[];
+    forgetRefusedEdits(
+      this.id.toString(),
+      keys.filter((key) => previous[key] !== refused[key])
+    );
     this.update((current) => {
       const reverted: Record<string, unknown> = {};
-      for (const key of Object.keys(refused) as (keyof INode)[]) {
+      for (const key of keys) {
         if (current[key] === refused[key]) reverted[key] = previous[key];
       }
       return { ...current, ...reverted } as IActiveNode;
