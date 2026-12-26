@@ -12,6 +12,7 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { ResourceActionType } from "@nucleum/schema/legacy/resource-action.enum";
+import { resolveLocation } from "./capture-location";
 
 type CaptureRelationMutation = {
   operation: "relate";
@@ -222,8 +223,9 @@ export async function insertCapturedNodes(
 /** Saves a titled note to the library without a Capture draft or collection. */
 export async function saveQuickNote(label: string): Promise<IRecordId> {
   const id = generateResourceId(Resource.node);
+  const location = await resolveLocation();
   const [note] = await insertCapturedNodes(
-    { id, label, body: "", contentType: NodeType.NODULAR_MARKDOWN },
+    { id, label, body: "", contentType: NodeType.NODULAR_MARKDOWN, metadata: { location } },
     { context: resourceAction(Resource.node, ResourceActionType.CREATE) }
   );
   appStore.addToRecents({ record: note, type: Resource.node, timestamp: new Date() });

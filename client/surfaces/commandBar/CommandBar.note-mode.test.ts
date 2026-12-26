@@ -117,6 +117,66 @@ describe("super bar quick notes", () => {
     expect(hide).not.toHaveBeenCalled();
   });
 
+  it("keeps a pending draft through Escape so a failed write can be retried", async () => {
+    const hide = vi.spyOn(modalEvent, "hide").mockImplementation(() => {});
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    const bar = mountBar();
+    await bar.type("`Buy milk");
+    await bar.press("Enter");
+    await bar.press("Escape");
+
+    expect(hide).not.toHaveBeenCalled();
+    expect(bar.input.value).toBe("Buy milk");
+    expect(bar.input.readOnly).toBe(true);
+    rejectSave(new Error("Test write failed"));
+    await vi.waitFor(() => expect(bar.input.readOnly).toBe(false));
+
+    save.mockResolvedValueOnce(noteId);
+    await bar.press("Enter");
+    await vi.waitFor(() => expect(hide).toHaveBeenCalledExactlyOnceWith(Action.CMD));
+    expect(save.mock.calls).toEqual([["Buy milk"], ["Buy milk"]]);
+  });
+
+  it.each([
+    { typed: "`Existing draft", clipboard: "Buy milk\r\nFeed cat" },
+    { typed: "", clipboard: "`Buy milk\nFeed cat" }
+  ])("uses the first line of a multiline note paste", async ({ typed, clipboard }) => {
+    save.mockResolvedValueOnce(noteId);
+    const bar = mountBar();
+    await bar.type(typed);
+    bar.input.select();
+
+    await fireEvent.paste(bar.input, {
+      clipboardData: { getData: () => clipboard }
+    });
+    expect(bar.input.value).toBe("Buy milk");
+    expect(bar.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    await bar.press("Enter");
+    expect(save).toHaveBeenCalledExactlyOnceWith("Buy milk");
+  });
+
+  it("leaves provisional backticks alone until the composition commits", async () => {
+    const bar = mountBar();
+    await fireEvent.compositionStart(bar.input);
+    await bar.type("`");
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(bar.input.value).toBe("`");
+    await bar.type("\u00e0 la carte");
+    await fireEvent.compositionEnd(bar.input);
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(bar.input.value).toBe("\u00e0 la carte");
+
+    await fireEvent.compositionStart(bar.input);
+    await bar.type("`Buy milk");
+    expect(bar.queryByTestId("super-bar-mode-chip")).toBeNull();
+    await fireEvent.compositionEnd(bar.input);
+    expect(bar.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    expect(bar.input.value).toBe("Buy milk");
+  });
+
   it.each([
     { product: Product.POINTRON, scope: "all" },
     { product: Product.NUCLEUM, scope: "search" }

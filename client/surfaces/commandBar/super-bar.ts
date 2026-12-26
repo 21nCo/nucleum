@@ -35,10 +35,14 @@ export const SUPER_BAR_COMMANDS_PREFIX = ">";
 /** Prefix that switches the super bar to quick note capture. */
 export const SUPER_BAR_NOTE_PREFIX = "`";
 
+function resolvePrefix(value: string, prefix: string): string | undefined {
+  if (!value.startsWith(prefix)) return undefined;
+  return value.slice(prefix.length).trimStart();
+}
+
 /** Returns the note text when the input starts with a backtick. */
 export function resolveNotePrefix(value: string): string | undefined {
-  if (!value.startsWith(SUPER_BAR_NOTE_PREFIX)) return undefined;
-  return value.slice(SUPER_BAR_NOTE_PREFIX.length).trimStart();
+  return resolvePrefix(value, SUPER_BAR_NOTE_PREFIX);
 }
 
 /**
@@ -47,8 +51,7 @@ export function resolveNotePrefix(value: string): string | undefined {
  * undefined.
  */
 export function resolveCommandsPrefix(value: string): string | undefined {
-  if (!value.startsWith(SUPER_BAR_COMMANDS_PREFIX)) return undefined;
-  return value.slice(SUPER_BAR_COMMANDS_PREFIX.length).trimStart();
+  return resolvePrefix(value, SUPER_BAR_COMMANDS_PREFIX);
 }
 
 function resolveContextItemLabel(item: IContextMenuItem) {

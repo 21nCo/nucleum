@@ -74,6 +74,7 @@
   let isContextDismissed = $state(false);
   let mode = $state<"commands" | "note" | undefined>();
   let isSavingNote = $state(false);
+  let isComposing = $state(false);
   let isDestroyed = false;
   const canCaptureNote = $derived(
     scope === "all" &&
@@ -124,7 +125,7 @@
   );
   $effect(() => {
     if (mode || isPerformingSearchAction || scope !== "all") return;
-    const note = canCaptureNote ? resolveNotePrefix(value) : undefined;
+    const note = canCaptureNote && !isComposing ? resolveNotePrefix(value) : undefined;
     if (note !== undefined) {
       mode = "note";
       value = note;
@@ -162,7 +163,7 @@
     onSearchAction({ detail: action });
   });
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (isComposing || event.isComposing || event.keyCode === 229) return;
     if (mode === "note" && event.key === " ") {
       event.stopPropagation();
       return;
@@ -170,7 +171,7 @@
     if (mode === "note" && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      close();
+      if (!isSavingNote) close();
       return;
     }
     if (event.key === "Backspace" && value === "") {
@@ -202,6 +203,24 @@
         resetContext();
       } else if (value == "") close();
     }
+  }
+
+  /** Preserves the first clipboard line before the text input strips line breaks. */
+  function handlePaste(event: ClipboardEvent & { currentTarget: HTMLInputElement }) {
+    if (isSavingNote || isComposing || !canCaptureNote || mode === "commands") return;
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text) return;
+    const lineBreak = text.search(/[\r\n]/);
+    if (lineBreak === -1) return;
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const firstLine = text.slice(0, lineBreak);
+    const pastedValue = input.value.slice(0, start) + text + input.value.slice(end);
+    if (mode !== "note" && !pastedValue.startsWith(SUPER_BAR_NOTE_PREFIX)) return;
+    event.preventDefault();
+    input.setRangeText(firstLine, start, end, "end");
+    value = input.value;
   }
 
   /** Keeps the draft available on failure and leaves navigation to the toast action. */
@@ -382,6 +401,13 @@
       bind:value
       readonly={isSavingNote}
       onkeydown={handleKeyDown}
+      onpaste={handlePaste}
+      oncompositionstart={() => {
+        isComposing = true;
+      }}
+      oncompositionend={() => {
+        isComposing = false;
+      }}
       onfocus={() => {
         isFocusing = true;
       }}
