@@ -6,7 +6,7 @@ import {
   resolveSurfaceContract
 } from "../../config/e2e.config";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
-import { ensureInAppOnHome } from "../utils/helpers";
+import { ensureInAppOnHome, getE2EAuthMode } from "../utils/helpers";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 import {
   getResourceContextMenuTrigger,
@@ -58,7 +58,10 @@ async function runMenuAction(page: Page, trigger: Locator, action: string) {
   await menuItem(page, action).click();
 }
 
-/** Format the persisted archive date with the same browser preferences as the banner. */
+/**
+ * Format the stored date with the banner's preferences. In cloud mode a sync
+ * pull can change this date between the immediate and reloaded page states.
+ */
 async function readStoredArchiveDate(
   page: Page,
   resource: ResourceKey,
@@ -129,8 +132,10 @@ for (const resource of ["objective", "node", "collection"] as const) {
 
       await runMenuAction(page, trigger, action);
       await expect(status).toBeVisible();
+      const hasStableArchiveDate =
+        action === "archive" && getE2EAuthMode() !== "cloud";
       const archiveStatusText =
-        action === "archive"
+        hasStableArchiveDate
           ? `This resource was archived on: ${await readStoredArchiveDate(page, resource, id)}`
           : undefined;
       if (archiveStatusText) await expect(status).toHaveText(archiveStatusText);
