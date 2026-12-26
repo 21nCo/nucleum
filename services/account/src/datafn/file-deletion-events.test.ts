@@ -301,6 +301,65 @@ describe('file deletion commit events', () => {
     expect(await keptRows()).toEqual([]);
   });
 
+  /** Runs `between` once, right after a guard refused a write and before its request goes on. */
+  const afterRefusal = (between: () => Promise<unknown>) => {
+    const transaction = database.transaction.bind(database);
+    let ran = false;
+    vi.spyOn(database, 'transaction').mockImplementation(async (callback, options) => {
+      try {
+        return await transaction(callback, options);
+      } catch (error) {
+        if (!ran) {
+          ran = true;
+          await between();
+        }
+        throw error;
+      }
+    });
+    return () => ran;
+  };
+
+  it.each(stepwise)('owes no replaced file to another delete that runs before a refused %s request ends', async (route, wrap) => {
+    const competed = afterRefusal(() => postAs(server, actor, 'mutation', fileTestMutation('delete', recordId)));
+    await postAs(server, actor, route, wrap([
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      guardedDeletion(recordId, 'other.png'),
+      insertTestFile(replacing, 'file_test_other')
+    ]));
+    expect(competed()).toBe(true);
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+    expect(await keptRows()).toEqual([]);
+  });
+
+  it('owes no replaced file when another delete makes the guard refuse its own', async () => {
+    beforeDeletion(() => postAs(server, actor, 'mutation', fileTestMutation('delete', recordId)));
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      guardedDeletion(recordId, 'test.png')
+    ]);
+    expect(await pendingFiles(recordId)).toEqual([{ fileId: 'file_test_b', principalId: actor }]);
+    expect(await keptRows()).toEqual([]);
+  });
+
+  it('keeps the replaced file when a transact that retries the delete rolls back on its guard', async () => {
+    const deletion = guardedDeletion(recordId, 'test.png');
+    const restore = failNextEvent();
+    await postAs(server, actor, 'mutation', [
+      fileTestMutation('merge', recordId, { fileId: 'file_test_b' }),
+      deletion
+    ]);
+    restore();
+    await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { name: 'renamed.png' }));
+    const response = await postAs(server, actor, 'transact', routes[2][1]([deletion]));
+    expect(((await response.json()) as { result: { error: unknown } }).result.error)
+      .toEqual(expect.objectContaining({ code: 'TRANSACTION_ROLLED_BACK' }));
+    expect(await keptRows()).toHaveLength(1);
+    await postAs(server, actor, 'mutation', fileTestMutation('merge', recordId, { name: 'test.png' }));
+    expect((await postAs(server, actor, 'transact', routes[2][1]([deletion]))).status).toBe(200);
+    expect((await pendingFiles(recordId)).map((event) => event.fileId)).toEqual(['file_test_b', fileId]);
+    expect(await keptRows()).toEqual([]);
+  });
+
   it('keeps the replaced file for a delete that can be retried when another delete of the record is refused', async () => {
     const deletion = fileTestMutation('delete', recordId);
     const restore = failNextEvent();

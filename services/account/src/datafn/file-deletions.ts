@@ -560,7 +560,9 @@ function appliedWrites(
  * Reads which payload mutations DataFn refused for good: it answers a repeat
  * of such a mutation with the same refusal instead of running it again. A
  * request refused as a whole refuses none of them, apart from a single
- * mutation, whose conflict DataFn answers as the error of the request.
+ * mutation, whose conflict DataFn answers as the error of the request. A
+ * transact that rolled back refuses none either: the refusal of the step that
+ * failed was rolled back with it.
  */
 function refusedWrites(
   action: DataFnAction,
@@ -583,6 +585,7 @@ function refusedWrites(
       isFinalError({ ...(isRecord(details) && details), code });
     return () => refused;
   }
+  if (isRecord(result.error) && result.error.code === 'TRANSACTION_ROLLED_BACK') return () => false;
   let results: unknown = result.results;
   if (action === 'mutation') results = Array.isArray(payload) ? body.result : [body.result];
   return (write) => {
@@ -679,6 +682,17 @@ export interface AuthorizedFileWrite {
 interface RequestedDeletion {
   key: string;
   write: FileRecordWrite;
+  /** DataFn checks an `if` first, and refuses the deletion when the record is gone. `push` ignores it. */
+  guarded: boolean;
+}
+
+/**
+ * The files one write kept, as stored. Guarded ones belong to the deletions of
+ * their own request: a guard may still refuse those, and then nothing is owed.
+ */
+interface KeptFiles {
+  files: string[];
+  guarded: boolean;
 }
 
 /** The DataFn request running in the current async context. */
@@ -711,7 +725,8 @@ export function createFileDeletionEvents(secret: readonly string[]): FileDeletio
       async onDelete({ namespace, id, record, enqueueCommitEvent }) {
         const trx = transactions.getStore();
         const request = requests.getStore();
-        const owed = new Set(trx ? await takeKeptFiles(trx, namespace, id) : []);
+        const keys = request?.deletes.get(id)?.map(({ key }) => key) ?? [];
+        const owed = new Set(trx ? await takeKeptFiles(trx, namespace, id, keys) : []);
         request?.kept.delete(id);
         if (isFileId(record.fileId)) owed.add(record.fileId);
         const principalId = request?.authorized?.principalId;
@@ -740,7 +755,8 @@ export function createFileDeletionEvents(secret: readonly string[]): FileDeletio
       request.authorized = authorized;
       for (const { mutation, write } of fileRecordWrites(authorized.action, authorized.payload)) {
         if (mutation.operation !== 'delete') continue;
-        const deletion = { key: deletionKey(mutation), write };
+        const guarded = authorized.action !== 'push' && Boolean(mutation.if);
+        const deletion = { key: deletionKey(mutation), write, guarded };
         const earlier = request.deletes.get(write.recordId);
         if (earlier) earlier.push(deletion);
         else request.deletes.set(write.recordId, [deletion]);
@@ -780,9 +796,11 @@ function keepFiles(trx: TransactionAdapter, request: FileDeletionRequest): Trans
   ): Promise<void> => {
     const files = [...new Set(fileIds.filter(isFileId))];
     if (model !== FILE_RESOURCE || !namespace || files.length === 0) return;
-    const deletion = request.deletes.get(String(recordId))?.at(-1);
-    if (!deletion) return;
-    await addKeptFiles(trx, namespace, String(recordId), deletion.key, files);
+    const deletions = request.deletes.get(String(recordId));
+    const deletion = deletions?.at(-1);
+    if (!deletions || !deletion) return;
+    const guarded = deletions.every((requested) => requested.guarded);
+    await addKeptFiles(trx, namespace, String(recordId), deletion.key, { files, guarded });
     request.kept.add(String(recordId));
   };
   const stored = ({ model, where, namespace }: Parameters<TransactionAdapter['findOne']>[0]) =>
@@ -829,28 +847,35 @@ async function addKeptFiles(
   namespace: string,
   recordId: string,
   key: string,
-  fileIds: string[]
+  kept: KeptFiles
 ): Promise<void> {
   await trx.internal.create(RECEIPTS_TABLE, {
     id: `${KEPT_FILES_KEY}:${randomUUID()}`,
     namespace,
     client_id: `${KEPT_FILES_KEY}:${recordId}`,
     mutation_id: key,
-    result: JSON.stringify(fileIds),
+    result: JSON.stringify(kept),
     created_at: new Date().toISOString()
   });
 }
 
-/** Removes and returns a record's kept files, in the transaction that deletes the record. */
+/**
+ * Removes and returns a record's kept files, in the transaction that deletes
+ * the record. Guarded ones are left unless one of the deletions `keys` kept them.
+ */
 async function takeKeptFiles(
   trx: TransactionAdapter,
   namespace: string,
-  recordId: string
+  recordId: string,
+  keys: string[]
 ): Promise<string[]> {
-  const where = keptFiles(namespace, recordId);
-  const rows = await trx.internal.findMany(RECEIPTS_TABLE, where);
-  if (rows.length > 0) await trx.internal.delete(RECEIPTS_TABLE, where);
-  return rows.flatMap((row) => JSON.parse(String(row.result)) as string[]);
+  const rows = (await trx.internal.findMany(RECEIPTS_TABLE, keptFiles(namespace, recordId)))
+    .map((row) => ({ id: row.id, key: String(row.mutation_id), ...(JSON.parse(String(row.result)) as KeptFiles) }))
+    .filter(({ key, guarded }) => !guarded || keys.includes(key));
+  if (rows.length > 0) {
+    await trx.internal.delete(RECEIPTS_TABLE, [{ field: 'id', op: 'in', value: rows.map(({ id }) => id) }]);
+  }
+  return rows.flatMap(({ files }) => files);
 }
 
 /**

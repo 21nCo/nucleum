@@ -203,12 +203,30 @@ try {
     assert.deepEqual(await owedFiles(guarded), [`replacement_${guarded}`]);
     console.log("refused delete: a later delete owes only the file the record has");
 
+    const retried = "file:guarded-retry";
+    await insert(retried);
+    const guardedDelete = { ...fileTestMutation("delete", retried), if: { name: "test.png" } };
+    const retryAtomically = () => postAs(competing, actor, "transact", { atomic: true, steps: [{ mutation: guardedDelete }] });
+    postgres.sql("postgres", `ALTER TABLE __datafn_commit_events ADD CONSTRAINT test_refuse CHECK (record_id <> '${retried}');`);
+    await postAs(server, actor, "mutation", [fileTestMutation("merge", retried, { fileId: `replacement_${retried}` }), guardedDelete]);
+    postgres.sql("postgres", "ALTER TABLE __datafn_commit_events DROP CONSTRAINT test_refuse;");
+    await postAs(server, actor, "mutation", fileTestMutation("merge", retried, { name: "renamed.png" }));
+    await retryAtomically();
+    assert.equal(recordCount(retried), "1");
+    assert.equal(keptRows(), "1");
+    await postAs(server, actor, "mutation", fileTestMutation("merge", retried, { name: "test.png" }));
+    await retryAtomically();
+    assert.equal(recordCount(retried), "0");
+    assert.deepEqual(await owedFiles(retried), bothFiles(retried));
+    assert.equal(keptRows(), "0");
+    console.log("rolled-back retry: a guard that fails in a transact keeps the replaced file for the next retry");
+
     const scoped = "file:scoped-token";
     await insert(scoped);
     const scopes = ["memotron:read", "memotron:write"];
     assert.equal((await postAs(server, actor, "mutation", fileTestMutation("delete", scoped), scopes)).status, 200);
     assert.deepEqual((await eventsFor(scoped)).map(({ payload }) => payload), [{ fileId: `object_${scoped}`, principalId: null }]);
-    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 9, withoutAccount: 1 });
+    assert.deepEqual(await countPendingFileDeletionEvents(first.adapter), { withAccount: 11, withoutAccount: 1 });
     assert.equal(postgres.sql("postgres", `SELECT count(*) FROM __datafn_commit_events
       WHERE type = '${FILE_DELETION_EVENT_TYPE}' AND payload::jsonb ->> 'principalId' IS NULL;`), "1");
     console.log("app-scoped token: the event has no account and is counted apart");
