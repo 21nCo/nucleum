@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { fileUpload } from "@nucleum/shared-state/files/file-upload";
 
   import { onDestroy, onMount } from "svelte";
@@ -828,7 +829,7 @@
 </script>
 
 <!-- <div> -->
-<button
+<UnstyledButton
   onmouseenter={() => (config.isHovered = true)}
   onmouseleave={() => (config.isHovered = false)}
   onkeydown={handleKeyDown}
@@ -838,7 +839,7 @@
     : 'auto'}"
 >
   {#if config.type === MediaGridType.AUTO}
-    <button
+    <UnstyledButton
       class={cn(
         "relative w-full flex min-h-[280px] flex-1 items-center overflow-auto flex-wrap",
         {
@@ -849,10 +850,10 @@
       ondrop={preventDefault}
       ondragenter={highlight}
       ondragleave={unhighlight}
-      bind:this={autoGrid}
+      bind:ref={autoGrid}
     >
       {#if items.length == 0}
-        <button
+        <UnstyledButton
           ondrop={handleFileUpload}
           class={cn(
             "absolute text-fgs3 w-full h-full border border-brs3 border-dashed flex items-center justify-center rounded-md",
@@ -863,7 +864,7 @@
           )}
         >
           <span>Drop and drop media files here</span>
-        </button>
+        </UnstyledButton>
       {/if}
       {#each items as item, index}
         <!-- svelte-ignore a11y-click-events-have-key-events -->
@@ -879,18 +880,18 @@
           bind:gap={config.gap}
         />
       {/each}
-    </button>
+    </UnstyledButton>
   {:else if config.type === MediaGridType.COLUMNS}
     <div
       class="columnContainer w-full h-auto"
       style="display:flex;gap:{config.gap}px;min-height:370px"
     >
       {#each config.columns as _, index}
-        <button
+        <UnstyledButton
           ondragover={preventDefault}
           ondragenter={(e) => highlight(e, index)}
           ondragleave={(e) => unhighlight(e, index)}
-          bind:this={columnsGrid[index]}
+          bind:ref={columnsGrid[index]}
           style="position:relative;width:100%;display:flex;flex-direction:column;gap:{config.gap}px;"
         >
           {#if columnArray[index] == undefined}
@@ -922,7 +923,7 @@
               />
             {/if}
           {/each}
-        </button>
+        </UnstyledButton>
       {/each}
     </div>
   {/if}
@@ -939,4 +940,4 @@
       onDelete={handleDelete}
     />
   {/if}
-</button>
+</UnstyledButton>

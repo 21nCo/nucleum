@@ -5,6 +5,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
   import { debouncer } from "@21n/shared-utils/debounce";
+  import type { HTMLTextareaAttributes } from "svelte/elements";
   let {
     size = Size.md,
     value = $bindable(),
@@ -16,7 +17,9 @@
     changeCallback = () => {},
     debouncedChangeCallback = () => {},
     width = "w-full",
-    isDisabled = false
+    isDisabled = false,
+    nativeAttributes = undefined,
+    ref = $bindable()
   }: {
     size?: Size;
     value?: any;
@@ -29,18 +32,20 @@
     debouncedChangeCallback?: (value: string) => void;
     width?: string;
     isDisabled?: boolean;
+    /** Render a native textarea using caller-provided styling and events. */
+    nativeAttributes?: Omit<HTMLTextareaAttributes, "value">;
+    ref?: HTMLTextAreaElement;
   } = $props();
   let isFocused = $state(false);
   export function focus() {
-    if (inputRef) inputRef.focus();
+    ref?.focus();
   }
   export function blur() {
-    if (inputRef) inputRef.blur();
+    ref?.blur();
   }
   export function reset() {
     value = "";
   }
-  let inputRef: any;
   let inputClasses: string =
     "text-input bg-transparent focus:outline-none focus:border-none";
 
@@ -58,32 +63,36 @@
   }, 1000);
 </script>
 
-<InputBaseElement {style} {label} {isFocused}>
-  <textarea
-    style="max-width:unset;"
-    class={cn(width, inputClasses, {
-      "resize-none": !resizable,
-      "max-w-[unset]": $view.isPortrait,
-      "text-b2": size === Size.sm
-    })}
-    {rows}
-    bind:value
-    onchange={stopPropagation}
-    onkeydown={stopPropagation}
-    onkeyup={stopPropagation}
-    onblur={() => {
-      isFocused = false;
-    }}
-    onfocus={() => {
-      isFocused = true;
-    }}
-    oninput={(event) => {
-      stopPropagation(event);
-      onChange();
-    }}
-    onpaste={stopPropagation}
-    {placeholder}
-    disabled={isDisabled}
-    bind:this={inputRef}
-  />
-</InputBaseElement>
+{#if nativeAttributes}
+  <textarea {...nativeAttributes} bind:value bind:this={ref}></textarea>
+{:else}
+  <InputBaseElement {style} {label} {isFocused}>
+    <textarea
+      style="max-width:unset;"
+      class={cn(width, inputClasses, {
+        "resize-none": !resizable,
+        "max-w-[unset]": $view.isPortrait,
+        "text-b2": size === Size.sm
+      })}
+      {rows}
+      bind:value
+      onchange={stopPropagation}
+      onkeydown={stopPropagation}
+      onkeyup={stopPropagation}
+      onblur={() => {
+        isFocused = false;
+      }}
+      onfocus={() => {
+        isFocused = true;
+      }}
+      oninput={(event) => {
+        stopPropagation(event);
+        onChange();
+      }}
+      onpaste={stopPropagation}
+      {placeholder}
+      disabled={isDisabled}
+      bind:this={ref}
+    />
+  </InputBaseElement>
+{/if}

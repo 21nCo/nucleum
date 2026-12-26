@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import KeyboardToolbarKey from "@21n/ui/elements/keyboardToolbar/KeyboardToolbarKey.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -59,12 +60,12 @@
       onKey?.("-");
     }}
   />
-  <button
+  <UnstyledButton
     class="p-1 h-[42px] rounded-md flex items-center justify-center flex-1 min-w-0 hover:bg-bgs3"
     onclick={() => {
       onClose?.();
     }}
   >
     <Icon icon="ph:caret-line-down-light" />
-  </button>
+  </UnstyledButton>
 </div>

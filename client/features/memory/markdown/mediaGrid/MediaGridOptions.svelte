@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import PanelSwitcher from "@21n/ui/elements/switcher/PanelSwitcher.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -97,15 +98,15 @@
           {config.noOfColumns}
         </div>
         <div class="inline-flex flex-col">
-          <button onclick={chevUp}>
+          <UnstyledButton onclick={chevUp}>
             <Icon icon="chevron-up" size={Size.xs} />
-          </button>
-          <button onclick={chevDown}>
+          </UnstyledButton>
+          <UnstyledButton onclick={chevDown}>
             <Icon icon="chevron-down" size={Size.xs} />
-          </button>
+          </UnstyledButton>
         </div>
         <div class="h-full border border-r-brs3"></div>
-        <button
+        <UnstyledButton
           onclick={() => {
             if (columnArray.length == config.noOfColumns)
               config.noOfColumns += 1;
@@ -113,12 +114,12 @@
           }}
         >
           <Icon icon="plus" />
-        </button>
+        </UnstyledButton>
       </div>
     {/if}
 
     <div class="relative ml-auto flex items-center gap-3">
-      <button
+      <UnstyledButton
         class="relative flex items-center"
         onclick={() => (isGapSliderEnabled = !isGapSliderEnabled)}
       >
@@ -142,7 +143,7 @@
           </div>
         {/if}
         <Icon icon="sliders-horizontal" />
-      </button>
+      </UnstyledButton>
       <Button
         icon="trash"
         tooltip="Delete"

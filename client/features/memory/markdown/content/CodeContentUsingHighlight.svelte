@@ -42,6 +42,8 @@
 </script>
 
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextArea from "@21n/ui/elements/input/TextArea.svelte";
   import { onMount, tick } from "svelte";
   import { canonicalLanguage, getReadyHighlighter, loadHighlighter } from "./code-block-highlighter";
   import type { ICodeBlockBody } from "@nucleum/features/memory/markdown/md.type";
@@ -219,22 +221,24 @@
         class="language-{language || 'plaintext'}"
       >{@render codeText()}</code></pre>
     {:else if isEditing}
-      <textarea
-        bind:this={textareaElement}
+      <TextArea
+        bind:ref={textareaElement}
         bind:value={code}
-        oninput={() => {
-          handleCodeChange();
-          autoResize();
+        nativeAttributes={{
+          oninput: () => {
+            handleCodeChange();
+            autoResize();
+          },
+          onfocus: handleFocus,
+          onblur: handleBlur,
+          class: "bg-[#1e1e1e] text-[#d4d4d4] p-4 text-sm font-mono leading-relaxed resize-none w-full h-full border-none outline-none rounded-md",
+          placeholder: "Enter your code here...",
+          spellcheck: false,
+          style: "font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace; min-height: 300px;"
         }}
-        onfocus={handleFocus}
-        onblur={handleBlur}
-        class="bg-[#1e1e1e] text-[#d4d4d4] p-4 text-sm font-mono leading-relaxed resize-none w-full h-full border-none outline-none rounded-md"
-        placeholder="Enter your code here..."
-        spellcheck={false}
-        style="font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace; min-height: 300px;"
       />
     {:else}
-      <button
+      <UnstyledButton
         type="button"
         class="block h-full w-full cursor-text border-none bg-transparent p-0 text-left"
         onclick={async () => {
@@ -250,7 +254,7 @@
         ><code
             class="language-{language || 'plaintext'}"
           >{@render codeText()}</code></pre>
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
 </div>
@@ -262,7 +266,7 @@
   }
   
   .code-container pre,
-  .code-container textarea {
+  .code-container :global(textarea) {
     box-sizing: border-box;
     margin: 0;
     padding: 16px;
@@ -276,7 +280,7 @@
     word-wrap: break-word;
   }
   
-  .code-container textarea {
+  .code-container :global(textarea) {
     resize: none;
     outline: none;
     border: none;
@@ -284,7 +288,7 @@
     color: #d4d4d4;
   }
   
-  .code-container textarea::placeholder {
+  .code-container :global(textarea)::placeholder {
     color: #6a6a6a;
   }
 
