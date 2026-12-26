@@ -6,21 +6,38 @@ import {
 } from "../../utils/helpers";
 import { openSettings } from "../../utils/settings";
 
-/** Holds file queue requests until the progress toast has been checked. */
-function holdFileQueueRequests(page: Page) {
+/** Defers DataFn's real IndexedDB read results until the progress toast is checked. */
+function holdBackupReads(page: Page) {
   return page.evaluateHandle(() => {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const locks = navigator.locks;
-    const request = locks.request;
-    locks.request = new Proxy(request, {
-      async apply(target, receiver, args) {
-        if (args[0].startsWith("nucleum-file-queue-replay:")) await promise;
-        return Reflect.apply(target, receiver, args);
+    const { promise: held, resolve: markHeld } = Promise.withResolvers<void>();
+    const stores = IDBObjectStore.prototype;
+    const getAll = stores.getAll;
+    stores.getAll = function (...args) {
+      const request = getAll.apply(this, args);
+      if (
+        args.length === 0 &&
+        this.transaction.mode === "readonly" &&
+        this.transaction.db.name.startsWith("nucleum-datafn-")
+      ) {
+        request.addEventListener(
+          "success",
+          (event) => {
+            event.stopImmediatePropagation();
+            markHeld();
+            void promise.then(() => request.onsuccess?.call(request, event));
+          },
+          { once: true }
+        );
       }
-    });
-    return () => {
-      locks.request = request;
-      resolve();
+      return request;
+    };
+    return {
+      held,
+      release() {
+        stores.getAll = getAll;
+        resolve();
+      }
     };
   });
 }
@@ -53,18 +70,19 @@ test.describe("settings - backup @settings", () => {
     await expect(backup).toBeVisible();
     await expect(backup).toBeEnabled();
 
-    const releaseFileQueue = await holdFileQueueRequests(page);
+    const backupReads = await holdBackupReads(page);
     const download = page.waitForEvent("download");
     try {
       await backup.click();
+      await backupReads.evaluate(({ held }) => held);
       await expect(
         page.getByTestId("toast-notification-content").filter({
           hasText: "Preparing backup..."
         })
       ).toBeVisible();
     } finally {
-      await releaseFileQueue.evaluate((release) => release());
-      await releaseFileQueue.dispose();
+      await backupReads.evaluate(({ release }) => release());
+      await backupReads.dispose();
     }
     const file = await download;
     expect(file.suggestedFilename()).toMatch(/-backup-.*\.json$/);
