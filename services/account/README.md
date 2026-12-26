@@ -213,9 +213,12 @@ event in `__datafn_commit_events` in the deletion's own transaction, sealed
 with `DATAFN_COMMIT_EVENT_SECRET` (at least 32 characters; a comma-separated
 list rotates, the first entry sealing new events). Only one producer runs at a
 time, and rows already in `account_file_deletions` are retried in both modes.
-Keep every shared environment on `request` until the commit event drain
-(TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
-events only accumulate. The Worker reads the secret only in `commit` mode.
+In `commit` mode, the hourly cron and throttled request sweep drain due events
+and delete unreferenced files the account owns, so keep every shared environment
+on `request` until the pending row migration (TIDY-682) ships and both
+[TIDY-1202](https://linear.app/21n/issue/TIDY-1202) and
+[FILE-204](https://linear.app/21n/issue/FILE-204) are done.
+The Worker reads the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
 `commit` stores one event for the last file and one for each other file an
