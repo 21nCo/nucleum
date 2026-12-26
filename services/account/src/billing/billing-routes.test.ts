@@ -143,6 +143,27 @@ describe("regional account billing routes", () => {
     })).toMatchObject([{ ownerId, ownerType: "user" }]);
   });
 
+  it("looks up only the authenticated actor's billing account when both users already have one", async () => {
+    const findAccount = vi.spyOn(harness.database, "findOne");
+    try {
+      const response = await request("/billfn/checkouts", secondUserHeaders, {
+        subject: { actorId: ownerId },
+        planKey: "test-unavailable-plan",
+        provider: "dodo"
+      });
+      expect(response.status).toBe(404);
+      const accountLookups = findAccount.mock.calls
+        .map(([query]) => query)
+        .filter(({ model, namespace }) => model === "billingAccounts" && namespace === "billfn")
+        .map(({ where }) => where);
+      expect(accountLookups).toEqual([
+        [{ field: "id", operator: "eq", value: `ba_user_${secondUserId}` }]
+      ]);
+    } finally {
+      findAccount.mockRestore();
+    }
+  });
+
   it("requires the AuthFn CSRF token for cookie-authenticated checkout", async () => {
     const headers = new Headers(ownerHeaders);
     headers.delete("x-authfn-csrf");
