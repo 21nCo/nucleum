@@ -233,7 +233,7 @@ export interface SyncTransactionReads {
   read: SyncRecordReader;
   find(
     model: string,
-    where: readonly { field: string; operator: "eq" | "in"; value: unknown }[],
+    where: readonly { field: string; operator: "eq" | "in" | "json_array_contains_any"; value: unknown }[],
     namespace: string
   ): Promise<Record<string, unknown>[]>;
 }

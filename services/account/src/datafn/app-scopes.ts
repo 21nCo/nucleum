@@ -47,10 +47,13 @@ export interface AppScopeAccess {
   write: AppGrant;
 }
 
-/** One equality or membership condition for an `AppScopeStore` read. */
+/**
+ * One condition for an `AppScopeStore` read. `json_array_contains_any` matches
+ * rows whose JSON array field holds at least one of the strings in `value`.
+ */
 export interface AppScopeWhere {
   field: string;
-  operator: 'eq' | 'in';
+  operator: 'eq' | 'in' | 'json_array_contains_any';
   value: unknown;
 }
 
@@ -273,6 +276,11 @@ function fieldPolicyValues(
   return new Set([...tables].filter((name) => !ownership.shared.has(name)));
 }
 
+type LinkTagPolicy = Extract<DerivedPolicy, { kind: 'linkTags' }>;
+
+/** Endpoint resource pair of one link that names a tag. */
+type TagUse = readonly [unknown, unknown];
+
 /** Per-request reads behind shared-resource checks, cached for one request. */
 interface SharedVisibility {
   readRecord(resource: string, id: string): Promise<Record<string, unknown> | null>;
@@ -283,14 +291,12 @@ interface SharedVisibility {
     policy: Extract<DerivedPolicy, { kind: 'collections' }>,
     ids: readonly string[]
   ): Promise<Map<string, unknown[]>>;
-  /** Endpoint resource pairs of the links whose tags name each tag id. */
-  tagUses(
-    policy: Extract<DerivedPolicy, { kind: 'linkTags' }>
-  ): Promise<Map<string, Array<readonly [unknown, unknown]>>>;
+  /** Uses of each tag in `tags`, reading only the links that name one of them. */
+  tagUses(policy: LinkTagPolicy, tags: readonly string[]): Promise<Map<string, readonly TagUse[]>>;
 }
 
 function createSharedVisibility(store: AppScopeStore): SharedVisibility {
-  let tagUses: Promise<Map<string, Array<readonly [unknown, unknown]>>> | undefined;
+  const usesByTag = new Map<string, Promise<readonly TagUse[]>>();
   return {
     async readRecord(resource, id) {
       const rows = await store.findMany(resource, [{ field: 'id', operator: 'eq', value: id }]);
@@ -320,21 +326,45 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
       }
       return result;
     },
-    tagUses(policy) {
-      tagUses ??= store.findMany(policy.joinTable, []).then((links) => {
-        const uses = new Map<string, Array<readonly [unknown, unknown]>>();
-        for (const link of links) {
-          for (const tag of parseTags(link[policy.tagsField])) {
-            const list = uses.get(tag) ?? [];
-            list.push([link[policy.fromResourceColumn], link[policy.toResourceColumn]] as const);
-            uses.set(tag, list);
-          }
-        }
-        return uses;
-      });
-      return tagUses;
+    async tagUses(policy, tags) {
+      const wanted = [...new Set(tags)];
+      const missing = wanted.filter((tag) => !usesByTag.has(tag));
+      if (missing.length > 0) {
+        const lookup = readTagUses(store, policy, missing);
+        for (const tag of missing) usesByTag.set(tag, lookup.then((uses) => uses.get(tag) ?? []));
+      }
+      return new Map(await Promise.all(wanted.map(async (tag) =>
+        [tag, await usesByTag.get(tag) ?? []] as const)));
     }
   };
+}
+
+/** Reads the links that name any of `tags` and groups their endpoint resources by tag. */
+async function readTagUses(
+  store: AppScopeStore,
+  policy: LinkTagPolicy,
+  tags: readonly string[]
+): Promise<Map<string, TagUse[]>> {
+  const uses = new Map<string, TagUse[]>(tags.filter(isStorableText).map((tag) => [tag, []]));
+  if (uses.size === 0) return uses;
+  const links = await store.findMany(policy.joinTable, [
+    { field: policy.tagsField, operator: 'json_array_contains_any', value: [...uses.keys()] }
+  ]);
+  for (const link of links) {
+    for (const tag of parseTags(link[policy.tagsField])) {
+      uses.get(tag)?.push([link[policy.fromResourceColumn], link[policy.toResourceColumn]]);
+    }
+  }
+  return uses;
+}
+
+/**
+ * True when Postgres `jsonb` can hold `value`: text with a NUL character or an
+ * unpaired surrogate is never stored, so no link names it, and the membership
+ * filter rejects it.
+ */
+function isStorableText(value: string): boolean {
+  return !value.includes('\0') && !/[\uD800-\uDFFF]/u.test(value);
 }
 
 /**
@@ -362,7 +392,7 @@ async function derivedAccess(
     }
     return allowed;
   }
-  const uses = await shared.tagUses(policy);
+  const uses = await shared.tagUses(policy, ids);
   for (const id of ids) {
     const owners = (uses.get(id) ?? []).map(([from, to]) => inGrant(from) && inGrant(to));
     if (decide(owners)) allowed.add(id);
@@ -526,7 +556,7 @@ function isDerivedPolicy(policy: SharedResourcePolicy | undefined): policy is De
   return policy?.kind === 'collections' || policy?.kind === 'linkTags';
 }
 
-function linkTagPolicy(ownership: ResourceOwnership): Extract<DerivedPolicy, { kind: 'linkTags' }> | undefined {
+function linkTagPolicy(ownership: ResourceOwnership): LinkTagPolicy | undefined {
   for (const policy of ownership.shared.values()) {
     if (policy.kind === 'linkTags') return policy;
   }
@@ -770,13 +800,18 @@ function createScopeView(
     return false;
   };
 
-  /** A link may carry a tag that is unused or already visible to the grant. */
-  const tagsUsable = async (tags: unknown): Promise<boolean> => {
-    if (tags === undefined || tags === null) return true;
-    if (!tagPolicy || !Array.isArray(tags) || !tags.every((tag) => typeof tag === 'string')) {
-      return false;
+  /**
+   * Links may carry tags that are unused or already visible to the grant.
+   * `tagLists` holds each link's `tags` metadata, checked with one lookup.
+   */
+  const tagsUsable = async (policy: LinkTagPolicy, tagLists: readonly unknown[]): Promise<boolean> => {
+    const tags: string[] = [];
+    for (const list of tagLists) {
+      if (list === undefined || list === null) continue;
+      if (!Array.isArray(list) || !list.every((tag) => typeof tag === 'string')) return false;
+      tags.push(...list);
     }
-    const uses = await shared.tagUses(tagPolicy);
+    const uses = await shared.tagUses(policy, tags);
     return tags.every((tag) => {
       const owners = uses.get(tag) ?? [];
       return owners.length === 0 ||
@@ -859,7 +894,10 @@ function createScopeView(
         for (const key of idFields) {
           if (!(await recordIdAllowed(item.metadata[key]))) return false;
         }
-        if (carriesTags && !(await tagsUsable(item.metadata[tagPolicy.tagsField]))) return false;
+      }
+      if (carriesTags &&
+        !(await tagsUsable(tagPolicy, items.map((item) => item.metadata[tagPolicy.tagsField])))) {
+        return false;
       }
     }
     return true;

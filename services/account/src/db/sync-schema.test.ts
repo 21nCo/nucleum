@@ -33,3 +33,24 @@ describe("DataFn change-log mapping", () => {
     expect(definition).toEqual(expected);
   });
 });
+
+describe("Link table mapping", () => {
+  const generatedLinks = getTableConfig(generatedSchema.record_links);
+  const deployedLinks = getTableConfig(syncSchema.schema.record_links);
+  const indexShape = ({ config: { table, ...definition } }: (typeof deployedLinks.indexes)[number]) => ({
+    ...definition, table: getTableConfig(table).name
+  });
+
+  it("adds only the tag index to the generated table", () => {
+    expect(deployedLinks.name).toBe(generatedLinks.name);
+    expect(deployedLinks.columns.map((column) => ({ name: column.name, ...columnShape(column) })))
+      .toEqual(generatedLinks.columns.map((column) => ({ name: column.name, ...columnShape(column) })));
+    expect(deployedLinks.primaryKeys.map((key) => key.columns.map(({ name }) => name)))
+      .toEqual(generatedLinks.primaryKeys.map((key) => key.columns.map(({ name }) => name)));
+    const [tagIndex, ...otherIndexes] = deployedLinks.indexes.map(indexShape).reverse();
+    expect(otherIndexes.reverse()).toEqual(generatedLinks.indexes.map(indexShape));
+    expect(tagIndex).toMatchObject({
+      name: "record_links_tags_idx", method: "gin", unique: false, columns: [{ name: "tags" }]
+    });
+  });
+});
