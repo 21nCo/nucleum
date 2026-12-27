@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server, type Socket } from 'node:net';
+import { connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -74,7 +76,33 @@ const REFUSED: Array<[string, string | null, string, RegExp]> = [
   ['a connection without TLS', null, 'pinned', /ERR_SSL|ECONNRESET|CONNECTION_CLOSED/]
 ];
 
+function int32(value: number) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeInt32BE(value);
+  return bytes;
+}
+
+const MAX_STARTUP_LENGTH = 10_000;
 const REACHED = 'handshake server reached';
+
+/**
+ * Calls `receive` once with the first Postgres startup-phase message, after as
+ * many bytes as its length header declares have arrived in any number of chunks.
+ * A length above PostgreSQL's own limit, such as the start of a TLS hello, is no
+ * startup message; what has arrived is passed on at once.
+ */
+function onceMessage(socket: Socket, receive: (message: Buffer) => void) {
+  let received = Buffer.alloc(0);
+  const collect = (chunk: Buffer) => {
+    received = Buffer.concat([received, chunk]);
+    if (received.length < 4) return;
+    const length = received.readUInt32BE(0);
+    if (length <= MAX_STARTUP_LENGTH && received.length < length) return;
+    socket.off('data', collect);
+    receive(received);
+  };
+  socket.on('data', collect);
+}
 
 /**
  * A server that speaks only the start of the Postgres protocol: it answers the
@@ -86,7 +114,7 @@ async function startHandshakeServer(certificate: Certificate | null) {
   const sessions: Array<'tls' | 'plaintext'> = [];
   const startups: string[][] = [];
   const answer = (socket: Socket, kind: 'tls' | 'plaintext') =>
-    socket.once('data', (data) => {
+    onceMessage(socket, (data) => {
       if (data.length < 8 || data.readInt32BE(4) !== 196608) {
         socket.destroy();
         return;
@@ -100,7 +128,7 @@ async function startHandshakeServer(certificate: Certificate | null) {
     });
   const server: Server = createServer((socket) => {
     socket.on('error', () => undefined);
-    socket.once('data', () => {
+    onceMessage(socket, () => {
       if (!certificate) {
         socket.write('N');
         answer(socket, 'plaintext');
@@ -123,6 +151,27 @@ async function startHandshakeServer(certificate: Certificate | null) {
 }
 
 describe('pinned database authority: TLS handshake', () => {
+  it('reads a startup message that arrives one byte at a time', async () => {
+    const server = await startHandshakeServer(null);
+    const client = connect(Number(new URL(server.url).port), '127.0.0.1').setNoDelay(true);
+    const replies: Buffer[] = [];
+    client.on('data', (reply) => replies.push(reply));
+    const closed = once(client, 'close');
+    const sendSlowly = async (...fields: Array<number | string>) => {
+      const body = Buffer.concat(fields.map((field) => (typeof field === 'string' ? Buffer.from(field) : int32(field))));
+      for (const byte of Buffer.concat([int32(body.length + 4), body])) {
+        client.write(Buffer.from([byte]));
+        await setTimeout(2);
+      }
+    };
+    await sendSlowly(80877103);
+    await sendSlowly(196608, 'application_name\0split\0\0');
+    await closed;
+    await server.close();
+    expect(Buffer.concat(replies).toString()).toContain(REACHED);
+    expect(server.startups).toEqual([['application_name', 'split', '', '']]);
+  });
+
   it('sends its startup message over TLS to a localhost certificate of the pinned authority', async () => {
     const server = await startHandshakeServer(certificates.localhost);
     const error = await readFiles(server.url, 'pinned').catch(reasons);

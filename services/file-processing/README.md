@@ -49,7 +49,9 @@ every host postgres.js would connect to is loopback or postgres.js would use
 `ssl=verify-full`, which it does only for the exact lowercase
 `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`; on dev alone,
 a pinned certificate authority replaces that rule, see
-`FILEFN_DATABASE_ROOT_CA_PEM` below. `src/postgres-url.mjs` derives
+`FILEFN_DATABASE_ROOT_CA_PEM` below. This check alone accepts
+`sslrootcert=system`; do not use it, see `FILEFN_DATABASE_URL` below.
+`src/postgres-url.mjs` derives
 the host list and TLS mode with postgres.js's own URL steps (host list after
 the first `@`, comma-separated), and the container checks the parsed options
 of its client again before using it) and `src/container.mjs`, which starts
@@ -74,8 +76,10 @@ container with:
   Store binding (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`),
   a direct URL of the region's account Postgres, since Hyperdrive serves only
   Workers. It must verify the server certificate (exact lowercase
-  `sslmode=verify-full`, `ssl=verify-full` or `sslrootcert=system`) unless
-  every host is loopback; the Durable Object
+  `sslmode=verify-full` or `ssl=verify-full`) unless every host is loopback.
+  Leave `sslrootcert` out: the check accepts `sslrootcert=system`, but
+  postgres.js also sends the parameter to PostgreSQL, which refuses the
+  connection unless an authority is pinned (below). The Durable Object
   applies the same rule
   (`@21n/file-processing/postgres-url`) and refuses to start the container
   otherwise;

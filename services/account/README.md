@@ -187,8 +187,9 @@ In `remote` and `both` modes each regional Worker gets:
 - the `FileProcessingContainer` container and Durable Object, and the
   `FILEFN_PROCESSING_DATABASE_URL` Secrets Store binding
   (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`), a URL
-  with the exact lowercase `sslmode=verify-full`, `ssl=verify-full` or
-  `sslrootcert=system`;
+  with the exact lowercase `sslmode=verify-full` or `ssl=verify-full` and no
+  `sslrootcert`: the start check accepts `sslrootcert=system`, but without a
+  pinned authority PostgreSQL then refuses the connection;
 - on dev only, when the region's `AUTHFN_<REGION>_ROOT_CA_PEM` variable is set
   on the `dev` GitHub environment, that certificate authority as the
   `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` var, with
