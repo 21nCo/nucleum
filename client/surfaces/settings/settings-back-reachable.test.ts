@@ -135,7 +135,11 @@ describe("Settings Back controls stay reachable", () => {
         );
         expect(getByTestId(id).contains(control)).toBe(false);
       }
-      const headerRow = control.parentElement;
+      const headerRow =
+        isConstrainedWidth && leavesSettings
+          ? getByTestId("settings-index-scroll").previousElementSibling
+          : control.parentElement;
+      expect(headerRow?.contains(control)).toBe(true);
       expect(
         scrollingAncestors(control).filter((node) => node !== headerRow)
       ).toEqual([]);
