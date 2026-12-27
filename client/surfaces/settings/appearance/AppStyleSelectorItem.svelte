@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { AppStyle, isFramedAppStyle } from "@21n/theme/app-style";
   import { cn } from "@21n/ui/environment/presentation";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -21,7 +22,7 @@
   const isRounded = $derived(style === AppStyle.Rounded);
 </script>
 
-<button
+<UnstyledButton
   type="button"
   {onclick}
   aria-pressed={isActive}
@@ -108,7 +109,7 @@
       })}
     ></div>
   {/if}
-</button>
+</UnstyledButton>
 
 <style>
   .active-marker {

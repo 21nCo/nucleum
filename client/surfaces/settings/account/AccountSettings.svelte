@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
   import { accountDeletion } from "@nucleum/surfaces/account/account-deletion";
   import { fileUpload } from "@nucleum/shared-state/files/file-upload";
@@ -341,14 +342,14 @@
             <TextInput bind:value={name} />
           </div>
         {:else}
-          <button
+          <UnstyledButton
             class="text-b2 text-fgs3"
             onclick={() => {
               isEditing = true;
             }}
           >
             {isValidString(name) ? name : "Unknown"}
-          </button>
+          </UnstyledButton>
         {/if}
       </div>
       <div class="self-center flex min-h-8 gap-2 items-center">
