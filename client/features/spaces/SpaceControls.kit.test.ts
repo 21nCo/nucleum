@@ -185,6 +185,43 @@ it("drops a typed space name on Escape", async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
+it("keeps a side nav rename open when Escape belongs to an input method", async () => {
+  const onCancelEdit = vi.fn();
+  const onRename = vi.fn();
+  const section = {
+    id: "section-a",
+    label: "Old",
+    type: SpaceNavItemType.SECTION
+  } as const;
+  const view = render(SpaceNavItem, {
+    props: {
+      item: section,
+      nav: {
+        ...navFor(Product.NUCLEUM),
+        isEditMode: true,
+        editingItemId: section.id,
+        onCancelEdit,
+        onRename
+      }
+    }
+  });
+  const input = view.getByRole("textbox") as HTMLInputElement;
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  await fireEvent.input(input, { target: { value: "New" } });
+  for (const key of ["Escape", "Process"]) {
+    await fireEvent.keyDown(input, { key, code: "Escape", keyCode: 229 });
+    await fireEvent.keyUp(input, { key: "Escape", code: "Escape" });
+  }
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe("New");
+  expect(onCancelEdit).not.toHaveBeenCalled();
+  expect(onRename).not.toHaveBeenCalled();
+  await fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+  await fireEvent.keyUp(input, { key: "Escape", code: "Escape" });
+  expect(onCancelEdit).toHaveBeenCalledOnce();
+  expect(onRename).not.toHaveBeenCalled();
+});
+
 it("tells assistive technology whether the space is pinned", async () => {
   const { view, onTogglePin } = await renameSpace();
   const pin = view.getByRole("button", { name: "Pin to app menu", pressed: true });
@@ -232,6 +269,7 @@ it("drops the hint of a picker result once it can be chosen", async () => {
 });
 
 it("shows a hint to a mouse, not to a finger, in a browser with touch", async () => {
+  const ownTouchStart = Object.getOwnPropertyDescriptor(window, "ontouchstart");
   Object.defineProperty(window, "ontouchstart", {
     value: null,
     configurable: true
@@ -251,7 +289,11 @@ it("shows a hint to a mouse, not to a finger, in a browser with touch", async ()
     await enter("mouse");
     await expectVisibleHint("Rename");
   } finally {
-    delete (window as unknown as Record<string, unknown>).ontouchstart;
+    if (ownTouchStart) {
+      Object.defineProperty(window, "ontouchstart", ownTouchStart);
+    } else {
+      delete (window as unknown as Record<string, unknown>).ontouchstart;
+    }
   }
 });
 

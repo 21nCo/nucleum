@@ -309,9 +309,13 @@
   /**
    * Escape leaves the field, unless an input method took the key to close its
    * suggestions; its key up can arrive after the composition has ended, so
-   * the key down decides.
+   * the key down decides. The field's owner does not hear of that release.
    */
   function handleKeyUp(event: KeyboardEvent) {
+    if (isCompositionEscape && isEscapeKey(event)) {
+      isCompositionEscape = false;
+      return;
+    }
     if (event.key === "Enter") {
       const enterEvent = new CustomEvent<{ value: any; event: KeyboardEvent }>(
         "enter",
@@ -320,11 +324,10 @@
       if (typeof onEnter === "function") {
         onEnter(enterEvent);
       }
-    } else if (event.key === "Escape" && !isCompositionEscape) {
+    } else if (event.key === "Escape") {
       inputRef?.blur();
       emitBlur();
     }
-    if (isEscapeKey(event)) isCompositionEscape = false;
     const keyupEvent = new CustomEvent<{ value: any; event: KeyboardEvent }>(
       "keyup",
       { detail: { value, event } }
