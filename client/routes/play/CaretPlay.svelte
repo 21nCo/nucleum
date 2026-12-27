@@ -50,6 +50,6 @@
 <style>
   div[contenteditable]:empty::after {
     content: attr(placeholder);
-    color: rgba(var(--colors-fgs3), 1);
+    color: rgb(var(--colors-fgs3) / 1);
   }
 </style>

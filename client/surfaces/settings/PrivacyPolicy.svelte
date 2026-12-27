@@ -181,11 +181,11 @@
             <span style="font-size: 16.5727px;"
               ><b><u>How we use your information</u></b></span
             ><b
-              style="caret-color: rgba(var(--colors-fgs2), 1); background-color: rgba(var(--colors-bgs2), var(--tw-bg-opacity)); font-family: var(--fontFamily-sans-0), var(--fontFamily-sans-1);"
+              style="caret-color: rgb(var(--colors-fgs2) / 1); background-color: rgb(var(--colors-bgs2) / var(--tw-bg-opacity)); font-family: var(--fontFamily-sans-0), var(--fontFamily-sans-1);"
               ><span id="lqtkegthqj68a">​</span></b
             ><span
               id="lqtkecyxfx975"
-              style="caret-color: rgba(var(--colors-fgs2), 1); background-color: rgba(var(--colors-bgs2), var(--tw-bg-opacity)); font-family: var(--fontFamily-sans-0), var(--fontFamily-sans-1);"
+              style="caret-color: rgb(var(--colors-fgs2) / 1); background-color: rgb(var(--colors-bgs2) / var(--tw-bg-opacity)); font-family: var(--fontFamily-sans-0), var(--fontFamily-sans-1);"
               >​</span
             >
           </div>

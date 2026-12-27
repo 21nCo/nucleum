@@ -207,7 +207,7 @@
     height: 3.8rem;
     border-bottom-left-radius: 9999px;
     border-bottom-right-radius: 9999px;
-    background-color: rgba(var(--colors-aps1), 1);
+    background-color: rgb(var(--colors-aps1) / 1);
   }
   .slideDown::after {
     content: "";
@@ -216,7 +216,7 @@
     height: 3.8rem;
     border-bottom-left-radius: 9999px;
     border-bottom-right-radius: 9999px;
-    background-color: rgba(var(--colors-aps1), 1);
+    background-color: rgb(var(--colors-aps1) / 1);
   }
   .slideDown {
     animation: animeSlideDown 0.3s ease-in forwards;

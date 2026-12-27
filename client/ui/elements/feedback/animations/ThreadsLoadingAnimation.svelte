@@ -11,17 +11,17 @@
   let cssRoot: HTMLDivElement | undefined = undefined;
   const threadColor = $derived(
     variant === "accent"
-      ? "rgba(var(--colors-aps1), 0.5)"
+      ? "rgb(var(--colors-aps1) / 0.5)"
       : variant === "subtle"
-        ? "rgba(var(--colors-fgs3), 0.4)"
-        : "rgba(var(--colors-fgs1), 0.45)"
+        ? "rgb(var(--colors-fgs3) / 0.4)"
+        : "rgb(var(--colors-fgs1) / 0.45)"
   );
   const bgColor = $derived(
     variant === "accent"
-      ? "rgba(var(--colors-aps2), 0.05)"
+      ? "rgb(var(--colors-aps2) / 0.05)"
       : variant === "subtle"
-        ? "rgba(var(--colors-bgs3), 0.5)"
-        : "rgba(var(--colors-bgs2), 0.5)"
+        ? "rgb(var(--colors-bgs3) / 0.5)"
+        : "rgb(var(--colors-bgs2) / 0.5)"
   );
   const clipPath = $derived(
     shape === "circle"
@@ -49,7 +49,7 @@
 <style>
   .threads-container {
     --thread-size: 40px;
-    --thread-color: rgba(var(--colors-fgs2), 0.6);
+    --thread-color: rgb(var(--colors-fgs2) / 0.6);
     --clip-path: circle(50% at 50% 50%);
 
     position: relative;
