@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   afterEach,
   beforeAll,
@@ -45,8 +46,8 @@ const fixtures = Object.entries(
   JSON.parse(
     readFileSync(
       resolve(
-        process.cwd(),
-        "services/account/src/mcp/tools/start-focus-session.fixtures.json"
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../services/account/src/mcp/tools/start-focus-session.fixtures.json"
       ),
       "utf8"
     )
