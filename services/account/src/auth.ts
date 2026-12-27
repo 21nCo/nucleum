@@ -31,7 +31,7 @@ import {
   identityKeyForUserId,
   resolveAccountCredentialPlacementIndexId
 } from "./lookup/placements.js";
-import { hideSignupMark, type NucleusLifecycleRuntimeConfig } from "./plugins/nucleus-lifecycle.js";
+import { bindSignupMarks, hideSignupMark, type NucleusLifecycleRuntimeConfig } from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -164,7 +164,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
     observability: input.observability
   };
   const server = accountAuthfn(regions).createServer({
-    database: input.database,
+    database: bindSignupMarks(input.database),
     stores: input.stores,
     rateLimit:
       input.rateLimit ??
@@ -206,7 +206,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         : {})
     }
   });
-  server.router.use(hideSignupMark);
+  hideSignupMark(server.router);
   return server;
 }
 

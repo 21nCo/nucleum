@@ -21,17 +21,19 @@ export interface CreateSignupBenefitsInput {
 
 /**
  * Gives a user the signup benefits that are still missing; it never rejects.
- * `onComplete` runs only when the user has both; its failure is logged like any other step.
+ * `onComplete` marks a call for an account that still waits for them. It runs only when the
+ * user has both, and its failure is logged like any other step.
  */
 export type GrantSignupBenefits = (userId: string, onComplete?: () => Promise<void>) => Promise<void>;
 
 /**
  * Creates the step that gives a new account its first-purchase discount and its
  * 14-day trial. The discount is written first, so an account that has its trial
- * is complete and a repeated call leaves it alone. An account that already has
- * a discount keeps it. Where billing is switched off nothing is written. A
- * failure is logged with only the step and error code, because the message of
- * a failed query quotes the user ID.
+ * is complete and a repeated call leaves it alone. An account that still waits
+ * for its benefits may have its trial from elsewhere, so its discount is made
+ * sure of as well. An account that already has a discount keeps it. Where
+ * billing is switched off nothing is written. A failure is logged with only the
+ * step and error code, because the message of a failed query quotes the user ID.
  */
 export function createSignupBenefits({
   getBillFn,
@@ -45,7 +47,8 @@ export function createSignupBenefits({
       if (!billing) return;
       const subject = { principalId: userId };
       const { billingAccount, grants } = readData(await billing.getEntitlements(subject));
-      if (!grants.some(({ kind }) => kind === "trial")) {
+      const hasTrial = grants.some(({ kind }) => kind === "trial");
+      if (!hasTrial || onComplete) {
         step = "discount";
         await database.upsert({
           model: DISCOUNT_TIER_MODEL,
@@ -53,6 +56,8 @@ export function createSignupBenefits({
           create: { userId, tier: SIGNUP_DISCOUNT_TIER },
           update: {}
         });
+      }
+      if (!hasTrial) {
         step = "trial";
         try {
           readData(await billing.services.grants.create({

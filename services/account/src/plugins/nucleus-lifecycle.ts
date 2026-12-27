@@ -4,6 +4,7 @@ import {
   AuthFnValidationError,
   type AuthFnPlugin,
   type AuthFnPluginRuntimeContext,
+  type AuthFnServer,
   type AuthFnSession,
   type AuthFnUserRecord
 } from 'authfn';
@@ -11,6 +12,8 @@ import { readPluginRuntimeConfig } from 'authfn/core/plugin-runtime';
 import { isAuthFnUserDisabled } from 'authfn/core/users';
 import type { GrantSignupBenefits } from '../billing/signup-benefits.js';
 import { authenticateAccountMutation } from './request-auth.js';
+import { normalizePath } from '@superfunctions/http';
+import type { Adapter } from '@superfunctions/db';
 import { createAuthFnRouteMeta } from 'authfn/http/router';
 import { jsonSuccess } from 'authfn/http/envelopes';
 
@@ -31,9 +34,16 @@ export interface NucleusLifecycleRuntimeConfig {
 
 /**
  * Key in the `nucleus` user metadata of an account that still waits for its signup benefits.
- * Only the server writes it, and it stays out of sessions and client answers.
+ * It counts only when it holds the account's own user ID. AuthFn draws that ID after it has read
+ * the caller's profile, so a mark from a caller never counts, even in an account stored by an
+ * older build that kept the caller's metadata. It stays out of sessions and client answers.
  */
 const SIGNUP_BENEFITS_PENDING = 'signupBenefitsPending';
+
+/** AuthFn route that issues the session of a native social sign-in, apart from the provider callback. */
+const SOCIAL_HANDOFF_EXCHANGE_PATH = '/social/handoff/exchange';
+/** AuthFn route that returns the stored user metadata as it is. */
+const ACCOUNT_DETAILS_PATH = '/account';
 
 /** Applies the Nucleus account rules to new users and sessions, and serves the account bootstrap. */
 export function nucleusLifecyclePlugin(
@@ -105,9 +115,10 @@ export function nucleusLifecyclePlugin(
           throw new AuthFnSessionRevokedError('Account is disabled');
         }
         const userNucleus = readNucleusMetadata(user?.metadata);
-        const isSignup = ctx.request !== undefined && signupRequests.has(ctx.request);
-        if (ctx.config && user && userNucleus[SIGNUP_BENEFITS_PENDING] === true && !isSignup) {
-          await grantPendingSignupBenefits(ctx.config, user.id);
+        if (ctx.config && user && userNucleus[SIGNUP_BENEFITS_PENDING] === user.id) {
+          const continuesSignup = (ctx.request !== undefined && signupRequests.has(ctx.request))
+            || await continuesEarlierRequest(ctx.config, ctx.request, user.id, input.metadata);
+          if (!continuesSignup) await grantPendingSignupBenefits(ctx.config, user.id);
         }
 
         return {
@@ -232,26 +243,71 @@ async function grantPendingSignupBenefits(
 }
 
 /**
- * Takes the signup mark away. The user is read again, and a change since that read wins, so
- * nothing else in the metadata is overwritten; the mark then stays for the next sign-in.
+ * Whether a session belongs to a sign-in or signup that another request began: one handed over from
+ * an existing session, or the first session of an account that signed up in a native app. A failed
+ * lookup counts as such, so that it never stops the sign-in; the mark then waits for the next one.
+ */
+async function continuesEarlierRequest(
+  config: AuthFnPluginRuntimeContext['config'],
+  request: Request | undefined,
+  userId: string,
+  sessionMetadata: unknown
+): Promise<boolean> {
+  if (isRecord(sessionMetadata) && typeof sessionMetadata.sourceSessionId === 'string') return true;
+  if (!request || !normalizePath(new URL(request.url).pathname).endsWith(SOCIAL_HANDOFF_EXCHANGE_PATH)) return false;
+  try {
+    const earlierSession = await config.database.findOne({
+      model: 'sessions',
+      where: [{ field: 'userId', operator: 'eq', value: userId }],
+      namespace: config.namespace ?? 'authfn'
+    });
+    return earlierSession === null;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Takes the signup mark away. The first write locks the user row until the transaction ends, so the
+ * metadata read after it is current and no other change can come between that read and the last write.
  */
 async function clearSignupMark(config: AuthFnPluginRuntimeContext['config'], userId: string): Promise<void> {
-  const namespace = config.namespace ?? 'authfn';
-  const user = await config.database.findOne<AuthFnUserRecord>({
+  const row = {
     model: 'users',
-    where: [{ field: 'id', operator: 'eq', value: userId }],
-    namespace
+    where: [{ field: 'id', operator: 'eq' as const, value: userId }],
+    namespace: config.namespace ?? 'authfn'
+  };
+  await config.database.transaction(async (trx) => {
+    await trx.updateMany({ ...row, data: { updatedAt: new Date() } });
+    const user = await trx.findOne<AuthFnUserRecord>(row);
+    const nucleus = readNucleusMetadata(user?.metadata);
+    if (!user || !(SIGNUP_BENEFITS_PENDING in nucleus)) return;
+    await trx.updateMany({
+      ...row,
+      data: { metadata: { ...user.metadata, nucleus: withoutSignupMark(nucleus) } }
+    });
   });
-  const nucleus = readNucleusMetadata(user?.metadata);
-  if (!user || !(SIGNUP_BENEFITS_PENDING in nucleus)) return;
-  await config.database.updateMany({
-    model: 'users',
-    where: [
-      { field: 'id', operator: 'eq', value: userId },
-      { field: 'updatedAt', operator: 'lte', value: user.updatedAt }
-    ],
-    data: { metadata: { ...user.metadata, nucleus: withoutSignupMark(nucleus) }, updatedAt: new Date() },
-    namespace
+}
+
+/**
+ * The account database for AuthFn, which replaces the `true` that `beforeUserCreate` leaves as the
+ * mark with the new user's ID in the same insert that stores the user.
+ */
+export function bindSignupMarks(database: Adapter): Adapter {
+  return new Proxy(database, {
+    get(target, property) {
+      if (property !== 'create') {
+        const value: unknown = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+      return <T>(params: Parameters<Adapter['create']>[0]): Promise<T> => {
+        const { id, metadata } = params.data as { id?: unknown; metadata?: unknown };
+        const nucleus = readNucleusMetadata(metadata);
+        if (!isRecord(metadata) || nucleus[SIGNUP_BENEFITS_PENDING] !== true) return target.create<T>(params);
+        const bound = { ...metadata, nucleus: { ...nucleus, [SIGNUP_BENEFITS_PENDING]: id } };
+        return target.create<T>({ ...params, data: { ...params.data, metadata: bound } });
+      };
+    }
   });
 }
 
@@ -260,19 +316,16 @@ function withoutSignupMark(nucleus: Record<string, unknown>): Record<string, unk
   return rest;
 }
 
-/** Removes the signup mark from AuthFn's account details, which return the stored user metadata as it is. */
-export async function hideSignupMark(
-  request: Request,
-  _context: unknown,
-  next: () => Promise<Response>
-): Promise<Response> {
-  const response = await next();
-  if (!response.ok || request.method !== 'GET' || !new URL(request.url).pathname.endsWith('/account')) {
-    return response;
-  }
-  const answer = JSON.parse(await response.text(), (key, value: unknown) =>
-    key === SIGNUP_BENEFITS_PENDING ? undefined : value) as unknown;
-  return new Response(JSON.stringify(answer), response);
+/** Keeps the signup mark out of AuthFn's account details, for every path the router accepts for them. */
+export function hideSignupMark(router: AuthFnServer['router']): void {
+  router.use(async (request, _context, next) => {
+    const response = await next();
+    const path = router.match(request.method, new URL(request.url).pathname)?.route.path;
+    if (!response.ok || request.method !== 'GET' || path !== ACCOUNT_DETAILS_PATH) return response;
+    const answer = JSON.parse(await response.text(), (key, value: unknown) =>
+      key === SIGNUP_BENEFITS_PENDING ? undefined : value) as unknown;
+    return new Response(JSON.stringify(answer), response);
+  });
 }
 
 function readCsv(value: string | undefined): string[] {
