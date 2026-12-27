@@ -47,8 +47,12 @@ async function withLinkDatabase(
   try {
     await check({
       sql,
-      insert: (rows, owner = namespace) =>
-        adapter.createMany({ model: 'record_links', data: rows.map((row) => ({ ...row, __ns: owner })) }),
+      insert: async (rows, owner = namespace) => {
+        for (let from = 0; from < rows.length; from += 5_000) {
+          const data = rows.slice(from, from + 5_000).map((row) => ({ ...row, __ns: owner }));
+          await adapter.createMany({ model: 'record_links', data });
+        }
+      },
       upgrade: () => apply(indexMigration),
       store: {
         findMany: async (model, where) => {

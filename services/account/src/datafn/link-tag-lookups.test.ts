@@ -229,7 +229,7 @@ describe('link tag lookups through the account routes', () => {
       filter: params.where?.find(({ field }) => field === 'tags'),
       ids: (await result).map((row) => row.id)
     })));
-    return reads.map(({ filter, ids }) => ({ tags: Array.from(filter?.value as string[]), ids }));
+    return reads.map(({ filter, ids }) => ({ tags: filter ? Array.from(filter.value as string[]) : undefined, ids }));
   }
 
   beforeAll(async () => {
