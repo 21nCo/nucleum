@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { checkClientTypes, formatReport } from "./client-types.mjs";
+
+const clientRoot = fileURLToPath(new URL("../../client", import.meta.url));
+const clientConfig = path.join(clientRoot, "tsconfig.json");
+
+function readClientConfig() {
+  const { config, error } = ts.readConfigFile(clientConfig, ts.sys.readFile);
+  assert.equal(error, undefined);
+  return ts.parseJsonConfigFileContent(
+    config,
+    ts.sys,
+    clientRoot,
+    undefined,
+    clientConfig,
+    undefined,
+    [
+      {
+        extension: ".svelte",
+        isMixedContent: true,
+        scriptKind: ts.ScriptKind.Deferred
+      }
+    ]
+  );
+}
+
+function makeWorkspace(context, files) {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "client-types-"));
+  context.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(workspace, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  return workspace;
+}
+
+test("configure-hosts.ts type-checks without crashing TypeScript", () => {
+  const { options } = readClientConfig();
+  const file = path.join(clientRoot, "composition/configure-hosts.ts");
+  const program = ts.createProgram([file], options);
+  const messages = program
+    .getSemanticDiagnostics(program.getSourceFile(file))
+    .map(({ messageText }) =>
+      ts.flattenDiagnosticMessageText(messageText, " ")
+    );
+  assert.deepEqual(
+    messages.filter((message) => message.includes("@nucleum/static")),
+    []
+  );
+});
+
+test("the client config covers Svelte and test files", () => {
+  const files = readClientConfig().fileNames.map((file) =>
+    path.relative(clientRoot, file).split(path.sep).join("/")
+  );
+  for (const file of [
+    "composition/configure-hosts.ts",
+    "composition/ComponentResolver.svelte",
+    "composition/ComponentResolver.test.ts"
+  ]) {
+    assert.ok(files.includes(file), `${file} is not checked`);
+  }
+});
+
+test("type errors in Svelte and test files are counted per folder", (context) => {
+  const workspace = makeWorkspace(context, {
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: { types: [], paths: {} },
+      include: ["**/*.ts", "**/*.svelte"]
+    }),
+    "alpha/Broken.svelte":
+      '<script lang="ts">\n  export const total: number = "one";\n</script>\n',
+    "beta/broken.test.ts": 'export const total: number = "two";\n',
+    "beta/fine.ts": "export const total: number = 3;\n"
+  });
+  const result = checkClientTypes({ workspace });
+  assert.deepEqual(result.folders, { alpha: 1, beta: 1 });
+  const report = formatReport(result);
+  assert.match(report, /client types: 2 errors, 0 warnings in \d+ files/);
+  assert.match(report, /alpha\/Broken\.svelte:2:\d+ .*not assignable/);
+  assert.match(report, /beta\/broken\.test\.ts:1:\d+ .*not assignable/);
+});
+
+const errorRecord = JSON.stringify({
+  type: "ERROR",
+  filename: "alpha/file.ts",
+  start: { line: 0, character: 0 },
+  message: "example"
+});
+
+for (const [name, source, expected] of [
+  [
+    "throws",
+    'throw new Error("Debug Failure.");',
+    /did not finish \(exit code 1\): .*Debug Failure\./s
+  ],
+  [
+    "logs a failure and exits 0",
+    'console.error("svelte-check failed");',
+    /did not finish \(exit code 0\): svelte-check failed/
+  ],
+  [
+    "reports a FAILURE record",
+    `console.log('1 FAILURE "Debug Failure."'); process.exitCode = 1;`,
+    /did not finish \(exit code 1\): FAILURE "Debug Failure\."/
+  ],
+  [
+    "stops after some errors",
+    `console.log(${JSON.stringify(`1 ${errorRecord}`)}); process.exitCode = 1;`,
+    /did not finish \(exit code 1\)/
+  ],
+  [
+    "exits non-zero after a clean total",
+    'console.log("1 COMPLETED 5 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS"); process.exitCode = 1;',
+    /inconsistent result \(exit code 1\)/
+  ],
+  [
+    "loses error records",
+    'console.log("1 COMPLETED 5 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"); process.exitCode = 1;',
+    /0 error records, 2 errors/
+  ],
+  [
+    "checks no files",
+    'console.log("1 COMPLETED 0 FILES 0 ERRORS 0 WARNINGS 0 FILES_WITH_PROBLEMS");',
+    /checked no files/
+  ]
+]) {
+  test(`a checker that ${name} is a failure, not zero errors`, (context) => {
+    const workspace = makeWorkspace(context, { "checker.mjs": source });
+    assert.throws(
+      () =>
+        checkClientTypes({
+          workspace,
+          checker: path.join(workspace, "checker.mjs")
+        }),
+      expected
+    );
+  });
+}

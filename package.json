@@ -67,6 +67,7 @@
   "scripts": {
     "build": "turbo run build",
     "check:apps": "node tools/check/run-app-checks.mjs --format=json",
+    "check:client-types": "node tools/check/client-types.mjs",
     "check:no-new-inline-comments": "node tools/check/no-new-inline-comments.mjs",
     "check:ui-kit-components": "node tools/check/ui-kit-components.mjs",
     "report:ui-kit-components": "node tools/check/ui-kit-components.mjs --report",
