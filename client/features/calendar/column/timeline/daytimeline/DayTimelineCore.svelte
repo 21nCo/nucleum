@@ -26,11 +26,14 @@
     date = new Date(),
     data = [],
     layout,
+    isVisible = true,
     isRefreshing = false
   }: {
     date?: Date;
     data?: Array<CalendarTimelineEntry>;
     layout: CalendarColumnLayout;
+    /** Whether the timeline can be seen. A covered one drops its pill at once. */
+    isVisible?: boolean;
     isRefreshing?: boolean;
   } = $props();
 
@@ -306,8 +309,10 @@
   class="flex flex-col w-full h-full overflow-hidden bg-bgs1 relative"
   bind:this={container}
 >
-  {#if isRefreshing}
-    <RefreshingOverlayFeedback />
+  {#if isVisible}
+    {#if isRefreshing}
+      <RefreshingOverlayFeedback />
+    {/if}
   {/if}
   <div
     class="timeline-container flex flex-col w-full h-full overflow-y-auto relative pt-4"
