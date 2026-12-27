@@ -26,7 +26,7 @@
     "test-storybook": "test-storybook --browsers firefox chromium webkit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:shell-browser": "node --test tests/shell-browser.mjs",
+    "test:shell-browser": "node --test --test-timeout=180000 tests/shell-browser.mjs",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
