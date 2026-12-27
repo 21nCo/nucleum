@@ -16,6 +16,29 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   })
 }));
 
+/** Opens the list with the note toast shown in the bar and the older update toast listed. */
+async function renderLatestAndListedAction() {
+  toasts.trigger({
+    id: "test-app-update",
+    type: AlertType.INFO,
+    title: "App update available",
+    actionText: "Reload",
+    callback: vi.fn()
+  });
+  toasts.trigger({
+    id: "test-note-toast",
+    type: AlertType.SUCCESS,
+    message: "Note saved",
+    actionText: "Open",
+    callback: vi.fn()
+  });
+  const { getByTestId, getByRole } = render(TopNavToasts);
+  await fireEvent.click(getByRole("button", { name: "2 notifications" }));
+  const latest = within(getByTestId("top-bar-toast-latest")).getByRole("button", { name: /^Open$/ });
+  const listed = within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" });
+  return { latest, listed };
+}
+
 describe("desktop toast actions", () => {
   beforeAll(() => {
     Element.prototype.animate = vi.fn(() => ({
@@ -61,25 +84,7 @@ describe("desktop toast actions", () => {
   });
 
   it("fills the action in the bar and gives the listed one a single hover treatment", async () => {
-    toasts.trigger({
-      id: "test-app-update",
-      type: AlertType.INFO,
-      title: "App update available",
-      actionText: "Reload",
-      callback: vi.fn()
-    });
-    toasts.trigger({
-      id: "test-note-toast",
-      type: AlertType.SUCCESS,
-      message: "Note saved",
-      actionText: "Open",
-      callback: vi.fn()
-    });
-    const { getByTestId, getByRole } = render(TopNavToasts);
-    await fireEvent.click(getByRole("button", { name: "2 notifications" }));
-
-    const latest = within(getByTestId("top-bar-toast-latest")).getByRole("button", { name: /^Open$/ });
-    const listed = within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" });
+    const { latest, listed } = await renderLatestAndListedAction();
     expect([...latest.classList]).toContain("bg-bgs3");
     expect([...listed.classList].filter((name) => /(^|:)bg-/.test(name) && !name.startsWith("[&"))).toEqual([
       "hover:bg-bgs3-striped"
@@ -100,24 +105,7 @@ describe("desktop toast actions", () => {
     });
     keyboardShortcuts.loader({});
     render(ShortcutRunner);
-    toasts.trigger({
-      id: "test-app-update",
-      type: AlertType.INFO,
-      title: "App update available",
-      actionText: "Reload",
-      callback: vi.fn()
-    });
-    toasts.trigger({
-      id: "test-note-toast",
-      type: AlertType.SUCCESS,
-      message: "Note saved",
-      actionText: "Open",
-      callback: vi.fn()
-    });
-    const { getByTestId, getByRole } = render(TopNavToasts);
-    await fireEvent.click(getByRole("button", { name: "2 notifications" }));
-    const latest = within(getByTestId("top-bar-toast-latest")).getByRole("button", { name: /^Open$/ });
-    const listed = within(getByTestId("top-bar-toast-list")).getByRole("button", { name: "Reload" });
+    const { latest, listed } = await renderLatestAndListedAction();
 
     for (const action of [latest, listed]) {
       expect(await fireEvent.keyDown(action, { key, code })).toBe(true);
