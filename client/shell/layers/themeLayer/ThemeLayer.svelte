@@ -78,6 +78,8 @@
     const selected = typeface;
     const firstView = !untrack(() => hasRevealedApp);
     const readyForFirstView = firstView && isAppReady;
+    const samplesStartupView = readyForFirstView && !extensionContext && !isSheetContext &&
+      untrack(() => ref === document.getElementById("ntheme"));
     if (selected === DEFAULT_TYPEFACE && firstView && !readyForFirstView) {
       appliedTypeface = selected;
       return;
@@ -97,7 +99,7 @@
       readyForFirstView || !firstView
         ? {
             root: () => ref,
-            startupWindow: readyForFirstView ? startupWindow.signal : undefined
+            startupWindow: samplesStartupView ? startupWindow.signal : undefined
           }
         : undefined
     ).then((ready) => {

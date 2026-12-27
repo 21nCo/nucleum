@@ -207,6 +207,17 @@ describe("app typeface loading", () => {
     expect(appFont()).toBe("Sora, sans-serif");
   });
 
+  it("reserves the routed startup sampling window for the main app layer", async () => {
+    vi.mocked(prepareTypeface).mockResolvedValue(true);
+    await renderTheme();
+    render(ThemeLayer, { isSheetContext: true });
+    await tick();
+
+    const [main, sheet] = vi.mocked(prepareTypeface).mock.calls;
+    expect(main[4]?.startupWindow).toBeInstanceOf(AbortSignal);
+    expect(sheet[4]?.startupWindow).toBeUndefined();
+  });
+
   it("includes the new view's text when readiness changes after font preparation", async () => {
     appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
     vi.mocked(prepareTypeface).mockResolvedValue(true);
