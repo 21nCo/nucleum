@@ -37,6 +37,7 @@ import {
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
+import { findScopedRows } from './scope-reads.js';
 
 const DEFAULT_LEGACY_RECEIPT_CUTOFF = '2027-01-15T00:00:00Z';
 
@@ -212,14 +213,7 @@ export async function createSyncServer(
   const scopedDatabase = scopeByNamespace(input.database);
   const scopeStore = (session: AuthFnSession): AppScopeStore => {
     const namespace = resolveAccountUserNamespace(session.actorId);
-    return {
-      findMany: (model, where) =>
-        scopedDatabase.findMany<Record<string, unknown>>({
-          model,
-          where: where.map((clause) => ({ ...clause })),
-          namespace
-        })
-    };
+    return { findMany: (model, where) => findScopedRows(scopedDatabase, model, where, namespace) };
   };
   const regionHeader = input.regionId ?? process.env.ACCOUNT_REGION_ID;
   const legacyReceiptTransitionUntil =

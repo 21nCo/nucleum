@@ -1,5 +1,5 @@
 {
-  "id": "f1e9f490-0a2b-40d2-9bbb-d85877f2d264",
+  "id": "e470c05a-7251-4a08-abf5-aaff61be3dde",
   "prevId": "e00c9303-76be-43c7-9455-c990d3cee53b",
   "version": "7",
   "dialect": "postgresql",
@@ -4961,31 +4961,15 @@
           "name": "record_links_tags_idx",
           "columns": [
             {
-              "expression": "tags",
-              "isExpression": false,
+              "expression": "(CASE WHEN jsonb_typeof(\"tags\") = 'string' THEN ('[\"' || replace(replace(regexp_replace(\"tags\" #>> '{}', '[\\u0001-\\u001f]', ' ', 'g'), '\"', '\",\"'), '\\', '\",\"\\\\\",\"') || '\"]')::jsonb ELSE \"tags\" END)",
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": false,
           "concurrently": false,
           "method": "gin",
-          "with": {}
-        },
-        "record_links_text_tags_idx": {
-          "name": "record_links_text_tags_idx",
-          "columns": [
-            {
-              "expression": "__ns",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"record_links\".\"tags\" >= '\"\"'::jsonb AND \"record_links\".\"tags\" < '[\"\\\\\"]'::jsonb",
-          "concurrently": false,
-          "method": "btree",
           "with": {}
         }
       },

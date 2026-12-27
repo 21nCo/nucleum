@@ -1,2 +1,1 @@
-CREATE INDEX "record_links_tags_idx" ON "record_links" USING gin ("tags");--> statement-breakpoint
-CREATE INDEX "record_links_text_tags_idx" ON "record_links" USING btree ("__ns") WHERE "record_links"."tags" >= '""'::jsonb AND "record_links"."tags" < '["\\"]'::jsonb;
+CREATE INDEX "record_links_tags_idx" ON "record_links" USING gin ((CASE WHEN jsonb_typeof("tags") = 'string' THEN ('["' || replace(replace(regexp_replace("tags" #>> '{}', '[\u0001-\u001f]', ' ', 'g'), '"', '","'), '\', '","\\","') || '"]')::jsonb ELSE "tags" END));

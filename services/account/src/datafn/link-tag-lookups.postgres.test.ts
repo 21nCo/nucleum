@@ -1,10 +1,12 @@
 import { fileURLToPath } from 'node:url';
+import { wrapWithRowLevelNamespace } from '@superfunctions/db';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
 import { bulkLinkRows, linkRow } from '../testing/link-rows.js';
+import { findScopedRows } from './scope-reads.js';
 import { authorizeAppScopes, filterScopedResponseBody, type AppScopeStore } from './app-scopes.js';
 
 const namespace = 'user:test-link-tags';
@@ -40,6 +42,7 @@ async function withLinkDatabase(
   expect(indexMigration).toBeGreaterThan(0);
   apply(0, indexMigration);
   const { adapter, close } = createNodeSyncDatabase(postgres.url(name));
+  const scoped = wrapWithRowLevelNamespace(adapter, { enabled: true, columnName: '__ns', mandatory: true });
   const rowCounts: number[] = [];
   try {
     await check({
@@ -49,9 +52,7 @@ async function withLinkDatabase(
       upgrade: () => apply(indexMigration),
       store: {
         findMany: async (model, where) => {
-          const rows = await adapter.findMany<Record<string, unknown>>({
-            model, where: [{ field: '__ns', operator: 'eq', value: namespace }, ...where]
-          });
+          const rows = await findScopedRows(scoped, model, where, namespace);
           rowCounts.push(rows.length);
           return rows;
         }
@@ -94,6 +95,11 @@ it('serves link tag lookups from the tag index after an upgrade that keeps exist
       linkRow('objective:a', 'objective:b', ['linkTag:point', 'linkTag:shared']),
       linkRow('node:c', 'node:d', { 'linkTag:point': true }),
       linkRow('node:e', 'node:f', null),
+      ...Array.from({ length: 1_000 }, (_, index) => [
+        linkRow(`node:untagged-${index}`, 'node:b', []),
+        linkRow(`node:text-${index}`, 'node:b', `["linkTag:other-${index}", "linkTag:other"]`)
+      ]).flat(),
+      linkRow('objective:text', 'objective:b', ' [ "linkTag:text", "linkTag:unasked" ]'),
       ...bulkLinkRows()
     ];
     await insert(links);
@@ -102,19 +108,13 @@ it('serves link tag lookups from the tag index after an upgrade that keeps exist
     sql('ANALYZE record_links');
     expect(sql('SELECT count(*) FROM record_links')).toBe(String(links.length + 1));
 
-    /** How often each index served a query, once the server has counted this connection's reads. */
-    const scans = () => sql(`SELECT indexrelname, idx_scan FROM pg_stat_user_indexes
-      WHERE indexrelname LIKE 'record_links_%tags_idx' ORDER BY 1`);
-    expect(scans()).toBe('record_links_tags_idx|0\nrecord_links_text_tags_idx|0');
-
-    const plan = sql(`EXPLAIN SELECT * FROM record_links WHERE __ns = '${namespace}'
-      AND (jsonb_typeof(tags) = 'array' AND tags ?| '{"linkTag:memo","linkTag:point"}'::text[])`);
-    expect(plan).toContain('record_links_tags_idx');
-
-    expect(await readableTags(store, ['memo', 'shared', 'point', 'bulk-7', 'unused'])).toEqual(['memo', 'shared', 'bulk-7']);
-    expect([...rowCounts].sort()).toEqual([0, 3]);
-    await vi.waitFor(() => expect(scans()).toBe('record_links_tags_idx|1\nrecord_links_text_tags_idx|1'),
-      { timeout: 15_000, interval: 250 });
+    /** How often the index served a query, once the server has counted this connection's reads. */
+    const scans = () => sql("SELECT idx_scan FROM pg_stat_user_indexes WHERE indexrelname = 'record_links_tags_idx'");
+    expect(scans()).toBe('0');
+    expect(await readableTags(store, ['memo', 'shared', 'point', 'bulk-7', 'unused', 'text']))
+      .toEqual(['memo', 'shared', 'bulk-7']);
+    expect(rowCounts).toEqual([4]);
+    await vi.waitFor(() => expect(scans()).toBe('1'), { timeout: 15_000, interval: 250 });
   }), 60_000);
 
 /** One link of each app per `prefix`, its tags stored as JSON text, some of which a `jsonb` array cannot hold. */
@@ -122,6 +122,7 @@ function textLinks(prefix: string) {
   return [
     linkRow(`node:${prefix}`, 'node:b', `["linkTag:${prefix}-memo"]`),
     linkRow(`objective:${prefix}`, 'objective:b', `["linkTag:${prefix}-point"]`),
+    linkRow(`objective:${prefix}-escaped`, 'objective:b', `["\\"\\n", "linkTag:${prefix}-\\u0065scaped"]`),
     linkRow(`objective:${prefix}-odd`, 'objective:b', `["\\u0000", 1e999999, "\\ud800", null, "linkTag:${prefix}-odd"]`)
   ];
 }
@@ -129,7 +130,7 @@ function textLinks(prefix: string) {
 it('counts link tags stored as JSON text and leaves every stored value as it was', () =>
   withLinkDatabase('link_tag_text', async ({ sql, insert, upgrade, store }) => {
     const storedTags = () => sql('SELECT "in", tags FROM record_links ORDER BY "in"').split('\n');
-    const others = ['linkTag:plain', '{"linkTag:plain":true}', '"[]"', [], ['\\'], 7, false, null];
+    const others = ['linkTag:plain', '{"linkTag:plain":true}', '"[]"', '\\', '\t\u0001"\n', '', [], ['\\'], 7, false, null];
     await insert([
       ...textLinks('old'),
       ...others.map((tags, index) => linkRow(`objective:other-${index}`, 'objective:b', tags)),
@@ -141,11 +142,11 @@ it('counts link tags stored as JSON text and leaves every stored value as it was
 
     await insert(textLinks('new'));
     const after = storedTags();
-    expect(after).toHaveLength(before.length + 3);
+    expect(after).toHaveLength(before.length + 4);
     for (const { in: from, tags } of textLinks('new')) expect(after).toContain(`${from}|${JSON.stringify(tags)}`);
 
     const inGrant = ['old-memo', 'new-memo'];
-    const outOfGrant = ['old-point', 'old-odd', 'new-point', 'new-odd'];
+    const outOfGrant = ['old-point', 'old-escaped', 'old-odd', 'new-point', 'new-escaped', 'new-odd'];
     expect(await readableTags(store, [...inGrant, ...outOfGrant, 'plain'])).toEqual(inGrant);
     for (const tag of [...inGrant, 'plain']) expect(await mayRename(store, tag), tag).toBe(true);
     for (const tag of outOfGrant) expect(await mayRename(store, tag), tag).toBe(false);

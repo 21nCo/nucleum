@@ -14,20 +14,24 @@ const seededLinks = [
   linkRow('node:a', 'objective:a', ['linkTag:cross'])
 ];
 
-function matches(row: Row, { field, operator, value }: AppScopeWhere): boolean {
-  const stored = row[field];
-  if (operator === 'eq') return stored === value;
-  if (operator === 'gte') return (stored as string) >= (value as string);
-  if (operator === 'lt') return (stored as string) < (value as string);
-  const values = value as unknown[];
-  return operator === 'in'
-    ? values.includes(stored)
-    : Array.isArray(stored) && stored.some((entry) => values.includes(entry));
+/** Links that name no tag any test asks for: untagged, tagged in JSON text, or holding no list. */
+const unrelatedLinks = Array.from({ length: 1_000 }, (_, index) => [
+  linkRow(`node:untagged-${index}`, 'node:b', []),
+  linkRow(`node:text-${index}`, 'node:b', `["linkTag:other-${index}", "linkTag:other"]`),
+  linkRow(`node:none-${index}`, 'node:b', null)
+]).flat();
+
+function matches(row: Row, clause: AppScopeWhere): boolean {
+  const stored = row[clause.field];
+  if (clause.operator === 'eq') return stored === clause.value;
+  if (clause.operator === 'in') return (clause.value as unknown[]).includes(stored);
+  if (typeof stored === 'string') return ['\\', ...clause.value].some((name) => stored.includes(name));
+  return Array.isArray(stored) && stored.some((entry) => clause.value.includes(entry));
 }
 
-/** A store over the seeded, bulk and `extra` links that records every read and the rows it returned. */
+/** A store over the seeded, bulk, unrelated and `extra` links that records every read and the rows it returned. */
 function countingStore(...extra: Row[]) {
-  const links: Row[] = [...seededLinks, ...bulkLinkRows(), ...extra];
+  const links: Row[] = [...seededLinks, ...bulkLinkRows(), ...unrelatedLinks, ...extra];
   const reads: { model: string; where: readonly AppScopeWhere[]; rows: Row[] }[] = [];
   const store: AppScopeStore = {
     findMany: async (model, where) => {
@@ -42,14 +46,8 @@ function countingStore(...extra: Row[]) {
 }
 
 function tagLookup(...tags: string[]) {
-  return [{ field: 'tags', operator: 'json_array_contains_any', value: tags }];
+  return [{ field: 'tags', operator: 'names_any', value: tags }];
 }
-
-/** The one read per request of links whose tags are stored as JSON text. */
-const textLookup = [
-  { field: 'tags', operator: 'gte', value: '' },
-  { field: 'tags', operator: 'lt', value: ['\\'] }
-];
 
 function push(store: AppScopeStore, ...mutations: Row[]) {
   return authorizeAppScopes({
@@ -96,12 +94,10 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     const { store, reads } = countingStore();
     expect(await push(store, renameTag(id))).toBe(allowed);
     expect(reads.map(({ model, where }) => ({ model, where }))).toEqual([
-      { model: 'record_links', where: textLookup },
       { model: 'record_links', where: tagLookup(id) }
     ]);
-    expect(reads[0].rows).toEqual([]);
-    expect(reads[1].rows).toHaveLength(rowCount);
-    expect(reads[1].rows.every((row) => (row.tags as string[]).includes(id))).toBe(true);
+    expect(reads[0].rows).toHaveLength(rowCount);
+    expect(reads[0].rows.every((row) => (row.tags as string[]).includes(id))).toBe(true);
   });
 
   it('filters read link tags with one lookup of the tags in the answer', async () => {
@@ -112,7 +108,6 @@ describe('link tag lookups in a namespace with thousands of links', () => {
       result: { data: [{ id: 'linkTag:memo' }, { id: 'linkTag:shared' }] }
     });
     expect(reads).toEqual([
-      { model: 'record_links', where: textLookup, rows: [] },
       { model: 'record_links', where: tagLookup(...tags), rows: seededLinks }
     ]);
   });
@@ -121,7 +116,7 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     const { store, reads } = countingStore();
     expect(await push(store, relateTags(['linkTag:memo'], undefined, ['linkTag:shared', 'linkTag:new']))).toBe(true);
     expect(reads.map(({ where }) => where)).toEqual([
-      textLookup, tagLookup('linkTag:memo', 'linkTag:shared', 'linkTag:new')
+      tagLookup('linkTag:memo', 'linkTag:shared', 'linkTag:new')
     ]);
   });
 
@@ -137,7 +132,7 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     const tags = Array.from({ length: 200_000 }, () => 'linkTag:new');
     const findMany = vi.fn(async () => []);
     expect(await push({ findMany }, relateTags(tags))).toBe(true);
-    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 
   it('looks each tag up once in a request', async () => {
@@ -149,7 +144,7 @@ describe('link tag lookups in a namespace with thousands of links', () => {
       renameTag('linkTag:new')
     )).toBe(true);
     expect(reads.map(({ where }) => where)).toEqual([
-      textLookup, tagLookup('linkTag:memo'), tagLookup('linkTag:new')
+      tagLookup('linkTag:memo'), tagLookup('linkTag:new')
     ]);
   });
 
@@ -165,7 +160,7 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     expect(await filterTags(store, ['linkTag:text-memo', 'linkTag:text-point', 'linkTag:plain'])).toEqual({
       ok: true, result: { data: [{ id: 'linkTag:text-memo' }] }
     });
-    expect(reads.flatMap(({ rows }) => rows)).not.toContainEqual(expect.objectContaining({ out: 'node:bulk' }));
+    expect(reads.map(({ rows }) => rows.map((row) => row.in))).toEqual([['node:text', 'objective:text', 'objective:plain']]);
     for (const [id, allowed] of [
       ['linkTag:text-memo', true], ['linkTag:plain', true], ['linkTag:text-point', false], ['linkTag:\ud800', false]
     ] as const) {
@@ -173,13 +168,11 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     }
   });
 
-  it('reads no links when nothing names a tag, and asks no array for text it cannot hold', async () => {
+  it('reads no links when nothing names a tag', async () => {
     const { store, reads } = countingStore();
     expect(await push(store, relateTags(undefined, null, []))).toBe(true);
     expect(await filterTags(store, [])).toEqual({ ok: true, result: { data: [] } });
     expect(reads).toEqual([]);
-    expect(await filterTags(store, ['linkTag:\0', 'linkTag:\uD800'])).toEqual({ ok: true, result: { data: [] } });
-    expect(reads.map(({ where }) => where)).toEqual([textLookup]);
   });
 });
 
@@ -206,9 +199,7 @@ describe('link tag lookups through the account routes', () => {
       filter: params.where?.find(({ field }) => field === 'tags'),
       ids: (await result).map((row) => row.id)
     })));
-    const isTextLookup = ({ filter }: typeof reads[number]) => filter?.operator === 'gte';
-    for (const read of reads.filter(isTextLookup)) expect(read.ids).toEqual([]);
-    return reads.filter((read) => !isTextLookup(read)).map(({ filter, ids }) => ({ tags: filter?.value, ids }));
+    return reads.map(({ filter, ids }) => ({ tags: filter?.value, ids }));
   }
 
   beforeAll(async () => {
@@ -235,7 +226,7 @@ describe('link tag lookups through the account routes', () => {
     const [link] = await harness.datafnDatabase.findMany<Row>({ model: 'record_links', where: [] });
     await harness.datafnDatabase.createMany({
       model: 'record_links',
-      data: bulkLinkRows().map((row) => ({ ...row, __ns: link.__ns }))
+      data: [...bulkLinkRows(), ...unrelatedLinks].map((row) => ({ ...row, __ns: link.__ns }))
     });
   });
 
@@ -290,6 +281,20 @@ describe('link tag lookups through the account routes', () => {
     expect(stored.map(({ tags }) => tags)).toEqual(['["linkTag:text"]']);
     const denied = await postJson(handle, '/datafn/mutation', writer,
       mutation('linkTag', 'merge', 'linkTag:text', { record: { label: 'Hijacked' } }));
+    expect(denied.status).toBe(403);
+  });
+
+  it.each([
+    ['a NUL character', 'linkTag:nul-\0'],
+    ['an unpaired surrogate', 'linkTag:half-\ud800']
+  ])('protects a tag whose id has %s, which only the memory store can hold in an array', async (_, tag) => {
+    const [link] = await harness.datafnDatabase.findMany<Row>({ model: 'record_links', where: [] });
+    await harness.datafnDatabase.createMany({
+      model: 'record_links',
+      data: [{ ...linkRow(`objective:${tag}`, 'objective:b', [tag]), __ns: link.__ns }]
+    });
+    const denied = await postJson(handle, '/datafn/mutation', writer,
+      mutation('linkTag', 'merge', tag, { record: { label: 'Hijacked' } }));
     expect(denied.status).toBe(403);
   });
 });
