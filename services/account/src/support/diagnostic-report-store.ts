@@ -18,16 +18,35 @@ export interface ExpiringDiagnosticReportStore extends DiagnosticReportStore {
  * Creates the store over the regional sync database, which is opened only when
  * a report is saved or deleted. A failed save rejects with the database error,
  * whose message can quote the report and note, so callers must not log it.
+ *
+ * A report linked to an account is checked against that account once its row is
+ * written. An account deleted after the check is purged later and that purge
+ * finds the row, however long the request took; when the account is gone
+ * already, or cannot be checked, the row is deleted again and the save rejects.
  */
 export function createDiagnosticReportStore(
   database: () => Adapter
 ): ExpiringDiagnosticReportStore {
   return {
-    async save({ receivedAt, ...report }) {
+    async save({ receivedAt, ...report }, accountExists) {
+      const id = randomUUID();
       await database().create({
         model: DIAGNOSTIC_REPORTS_MODEL,
-        data: { ...report, id: randomUUID(), receivedAt: receivedAt.getTime() }
+        data: { ...report, id, receivedAt: receivedAt.getTime() }
       });
+      if (report.accountId === null) return;
+      let kept = false;
+      try {
+        kept = await accountExists(report.accountId);
+      } finally {
+        if (!kept) {
+          await database().deleteMany({
+            model: DIAGNOSTIC_REPORTS_MODEL,
+            where: [{ field: "id", operator: "eq", value: id }]
+          });
+        }
+      }
+      if (!kept) throw new Error("The account of the diagnostic report no longer exists");
     },
     deleteExpired: async () =>
       database().deleteMany({

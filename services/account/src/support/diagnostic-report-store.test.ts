@@ -72,7 +72,7 @@ const saveReport = (database: Database, fields: Partial<DiagnosticReport> = {}) 
     receivedAt: now,
     regionId: "test-region",
     ...fields
-  });
+  }, async () => true);
 
 /** Makes only the removal of diagnostic reports fail, once. */
 function failReportRemovalOnce(database: Database, error: Error) {
@@ -158,6 +158,54 @@ describe("storing an accepted diagnostic report", () => {
     expectNoReportText(harness.logEvents());
   });
 
+  it("keeps nothing of a report still being saved when its account is deleted and purged", async () => {
+    const { runAccountPurges } = harness.services;
+    const headers = await signUpAccount((request) => app.fetch(request), "fake-leaver@example.test");
+    const { create } = harness.datafnDatabase;
+    const outcomes: unknown[] = [];
+    vi.spyOn(harness.datafnDatabase, "create").mockImplementation(async (params) => {
+      if (params.model === DIAGNOSTIC_REPORTS_MODEL) {
+        outcomes.push((await app.request(`${ACCOUNT_TEST_ORIGIN}/auth/account`, { method: "DELETE", headers })).status);
+        outcomes.push(await runAccountPurges());
+        vi.setSystemTime(Date.now() + SETTLE_MS);
+        outcomes.push(await runAccountPurges());
+      }
+      return create.call(harness.datafnDatabase, params);
+    });
+
+    expect((await send({ ...submission, note: NOTE }, headers)).status).toBe(500);
+    expect(outcomes).toEqual([
+      200,
+      expect.objectContaining({ waiting: 1 }),
+      expect.objectContaining({ purged: 1 })
+    ]);
+    expect(await readReports(harness.datafnDatabase)).toEqual([]);
+    expectNoReportText(harness.logEvents());
+  });
+
+  it("takes a linked report back when its account cannot be checked", async () => {
+    const store = createDiagnosticReportStore(() => harness.datafnDatabase);
+    const report = { ...submission, note: NOTE, receivedAt: now, regionId: "test-region" };
+
+    await expect(store.save({ ...report, accountId: "user_unknown" }, async () => {
+      throw new Error("account database unavailable");
+    })).rejects.toThrow("account database unavailable");
+    expect(await readReports(harness.datafnDatabase)).toEqual([]);
+  });
+
+  it.each(["report", "note", "product"].flatMap((field) => [
+    [field, "\ud83d"], [field, "\ude00"], [field, "\ude00\ud83d"]
+  ]))("refuses half of a surrogate pair in the %s, which PostgreSQL would store as another character", async (field, half) => {
+    expect((await send({ ...submission, [field]: `fake${half}value` })).status).toBe(400);
+    expect(await readReports(harness.datafnDatabase)).toEqual([]);
+  });
+
+  it("stores whole surrogate pairs as sent", async () => {
+    const note = "fake \ud83d\ude00 note";
+    expect((await send({ ...submission, note })).status).toBe(201);
+    expect(await readReports(harness.datafnDatabase)).toEqual([expect.objectContaining({ note })]);
+  });
+
   it.each(["report", "note", "product"])("refuses a NUL character in the %s, which PostgreSQL cannot store", async (field) => {
     expect((await send({ ...submission, [field]: "fake\0value" })).status).toBe(400);
     expect(await readReports(harness.datafnDatabase)).toEqual([]);
@@ -201,7 +249,7 @@ describe("diagnostic reports in the account runtimes", () => {
     const [input] = runtime.inputs as CreateAccountAppInput[];
     await input.infra.diagnosticReports!.save({
       ...submission, note: null, accountId: null, receivedAt: now, regionId: "test-region"
-    });
+    }, async () => true);
     expect(await readReports(database)).toHaveLength(1);
   }, 60_000);
 
