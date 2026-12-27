@@ -8,7 +8,7 @@ import {
 let fonts: typeof import("./font-loader");
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
 
-function installFontLoader(load: (font: string) => Promise<unknown[]>) {
+function installFontLoader(load: (font: string, text?: string) => Promise<unknown[]>) {
   Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
 }
 
@@ -147,6 +147,52 @@ describe("featured typefaces", () => {
     fontLinks()[0].dispatchEvent(new Event("load"));
 
     await retried;
+    controller.abort();
+  });
+
+  it("waits for the subset used by the first view's glyphs", async () => {
+    const title = "\u0417\u0430\u0434\u0430\u0447\u0430";
+    let finishSubset!: (faces: unknown[]) => void;
+    const subset = new Promise<unknown[]>((resolve) => { finishSubset = resolve; });
+    const load = vi.fn((font: string, sample?: string) =>
+      font === '500 16px "Noto Sans"' && sample?.includes(title)
+        ? subset
+        : Promise.resolve([{}])
+    );
+    installFontLoader(load);
+    const ready = fonts.prepareTypeface("Noto Sans", undefined, undefined, false, () => title);
+    const settled = vi.fn();
+    void ready.then(settled);
+    fontLinks()[0].dispatchEvent(new Event("load"));
+    await Promise.resolve();
+
+    expect(load).toHaveBeenCalledWith('500 16px "Noto Sans"', ` ${title}`);
+    expect(settled).not.toHaveBeenCalled();
+    finishSubset([{}]);
+    await expect(ready).resolves.toBe(true);
+  });
+
+  it.each(["before", "after"])("retries an extra weight when reconnect happens %s failure", async (when) => {
+    const failedWeight = '500 16px "Poppins"';
+    const load = vi.fn(async (font: string) => {
+      if (font === failedWeight) throw new Error("Test weight failed");
+      return [{}];
+    });
+    installFontLoader(load);
+    const controller = new AbortController();
+    const onRetry = vi.fn();
+    const ready = fonts.prepareTypeface("Poppins", controller.signal, onRetry, false);
+    const [original] = fontLinks();
+    original.dispatchEvent(new Event("load"));
+    if (when === "before") window.dispatchEvent(new Event("online"));
+    await expect(ready).resolves.toBe(false);
+    if (when === "after") window.dispatchEvent(new Event("online"));
+
+    const [replacement] = fontLinks();
+    expect(replacement).not.toBe(original);
+    load.mockResolvedValue([{}]);
+    replacement.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(onRetry).toHaveBeenCalledOnce());
     controller.abort();
   });
 });

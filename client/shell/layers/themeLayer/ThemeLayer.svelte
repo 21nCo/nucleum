@@ -68,18 +68,36 @@
   let appliedTypeface = $state<string>();
   let settledTypeface = $state<string>();
   let hasRevealedApp = $state(false);
+
+  /** Reads painted-layout text even while the first view is visibility-hidden. */
+  function firstViewText(): string | undefined {
+    if (!ref) return;
+    const walker = document.createTreeWalker(ref, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const text: string[] = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const content = node.textContent?.trim();
+      if (!content) continue;
+      range.selectNodeContents(node);
+      if (range.getClientRects?.().length !== 0) text.push(content);
+    }
+    return text.join(" ") || undefined;
+  }
+
   /**
    * Startup shows the bundled default until the saved choice is known, so the
    * weights a first app view needs are prepared once the app is ready.
    */
   $effect(() => {
     const selected = typeface;
-    if (selected === DEFAULT_TYPEFACE && !isAppReady) {
+    const firstView = !untrack(() => hasRevealedApp);
+    const readyForFirstView = firstView && isAppReady;
+    if (selected === DEFAULT_TYPEFACE && firstView && !readyForFirstView) {
       appliedTypeface = selected;
       return;
     }
     const controller = new AbortController();
-    if (!untrack(() => hasRevealedApp)) {
+    if (firstView) {
       appliedTypeface = undefined;
       settledTypeface = undefined;
     }
@@ -89,7 +107,8 @@
       () => {
         appliedTypeface = selected;
       },
-      !extensionContext
+      !extensionContext,
+      readyForFirstView ? firstViewText : undefined
     ).then((ready) => {
       if (controller.signal.aborted) return;
       appliedTypeface = ready ? selected : undefined;

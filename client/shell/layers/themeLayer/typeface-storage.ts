@@ -70,9 +70,8 @@ async function storeLoadedFaces(typeface: string, stylesheetUrl: string) {
 }
 
 /**
- * Keeps the stylesheet and the files the browser has loaded for a typeface, now
- * and whenever a later load adds a face, until the signal aborts. Files the
- * browser never needed are not downloaded.
+ * Keeps the stylesheet and loaded font files. With a selection signal, also
+ * keeps faces that finish loading later, until the selection ends.
  */
 export function storeTypeface(
   typeface: string,
@@ -86,7 +85,7 @@ export function storeTypeface(
     );
   };
   store();
-  document.fonts.addEventListener("loadingdone", store, { signal });
+  if (signal) document.fonts.addEventListener("loadingdone", store, { signal });
 }
 
 /**

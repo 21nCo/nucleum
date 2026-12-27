@@ -6,7 +6,8 @@
   import { cn } from "@21n/ui/environment/presentation";
   import TypefaceDropdown from "@nucleum/surfaces/settings/appearance/TypefaceDropdown.svelte";
   import FormControlLabel from "@21n/ui/elements/text/formLabel/FormControlLabel.svelte";
-  import { requestTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
+  import { prepareTypeface, requestTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
+  import { isExtensionEnvironment } from "@21n/shared-utils/browser-environment";
 
   let {
     value,
@@ -92,6 +93,9 @@
         detail: font.value
       });
       onSelect?.(selectEvent);
+      if (!isExtensionEnvironment()) {
+        void prepareTypeface(font.value, undefined, undefined, true, () => font.label);
+      }
     }
   }
 

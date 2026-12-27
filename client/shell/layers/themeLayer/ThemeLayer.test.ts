@@ -1,6 +1,6 @@
 import "../../../../tests/fixtures/match-media";
 import { render } from "@testing-library/svelte";
-import { tick } from "svelte";
+import { createRawSnippet, tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Theme } from "@21n/theme/appearance.type";
 import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
@@ -94,6 +94,7 @@ describe("app typeface loading", () => {
   it("waits for the saved font at the first app view if the bootstrap font was already applied", async () => {
     appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
     vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
     const finish = pendingTypeface();
     const theme = await renderTheme();
     expect(getComputedStyle(theme).visibility).toBe("visible");
@@ -143,7 +144,8 @@ describe("app typeface loading", () => {
       "Sora",
       expect.any(AbortSignal),
       expect.any(Function),
-      true
+      true,
+      expect.any(Function)
     );
     finish(true);
     await tick();
@@ -169,7 +171,8 @@ describe("app typeface loading", () => {
       "Lexend",
       expect.any(AbortSignal),
       expect.any(Function),
-      true
+      true,
+      undefined
     );
     expect(getComputedStyle(theme).visibility).toBe("visible");
     expect(appFont()).toBe("Sora, sans-serif");
@@ -202,5 +205,23 @@ describe("app typeface loading", () => {
     vi.mocked(prepareTypeface).mock.lastCall?.[2]?.();
     await tick();
     expect(appFont()).toBe("Sora, sans-serif");
+  });
+
+  it("includes the new view's text when readiness changes after font preparation", async () => {
+    appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
+    vi.mocked(prepareTypeface).mockResolvedValue(true);
+    render(ThemeLayer, {
+      children: createRawSnippet(() => ({
+        render: () => "<h1>&#1047;&#1072;&#1076;&#1072;&#1095;&#1072;</h1>"
+      }))
+    });
+    await tick();
+    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]).toBeUndefined();
+
+    appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
+    await tick();
+    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]?.()).toContain(
+      "\u0417\u0430\u0434\u0430\u0447\u0430"
+    );
   });
 });

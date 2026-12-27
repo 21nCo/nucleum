@@ -49,14 +49,19 @@ export function requestTypeface(typeface: string): HTMLLinkElement | null {
   return findStylesheet(url);
 }
 
-/** Loads the first-view weights of a face the document already declares. */
-async function loadFirstViewWeights(face: string): Promise<boolean> {
+/** Loads the first-view weights and the font subsets used by its text. */
+async function loadFirstViewWeights(
+  face: string,
+  getText?: () => string | undefined
+): Promise<boolean> {
   if (!document.fonts) return false;
   try {
+    const text = getText?.();
     const weights = await Promise.all(
-      FIRST_VIEW_WEIGHTS.map((weight) =>
-        document.fonts.load(`${weight} 16px "${face}"`)
-      )
+      FIRST_VIEW_WEIGHTS.map((weight) => {
+        const font = `${weight} 16px "${face}"`;
+        return text ? document.fonts.load(font, ` ${text}`) : document.fonts.load(font);
+      })
     );
     return weights.every((faces) => faces.length > 0);
   } catch {
@@ -65,72 +70,83 @@ async function loadFirstViewWeights(face: string): Promise<boolean> {
 }
 
 /** Reads a kept typeface into the document unless its stylesheet was requested already. */
-async function prepareStoredTypeface(typeface: string, url: string): Promise<boolean> {
+async function prepareStoredTypeface(
+  typeface: string,
+  url: string,
+  getText?: () => string | undefined
+): Promise<boolean> {
   if (findStylesheet(url) || !(await restoreTypeface(typeface, url))) return false;
-  if (await loadFirstViewWeights(typeface)) return true;
+  if (await loadFirstViewWeights(typeface, getText)) return true;
   await discardRestoredTypeface(typeface);
   return false;
 }
 
-/** Watches for the shared stylesheet loader's replacement after a failed request. */
+/** Follows a shared-loader replacement, or replaces a link with failed extra faces on reconnect. */
 function watchTypefaceRetry(
   typeface: string,
   failedLink: HTMLLinkElement | null,
   signal: AbortSignal,
-  onReady: () => void
+  reconnected: boolean,
+  retry: () => void
 ) {
-  let observedLink = failedLink;
   const observer = new MutationObserver(checkReplacement);
   const stop = () => {
     observer.disconnect();
     signal.removeEventListener("abort", stop);
+    window.removeEventListener("online", retryFailedFaces);
   };
 
   function checkReplacement() {
     const link = requestTypeface(typeface);
-    if (!link || link === observedLink) return;
-    observedLink = link;
-    void prepareTypeface(typeface, signal).then((ready) => {
-      if (!ready || signal.aborted || observedLink !== link) return;
-      stop();
-      onReady();
-    });
+    if (!link || link === failedLink) return;
+    stop();
+    retry();
+  }
+
+  function retryFailedFaces() {
+    if (!failedLink?.isConnected) return;
+    failedLink.replaceWith(failedLink.cloneNode());
+    checkReplacement();
   }
 
   signal.addEventListener("abort", stop, { once: true });
   observer.observe(document.head, { childList: true });
-  checkReplacement();
+  window.addEventListener("online", retryFailedFaces);
+  if (reconnected && failedLink?.isConnected) retryFailedFaces();
+  else checkReplacement();
 }
 
 /** Waits for the selected face to load, fail, or be superseded by another selection. */
 function prepareRequestedTypeface(
   typeface: string,
   signal?: AbortSignal,
-  onRetryReady?: () => void
+  onFailure?: (link: HTMLLinkElement | null, reconnected: boolean) => void,
+  getText?: () => string | undefined
 ): Promise<boolean> {
   const face = activeTypefaceFamily(typeface);
   const isBundled = face !== typeface || typeface === DEFAULT_TYPEFACE;
   const link = isBundled ? null : requestTypeface(typeface);
   if (!link && !isBundled) {
     const isFeatured = googleFamilies.has(typeface);
-    if (isFeatured && signal && onRetryReady) {
-      watchTypefaceRetry(typeface, link, signal, onRetryReady);
-    }
+    if (isFeatured) onFailure?.(link, false);
     return Promise.resolve(!isFeatured);
   }
 
   return new Promise((resolve) => {
     const listeners = new AbortController();
+    let reconnected = false;
     const finish = (ready: boolean) => {
+      if (listeners.signal.aborted) return;
       listeners.abort();
       resolve(ready);
-      if (!ready && link && signal && !signal.aborted && onRetryReady) {
-        watchTypefaceRetry(typeface, link, signal, onRetryReady);
-      }
+      if (!ready && link && !signal?.aborted) onFailure?.(link, reconnected);
     };
     const useFallback = () => finish(false);
     signal?.addEventListener("abort", useFallback, { signal: listeners.signal });
-    const loadFont = () => void loadFirstViewWeights(face).then(finish);
+    window.addEventListener("online", () => {
+      reconnected = true;
+    }, { signal: listeners.signal });
+    const loadFont = () => void loadFirstViewWeights(face, getText).then(finish);
     if (!link || link.sheet) loadFont();
     else {
       link.addEventListener("load", loadFont, { signal: listeners.signal });
@@ -148,7 +164,8 @@ export async function prepareTypeface(
   typeface: string,
   signal?: AbortSignal,
   onRetryReady?: () => void,
-  canKeep = true
+  canKeep = true,
+  getText?: () => string | undefined
 ): Promise<boolean> {
   if (signal?.aborted || typeof document === "undefined") return false;
   const isBundled = activeTypefaceFamily(typeface) !== typeface;
@@ -157,10 +174,19 @@ export async function prepareTypeface(
     typeof caches !== "undefined" &&
     (canKeep || typefaceRestoration(typeface) !== undefined);
   const isRestored =
-    url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url));
+    url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url, getText));
   if (signal?.aborted) return false;
+  const onFailure = signal && onRetryReady
+    ? (link: HTMLLinkElement | null, reconnected: boolean) => {
+        watchTypefaceRetry(typeface, link, signal, reconnected, () => {
+          void prepareTypeface(typeface, signal, onRetryReady, canKeep, getText).then((ready) => {
+            if (ready && !signal.aborted) onRetryReady();
+          });
+        });
+      }
+    : undefined;
   const isReady =
-    isRestored || (await prepareRequestedTypeface(typeface, signal, onRetryReady));
+    isRestored || (await prepareRequestedTypeface(typeface, signal, onFailure, getText));
   if (isReady && url && canKeep && !signal?.aborted) storeTypeface(typeface, url, signal);
   return isReady;
 }

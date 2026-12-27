@@ -157,6 +157,34 @@ describe("stored typefaces", () => {
     expect(openStorage).not.toHaveBeenCalled();
   });
 
+  it("keeps storage disabled after a successful stylesheet retry", async () => {
+    const selection = new AbortController();
+    const onRetryReady = vi.fn();
+    const ready = fonts.prepareTypeface("Sora", selection.signal, onRetryReady, false);
+    links()[0].dispatchEvent(new Event("error"));
+    await expect(ready).resolves.toBe(false);
+    window.dispatchEvent(new Event("online"));
+    await Promise.resolve();
+    links()[0].dispatchEvent(new Event("load"));
+
+    await vi.waitFor(() => expect(onRetryReady).toHaveBeenCalledOnce());
+    expect(openStorage).not.toHaveBeenCalled();
+    selection.abort();
+  });
+
+  it("stores an explicit pick without waiting for its theme to become active", async () => {
+    const preview = fonts.requestTypeface("Sora");
+    expect(openStorage).not.toHaveBeenCalled();
+
+    const ready = fonts.prepareTypeface("Sora", undefined, undefined, true, () => "Sora");
+    await Promise.resolve();
+    expect(load).not.toHaveBeenCalled();
+    expect(links()).toEqual([preview]);
+    preview?.dispatchEvent(new Event("load"));
+    await expect(ready).resolves.toBe(true);
+    await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+  });
+
   it("downloads the typeface when the browser refuses storage", async () => {
     vi.stubGlobal("caches", { open: () => Promise.reject(new Error("Storage refused")) });
     await downloadSora();
