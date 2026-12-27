@@ -1,3 +1,22 @@
+<script lang="ts" module>
+  type ThumbnailActionHandler = (
+    event: CustomEvent<{ action: string; id: string }>
+  ) => void;
+
+  /**
+   * Shows a star change on the item right away and passes the chosen menu
+   * item value to the thumbnail's action handler.
+   */
+  export function reportThumbnailAction(
+    item: any,
+    action: string,
+    onAction?: ThumbnailActionHandler
+  ) {
+    if (action === "star") item.isStarred = !item.isStarred;
+    onAction?.(new CustomEvent("action", { detail: { action, id: item.id } }));
+  }
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import ContextMenuAction from "@21n/ui/elements/contextMenu/ContextMenuAction.svelte";
@@ -9,6 +28,8 @@
   import { cn } from "@21n/ui/environment/presentation";
   import context from "@nucleum/client/runtime/context.store";
   import view from "@21n/ui/environment/view.store";
+  import { isInNavigableItem } from "@21n/ui/actions/itemNavigation.action";
+  import { withResourceActionKeys } from "@nucleum/features/records/resource-action-keys";
   import type { ResourceContextMenuResolver } from "./context-menu.type";
   let {
     menuResolver,
@@ -41,31 +62,35 @@
     isInline?: boolean;
     icon?: string;
     isPopoverVisible?: boolean;
-    onAction?:
-      | ((event: CustomEvent<{ action: string; id: string }>) => void)
-      | undefined;
+    onAction?: ThumbnailActionHandler | undefined;
     right?: Snippet | undefined;
     class?: string;
   } = $props();
-  function handleAction(e: CustomEvent<string>) {
-    if (e.detail === "star") item.isStarred = !item.isStarred;
-    const actionEvent = new CustomEvent<{ action: string; id: string }>(
-      "action",
-      { detail: { action: e.detail, id: item.id } }
-    );
-    onAction?.(actionEvent);
+  let triggerRef = $state<HTMLElement>();
+
+  /**
+   * The item's menu. It shows the single keys as hints only in a list whose
+   * items take them, so a hint never shows for a key that will not run.
+   */
+  function resolveMenu() {
+    const menu = menuResolver(item, accessPoint, {
+      accessPointId,
+      accessPointContext
+    });
+    return triggerRef && isInNavigableItem(triggerRef)
+      ? withResourceActionKeys(menu)
+      : menu;
   }
 </script>
 
 <ContextMenuAction
   id="resourceThumbnailContextMenu"
   testId="thumbnail-context-menu-trigger"
-  menuResolver={() =>
-    menuResolver(item, accessPoint, { accessPointId, accessPointContext })}
+  menuResolver={resolveMenu}
   bind:isPopoverVisible
   {size}
   actionSize={bgSize ?? size}
-  onAction={handleAction}
+  onAction={(event) => reportThumbnailAction(item, event.detail, onAction)}
   position={Placement.BottomCenter}
   isRenderAsSibling={!$view.isConstrainedWidth}
   isStopPropagation={true}
@@ -89,7 +114,7 @@
   )}
 >
   {#snippet children()}
-    <div class="flex">
+    <div class="flex" bind:this={triggerRef}>
       {@render right?.()}
       <div
         class={cn(

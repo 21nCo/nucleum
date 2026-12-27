@@ -77,7 +77,8 @@ function resolveItems(entry: ItemNavigationEntry) {
   ).filter(isShownElement);
 }
 
-function resolveItemKey(element: HTMLElement) {
+/** Returns an item's stable navigation key, with its DOM ID as a fallback. */
+export function resolveItemKey(element: HTMLElement) {
   return element.dataset.id ?? element.id;
 }
 
@@ -104,15 +105,19 @@ function isReachable(entry: ItemNavigationEntry, layer: Element | null) {
   return layer ? layer.contains(entry.node) : true;
 }
 
-function resolveActiveEntry(): ItemNavigationEntry | undefined {
-  const layer = resolveFrontLayer();
+function isNavigationSuppressed() {
   if (
     suppressedBy?.isConnected &&
     suppressedBy.getClientRects().length > 0 &&
     suppressedAt === location.href
   )
-    return undefined;
+    return true;
   suppressedBy = undefined;
+  return false;
+}
+
+function resolveActiveEntry(): ItemNavigationEntry | undefined {
+  const layer = resolveFrontLayer();
   if (lastInteracted && isReachable(lastInteracted, layer))
     return lastInteracted;
   for (let index = entries.length - 1; index >= 0; index--) {
@@ -128,6 +133,7 @@ function paintHighlight(entry: ItemNavigationEntry) {
   )) {
     if (resolveItemKey(element) === shownKey) continue;
     element.removeAttribute(highlightAttribute);
+    element.removeAttribute("aria-current");
   }
   if (shownKey === undefined) return;
   const element = resolveItems(entry).find(
@@ -135,6 +141,7 @@ function paintHighlight(entry: ItemNavigationEntry) {
   );
   if (!element || element.hasAttribute(highlightAttribute)) return;
   element.setAttribute(highlightAttribute, "true");
+  element.setAttribute("aria-current", "true");
 }
 
 function clearHighlight(entry: ItemNavigationEntry) {
@@ -317,12 +324,105 @@ function resolveHighlighted(entry: ItemNavigationEntry) {
   );
 }
 
+/** Uses rounded client metrics to locate scrollbar gutters, retaining the fractional clip edges. */
+function scrollportEdges(
+  start: number,
+  size: number,
+  startBorder: string,
+  endBorder: string,
+  clientStart: number,
+  clientSize: number
+) {
+  const firstBorder = parseFloat(startBorder) || 0;
+  const lastBorder = parseFloat(endBorder) || 0;
+  const paddingSize = size - firstBorder - lastBorder;
+  const startGutter = Math.max(0, clientStart - Math.round(firstBorder));
+  const endGutter = Math.max(
+    0,
+    Math.round(paddingSize) - clientSize - startGutter
+  );
+  return [
+    start + firstBorder + startGutter,
+    start + size - lastBorder - endGutter
+  ];
+}
+
+/** Whether any part of an element is in view, not scrolled or clipped away. */
+function isInView(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  let { top, left } = rect;
+  let bottom = Math.min(top + rect.height, window.innerHeight);
+  let right = Math.min(left + rect.width, window.innerWidth);
+  top = Math.max(top, 0);
+  left = Math.max(left, 0);
+  for (
+    let parent = element.parentElement;
+    parent && parent !== document.body;
+    parent = parent.parentElement
+  ) {
+    const style = getComputedStyle(parent);
+    const clipsX = /auto|scroll|hidden|clip/.test(style.overflowX);
+    const clipsY = /auto|scroll|hidden|clip/.test(style.overflowY);
+    if (!clipsX && !clipsY) continue;
+    const clip = parent.getBoundingClientRect();
+    if (clipsY) {
+      const [start, end] = scrollportEdges(
+        clip.top,
+        clip.height,
+        style.borderTopWidth,
+        style.borderBottomWidth,
+        parent.clientTop,
+        parent.clientHeight
+      );
+      top = Math.max(top, start);
+      bottom = Math.min(bottom, end);
+    }
+    if (clipsX) {
+      const [start, end] = scrollportEdges(
+        clip.left,
+        clip.width,
+        style.borderLeftWidth,
+        style.borderRightWidth,
+        parent.clientLeft,
+        parent.clientWidth
+      );
+      left = Math.max(left, start);
+      right = Math.min(right, end);
+    }
+  }
+  return bottom > top && right > left;
+}
+
+/**
+ * The highlight the user can see in the active list, for listeners that run
+ * keys on it. It remains a target while another scroll area takes the arrow
+ * keys, but not once it is scrolled out of view. Lists behind a dialog or
+ * otherwise unreachable are excluded.
+ */
+export function resolveHighlightedItem(): HTMLElement | undefined {
+  const entry = resolveActiveEntry();
+  const highlighted = entry && resolveHighlighted(entry);
+  return highlighted && isInView(highlighted) ? highlighted : undefined;
+}
+
+/** Whether an element sits in an item the arrow keys can highlight. */
+export function isInNavigableItem(element: Element) {
+  return entries.some(
+    ({ node, config }) =>
+      node.contains(element) && !!element.closest(config.itemSelector)
+  );
+}
+
 function claimKey(event: KeyboardEvent) {
   event.preventDefault();
   event.stopPropagation();
 }
 
-/** Escape clears the list's selection first, then the highlight. */
+/**
+ * Escape clears the list's selection first, then the highlight. The key goes
+ * on as normal when the highlighted item has left the list, or is out of view
+ * while another scroll area holds the keys.
+ */
 function handleEscape(entry: ItemNavigationEntry, event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey) return;
   if (entry.config.hasSelection?.()) {
@@ -330,8 +430,11 @@ function handleEscape(entry: ItemNavigationEntry, event: KeyboardEvent) {
     return;
   }
   if (!entry.isShown) return;
+  const highlighted = resolveHighlighted(entry);
+  const isTaken =
+    !!highlighted && (!isNavigationSuppressed() || isInView(highlighted));
   clearHighlight(entry);
-  claimKey(event);
+  if (isTaken) claimKey(event);
 }
 
 function isPlainSpace(event: KeyboardEvent) {
@@ -378,6 +481,7 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (event.defaultPrevented || event.altKey) return;
   if (isKeyedControl(resolveKeyTarget(event)) || hasOpenPopover()) return;
+  if (isNavigationSuppressed() && event.key !== "Escape") return;
   const entry = resolveActiveEntry();
   if (!entry) return;
   if (isItemNavigationKey(event.key)) {
