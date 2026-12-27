@@ -210,3 +210,28 @@ it("shows the trash hint when a trashed wall card is pointed at", async () => {
   await fireEvent.mouseEnter(view.getByRole("button", { name: /In trash$/ }));
   expect(document.querySelector(".tooltip")?.textContent).toContain("In trash");
 });
+
+it("removes a wall card in edit mode without opening it", async () => {
+  delete (window as unknown as Record<string, unknown>).ontouchstart;
+  const onDelete = vi.fn();
+  const onOpen = vi.fn();
+  const view = render(SpaceWallCard, {
+    props: {
+      item,
+      wall: {
+        ...navFor(Product.NUCLEUM),
+        isEditMode: true,
+        onDelete,
+        onOpen
+      } as never
+    }
+  });
+  const remove = view.getByRole("button", { name: "Remove Page" });
+  await fireEvent.mouseEnter(remove);
+  expect(document.querySelector(".tooltip")?.textContent).toContain(
+    "Remove from space"
+  );
+  await fireEvent.click(remove);
+  expect(onDelete).toHaveBeenCalledExactlyOnceWith(item, "Page");
+  expect(onOpen).not.toHaveBeenCalled();
+});

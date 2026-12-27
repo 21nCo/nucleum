@@ -14,6 +14,7 @@
     resolveOpenableSpacePage
   } from "@nucleum/features/spaces/space-page";
   import type { ISpaceWallContext } from "@nucleum/features/spaces/wall/space-wall.type";
+  import SpaceWallRemoveButton from "@nucleum/features/spaces/wall/SpaceWallRemoveButton.svelte";
 
   let {
     item,
@@ -80,21 +81,6 @@
     </span>
   </UnstyledButton>
   {#if wall.isEditMode}
-    <UnstyledButton
-      type="button"
-      class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-sm notouch:hover:bg-bgs2"
-      aria-label={`Remove ${label}`}
-      {@attach fromAction(tooltip, () => ({
-        text: "Remove from space",
-        direction: Placement.Bottom
-      }))}
-      data-testid="space-wall-remove"
-      onclick={(event) => {
-        event.stopPropagation();
-        wall.onDelete(item, label);
-      }}
-    >
-      <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
-    </UnstyledButton>
+    <SpaceWallRemoveButton {label} onRemove={() => wall.onDelete(item, label)} />
   {/if}
 </li>
