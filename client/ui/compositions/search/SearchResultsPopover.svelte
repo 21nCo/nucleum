@@ -285,7 +285,7 @@
     const nextValue = newValue ?? value;
     if (hasLateResults && currentValue === nextValue) return;
     cancelLateResults();
-    selectedIndex ??= resolveDefaultIndexSelection();
+    if (results.length === 0) selectedIndex ??= resolveDefaultIndexSelection();
     isSearchQueued = true;
     const generation = ++searchGeneration;
     currentValue = nextValue;

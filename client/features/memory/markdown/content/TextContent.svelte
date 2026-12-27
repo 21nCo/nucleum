@@ -342,6 +342,7 @@
     } else if (
       type === "keyup" &&
       !isRenderMentionSearch &&
+      ($view.isConstrainedWidth || event.key !== "Enter") &&
       mentionTriggerFromText
     ) {
       mentionTriggerKey = mentionTriggerFromText;
@@ -935,6 +936,9 @@
 
 <Popover
   bind:this={popoverRef}
+  onHide={() => {
+    isRenderMentionSearch = false;
+  }}
   options={{
     isPlaceAtCaret: $view.isConstrainedWidth ? false : true,
     offsetInPx: 10,

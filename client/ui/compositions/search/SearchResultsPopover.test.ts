@@ -188,6 +188,43 @@ it("requires a new selection after late results remove the highlighted item", as
   expect(onSelect.mock.calls[0][0].detail.item).toEqual(replacement);
 });
 
+it("does not select a replacement from the previous query while new input is queued", async () => {
+  vi.useFakeTimers();
+  let showLate: (results: unknown[]) => void = () => {};
+  const first = { id: "node:first", label: "First choice" };
+  const replacement = { id: "node:replacement", label: "Replacement choice" };
+  const matching = { id: "node:matching", label: "Matching choice" };
+  const searchCallback = vi.fn()
+    .mockImplementationOnce(async (_: string, onLateResults: typeof showLate) => {
+      showLate = onLateResults;
+      return [first];
+    })
+    .mockResolvedValue([matching]);
+  const onSelect = vi.fn();
+  const onEmptyEnter = vi.fn();
+  const { component } = render(SearchResultsPopover, {
+    searchCallback,
+    hasLateResults: true,
+    onSelect,
+    onEmptyEnter
+  });
+  await component.search("");
+  showLate([replacement]);
+  const input = document.createElement("input");
+  input.value = "match";
+  component.queueSearch(input.value);
+  const enter = new KeyboardEvent("keyup", { key: "Enter" });
+  Object.defineProperty(enter, "target", { value: input });
+
+  component.keyup(enter);
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onEmptyEnter).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(500);
+  component.keyup(enter);
+  expect(onSelect.mock.calls[0][0].detail.item).toEqual(matching);
+});
+
 it("reports a queued search during empty Enter before the callback starts", async () => {
   vi.useFakeTimers();
   const searchCallback = vi.fn().mockResolvedValue([]);
