@@ -5,6 +5,8 @@
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { PointronAction } from "@nucleum/client/config/focus-action.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import FileItem from "@nucleum/products/pointron/settings/ImportAppData/FileItem.svelte";
@@ -42,7 +44,7 @@
   let { importSource = ImportSource.SELF }: { importSource?: ImportSource } =
     $props();
   let checked: boolean = false;
-  let inputRef: HTMLInputElement;
+  let inputRef: HTMLInputElement | null = null;
   let accept = ".json";
   let note = "File format: JSON, max size: 10MB";
   if (importSource !== ImportSource.SELF) {
@@ -551,18 +553,17 @@
               {note}
             </div>
           </div>
-          <input
+          <FileInput
             multiple={false}
             bind:files={locallyUploadedFiles}
             class="hidden"
             {accept}
-            bind:this={inputRef}
-            type="file"
+            bind:element={inputRef}
           />
           <Button
             size={Size.sm}
             onclick={() => {
-              inputRef.click();
+              inputRef?.click();
             }}
           >
             Browse
@@ -589,7 +590,7 @@
   {#if !tempFileList?.length}
     <div class="navigation-dots flex gap-3 w-full justify-center">
       {#each steps[importSource] as step, index}
-        <button
+        <UnstyledButton
           class={`navigation-dot w-2 h-2 rounded-full  ${
             activeStepIndex === index ? "bg-aps1" : "bg-fgs2"
           }`}
