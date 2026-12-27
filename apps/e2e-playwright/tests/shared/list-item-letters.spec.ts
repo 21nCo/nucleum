@@ -1,4 +1,5 @@
 import {
+  isStaticE2EBuild,
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
@@ -12,6 +13,8 @@ import { ensureInAppOnHome } from "../utils/helpers";
 import { getResourceThumbnail } from "../utils/resource-matrix";
 
 test.describe("letters on a highlighted list item", () => {
+  test.skip(isStaticE2EBuild, "Note fixtures require the Vite DataFn module");
+
   test.beforeEach(async ({ page }) => {
     await blockExternalAuthRequests(page);
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -337,12 +337,14 @@ function isInView(element: HTMLElement) {
     const { overflowX, overflowY } = getComputedStyle(parent);
     const clip = parent.getBoundingClientRect();
     if (/auto|scroll|hidden|clip/.test(overflowY)) {
-      top = Math.max(top, clip.top);
-      bottom = Math.min(bottom, clip.top + clip.height);
+      const scrollportTop = clip.top + parent.clientTop;
+      top = Math.max(top, scrollportTop);
+      bottom = Math.min(bottom, scrollportTop + parent.clientHeight);
     }
     if (/auto|scroll|hidden|clip/.test(overflowX)) {
-      left = Math.max(left, clip.left);
-      right = Math.min(right, clip.left + clip.width);
+      const scrollportLeft = clip.left + parent.clientLeft;
+      left = Math.max(left, scrollportLeft);
+      right = Math.min(right, scrollportLeft + parent.clientWidth);
     }
   }
   return bottom - top >= 1 && right - left >= 1;

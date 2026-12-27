@@ -267,15 +267,21 @@ describe("letters on a highlighted list item", () => {
     expect(ran).toEqual(["star node:page"]);
   });
 
-  /** Makes an element a scroll area of the given height at the page's top. */
-  function makeScrollArea(element: HTMLElement, height: number) {
+  /** Makes an element a scroll area with the given client height and border. */
+  function makeScrollArea(element: HTMLElement, height: number, border = 0) {
     element.style.overflowY = "auto";
     Object.defineProperties(element, {
+      clientTop: { value: border },
       clientHeight: { value: height },
       scrollHeight: { value: height * 2 }
     });
     element.getBoundingClientRect = () =>
-      ({ top: 0, left: 0, width: 100, height }) as DOMRect;
+      ({
+        top: 0,
+        left: 0,
+        width: 100,
+        height: height + 2 * border
+      }) as DOMRect;
   }
 
   function mountPane() {
@@ -310,6 +316,25 @@ describe("letters on a highlighted list item", () => {
       expect(ran).toEqual(["archive node:page", "archive node:a"]);
     }
   );
+
+  it("gives letters to the open resource when only the list's border overlaps the highlighted item", async () => {
+    openPage();
+    const list = mountList(["node:a", "node:b"]);
+    makeScrollArea(list, 100, 1);
+    await press("ArrowDown");
+
+    scrollItemTo(list, "node:a", -39);
+    await press("a");
+    scrollItemTo(list, "node:a", 101);
+    await press("a");
+    scrollItemTo(list, "node:a", -38);
+    await press("a");
+    expect(ran).toEqual([
+      "archive node:page",
+      "archive node:page",
+      "archive node:a"
+    ]);
+  });
 
   it.each([false, true])(
     "leaves Escape alone once the highlighted item left the list, with another scroll pane clicked: %s",
