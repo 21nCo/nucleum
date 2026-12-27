@@ -1,6 +1,7 @@
 import { createAsyncLocalRequestContext } from "@superfunctions/observability/node";
 import { Hono } from "hono";
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
+import { withWorkerEnrollmentSettings } from "./auth/totp-enrollment.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
@@ -68,6 +69,12 @@ const RUNTIME_ONLY_SECRETS = new Set([
   "INTERFACES_ROUTING_KEYRING"
 ]);
 
+/** Settings read from each request's own bindings, never copied to the process environment. */
+const REQUEST_ONLY_SETTINGS = new Set([
+  "AUTHFN_TOTP_ENROLLMENT_OPEN",
+  "AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS"
+]);
+
 /** Name of the region's processing container instance. */
 const FILE_PROCESSING_CONTAINER_NAME = "file-processing";
 /** Checked once per isolate, which serves one sync database. */
@@ -84,7 +91,7 @@ export default {
     registerCoreRoutes(app, scope.services);
 
     try {
-      return await app.fetch(request, env);
+      return await withWorkerEnrollmentSettings(env, () => app.fetch(request, env));
     } finally {
       await scope.close();
     }
@@ -285,7 +292,7 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
-    if (RUNTIME_ONLY_SECRETS.has(key) || key.startsWith("BILLFN_")) continue;
+    if (RUNTIME_ONLY_SECRETS.has(key) || REQUEST_ONLY_SETTINGS.has(key) || key.startsWith("BILLFN_")) continue;
     if (key === "DATAFN_COMMIT_EVENT_SECRET" || key === "FILEFN_DELETION_MODE") continue;
     const resolved = readWorkerEnvValue(key, value);
     if (typeof resolved === "string") {
