@@ -20,7 +20,7 @@ const MIN_DURATION_SECONDS = 60;
 const MAX_DURATION_SECONDS = 86_400;
 
 /** The Focus app's `SessionState` values a start reads or writes. */
-const SESSION_STATE = { focusRunning: 1, finished: 7, preFinished: 8 } as const;
+const SESSION_STATE = { notStarted: 0, focusRunning: 1, finished: 7, preFinished: 8 } as const;
 
 /** The block type the Focus app stores for focus time. */
 const FOCUS_BLOCK = 1;
@@ -72,6 +72,9 @@ export async function startFocusSession(update: KvUpdater, input: StartFocusSess
     plan: ([snapshot, items], id) => {
       const stored = storedValue(snapshot);
       refuseUnsavedSession(stored);
+      if (stored.currentSessionId === id) {
+        throw new ApiProblem(409, 'idempotency_conflict', 'The session this key started is over; use a new key to start another.');
+      }
       const isFinished = stored.state === SESSION_STATE.finished;
       const list = startingItems(storedValue(items), id, isFinished);
       return [startingSnapshot(isFinished ? {} : stored, list, { id, durationSeconds, now: new Date() }), list];
@@ -123,13 +126,18 @@ function startingItems(stored: StoredValue, sessionId: string, isFinished: boole
  * timer without scheduled breaks. Drops what belongs to an earlier session,
  * its notes included: the app takes notes only while a session runs, and a KV
  * merge keeps them when the app closes it.
+ *
+ * Writes `notes`, `end` and `currentFocusItem` as empty where the app leaves
+ * them out: an app that still shows a finished session lays this snapshot over
+ * it and keeps every key the snapshot lacks. The app sets its current item only
+ * from an object, so an empty one has an empty id.
  */
 function startingSnapshot(
   stored: StoredValue,
   list: StoredValue,
   { id, durationSeconds, now }: { id: string; durationSeconds?: number; now: Date }
 ): StoredValue {
-  const { end: _end, notes: _notes, currentFocusItem: _item, timeRemainingToTakeBreak: _remaining, ...prepared } = stored;
+  const { timeRemainingToTakeBreak: _remaining, ...prepared } = stored;
   const isCountdown = durationSeconds !== undefined;
   const start = now.getTime();
   const blockId = crypto.randomUUID();
@@ -142,7 +150,8 @@ function startingSnapshot(
     type: isCountdown ? 'COUNTDOWN' : 'COUNTUP',
     state: SESSION_STATE.focusRunning,
     start: now.toISOString(),
-    ...(isCountdown ? { end: new Date(start + durationSeconds * 1000).toISOString() } : {}),
+    end: isCountdown ? new Date(start + durationSeconds * 1000).toISOString() : null,
+    notes: { blocks: [] },
     timeElapsed: 0,
     totalElapsed: 0,
     totalIdle: 0,
@@ -159,7 +168,7 @@ function startingSnapshot(
     currentBlockId: blockId,
     isSessionRunning: true,
     isBreakReminderNotified: false,
-    ...(focusItemId === undefined ? {} : { currentFocusItem: { id: focusItemId, start: start + 1 } }),
+    currentFocusItem: focusItemId === undefined ? { id: '', start: 0 } : { id: focusItemId, start: start + 1 },
     ...(typeof breakReminder === 'number' && breakReminder > 0 ? { timeRemainingToTakeBreak: breakReminder } : {}),
     composition: {
       ...SEED_COMPOSITION,
@@ -177,9 +186,12 @@ function firstFocusItemId(items: unknown): unknown {
   return isRecord(first) ? first.id : undefined;
 }
 
-/** The session the stored values hold under `id`, or null when they hold another or none. */
+/**
+ * The session the stored values hold under `id`, or null when they hold another
+ * or none. A closed session's id stays in the idle snapshot, which proves no start.
+ */
 function startedSession(snapshot: unknown, items: unknown, id: string): CurrentFocusSession | null {
-  if (!isRecord(snapshot) || snapshot.currentSessionId !== id) return null;
+  if (!isRecord(snapshot) || snapshot.currentSessionId !== id || snapshot.state === SESSION_STATE.notStarted) return null;
   const startedAt = resolveSessionDate(snapshot.start);
   if (!startedAt || (snapshot.type !== 'COUNTDOWN' && snapshot.type !== 'COUNTUP')) return null;
   return {

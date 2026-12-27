@@ -20,6 +20,8 @@ interface StartFixture {
   before: Value;
   items: Value;
   started: Value;
+  /** Keys the app leaves out of its own snapshot and the tool writes as empty, by name. */
+  cleared: Value;
 }
 
 /**
@@ -28,7 +30,7 @@ interface StartFixture {
  * session-start-fixtures.test.ts` checks that it still does.
  */
 const fixtures = JSON.parse(readFileSync(new URL('./start-focus-session.fixtures.json', import.meta.url), 'utf8')) as
-  Record<'countdown' | 'openEnded', StartFixture>;
+  Record<'countdown' | 'openEnded' | 'withoutItems', StartFixture>;
 const cases = Object.entries(fixtures).map(([name, fixture]) => ({ name, ...fixture }));
 
 const toolName = 'start_focus_session';
@@ -125,7 +127,7 @@ afterEach(async () => {
 });
 
 describe('starting snapshot', () => {
-  it.each(cases)('matches the snapshot the app writes for a $name session', async (fixture) => {
+  it.each(cases)('matches the snapshot the app writes for a $name session, with the keys it leaves out empty', async (fixture) => {
     vi.useFakeTimers({ now: new Date(fixture.startedAt), toFake: ['Date'] });
     let planned: readonly Value[] = [];
     await startFocusSession(async (update: KvUpdate) => {
@@ -134,7 +136,7 @@ describe('starting snapshot', () => {
     }, { durationSeconds: fixture.durationSeconds });
     const [snapshot, items] = JSON.parse(JSON.stringify(planned)) as Value[];
     const blockId = String(snapshot.currentBlockId);
-    expect(JSON.parse(JSON.stringify(snapshot).replaceAll(blockId, '#block'))).toEqual(fixture.started);
+    expect(JSON.parse(JSON.stringify(snapshot).replaceAll(blockId, '#block'))).toEqual({ ...fixture.started, ...fixture.cleared });
     expect(items).toEqual({ ...fixture.items, sessionId: '#session' });
   });
 
@@ -174,7 +176,7 @@ describe(toolName, () => {
       expect(session).toMatchObject({ type: 'COUNTUP', plannedDurationSeconds: null, focusItemIds: [] });
       expect((await client.callTool('current_focus_session', {})).structuredContent).toEqual({ session });
     });
-    expect(await storedSnapshot()).not.toHaveProperty('currentFocusItem');
+    expect(await storedSnapshot()).toMatchObject({ currentFocusItem: { id: '', start: 0 } });
   });
 
   it('is hidden from Memotron tokens and refused to read tokens', async () => {
@@ -217,8 +219,7 @@ describe(toolName, () => {
     await seed(sessionKey, { isSessionRunning: false, state: 0 });
     expect(await storedSnapshot()).toMatchObject({ notes });
     await withClient('pointron', pointron, (client) => start(client));
-    expect(await storedSnapshot()).toMatchObject({ isSessionRunning: true });
-    expect(await storedSnapshot()).not.toHaveProperty('notes');
+    expect(await storedSnapshot()).toMatchObject({ isSessionRunning: true, notes: { blocks: [] } });
 
     await seed(sessionKey, { isSessionRunning: false, state: FINISHED, notes });
     await seed(itemsKey, { items: [{ id: 'task:old', blocks: [{ start: 1, end: 2 }] }], removedItems: [{ id: 'task:older' }] });
@@ -226,7 +227,7 @@ describe(toolName, () => {
       expect(await start(client)).toMatchObject({ focusItemIds: [] });
     });
     const stored = await readKv();
-    expect(stored[kvId(sessionKey)]).not.toHaveProperty('notes');
+    expect(stored[kvId(sessionKey)]).toMatchObject({ notes: { blocks: [] } });
     expect(stored[kvId(itemsKey)]).toMatchObject({ items: [], removedItems: [] });
   });
 });
@@ -272,6 +273,22 @@ describe('repeated and racing starts', () => {
     expect(forgotten.status).toBe(409);
     expect(await forgotten.json()).toMatchObject({ code: 'idempotency_conflict' });
     expect(await readKv()).toEqual(closed);
+  });
+
+  it.each([
+    { name: 'closed, for an open-ended start', left: { state: 0, type: 'COUNTUP', plannedDuration: 0 }, again: undefined },
+    { name: 'closed, for the same length', left: { state: 0, type: 'COUNTUP', plannedDuration: 0 }, again: 1500 },
+    { name: 'finished, for another length', left: { state: FINISHED }, again: 3000 }
+  ])('takes no session the app could not save as proof of a forgotten key when it is $name', async ({ left, again }) => {
+    const idempotencyKey = 'test-unsaved';
+    expect((await startWith(apiServices(), { durationSeconds: 1500, idempotencyKey })).status).toBe(201);
+    await seed(sessionKey, { isSessionRunning: false, ...left });
+    const ended = await readKv();
+    await harness.datafnDatabase.internal.delete('__datafn_idempotency', []);
+    const forgotten = await startWith(apiServices({ idempotencyStore: createMapAtomicKv() }), { durationSeconds: again, idempotencyKey });
+    expect(forgotten.status).toBe(409);
+    expect(await forgotten.json()).toMatchObject({ code: 'idempotency_conflict' });
+    expect(await readKv()).toEqual(ended);
   });
 
   it('lets one of several racing starts win', async () => {

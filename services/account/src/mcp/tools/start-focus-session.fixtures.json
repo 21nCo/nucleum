@@ -92,6 +92,11 @@
       "end": "2026-01-01T10:25:00.000Z",
       "start": "2026-01-01T10:00:00.000Z",
       "timeRemainingToTakeBreak": 1800
+    },
+    "cleared": {
+      "notes": {
+        "blocks": []
+      }
     }
   },
   "openEnded": {
@@ -193,6 +198,98 @@
       },
       "start": "2026-01-01T10:00:00.000Z",
       "timeRemainingToTakeBreak": 1800
+    },
+    "cleared": {
+      "notes": {
+        "blocks": []
+      },
+      "end": null
+    }
+  },
+  "withoutItems": {
+    "startedAt": "2026-01-01T10:00:00.000Z",
+    "before": {
+      "isQuickStartOn": false,
+      "type": "COUNTUP",
+      "state": 0,
+      "timeElapsed": 0,
+      "totalElapsed": 0,
+      "totalIdle": 0,
+      "totalExtended": 0,
+      "plannedDuration": 0,
+      "intervals": [
+        {
+          "id": "block:test-previous",
+          "start": 1767261000000,
+          "duration": 0.0001,
+          "progress": 1,
+          "type": 1
+        }
+      ],
+      "currentIdle": 0,
+      "isSessionRunning": false,
+      "currentBlockId": "",
+      "isBreakReminderNotified": false,
+      "composition": {
+        "totalDuration": 3600,
+        "focusDuration": 3600,
+        "breakDuration": 0,
+        "breakReminder": 1800,
+        "numberOfBreaks": 1,
+        "type": "Countup",
+        "id": "slider",
+        "breakType": "Reminder"
+      }
+    },
+    "items": {
+      "items": [],
+      "removedItems": []
+    },
+    "started": {
+      "currentSessionId": "#session",
+      "isQuickStartOn": false,
+      "type": "COUNTUP",
+      "state": 1,
+      "timeElapsed": 0,
+      "totalElapsed": 0,
+      "totalIdle": 0,
+      "totalExtended": 0,
+      "plannedDuration": 0,
+      "intervals": [
+        {
+          "id": "#block",
+          "start": 1767261600000,
+          "duration": 0,
+          "progress": 1,
+          "type": 1
+        }
+      ],
+      "currentIdle": 0,
+      "isSessionRunning": true,
+      "currentBlockId": "#block",
+      "isBreakReminderNotified": false,
+      "composition": {
+        "totalDuration": 3600,
+        "focusDuration": 3600,
+        "breakDuration": 0,
+        "breakReminder": 1800,
+        "numberOfBreaks": 1,
+        "type": "Countup",
+        "id": "slider",
+        "breakType": "Reminder"
+      },
+      "start": "2026-01-01T10:00:00.000Z",
+      "timeRemainingToTakeBreak": 1800
+    },
+    "cleared": {
+      "notes": {
+        "blocks": []
+      },
+      "end": null,
+      "currentFocusItem": {
+        "id": "",
+        "start": 0
+      }
     }
   }
 }
