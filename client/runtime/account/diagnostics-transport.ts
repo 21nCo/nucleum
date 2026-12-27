@@ -1,5 +1,6 @@
 import { createAuthFnClient } from "@authfn/client";
 import account from "@nucleum/client/runtime/account/account.store";
+import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
   createAccountSessionRequestPolicy,
   resolveAuthFnBaseUrl
@@ -38,14 +39,25 @@ export type DiagnosticSendResult =
  * an account. Bearer sessions send only their token, without cookies; cookie
  * sessions keep the original CSRF token, which AuthFn checks against the
  * session at receipt. A report begun signed in says so, without naming the
- * account, and the service refuses it when the session has ended by then. The
- * draft owner stays local. Logs hold only the outcome.
+ * account, and the service refuses it when the session has ended by then. A
+ * report begun in local mode asks for no session, which could clear cookies
+ * shared with other apps. The draft owner stays local. Logs hold only the
+ * outcome.
  */
 export async function sendDiagnosticReport(
   { note, ...submission }: DiagnosticSubmission,
   draftOwner: string | undefined
 ): Promise<DiagnosticSendResult> {
+  const isLocalSubmission = () => {
+    const current = account.get();
+    return (
+      !draftOwner &&
+      !current?.userId &&
+      current?.dataMode === UserDataMode.LOCAL
+    );
+  };
   try {
+    const isLocal = isLocalSubmission();
     if (await determineIfOffline()) return "offline";
     const region =
       (await clientStorage.get(ClientStorageKey.REGION)) ?? "insouth";
@@ -58,7 +70,7 @@ export async function sendDiagnosticReport(
     const headers = await getRequestHeaders(request);
     if (await determineIfOffline()) return "offline";
     const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
-    const session = await createAuthFnClient({
+    const session = isLocal ? undefined : await createAuthFnClient({
       baseUrl: resolveAuthFnBaseUrl(region),
       credentials,
       bearerToken: headers.get("authorization")?.slice("Bearer ".length),
@@ -67,11 +79,12 @@ export async function sendDiagnosticReport(
     }).getSession();
     const currentHeaders = await getRequestHeaders(request);
     if (await determineIfOffline()) return "offline";
-    if (!session.ok) return "failed";
-    const currentOwner = session.data.session?.actorId.replace(/^user:/, "");
+    if (session && !session.ok) return "failed";
+    const currentOwner = session?.data.session?.actorId.replace(/^user:/, "");
     const sessionHeader =
       credentials === "include" ? "x-authfn-csrf" : "authorization";
     if (
+      (isLocal && !isLocalSubmission()) ||
       currentOwner !== draftOwner ||
       account.get()?.userId !== draftOwner ||
       (draftOwner && !headers.get(sessionHeader)) ||
@@ -79,7 +92,6 @@ export async function sendDiagnosticReport(
     ) {
       return "failed";
     }
-    if (draftOwner) headers.set("x-nucleum-signed-in", "1");
 
     const response = await fetch(
       `${resolveAccountBaseUrl(region).replace(/\/$/, "")}/support/diagnostics`,
@@ -88,7 +100,11 @@ export async function sendDiagnosticReport(
         headers: draftOwner ? headers : request.headers,
         credentials: draftOwner ? credentials : "omit",
         redirect: "error",
-        body: JSON.stringify(note?.trim() ? { ...submission, note } : submission),
+        body: JSON.stringify({
+          ...submission,
+          note: note?.trim() ? note : undefined,
+          signedIn: draftOwner ? true : undefined
+        }),
         signal
       }
     );

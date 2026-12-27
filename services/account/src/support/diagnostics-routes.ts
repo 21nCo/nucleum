@@ -20,12 +20,6 @@ import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js
 /** Path that accepts diagnostic reports. */
 export const DIAGNOSTICS_PATH = "/support/diagnostics";
 
-/**
- * Marks a report begun signed in, whatever its value. It names no account and
- * only makes the check stricter: without a full session the report is refused.
- */
-const DIAGNOSTICS_SIGNED_IN_HEADER = "x-nucleum-signed-in";
-
 /** The largest request body accepted, note included. */
 export const MAX_DIAGNOSTICS_BYTES = 32_768;
 
@@ -42,7 +36,8 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   "product",
   "environment",
   "appVersion",
-  "note"
+  "note",
+  "signedIn"
 ]);
 
 /** The fields a client sends. `note` is null when it is missing or blank. */
@@ -155,13 +150,14 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
     try {
       const read = await readBody(request);
       bytes = read.bytes;
-      const submission = parseSubmission(read.body);
-      if (!submission) return reject("invalid");
+      const parsed = parseSubmission(read.body);
+      if (!parsed) return reject("invalid");
+      const { signedIn, ...submission } = parsed;
 
       const link = await resolveAccountLink(auth, request);
       if (!link) return reject("forbidden");
       const { accountId } = link;
-      if (!accountId && request.headers.has(DIAGNOSTICS_SIGNED_IN_HEADER)) return reject("forbidden");
+      if (signedIn && !accountId) return reject("forbidden");
 
       const clientIp = accountId ? undefined : (await input.resolveClientIp?.(request))?.trim();
       const limit = await limiter.check({
@@ -325,8 +321,9 @@ function hasCookieNamed(request: Request, name: string): boolean {
  * Returns the checked fields, or null for malformed JSON, an unknown field or a
  * wrong value. Text that PostgreSQL cannot keep exactly is one: a NUL character
  * is refused there, and half of a surrogate pair is stored as another character.
+ * `signedIn` marks a report begun signed in; it may only be true or left out.
  */
-function parseSubmission(body: string): DiagnosticSubmission | null {
+function parseSubmission(body: string): (DiagnosticSubmission & { signedIn: boolean }) | null {
   let value: unknown;
   try {
     value = JSON.parse(body);
@@ -338,11 +335,12 @@ function parseSubmission(body: string): DiagnosticSubmission | null {
   if (Object.keys(fields).some((name) => !KNOWN_FIELDS.has(name))) return null;
   if (Object.values(fields).some((field) => typeof field === "string" && !isStorable(field))) return null;
 
-  const { report, product, environment, appVersion, note = "" } = fields;
+  const { report, product, environment, appVersion, note = "", signedIn } = fields;
+  if (signedIn !== undefined && signedIn !== true) return null;
   if (!isFilled(report)) return null;
   if (!isLabel(product) || !isLabel(environment) || !isLabel(appVersion)) return null;
   if (typeof note !== "string" || note.length > MAX_DIAGNOSTICS_NOTE_LENGTH) return null;
-  return { report, product, environment, appVersion, note: note.trim() ? note : null };
+  return { report, product, environment, appVersion, note: note.trim() ? note : null, signedIn: signedIn === true };
 }
 
 function isStorable(text: string): boolean {

@@ -3,7 +3,6 @@ import { AuthFnPlacementDirectoryUnavailableError, type AuthFnSession } from "au
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreRoutes } from "../app.js";
-import { registerAccountCors } from "../http/cors.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
 import {
   ACCOUNT_TEST_ORIGIN,
@@ -436,17 +435,16 @@ describe("POST /support/diagnostics", () => {
   });
 
   describe("a report begun signed in", () => {
-    const header = "x-nucleum-signed-in";
-    const signedIn = { [header]: "1" };
+    const marked = { ...valid, signedIn: true };
 
     async function expectRefused(headers: Headers): Promise<void> {
       const before = harness.logEvents().length;
-      const response = await send(valid, { ...headers, ...signedIn });
+      const response = await send(marked, headers);
       expect(response.status).toBe(403);
       expect(save).not.toHaveBeenCalled();
       const events = harness.logEvents().slice(before) as { ctx: object }[];
       expect(events.map(({ ctx }) => ctx)).toEqual([
-        { outcome: "forbidden", bytes: JSON.stringify(valid).length, requestId: expect.any(String) }
+        { outcome: "forbidden", bytes: JSON.stringify(marked).length, requestId: expect.any(String) }
       ]);
     }
 
@@ -490,23 +488,20 @@ describe("POST /support/diagnostics", () => {
       ["bearer", signUpBearer]
     ])("is linked to the account of its valid %s session", async (name, start) => {
       const { accountId, headers } = await start(`diagnostics-marked-${name}@example.test`);
-      expect((await send(valid, { ...headers, ...signedIn })).status).toBe(201);
-      expect(saved().accountId).toBe(accountId);
+      expect((await send(marked, headers)).status).toBe(201);
+      expect(saved()).toEqual({
+        ...valid,
+        note: null,
+        accountId,
+        receivedAt: now,
+        regionId: "test-region"
+      });
     });
 
-    it("may say so from an allowed origin", async () => {
-      const crossOrigin = new Hono();
-      registerAccountCors(crossOrigin, ["https://app.example.test"]);
-      const response = await crossOrigin.request(new URL(DIAGNOSTICS_PATH, authority), {
-        method: "OPTIONS",
-        headers: {
-          origin: "https://app.example.test",
-          "access-control-request-method": "POST",
-          "access-control-request-headers": header
-        }
-      });
-      expect(response.status).toBe(204);
-      expect(response.headers.get("access-control-allow-headers")?.split(",")).toContain(header);
+    it.each([false, null, "true", 1])("may not say %j instead", async (signedIn) => {
+      const { headers } = await signUp("diagnostics-mark-value@example.test");
+      expect((await send({ ...valid, signedIn }, headers)).status).toBe(400);
+      expect(save).not.toHaveBeenCalled();
     });
   });
 

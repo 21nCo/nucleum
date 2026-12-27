@@ -323,7 +323,7 @@ describe("Send diagnostic information", () => {
         await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "fake-token");
       }
       fetchMock.mockImplementation(async (_url, init) =>
-        new Headers(init?.headers).has("x-nucleum-signed-in")
+        JSON.parse(String(init?.body)).signedIn === true
           ? refused(403)()
           : accepted()
       );
@@ -338,7 +338,6 @@ describe("Send diagnostic information", () => {
       expect(toasts.success).not.toHaveBeenCalled();
       expect(view.field.value).toBe("Fake private note");
       const { init, headers } = sentRequest();
-      expect(headers.get("x-nucleum-signed-in")).toBe("1");
       expect(
         JSON.stringify([[...headers], init?.body])
       ).not.toContain(account.get()?.userId);
@@ -349,8 +348,76 @@ describe("Send diagnostic information", () => {
     useAccount();
     await fireEvent.click(open().sendButton);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(sentRequest().headers.has("x-nucleum-signed-in")).toBe(false);
+    expect(sentRequest().body).not.toHaveProperty("signedIn");
   });
+
+  it.each(["no session", "a leftover session"])(
+    "sends a local-mode note without asking for a session beside %s",
+    async (session) => {
+      useAccount();
+      if (session === "no session") {
+        document.cookie = "fake.csrf=; max-age=0";
+      }
+      sessionFetch.mockImplementation(async () =>
+        sessionResponse(session === "no session" ? "" : "test-other-account")
+      );
+      const view = open();
+      await view.type("Fake local note");
+      await fireEvent.click(view.sendButton);
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledOnce());
+      expect(sessionFetch).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const { init, headers } = sentRequest();
+      expect(init?.credentials).toBe("omit");
+      expect([...headers.keys()]).toEqual(["content-type"]);
+      expect(view.field.value).toBe("");
+    }
+  );
+
+  it.each([
+    ["is not known yet", undefined],
+    ["has no owner outside local mode", UserDataMode.CLOUD]
+  ])("asks for a session while the account %s", async (_name, dataMode) => {
+    if (dataMode) {
+      account.set({ dataMode, sessionType: UserSessionType.RETURNING });
+    } else {
+      account.set(undefined as unknown as typeof originalAccount);
+    }
+    sessionFetch.mockImplementation(async () =>
+      sessionResponse("test-other-account")
+    );
+    const view = open();
+    await view.type("Fake early note");
+    await fireEvent.click(view.sendButton);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+    expect(sessionFetch).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(view.field.value).toBe("Fake early note");
+  });
+
+  it.each(["signs in", "leaves local mode"])(
+    "keeps a local-mode note when the account %s during the send",
+    async (change) => {
+      useAccount();
+      const readStorage = clientStorage.get.bind(clientStorage);
+      vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+        const value = await readStorage(key);
+        if (key === ClientStorageKey.REGION) {
+          if (change === "signs in") useAccount("test-new-account");
+          else account.set({ ...account.get(), dataMode: UserDataMode.CLOUD });
+        }
+        return value;
+      });
+      const view = open();
+      await view.type("Fake local note");
+      await fireEvent.click(view.sendButton);
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+      expect(sessionFetch).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      useAccount();
+      await waitFor(() => expect(view.field.value).toBe("Fake local note"));
+    }
+  );
 
   it("posts the text Copy produces once to the user's region", async () => {
     const { copyButton, sendButton } = open();
@@ -372,7 +439,8 @@ describe("Send diagnostic information", () => {
       report: writeText.mock.calls[0][0],
       product: expect.stringMatching(/\S/),
       environment: expect.stringMatching(/\S/),
-      appVersion: "9.9.9"
+      appVersion: "9.9.9",
+      signedIn: true
     });
     expect(toasts.error).not.toHaveBeenCalled();
   });
