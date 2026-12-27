@@ -249,6 +249,10 @@ export async function prepareTypeface(
   if (signal?.aborted || typeof document === "undefined") return false;
   const isBundled = activeTypefaceFamily(typeface) !== typeface;
   const url = isBundled ? undefined : stylesheetUrl(typeface);
+  if (!document.fonts) {
+    if (url) requestTypeface(typeface);
+    return true;
+  }
   const canRestore =
     typeof caches !== "undefined" &&
     (canKeep || typefaceRestoration(typeface) !== undefined);

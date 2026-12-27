@@ -17,6 +17,10 @@
     resolveModeAppStyle,
     resolveModeTypeface
   } from "@nucleum/shared-state/appearance/appearance-mode";
+  import {
+    isFeaturedTypeface,
+    resolveDeviceTypefaceStack
+  } from "@nucleum/shared-state/appearance/typeface";
   import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
@@ -70,6 +74,14 @@
   let settledTypeface = $state<string>();
   let hasRevealedApp = $state(false);
   const startupWindow = new AbortController();
+  const deviceTypefaceRule = $derived.by(() => {
+    if (!appliedTypeface || isFeaturedTypeface(appliedTypeface)) return "";
+    const stack = resolveDeviceTypefaceStack(appliedTypeface);
+    return extensionContext
+      ? `#nthemeclipper{--fontFamily-sans-0:${stack};font-family:${stack}}`
+      : `:root{--fontFamily-sans-0:${stack}}`;
+  });
+  const isDeviceTypeface = $derived(deviceTypefaceRule !== "");
 
   /**
    * Startup shows the bundled default until the saved choice is known, so the
@@ -77,6 +89,11 @@
    */
   $effect(() => {
     const selected = typeface;
+    if (!isFeaturedTypeface(selected)) {
+      appliedTypeface = selected;
+      settledTypeface = selected;
+      return;
+    }
     const firstView = !untrack(() => hasRevealedApp);
     const readyForFirstView = firstView && isAppReady;
     const samplesStartupView = readyForFirstView && !extensionContext && !isSheetContext &&
@@ -127,9 +144,11 @@
   $effect(() => {
     const element = extensionContext ? ref : document.documentElement;
     if (!element) return;
-    const family = appliedTypeface
-      ? `${activeTypefaceFamily(appliedTypeface)}, ${fallBackTypefaceString}`
-      : "system-ui, sans-serif";
+    const family = isDeviceTypeface
+      ? ""
+      : appliedTypeface
+        ? `${activeTypefaceFamily(appliedTypeface)}, ${fallBackTypefaceString}`
+        : "system-ui, sans-serif";
     element.style.setProperty("--fontFamily-sans-0", family);
     if (extensionContext) element.style.fontFamily = family;
   });
@@ -333,6 +352,8 @@
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
+  data-device-typeface={isDeviceTypeface ? "" : undefined}
+  data-extension-context={extensionContext}
   style:visibility={isAppReady && !hasRevealedApp ? "hidden" : undefined}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
@@ -342,10 +363,18 @@
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
   style:--app-shell-gap={appStyleTokens["--app-shell-gap"]}
-  style:--number-typeface={appliedTypeface && resolveNumberTypeface(appliedTypeface)}
+  style:--featured-print-typeface={DEFAULT_TYPEFACE}
+  style:--number-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : appliedTypeface && resolveNumberTypeface(appliedTypeface)}
   style:--number-grid-size={appliedTypeface && resolveNumberGridSize(appliedTypeface)}
-  style:--number-grid-typeface={appliedTypeface && resolveNumberGridTypeface(appliedTypeface)}
+  style:--number-grid-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : appliedTypeface && resolveNumberGridTypeface(appliedTypeface)}
 >
+  <svelte:element this={"style"} class="ph-no-capture">
+    {deviceTypefaceRule}
+  </svelte:element>
   <ColorLayer>
     {@render children?.()}
   </ColorLayer>
@@ -353,6 +382,17 @@
 </div>
 
 <style>
+  @media print {
+    [data-device-typeface] {
+      --fontFamily-sans-0: var(--featured-print-typeface), system-ui, sans-serif !important;
+      font-family: var(--fontFamily-sans-0) !important;
+    }
+
+    [data-app-style] :global([data-device-typeface-preview]) {
+      font-family: var(--featured-print-typeface), system-ui, sans-serif !important;
+    }
+  }
+
   :global([data-frame-palette]) {
     --colors-frame-ground: var(--colors-fbgs2);
   }
@@ -417,7 +457,7 @@
 
   /* TODO  - clipper case - the need for below typeface settings  */
 
-  #nthemeclipper {
+  #nthemeclipper:where([data-extension-context="focusplayer"], :not([data-device-typeface])) {
     font-family:
       Sen,
       Sen Variable,

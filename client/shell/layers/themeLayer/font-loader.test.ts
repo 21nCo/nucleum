@@ -29,6 +29,7 @@ function makeView(markup: string, startupWindow?: AbortSignal) {
 }
 
 beforeEach(async () => {
+  installFontLoader(async () => [{}]);
   vi.resetModules();
   fonts = await import("./font-loader");
 });
