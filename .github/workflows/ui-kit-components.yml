@@ -9,6 +9,8 @@ on:
     branches:
       - dev
       - main
+  merge_group:
+    types: [checks_requested]
   workflow_dispatch: {}
 
 concurrency:
@@ -17,8 +19,15 @@ concurrency:
 
 jobs:
   ui-kit-components:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'ui-kit-components (on Depot CI)' || 'ui-kit-components' }}
-    if: ${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    name: >-
+      ${{ vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+        && 'ui-kit-components (not for merging)' || 'ui-kit-components' }}
+    if: >-
+      ${{ !(vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
