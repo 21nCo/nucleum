@@ -187,8 +187,20 @@ In `remote` and `both` modes each regional Worker gets:
 - the `FileProcessingContainer` container and Durable Object, and the
   `FILEFN_PROCESSING_DATABASE_URL` Secrets Store binding
   (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`), a URL
-  with the exact lowercase `sslmode=verify-full`, `ssl=verify-full` or
-  `sslrootcert=system`.
+  with the exact lowercase `sslmode=verify-full` or `ssl=verify-full` and no
+  `sslrootcert`: the start check accepts `sslrootcert=system`, but without a
+  pinned authority PostgreSQL then refuses the connection;
+- on dev only, when the region's `AUTHFN_<REGION>_ROOT_CA_PEM` variable is set
+  on the `dev` GitHub environment, that certificate authority as the
+  `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` var, with
+  `FILEFN_PROCESSING_DEPLOY_ENVIRONMENT=dev`. The container then checks the
+  database certificate against exactly that authority and the name
+  `localhost`, whatever TLS mode the URL names. Without it the rule above
+  applies on dev too. Pre and live never render it, and a Worker that has it
+  without the dev marker refuses to start the container. The FileFn tables are
+  in the region's DataFn database, which on dev runs on the same Postgres
+  instance as its account database, so `AUTHFN_<REGION>_ROOT_CA_PEM` and
+  `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
 Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base

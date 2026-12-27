@@ -3,7 +3,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { applyCloudflareCredentialAliases } from '../../../tools/cloudflare/credential-aliases.mjs';
-import { missingHyperdriveIds, missingSecretsStoreId, renderWranglerConfig } from './wrangler-config.mjs';
+import { missingHyperdriveIds, missingSecretsStoreId, regionVariable, renderWranglerConfig } from './wrangler-config.mjs';
 
 const serviceRoot = path.resolve(import.meta.dirname, '..');
 const config = JSON.parse(fs.readFileSync(path.join(serviceRoot, 'config/environments.json'), 'utf8'));
@@ -141,10 +141,6 @@ function migrateRegionalDatabase(region, { prefix, script, urlEnv }) {
     [`${prefix}_DEPLOY_ENVIRONMENT`]: environment,
     [`${prefix}_DEV_ROOT_CA_PEM`]: environment === 'dev' ? process.env[rootCaVariable] ?? '' : ''
   });
-}
-
-function regionVariable(prefix, region, suffix) {
-  return `${prefix}_${region}_${suffix}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 }
 
 function run(command, args, env = {}) {
