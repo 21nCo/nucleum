@@ -502,7 +502,7 @@
   * Adds support for typefaces that has noise when the numbers are arranged in a grid like in Calendar view or date picker.
   */
   :global(.number-grid-size) {
-    font-size: var(--number-grid-size, 1) !important;
+    font-size: var(--number-grid-size, 0.9rem) !important;
     font-family: var(
       --number-grid-typeface,
       var(--number-grid-fallback-typeface)
