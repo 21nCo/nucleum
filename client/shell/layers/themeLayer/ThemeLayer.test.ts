@@ -1,0 +1,206 @@
+import "../../../../tests/fixtures/match-media";
+import { render } from "@testing-library/svelte";
+import { tick } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Theme } from "@21n/theme/appearance.type";
+import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
+import { prepareTypeface } from "./font-loader";
+import ThemeLayer from "./ThemeLayer.svelte";
+
+const { appLoadingState, appearance, preferences, view } = await vi.hoisted(async () => {
+  const { writable } = await import("svelte/store");
+  const { default: schemes } = await import("@21n/theme/colorschemes.json");
+  return {
+    appLoadingState: writable({ isBaseLoaded: true, isLocalLoaded: true }),
+    appearance: writable<{ theme?: Theme; colorScheme: (typeof schemes)[number] }>({
+      colorScheme: schemes[0]
+    }),
+    preferences: writable({
+      appearance: { typeface: "Sora", darkTypeface: "Lexend" }
+    }),
+    view: writable({ scale: 0, isPortrait: false })
+  };
+});
+
+vi.mock("@nucleum/shared-state/app-context/app.store", () => ({
+  appLoadingState
+}));
+
+vi.mock("@nucleum/shared-state/appearance/appearance.store", () => ({
+  default: {
+    subscribe: appearance.subscribe,
+    setSystemTheme: (isDark: boolean) =>
+      setTheme(isDark ? Theme.DARK : Theme.LIGHT)
+  },
+  fallBackTypefaceString: "sans-serif"
+}));
+
+vi.mock("@nucleum/shared-state/preferences/user-preferences.store", () => ({
+  userPreferences: { subscribe: preferences.subscribe }
+}));
+
+vi.mock("@21n/ui/environment/view.store", () => ({ default: view }));
+
+vi.mock("@21n/fonts", () => ({}));
+vi.mock("@21n/fonts/styles.css", () => ({}));
+vi.mock("@fontsource-variable/hanken-grotesk", () => ({}));
+vi.mock("@fontsource-variable/sen", () => ({}));
+
+vi.mock("./font-loader", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./font-loader")>(),
+  prepareTypeface: vi.fn()
+}));
+
+const fallback = "system-ui, sans-serif";
+
+function setTheme(theme: Theme) {
+  appearance.update((state) => ({ ...state, theme }));
+}
+
+function pendingTypeface() {
+  let resolve!: (ready: boolean) => void;
+  const promise = new Promise<boolean>((done) => {
+    resolve = done;
+  });
+  vi.mocked(prepareTypeface).mockReturnValueOnce(promise);
+  return resolve;
+}
+
+function appFont() {
+  return document.documentElement.style.getPropertyValue("--fontFamily-sans-0");
+}
+
+async function renderTheme() {
+  const { container } = render(ThemeLayer);
+  await tick();
+  return container.querySelector<HTMLElement>("#ntheme")!;
+}
+
+describe("app typeface loading", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
+    setTheme(Theme.LIGHT);
+    preferences.set({ appearance: { typeface: "Sora", darkTypeface: "Lexend" } });
+    vi.mocked(prepareTypeface).mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.documentElement.style.removeProperty("--fontFamily-sans-0");
+    document.documentElement.style.removeProperty("font-size");
+  });
+
+  it("waits for the saved font at the first app view if the bootstrap font was already applied", async () => {
+    appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
+    const finish = pendingTypeface();
+    const theme = await renderTheme();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Sora, sans-serif");
+
+    setTheme(Theme.DARK);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
+    await vi.advanceTimersByTimeAsync(299);
+    expect(getComputedStyle(theme).visibility).toBe("hidden");
+    finish(true);
+    await tick();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Lexend, sans-serif");
+  });
+
+  it("prepares the bundled default only when the app is ready to show it", async () => {
+    preferences.set({
+      appearance: { typeface: DEFAULT_TYPEFACE, darkTypeface: DEFAULT_TYPEFACE }
+    });
+    appLoadingState.set({ isBaseLoaded: false, isLocalLoaded: false });
+    vi.mocked(prepareTypeface).mockResolvedValue(true);
+    const theme = await renderTheme();
+    expect(appFont()).toBe(`${DEFAULT_TYPEFACE}, sans-serif`);
+    expect(prepareTypeface).not.toHaveBeenCalled();
+
+    appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(prepareTypeface).toHaveBeenCalledOnce();
+    expect(appFont()).toBe(`${DEFAULT_TYPEFACE}, sans-serif`);
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+  });
+
+  it("shows the startup fallback after 300 ms and applies a later successful download", async () => {
+    const finish = pendingTypeface();
+    const theme = await renderTheme();
+
+    await vi.advanceTimersByTimeAsync(299);
+    expect(getComputedStyle(theme).visibility).toBe("hidden");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe(fallback);
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(prepareTypeface).toHaveBeenCalledExactlyOnceWith(
+      "Sora",
+      expect.any(AbortSignal),
+      expect.any(Function),
+      true
+    );
+    finish(true);
+    await tick();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Sora, sans-serif");
+  });
+
+  it.each([
+    ["theme", () => setTheme(Theme.DARK)],
+    ["typeface", () => preferences.set({
+      appearance: { typeface: "Lexend", darkTypeface: "Lexend" }
+    })]
+  ])("keeps the app and its current font visible during a slow %s change", async (_, change) => {
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
+    const finish = pendingTypeface();
+    const theme = await renderTheme();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Sora, sans-serif");
+
+    change();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(prepareTypeface).toHaveBeenLastCalledWith(
+      "Lexend",
+      expect.any(AbortSignal),
+      expect.any(Function),
+      true
+    );
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Sora, sans-serif");
+
+    finish(true);
+    await tick();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe("Lexend, sans-serif");
+  });
+
+  it("uses the fallback when the new typeface fails", async () => {
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
+    const finish = pendingTypeface();
+    const theme = await renderTheme();
+    expect(appFont()).toBe("Sora, sans-serif");
+
+    setTheme(Theme.DARK);
+    await tick();
+    finish(false);
+    await tick();
+    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(appFont()).toBe(fallback);
+  });
+
+  it("applies the still-selected typeface after a retry succeeds", async () => {
+    vi.mocked(prepareTypeface).mockResolvedValueOnce(false);
+    await renderTheme();
+    expect(appFont()).toBe(fallback);
+
+    vi.mocked(prepareTypeface).mock.lastCall?.[2]?.();
+    await tick();
+    expect(appFont()).toBe("Sora, sans-serif");
+  });
+});
