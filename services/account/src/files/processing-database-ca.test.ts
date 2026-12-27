@@ -70,7 +70,10 @@ function reasons(error: unknown): string {
 }
 
 const REFUSED: Array<[string, string | null, string, RegExp]> = [
-  ['a certificate of another authority', 'localhost', 'other', /SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_SIGNATURE_FAILURE/],
+  [
+    'a certificate of another authority', 'localhost', 'other',
+    /SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|CERT_SIGNATURE_FAILURE/
+  ],
   ['a certificate for another name', 'renamed', 'pinned', /ERR_TLS_CERT_ALTNAME_INVALID/],
   ['a connection without TLS', null, 'pinned', /ERR_SSL|ECONNRESET|CONNECTION_CLOSED/]
 ];
@@ -88,7 +91,8 @@ function startupMessage(...fields: Array<number | string>) {
 }
 
 const SSL_REQUEST = startupMessage(80877103);
-const STARTUP = startupMessage(196608, 'application_name\0split\0\0');
+const PROTOCOL_VERSION = 196608;
+const STARTUP = startupMessage(PROTOCOL_VERSION, 'application_name\0split\0\0');
 const MAX_STARTUP_LENGTH = 10_000;
 const REACHED = 'handshake server reached';
 
@@ -114,36 +118,41 @@ function onceMessage(socket: EventEmitter, receive: (message: Buffer) => void) {
 /**
  * A server that speaks only the start of the Postgres protocol: it answers the
  * TLS request (`S` with a certificate, `N` without) and then ends any session
- * whose startup message arrives with the error `REACHED`. `startups` holds the
- * parameter names and values of each startup message.
+ * whose startup message arrives with the error `REACHED`. A startup message that
+ * comes without a TLS request is recorded as a plaintext session. `startups`
+ * holds the parameter names and values of each startup message.
  */
 async function startHandshakeServer(certificate: Certificate | null) {
   const sessions: Array<'tls' | 'plaintext'> = [];
   const startups: string[][] = [];
-  const answer = (socket: Socket, kind: 'tls' | 'plaintext') =>
-    onceMessage(socket, (data) => {
-      if (data.length < 8 || data.readInt32BE(4) !== 196608) {
-        socket.destroy();
-        return;
-      }
-      sessions.push(kind);
-      startups.push(data.toString('utf8', 8).split('\0'));
-      const fields = Buffer.from(`SFATAL\0C28000\0M${REACHED}\0\0`);
-      const header = Buffer.from([0x45, 0, 0, 0, 0]);
-      header.writeInt32BE(fields.length + 4, 1);
-      socket.end(Buffer.concat([header, fields]));
-    });
+  const isStartup = (message: Buffer) => message.length >= 8 && message.readInt32BE(4) === PROTOCOL_VERSION;
+  const answer = (socket: Socket, kind: 'tls' | 'plaintext', message: Buffer) => {
+    if (!isStartup(message)) {
+      socket.destroy();
+      return;
+    }
+    sessions.push(kind);
+    startups.push(message.toString('utf8', 8).split('\0'));
+    const fields = Buffer.from(`SFATAL\0C28000\0M${REACHED}\0\0`);
+    const header = Buffer.from([0x45, 0, 0, 0, 0]);
+    header.writeInt32BE(fields.length + 4, 1);
+    socket.end(Buffer.concat([header, fields]));
+  };
   const server: Server = createServer((socket) => {
     socket.on('error', () => undefined);
-    onceMessage(socket, () => {
+    onceMessage(socket, (first) => {
+      if (isStartup(first)) {
+        answer(socket, 'plaintext', first);
+        return;
+      }
       if (!certificate) {
+        onceMessage(socket, (message) => answer(socket, 'plaintext', message));
         socket.write('N');
-        answer(socket, 'plaintext');
         return;
       }
       const secure = new TLSSocket(socket, { isServer: true, secureContext: createSecureContext(certificate) });
       secure.on('error', () => undefined);
-      answer(secure, 'tls');
+      onceMessage(secure, (message) => answer(secure, 'tls', message));
       socket.write('S');
     });
   });
@@ -184,6 +193,22 @@ describe('pinned database authority: TLS handshake', () => {
     expect(Buffer.concat(replies).toString()).toContain(REACHED);
     expect(server.startups).toEqual([['application_name', 'split', '', '']]);
   });
+
+  it.each([['without', null], ['with', 'localhost']])(
+    'records a plaintext startup message without a TLS request on a server %s a certificate',
+    async (_label, certificate) => {
+      const server = await startHandshakeServer(certificate ? certificates[certificate] : null);
+      const client = connect(Number(new URL(server.url).port), '127.0.0.1');
+      const replies: Buffer[] = [];
+      client.on('data', (reply) => replies.push(reply));
+      const closed = once(client, 'close');
+      client.write(STARTUP);
+      await closed;
+      await server.close();
+      expect(Buffer.concat(replies).toString()).toContain(REACHED);
+      expect(server.sessions).toEqual(['plaintext']);
+    }
+  );
 
   it('sends its startup message over TLS to a localhost certificate of the pinned authority', async () => {
     const server = await startHandshakeServer(certificates.localhost);
