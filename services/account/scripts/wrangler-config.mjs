@@ -143,6 +143,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
       cookie: { domain: cookieDomain(envConfig, domain) }
     }))
   );
+  const totpEnrollment = totpEnrollmentSettings(config, environment);
   const corsOrigins = webOrigins(config, environment, envConfig, options);
   const oauthReturnTo = [...corsOrigins, ...(config.nativeOAuthSchemes ?? [])];
   const oauthRedirectUris = ['google', 'apple'].map((provider) => [
@@ -169,6 +170,8 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('AUTHFN_CACHE_PREFIX', envConfig.cachePrefix),
     kv('AUTHFN_COOKIE_PREFIX', envConfig.cookiePrefix ?? config.cookiePrefix),
     kv('AUTHFN_COOKIE_SECURE', 'true'),
+    kv('AUTHFN_TOTP_ENROLLMENT_OPEN', String(totpEnrollment.open)),
+    kv('AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS', totpEnrollment.testAccountIds.join(',')),
     kv('ACCOUNT_LATENCY_DEBUG', String(envConfig.latencyDebug === true)),
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
@@ -190,6 +193,11 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   }
   const processingMode = fileProcessingMode(config, environment);
   lines.push(kv('FILEFN_PROCESSING_MODE', processingMode));
+  const databaseRootCa = processingMode === 'local' ? undefined : fileProcessingDatabaseRootCa(environment, regionId);
+  if (databaseRootCa) {
+    lines.push(kv('FILEFN_PROCESSING_DEPLOY_ENVIRONMENT', environment));
+    lines.push(kv('FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM', databaseRootCa));
+  }
 
   for (const [provider, redirectUris] of oauthRedirectUris) {
     lines.push(kv(`${provider.toUpperCase()}_OAUTH_REDIRECT_URIS`, redirectUris));
@@ -290,6 +298,26 @@ export function fileProcessingMode(config, environment) {
   return mode;
 }
 
+/**
+ * The settings for who may enroll an authenticator in an environment: everyone when
+ * `totpEnrollmentOpen` is true, otherwise only the accounts whose IDs
+ * `totpEnrollmentTestAccountIds` lists. They are only rendered as Worker variables
+ * and do not restrict enrollment until TIDY-999 enforces them. Unset settings mean
+ * restricted with no test accounts. Any other `totpEnrollmentOpen` value throws,
+ * and so does an entry that is not a plain account ID, such as an email address.
+ */
+export function totpEnrollmentSettings(config, environment) {
+  const { totpEnrollmentOpen: open = false, totpEnrollmentTestAccountIds: testAccountIds = [] } =
+    readEnvironment(config, environment);
+  if (typeof open !== 'boolean') {
+    throw new Error(`${environment}: totpEnrollmentOpen must be true or false, got ${JSON.stringify(open)}`);
+  }
+  if (!Array.isArray(testAccountIds) || !testAccountIds.every((id) => typeof id === 'string' && /^[\w-]+$/.test(id))) {
+    throw new Error(`${environment}: totpEnrollmentTestAccountIds must be a list of account IDs`);
+  }
+  return { open, testAccountIds };
+}
+
 /** Names of a region's processing queue and its dead-letter queue. */
 export function fileProcessingQueueNames(config, environment, regionId) {
   const queue = `${workerName(config, environment, regionId)}-file-processing`;
@@ -353,6 +381,22 @@ function renderFileProcessing(config, environment, regionId, wranglerEnv) {
  */
 export function fileProcessingDatabaseSecretName(environment, regionId) {
   return `NUCLEUS_ACCOUNT_${environment}_${regionId}_FILEFN_PROCESSING_DATABASE_URL`.toUpperCase();
+}
+
+/**
+ * The certificate authority pinned for a dev region's Postgres instance, which
+ * holds both its account and its DataFn database, with the FileFn tables
+ * (`AUTHFN_<REGION>_ROOT_CA_PEM`, which the dev migrations use too), or
+ * undefined when it is unset or the environment is not `dev`.
+ */
+function fileProcessingDatabaseRootCa(environment, regionId) {
+  if (environment !== 'dev') return undefined;
+  return process.env[regionVariable('AUTHFN', regionId, 'ROOT_CA_PEM')]?.trim() || undefined;
+}
+
+/** The deploy variable that holds a region's database setting, such as `AUTHFN_INSOUTH_DATABASE_URL`. */
+export function regionVariable(prefix, region, suffix) {
+  return `${prefix}_${region}_${suffix}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 }
 
 /**

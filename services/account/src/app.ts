@@ -46,10 +46,13 @@ import { sendAccountDebugLog } from "./debug-sink.js";
 import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
 import type { KvIdentityCheck, SyncServer } from "./datafn/server.js";
+import type { AppScopeWhere } from "./datafn/app-scopes.js";
+import { findScopedRows } from "./datafn/scope-reads.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
   createFileDeletionEvents,
+  drainFileDeletionEvents,
   type FileDeletionCascade,
   type FileDeletionRetryResult
 } from "./datafn/file-deletions.js";
@@ -180,6 +183,8 @@ export interface AccountServices {
    * it does nothing.
    */
   retryFileDeletions: (options?: { limit?: number }) => Promise<FileDeletionRetryResult>;
+  /** Runs due DataFn file deletion events when commit mode is enabled. */
+  drainFileDeletionEvents: () => Promise<void>;
   /**
    * Runs the due purges of deleted accounts in this region: their DataFn
    * data, change log and search entries, and their FileFn files. Account
@@ -233,7 +238,7 @@ export interface SyncTransactionReads {
   read: SyncRecordReader;
   find(
     model: string,
-    where: readonly { field: string; operator: "eq" | "in"; value: unknown }[],
+    where: readonly AppScopeWhere[],
     namespace: string
   ): Promise<Record<string, unknown>[]>;
 }
@@ -257,12 +262,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
         where: [{ field: "id", operator: "eq", value: id }],
         namespace
       }),
-    find: (model, where, namespace) =>
-      scoped.findMany<Record<string, unknown>>({
-        model,
-        where: where.map((clause) => ({ ...clause })),
-        namespace
-      })
+    find: (model, where, namespace) => findScopedRows(scoped, model, where, namespace)
   };
 }
 
@@ -399,12 +399,15 @@ export function buildAccountServices(
     return billFn;
   };
   const createFileDeletions = (
-    syncDatabase: Adapter
+    syncDatabase: Adapter,
+    deletionSecrets?: readonly string[]
   ): FileDeletionCascade | undefined =>
     infra.files
       ? createFileDeletionCascade({
           database: syncDatabase,
           getFileFn,
+          drainEvents: deletionSecrets && ((limit) =>
+            runFileDeletionEvents(syncDatabase, deletionSecrets, limit)),
           runtime: infra.files.runtime,
           onError: (error, context) => {
             infra.logger.error("nucleus account file deletion failed", {
@@ -414,6 +417,13 @@ export function buildAccountServices(
           }
         })
       : undefined;
+  const runFileDeletionEvents = async (database: Adapter, secret: readonly string[], limit?: number) => {
+    const result = await drainFileDeletionEvents({ database, secret, getFileFn, limit });
+    if (result.claimed || result.rejected || result.stalled) {
+      infra.logger.info("nucleus account file deletion events drained", { ...result });
+    }
+    return result;
+  };
   let syncServer: Promise<SyncServer> | undefined;
   let syncSearchProvider: SearchProvider | undefined;
   let readSyncDatabase: SyncTransactionReads | undefined;
@@ -439,7 +449,7 @@ export function buildAccountServices(
           searchProvider: syncSearchProvider,
           rateLimit: integrations.syncRateLimit,
           resolveClientIp: deployment.resolveClientIp,
-          fileDeletions: createFileDeletions(syncDatabase),
+          fileDeletions: createFileDeletions(syncDatabase, deletionSecrets),
           fileDeletionEvents: deletionSecrets && createFileDeletionEvents(deletionSecrets),
           accountExists,
           kvIdentity: infra.syncKvIdentity
@@ -508,6 +518,10 @@ export function buildAccountServices(
     getFileFn,
     getBillFn,
     retryFileDeletions,
+    drainFileDeletionEvents: async () => {
+      const secret = infra.files?.commitDeletionSecrets?.();
+      if (secret) await runFileDeletionEvents(await resolveSyncDatabase(infra.syncDatabase), secret);
+    },
     runAccountPurges: (options) => accountPurges.runDue(options),
     getSyncSearchIndex: () =>
       syncSearchProvider

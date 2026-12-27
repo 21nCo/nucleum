@@ -187,8 +187,20 @@ In `remote` and `both` modes each regional Worker gets:
 - the `FileProcessingContainer` container and Durable Object, and the
   `FILEFN_PROCESSING_DATABASE_URL` Secrets Store binding
   (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`), a URL
-  with the exact lowercase `sslmode=verify-full`, `ssl=verify-full` or
-  `sslrootcert=system`.
+  with the exact lowercase `sslmode=verify-full` or `ssl=verify-full` and no
+  `sslrootcert`: the start check accepts `sslrootcert=system`, but without a
+  pinned authority PostgreSQL then refuses the connection;
+- on dev only, when the region's `AUTHFN_<REGION>_ROOT_CA_PEM` variable is set
+  on the `dev` GitHub environment, that certificate authority as the
+  `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` var, with
+  `FILEFN_PROCESSING_DEPLOY_ENVIRONMENT=dev`. The container then checks the
+  database certificate against exactly that authority and the name
+  `localhost`, whatever TLS mode the URL names. Without it the rule above
+  applies on dev too. Pre and live never render it, and a Worker that has it
+  without the dev marker refuses to start the container. The FileFn tables are
+  in the region's DataFn database, which on dev runs on the same Postgres
+  instance as its account database, so `AUTHFN_<REGION>_ROOT_CA_PEM` and
+  `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
 Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base
@@ -213,9 +225,16 @@ event in `__datafn_commit_events` in the deletion's own transaction, sealed
 with `DATAFN_COMMIT_EVENT_SECRET` (at least 32 characters; a comma-separated
 list rotates, the first entry sealing new events). Only one producer runs at a
 time, and rows already in `account_file_deletions` are retried in both modes.
-Keep every shared environment on `request` until the commit event drain
-(TIDY-681) and the pending row migration (TIDY-682) ship: until then, `commit`
-events only accumulate. The Worker reads the secret only in `commit` mode.
+In `commit` mode, the hourly cron and throttled request sweep drain due events
+and delete unreferenced files the account owns, so keep every shared environment
+on `request` until the pending row migration (TIDY-682) ships and
+[TIDY-1202](https://linear.app/21n/issue/TIDY-1202),
+[FILE-204](https://linear.app/21n/issue/FILE-204), the FileFn upgrade
+([TIDY-800](https://linear.app/21n/issue/TIDY-800)), and the removal of
+left-behind copies ([TIDY-1195](https://linear.app/21n/issue/TIDY-1195)) are
+done. The pinned FileFn version (`@filefn/server` 0.6.0) keeps no record of a
+copy that an interrupted removal left behind or that storage refused to remove.
+The Worker reads the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
 `commit` stores one event for the last file and one for each other file an

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
 
@@ -15,7 +16,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   class="flex items-center justify-center gap-1 hover:bg-bgs2 px-4 h-full"
   {onclick}
 >
@@ -24,4 +25,4 @@
     {label}:
     {value}
   </span>
-</button>
+</UnstyledButton>

@@ -1,6 +1,6 @@
-import { render } from "@testing-library/svelte";
+import { fireEvent, render } from "@testing-library/svelte";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { INode } from "@nucleum/features/memory/node/node.type";
 import NodeThumbnailWebLink from "./NodeThumbnailWebLink.svelte";
@@ -36,5 +36,25 @@ describe("NodeThumbnailWebLink", () => {
       props: { item: webLink("example.com/article") }
     });
     expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.com/article");
+  });
+
+  it("puts the link in no button and keeps its click from the thumbnail around it", async () => {
+    const { container } = render(NodeThumbnailWebLink, {
+      props: { item: webLink("https://example.com/article") }
+    });
+    const onOuterClick = vi.fn();
+    document.body.addEventListener("click", onOuterClick);
+    try {
+      const anchor = container.querySelector("a") as HTMLAnchorElement;
+      anchor.addEventListener("click", (event) => event.preventDefault());
+      const icon = anchor.firstElementChild as Element;
+
+      expect(anchor.closest("button")).toBeNull();
+      expect(icon).not.toBeNull();
+      await fireEvent.click(icon);
+    } finally {
+      document.body.removeEventListener("click", onOuterClick);
+    }
+    expect(onOuterClick).not.toHaveBeenCalled();
   });
 });

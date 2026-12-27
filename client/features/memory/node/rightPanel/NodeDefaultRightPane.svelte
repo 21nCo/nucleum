@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onDestroy, untrack } from "svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { cn } from "@21n/ui/environment/presentation";
@@ -197,7 +199,7 @@
     onAction={expandSideNote}
     testId="overview-side-note"
   >
-    <button
+    <UnstyledButton
       type="button"
       class={cn(
         "flex w-full max-h-64 overflow-y-auto text-left",
@@ -208,10 +210,10 @@
               isBesideContent ? "bg-bgs2" : "bg-bgs1"
             ]
       )}
-      use:focusById={notesInputId}
+      {@attach fromAction(focusById, () => notesInputId)}
     >
       {@render sideNoteInput("Write a side note…")}
-    </button>
+    </UnstyledButton>
   </OverviewSection>
 {/snippet}
 
