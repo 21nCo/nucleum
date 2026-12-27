@@ -125,10 +125,12 @@
         "  " +
         $appearance.colorScheme.tailwindSelector}
     />
-    <DebugInfoItem
-      label="Typeface"
-      value={$userPreferences?.appearance?.typeface}
-    />
+    <div class="ph-no-capture ph-mask">
+      <DebugInfoItem
+        label="Typeface"
+        value={$userPreferences?.appearance?.typeface}
+      />
+    </div>
     <DebugInfoItem label="Portrait mode" value={$view.isPortrait} />
     <DebugInfoItem
       label="Storage quota"
