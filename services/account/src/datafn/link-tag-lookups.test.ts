@@ -23,8 +23,9 @@ const unrelatedLinks = Array.from({ length: 1_000 }, (_, index) => [
 
 function matches(row: Row, clause: AppScopeWhere): boolean {
   const stored = row[clause.field];
-  if (clause.operator === 'eq') return stored === clause.value;
-  if (clause.operator === 'in') return (clause.value as unknown[]).includes(stored);
+  if (clause.operator !== 'names_any') {
+    return clause.operator === 'eq' ? stored === clause.value : (clause.value as unknown[]).includes(stored);
+  }
   if (typeof stored === 'string') return ['\\', ...clause.value].some((name) => stored.includes(name));
   return Array.isArray(stored) && stored.some((entry) => clause.value.includes(entry));
 }
