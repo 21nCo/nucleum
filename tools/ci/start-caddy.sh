@@ -6,6 +6,8 @@
 # which blocks a listener on all addresses (https://github.com/actions/runner-images/issues/15496).
 # The Caddyfile must not have a global options block of its own.
 # It lists listeners with ss, not scanListenerState of @devfn/ports 0.2.4: that runs lsof without +c, which cuts process names to 9 characters, and lists nothing where lsof is missing.
+# Using it would need an lsof install and a second lookup of each name by pid, on a path where the start has already failed.
+# Replace ss once DEV-182 closes that gap in the package.
 
 CADDY_CONFIG=$(cat "$1") || {
   echo "The Caddyfile $1 could not be read, so Caddy was not started."
