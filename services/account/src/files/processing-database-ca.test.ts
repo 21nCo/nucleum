@@ -1,10 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout } from 'node:timers/promises';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -82,6 +81,14 @@ function int32(value: number) {
   return bytes;
 }
 
+/** A Postgres startup-phase message: its length header, then `fields`. */
+function startupMessage(...fields: Array<number | string>) {
+  const body = Buffer.concat(fields.map((field) => (typeof field === 'string' ? Buffer.from(field) : int32(field))));
+  return Buffer.concat([int32(body.length + 4), body]);
+}
+
+const SSL_REQUEST = startupMessage(80877103);
+const STARTUP = startupMessage(196608, 'application_name\0split\0\0');
 const MAX_STARTUP_LENGTH = 10_000;
 const REACHED = 'handshake server reached';
 
@@ -91,7 +98,7 @@ const REACHED = 'handshake server reached';
  * A length above PostgreSQL's own limit, such as the start of a TLS hello, is no
  * startup message; what has arrived is passed on at once.
  */
-function onceMessage(socket: Socket, receive: (message: Buffer) => void) {
+function onceMessage(socket: EventEmitter, receive: (message: Buffer) => void) {
   let received = Buffer.alloc(0);
   const collect = (chunk: Buffer) => {
     received = Buffer.concat([received, chunk]);
@@ -151,21 +158,27 @@ async function startHandshakeServer(certificate: Certificate | null) {
 }
 
 describe('pinned database authority: TLS handshake', () => {
-  it('reads a startup message that arrives one byte at a time', async () => {
+  it.each([['TLS request', SSL_REQUEST], ['startup message', STARTUP]])('reads a %s that arrives one byte at a time', (_label, message) => {
+    const socket = new EventEmitter();
+    const receive = vi.fn();
+    onceMessage(socket, receive);
+    for (const byte of message.subarray(0, -1)) socket.emit('data', Buffer.from([byte]));
+    expect(receive).not.toHaveBeenCalled();
+    socket.emit('data', message.subarray(-1));
+    expect(receive.mock.calls).toEqual([[message]]);
+    expect(socket.listenerCount('data')).toBe(0);
+  });
+
+  it('answers a TLS request without a certificate and then reads the startup message', async () => {
     const server = await startHandshakeServer(null);
-    const client = connect(Number(new URL(server.url).port), '127.0.0.1').setNoDelay(true);
+    const client = connect(Number(new URL(server.url).port), '127.0.0.1');
     const replies: Buffer[] = [];
     client.on('data', (reply) => replies.push(reply));
     const closed = once(client, 'close');
-    const sendSlowly = async (...fields: Array<number | string>) => {
-      const body = Buffer.concat(fields.map((field) => (typeof field === 'string' ? Buffer.from(field) : int32(field))));
-      for (const byte of Buffer.concat([int32(body.length + 4), body])) {
-        client.write(Buffer.from([byte]));
-        await setTimeout(2);
-      }
-    };
-    await sendSlowly(80877103);
-    await sendSlowly(196608, 'application_name\0split\0\0');
+    const answered = once(client, 'data');
+    client.write(SSL_REQUEST);
+    expect(String((await answered)[0])).toBe('N');
+    client.write(STARTUP);
     await closed;
     await server.close();
     expect(Buffer.concat(replies).toString()).toContain(REACHED);
