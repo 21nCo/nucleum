@@ -15,29 +15,20 @@ import {
 import SpaceWallCard from "@nucleum/features/spaces/wall/SpaceWallCard.svelte";
 import SpaceWallGroup from "@nucleum/features/spaces/wall/SpaceWallGroup.svelte";
 
+/** Stands in for the parts of a wall these tests do not look at. */
+const emptyComponent = vi.hoisted(() => ({ default: () => {} }));
+
 vi.mock("@nucleum/datafn/datafn.store", async () =>
   (
     await import("@nucleum/features/spaces/space-nav-item.test.setup")
   ).createSpaceNavItemDatafnStub()
 );
-vi.mock("@nucleum/features/spaces/wall/SpaceWallGrid.svelte", () => ({
-  default: () => {}
-}));
-vi.mock("@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte", () => ({
-  default: () => {}
-}));
-vi.mock("@nucleum/features/focus/goals/thumbnail/GoalThumbnail.svelte", () => ({
-  default: () => {}
-}));
-vi.mock("@nucleum/features/memory/node/thumbnail/NodeThumbnail.svelte", () => ({
-  default: () => {}
-}));
-vi.mock("@nucleum/features/spaces/thumbnail/SpaceThumbnail.svelte", () => ({
-  default: () => {}
-}));
-vi.mock("@nucleum/features/spaces/wall/SpaceWallPageCard.svelte", () => ({
-  default: () => {}
-}));
+vi.mock("@nucleum/features/spaces/wall/SpaceWallGrid.svelte", () => emptyComponent);
+vi.mock("@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte", () => emptyComponent);
+vi.mock("@nucleum/features/focus/goals/thumbnail/GoalThumbnail.svelte", () => emptyComponent);
+vi.mock("@nucleum/features/memory/node/thumbnail/NodeThumbnail.svelte", () => emptyComponent);
+vi.mock("@nucleum/features/spaces/thumbnail/SpaceThumbnail.svelte", () => emptyComponent);
+vi.mock("@nucleum/features/spaces/wall/SpaceWallPageCard.svelte", () => emptyComponent);
 
 afterEach(() => {
   vi.useRealTimers();
