@@ -68,13 +68,9 @@ export function tooltip(
   node: HTMLElement,
   params: TooltipParams
 ): TooltipReturn {
-  const isTouchDevice = detectTouchDevice();
-  if (isTouchDevice || "ontouchstart" in window) {
-    return {
-      update: () => {},
-      destroy: () => {}
-    };
-  }
+  const isTouchDevice = detectTouchDevice() || "ontouchstart" in window;
+  const enterEvent = isTouchDevice ? "pointerenter" : "mouseenter";
+  const leaveEvent = isTouchDevice ? "pointerleave" : "mouseleave";
 
   let tooltipElement: HTMLDivElement | null = null;
   let showTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -249,7 +245,12 @@ export function tooltip(
     if (tooltipElement) tooltipElement.style.opacity = "0";
   }
 
-  function onMouseEnter(): void {
+  /**
+   * Touch devices send mouse events after a tap too, so there only an actual
+   * mouse, named by the pointer event, shows the tooltip.
+   */
+  function onMouseEnter(event: Event): void {
+    if (isTouchDevice && (event as PointerEvent).pointerType !== "mouse") return;
     createTooltip();
     if (!tooltipElement) return;
     const token = hoverToken;
@@ -268,8 +269,8 @@ export function tooltip(
     removeTooltip();
   }
 
-  node.addEventListener("mouseenter", onMouseEnter);
-  node.addEventListener("mouseleave", onMouseLeave);
+  node.addEventListener(enterEvent, onMouseEnter);
+  node.addEventListener(leaveEvent, onMouseLeave);
 
   return {
     update(newParams: TooltipParams): void {
@@ -302,8 +303,8 @@ export function tooltip(
       }
     },
     destroy(): void {
-      node.removeEventListener("mouseenter", onMouseEnter);
-      node.removeEventListener("mouseleave", onMouseLeave);
+      node.removeEventListener(enterEvent, onMouseEnter);
+      node.removeEventListener(leaveEvent, onMouseLeave);
       removeTooltip();
     }
   };

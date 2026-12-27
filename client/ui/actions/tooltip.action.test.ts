@@ -184,4 +184,31 @@ describe("client/ui/actions/popover.action tooltip", () => {
 
     action.destroy();
   });
+
+  it("shows on a touch device for a mouse, not for a tap", () => {
+    (window as unknown as Record<string, unknown>).ontouchstart = null;
+    const docTooltips = document.createElement("div");
+    docTooltips.id = "tooltips";
+    const trigger = document.createElement("button");
+    document.body.append(trigger, docTooltips);
+    const point = (type: string, pointerType: string) =>
+      trigger.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+
+    const action = tooltip(trigger, { text: "Example space" });
+
+    point("pointerenter", "touch");
+    trigger.dispatchEvent(new MouseEvent("mouseenter"));
+    expect(docTooltips.querySelector(".tooltip")).toBeNull();
+
+    point("pointerenter", "mouse");
+    expect(docTooltips.querySelector(".tooltip")?.textContent).toBe(
+      "Example space"
+    );
+    point("pointerleave", "mouse");
+    expect(docTooltips.querySelector(".tooltip")).toBeNull();
+
+    point("pointerenter", "mouse");
+    action.destroy();
+    expect(docTooltips.querySelector(".tooltip")).toBeNull();
+  });
 });

@@ -47,4 +47,20 @@ describe("LeftNavSettingsPopover", () => {
     expect([note.checked, task.checked]).toEqual([false, true]);
     expect(mocks.setUserMenuItems).toHaveBeenCalledTimes(2);
   });
+
+  it("keeps each pin switch out of other controls and in its row's only label", async () => {
+    const { getAllByTestId } = render(LeftNavSettingsPopover);
+    const rows = getAllByTestId("leftnav-pin-resource");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const box = row.querySelector("input") as HTMLInputElement;
+      expect(box.closest("button, [role=button]")).toBeNull();
+      const labels = row.querySelectorAll("label");
+      expect(labels).toHaveLength(1);
+      const before = box.checked;
+      await fireEvent.click(labels[0]);
+      expect(box.checked).toBe(!before);
+    }
+    expect(mocks.setUserMenuItems).toHaveBeenCalledTimes(2);
+  });
 });

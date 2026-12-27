@@ -4,6 +4,7 @@
   import { InputStyle, type InputLabel } from "@21n/ui/elements/input/input.type";
   import { cn } from "@21n/ui/environment/presentation";
   import FormControlLabel from "@21n/ui/elements/text/formLabel/FormControlLabel.svelte";
+  import FormControlLabelWrapper from "@21n/ui/elements/text/formLabel/FormControlLabelWrapper.svelte";
   import Switch from "@21n/ui/elements/toggle/Switch.svelte";
   import InputBaseElement from "@21n/ui/elements/InputBaseElement.svelte";
 
@@ -43,6 +44,18 @@
   }
 </script>
 
+{#snippet toggle()}
+  <Switch
+    bind:on={checked}
+    {size}
+    ariaLabel={resolvedLabel.label}
+    onChange={(event) => {
+      propagateChange(event.detail);
+    }}
+    {isDisabled}
+  />
+{/snippet}
+
 {#if !isExpanded &&
   (resolvedLabel.orientation === Orientation.Horizontal || !resolvedLabel.orientation)}
   <button
@@ -56,31 +69,28 @@
       propagateChange(checked);
     }}
   >
-    <Switch
-      bind:on={checked}
-      {size}
-      ariaLabel={resolvedLabel.label}
-      onChange={(event) => {
-        propagateChange(event.detail);
-      }}
-      {isDisabled}
-    />
+    {@render toggle()}
     <FormControlLabel
       props={resolvedLabel}
       isCursorPointer={true}
       isWrapText={isExpanded}
     />
   </button>
+{:else if style === InputStyle.PLAIN}
+  <FormControlLabelWrapper props={resolvedLabel} isTextOnly={true}>
+    <div
+      class={cn("flex items-center gap-1 rounded-md", {
+        "w-full":
+          (resolvedLabel.orientation === Orientation.Vertical &&
+            !resolvedLabel.isShrink) ||
+          !resolvedLabel.label
+      })}
+    >
+      {@render toggle()}
+    </div>
+  </FormControlLabelWrapper>
 {:else}
   <InputBaseElement {style} label={resolvedLabel} {parentBgIndex}>
-    <Switch
-      bind:on={checked}
-      {size}
-      ariaLabel={resolvedLabel.label}
-      onChange={(event) => {
-        propagateChange(event.detail);
-      }}
-      {isDisabled}
-    />
+    {@render toggle()}
   </InputBaseElement>
 {/if}
