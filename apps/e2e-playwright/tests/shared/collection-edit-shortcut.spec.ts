@@ -34,6 +34,7 @@ test("Edit mode shortcut renames a collection and saves from the focused editor"
   );
   test.setTimeout(120_000);
   await blockExternalAuthRequests(page);
+  await page.clock.install();
   await ensureInAppOnHome(page);
 
   const { id, label } = await seed.collections.collection({
@@ -54,10 +55,14 @@ test("Edit mode shortcut renames a collection and saves from the focused editor"
   await expect(editor).toHaveValue(label);
 
   const renamed = `${label} renamed`;
+  await page.clock.pauseAt(
+    (await page.evaluate(() => Date.now())) + 1_000
+  );
   await editor.fill(renamed);
   await expect(editor).toBeFocused();
   await page.keyboard.press(toggleEdit);
   await expect(editor).toBeHidden();
+  await page.clock.resume();
   const savedTitle = page.getByRole("button", {
     name: `Rename: ${renamed}`,
     exact: true
