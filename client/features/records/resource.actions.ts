@@ -1,5 +1,8 @@
 import { buildOpenAsSplitItem } from "@nucleum/shared-state/resources/open-as-split-item";
-import { requireResourceActionHost } from "@nucleum/shared-state/resources/resource-action-host";
+import {
+  requireResourceActionHost,
+  type ResourceMoveRequest
+} from "@nucleum/shared-state/resources/resource-action-host";
 import {
   copyActiveResourceContents,
   updateActiveResource
@@ -608,7 +611,8 @@ export class ResourceActions<T extends IActionableResource> {
           const host = requireResourceActionHost();
           if (!host.requestMove)
             throw new Error("Moving an item is not available here");
-          const { id, label, avatar } = this.resource;
+          const { id, label, avatar } = this
+            .resource as ResourceMoveRequest["item"];
           host.requestMove({
             item: { id, label, avatar },
             collectionId: contextId
