@@ -55,9 +55,10 @@ test("Edit mode shortcut renames a collection and saves from the focused editor"
   await expect(editor).toHaveValue(label);
 
   const renamed = `${label} renamed`;
-  await page.clock.pauseAt(
-    (await page.evaluate(() => Date.now())) + 1_000
-  );
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(now);
+  await page.clock.pauseAt(now);
+  await page.clock.setSystemTime(now);
   await editor.fill(renamed);
   await expect(editor).toBeFocused();
   await page.keyboard.press(toggleEdit);
