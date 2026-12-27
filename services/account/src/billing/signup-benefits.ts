@@ -22,9 +22,14 @@ export interface CreateSignupBenefitsInput {
 /**
  * Gives a user the signup benefits that are still missing; it never rejects.
  * `onComplete` marks a call for an account that still waits for them. It runs only when the
- * user has both, and its failure is logged like any other step.
+ * user has both, and its failure is logged like any other step. `isWaiting` is asked first
+ * where it is not known that the account still waits; if it says no, nothing else happens.
  */
-export type GrantSignupBenefits = (userId: string, onComplete?: () => Promise<void>) => Promise<void>;
+export type GrantSignupBenefits = (
+  userId: string,
+  onComplete?: () => Promise<void>,
+  isWaiting?: () => Promise<boolean>
+) => Promise<void>;
 
 /**
  * Creates the step that gives a new account its first-purchase discount and its
@@ -40,9 +45,11 @@ export function createSignupBenefits({
   database,
   logger
 }: CreateSignupBenefitsInput): GrantSignupBenefits {
-  return async (userId, onComplete) => {
-    let step = "lookup";
+  return async (userId, onComplete, isWaiting) => {
+    let step = "mark";
     try {
+      if (isWaiting && !(await isWaiting())) return;
+      step = "lookup";
       const billing = await getBillFn();
       if (!billing) return;
       const subject = { principalId: userId };

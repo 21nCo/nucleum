@@ -149,6 +149,24 @@ describe("signup benefits retry", () => {
     await expectComplete();
   });
 
+  it("allows and logs a sign-in that cannot read the mark, and tries again at the one after it", async () => {
+    await signUpWaiting();
+    logError.mockClear();
+    const findOne = harness.database.findOne.bind(harness.database);
+    const read = vi.spyOn(harness.database, "findOne").mockImplementation((params) =>
+      params.model === "widget_tokens" ? Promise.reject(failure) : findOne(params));
+    await signIn();
+    read.mockRestore();
+    expect(logError.mock.calls).toEqual([
+      ["nucleus account signup benefit failed", { step: "mark", code: "TEST_FAILURE" }]
+    ]);
+    expect(await trials()).toEqual([]);
+    await expectWaiting();
+
+    await signIn();
+    await expectComplete();
+  });
+
   it("leaves no mark after a complete signup", async () => {
     await signUp();
     await expectComplete();

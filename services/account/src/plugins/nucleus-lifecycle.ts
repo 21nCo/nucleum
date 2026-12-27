@@ -115,11 +115,8 @@ export function nucleusLifecyclePlugin(
         if (user && isAuthFnUserDisabled(user)) {
           throw new AuthFnSessionRevokedError('Account is disabled');
         }
-        if (
-          ctx.config && user && !continuesEarlierStep(ctx.request, input.metadata)
-          && await isWaitingForSignupBenefits(ctx.config, user.id)
-        ) {
-          await grantPendingSignupBenefits(ctx.config, user.id);
+        if (ctx.config && user && !continuesEarlierStep(ctx.request, input.metadata)) {
+          await retrySignupBenefits(ctx.config, user.id);
         }
         const userNucleus = readNucleusMetadata(user?.metadata);
 
@@ -233,20 +230,24 @@ function readLifecycleRuntime(config: AuthFnPluginRuntimeContext['config']): Nuc
 /** Gives an account its missing signup benefits and takes its mark away once it has both; it never rejects. */
 async function grantPendingSignupBenefits(
   config: AuthFnPluginRuntimeContext['config'],
-  userId: string
+  userId: string,
+  isWaiting?: () => Promise<boolean>
 ): Promise<void> {
   await readLifecycleRuntime(config).grantSignupBenefits?.(userId, async () => {
     await config.database.deleteMany(signupMark(config, userId));
-  });
+  }, isWaiting);
 }
 
-/** Whether the account has the signup mark. A failed read does not stop the sign-in; the next one reads again. */
-async function isWaitingForSignupBenefits(
+/**
+ * Does the same at a sign-in, but only for an account that has the mark. A failed read of the mark is
+ * logged like a failed benefit and does not stop the sign-in; the next one reads again.
+ */
+async function retrySignupBenefits(
   config: AuthFnPluginRuntimeContext['config'],
   userId: string
-): Promise<boolean> {
-  if (!readLifecycleRuntime(config).grantSignupBenefits) return false;
-  return config.database.findOne(signupMark(config, userId)).then((mark) => mark !== null, () => false);
+): Promise<void> {
+  await grantPendingSignupBenefits(config, userId, async () =>
+    (await config.database.findOne(signupMark(config, userId))) !== null);
 }
 
 function signupMark({ namespace }: Pick<AuthFnPluginRuntimeContext['config'], 'namespace'>, userId: string) {

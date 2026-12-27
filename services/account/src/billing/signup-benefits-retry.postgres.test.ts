@@ -52,7 +52,10 @@ it.each([
       namespace,
       pluginRuntime: {
         nucleusLifecycle: {
-          grantSignupBenefits: async (_userId: string, onComplete?: () => Promise<void>) => {
+          grantSignupBenefits: async (
+            _userId: string, onComplete?: () => Promise<void>, isWaiting?: () => Promise<boolean>
+          ) => {
+            if (!(await isWaiting?.())) return;
             retries += 1;
             await onComplete?.();
           }
