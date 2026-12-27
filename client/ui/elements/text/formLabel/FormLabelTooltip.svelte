@@ -11,9 +11,12 @@
     let {
     info,
     icon = "info",
+    label = undefined
   }: {
     info: InputLabelInfoToolTip;
     icon?: string;
+    /** Accessible name of the icon-only button. */
+    label?: string;
   } = $props();
 
   
@@ -31,6 +34,7 @@
 </script>
 
 <button
+  aria-label={label}
   class="relative rounded-full w-fit h-fit flex justify-center items-center text-b3 text-fgs3 cursor-pointer active:bg-bgs2 notouch:hover:bg-bgs2"
   use:trackPosition={{
     callback: closeTooltip

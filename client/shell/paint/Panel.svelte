@@ -11,6 +11,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import { appEvents } from "@nucleum/shared-state/events/app-events.store";
   import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
   import { Display } from "@21n/ui/elements/display.enum";
@@ -21,6 +22,7 @@
   import type { InputLabelInfoToolTip } from "@21n/ui/elements/input/input.type";
   import FormLabelTooltip from "@21n/ui/elements/text/formLabel/FormLabelTooltip.svelte";
   import { fly } from "svelte/transition";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import ButtonGroup from "@21n/ui/elements/button/ButtonGroup.svelte";
 
   const ComponentResolver = requireActionRenderer();
@@ -142,37 +144,48 @@
             "flex justify-between items-center w-full px-4 pt-2 overflow-auto min-h-fit mo:min-h-14"
           )}
         >
-          <button
-            type="button"
-            class="flex items-center rounded-md gap-2 px-1"
-            onclick={() => {
-              if (!isShowBackButton) return;
-              onBack?.();
-            }}
-          >
+          <div class="flex items-center">
             {#if isShowBackButton}
-              <Icon icon="chevron-left" size={Size.lg} />
+              <UnstyledButton
+                type="button"
+                class="flex items-center rounded-md gap-2 px-1"
+                aria-label={title ? `Back from ${title}` : "Back"}
+                onclick={() => onBack?.()}
+              >
+                <Icon icon="chevron-left" size={Size.lg} />
+                <Text style={titleStyle} content={title || ""} />
+              </UnstyledButton>
+            {:else}
+              <div class="px-1">
+                <Text style={titleStyle} content={title || ""} />
+              </div>
             {/if}
-            <Text style={titleStyle} content={title || ""} />
             {#if info}
-              <FormLabelTooltip {info} />
+              <div class="flex items-center px-1">
+                <FormLabelTooltip
+                  {info}
+                  label={title ? `About ${title}` : "More information"}
+                />
+              </div>
             {/if}
-          </button>
+          </div>
           {#if topRightActions}
             {@render topRightActions()}
           {:else if !isExpanded && isShowCollapseButton && !isShowBackButton}
-            <button
+            <UnstyledButton
+              type="button"
+              aria-label="Collapse panel"
               class="flex items-center text-fgs3 p-1 hover:bg-bgs2 rounded-md"
-              use:tooltip={{
+              {@attach fromAction(tooltip, () => ({
                 text: "Collapse panel"
-              }}
+              }))}
               onclick={() => {
                 isCollapsed = true;
                 isExplicitlyCollapsed = true;
               }}
             >
               <Icon icon="chevron-left" class="text-fgs3" size={Size.lg} />
-            </button>
+            </UnstyledButton>
           {/if}
         </div>
       {/if}
