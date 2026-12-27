@@ -421,7 +421,7 @@
 
   /* TODO  - clipper case - the need for below typeface settings  */
 
-  #nthemeclipper {
+  #nthemeclipper:not([data-device-typeface]) {
     font-family:
       SenVariable,
       Sen,
