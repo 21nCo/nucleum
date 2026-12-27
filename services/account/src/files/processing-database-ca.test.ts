@@ -148,16 +148,13 @@ describe('pinned database authority: TLS handshake', () => {
     beforeEach(() => vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0'));
     afterEach(() => vi.unstubAllEnvs());
 
-    it.each([
-      ['removes sslrootcert=system from', 'sslrootcert=system', false],
-      ['keeps a certificate file, which postgres.js never loads, in', 'sslmode=verify-full&sslrootcert=/etc/ca.pem', true]
-    ])('%s the startup message', async (_label, query, kept) => {
+    it.each(['sslrootcert=system', 'sslmode=verify-full&sslrootcert=/etc/ca.pem'])('keeps %s in the startup message', async (query) => {
       const server = await startHandshakeServer(certificates.localhost);
       const error = await readFiles(server.url.replace('sslmode=disable', query)).catch(reasons);
       await server.close();
       expect(error).toContain(REACHED);
       expect(server.sessions).toEqual(['tls']);
-      expect(server.startups[0].includes('sslrootcert')).toBe(kept);
+      expect(server.startups[0]).toContain('sslrootcert');
     });
   });
 
@@ -217,11 +214,18 @@ describe.skipIf(!dockerRuns)('pinned database authority: PostgreSQL in Docker', 
     30_000
   );
 
-  it('refuses a URL that names a certificate file without a pinned authority', async () => {
-    expect(await readFiles(`${postgres.url('postgres')}?sslrootcert=/etc/ca.pem`).catch(reasons)).toMatch(
-      /unrecognized configuration parameter "sslrootcert"/
-    );
-  }, 30_000);
+  it.each(['system', '/etc/ca.pem'])(
+    'refuses sslrootcert=%s without a pinned authority, also when Node checks no certificates',
+    async (value) => {
+      await serve(certificates.localhost);
+      vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0');
+      const result = await readFiles(`${postgres.url('postgres')}?sslrootcert=${value}`)
+        .catch(reasons)
+        .finally(() => vi.unstubAllEnvs());
+      expect(result).toMatch(/unrecognized configuration parameter "sslrootcert"/);
+    },
+    30_000
+  );
 
   it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
     await serve(certificate ? certificates[certificate] : null);
