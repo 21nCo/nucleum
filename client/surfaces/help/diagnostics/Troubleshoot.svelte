@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Keeps a submitted draft available across Back within the open Help center. */
+  export const DIAGNOSTIC_DRAFT_CONTEXT = Symbol("diagnostic-draft");
+</script>
+
 <script lang="ts">
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -11,17 +16,21 @@
   } from "@nucleum/client/runtime/account/diagnostics-transport";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
-  import { onMount } from "svelte";
+  import { getContext, onMount } from "svelte";
   import {
     buildDiagnosticReport,
     resolveStorageEstimate
   } from "@nucleum/surfaces/help/diagnostics/diagnostic-report";
 
   let isCopyInProgress = $state(false);
-  let isSendInProgress = $state(false);
-  let note = $state("");
+  const localDraft = $state({ note: "", isSending: false });
+  const draft =
+    getContext<typeof localDraft | undefined>(DIAGNOSTIC_DRAFT_CONTEXT) ??
+    localDraft;
   let storageEstimate: string | undefined = $state();
-  const extraNoteLength = $derived(note.length - MAX_DIAGNOSTICS_NOTE_LENGTH);
+  const extraNoteLength = $derived(
+    draft.note.length - MAX_DIAGNOSTICS_NOTE_LENGTH
+  );
 
   onMount(() => {
     let isActive = true;
@@ -30,6 +39,7 @@
     });
     return () => {
       isActive = false;
+      if (!draft.isSending) draft.note = "";
     };
   });
 
@@ -57,18 +67,18 @@
    * cleared once it is sent and stays after a failure.
    */
   async function sendDiagnostics() {
-    if (isSendInProgress || extraNoteLength > 0) return;
-    isSendInProgress = true;
+    if (draft.isSending || extraNoteLength > 0) return;
+    draft.isSending = true;
     try {
       const result = await sendDiagnosticReport({
         report: buildDiagnosticReport(storageEstimate, new Date()),
         product: $appStore.product,
         environment: $appStore.env || "unknown",
         appVersion: $appStore.version || "unknown",
-        note
+        note: draft.note
       });
       if (result === "sent") {
-        note = "";
+        draft.note = "";
         toasts.success("Diagnostic information sent");
       } else if (result === "offline") {
         toasts.error("Unable to send diagnostic information while offline");
@@ -81,7 +91,7 @@
       logger.error({ at: "Troubleshoot.sendDiagnostics", error });
       toasts.error("Unable to send diagnostic information");
     } finally {
-      isSendInProgress = false;
+      draft.isSending = false;
     }
   }
 </script>
@@ -116,18 +126,18 @@
         label="Send"
         icon="share"
         type={ButtonVariant.SECONDARY}
-        isLoading={isSendInProgress}
+        isLoading={draft.isSending}
         isDisabled={extraNoteLength > 0}
         onclick={sendDiagnostics}
         testId="send-diagnostic-information"
       />
     </div>
-    <div class="flex flex-col gap-1 ph-no-capture">
+    <div class="flex flex-col gap-1 ph-no-capture" spellcheck="false">
       <TextArea
-        bind:value={note}
+        bind:value={draft.note}
         placeholder="Add a note (optional)"
         rows={3}
-        isDisabled={isSendInProgress}
+        isDisabled={draft.isSending}
       />
       <div class="text-b3 text-fgs3">
         Your note is sent exactly as you type it, including any personal details
