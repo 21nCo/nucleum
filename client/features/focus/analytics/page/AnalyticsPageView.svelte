@@ -5,6 +5,7 @@
   import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import AnalyticsCardView from "@nucleum/features/focus/analytics/page/AnalyticsCardView.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -149,6 +150,8 @@
     {/each}
     {#if $isInEditMode && cards.length < 10}
       <div
+        role="presentation"
+        onkeydowncapture={keepSpaceKey}
         style:--add-card-height={$view.isPortrait
           ? undefined
           : cards.length === 1
