@@ -1,10 +1,25 @@
 <script module lang="ts">
   import { SvelteMap } from "svelte/reactivity";
 
-  const submittedDrafts = new SvelteMap<
+  const drafts = new SvelteMap<
     string | undefined,
-    { note: string; isSending: boolean }
+    { note: string; status: "unsent" | "sending" | "refused" }
   >();
+  const draftViews = new Map<string | undefined, number>();
+
+  /** A note that has never been sent lives only while its owner has a view open. */
+  function acquireDraftView(owner: string | undefined) {
+    draftViews.set(owner, (draftViews.get(owner) ?? 0) + 1);
+    return () => {
+      const remaining = (draftViews.get(owner) ?? 1) - 1;
+      if (remaining > 0) {
+        draftViews.set(owner, remaining);
+        return;
+      }
+      draftViews.delete(owner);
+      if (drafts.get(owner)?.status === "unsent") drafts.delete(owner);
+    };
+  }
 </script>
 
 <script lang="ts">
@@ -29,18 +44,20 @@
 
   let isCopyInProgress = $state(false);
   let owner = $state(account.get()?.userId);
-  let unsentNote = $state("");
-  const draft = $derived(submittedDrafts.get(owner));
-  const note = $derived(draft?.note ?? unsentNote);
+  const draft = $derived(drafts.get(owner));
+  const note = $derived(draft?.note ?? "");
+  const isSending = $derived(draft?.status === "sending");
   let storageEstimate: string | undefined = $state();
   const extraNoteLength = $derived(note.length - MAX_DIAGNOSTICS_NOTE_LENGTH);
 
   onMount(() => {
     let isActive = true;
+    let releaseDraft: (() => void) | undefined;
     const unsubscribe = account.subscribe((current) => {
-      if (owner === current?.userId) return;
+      if (releaseDraft && owner === current?.userId) return;
+      releaseDraft?.();
       owner = current?.userId;
-      unsentNote = "";
+      releaseDraft = acquireDraftView(owner);
     });
     void resolveStorageEstimate().then((estimate) => {
       if (isActive) storageEstimate = estimate;
@@ -48,14 +65,17 @@
     return () => {
       isActive = false;
       unsubscribe();
+      releaseDraft?.();
     };
   });
 
   function updateNote(value: string) {
-    if (draft?.isSending) return;
-    if (!draft) unsentNote = value;
-    else if (value) submittedDrafts.set(owner, { note: value, isSending: false });
-    else submittedDrafts.delete(owner);
+    if (isSending) return;
+    if (value) {
+      drafts.set(owner, { note: value, status: draft?.status ?? "unsent" });
+    } else {
+      drafts.delete(owner);
+    }
   }
 
   /**
@@ -82,20 +102,22 @@
    * cleared once it is sent and stays after a failure.
    */
   async function sendDiagnostics() {
-    if (draft?.isSending || extraNoteLength > 0) return;
+    if (isSending || extraNoteLength > 0) return;
     const submittedBy = owner;
     const submittedNote = note;
-    submittedDrafts.set(submittedBy, { note: submittedNote, isSending: true });
-    unsentNote = "";
+    drafts.set(submittedBy, { note: submittedNote, status: "sending" });
     let isSent = false;
     try {
-      const result = await sendDiagnosticReport({
-        report: buildDiagnosticReport(storageEstimate, new Date()),
-        product: $appStore.product,
-        environment: $appStore.env || "unknown",
-        appVersion: $appStore.version || "unknown",
-        note: submittedNote
-      });
+      const result = await sendDiagnosticReport(
+        {
+          report: buildDiagnosticReport(storageEstimate, new Date()),
+          product: $appStore.product,
+          environment: $appStore.env || "unknown",
+          appVersion: $appStore.version || "unknown",
+          note: submittedNote
+        },
+        submittedBy
+      );
       if (result === "sent") {
         isSent = true;
         toasts.success("Diagnostic information sent");
@@ -110,13 +132,8 @@
       logger.error({ at: "Troubleshoot.sendDiagnostics", error });
       toasts.error("Unable to send diagnostic information");
     } finally {
-      if (isSent || !submittedNote) submittedDrafts.delete(submittedBy);
-      else {
-        submittedDrafts.set(submittedBy, {
-          note: submittedNote,
-          isSending: false
-        });
-      }
+      if (isSent || !submittedNote) drafts.delete(submittedBy);
+      else drafts.set(submittedBy, { note: submittedNote, status: "refused" });
     }
   }
 </script>
@@ -151,7 +168,7 @@
         label="Send"
         icon="share"
         type={ButtonVariant.SECONDARY}
-        isLoading={draft?.isSending}
+        isLoading={isSending}
         isDisabled={extraNoteLength > 0}
         onclick={sendDiagnostics}
         testId="send-diagnostic-information"
@@ -162,7 +179,7 @@
         bind:value={() => note, updateNote}
         placeholder="Add a note (optional)"
         rows={3}
-        isDisabled={draft?.isSending}
+        isDisabled={isSending}
       />
       <div class="text-b3 text-fgs3">
         Your note is sent exactly as you type it, including any personal details

@@ -1,4 +1,9 @@
-import { createAccountSessionRequestPolicy } from "@nucleum/client/runtime/account/auth";
+import { createAuthFnClient } from "@authfn/client";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
+  createAccountSessionRequestPolicy,
+  resolveAuthFnBaseUrl
+} from "@nucleum/client/runtime/account/auth";
 import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { determineIfOffline } from "@nucleum/client/runtime/connectivity";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -31,12 +36,13 @@ export type DiagnosticSendResult =
  * Posts a diagnostic report once to the account service of the user's region.
  * It works with and without a session, and only the service links the report to
  * an account. Bearer sessions send only their token, without cookies; cookie
- * sessions add their CSRF token. Logs hold the outcome, never the report or note.
+ * sessions keep the original CSRF token, which AuthFn checks against the
+ * session at receipt. The draft owner stays local. Logs hold only the outcome.
  */
-export async function sendDiagnosticReport({
-  note,
-  ...submission
-}: DiagnosticSubmission): Promise<DiagnosticSendResult> {
+export async function sendDiagnosticReport(
+  { note, ...submission }: DiagnosticSubmission,
+  draftOwner: string | undefined
+): Promise<DiagnosticSendResult> {
   try {
     if (await determineIfOffline()) return "offline";
     const region =
@@ -49,15 +55,38 @@ export async function sendDiagnosticReport({
     };
     const headers = await getRequestHeaders(request);
     if (await determineIfOffline()) return "offline";
+    const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
+    const session = await createAuthFnClient({
+      baseUrl: resolveAuthFnBaseUrl(region),
+      credentials,
+      bearerToken: headers.get("authorization")?.slice("Bearer ".length),
+      fetch: (input, init) =>
+        fetch(input, { ...init, cache: "no-store", redirect: "error", signal })
+    }).getSession();
+    const currentHeaders = await getRequestHeaders(request);
+    if (await determineIfOffline()) return "offline";
+    if (!session.ok) return "failed";
+    const currentOwner = session.data.session?.actorId.replace(/^user:/, "");
+    const sessionHeader =
+      credentials === "include" ? "x-authfn-csrf" : "authorization";
+    if (
+      currentOwner !== draftOwner ||
+      account.get()?.userId !== draftOwner ||
+      (draftOwner && !headers.get(sessionHeader)) ||
+      headers.get(sessionHeader) !== currentHeaders.get(sessionHeader)
+    ) {
+      return "failed";
+    }
+
     const response = await fetch(
       `${resolveAccountBaseUrl(region).replace(/\/$/, "")}/support/diagnostics`,
       {
         ...request,
-        headers,
-        credentials,
+        headers: draftOwner ? headers : request.headers,
+        credentials: draftOwner ? credentials : "omit",
         redirect: "error",
         body: JSON.stringify(note?.trim() ? { ...submission, note } : submission),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
+        signal
       }
     );
     if (response.status === 201 && (await response.json())?.ok === true) {

@@ -10,6 +10,15 @@ async function stubDiagnosticReports(
   getStatus: (requestCount: number) => number | Promise<number> = () => 201
 ) {
   const submissions: Record<string, unknown>[] = [];
+  await page.route("**/auth/session", (route) =>
+    route.fulfill({
+      headers: {
+        "access-control-allow-origin": new URL(page.url()).origin,
+        "access-control-allow-credentials": "true"
+      },
+      json: { ok: true, requestId: "test-session-request", data: { session: null } }
+    })
+  );
   await page.route("**/support/diagnostics", async (route) => {
     const request = route.request();
     const headers = {

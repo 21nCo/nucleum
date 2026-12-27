@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within
+} from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import account from "@nucleum/client/runtime/account/account.store";
@@ -16,8 +22,10 @@ import Troubleshoot from "./Troubleshoot.svelte";
 
 const REGION = "useast";
 const SENT_URL = "https://useast.fake.test/support/diagnostics";
+const SESSION_URL = "https://useast.fake.test/auth/session";
 const OVER_LIMIT_TEXT = /over the limit of 2,000 characters/;
 const fetchMock = vi.fn<typeof fetch>();
+const sessionFetch = vi.fn<typeof fetch>();
 const writeText = vi.fn<(text: string) => Promise<void>>();
 const originalAccount = account.get();
 let testAccountIndex = 0;
@@ -25,6 +33,14 @@ let testAccountIndex = 0;
 const accepted = () => Response.json({ ok: true }, { status: 201 });
 const refused = (status: number) => () =>
   Response.json({ ok: false }, { status });
+
+function sessionResponse(userId = account.get()?.userId) {
+  return Response.json({
+    ok: true,
+    requestId: "test-session-request",
+    data: { session: userId ? { actorId: `user:${userId}` } : null }
+  });
+}
 
 function useAccount(userId?: string) {
   account.set({
@@ -36,16 +52,18 @@ function useAccount(userId?: string) {
 
 function open() {
   const view = render(Troubleshoot);
-  const field = view.getByPlaceholderText(
+  const scope = within(view.container);
+  const field = scope.getByPlaceholderText(
     "Add a note (optional)"
   ) as HTMLTextAreaElement;
   return {
     ...view,
+    ...scope,
     field,
-    sendButton: view.getByTestId(
+    sendButton: scope.getByTestId(
       "send-diagnostic-information"
     ) as HTMLButtonElement,
-    copyButton: view.getByTestId("copy-diagnostic-information"),
+    copyButton: scope.getByTestId("copy-diagnostic-information"),
     type: (value: string) => fireEvent.input(field, { target: { value } })
   };
 }
@@ -65,8 +83,14 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T00:00:00Z") });
   vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", "https://{region}.fake.test");
   vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "fake");
-  vi.stubGlobal("fetch", fetchMock);
+  document.cookie = "fake.csrf=fake-csrf";
+  vi.stubGlobal(
+    "fetch",
+    (input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      (input === SESSION_URL ? sessionFetch : fetchMock)(input, init)
+  );
   fetchMock.mockReset().mockImplementation(async () => accepted());
+  sessionFetch.mockReset().mockImplementation(async () => sessionResponse());
   writeText.mockReset().mockResolvedValue();
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -170,6 +194,39 @@ describe("submitted diagnostic drafts", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("shares one editable note across stacked Troubleshoot windows and retry", async () => {
+    const help = open();
+    await help.type(note);
+    const standalone = open();
+    expect(standalone.field.value).toBe(note);
+
+    const edited = `${note}\nEdited from the standalone window.`;
+    await standalone.type(edited);
+    expect(help.field.value).toBe(edited);
+    fetchMock.mockResolvedValueOnce(refused(403)());
+    await fireEvent.click(standalone.sendButton);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+    standalone.unmount();
+    expect(help.field.value).toBe(edited);
+
+    await fireEvent.click(help.sendButton);
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledOnce());
+    expect(help.field.value).toBe("");
+    expect(
+      fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).note)
+    ).toEqual([edited, edited]);
+  });
+
+  it("keeps an unsent note until the last Troubleshoot window closes", async () => {
+    const help = open();
+    const standalone = open();
+    await help.type(note);
+    help.unmount();
+    expect(standalone.field.value).toBe(note);
+    standalone.unmount();
+    expect(open().field.value).toBe("");
+  });
+
   it.each(["another account", "no signed-in account"])(
     "isolates a pending draft and a later refusal from %s",
     async (viewer) => {
@@ -202,6 +259,62 @@ describe("submitted diagnostic drafts", () => {
 });
 
 describe("Send diagnostic information", () => {
+  it.each([
+    "another cookie session",
+    "another bearer session",
+    "a signed-out session"
+  ])(
+    "keeps the note when the tab account differs from %s",
+    async (session) => {
+      document.cookie = "fake.csrf=fake-csrf";
+      if (session === "another bearer session") {
+        vi.stubEnv("VITE_NATIVE_EMBED", "true");
+        await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "fake-token");
+      }
+      sessionFetch.mockResolvedValueOnce(
+        sessionResponse(
+          session === "a signed-out session" ? "" : "test-other-account"
+        )
+      );
+
+      const original = open();
+      await original.type("Fake private note");
+      await fireEvent.click(original.sendButton);
+      await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+      expect(sessionFetch).toHaveBeenCalledOnce();
+      expect(fetchMock).not.toHaveBeenCalled();
+      original.unmount();
+      expect(open().field.value).toBe("Fake private note");
+    }
+  );
+
+  it("withholds a note when the session cookie changes during verification", async () => {
+    document.cookie = "fake.csrf=fake-csrf";
+    sessionFetch.mockImplementationOnce(async () => {
+      document.cookie = "fake.csrf=fake-replacement-csrf";
+      return sessionResponse();
+    });
+    const view = open();
+    await view.type("Fake private note");
+    await fireEvent.click(view.sendButton);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(view.field.value).toBe("Fake private note");
+  });
+
+  it("sends a signed-out note without session credentials", async () => {
+    useAccount();
+    const view = open();
+    await view.type("Fake signed-out note");
+    await fireEvent.click(view.sendButton);
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledOnce());
+    const { init, headers, body } = sentRequest();
+    expect(init?.credentials).toBe("omit");
+    expect(headers.has("authorization")).toBe(false);
+    expect(headers.has("x-authfn-csrf")).toBe(false);
+    expect(body.note).toBe("Fake signed-out note");
+  });
+
   it("posts the text Copy produces once to the user's region", async () => {
     const { copyButton, sendButton } = open();
     await fireEvent.click(copyButton);
