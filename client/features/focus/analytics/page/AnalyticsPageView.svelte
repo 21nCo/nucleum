@@ -148,28 +148,30 @@
       />
     {/each}
     {#if $isInEditMode && cards.length < 10}
-      <div>
-        <button
+      <div
+        style:--add-card-height={$view.isPortrait
+          ? undefined
+          : cards.length === 1
+            ? "calc(100vh - 8rem)"
+            : $view.height < 900
+              ? `calc(70vh - ${heightAdjuster})`
+              : `calc(60vh - ${heightAdjuster})`}
+      >
+        <Button
           class={cn(
-            "border-2 border-dotted border-fgs4 rounded-md grow flex flex-col gap-1 justify-center items-center",
+            "border-2 border-dotted border-fgs4 !rounded-md grow !flex-col !gap-1 !text-inherit hover:!text-inherit",
             `hover:${bg(parentBgIndex)}`,
             {
               "w-full": $view.isPortrait,
-              "w-60": !$view.isPortrait
+              "w-60 h-[var(--add-card-height)]": !$view.isPortrait
             }
           )}
-          style={!$view.isPortrait
-            ? cards.length === 1
-              ? "height: calc(100vh - 8rem);"
-              : $view.height < 900
-                ? `height: calc(70vh - ${heightAdjuster});`
-                : `height: calc(60vh - ${heightAdjuster});`
-            : ""}
+          style={ButtonStyle.PLAIN}
           onclick={addCard}
         >
           <Icon icon="plus-circled" />
-          <Button label="Add card" style={ButtonStyle.PLAIN} />
-        </button>
+          <span class="whitespace-nowrap text-fgs2 hover:text-aps1">Add card</span>
+        </Button>
       </div>
     {/if}
     {#if $view.isPortrait}
