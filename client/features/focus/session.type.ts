@@ -2,7 +2,19 @@ import type { SessionComposition } from "@nucleum/features/focus/sessionComposit
 import type { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-import type { SessionType } from "@nucleum/features/focus/logs/log.type";
+import type {
+  ISessionCapture,
+  ISessionLogCapture,
+  SessionType
+} from "@nucleum/features/focus/logs/log.type";
+import type { SessionItemRelationRef } from "@nucleum/features/focus/logs/session-items.utils";
+
+/** The records and item relations to write for one run-out session. */
+export type SessionFinishResult = {
+  session: ISessionCapture;
+  items: SessionItemRelationRef[];
+  logs: ISessionLogCapture[];
+};
 
 export type IActiveSessionStore = {
   currentSessionId: IRecordId | undefined;
@@ -30,6 +42,7 @@ export type IActiveSessionStore = {
   timeRemainingToTakeBreak?: number;
   isBreakReminderNotified?: boolean;
   notes?: IMarkdown;
+  pendingCompletion?: SessionFinishResult | null;
 };
 
 export type ICurrentFocusItem = {

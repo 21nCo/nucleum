@@ -7,7 +7,9 @@ import { requireCommandHost } from "@nucleum/shared-state/commands/command-host"
 import { Resource } from "@nucleum/datafn/resource.enum";
 import {
   type IActiveSessionStore,
+  type IFocusItemsStore,
   type ISessionInterval,
+  type SessionFinishResult,
   BlockType,
   type ICurrentFocusItem
 } from "@nucleum/features/focus/session.type";
@@ -143,6 +145,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
+  private finishing?: Promise<unknown>;
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -711,6 +714,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.markSessionClosed(current.currentSessionId);
     focusItemsStore.reset(true);
     let session = this.reset();
+    if (current.pendingCompletion) session.pendingCompletion = null;
     this.modify(session);
 
     appEvents.publish(PointronEvent.SESSION_CLOSED);
@@ -891,7 +895,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     });
   }
 
-  async finishSession(params?: {
+  /** Finishes the session. Quick Focus waits until every running finish ended. */
+  finishSession(params?: Parameters<typeof this.runFinish>[0]) {
+    const finish = this.runFinish(params);
+    this.finishing = Promise.allSettled([this.finishing, finish]);
+    return finish;
+  }
+
+  private async runFinish(params?: {
     isClose?: boolean;
     isQuickStartSwitch?: boolean;
   }) {
@@ -904,15 +915,26 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     try {
       const now = new Date().getTime();
       const end = this.resolveEffectiveFinishEnd(now);
-      if (currentFocus)
+      const isRunOut =
+        params?.isClose && session.state === SessionState.PRE_FINISHED;
+      if (currentFocus && !isRunOut)
         await this._stopCurrentFocusItem({
           isSessionFinish: true,
           end: end.getTime()
         });
 
       finishedSession = this.resolveFinishedSession(end);
+      const result = isRunOut
+        ? this.resolveRunOutResult(finishedSession, end.getTime())
+        : undefined;
+      if (result) finishedSession.pendingCompletion = result;
       this.modify(finishedSession, { isPersist: false });
-      await sessionStore.finishFocus({ end: end.getTime() });
+      if (result) {
+        currentFocusItem.set(undefined);
+        const stored = await this.persist({ pendingCompletion: result });
+        if (stored) assertDatafnMutationSucceeded(stored);
+      }
+      await sessionStore.finishFocus({ end: end.getTime(), result });
       isLogged = true;
     } catch (err) {
       logger.error({ at: "finishSession", error: err });
@@ -936,6 +958,30 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       fullPageLoadingScreen.hide();
     }
     return finishedSession ?? session;
+  }
+
+  /**
+   * Returns the result that the first Done of this session stored, or works it
+   * out once from the finished session and its items.
+   */
+  private resolveRunOutResult(
+    finished: IActiveSessionStore,
+    end: number
+  ): SessionFinishResult {
+    const stored = finished.pendingCompletion;
+    if (stored && stored.session.id === finished.currentSessionId)
+      return stored;
+    const selected = get(currentFocusItem);
+    const focusItems = focusItemsStore.get();
+    const items = focusItems.items.map((item) =>
+      selected && isSameResource(item.id, selected.id)
+        ? {
+            ...item,
+            blocks: [...(item.blocks ?? []), { start: selected.start, end }]
+          }
+        : item
+    );
+    return deepCopy(buildFinishResult(finished, { ...focusItems, items }, end));
   }
 
   async startTask(id: IRecordId) {
@@ -1194,6 +1240,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
+    if (this.finishing) await this.finishing;
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
     let n = this.reset();
@@ -1360,14 +1407,27 @@ function addToRecentFocusItems(logs: ISessionLogCapture[]) {
   focusItemsStore.refreshRecents(newVal);
 }
 
-async function finishFocus(params?: { end?: number }) {
-  const activeSessionVal = activeSession.get();
-  const focusItemStore = focusItemsStore.get();
+/** Works out the records and item relations that finishing a session writes. */
+function buildFinishResult(
+  activeSessionVal: IActiveSessionStore,
+  focusItemStore: IFocusItemsStore,
+  end?: number
+): SessionFinishResult {
   const { session, logs, allItems } = buildSessionCompletion(
     activeSessionVal,
     focusItemStore,
-    params
+    { end }
   );
+  return { session, logs, items: createSessionItemRelationRefs(allItems) };
+}
+
+async function finishFocus(params?: {
+  end?: number;
+  result?: SessionFinishResult;
+}) {
+  const { session, logs, items } =
+    params?.result ??
+    buildFinishResult(activeSession.get(), focusItemsStore.get(), params?.end);
   const sessionResult = await datafn.session.mutate([
     {
       operation: "insert",
@@ -1379,7 +1439,7 @@ async function finishFocus(params?: { end?: number }) {
       operation: "relate",
       id: session.id,
       relations: {
-        items: createSessionItemRelationRefs(allItems)
+        items
       },
       context: PointronAction.FINISH_FOCUS_SESSION
     }
