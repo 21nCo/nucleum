@@ -23,8 +23,13 @@ export function hasActivePopovers(): boolean {
   });
 }
 
+/**
+ * Whether an event starts a hover. A page that has no media queries, such as a
+ * test document, counts as one with a mouse.
+ */
 export function resolveHoverState(event: MouseEvent | FocusEvent) {
-  const isTouchDevice = detectTouchDevice();
+  const isTouchDevice =
+    typeof window.matchMedia === "function" && detectTouchDevice();
   return (
     !isTouchDevice && (event.type === "mouseover" || event.type === "focus")
   );
