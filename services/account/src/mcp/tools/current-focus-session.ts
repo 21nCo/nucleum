@@ -169,7 +169,8 @@ function kvValue(result: unknown): unknown {
   return row.value;
 }
 
-function activeFocusItemIds(value: unknown, sessionId: string): string[] | null {
+/** The ids of the stored focus items, or null when the list is not the session's. */
+export function activeFocusItemIds(value: unknown, sessionId: string): string[] | null {
   if (!isRecord(value) || value.sessionId !== sessionId) return null;
   if (value.items === undefined) return [];
   if (!Array.isArray(value.items)) throw invalidSnapshot();
@@ -179,7 +180,8 @@ function activeFocusItemIds(value: unknown, sessionId: string): string[] | null 
   });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** Whether a stored value is a plain object. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 

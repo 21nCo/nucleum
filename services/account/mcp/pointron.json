@@ -1368,6 +1368,40 @@
       }
     },
     {
+      "name": "start_focus_session",
+      "title": "Start a focus session",
+      "description": "Starts a focus session, as Start in the app does: a countdown of `durationSeconds`, or an open-ended timer without it, on the focus items already listed in the app. Returns `{ session }` in the shape of `current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, or when its time is over but it is not saved in the app yet. Requires pointron:write (or nucleum). Pass `idempotencyKey` to make retries safe: a repeat returns the first result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "durationSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "description": "The countdown's length in seconds. Leave it out for an open-ended session."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "pattern": "^[\\x21-\\x7e]{1,255}$",
+            "description": "Client-chosen key (1 to 255 printable ASCII characters) that makes retries safe: repeating the call with the same key and arguments does not write again and returns the record's current state. A key is remembered for 24 hours; reusing it with other arguments fails with `idempotency_key_reused`. A create key keeps deriving the same record ID after that, so repeating the create later never makes a second record; a repeat after that record is gone can fail with `idempotency_conflict` rather than create it again, so use a new key to create a fresh record."
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "metadata": {
+        "nucleum/requiredScopes": [
+          "pointron:read",
+          "pointron:write"
+        ]
+      }
+    },
+    {
       "name": "update_collection",
       "title": "Update a collection",
       "description": "Update a collection. Collections and types of the app's records. Sets only the fields given. A locked, archived or trashed record takes only `isLocked: false`, `isArchived: false` or `trashedAt: null` given alone (a trashed record only `trashedAt: null`); any other update of it fails with `read_only`. Fails with `not_found` if the record is deleted or hidden before the write lands, with `read_only` if it becomes read-only first, and with `conflict` if a reference field left out changes meanwhile; nothing changes then. Requires pointron:write (or nucleum). Pass `idempotencyKey` to make retries safe.",
@@ -1735,5 +1769,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "7a056aa67fad1cc8845bd0b508a00f241da56ae3a1a0c5901428bb9e3371f899"
+  "hash": "3b0f229369194fb9d7eacff11daac15e6468c5183f11c31fd8c90765bb58a42c"
 }
