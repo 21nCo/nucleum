@@ -89,7 +89,7 @@ const layouts = [
     name: "narrow index",
     isConstrainedWidth: true,
     url: INDEX_URL,
-    back: "Settings",
+    back: "Back from Settings",
     scrollers: ["settings-index-scroll"],
     leavesSettings: true
   },
@@ -152,18 +152,18 @@ describe("Settings Back controls stay reachable", () => {
   );
 
   it.each([
-    { name: "narrow index", isConstrainedWidth: true },
-    { name: "two columns", isConstrainedWidth: false }
+    { name: "narrow index", isConstrainedWidth: true, back: "Back from Settings" },
+    { name: "two columns", isConstrainedWidth: false, back: "Settings" }
   ])(
     "uses phone home for an external $name Back destination",
-    async ({ isConstrainedWidth }) => {
+    async ({ isConstrainedWidth, back }) => {
       mocks.view.set({ isConstrainedWidth, isPortrait: true });
       const url = new URL(INDEX_URL);
       url.searchParams.set("returnTo", "https://outside.invalid/");
       mocks.page.set({ url });
       const { getByRole } = render(SettingsAsPage);
 
-      await fireEvent.click(getByRole("button", { name: "Settings" }));
+      await fireEvent.click(getByRole("button", { name: back }));
 
       expect(mocks.gotoPath.mock.calls).toEqual([["/home"]]);
     }
