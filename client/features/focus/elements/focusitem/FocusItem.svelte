@@ -12,6 +12,7 @@
   import { SessionState } from "@nucleum/features/focus/sessionState.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Embed } from "@nucleum/client/runtime/context.type";
   import context from "@nucleum/client/runtime/context.store";
@@ -74,6 +75,7 @@
   let color = $derived(resolveObjectiveColor(objective));
   let tasksUnderObjective = $derived(resolveTaskFocusItems(focusItem));
 
+  const objectiveSummaryId = $props.id();
   let parentHierarchy: string[] = [];
   let addTaskInputRef: any;
   let isInprogressDerived = $derived(
@@ -205,7 +207,8 @@
               truncateLength={15}
             />
           </div>
-          <button
+          <UnstyledButton
+            type="button"
             class="notouch:hover:underline active:underline"
             onclick={(e) => {
               e.stopPropagation();
@@ -213,7 +216,7 @@
             }}
           >
             {objective.label}
-          </button>
+          </UnstyledButton>
         </div>
         <div class="px-2">
           {#if tasksUnderObjective && tasksUnderObjective.length > 0}
@@ -286,37 +289,47 @@
     </CustomColorPropagator>
   {:else if objective}
     <CustomColorPropagator
-      type="button"
+      role="group"
       class={cn(
-        "flex h-16 gap-4 items-center border border-brs3 w-full p-3 rounded-md",
+        "relative flex h-16 gap-4 items-center border border-brs3 w-full p-3 rounded-md",
         {
           "bg-ccs1 border-ccs1": isInprogressDerived,
           "text-ccs1": !isInprogressDerived
         }
       )}
       {color}
-      onclick={clickHandler}
     >
-      <div class="text-left truncate min-w-0 flex-1">
+      <UnstyledButton
+        type="button"
+        aria-labelledby={`${objectiveSummaryId} ${objectiveSummaryId}-time`}
+        class="absolute -inset-px rounded-md"
+        onclick={clickHandler}
+      />
+      <div
+        id={objectiveSummaryId}
+        class="text-left truncate min-w-0 flex-1"
+      >
         <div>
           <BreadcrumbMini
             hierarchy={parentHierarchyDerived}
             slice={3}
             truncateLength={15}
+            onclick={clickHandler}
           />
         </div>
-        <button
-          class="notouch:hover:underline active:underline"
+        <UnstyledButton
+          type="button"
+          class="relative notouch:hover:underline active:underline"
           onclick={(e) => {
             e.stopPropagation();
             navigation.openResource(objective.id, AccessMode.PAGE);
           }}
         >
           {objective.label}
-        </button>
+        </UnstyledButton>
       </div>
       {#if isInprogressDerived && contxt == "current" && $currentFocusItem}
-        <div class="leading-none text-b3">
+        <div id={`${objectiveSummaryId}-time`} class="leading-none text-b3">
           {formatSeconds(
             resolveTaskFocus(
               $activeSession.intervals,
@@ -326,7 +339,7 @@
           )}
         </div>
       {:else}
-        <div class="text-fgs3 text-b3">
+        <div id={`${objectiveSummaryId}-time`} class="text-fgs3 text-b3">
           {formatSeconds(resolveWorkedDuration())}
         </div>
       {/if}

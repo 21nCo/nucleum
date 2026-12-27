@@ -77,7 +77,8 @@
       "app-chrome flex items-center justify-center h-full w-full bg-bgs2",
       $appStore.currentComponent?.panel && {
         "rounded-lg border-none": isRounded,
-        "border-r border-chrome-line app-framed:border-r-0": !isRounded
+        "border-r border-chrome-line app-framed:border-r-0 [&:not(:has([data-side-panel]))]:border-r-0":
+          !isRounded
       }
     )}
   >

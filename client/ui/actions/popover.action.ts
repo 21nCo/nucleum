@@ -77,6 +77,8 @@ export function tooltip(
   }
 
   let tooltipElement: HTMLDivElement | null = null;
+  let showTimeout: ReturnType<typeof setTimeout> | null = null;
+  let hoverToken = 0;
   let {
     text,
     classList = "",
@@ -101,9 +103,20 @@ export function tooltip(
   } else {
     baseClassList += " py-1 text-b3 max-w-md";
   }
-  let tooltipsContainer = document.getElementById("tooltips");
+  function removeTooltip(): void {
+    hoverToken += 1;
+    if (showTimeout !== null) {
+      clearTimeout(showTimeout);
+      showTimeout = null;
+    }
+    if (tooltipElement?.parentNode) {
+      tooltipElement.parentNode.removeChild(tooltipElement);
+    }
+    tooltipElement = null;
+  }
 
   function createTooltip(): void {
+    removeTooltip();
     if (!text || disabled) return;
     if (isEnableOnlyOnTruncate && node.scrollWidth <= node.clientWidth) return;
     tooltipElement = document.createElement("div");
@@ -113,6 +126,7 @@ export function tooltip(
       tooltipElement.innerHTML = renderMdAsHtml(text);
     }
     tooltipElement.className = `${baseClassList} ${classList}`;
+    const tooltipsContainer = resolveRootElementById(node, "tooltips");
     if (tooltipsContainer) {
       tooltipsContainer.appendChild(tooltipElement);
     } else {
@@ -237,28 +251,21 @@ export function tooltip(
 
   function onMouseEnter(): void {
     createTooltip();
+    if (!tooltipElement) return;
+    const token = hoverToken;
     tick().then(() => {
+      if (token !== hoverToken || !tooltipElement) return;
       positionTooltip();
-      setTimeout(() => {
+      showTimeout = setTimeout(() => {
+        showTimeout = null;
+        if (token !== hoverToken) return;
         showTooltip();
       }, delay);
     });
   }
 
   function onMouseLeave(): void {
-    if (tooltipElement && tooltipElement.parentNode) {
-      tooltipElement.parentNode.removeChild(tooltipElement);
-      tooltipElement = null;
-    }
-    removeAllTraces();
-  }
-
-  function removeAllTraces(): void {
-    node.querySelectorAll(".tooltip").forEach((el) => {
-      el?.parentNode?.removeChild(el);
-    });
-    if (!tooltipsContainer) return;
-    tooltipsContainer.innerHTML = "";
+    removeTooltip();
   }
 
   node.addEventListener("mouseenter", onMouseEnter);
@@ -285,7 +292,7 @@ export function tooltip(
       isLarger = nextIsLarger;
       isPlainText = nextIsPlainText;
       if (disabled) {
-        removeAllTraces();
+        removeTooltip();
         return;
       }
       if (tooltipElement) {
@@ -297,10 +304,7 @@ export function tooltip(
     destroy(): void {
       node.removeEventListener("mouseenter", onMouseEnter);
       node.removeEventListener("mouseleave", onMouseLeave);
-      if (tooltipElement && tooltipElement.parentNode) {
-        tooltipElement?.parentNode?.removeChild(tooltipElement);
-        removeAllTraces();
-      }
+      removeTooltip();
     }
   };
 }

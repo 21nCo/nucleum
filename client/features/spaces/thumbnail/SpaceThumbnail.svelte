@@ -12,6 +12,7 @@
   import type { ISpace } from "@nucleum/features/spaces/space.type";
   import { resolveSpaceContextMenu } from "@nucleum/features/spaces/space.actions";
   import { previewRecords } from "@nucleum/features/records/preview/preview-records";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import {
     pluralize,
     resolvePreviewAvatar,
@@ -37,6 +38,7 @@
     onClick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   let isSelected = $state(false);
   let isGrid = $derived(
     arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY
@@ -52,7 +54,7 @@
       .join(",")
   );
   let records = $derived(
-    previewRecords(previewIdsKey ? previewIdsKey.split(",") : [])
+    previewRecords(previewIdsKey ? previewIdsKey.split(",") : [], isVisible)
   );
   /** The loaded records' current names and avatars, over the stored ones. */
   let preview = $derived({

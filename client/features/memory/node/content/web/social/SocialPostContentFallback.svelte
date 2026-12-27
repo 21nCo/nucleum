@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { retrieveUrlData } from "@nucleum/features/memory/capture/url-data";
@@ -190,7 +191,7 @@
 
 <div class="w-full h-full mo:p-4 flex flex-col overflow-y-auto">
   <div class="my-auto w-full flex flex-col gap-6 items-center">
-    <button
+    <UnstyledButton
       class="flex flex-col gap-5 p-4 hover:bg-bgs2 border border-fgs4 rounded-md mo:w-full w-3/4"
       onclick={(event) => {
         event.stopPropagation();
@@ -246,7 +247,7 @@
         Posted on {platformDisplay}:
         {getPostedAtTime()}
       </div>
-    </button>
+    </UnstyledButton>
     {#if copyableText || node.url}
       <div class="flex justify-center items-center w-full gap-4">
         {#if node.url}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { toExternalHttpUrl } from "@21n/shared-utils/url.utils";
   import DatePicker from "@21n/ui/elements/datetime/DatePicker.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
@@ -217,7 +218,7 @@
   {#if isReadOnlyMode}
     <div class="w-full h-full flex flex-col gap-1 justify-center">
       <Text content={property.label} style={TextStyle.SECTION_HEADING_SMALL} />
-      <button
+      <UnstyledButton
         class={cn("text-left text-b2 w-fit", {
           "underline-dotted":
             property.type === PropertyType.URL ||
@@ -254,7 +255,7 @@
             ? formatValue(_value)
             : "N/A"}
         {/if}
-      </button>
+      </UnstyledButton>
     </div>
   {:else if property.type === PropertyType.TEXT}
     <TextInput

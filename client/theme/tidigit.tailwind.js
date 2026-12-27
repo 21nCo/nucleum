@@ -7,8 +7,10 @@ import { createRequire } from "module";
 import {
   deriveFramePalette,
   resolveDarkFrameSource,
-  splitFramePalette
+  splitFramePalette,
+  toRgbTriplet
 } from "./frame-palette.js";
+import { RIGHT_DRAWER_CLASSES } from "./right-drawer.js";
 
 const themes = [
   {
@@ -32,9 +34,6 @@ const themes = [
 ];
 
 const require = createRequire(import.meta.url);
-const {
-  toCustomPropValue
-} = require("tailwindcss-themer/lib/utils/customPropUtils");
 
 const mappedColorSchemes = colorSchemes.map((cs) => {
   return {
@@ -61,7 +60,7 @@ const framePaletteVariables = Object.fromEntries(
         Object.fromEntries(
           Object.entries(tokens).map(([name, value]) => [
             `--colors-${name}`,
-            toCustomPropValue(value)
+            toRgbTriplet(value)
           ])
         )
       ]
@@ -134,6 +133,13 @@ export default {
       vm: { raw: "(min-height: 1500px)" }
     },
     extend: {
+      colors: {
+        code: {
+          surface: "#1e1e1e",
+          foreground: "#d4d4d4",
+          placeholder: "#6a6a6a"
+        }
+      },
       backgroundImage: {
         dividerHorizontal:
           "linear-gradient(90deg, rgba(209, 208, 208, 0.18) 0%, #D1D0D0 50.5%, rgba(209, 208, 208, 0.16) 100%)"
@@ -333,6 +339,9 @@ export default {
         "cursor-col-resize",
         "cursor-row-resize",
         "text-abg",
+        ...Object.values(RIGHT_DRAWER_CLASSES).flatMap((classes) =>
+          classes.split(" ")
+        ),
         {
           pattern: /(from|via|to)-(.+)/
         }
@@ -368,9 +377,11 @@ export default {
         ...colorSchemesBranding
       ]
     }),
+    /** @param {{ addBase: (styles: typeof framePaletteVariables) => void }} api */
     function ({ addBase }) {
       addBase(framePaletteVariables);
     },
+    /** @param {{ addVariant: (name: string, definition: string) => void }} api */
     function ({ addVariant }) {
       addVariant("os-macos", ".os-macos &");
       addVariant("os-windows", ".os-windows &");

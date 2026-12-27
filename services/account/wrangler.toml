@@ -8,8 +8,9 @@ workers_dev = true
 #   services/account/config/environments.json
 #
 # Normal deploys intentionally omit routes because custom-domain routes are
-# one-time infrastructure setup:
-#   npm --workspace @21n/account-service run deploy:dev
+# one-time infrastructure setup. Dev deploys run only in the Account Service
+# Deploy workflow; to check a dev build locally:
+#   npm --workspace @21n/account-service run deploy:dev -- --dry-run
 #
 # Sync or repair custom-domain routes separately with a token that has zone
 # Workers Routes permissions:

@@ -77,3 +77,63 @@ test("fails at the limit when Caddy never gets ready and prints its log", (t) =>
   assert.doesNotMatch(output, /tests ran/);
   assert.ok(seconds >= 1 && seconds < 15, `took ${seconds} seconds`);
 });
+
+/** Adds or replaces fake commands for one test. */
+function useFakes(t, commands) {
+  const before = { ...fakes };
+  t.after(() => {
+    for (const name of Object.keys(fakes)) delete fakes[name];
+    Object.assign(fakes, before);
+  });
+  Object.assign(fakes, commands);
+}
+
+test("serves the given Caddyfile on 127.0.0.1 only", (t) => {
+  const cwd = process.cwd();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "start-caddy-config-"));
+  t.after(() => {
+    process.chdir(cwd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  fs.writeFileSync(path.join(dir, "Caddyfile"), "smoke.example {\n  tls internal\n}\n");
+  process.chdir(dir);
+  useFakes(t, { caddy: `echo "arguments: $*"\ncat\n${fakes.caddy}` });
+  const { status, output } = runStep(t, "exits", 30);
+  assert.equal(status, 1, output);
+  assert.match(
+    output,
+    /arguments: run --config - --adapter caddyfile\n\{\n {2}default_bind 127\.0\.0\.1\n\}\nsmoke\.example \{\n {2}tls internal\n\}\n/
+  );
+});
+
+test("names the process that holds a port when Caddy does not start", (t) => {
+  useFakes(t, { ss: `case "$*" in *"sport = :443"*) echo "LISTEN 127.0.0.1:443 fake-port-holder" ;; esac` });
+  const { status, output } = runStep(t, "exits", 30);
+  assert.equal(status, 1, output);
+  assert.match(output, /Listeners on the ports Caddy needs:\nLISTEN 127\.0\.0\.1:443 fake-port-holder/);
+});
+
+test("still fails with Caddy's log when the listeners cannot be read", (t) => {
+  useFakes(t, { ss: "exit 1" });
+  const { status, output } = runStep(t, "exits", 30);
+  assert.equal(status, 1, output);
+  assert.match(output, /Caddy log:\nfake caddy log: exits/);
+});
+
+test("does not start Caddy when the Caddyfile cannot be read", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "start-caddy-missing-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "sudo"), '#!/usr/bin/env bash\ntouch "$FAKE_DIR/started"\n', { mode: 0o755 });
+  const missing = path.join(dir, "Caddyfile");
+  const step = 'source "$1" "$2" "$FAKE_DIR/log" 2; echo "tests ran"';
+  const result = spawnSync("bash", ["-c", step, "step", script, missing], {
+    env: { PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir },
+    encoding: "utf8",
+    timeout: 20000
+  });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /No such file or directory/);
+  assert.ok(result.stdout.includes(`The Caddyfile ${missing} could not be read, so Caddy was not started.`));
+  assert.doesNotMatch(result.stdout, /tests ran/);
+  assert.ok(!fs.existsSync(path.join(dir, "started")), "Caddy was started");
+});

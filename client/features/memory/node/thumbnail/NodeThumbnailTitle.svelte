@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -40,16 +42,16 @@
   }}
 >
   {#if !isUrlOnIcon && isHovering && node.url}
-    <button
+    <UnstyledButton
       class="flex items-center gap-1 text-b3 w-full hover:text-aps1 hover:underline"
       onclick={(e) => {
         e.stopPropagation();
         if (!node.url) return;
         navigation.openLink(node.url);
       }}
-      use:hoverable={{
+      {@attach fromAction(hoverable, () => ({
         onHover: (e) => (isHoveringUrl = e)
-      }}
+      }))}
     >
       <Icon
         icon="weblink"
@@ -62,7 +64,7 @@
       <span class="truncate w-full text-left">
         {node.url}
       </span>
-    </button>
+    </UnstyledButton>
   {:else}
     <div class="flex-1 min-w-0">
       <div class={cn("flex text-left truncate w-full text-b2 font--medium")}>
@@ -79,17 +81,17 @@
         {#if !isUrlOnIcon || (isUrlOnIcon && !isHoveringUrlIcon)}
           <Icon icon="weblink" class="fill-fgs3" size={Size.sm} />
         {:else if isUrlOnIcon && isHoveringUrlIcon}
-          <button
+          <UnstyledButton
             onclick={() => {
               if (!node.url) return;
               navigation.openLink(node.url);
             }}
-            use:tooltip={{
+            {@attach fromAction(tooltip, () => ({
               text: node.url
-            }}
+            }))}
           >
             <Icon icon="weblink" class="fill-aps1" size={Size.md} />
-          </button>
+          </UnstyledButton>
         {/if}
       {/if}
       <RecordStarStatusFeedback isStarred={node.isStarred} />

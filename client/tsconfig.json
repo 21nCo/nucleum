@@ -126,20 +126,6 @@
         "./datafn/*"
       ],
       "@nucleum/static": [
-        "./static/index.ts",
-        "./static/index.tsx",
-        "./static/index.js",
-        "./static/index.mjs",
-        "./static/index.cjs",
-        "./static/index.svelte",
-        "./static/index.d.ts",
-        "./static/src/index.ts",
-        "./static/src/index.tsx",
-        "./static/src/index.js",
-        "./static/src/index.mjs",
-        "./static/src/index.cjs",
-        "./static/src/index.svelte",
-        "./static/src/index.d.ts",
         "./static"
       ],
       "@nucleum/static/*": [
@@ -370,6 +356,7 @@
   "include": [
     "**/*.ts",
     "**/*.js",
+    "**/*.mjs",
     "**/*.svelte"
   ],
   "exclude": [

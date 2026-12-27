@@ -2,7 +2,7 @@ import type { Adapter } from "@superfunctions/db";
 import { PaymentProvider } from "@nucleum/schema/account/payment-provider";
 import { PlanType } from "@nucleum/schema/account/subscription";
 import { isDiscountTier, type DiscountTier } from "../catalog/discount-tiers.js";
-import { DISCOUNT_TIER_MODEL } from "./discount-tiers.schema.js";
+import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from "./discount-tiers.schema.js";
 
 /**
  * Why an exported account gets no discount: `noTier` has none, `unknownTier`
@@ -73,13 +73,17 @@ export function parseLegacyTierExport(json: string): LegacyTierExport {
  * in one transaction, so a repeated run changes nothing. A listed account that
  * no longer has a discount loses its row; accounts the export does not list
  * keep theirs. A listed account that is not a user of this region's database
- * gets no row and counts as unmapped.
+ * gets no row and counts as unmapped. The import locks the table before it
+ * reads the users, and the purge of a deleted account waits for that lock, so
+ * no row of an account deleted during an import outlives its purge. A memory
+ * database takes no lock.
  */
 export async function importDiscountTiers(
   database: Adapter,
   { accounts, unmapped }: LegacyTierExport
 ): Promise<DiscountTierImportResult> {
   return database.transaction(async (trx) => {
+    await trx.rawSql?.execute(`LOCK TABLE ${DISCOUNT_TIER_TABLE} IN ROW EXCLUSIVE MODE`);
     const stored = await trx.findMany<{ userId: string; tier: number }>({ model: DISCOUNT_TIER_MODEL, where: [] });
     const current = new Map(stored.map(({ userId, tier }) => [userId, tier]));
     const users = await trx.findMany<{ id: string }>({ model: "users", where: [], select: ["id"] });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { onDestroy, onMount } from "svelte";
   import { createClipPointer } from "@nucleum/extensions/clipper/clipper.utils";
   import { ExtensionEvent } from "@nucleum/client/runtime/extensions/extension-event.enum";
@@ -231,27 +232,29 @@
     "ml-24": isRenderedAsOverlay
   })}
 >
-  <button
-    class="flex items-center justify-center rounded-md bg-bgs1 h-8"
-    onclick={() => {
-      relayToBackgroundScript({
-        event: ExtensionEvent.RUN,
-        data: { action: ExtensionEvent.TOGGLE_SIDEPANEL }
-      });
-      refreshTimestamps();
-    }}
-  >
-    {#if _isAdPlaying}
-      <span class="text-b2 shadow-none px-3"> Ad... </span>
-    {:else}
+  <div class="flex items-center justify-center rounded-md bg-bgs1 h-8">
+    <UnstyledButton
+      class="flex h-full items-center rounded-md"
+      onclick={() => {
+        relayToBackgroundScript({
+          event: ExtensionEvent.RUN,
+          data: { action: ExtensionEvent.TOGGLE_SIDEPANEL }
+        });
+        refreshTimestamps();
+      }}
+    >
       <span class="text-b2 shadow-none px-3">
-        {#if clipCount > 0}
+        {#if _isAdPlaying}
+          Ad...
+        {:else if clipCount > 0}
           {clipCount} bookmark{clipCount > 1 ? "s" : ""}
         {:else}
           No bookmarks found.
         {/if}
       </span>
-      <button
+    </UnstyledButton>
+    {#if !_isAdPlaying}
+      <UnstyledButton
         onclick={(event) => {
           event.stopPropagation();
           onClick();
@@ -263,8 +266,8 @@
             ? "svg-spinners:3-dots-fade"
             : "mynaui:plus-hexagon"}
         />
-      </button>
+      </UnstyledButton>
     {/if}
-  </button>
+  </div>
 </div>
 <svelte:window onresize={resizeEventListener} />

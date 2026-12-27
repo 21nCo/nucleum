@@ -50,6 +50,7 @@ import {
 import { forgetPageScroll } from "@nucleum/shell/navigation/page-scroll";
 import { resolveNavigatorLayer } from "@nucleum/shell/navigator/navigator-layer";
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import { isLayerCloseRefused } from "@nucleum/shell/navigation/layer-close-refusal";
 
 /**
  * How a page open changes the access trail: start a new trail, extend the
@@ -312,13 +313,15 @@ export const navigation = {
   },
   /**
    * Goes back from the open resource page: to the resource it was opened
-   * from in the access trail, otherwise to the base page.
+   * from in the access trail, otherwise to the base page. Stays when the page
+   * refuses to close, which also counts as handled.
    */
   backInTrail() {
     const openPage = new URLSearchParams(window.location.search).get(
       AccessMode.PAGE
     );
     if (!openPage) return false;
+    if (isLayerCloseRefused(AccessMode.PAGE)) return true;
     const trail = accessTrail.get().current;
     const parent = resolveAccessTrailParent(trail);
     if (parent === undefined || !trail) {
@@ -699,6 +702,10 @@ export const navigation = {
     !!event?.shiftKey && !event.metaKey && !event.ctrlKey,
   /**
    * Opens a resource in `accessMode`, or selects it when no mode is given.
+   * `BESIDE_BASE` becomes `BESIDE_PAGE` when the `replaceId` record is open as
+   * the page and in neither beside mode or, without `replaceId`, when any page
+   * is open. In portrait layout, both beside modes then become page mode before
+   * `searchParams` are applied.
    * Reopening the open page in its own history entry, such as selecting it in
    * the navigator, keeps the record of where a full screen open came from.
    */

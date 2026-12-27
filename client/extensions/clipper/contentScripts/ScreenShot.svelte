@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FullScreenOverlay from "@21n/ui/elements/modal/FullScreenOverlay.svelte";
   import { ExtensionEvent } from "@nucleum/client/runtime/extensions/extension-event.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { onMount, onDestroy } from "svelte";
@@ -18,7 +20,7 @@
     onSaved?: ((event: CustomEvent<{ id?: string }>) => void) | undefined;
     onClose?: (() => void) | undefined;
   } = $props();
-  let screenshotElement: HTMLElement;
+  let screenshotElement: HTMLElement | undefined;
   let topValue: number = 0;
   let leftValue: number = 0;
   let widthValue: number = 0;
@@ -42,7 +44,8 @@
     </svg>`;
     const blob = new Blob([svgContent], { type: "image/svg+xml" });
     cursorUrl = URL.createObjectURL(blob);
-    screenshotElement.style.cursor = `url('${cursorUrl}') 16 16, crosshair`;
+    if (screenshotElement)
+      screenshotElement.style.cursor = `url('${cursorUrl}') 16 16, crosshair`;
     const bodyBackgroundColor = getComputedStyle(document.body).backgroundColor;
 
     const rgbValues =
@@ -244,15 +247,16 @@
   });
 </script>
 
-<button
-  bind:this={screenshotElement}
+<UnstyledButton
+  {@attach (node: HTMLButtonElement) => {
+    screenshotElement = node;
+  }}
   class={cn("-z-10 fixed h-dvh w-full")}
   onmousedown={onMousedown}
   onmouseup={onMouseup}
   onmousemove={onMousemove}
 >
-  <div
-    class="fixed inset-0"
+  <FullScreenOverlay
     style="
   background-color: {isSaveInProgress ? 'transparent' : bgColor};
   clip-path: polygon(
@@ -285,5 +289,5 @@
     class="fixed rounded-md"
     style="top:{topValue}px; left:{leftValue}px;height:{heightValue}px; width:{widthValue}px;border:1.5px solid {bgColor};"
   ></div> -->
-</button>
+</UnstyledButton>
 <svelte:window onkeydown={handleKeyDown} />

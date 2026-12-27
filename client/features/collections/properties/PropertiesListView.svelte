@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import view from "@21n/ui/environment/view.store";
   import { cn } from "@21n/ui/environment/presentation";
@@ -210,7 +212,7 @@
       )}
     >
       {#if !isRenderAsColumn}
-        <button
+        <UnstyledButton
           class={cn("flex justify-between items-center w-full rounded-md", {
             "px-4 py-2": isCollapsed,
             "mo:px-0 p-4": !isCollapsed
@@ -218,9 +220,9 @@
           onclick={() => {
             isCollapsed = !isCollapsed;
           }}
-          use:hoverable={{
+          {@attach fromAction(hoverable, () => ({
             onHover: (val) => (isCollapserHovered = val)
-          }}
+          }))}
         >
           <span class="flex items-center gap-2">
             <span class="text-b2 text-fgs3"> Properties </span>
@@ -248,7 +250,7 @@
               />
             {/if}
           </span>
-        </button>
+        </UnstyledButton>
       {/if}
       {#if !isCollapsed || isRenderAsColumn}
         <div

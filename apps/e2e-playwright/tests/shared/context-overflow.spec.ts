@@ -595,8 +595,16 @@ test.describe("context zone overflow", () => {
     await expect(star.first()).toBeVisible({ timeout: 10_000 });
     await expect(submenuFocus).toHaveCount(1);
     await expect(star.first()).not.toContainText("Unstar");
+    const actionBeforeDown = await submenuFocus.getAttribute(
+      "data-context-menu-item-id"
+    );
+    expect(actionBeforeDown).toBeTruthy();
     await page.keyboard.press("ArrowDown");
     await expect(submenuFocus).toHaveCount(1);
+    await expect(submenuFocus).not.toHaveAttribute(
+      "data-context-menu-item-id",
+      actionBeforeDown ?? ""
+    );
 
     await page.keyboard.press("Escape");
     await expect(star).toHaveCount(0, { timeout: 10_000 });

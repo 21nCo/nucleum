@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import type { IUniversalPropertyConfig } from "@nucleum/features/collections/properties/property.type";
@@ -19,7 +20,7 @@
 >
   <div class="flex flex-col gap-2 overflow-y-auto">
     {#each universalPropertyOptions as option}
-      <button
+      <UnstyledButton
         class={cn(
           "flex items-center gap-2 w-full justify-between p-2 rounded-md",
           {
@@ -44,7 +45,7 @@
         {#if config.type === option.value}
           <Icon icon="check-circle" size={Size.sm} />
         {/if}
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
   <div class="flex px-3">

@@ -12,6 +12,9 @@
   import { time } from "@datafn/client";
   import { toSvelteStore } from "@datafn/svelte";
   import { resolveExpandedSessionItems } from "@nucleum/features/focus/logs/session-items.utils";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
+  import { Resource } from "@nucleum/datafn/resource.enum";
   import { createCalendarEventsStore } from "@nucleum/features/calendar/calendar-events.store";
 
   let {
@@ -24,19 +27,29 @@
     layout: CalendarColumnLayout;
   } = $props();
 
-  const sessionStore = $derived.by(() =>
-    toSvelteStore<ISessionThumb[]>(
-      datafn.session.signal({
-        select: ["*", "items.*#"],
-        temporal: time.day("startUnix", date),
-        sort: ["startUnix"]
-      }),
+  const isVisible = resolveHostVisibility();
+  const sessionStore = $derived.by(() => {
+    const temporal = time.day("startUnix", date);
+    return toSvelteStore<ISessionThumb[]>(
+      signalWhileVisible<any>(
+        () =>
+          datafn.session.signal({
+            select: ["*", "items.*#"],
+            temporal,
+            sort: ["startUnix"]
+          }),
+        {
+          isVisible,
+          resources: [Resource.session, Resource.objective, Resource.task]
+        }
+      ),
       { initialData: [] }
-    )
-  );
+    );
+  });
   const eventStore = $derived(
     createCalendarEventsStore<ICalendarEvent>(
-      datafn.temporal.resolveRangeSync({ scale: "day", at: date })
+      datafn.temporal.resolveRangeSync({ scale: "day", at: date }),
+      isVisible
     )
   );
   const timelineEntries = $derived(

@@ -47,9 +47,10 @@ export interface IResourceLockable {
 
 export interface IResourceInActivableFromAncestor {
   /**
-   * Whether the resource is inactive because an ancestor is inactive
+   * Whether the resource is inactive because an ancestor is inactive. DataFn
+   * derives this field and rejects writes to it.
    */
-  isAncestorInactive?: boolean;
+  readonly isAncestorInactive?: boolean;
 }
 
 export interface IResourceImportable {

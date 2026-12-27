@@ -181,7 +181,7 @@ For more developer specific information, overrides -> check `local-context.md`
 
 ### Non-Negotiable Change Rules
 
-- Any agent fixing issues or bugs, or working on new features, MUST NOT modify existing Playwright or unit tests unless the master explicitly permits each modification.
+- Any agent fixing issues or bugs, or working on new features, MUST NOT modify existing Playwright or unit tests unless the master explicitly permits each modification. An existing test is one that is already on the branch the pull request starts from.
 - Exception (master decision 2026-12-02): an agent MAY change existing Playwright or unit tests only to remove duplication, by moving repeated setup into `beforeEach`, a file-local factory or a shared helper, or by folding copies into a table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright), when every existing case and assertion still runs with the same inputs and expectations. Dropping, skipping or weakening a test, or changing what it checks, still needs the master's permission.
 - Agents MUST NOT modify user-facing UI or functionality unless the master explicitly confirms the change.
 - Agents MAY add new Playwright or unit tests without asking, in new test files or as new cases in existing ones: new tests, new `it`/`test` blocks, new assertions inside new cases, and a new row in an existing table of cases (`it.each`/`test.each` in Vitest, a `for` loop in Playwright) that leaves the existing rows and the shared test body unchanged (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception above, changing or removing an existing assertion, fixture, expectation or check in an existing test still needs the master's explicit permission.
@@ -199,6 +199,9 @@ For more developer specific information, overrides -> check `local-context.md`
 The Nucleum constitution supersedes conflicting process documents for automated agents. Amendments require maintainer approval, an updated Sync Impact Report, and simultaneous updates to dependent templates. Versioning follows semantic rules: MAJOR for principle removals or redefinitions, MINOR for added principles or material scope expansions, PATCH for clarifications. Compliance is reviewed during major feature plans and code reviews; violations must be remediated before merge.
 
 ### Sync Impact Report
+
+- Version change: 1.14.0 to 1.14.1.
+- Defined which tests count as existing under the test-change rule (master decision 2026-12-24, Orca item 1533).
 
 - Version change: 1.13.2 to 1.14.0.
 - Widened the rule on adding tests: any task, not only new-feature work, may add new test cases to existing test files without master permission (master decision 2026-12-19, Orca item 1115). Apart from the duplication exception, changing or removing an existing assertion, fixture, expectation or check still needs it. No user-facing behavior authorization rules changed.
@@ -264,7 +267,7 @@ The Nucleum constitution supersedes conflicting process documents for automated 
 - Narrowed `client/application` toward the composition root, modal orchestration, record presentation, and app-specific integrations.
 - Synchronized the architecture references and per-layer charter READMEs; retained existing test and UI authorization rules.
 
-**Version**: 1.14.0 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-19
+**Version**: 1.14.1 | **Ratified**: 2025-09-27 | **Last Amended**: 2026-12-24
 
 ## Agent hooks (Entire)
 

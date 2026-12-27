@@ -6,6 +6,7 @@ import { createAsyncLocalRequestContext } from "@superfunctions/observability/no
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createNodeDatabase } from "./db/node.js";
+import { readCommitDeletionSecrets } from "./datafn/file-deletions.js";
 import { createNodeSyncDatabase } from "./db/datafn-node.js";
 import { isAccountBillingEnabled } from "./billing/server.js";
 import {
@@ -20,10 +21,17 @@ import {
   type AccountFileProcessing
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountLookupStore } from "./lookup/dynamodb.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability } from "./observability/events.js";
 import { createAccountNodeRuntimeStores } from "./runtime-stores.js";
+
+if (resolveInterfaceRouting(process.env.ACCOUNT_INTERFACES_ROUTING, async () => undefined)) {
+  throw new Error(
+    "ACCOUNT_INTERFACES_ROUTING needs the Worker's durable runtime store; the Node service supports only direct"
+  );
+}
 
 const logger = createLogger();
 const database = createNodeDatabase();
@@ -56,6 +64,7 @@ const services = buildAccountServices({
       },
       storage: (regionId) => createAccountFileStorage(process.env, regionId),
       runtime: fileDeferredWork.runtime,
+      commitDeletionSecrets: () => readCommitDeletionSecrets(process.env),
       processing: () => {
         inlineProcessing ??= createInlineFileProcessing({
           mode: readFileProcessingMode(process.env.FILEFN_PROCESSING_MODE),

@@ -7,6 +7,9 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { time } from "@datafn/client";
   import { toSvelteStore } from "@datafn/svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     date
@@ -14,6 +17,7 @@
     date: Date;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   const lastMonthDate = $derived(getLastMonthDate(date));
   const lastYearDate = $derived(getLastYearDate(date));
   const twoYearsAgoDate = $derived(getTwoYearsAgoDate(date));
@@ -100,9 +104,13 @@
       });
     }
     return toSvelteStore<ISessionLog[]>(
-      datafn.sessionLog.signal({
-        temporal: time.day("startUnix", day)
-      }),
+      signalWhileVisible<any>(
+        () =>
+          datafn.sessionLog.signal({
+            temporal: time.day("startUnix", day)
+          }),
+        { isVisible, resources: [Resource.sessionLog] }
+      ),
       { initialData: [] }
     );
   }

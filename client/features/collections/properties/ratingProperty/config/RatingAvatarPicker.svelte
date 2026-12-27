@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import Divider from "@21n/ui/elements/Divider.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -60,14 +62,14 @@
   <Text content="Select an icon" style={TextStyle.SECTION_HEADING_SMALL} />
   <div class="flex flex-wrap overflow-y-auto h-full">
     {#each phosphorRatingIcons as icon}
-      <button
+      <UnstyledButton
         class={cn(
           "w-10 h-10 rounded-md flex items-center justify-center hover:bg-bgs2 cursor-pointer",
           {
             "bg-aps3": icon === avatar
           }
         )}
-        use:tooltip={{ text: icon }}
+        {@attach fromAction(tooltip, () => ({ text: icon }))}
         onclick={() => {
           avatar = icon;
           onAvatarSelect(icon);
@@ -80,7 +82,7 @@
             "text-aps1": icon === avatar
           })}
         />
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
 </div>

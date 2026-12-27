@@ -19,6 +19,7 @@
   import { Orientation } from "@21n/ui/elements/direction.enum";
   import OAuthOptions from "@nucleum/surfaces/account/OAuthOptions.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import CheckboxInput from "@21n/ui/elements/toggle/CheckboxInput.svelte";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import {
@@ -41,11 +42,14 @@
   let {
     isSignup = $bindable(false),
     currentProgress = undefined,
-    isExpandOAuthButtons = false
+    isExpandOAuthButtons = false,
+    dev_isShowTrustOption = false
   }: {
     isSignup?: boolean;
     currentProgress?: string | undefined;
     isExpandOAuthButtons?: boolean;
+    /** Off in every product; only a test turns it on. */
+    dev_isShowTrustOption?: boolean;
   } = $props();
   let passwordMode = $state<"password" | "otp" | "unselected">("unselected");
   let email = $state("");
@@ -57,7 +61,6 @@
   let actionInProgress = $state(false);
   let showPassword = $state(false);
   let region = $state("useast");
-  const dev_isShowTrustOption = false;
   const oAuthProviders = requireSurfaceProductConfig().oAuthProviders;
 
   export function reset() {
@@ -430,6 +433,7 @@
         >
           <UnstyledButton
             type="button"
+            aria-label={showPassword ? "Hide password" : "Show password"}
             onclick={() => (showPassword = !showPassword)}
             class="flex items-center justify-center"
           >
@@ -457,15 +461,10 @@
         />
       {/if}
       {#if dev_isShowTrustOption}
-        <button
-          class="flex items-center gap-2 w-full"
-          onclick={() => {
-            isTrusted = !isTrusted;
-          }}
-        >
-          <input type="checkbox" class="h-4 w-4" bind:checked={isTrusted} />
-          <div class="text-fgs3">Trust this device for 30 days</div>
-        </button>
+        <CheckboxInput
+          label="Trust this device for 30 days"
+          bind:checked={isTrusted}
+        />
       {/if}
       {#if !isSignup}
         <div class="ml-auto text-b3">
