@@ -2,6 +2,8 @@
   import { AnnotationType } from "@nucleum/features/memory/pdfAnnotator/pdfAnnotator.type";
   import DatePicker from "@21n/ui/elements/datetime/DatePicker.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import TextArea from "@21n/ui/elements/input/TextArea.svelte";
+  import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
 
@@ -13,7 +15,8 @@
     editingItemType,
     onSave = undefined,
     onUpdate = undefined,
-    onCancel = undefined
+    onCancel = undefined,
+    onEscape = undefined
   }: {
     annotationMode?: AnnotationType;
     style?: string;
@@ -23,10 +26,13 @@
     onSave?: ((detail: { comment: string; dueDate?: Date }) => void) | undefined;
     onUpdate?: ((comment: string) => void) | undefined;
     onCancel?: (() => void) | undefined;
+    /** Escape pressed in the comment field, which keeps its keys to itself. */
+    onEscape?: (() => void) | undefined;
   } = $props();
 
   let dueDate = $state(initialDueDate);
   let comment = $state(initialComment);
+  let commentField = $state<HTMLTextAreaElement>();
 
   $effect(() => {
     comment = initialComment;
@@ -43,6 +49,10 @@
         editingItemType != AnnotationType.TASK) ||
       editingItemType === AnnotationType.TASK
     );
+  }
+
+  function handleKeydownCapture(event: KeyboardEvent) {
+    if (event.key === "Escape" && event.target === commentField) onEscape?.();
   }
 
   function onSaveClick() {
@@ -63,12 +73,17 @@
   class="border border-brs3 bg-bgs2 rounded-md p-2"
   onclick={(event) => event.stopPropagation()}
   onmousedown={(event) => event.stopPropagation()}
+  onkeydowncapture={handleKeydownCapture}
 >
-  <textarea
-    class="min-w-52 h-20 text-b3 bg-bgs1 rounded-md p-2 outline-none"
-    bind:value={comment}
-    placeholder="Enter your comment"
-  ></textarea>
+  <div class="mb-1.5 min-w-52 min-h-20 text-b3 bg-bgs1 rounded-md p-2">
+    <TextArea
+      style={InputStyle.PLAIN}
+      rows={3}
+      placeholder="Enter your comment"
+      bind:value={comment}
+      bind:ref={commentField}
+    />
+  </div>
   {#if isTaskMode()}
     <DatePicker bind:date={dueDate} />
   {/if}
