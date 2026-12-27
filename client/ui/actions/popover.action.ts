@@ -36,6 +36,14 @@ interface TooltipParams {
    * for user-provided text such as record names.
    */
   isPlainText?: boolean;
+  /**
+   * Shows the tooltip to a mouse or pen in every browser, also one that
+   * supports touch, and never to a finger. Without it, a browser that supports
+   * touch gets no tooltip at all. Read once, when the action starts.
+   */
+  isPerPointer?: boolean;
+  /** Clears a pending or visible tooltip when its trigger is activated. */
+  isDismissOnClick?: boolean;
 }
 
 interface TooltipReturn {
@@ -68,19 +76,25 @@ export function tooltip(
   node: HTMLElement,
   params: TooltipParams
 ): TooltipReturn {
-  const isTouchDevice = detectTouchDevice() || "ontouchstart" in window;
-  const enterEvent = isTouchDevice ? "pointerenter" : "mouseenter";
-  const leaveEvent = isTouchDevice ? "pointerleave" : "mouseleave";
+  const isPerPointer = params.isPerPointer ?? false;
+  if (!isPerPointer && (detectTouchDevice() || "ontouchstart" in window)) {
+    return {
+      update: () => {},
+      destroy: () => {}
+    };
+  }
 
   let tooltipElement: HTMLDivElement | null = null;
   let showTimeout: ReturnType<typeof setTimeout> | null = null;
   let hoverToken = 0;
+  let isTouchPointer = false;
   let {
     text,
     classList = "",
     offsetInPx = 10,
     delay = 300,
     disabled = false,
+    isDismissOnClick = false,
     isEnableOnlyOnTruncate = false,
     isLarger = false,
     isAllowTextWrap = false,
@@ -246,11 +260,15 @@ export function tooltip(
   }
 
   /**
-   * Touch devices send mouse events after a tap too, so there only an actual
-   * mouse, named by the pointer event, shows the tooltip.
+   * A tap also sends mouse events once the finger is lifted, so the last
+   * pointer to enter tells a finger from a mouse.
    */
-  function onMouseEnter(event: Event): void {
-    if (isTouchDevice && (event as PointerEvent).pointerType !== "mouse") return;
+  function onPointerEnter(event: PointerEvent): void {
+    isTouchPointer = event.pointerType === "touch";
+  }
+
+  function onMouseEnter(): void {
+    if (isTouchPointer) return;
     createTooltip();
     if (!tooltipElement) return;
     const token = hoverToken;
@@ -269,8 +287,14 @@ export function tooltip(
     removeTooltip();
   }
 
-  node.addEventListener(enterEvent, onMouseEnter);
-  node.addEventListener(leaveEvent, onMouseLeave);
+  function onClick(): void {
+    if (isDismissOnClick) removeTooltip();
+  }
+
+  if (isPerPointer) node.addEventListener("pointerenter", onPointerEnter);
+  node.addEventListener("mouseenter", onMouseEnter);
+  node.addEventListener("mouseleave", onMouseLeave);
+  node.addEventListener("click", onClick, true);
 
   return {
     update(newParams: TooltipParams): void {
@@ -281,6 +305,7 @@ export function tooltip(
         offsetInPx: nextOffsetInPx = 10,
         delay: nextDelay = 300,
         disabled: nextDisabled = false,
+        isDismissOnClick: nextIsDismissOnClick = false,
         isLarger: nextIsLarger = false,
         isPlainText: nextIsPlainText = false
       } = newParams;
@@ -290,6 +315,7 @@ export function tooltip(
       offsetInPx = nextOffsetInPx;
       delay = nextDelay;
       disabled = nextDisabled;
+      isDismissOnClick = nextIsDismissOnClick;
       isLarger = nextIsLarger;
       isPlainText = nextIsPlainText;
       if (disabled) {
@@ -303,8 +329,10 @@ export function tooltip(
       }
     },
     destroy(): void {
-      node.removeEventListener(enterEvent, onMouseEnter);
-      node.removeEventListener(leaveEvent, onMouseLeave);
+      node.removeEventListener("pointerenter", onPointerEnter);
+      node.removeEventListener("mouseenter", onMouseEnter);
+      node.removeEventListener("mouseleave", onMouseLeave);
+      node.removeEventListener("click", onClick, true);
       removeTooltip();
     }
   };

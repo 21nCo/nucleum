@@ -46,6 +46,7 @@
 >
   <Button
     style={ButtonStyle.PLAIN}
+    ariaLabel="Close"
     class="h-full"
     isExpandToFullWidth={true}
     isRound={isFloat}

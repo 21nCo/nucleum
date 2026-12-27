@@ -198,6 +198,7 @@
           <Button
             icon="cross"
             tooltip="Close"
+            ariaLabel="Close"
             size={Size.sm}
             parentBgIndex={2}
             onclick={() => {
@@ -220,6 +221,7 @@
           <div class="h-full" use:tooltip={{ text: "Close" }}>
             <Button
               style={ButtonStyle.PLAIN}
+              ariaLabel="Close"
               class="h-full pr-2"
               onclick={(event) => {
                 event.stopPropagation();

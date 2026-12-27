@@ -212,6 +212,7 @@
 >
   <UnstyledButton
     bind:ref={popRef}
+    aria-label={isShowLabel ? undefined : item.label}
     class={cn(
       "appmenuitem flex items-center cursor-pointer w-full",
       (layoutContext === LayoutContext.DEFAULT ||

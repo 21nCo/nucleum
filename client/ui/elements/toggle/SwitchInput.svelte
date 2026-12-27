@@ -55,6 +55,7 @@
     bind:on={checked}
     {size}
     ariaLabel={resolvedLabel.label}
+    isShowFocusRing={isExpanded && isStandalone && style === InputStyle.PLAIN}
     onChange={(event) => {
       propagateChange(event.detail);
     }}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -34,13 +35,13 @@
   class="group/page-card relative flex flex-col w-full h-[15.2rem] rounded-md border border-brs2 notouch:hover:border-brs4"
   data-testid="space-wall-page-card"
 >
-  <button
+  <UnstyledButton
     type="button"
     class="absolute inset-0 rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1"
     aria-label={`Open ${label}`}
     data-testid="space-wall-page-open"
     onclick={onOpen}
-  ></button>
+  />
   <div
     class="relative flex-1 min-h-0 overflow-auto px-1 py-2"
     role="presentation"

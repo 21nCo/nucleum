@@ -144,6 +144,8 @@
           {@attach fromAction(tooltip, () => ({
             text: label,
             direction: Placement.Right,
+            isPerPointer: true,
+            isDismissOnClick: true,
             isPlainText: true,
             isAllowTextWrap: true,
             classList: "break-words"

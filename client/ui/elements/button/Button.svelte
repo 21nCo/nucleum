@@ -44,6 +44,7 @@
     ariaLabel = undefined,
     ariaExpanded = undefined,
     ariaHaspopup = undefined,
+    ariaPressed = undefined,
     isHiddenFromAssistiveTech = false,
     testId = undefined,
     isHovering = $bindable(false),
@@ -82,6 +83,8 @@
      * hides a section keeps its resting look.
      */
     ariaHaspopup?: "menu" | "listbox" | "dialog" | "tree" | "grid" | true | undefined;
+    /** Whether the state this button turns on and off is on. */
+    ariaPressed?: boolean | undefined;
     /**
      * Leaves the button out of the accessibility tree and the tab order, for
      * a pointer shortcut whose action the keyboard reaches another way.
@@ -191,6 +194,7 @@
   aria-label={ariaLabel}
   aria-expanded={ariaExpanded}
   aria-haspopup={ariaHaspopup}
+  aria-pressed={ariaPressed}
   aria-hidden={isHiddenFromAssistiveTech ? "true" : undefined}
   tabindex={isHiddenFromAssistiveTech ? -1 : undefined}
   data-testid={testId}

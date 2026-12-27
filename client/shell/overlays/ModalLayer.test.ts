@@ -46,7 +46,7 @@ describe("ModalLayer mini player with a right-side drawer", () => {
 
   it("sits below the drawer and is inert while the drawer is open, then returns on close", async () => {
     const { container } = render(ModalLayer);
-    expect(miniPlayer(container).className).toContain("z-[100]");
+    expect(miniPlayer(container).className).toContain("z-raised-overlay");
 
     modalEvent.notify({
       path: "appearance-settings",
@@ -55,11 +55,11 @@ describe("ModalLayer mini player with a right-side drawer", () => {
     });
     await waitFor(() => expect(miniPlayer(container).inert).toBe(true));
     expect(miniPlayer(container).className).toContain("z-40");
-    expect(miniPlayer(container).className).not.toContain("z-[100]");
+    expect(miniPlayer(container).className).not.toContain("z-raised-overlay");
 
     modalEvent.hide("appearance-settings");
     await waitFor(() => expect(miniPlayer(container).inert).toBeFalsy());
-    expect(miniPlayer(container).className).toContain("z-[100]");
+    expect(miniPlayer(container).className).toContain("z-raised-overlay");
   });
 
   it("stays above a centred modal as before", async () => {
@@ -69,7 +69,7 @@ describe("ModalLayer mini player with a right-side drawer", () => {
       expect(container.querySelector("[data-blank-modal]")).not.toBeNull()
     );
 
-    expect(miniPlayer(container).className).toContain("z-[100]");
+    expect(miniPlayer(container).className).toContain("z-raised-overlay");
     expect(miniPlayer(container).inert).toBeFalsy();
   });
 });

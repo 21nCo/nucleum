@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
@@ -57,7 +58,7 @@
         {@const avatar =
           targets[item.resourceId.toString()]?.avatar ?? item.avatar}
         <li>
-          <button
+          <UnstyledButton
             type="button"
             class="flex items-center gap-2 w-full h-9 px-2 rounded-md text-left text-b2 text-fgs1 hover:bg-bgs2-striped"
             data-testid="space-start-item"
@@ -75,7 +76,7 @@
               {/if}
             </span>
             <span class="truncate">{labelOf(item)}</span>
-          </button>
+          </UnstyledButton>
         </li>
       {/each}
     </ul>
