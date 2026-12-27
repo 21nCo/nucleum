@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
@@ -181,10 +183,10 @@
         data-has-picture={resolveFilePreview(item)}
         draggable={isDraggable}
       >
-        <button
+        <UnstyledButton
           class="item-content w-full border rounded-md border-brs2 hover:border-aps2"
           type="button"
-          use:hoverable={{
+          {@attach fromAction(hoverable, () => ({
             onHover: (e) => {
               if (e) hoveredMasonryItem = item.id;
               else if (
@@ -194,7 +196,7 @@
               )
                 hoveredMasonryItem = undefined;
             }
-          }}
+          }))}
           onclick={(e) => onClick(e, item)}
         >
           <NodeThumbnail
@@ -212,7 +214,7 @@
               );
             }}
           />
-        </button>
+        </UnstyledButton>
       </div>
     {/each}
   </div>

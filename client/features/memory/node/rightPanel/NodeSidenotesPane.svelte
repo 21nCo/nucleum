@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import InlineMarkdownTextInput from "@nucleum/features/memory/markdown/content/InlineMarkdownTextInput.svelte";
   import type { IActiveNodeStore } from "@nucleum/features/memory/node/node.store";
   import { focusById } from "@21n/ui/actions/focusById.action";
@@ -33,9 +35,9 @@
 </script>
 
 <div class="h-full w-full flex items-center justify-center overflow-y-auto">
-  <button
+  <UnstyledButton
     class="bg-bgs2 rounded-md p-2 w-full h-full flex overflow-y-auto"
-    use:focusById={inputId}
+    {@attach fromAction(focusById, () => inputId)}
   >
     <InlineMarkdownTextInput
       id={inputId}
@@ -44,5 +46,5 @@
       {isReadOnly}
       onChange={onChange}
     />
-  </button>
+  </UnstyledButton>
 </div>
