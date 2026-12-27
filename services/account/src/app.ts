@@ -78,6 +78,7 @@ import {
 import { createSignupBenefits } from "./billing/signup-benefits.js";
 import {
   registerDiagnosticsRoutes,
+  type AccountExists,
   type DiagnosticReportStore
 } from "./support/diagnostics-routes.js";
 import { registerInterfaceApiRoutes } from "./api/routes.js";
@@ -187,10 +188,13 @@ export interface AccountServices {
   drainFileDeletionEvents: () => Promise<void>;
   /**
    * Runs the due purges of deleted accounts in this region: their DataFn
-   * data, change log and search entries, and their FileFn files. Account
-   * deletion records each purge first; the hourly cron calls this.
+   * data, change log and search entries, their FileFn files and their
+   * diagnostic reports. Account deletion records each purge first; the hourly
+   * cron calls this.
    */
   runAccountPurges: (options?: { limit?: number }) => Promise<AccountPurgeRunResult>;
+  /** Resolves true while AuthFn still holds the account. */
+  accountExists: AccountExists;
   /**
    * The search provider the sync server indexes writes with, and the region
    * it tags them with, once `getSyncServer` has created that server; undefined
@@ -402,7 +406,7 @@ export function buildAccountServices(
       }
     }
   });
-  const accountExists = async (principalId: string): Promise<boolean> => {
+  const accountExists: AccountExists = async (principalId) => {
     const users = wrapWithSchema(infra.database, auth.getSchema());
     const user = await users.findOne({
       model: "users",
@@ -552,6 +556,7 @@ export function buildAccountServices(
       if (secret) await runFileDeletionEvents(await resolveSyncDatabase(infra.syncDatabase), secret);
     },
     runAccountPurges: (options) => accountPurges.runDue(options),
+    accountExists,
     getSyncSearchIndex: () =>
       syncSearchProvider
         ? {
@@ -606,6 +611,7 @@ export function registerCoreRoutes(app: Hono, services: AccountServices): void {
     app,
     auth,
     store: services.infra.diagnosticReports,
+    accountExists: services.accountExists,
     stores: services.infra.stores,
     regionId,
     logger,

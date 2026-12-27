@@ -78,6 +78,6 @@
 
 <style>
   .custom-stroke {
-    stroke: var(--fgwhencustombg, rgba(var(--colors-fgs1), 1));
+    stroke: var(--fgwhencustombg, rgb(var(--colors-fgs1) / 1));
   }
 </style>

@@ -3,6 +3,7 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { headingNodeTypes } from "@nucleum/features/memory/node/node.type";
   import type { NodeType } from "@nucleum/schema/legacy/node-type.enum";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import type { ISpaceHeading } from "@nucleum/features/spaces/space.type";
   import {
@@ -101,7 +102,7 @@
   <ul class="flex flex-col">
     {#each list as heading (heading.id)}
       <li class="flex flex-col">
-        <button
+        <UnstyledButton
           type="button"
           class={cn(
             "flex items-center w-full pr-2 py-1 rounded-md text-left text-b3 truncate hover:bg-bgs2-striped focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
@@ -110,13 +111,13 @@
               "text-fgs2": activeHeadingId !== heading.id
             }
           )}
-          style:padding-left={resolveIndent(level)}
+          style={`padding-left: ${resolveIndent(level)}`}
           data-testid="space-heading-item"
           data-heading-id={heading.id}
           onclick={() => onSelect(heading.id)}
         >
           <span class="truncate">{heading.label}</span>
-        </button>
+        </UnstyledButton>
         {#if heading.children.length > 0 && (maxLevels === undefined || level - depth + 1 < maxLevels)}
           {@render headingList(heading.children, level + 1)}
         {/if}
