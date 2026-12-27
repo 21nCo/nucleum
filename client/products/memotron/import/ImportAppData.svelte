@@ -3,6 +3,8 @@
   import modalEvent from "@nucleum/shell/overlays/modal.store";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import FileItem from "@nucleum/products/memotron/import/FileItem.svelte";
   import { UploadStatus } from "@nucleum/surfaces/settings/import/uploadStatus.enum";
@@ -36,7 +38,7 @@
     importSource?: ImportSource;
   } = $props();
 
-  let inputRef: HTMLInputElement;
+  let inputRef: HTMLInputElement | null = null;
   let activeStepIndex: number = 0;
   let isShowSummary: boolean = false;
   let importResult: {
@@ -440,9 +442,9 @@
   {#if $view.display === Display.MO}
     <div class="header flex justify-between">
       {#if activeStepIndex !== 0}
-        <button onclick={onBack}>
+        <UnstyledButton onclick={onBack}>
           <Icon size={Size.sm} icon={"chevron-left"} />
-        </button>
+        </UnstyledButton>
       {/if}
       <div class="ml-auto">
         <Button
@@ -634,18 +636,17 @@
                 {note}
               </div>
             </div>
-            <input
+            <FileInput
               multiple={false}
               bind:files={locallyUploadedFiles}
               class="hidden"
               {accept}
-              bind:this={inputRef}
-              type="file"
+              bind:element={inputRef}
             />
             <Button
               size={Size.sm}
               onclick={() => {
-                inputRef.click();
+                inputRef?.click();
               }}
             >
               Browse
@@ -673,7 +674,7 @@
   {#if !tempFileList?.length}
     <div class="navigation-dots flex gap-3 w-full justify-center">
       {#each config.steps as step, index}
-        <button
+        <UnstyledButton
           class={cn("navigation-dot w-2 h-2 rounded-full", {
             "bg-aps1": activeStepIndex === index,
             "bg-fgs2": activeStepIndex !== index
