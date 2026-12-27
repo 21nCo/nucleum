@@ -212,6 +212,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
     newSession.notes = undefined;
+    newSession.pendingCompletion = undefined;
     newSession.composition.breakReminder =
       get(pointronPreferences)?.breakReminder;
     return newSession;
@@ -931,8 +932,12 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify(finishedSession, { isPersist: false });
       if (result) {
         currentFocusItem.set(undefined);
-        const stored = await this.persist({ pendingCompletion: result });
-        if (stored) assertDatafnMutationSucceeded(stored);
+        const stored = await this.persist({
+          ...session,
+          pendingCompletion: result
+        });
+        if (stored?.ok === false)
+          logger.error({ at: "storeFinishResult", error: stored.error });
       }
       await sessionStore.finishFocus({ end: end.getTime(), result });
       isLogged = true;
@@ -1240,7 +1245,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param objectiveId
    */
   async quickStart(objectiveId: IRecordId) {
-    if (this.finishing) await this.finishing;
+    let finishing: Promise<unknown> | undefined;
+    while (finishing !== this.finishing) {
+      finishing = this.finishing;
+      await finishing;
+    }
     if (this.get().isSessionRunning)
       await activeSession.finishSession({ isQuickStartSwitch: true });
     let n = this.reset();

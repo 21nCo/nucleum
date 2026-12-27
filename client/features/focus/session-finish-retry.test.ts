@@ -384,6 +384,29 @@ it("starts Quick Focus after both saves when Done is pressed twice", async () =>
   await expectOriginalLogs();
 });
 
+it("starts Quick Focus after a Done pressed while it was waiting", async () => {
+  await runOut({ items: itemsWithSelection(), selection });
+  const { held, release } = holdLogWrite(0);
+  const first = done();
+  await held;
+  await loadSession(await readSnapshot());
+  const starting = store.activeSession.quickStart(selected);
+  let endSecond!: () => void;
+  vi.spyOn(store.sessionStore, "finishFocus").mockReturnValueOnce(
+    new Promise((resolve) => {
+      endSecond = resolve;
+    })
+  );
+  const second = done();
+  release();
+  await first;
+  endSecond();
+
+  await Promise.all([second, starting]);
+  await expectQuickFocusOnSelected();
+  await expectOriginalLogs();
+});
+
 it("saves one set of logs when Done is pressed again during the save", async () => {
   await runOut({ items: itemsWithSelection(), selection });
   const { held, release } = holdLogWrite(0);
@@ -398,7 +421,7 @@ it("saves one set of logs when Done is pressed again during the save", async () 
   await expectOriginalLogs();
 });
 
-it("leaves no item selected when the result cannot be stored", async () => {
+it("saves the session when its result cannot be stored first", async () => {
   await runOut({ items: itemsWithSelection(), selection });
   const persistence = store.activeSession as unknown as {
     persist(): Promise<{ ok: boolean }>;
@@ -408,7 +431,43 @@ it("leaves no item selected when the result cannot be stored", async () => {
   await done();
 
   expect(get(store.currentFocusItem)).toBeUndefined();
-  expect(await savedLogs()).toEqual([]);
+  await expectOriginalLogs();
+});
+
+it("keeps the finished session loaded while its result is being stored", async () => {
+  await runOut({ items: itemsWithSelection(), selection });
+  const loader = vi
+    .mocked(store.activeSession.loader)
+    .mockImplementation(loadSession);
+  loader.mockClear();
+  const states: SessionState[] = [];
+  const unsubscribe = store.activeSession.subscribe(({ state }) =>
+    states.push(state)
+  );
+  const { held, release } = holdLogWrite(0);
+  const finishing = done();
+  await held;
+  await vi.waitFor(() => expect(loader).toHaveBeenCalled());
+  unsubscribe();
+  release();
+  await finishing;
+
+  expect(states).toContain(SessionState.PRE_FINISHED);
+  expect(states).not.toContain(SessionState.NOT_STARTED);
+  await expectOriginalLogs();
+});
+
+it("forgets the stored result when another window closed the session", async () => {
+  await runOut({ items: itemsWithSelection(), selection });
+  const { held } = holdLogWrite(0);
+  void done();
+  await held;
+  await reload();
+  expect(store.activeSession.get().pendingCompletion).toBeTruthy();
+
+  await loadSession({ ...inactive, pendingCompletion: null });
+
+  expect(store.activeSession.get().pendingCompletion).toBeFalsy();
 });
 
 it("uses the eventual run-out after an interrupted manual Finish resumes", async () => {
