@@ -15,6 +15,10 @@ const stepScript = [
   ""
 ].join("\n");
 
+/** The only job condition allowed: the job is off here only where Depot CI runs it instead. */
+const depotHandOff =
+  "${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}";
+
 /**
  * openapi-check.spec.ts starts check-openapi.mjs itself, so these cases tie the
  * npm script and the Tests workflow to that file.
@@ -31,7 +35,10 @@ describe("openapi:check command wiring", () => {
   it("is run by an enabled step of the Tests workflow for the account service", () => {
     const workflow = parse(fs.readFileSync(path.join(repoRoot, ".github/workflows/tests.yml"), "utf8"));
     const jobs = Object.values(workflow.jobs) as Array<{
-      if?: string;
+      if?: unknown;
+      needs?: unknown;
+      defaults?: unknown;
+      "continue-on-error"?: unknown;
       steps: Array<{ if?: unknown; "continue-on-error"?: unknown; shell?: unknown; run?: string }>;
     }>;
     const runs = jobs.flatMap((job) =>
@@ -42,9 +49,13 @@ describe("openapi:check command wiring", () => {
         step.if === undefined &&
         step["continue-on-error"] === undefined &&
         step.shell === undefined &&
-        job.if === workflow.jobs.vitest.if
+        job.if === depotHandOff &&
+        job.needs === undefined &&
+        job.defaults === undefined &&
+        job["continue-on-error"] === undefined
     );
 
+    expect(workflow.defaults).toBeUndefined();
     expect(enabled, "no enabled Tests step runs openapi:check").not.toHaveLength(0);
   });
 });
