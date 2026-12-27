@@ -5,6 +5,16 @@ import { parse } from "yaml";
 
 const repoRoot = path.resolve(__dirname, "../../..");
 
+/** The whole step script: a changed, moved or guarded line could keep the command from running or hide its failure. */
+const stepScript = [
+  'if [[ "$BASE" == origin/gh-readonly-queue/* ]]; then',
+  '  echo "::error::The merge queue\'s base commit is missing; the specs would be compared with themselves."',
+  "  exit 1",
+  "fi",
+  'npm --workspace @21n/account-service run openapi:check -- --base "$BASE"',
+  ""
+].join("\n");
+
 /**
  * openapi-check.spec.ts starts check-openapi.mjs itself, so these cases tie the
  * npm script and the Tests workflow to that file.
@@ -20,17 +30,19 @@ describe("openapi:check command wiring", () => {
 
   it("is run by an enabled step of the Tests workflow for the account service", () => {
     const workflow = parse(fs.readFileSync(path.join(repoRoot, ".github/workflows/tests.yml"), "utf8"));
-    const invocation = /^\s*npm --workspace @21n\/account-service run openapi:check( |$)/m;
     const jobs = Object.values(workflow.jobs) as Array<{
       if?: string;
-      steps: Array<{ if?: unknown; "continue-on-error"?: unknown; run?: string }>;
+      steps: Array<{ if?: unknown; "continue-on-error"?: unknown; shell?: unknown; run?: string }>;
     }>;
     const runs = jobs.flatMap((job) =>
-      job.steps.filter((step) => invocation.test(step.run ?? "")).map((step) => ({ job, step }))
+      job.steps.filter((step) => step.run === stepScript).map((step) => ({ job, step }))
     );
     const enabled = runs.filter(
       ({ job, step }) =>
-        step.if === undefined && step["continue-on-error"] === undefined && job.if === workflow.jobs.vitest.if
+        step.if === undefined &&
+        step["continue-on-error"] === undefined &&
+        step.shell === undefined &&
+        job.if === workflow.jobs.vitest.if
     );
 
     expect(enabled, "no enabled Tests step runs openapi:check").not.toHaveLength(0);
