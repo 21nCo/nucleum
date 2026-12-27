@@ -17,15 +17,14 @@
 </script>
 
 {#if href}
-  <span class="flex w-fit gap-0.5 items-center underline text-fgs3 text-b4">
+  <a
+    {href}
+    target="_blank"
+    rel="noopener noreferrer"
+    class="flex w-fit gap-0.5 items-center underline text-fgs3 text-b4"
+    onclick={(event) => event.stopPropagation()}
+  >
     <Icon icon="link-mini" size={Size.sm} />
-    <a
-      {href}
-      target="_blank"
-      rel="noopener noreferrer"
-      onclick={(event) => event.stopPropagation()}
-    >
-      {domain}
-    </a>
-  </span>
+    {domain}
+  </a>
 {/if}
