@@ -1,5 +1,5 @@
 import { NUCLEUM_PROCESSOR_DESCRIPTORS } from "@21n/file-processing/descriptors";
-import { requireVerifiedPostgresUrl } from "@21n/file-processing/postgres-url";
+import { pinnedPostgresRootCa, requireVerifiedPostgresUrl } from "@21n/file-processing/postgres-url";
 import {
   createCloudflareFlowFnProvider,
   type CloudflareQueueBinding
@@ -254,6 +254,8 @@ function jobReference(body: unknown): Record<string, unknown> | undefined {
 }
 
 const PROCESSING_DATABASE_URL_KEY = "FILEFN_PROCESSING_DATABASE_URL";
+const PROCESSING_DATABASE_ROOT_CA_KEY = "FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM";
+const PROCESSING_DEPLOY_ENVIRONMENT_KEY = "FILEFN_PROCESSING_DEPLOY_ENVIRONMENT";
 
 /**
  * Resolves the processing container's environment from the Worker's: the
@@ -266,7 +268,9 @@ const PROCESSING_DATABASE_URL_KEY = "FILEFN_PROCESSING_DATABASE_URL";
  * `sslrootcert=system`) while any of its hosts, derived the way postgres.js
  * derives them, is not loopback (the container's own rule), throws, so the
  * container never starts without its storage or over an unverified
- * connection.
+ * connection. On dev alone the region's pinned certificate authority
+ * (`FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM`) is passed on too and replaces the
+ * URL's TLS mode; set in any other environment, it throws.
  */
 export async function resolveFileProcessingContainerEnv(
   env: Record<string, unknown>,
@@ -282,13 +286,18 @@ export async function resolveFileProcessingContainerEnv(
   if (missing.length > 0 || !storage) {
     throw new Error(`File processing container needs ${missing.join(", ")}`);
   }
-  requireVerifiedPostgresUrl(values[PROCESSING_DATABASE_URL_KEY]!);
+  const environment = await readEnvValue(env[PROCESSING_DEPLOY_ENVIRONMENT_KEY]);
+  const rootCa = pinnedPostgresRootCa(await readEnvValue(env[PROCESSING_DATABASE_ROOT_CA_KEY]), environment);
+  requireVerifiedPostgresUrl(values[PROCESSING_DATABASE_URL_KEY]!, rootCa);
   return {
     FILEFN_R2_ACCOUNT_ID: storage.accountId,
     FILEFN_R2_ACCESS_KEY_ID: storage.accessKeyId,
     FILEFN_R2_SECRET_ACCESS_KEY: storage.secretAccessKey,
     FILEFN_R2_BUCKET: storage.bucket,
     FILEFN_DATABASE_URL: values[PROCESSING_DATABASE_URL_KEY]!,
+    ...(rootCa && environment
+      ? { FILEFN_DATABASE_ROOT_CA_PEM: rootCa, FILEFN_DEPLOY_ENVIRONMENT: environment }
+      : {}),
     PORT: String(FILE_PROCESSING_CONTAINER_PORT)
   };
 }
