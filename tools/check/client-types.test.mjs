@@ -88,10 +88,7 @@ test("the client config covers every kind of source file in client/", () => {
   );
   assert.ok(sources.length > 0);
   assert.deepEqual(
-    sources.filter(
-      (file) =>
-        !checked.has(file) && !checked.has(file.replace(/\.js$/, ".d.ts"))
-    ),
+    sources.filter((file) => !checked.has(file)),
     []
   );
 });
@@ -181,7 +178,9 @@ test("a Sass deprecation warning does not stop the report", (context) => {
     "alpha/Style.svelte":
       '<p>example</p>\n<style lang="scss">\n  p { color: darken(red, 5%); }\n</style>\n'
   });
-  assert.deepEqual(checkClientTypes({ workspace }).errors, []);
+  const { errors, stderr } = checkClientTypes({ workspace });
+  assert.match(stderr, /deprecat/i);
+  assert.deepEqual(errors, []);
 });
 
 test("a crash beside a reported syntax error is still a failure", (context) => {
@@ -281,6 +280,49 @@ test("all output of a checker that exits right after writing is read", (context)
     checker: path.join(workspace, "checker.mjs")
   });
   assert.deepEqual(result.folders, { alpha: count });
+});
+
+test("a checker that hangs is stopped and is a failure", (context) => {
+  const workspace = makeWorkspace(context, {
+    "checker.mjs":
+      'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);'
+  });
+  assert.throws(
+    () =>
+      checkClientTypes({
+        workspace,
+        checker: path.join(workspace, "checker.mjs"),
+        timeout: 2000
+      }),
+    /did not finish \(signal SIGKILL\): .*ETIMEDOUT/
+  );
+});
+
+test("no temporary files are left when an output file cannot be opened", (context) => {
+  const folder = makeWorkspace(context, {});
+  const { TMPDIR } = process.env;
+  context.after(() => {
+    if (TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMPDIR;
+  });
+  process.env.TMPDIR = folder;
+  const { openSync } = fs;
+  const opened = [];
+  context.mock.method(fs, "openSync", (file, ...args) => {
+    if (String(file).endsWith("logged-errors")) throw new Error("no access");
+    const descriptor = openSync(file, ...args);
+    opened.push(descriptor);
+    return descriptor;
+  });
+  assert.throws(
+    () => checkClientTypes({ workspace: folder, checker: "unused" }),
+    /no access/
+  );
+  assert.equal(opened.length, 2);
+  for (const descriptor of opened) {
+    assert.throws(() => fs.fstatSync(descriptor), { code: "EBADF" });
+  }
+  assert.deepEqual(fs.readdirSync(folder), []);
 });
 
 test("folders named like built-in object properties are counted", () => {

@@ -16,6 +16,8 @@ const RECORD = /^\d+ (\{.*\}|FAILURE .*|COMPLETED .*)$/;
 const COMPLETED = /^COMPLETED (\d+) FILES (\d+) ERRORS (\d+) WARNINGS /;
 /** The whole client does not fit in the 2 GB heap that Node defaults to on small machines. */
 const HEAP_LIMIT_MB = 4096;
+/** Far above a normal run, so that only a checker that hangs is stopped. */
+const TIME_LIMIT_MS = 20 * 60 * 1000;
 /**
  * Runs inside the checker and copies each `console.error` call to file descriptor 3, one JSON
  * record per call. svelte-check logs every exception it catches that way, while warnings such
@@ -120,23 +122,33 @@ export function readCheckerResult({
     const folder = topLevelFolder(filename);
     folders.set(folder, (folders.get(folder) ?? 0) + 1);
   }
-  return { files, warnings, errors, folders: Object.fromEntries(folders) };
+  return {
+    files,
+    warnings,
+    errors,
+    folders: Object.fromEntries(folders),
+    stderr
+  };
 }
 
 /**
  * Runs a Node command with its output in files. svelte-check calls `process.exit` right after
- * its last write, which drops whatever a pipe has not taken yet.
+ * its last write, which drops whatever a pipe has not taken yet. A command that is still
+ * running at the time limit is killed, and the result then holds a timeout error.
  */
-function runToFiles(args) {
+function runToFiles(args, timeout) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "client-types-run-"));
   const files = ["stdout", "stderr", "logged-errors"].map((name) =>
     path.join(folder, name)
   );
-  const descriptors = files.map((file) => fs.openSync(file, "w"));
+  const descriptors = [];
   try {
+    for (const file of files) descriptors.push(fs.openSync(file, "w"));
     const child = spawnSync(process.execPath, args, {
       cwd: REPO_ROOT,
-      stdio: ["ignore", ...descriptors]
+      stdio: ["ignore", ...descriptors],
+      timeout,
+      killSignal: "SIGKILL"
     });
     const [stdout, stderr, logged] = files.map((file) =>
       fs.readFileSync(file, "utf8")
@@ -155,22 +167,22 @@ function runToFiles(args) {
 /** Type-checks a workspace, by default all of `client/`, and returns its errors. */
 export function checkClientTypes({
   workspace = path.join(REPO_ROOT, "client"),
-  checker = resolveSvelteCheck()
+  checker = resolveSvelteCheck(),
+  timeout = TIME_LIMIT_MS
 } = {}) {
-  return readCheckerResult(
-    runToFiles([
-      `--max-old-space-size=${HEAP_LIMIT_MB}`,
-      "--import",
-      RECORD_LOGGED_ERRORS,
-      checker,
-      "--workspace",
-      workspace,
-      "--tsconfig",
-      path.join(workspace, "tsconfig.json"),
-      "--output",
-      "machine-verbose"
-    ])
-  );
+  const args = [
+    `--max-old-space-size=${HEAP_LIMIT_MB}`,
+    "--import",
+    RECORD_LOGGED_ERRORS,
+    checker,
+    "--workspace",
+    workspace,
+    "--tsconfig",
+    path.join(workspace, "tsconfig.json"),
+    "--output",
+    "machine-verbose"
+  ];
+  return readCheckerResult(runToFiles(args, timeout));
 }
 
 /** Formats every error, the total, and the count per top-level folder. */
