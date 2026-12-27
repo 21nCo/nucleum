@@ -1,6 +1,16 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { ensureStylesheet } from "@21n/ui/elements/avatarPicker/material-symbols-font";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
+
+  const wordmarkFontUrl =
+    "https://fonts.googleapis.com/css2?family=Climate+Crisis:YEAR@1979..2050&display=swap";
+
+  onMount(() => {
+    ensureStylesheet(wordmarkFontUrl, "twentyOneWordmark", '16px "Climate Crisis"');
+  });
+
   let {
     size = Size.md,
     isColored = true

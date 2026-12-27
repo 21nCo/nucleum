@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { intersection } from "@21n/ui/actions/intersection.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -7,6 +8,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
+  import { requestTypeface } from "@nucleum/shell/layers/themeLayer/font-loader";
   import {
     featuredTypefaces,
     quoteTypeface
@@ -39,6 +41,16 @@
   const currentValue = $derived((pickedValue ?? selectedValue).toLowerCase());
 
   onMount(() => panel.focus({ preventScroll: true }));
+
+  /** Requests a featured preview when its row becomes visible. */
+  function loadFeaturedPreview(node: HTMLElement, family: string | undefined) {
+    if (!family) return;
+    if (typeof IntersectionObserver === "undefined") {
+      requestTypeface(family);
+      return;
+    }
+    return intersection(node, { callback: () => requestTypeface(family) });
+  }
 
   /** Keeps the permission click inside the popover as its button enters loading. */
   async function loadDeviceFonts(event: MouseEvent) {
@@ -78,6 +90,7 @@
           }}
         >
           <span
+            use:loadFeaturedPreview={isDevice ? undefined : font}
             class={cn("min-w-0 truncate text-left", {
               "font-[401]": font === "Space Grotesk"
             })}

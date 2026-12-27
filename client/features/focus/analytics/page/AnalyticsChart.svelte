@@ -19,6 +19,7 @@
     isFeaturedTypeface,
     resolveDeviceTypefaceStack
   } from "@nucleum/shared-state/appearance/typeface";
+  import { activeTypefaceFamily } from "@nucleum/shell/layers/themeLayer/font-loader";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
     AnalyticsCardGrouping,
@@ -168,12 +169,11 @@
       $appearance?.theme
     ) ?? "Sen"
   );
-  const chartTypeface = $derived.by(() => {
-    if (isFeaturedTypeface(typeface)) return typeface;
-    return isPrinting
+  const chartTypeface = $derived(
+    isPrinting && !isFeaturedTypeface(typeface)
       ? featuredFallbackStack
-      : resolveDeviceTypefaceStack(typeface);
-  });
+      : resolveDeviceTypefaceStack(activeTypefaceFamily(typeface))
+  );
 
   /** Loads the print font early, since a canvas cannot wait for it on print. */
   $effect(() => {
