@@ -58,11 +58,15 @@ function writeSpec(dir: string, name: string, spec: OpenApiSpec): string {
   return file;
 }
 
-/** Runs the account service's npm script, the command the Tests workflow runs. */
+/**
+ * Runs the script behind the account service's `openapi:check` with the running
+ * Node, so the exit code does not depend on the npm version. INIT_CWD is set as
+ * npm sets it: the script reads a relative --spec-dir from it.
+ */
 function runOpenApiCheck(args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", INIT_CWD: serviceRoot };
   delete env.FORCE_COLOR;
-  const result = spawnSync("npm", ["run", "--silent", "openapi:check", "--", ...args], {
+  const result = spawnSync(process.execPath, [path.join(serviceRoot, "src/api/check-openapi.mjs"), ...args], {
     cwd: serviceRoot,
     env,
     encoding: "utf8",
