@@ -353,13 +353,14 @@ it("keeps the same objective when Quick Focus starts during Done", async () => {
 it("starts Quick Focus after a Done whose save failed", async () => {
   await runOut({ items: itemsWithSelection(), selection });
   let fail!: (error: Error) => void;
-  vi.spyOn(store.sessionStore, "finishFocus").mockReturnValue(
+  const save = vi.spyOn(store.sessionStore, "finishFocus").mockReturnValue(
     new Promise((_, reject) => {
       fail = reject;
     })
   );
   const finishing = done();
   const starting = store.activeSession.quickStart(selected);
+  await vi.waitFor(() => expect(save).toHaveBeenCalled());
   fail(new Error("test failure"));
 
   await Promise.all([finishing, starting]);
