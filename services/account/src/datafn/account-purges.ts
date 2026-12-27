@@ -1,8 +1,10 @@
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
+import { getTableName } from 'drizzle-orm';
 import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
-import { deleteAccountDiagnosticReports } from '../support/diagnostic-report-store.js';
+import { DIAGNOSTIC_REPORTS_MODEL } from '../support/diagnostic-report-store.js';
+import { diagnosticReports } from '../support/diagnostic-reports.schema.js';
 import type { SyncServer } from './server.js';
 import {
   deleteOwnedFile,
@@ -225,8 +227,20 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
-      await deleteAccountDiagnosticReports(database, principalId);
-      if (input.accountDatabase) await deleteDiscountTier(input.accountDatabase, principalId);
+      await deleteAccountRows(database, {
+        name: 'diagnostic reports',
+        table: getTableName(diagnosticReports),
+        model: DIAGNOSTIC_REPORTS_MODEL,
+        field: 'accountId'
+      }, principalId);
+      if (input.accountDatabase) {
+        await deleteAccountRows(input.accountDatabase, {
+          name: 'discount tier',
+          table: DISCOUNT_TIER_TABLE,
+          model: DISCOUNT_TIER_MODEL,
+          field: 'userId'
+        }, principalId);
+      }
       if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
@@ -341,33 +355,45 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 }
 
+/** A table whose rows of a deleted account a purge deletes under a lock. */
+interface AccountRows {
+  /** What the rows are, for the error of a failed delete. */
+  name: string;
+  table: string;
+  model: string;
+  /** The field that holds the account's user ID. */
+  field: string;
+}
+
 /**
- * Deletes the account's discount tier. A database without the table, whose
- * BillFn migrations have not run, holds nothing to delete. The table lock waits
- * for a running discount tier import, which may still add the account's row, and
- * a purge that waits too long is retried. Read committed isolation, whatever the
- * database's default, lets the delete see a row committed during that wait; the
- * memory adapter refuses an isolation level, so it gets none. A failure is
- * reported without its error, because the message of a failed query quotes the
- * user ID and the purge logs and stores what it throws.
+ * Deletes the account's rows of one table. A database without the table, whose
+ * migrations have not run, holds nothing to delete. The table lock waits for
+ * running writes, such as a discount tier import or a report being saved, which
+ * may still add a row of the account, and a purge that waits too long is
+ * retried. Read committed isolation, whatever the database's default, lets the
+ * delete see a row committed during that wait; the memory adapter refuses an
+ * isolation level, so it gets none. A failure is reported without its error,
+ * because the message of a failed query quotes the user ID and the purge logs
+ * and stores what it throws.
  */
-async function deleteDiscountTier(database: Adapter, userId: string): Promise<void> {
+async function deleteAccountRows(
+  database: Adapter,
+  { name, table, model, field }: AccountRows,
+  userId: string
+): Promise<void> {
   const { configurableIsolation } = database.capabilities.transactions;
   try {
     await database.transaction(async (trx) => {
       if (trx.rawSql) {
-        const [table] = await trx.rawSql.query(`SELECT to_regclass('${DISCOUNT_TIER_TABLE}') IS NULL AS missing`);
-        if (table.missing === true) return;
+        const [found] = await trx.rawSql.query(`SELECT to_regclass('${table}') IS NULL AS missing`);
+        if (found.missing === true) return;
         await trx.rawSql.execute("SET LOCAL lock_timeout = '5s'");
-        await trx.rawSql.execute(`LOCK TABLE ${DISCOUNT_TIER_TABLE} IN SHARE ROW EXCLUSIVE MODE`);
+        await trx.rawSql.execute(`LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE`);
       }
-      await trx.deleteMany({
-        model: DISCOUNT_TIER_MODEL,
-        where: [{ field: 'userId', operator: 'eq', value: userId }]
-      });
+      await trx.deleteMany({ model, where: [{ field, operator: 'eq', value: userId }] });
     }, configurableIsolation ? { isolationLevel: 'read_committed' } : undefined);
   } catch {
-    throw new Error('The discount tier could not be deleted');
+    throw new Error(`The ${name} could not be deleted`);
   }
 }
 

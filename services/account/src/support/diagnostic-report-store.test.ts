@@ -1,7 +1,7 @@
 import { memoryAdapter } from "@superfunctions/db/adapters/memory";
 import { Hono } from "hono";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { registerCoreRoutes, type CreateAccountAppInput } from "../app.js";
+import { registerCoreRoutes } from "../app.js";
 import { createAccountPurges } from "../datafn/account-purges.js";
 import type { SyncServer } from "../datafn/server.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
@@ -13,20 +13,14 @@ import {
 import { DIAGNOSTICS_PATH, type DiagnosticReport } from "./diagnostics-routes.js";
 
 const runtime = vi.hoisted(() => ({
-  inputs: [] as unknown[],
   syncDatabase: undefined as unknown,
+  serve: vi.fn(() => ({ close: () => undefined })),
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 }));
 
-vi.mock("../app.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../app.js")>();
-  return {
-    ...actual,
-    buildAccountServices: (input: CreateAccountAppInput) => {
-      runtime.inputs.push(input);
-      return actual.buildAccountServices(input);
-    }
-  };
+vi.mock("../runtime-stores.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../runtime-stores.js")>();
+  return { ...actual, createAccountCloudflareRuntimeStores: actual.createAccountNodeRuntimeStores };
 });
 vi.mock("../db/sync-cloudflare.js", () => ({
   createCloudflareSyncDatabase: () => ({ adapter: runtime.syncDatabase, close: async () => undefined })
@@ -37,7 +31,7 @@ vi.mock("../db/datafn-node.js", () => ({
 vi.mock("../db/node.js", () => ({
   createNodeDatabase: () => ({ adapter: memoryAdapter({ debug: false }), close: async () => undefined })
 }));
-vi.mock("@hono/node-server", () => ({ serve: () => ({ close: () => undefined }) }));
+vi.mock("@hono/node-server", () => ({ serve: runtime.serve }));
 vi.mock("../files/processing-container.js", () => ({ FileProcessingContainer: class {} }));
 vi.mock("../logging.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../logging.js")>()),
@@ -73,17 +67,6 @@ const saveReport = (database: Database, fields: Partial<DiagnosticReport> = {}) 
     regionId: "test-region",
     ...fields
   }, async () => true);
-
-/** Makes only the removal of diagnostic reports fail, once. */
-function failReportRemovalOnce(database: Database, error: Error) {
-  const { deleteMany } = database;
-  let failed = false;
-  vi.spyOn(database, "deleteMany").mockImplementation(async (params) => {
-    if (params.model !== DIAGNOSTIC_REPORTS_MODEL || failed) return deleteMany.call(database, params);
-    failed = true;
-    throw error;
-  });
-}
 
 function expectNoReportText(output: unknown) {
   const text = JSON.stringify(output, (_key, value) =>
@@ -161,16 +144,14 @@ describe("storing an accepted diagnostic report", () => {
   it("keeps nothing of a report still being saved when its account is deleted and purged", async () => {
     const { runAccountPurges } = harness.services;
     const headers = await signUpAccount((request) => app.fetch(request), "fake-leaver@example.test");
-    const { create } = harness.datafnDatabase;
+    const { transaction } = harness.datafnDatabase;
     const outcomes: unknown[] = [];
-    vi.spyOn(harness.datafnDatabase, "create").mockImplementation(async (params) => {
-      if (params.model === DIAGNOSTIC_REPORTS_MODEL) {
-        outcomes.push((await app.request(`${ACCOUNT_TEST_ORIGIN}/auth/account`, { method: "DELETE", headers })).status);
-        outcomes.push(await runAccountPurges());
-        vi.setSystemTime(Date.now() + SETTLE_MS);
-        outcomes.push(await runAccountPurges());
-      }
-      return create.call(harness.datafnDatabase, params);
+    vi.spyOn(harness.datafnDatabase, "transaction").mockImplementationOnce(async (write) => {
+      outcomes.push((await app.request(`${ACCOUNT_TEST_ORIGIN}/auth/account`, { method: "DELETE", headers })).status);
+      outcomes.push(await runAccountPurges());
+      vi.setSystemTime(Date.now() + SETTLE_MS);
+      outcomes.push(await runAccountPurges());
+      return transaction(write);
     });
 
     expect((await send({ ...submission, note: NOTE }, headers)).status).toBe(500);
@@ -183,13 +164,15 @@ describe("storing an accepted diagnostic report", () => {
     expectNoReportText(harness.logEvents());
   });
 
-  it("takes a linked report back when its account cannot be checked", async () => {
+  it.each([
+    ["is gone", async () => false],
+    ["cannot be checked", async () => { throw new Error("account database unavailable"); }]
+  ])("keeps no linked report when its account %s, also while the database refuses deletes", async (_name, accountExists) => {
+    vi.spyOn(harness.datafnDatabase, "deleteMany").mockRejectedValue(new Error("sync database unavailable"));
     const store = createDiagnosticReportStore(() => harness.datafnDatabase);
     const report = { ...submission, note: NOTE, receivedAt: now, regionId: "test-region" };
 
-    await expect(store.save({ ...report, accountId: "user_unknown" }, async () => {
-      throw new Error("account database unavailable");
-    })).rejects.toThrow("account database unavailable");
+    await expect(store.save({ ...report, accountId: "user_gone" }, accountExists)).rejects.toThrow();
     expect(await readReports(harness.datafnDatabase)).toEqual([]);
   });
 
@@ -232,7 +215,6 @@ describe("diagnostic reports in the account runtimes", () => {
   beforeEach(() => {
     database = memoryAdapter({ debug: false });
     runtime.syncDatabase = database;
-    runtime.inputs.length = 0;
     vi.clearAllMocks();
   });
 
@@ -242,15 +224,15 @@ describe("diagnostic reports in the account runtimes", () => {
   });
 
   it.each([
-    ["Worker", () => worker.fetch(new Request("http://account.test/__not-a-route"), workerEnv, ctx())],
-    ["Node service", () => import("../node.js")]
-  ])("the %s stores reports in its sync database", async (_name, start) => {
-    await start();
-    const [input] = runtime.inputs as CreateAccountAppInput[];
-    await input.infra.diagnosticReports!.save({
-      ...submission, note: null, accountId: null, receivedAt: now, regionId: "test-region"
-    }, async () => true);
-    expect(await readReports(database)).toHaveLength(1);
+    ["Worker", async (request: Request) => worker.fetch(request, workerEnv, ctx())],
+    ["Node service", async (request: Request) => {
+      await import("../node.js");
+      const [[options]] = runtime.serve.mock.calls as unknown as [[{ fetch: Hono["fetch"] }]];
+      return options.fetch(request, { incoming: { socket: { remoteAddress: "192.0.2.1" } } });
+    }]
+  ])("the %s stores reports in its sync database", async (_name, handle) => {
+    expect((await postJson(handle, DIAGNOSTICS_PATH, {}, submission)).status).toBe(201);
+    expect(await readReports(database)).toEqual([expect.objectContaining(submission)]);
   }, 60_000);
 
   it("the hourly run removes only reports received more than 90 days ago", async () => {
@@ -273,7 +255,7 @@ describe("diagnostic reports in the account runtimes", () => {
 
   it("the hourly run goes on after a failed removal, then reports it", async () => {
     await saveReport(database);
-    failReportRemovalOnce(database, new Error("sync database unavailable"));
+    vi.spyOn(database, "deleteMany").mockRejectedValueOnce(new Error("sync database unavailable"));
 
     const failure = await worker.scheduled(
       {} as ScheduledController,
@@ -325,7 +307,7 @@ describe("diagnostic reports in the account purge", () => {
 
   it("is retried when the reports cannot be removed", async () => {
     const { database, purges, onError, accounts } = await createFixture();
-    failReportRemovalOnce(database, new Error("sync database unavailable"));
+    vi.spyOn(database, "transaction").mockRejectedValueOnce(queryError());
 
     expect((await purges.runDue()).retrying).toBe(1);
     expect(await accounts()).toContain("user_gone");
