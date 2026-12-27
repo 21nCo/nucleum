@@ -9,6 +9,7 @@
   import { popover } from "@21n/ui/actions/popover.action";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import { cn } from "@21n/ui/environment/presentation";
+  import { isFeaturedTypeface } from "@nucleum/shared-state/appearance/typeface";
   import type { AppearanceProfile } from "@nucleum/shared-state/appearance/appearance-profiles";
   import AppearanceProfileNameEditor from "@nucleum/surfaces/settings/appearance/AppearanceProfileNameEditor.svelte";
   import { resolveAppearanceProfileSummary } from "@nucleum/surfaces/settings/appearance/appearance-profile-summary";
@@ -58,6 +59,11 @@
       typeface: profile.settings.typeface,
       darkTypeface: profile.settings.darkTypeface
     })
+  );
+  const hasDeviceTypeface = $derived(
+    [profile.settings.typeface, profile.settings.darkTypeface].some(
+      (family) => family && !isFeaturedTypeface(family)
+    )
   );
   const hasMenu = $derived(!profile.isBuiltIn && (onRename || onDelete));
 
@@ -148,6 +154,8 @@
         <span class="truncate text-b2 text-fgs1">{profile.name}</span>
         <span
           class="truncate text-b3 text-fgs3"
+          class:ph-no-capture={hasDeviceTypeface}
+          class:ph-mask={hasDeviceTypeface}
           data-testid="appearance-profile-summary"
         >
           {summary}

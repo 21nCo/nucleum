@@ -184,4 +184,80 @@ describe("client/ui/actions/popover.action tooltip", () => {
 
     action.destroy();
   });
+
+  it("shows on a touch device for a mouse, not for a tap", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("ontouchstart", null);
+    const docTooltips = document.createElement("div");
+    docTooltips.id = "tooltips";
+    const trigger = document.createElement("button");
+    document.body.append(trigger, docTooltips);
+    const point = (type: string, pointerType: string) =>
+      trigger.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+
+    const action = tooltip(trigger, {
+      text: "Example space",
+      isPerPointer: true
+    });
+
+    try {
+      point("pointerenter", "touch");
+      trigger.dispatchEvent(new MouseEvent("mouseenter"));
+      expect(docTooltips.querySelector(".tooltip")).toBeNull();
+
+      point("pointerenter", "mouse");
+      trigger.dispatchEvent(new MouseEvent("mouseenter"));
+      expect(docTooltips.querySelector(".tooltip")?.textContent).toBe(
+        "Example space"
+      );
+      await tick();
+      vi.advanceTimersByTime(300);
+      const shown = () =>
+        docTooltips.querySelector<HTMLElement>(".tooltip")?.style.opacity;
+      expect(shown()).toBe("1");
+      point("pointerenter", "touch");
+      point("pointerleave", "touch");
+      expect(shown()).toBe("1");
+
+      point("pointerleave", "mouse");
+      trigger.dispatchEvent(new MouseEvent("mouseleave"));
+      expect(docTooltips.querySelector(".tooltip")).toBeNull();
+
+      point("pointerenter", "mouse");
+      trigger.dispatchEvent(new MouseEvent("mouseenter"));
+      action.destroy();
+      expect(docTooltips.querySelector(".tooltip")).toBeNull();
+    } finally {
+      action.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([100, 300])(
+    "dismisses an activation tooltip after %i ms of mouse hover",
+    async (hoverTime) => {
+      vi.useFakeTimers();
+      const trigger = document.createElement("button");
+      document.body.append(trigger);
+      const action = tooltip(trigger, {
+        text: "Example space",
+        isDismissOnClick: true
+      });
+
+      trigger.dispatchEvent(new MouseEvent("mouseenter"));
+      await tick();
+      vi.advanceTimersByTime(hoverTime);
+      expect(trigger.querySelector(".tooltip")).not.toBeNull();
+      if (hoverTime === 300) {
+        expect(trigger.querySelector<HTMLElement>(".tooltip")?.style.opacity).toBe(
+          "1"
+        );
+      }
+
+      trigger.click();
+      vi.advanceTimersByTime(300);
+      expect(trigger.querySelector(".tooltip")).toBeNull();
+      action.destroy();
+    }
+  );
 });
