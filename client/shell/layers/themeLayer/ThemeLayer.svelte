@@ -45,7 +45,8 @@
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
   import {
     activeTypefaceFamily,
-    prepareTypeface
+    prepareTypeface,
+    requestTypeface
   } from "@nucleum/shell/layers/themeLayer/font-loader";
   import { usesTypefaceForGridNumbers, usesTypefaceForTabularNumbers } from "./typeface-view";
 
@@ -172,6 +173,7 @@
   );
 
   onMount(() => {
+    if (extensionContext && extensionContext !== "focusplayer") requestTypeface("Sen");
     const darkModeMediaQuery = window.matchMedia(
       "(prefers-color-scheme: dark)"
     );

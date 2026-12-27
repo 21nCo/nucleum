@@ -371,3 +371,166 @@ describe("stored typefaces", () => {
     expect(files.has(LATIN_URL)).toBe(false);
   });
 });
+
+describe("startup with a face that was never kept", () => {
+  const regular = "https://fonts.gstatic.com/s/poppins/test/400-latin.woff2";
+  const bold = "https://fonts.gstatic.com/s/poppins/test/700-latin.woff2";
+  const boldExtended = "https://fonts.gstatic.com/s/poppins/test/700-latin-ext.woff2";
+  const extraBold = "https://fonts.gstatic.com/s/poppins/test/800-latin.woff2";
+  const css = [
+    [regular, "400", "U+0000-00FF"],
+    [extraBold, "800", "U+0000-00FF"],
+    [boldExtended, "700", "U+0100-02BA"],
+    [bold, "700", "U+0000-00FF"]
+  ].map(([url, weight, range]) => `@font-face {
+    font-family: 'Poppins'; font-style: normal; font-weight: ${weight};
+    src: url(${url}) format('woff2'); unicode-range: ${range};
+  }`).join("\n");
+  let boldFace: FakeFontFace;
+  let settleBold: (status: "loaded" | "error") => void;
+
+  function poppinsFace(weight: string, unicodeRange: string, status: string) {
+    const added = new FakeFontFace("Poppins", "", { weight, unicodeRange });
+    added.status = status;
+    faces.push(added);
+    return added;
+  }
+
+  function rules() {
+    return storedStyles().flatMap(({ sheet }) => [...sheet!.cssRules].map(({ cssText }) => cssText));
+  }
+
+  function boldRules() {
+    return rules().filter((text) => /font-weight: 700/.test(text));
+  }
+
+  async function startWithBoldLabel() {
+    const root = document.createElement("div");
+    root.id = "ntheme";
+    root.innerHTML = '<b style="font-weight:700">Label</b>';
+    document.body.appendChild(root);
+    const startup = new AbortController();
+    const applied = vi.fn();
+    const ready = fonts.prepareTypeface("Poppins", undefined, undefined, true, {
+      root: () => root,
+      startupWindow: startup.signal
+    }).then(applied);
+    await vi.waitFor(() => expect(boldFace.status).toBe("loading"));
+    expect(boldRules()).toHaveLength(2);
+    expect(applied).not.toHaveBeenCalled();
+    return { startup, applied, ready };
+  }
+
+  beforeEach(() => {
+    const respond = network.getMockImplementation()!;
+    network.mockImplementation(async (url, options) => url.includes("googleapis")
+      ? new Response(css, { headers: { "Content-Type": "text/css" } })
+      : respond(url, options));
+    const address = "https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap";
+    files.set(address, new Response(css, { headers: { "Content-Type": "text/css" } }));
+    files.set(regular, new Response("regular", { headers: { "Content-Type": "font/woff2" } }));
+    faces = [];
+    poppinsFace("400", "U+0-FF", "loaded");
+    poppinsFace("800", "U+0-FF", "unloaded");
+    poppinsFace("700", "U+100-2BA", "unloaded");
+    boldFace = poppinsFace("700", "U+0-FF", "unloaded");
+    const loading = new Promise<unknown[]>((resolve, reject) => {
+      settleBold = (status) => {
+        boldFace.status = status;
+        if (status === "loaded") resolve([boldFace]);
+        else reject(new Error("Test font failed"));
+      };
+    });
+    load.mockImplementation((font) => {
+      if (!font.includes(" 700 ") || !boldRules().length) return Promise.resolve([faces[0]]);
+      if (boldFace.status === "unloaded") boldFace.status = "loading";
+      return loading;
+    });
+    vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+      getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+    }));
+  });
+
+  it("leaves the late bold file out of this start and keeps it for the next one", async () => {
+    const { startup, applied, ready } = await startWithBoldLabel();
+    startup.abort();
+    await ready;
+    expect(applied).toHaveBeenCalledWith(true);
+    expect(boldRules()).toEqual([]);
+    expect(rules()).toHaveLength(1);
+    await vi.waitFor(() => expect(files.has(bold)).toBe(true));
+    expect(files.has(boldExtended)).toBe(false);
+    expect(files.has(extraBold)).toBe(false);
+
+    settleBold("loaded");
+    fontEvents.dispatchEvent(new Event("loadingdone"));
+    await Promise.resolve();
+    expect(boldRules()).toEqual([]);
+
+    await startApp();
+    await expect(fonts.prepareTypeface("Poppins", undefined, undefined, true, {
+      root: () => undefined,
+      startupWindow: new AbortController().signal
+    })).resolves.toBe(true);
+    expect(storedStyles()[0].textContent).not.toContain(bold);
+  });
+
+  it("uses the bold file from the first view when it arrives within the wait", async () => {
+    const { startup, applied, ready } = await startWithBoldLabel();
+    settleBold("loaded");
+    await ready;
+    expect(startup.signal.aborted).toBe(false);
+    expect(applied).toHaveBeenCalledWith(true);
+    expect(boldRules()).toHaveLength(2);
+    await vi.waitFor(() => expect(files.has(bold)).toBe(true));
+  });
+
+  it("keeps a second file that arrived in time when the bold one is left out", async () => {
+    const add = vi.fn();
+    Object.assign(document.fonts, { add });
+    const medium = poppinsFace("500", "U+0-FF", "loaded");
+    const { startup, ready } = await startWithBoldLabel();
+    startup.abort();
+    await ready;
+    expect(boldRules()).toEqual([]);
+    expect(rules()).toHaveLength(1);
+    expect(add).toHaveBeenCalledExactlyOnceWith(medium);
+  });
+
+  it.each(["failed", "offline"])("shows the kept font without an error when the bold file is %s", async (outcome) => {
+    const respond = network.getMockImplementation()!;
+    network.mockImplementation((url, options) => {
+      if (url !== bold) return respond(url, options);
+      return outcome === "offline"
+        ? Promise.reject(new TypeError("Test offline"))
+        : Promise.reject(new Error("Test font failed"));
+    });
+    const { applied, ready } = await startWithBoldLabel();
+    settleBold("error");
+    await ready;
+    expect(applied).toHaveBeenCalledWith(true);
+    expect(boldRules()).toEqual([]);
+    expect(rules()).toHaveLength(1);
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(bold, { cache: "force-cache" }));
+    expect(files.has(bold)).toBe(false);
+  });
+
+  it("brings the bold file back when the font is chosen again after such a start", async () => {
+    const { startup, ready } = await startWithBoldLabel();
+    startup.abort();
+    await ready;
+    await vi.waitFor(() => expect(files.has(bold)).toBe(true));
+    const [first] = storedStyles();
+
+    settleBold("loaded");
+    load.mockClear();
+    await expect(fonts.prepareTypeface("Poppins", undefined, undefined, true, {
+      root: () => document.getElementById("ntheme")!
+    })).resolves.toBe(true);
+    expect(storedStyles()).toHaveLength(1);
+    expect(storedStyles()[0]).not.toBe(first);
+    expect(boldRules()).toHaveLength(2);
+    expect(storedStyles()[0].textContent).not.toContain(bold);
+    expect(load).toHaveBeenCalledWith('normal 700 16px "Poppins"', "Label");
+  });
+});

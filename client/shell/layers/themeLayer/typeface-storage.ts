@@ -5,6 +5,7 @@ const CACHE_NAME = "typefaces-v1";
 interface StoredTypeface {
   style: HTMLStyleElement;
   faceKeys: Set<string>;
+  leftOut: Set<string>;
 }
 
 const restorations = new Map<string, Promise<StoredTypeface | null>>();
@@ -15,10 +16,14 @@ function faceKey({ style, weight, unicodeRange }: FontFace) {
   return [style, weight, unicodeRange].join("|");
 }
 
+function familyFaces(typeface: string) {
+  return [...document.fonts].filter((face) => face.family.replace(/["']/g, "") === typeface);
+}
+
 /** Lists the faces in a font stylesheet with the address of each font file. */
 function readFaces(css: string, typeface: string) {
   return (css.match(/@font-face\s*{[^}]*}/g) ?? []).flatMap((rule) => {
-    const url = /url\((https:[^)]+)\)/.exec(rule)?.[1];
+    const url = /url\("?(https:[^")]+)/.exec(rule)?.[1];
     if (!url) return [];
     const descriptor = (name: string) =>
       new RegExp(`${name}:\\s*([^;}]+)`).exec(rule)?.[1].trim();
@@ -50,17 +55,12 @@ async function storeLoadedFaces(typeface: string, stylesheetUrl: string) {
       await cache.put(stylesheetUrl, stylesheet.clone());
     }
     const loaded = new Set(
-      [...document.fonts]
-        .filter(
-          (face) =>
-            face.status === "loaded" &&
-            face.family.replace(/["']/g, "") === typeface
-        )
-        .map(faceKey)
+      familyFaces(typeface).filter(({ status }) => status === "loaded").map(faceKey)
     );
+    const leftOut = (await restorations.get(typeface))?.leftOut;
     const files = new Set(
       readFaces(await stylesheet.text(), typeface)
-        .filter(({ key }) => loaded.has(key))
+        .filter(({ key }) => loaded.has(key) || leftOut?.has(key))
         .map(({ url }) => url)
     );
     await Promise.all(
@@ -127,7 +127,7 @@ async function insertStoredStylesheet(typeface: string, stylesheetUrl: string) {
     document.head.appendChild(style);
     const storedUrls = new Set(stored.map(({ url }) => url));
     const faceKeys = new Set(faces.filter(({ url }) => storedUrls.has(url)).map(({ key }) => key));
-    return { style, faceKeys };
+    return { style, faceKeys, leftOut: new Set<string>() };
   } catch (error) {
     logger.debug({ at: "typefaceStorage.restore", error });
     return null;
@@ -153,15 +153,52 @@ export async function restoreTypeface(
 
 /** Prepares every face kept on this browser without requesting unstored files. */
 export async function loadStoredFaces(typeface: string, { faceKeys }: StoredTypeface) {
-  const faces = [...document.fonts].filter((face) =>
-    face.family.replace(/["']/g, "") === typeface && faceKeys.has(faceKey(face))
-  );
+  const faces = familyFaces(typeface).filter((face) => faceKeys.has(faceKey(face)));
   try {
     await Promise.all(faces.map((face) => face.load()));
     return faces.length > 0;
   } catch {
     return false;
   }
+}
+
+/**
+ * Takes loading and failed faces out of the document, so their text keeps its first font.
+ * Styles without a usable face and the missing ranges of other styles go too, or the
+ * browser would request those next. Faces that did arrive are added again because
+ * removing a rule resets the sheet.
+ */
+export function leaveOutMissingFaces(typeface: string, { style, faceKeys, leftOut }: StoredTypeface) {
+  const faces = familyFaces(typeface);
+  const missing = faces.filter(({ status }) => status === "loading" || status === "error");
+  if (!missing.length || !style.sheet) return;
+  const arrived = faces.filter((face) => face.status === "loaded" && !faceKeys.has(faceKey(face)));
+  for (const face of [...missing, ...arrived]) leftOut.add(faceKey(face));
+  const missingRanges = new Set(missing.map(({ unicodeRange }) => unicodeRange));
+  const usableStyles = new Set([...faceKeys, ...arrived.map(faceKey)]
+    .map((key) => key.slice(0, key.lastIndexOf("|"))));
+  for (let index = style.sheet.cssRules.length - 1; index >= 0; index -= 1) {
+    const key = readFaces(style.sheet.cssRules[index].cssText, typeface)[0]?.key;
+    if (!key) continue;
+    const rangeStart = key.lastIndexOf("|");
+    if (leftOut.has(key) || !usableStyles.has(key.slice(0, rangeStart)) ||
+      missingRanges.has(key.slice(rangeStart + 1))) style.sheet.deleteRule(index);
+  }
+  try {
+    for (const face of arrived) document.fonts.add(face);
+  } catch (error) {
+    logger.debug({ at: "typefaceStorage.leaveOut", error });
+  }
+}
+
+/** Brings back the faces a start left out, with the files kept since then. */
+export async function completeRestoredTypeface(typeface: string, stylesheetUrl: string) {
+  const restoration = restorations.get(typeface);
+  const stored = await restoration;
+  if (!stored?.leftOut.size || restorations.get(typeface) !== restoration) return;
+  restorations.delete(typeface);
+  await restoreTypeface(typeface, stylesheetUrl);
+  stored.style.remove();
 }
 
 /** Gives the running or finished restoration of a typeface, if there is one. */

@@ -2,7 +2,9 @@ import { ensureStylesheet } from "@21n/ui/elements/avatarPicker/material-symbols
 import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
 import { FONT_FAMILIES } from "./fonts.config";
 import {
+  completeRestoredTypeface,
   discardRestoredTypeface,
+  leaveOutMissingFaces,
   loadStoredFaces,
   restoreTypeface,
   storeTypeface,
@@ -139,6 +141,7 @@ async function prepareStoredTypeface(
   signal?: AbortSignal
 ): Promise<boolean> {
   if (findStylesheet(url)) return false;
+  if (!view?.startupWindow) await completeRestoredTypeface(typeface, url);
   const stored = await restoreTypeface(typeface, url);
   if (!stored || signal?.aborted) return false;
 
@@ -149,6 +152,7 @@ async function prepareStoredTypeface(
       if (root) {
         const samples = collectTypefaceSamples(root, typeface);
         if (samples.length) await waitForStartupSamples(typeface, samples, startupWindow, signal);
+        if (!signal?.aborted) leaveOutMissingFaces(typeface, stored);
       }
       return !signal?.aborted;
     }
@@ -160,7 +164,7 @@ async function prepareStoredTypeface(
   return false;
 }
 
-/** Starts missing visible faces while keeping the restored family at the deadline or on failure. */
+/** Gives missing visible faces until the deadline to load. */
 async function waitForStartupSamples(
   typeface: string,
   samples: ReturnType<typeof collectTypefaceSamples>,

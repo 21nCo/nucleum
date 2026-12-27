@@ -255,4 +255,18 @@ describe("app typeface loading", () => {
       "\u0417\u0430\u0434\u0430\u0447\u0430"
     );
   });
+
+  it.each([
+    ["the app", {}, 0],
+    ["the share sheet", { isSheetContext: true }, 0],
+    ["the focus player window", { extensionContext: "focusplayer" }, 0],
+    ["the clipper", { extensionContext: "memotron-clipper" }, 1]
+  ])("asks the page for Sen as often as %s needs it", async (_, props, requests) => {
+    vi.mocked(prepareTypeface).mockResolvedValue(true);
+    render(ThemeLayer, props);
+    render(ThemeLayer, props);
+    await tick();
+    const links = document.head.querySelectorAll('link[href*="family=Sen:"]');
+    expect(links).toHaveLength(requests);
+  });
 });
