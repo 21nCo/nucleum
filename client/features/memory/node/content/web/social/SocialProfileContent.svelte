@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -282,7 +283,7 @@
     {/if}
 
     {#if getWebsiteUrl()}
-      <button
+      <UnstyledButton
         type="button"
         class="text-center text-b4 text-blue-500 hover:underline"
         onclick={(event) => {
@@ -292,7 +293,7 @@
         }}
       >
         {getWebsiteUrl()}
-      </button>
+      </UnstyledButton>
     {/if}
 
     {#if getFollowersCount() || getFollowingCount() || getPostsCount()}
