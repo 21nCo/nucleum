@@ -2,6 +2,7 @@
 
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { resolveResourceIcon } from "@nucleum/datafn/resource.utils";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -49,7 +50,7 @@
 </script>
 
 {#if label}
-  <button
+  <UnstyledButton
     type="button"
     class="flex items-center gap-2 h-full min-w-0 max-w-[16rem] shrink px-4 text-b2 text-fgs2 hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:self-center app-framed:rounded-[var(--app-control-radius)]"
     aria-label={`Focus pane: ${label}`}
@@ -60,5 +61,5 @@
       <Icon {icon} size={Size.sm} class="shrink-0" />
     {/if}
     <span class="truncate">{label}</span>
-  </button>
+  </UnstyledButton>
 {/if}

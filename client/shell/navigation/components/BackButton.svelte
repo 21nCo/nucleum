@@ -7,6 +7,9 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import view from "@21n/ui/environment/view.store";
 
   import modalEvent from "@nucleum/shell/overlays/modal.store";
@@ -76,24 +79,22 @@
   <div class={classes}>
     {@render children?.()}
   </div>
+{:else if hasDefaultContent}
+  <UnstyledButton class={classes} type="button" onclick={onBack}>
+    <Icon icon="chevron-left" size={Size.lg} />
+    {@render children?.()}
+  </UnstyledButton>
 {:else}
-  <button
+  <Button
     class={classes}
-    type="button"
-    tabindex={isEnabled ? 0 : -1}
-    aria-disabled={!isEnabled}
-    disabled={!isEnabled}
-    aria-label={hasDefaultContent ? undefined : (text ?? "Back")}
+    style={ButtonStyle.PLAIN}
+    isDisabled={!isEnabled}
+    ariaLabel={text ?? "Back"}
     onclick={onBack}
   >
-    {#if hasDefaultContent}
-      {#if isEnabled}
-        <Icon icon="chevron-left" size={Size.lg} />
-      {/if}
-      {@render children?.()}
-    {:else}
+    <span class="flex items-center text-base">
       <Icon icon="chevron-left" size={Size.sm} />
-      <div class="pr-1 text-fgs1">{text ?? "Back"}</div>
-    {/if}
-  </button>
+      <span class="pr-1 text-fgs1">{text ?? "Back"}</span>
+    </span>
+  </Button>
 {/if}

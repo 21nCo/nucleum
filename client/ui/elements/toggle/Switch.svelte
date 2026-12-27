@@ -7,6 +7,7 @@
     id = "toggle-switch" + generateSimpleRandomId(),
     size = Size.md,
     isDisabled = false,
+    isShowFocusRing = false,
     ariaLabel = undefined,
     onChange = undefined
   }: {
@@ -14,6 +15,8 @@
     id?: string;
     size?: Size;
     isDisabled?: boolean;
+    /** Draws focus on the track when this switch is its row's only control. */
+    isShowFocusRing?: boolean;
     ariaLabel?: string | undefined;
     onChange?: ((event: CustomEvent<boolean>) => void) | undefined;
   } = $props();
@@ -51,6 +54,7 @@
     <div
       data-class={"block bg-bgs4 rounded-full" +
         (size == Size.sm ? " w-7 h-4" : " w-[48px] h-6")}
+      class:has-focus-ring={isShowFocusRing}
       class={cn("block rounded-full", {
         "w-7 h-4": size == Size.sm,
         "w-[48px] h-6": size != Size.sm,
@@ -68,6 +72,11 @@
 </label>
 
 <style>
+  input:focus-visible + .has-focus-ring {
+    outline: 2px solid rgb(var(--colors-aps1));
+    outline-offset: 2px;
+  }
+
   input:checked + .block + .dot {
     transform: translateX(100%);
   }
