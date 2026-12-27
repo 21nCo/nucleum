@@ -44,14 +44,17 @@ describe("NodeThumbnailWebLink", () => {
     });
     const onOuterClick = vi.fn();
     document.body.addEventListener("click", onOuterClick);
-    const anchor = container.querySelector("a") as HTMLAnchorElement;
-    anchor.addEventListener("click", (event) => event.preventDefault());
-    const icon = anchor.firstElementChild as Element;
+    try {
+      const anchor = container.querySelector("a") as HTMLAnchorElement;
+      anchor.addEventListener("click", (event) => event.preventDefault());
+      const icon = anchor.firstElementChild as Element;
 
-    expect(anchor.closest("button")).toBeNull();
-    expect(icon).not.toBeNull();
-    await fireEvent.click(icon);
-    document.body.removeEventListener("click", onOuterClick);
+      expect(anchor.closest("button")).toBeNull();
+      expect(icon).not.toBeNull();
+      await fireEvent.click(icon);
+    } finally {
+      document.body.removeEventListener("click", onOuterClick);
+    }
     expect(onOuterClick).not.toHaveBeenCalled();
   });
 });
