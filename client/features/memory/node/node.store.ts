@@ -44,6 +44,7 @@ import {
   determineResourceType
 } from "@nucleum/datafn/resource.utils";
 import { isTitleReadOnly } from "@nucleum/features/records/title-rename";
+import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
 import {
   focusNoteEditor,
   type NoteContentState,
@@ -505,6 +506,7 @@ export class ActiveNodeStore extends CollectibleStore<
   /** Holds a note title from the first keystroke in direct mode. */
   holdLabel = (label: string | undefined) => {
     if (!isHoldingSaves()) return;
+    resolveTitleSaveQueue(String(this.id)).heldEditRevision++;
     this.modify(
       { label: (label ?? "").trim() },
       { isDebounced: true, isPreventBackPropagation: true }

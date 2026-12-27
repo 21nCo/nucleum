@@ -236,6 +236,15 @@ export function hasRefusedEdits(ids: string[]) {
   return [...refusedFields].some((key) => records.has(key.split("|")[0]));
 }
 
+/** Waits for the currently pending saves to the displayed records to settle. */
+export function waitForHeldEdits(ids: string[]) {
+  const records = new Set(ids);
+  return Promise.allSettled(
+    [...inFlight, ...pending].filter(({ mutation }) => records.has(mutation.id))
+      .map(({ waiters }) => new Promise((resolve, reject) => waiters.push({ resolve, reject })))
+  );
+}
+
 function isFailing() {
   return failedAttempts > 0;
 }
@@ -433,24 +442,25 @@ function isAccountOpen(expected: string | undefined) {
   return get(datafnRuntime)?.namespace === expected;
 }
 
-/** DataFn uses the same request-level denial for missing sessions and permissions. */
-async function isSessionRefusal(error: unknown) {
+/** A valid session after a generic refusal may have been restored in another tab. */
+async function classifySessionRefusal(error: unknown) {
   const { code, message } = (error ?? {}) as Partial<Error> & { code?: string };
-  if (code !== "FORBIDDEN") return false;
-  if (message === "Authenticated session is required") return true;
-  if (message !== "Authorization denied") return false;
+  if (code !== "FORBIDDEN") return;
+  if (message === "Authenticated session is required") return "wait";
+  if (message !== "Authorization denied") return;
   try {
     const session = await (await authClient()).getSession();
-    return !session.ok || !session.data.session;
+    return session.ok && session.data.session ? "replay" : "wait";
   } catch {
-    return true;
+    return "wait";
   }
 }
 
 /** Splits permanent refusals immediately and unknown refusals after one retry. */
 async function sendBatch(
   batch: HeldSave[],
-  account: string | undefined
+  account: string | undefined,
+  hasReplayed = false
 ): Promise<SaveOutcome[]> {
   let error: unknown;
   if (account !== undefined && isAccountOpen(account)) {
@@ -461,7 +471,9 @@ async function sendBatch(
         resolveOutcome(Array.isArray(result) ? result[index] : result)
       );
     } catch (refusal) {
-      error = (await isSessionRefusal(refusal)) ? undefined : refusal;
+      const session = await classifySessionRefusal(refusal);
+      if (session === "replay" && !hasReplayed) return sendBatch(batch, account, true);
+      error = session === "wait" ? undefined : refusal;
     }
   }
   const isSplit =

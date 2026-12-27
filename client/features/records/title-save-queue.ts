@@ -1,3 +1,6 @@
+import { get } from "svelte/store";
+import { datafnRuntime } from "@nucleum/datafn/runtime-lifecycle";
+
 /**
  * Ordered title saves and editing sessions of one resource, shared by every
  * title editor of it, so an editor that replaces another one, such as after a
@@ -18,6 +21,8 @@ export type TitleSaveQueue = {
   isLatest(sequence: number): boolean;
   /** Position of the last submitted save, or 0 before any. */
   readonly latestSequence: number;
+  /** Advances when the note body holds a title outside this queue. */
+  heldEditRevision: number;
   /**
    * Title the saves leave behind: the last submitted one while saves are
    * queued, since the store shows an earlier one until they finish, and
@@ -46,6 +51,7 @@ function createTitleSaveQueue(): TitleSaveQueue {
   let latestSave: Promise<unknown> | undefined;
   let session = 0;
   return {
+    heldEditRevision: 0,
     submit(next, save) {
       const position = ++sequence;
       submitted = next;
@@ -85,10 +91,11 @@ function createTitleSaveQueue(): TitleSaveQueue {
 
 /** Returns the title save queue of a resource, shared by all its title editors. */
 export function resolveTitleSaveQueue(resourceId: string) {
-  let queue = queues.get(resourceId);
+  const key = `${get(datafnRuntime)?.namespace}|${resourceId}`;
+  let queue = queues.get(key);
   if (!queue) {
     queue = createTitleSaveQueue();
-    queues.set(resourceId, queue);
+    queues.set(key, queue);
   }
   return queue;
 }

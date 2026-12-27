@@ -84,11 +84,12 @@
   let typingTimer: ReturnType<typeof setTimeout> | undefined;
   let initialLabel = "";
   let hasAutoSaved = false;
+  let draftRevision: number | undefined;
   const account = untrack(() => get(datafnRuntime)?.namespace);
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
   const density = getTitleDensity();
-  const queue = resolveTitleSaveQueue(untrack(() => `${account}|${store.id}`));
+  const queue = untrack(() => resolveTitleSaveQueue(String(store.id)));
   const isEditing = $derived($store.isInEditMode);
 
   $effect(() => {
@@ -99,6 +100,7 @@
       isCancelled = false;
       isDirty = false;
       hasAutoSaved = false;
+      draftRevision = undefined;
       void tick().then(() => inputRef?.select());
     });
   });
@@ -112,9 +114,9 @@
    */
   function submitDraft() {
     clearTimeout(typingTimer);
-    if (isCancelled || !isDirty || !$store.isInEditMode) return;
+    if (!$store.isInEditMode || !hasUnsubmittedDraft()) return;
     const next = draft.trim();
-    if (next === resolveLatestLabel()) return;
+    if (draftRevision !== undefined) hasAutoSaved = true;
     const { save, sequence } = submitLabel(next);
     pendingSave = save;
     pendingLabel = next;
@@ -172,11 +174,23 @@
   }
 
   function submitLabel(next: string) {
+    const revision = draftRevision;
     return queue.submit(next, (label) => {
       if (get(datafnRuntime)?.namespace !== account)
         throw new ReportedSaveError("The account changed");
+      if (revision !== undefined && revision !== queue.heldEditRevision)
+        return noSave;
       return store.modify({ label });
     });
+  }
+
+  function hasUnsubmittedDraft() {
+    return !isCancelled && isDirty && isDraftCurrent() &&
+      draft.trim() !== resolveLatestLabel();
+  }
+
+  function isDraftCurrent() {
+    return draftRevision === undefined || draftRevision === queue.heldEditRevision;
   }
 
   function resolveLatestLabel() {
@@ -247,10 +261,7 @@
     return {
       destroy() {
         clearTimeout(typingTimer);
-        if (isCancelled || !isDirty) return;
-        const next = draft.trim();
-        if (next === resolveLatestLabel()) return;
-        submitLabel(next).save.catch(reportSaveFailure);
+        if (hasUnsubmittedDraft()) submitLabel(draft.trim()).save.catch(reportSaveFailure);
       }
     };
   }
@@ -259,8 +270,7 @@
   function onPageLeave(event: Event) {
     if (isCancelled || !isEditing || !isHoldingSaves()) return;
     if (event.type === "beforeunload") {
-      if (pendingSave || (isDirty && draft.trim() !== resolveLatestLabel()))
-        event.preventDefault();
+      if (pendingSave || hasUnsubmittedDraft()) event.preventDefault();
     } else if (document.hidden) saveLabel().catch(() => undefined);
   }
 
@@ -268,17 +278,15 @@
   function onInput() {
     isDirty = true;
     if (!store.holdLabel || !isHoldingSaves()) return;
+    draftRevision = queue.heldEditRevision;
     clearTimeout(typingTimer);
-    typingTimer = setTimeout(() => {
-      if (draft.trim() !== resolveLatestLabel()) hasAutoSaved = true;
-      submitDraft();
-    }, HELD_SAVE_DELAY_MS);
+    typingTimer = setTimeout(submitDraft, HELD_SAVE_DELAY_MS);
   }
 
   function cancel() {
     clearTimeout(typingTimer);
     isCancelled = true;
-    if (hasAutoSaved && initialLabel !== resolveLatestLabel())
+    if (hasAutoSaved && isDraftCurrent() && initialLabel !== resolveLatestLabel())
       submitLabel(initialLabel).save.catch(reportSaveFailure);
     queue.endSession();
     store.toggleEditMode(false);

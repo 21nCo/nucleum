@@ -15,7 +15,8 @@ import {
   flushHeldSaves,
   forgetRefusedEdits,
   heldSavesState,
-  readWithHeldChanges
+  readWithHeldChanges,
+  waitForHeldEdits
 } from "@nucleum/features/memory/node/held-note-saves";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
@@ -152,6 +153,47 @@ describe("typing without offline storage", () => {
 });
 
 describe("saves refused over the rate limit", () => {
+  it("replays a refused edit when the session was already restored in another tab", async () => {
+    let denied = false;
+    direct.server.intercept = ({ endpoint }) => {
+      if (endpoint === "session")
+        return Response.json({
+          ok: true, requestId: "test-request", data: { session: { id: "test-session" } }
+        });
+      if (endpoint !== "mutation" || denied) return;
+      denied = true;
+      return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Authorization denied" } }, { status: 403 });
+    };
+    const saved = hold(noteId, { label: "Kept title" });
+    await pass(1_500);
+    expect(direct.server.mutations()).toHaveLength(2);
+    await saved;
+    expect(stored(noteId)?.label).toBe("Kept title");
+  });
+
+  it("waits for a retrying block after the parent text has already saved", async () => {
+    direct.server.intercept = ({ endpoint }) => endpoint === "mutation"
+      ? Response.json({ ok: true, result: [
+        { ok: false, errors: [{ code: "INTERNAL", message: "Try again" }] },
+        { ok: true }
+      ] })
+      : undefined;
+    const older = hold(blockId, { body: "First edit" });
+    const newer = hold(noteId, { text: "Later edit" });
+    await pass(1_500);
+    await newer;
+    let settled = false;
+    const displayed = waitForHeldEdits([noteId, blockId]).then(() => (settled = true));
+    await pass(0);
+    expect(settled).toBe(false);
+    expect(get(heldSavesState)).toBe("failing");
+    direct.server.intercept = undefined;
+    await pass(2_000);
+    expect(direct.server.mutations()).toHaveLength(2);
+    await Promise.all([older, displayed]);
+    expect(stored(blockId)?.body).toBe("First edit");
+  });
+
   it.each([
     [401, "Authenticated session is required"],
     [403, "Authorization denied"]

@@ -22,7 +22,8 @@
   import {
     flushHeldSaves,
     hasRefusedEdits,
-    heldSavesState
+    heldSavesState,
+    waitForHeldEdits
   } from "@nucleum/features/memory/node/held-note-saves";
   import NodularMarkdown from "@nucleum/features/memory/markdown/NodularMarkdown.svelte";
   import {
@@ -124,27 +125,23 @@
   let latestSave = 0;
   let isSavePending = $state(false);
 
-  function hasRefusedContentEdits() {
-    return hasRefusedEdits([
-      String($node.id),
-      ...($node.md?.blocks ?? []).map((block) => String(block.id))
-    ]);
-  }
+  const contentIds = $derived([
+    String($node.id),
+    ...($node.md?.blocks ?? []).map((block) => String(block.id))
+  ]);
 
-  /** Keeps retry feedback active until the newest edits settle. */
+  /** Keeps retry feedback active until all displayed direct-mode edits settle. */
   async function trackSaves(saves: Promise<unknown>[]) {
     const save = ++latestSave;
     isSavePending = true;
-    try {
-      await Promise.all(saves);
-      if (save === latestSave)
-        propagateSavingFeedback(hasRefusedContentEdits() ? "error" : "success");
-    } catch (error) {
-      logger.error({ at: "NodeContent.save", error });
-      if (save === latestSave) propagateSavingFeedback("error");
-    } finally {
-      if (save === latestSave) isSavePending = false;
-    }
+    const results = await Promise.allSettled(saves);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) logger.error({ at: "NodeContent.save", error: failure.reason });
+    if (save !== latestSave) return;
+    await waitForHeldEdits(contentIds);
+    if (save !== latestSave || isDestroyed) return;
+    isSavePending = false;
+    propagateSavingFeedback(failure || hasRefusedEdits(contentIds) ? "error" : "success");
   }
 
   $effect(() => {
@@ -152,7 +149,7 @@
       const feedback =
         $heldSavesState === "failing"
           ? "retrying"
-          : hasRefusedContentEdits()
+          : hasRefusedEdits(contentIds)
             ? "error"
             : "start";
       untrack(() => propagateSavingFeedback(feedback));

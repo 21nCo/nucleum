@@ -67,6 +67,31 @@ afterEach(() => {
 });
 
 describe("a title field without offline storage", () => {
+  it("keeps a newer body title when an older top-bar title is still queued", async () => {
+    await openToolbar();
+    test.server.refuseForNow(1);
+    await type("First");
+    await pass(1_500);
+    await type("Second");
+    await pass(1_500);
+    node.holdLabel("Newer body title");
+    await pass(10_000);
+    expect(savedTitle()).toBe("Newer body title");
+    expect(test.server.mutations().flat().map(({ record }) => record.label))
+      .toEqual(["First", "Newer body title"]);
+  });
+
+  it("lets Cancel restore the title after a tab-hide save", async () => {
+    await openToolbar();
+    await type("New");
+    hideTab();
+    await pass(0);
+    expect(savedTitle()).toBe("New");
+    await fireEvent.click(document.querySelector('button[aria-label="Cancel"]')!);
+    await pass(0);
+    expect(savedTitle()).toBe("Old title");
+  });
+
   it("waits for a typing pause in the top bar and lets Cancel restore the title", async () => {
     await openToolbar();
     await type("New");
