@@ -1,9 +1,10 @@
 import "@tests/fixtures/match-media";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/svelte";
 import { writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Product } from "@nucleum/client/config/product.type";
 import SpaceHeader from "@nucleum/features/spaces/SpaceHeader.svelte";
+import SpaceItemPicker from "@nucleum/features/spaces/SpaceItemPicker.svelte";
 import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
 import { SpaceNavItemType, SpaceView } from "@nucleum/features/spaces/space.type";
 import type { ActiveSpaceStore } from "@nucleum/features/spaces/space.store";
@@ -18,11 +19,18 @@ import SpaceWallGroup from "@nucleum/features/spaces/wall/SpaceWallGroup.svelte"
 /** Stands in for the parts of a wall these tests do not look at. */
 const emptyComponent = vi.hoisted(() => ({ default: () => {} }));
 
-vi.mock("@nucleum/datafn/datafn.store", async () =>
-  (
-    await import("@nucleum/features/spaces/space-nav-item.test.setup")
-  ).createSpaceNavItemDatafnStub()
-);
+vi.mock("@nucleum/datafn/datafn.store", async () => {
+  const { createSpaceNavItemDatafnStub, pageId: id } = await import(
+    "@nucleum/features/spaces/space-nav-item.test.setup"
+  );
+  return {
+    datafn: {
+      ...createSpaceNavItemDatafnStub().datafn,
+      space: { query: async () => ({ data: [] }) },
+      search: async () => ({ results: [{ data: { id, label: "Page" } }] })
+    }
+  };
+});
 vi.mock("@nucleum/features/spaces/wall/SpaceWallGrid.svelte", () => emptyComponent);
 vi.mock("@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte", () => emptyComponent);
 vi.mock("@nucleum/features/focus/goals/thumbnail/GoalThumbnail.svelte", () => emptyComponent);
@@ -35,17 +43,29 @@ afterEach(() => {
   cleanup();
 });
 
-/** Opens the full header's name field; `updateLabel` records what it saves. */
+/** Waits until the hint with `text` can be seen, not only until it exists. */
+async function expectVisibleHint(text: string) {
+  await waitFor(() => {
+    const hint = document.querySelector<HTMLElement>(".tooltip");
+    expect(hint?.textContent).toContain(text);
+    expect(hint?.style.opacity).toBe("1");
+  });
+}
+
+/** Opens the full header's name field; `save` and `cancel` record how it ends. */
 async function renameSpace() {
   const state = writable({ id: "space:a", label: "Old", isTitleEditing: true });
   const updateLabel = vi.fn();
+  const cancel = vi.fn();
   const onTogglePin = vi.fn();
   const view = render(SpaceHeader, {
     props: {
       store: {
         subscribe: state.subscribe,
-        setTitleEditing: (isTitleEditing: boolean) =>
-          state.update((value) => ({ ...value, isTitleEditing })),
+        setTitleEditing: (isTitleEditing: boolean) => {
+          if (!isTitleEditing) cancel();
+          state.update((value) => ({ ...value, isTitleEditing }));
+        },
         updateLabel
       } as unknown as ActiveSpaceStore,
       view: SpaceView.SIDENAV,
@@ -56,7 +76,7 @@ async function renameSpace() {
   });
   const input = view.getByRole("textbox", { name: "Space name" });
   await waitFor(() => expect(document.activeElement).toBe(input));
-  return { view, input: input as HTMLInputElement, save: updateLabel, onTogglePin };
+  return { view, input: input as HTMLInputElement, save: updateLabel, cancel, onTogglePin };
 }
 
 /** Shows an empty wall section in edit mode, with `wall` set on top. */
@@ -81,13 +101,14 @@ function renderSection(wall: Record<string, unknown>) {
   });
 }
 
-/** Opens a wall section's name field; `onRename` records what it saves. */
+/** Opens a wall section's name field; `save` and `cancel` record how it ends. */
 async function renameSection() {
   const onRename = vi.fn();
-  const view = renderSection({ editingSectionId: "section-a", onRename });
+  const onCancelEdit = vi.fn();
+  const view = renderSection({ editingSectionId: "section-a", onRename, onCancelEdit });
   const input = view.getByRole("textbox", { name: "Section name" });
   await waitFor(() => expect(document.activeElement).toBe(input));
-  return { view, input: input as HTMLInputElement, save: onRename };
+  return { view, input: input as HTMLInputElement, save: onRename, cancel: onCancelEdit };
 }
 
 describe.each([
@@ -124,6 +145,23 @@ describe.each([
     await fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
     await fireEvent.keyUp(input, { key: "Escape", keyCode: 27 });
     expect(document.activeElement).toBe(input);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("ignores a held Escape of an input method until it is pressed anew", async () => {
+    const { input, save, cancel } = await open();
+    await fireEvent.input(input, { target: { value: "New" } });
+    await fireEvent.keyDown(input, { key: "Process", code: "Escape", keyCode: 229 });
+    await fireEvent.keyDown(input, { key: "Escape", code: "Escape", repeat: true });
+    await fireEvent.keyDown(input, { key: "Shift", code: "ShiftLeft" });
+    await fireEvent.keyDown(input, { key: "Escape", code: "Escape", repeat: true });
+    await fireEvent.keyUp(input, { key: "Escape", code: "Escape" });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("New");
+    expect(save).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    await fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+    expect(cancel).toHaveBeenCalledOnce();
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -164,6 +202,59 @@ it("describes what choosing a wall section title does", () => {
   expect(title).toBeTruthy();
 });
 
+it("describes the same wall section apart in two open walls", () => {
+  const target = renderSection({ targetSectionId: "section-a" });
+  const other = renderSection({ targetSectionId: null });
+  const find = (view: typeof target, description: string) =>
+    within(view.container).getByRole("button", { name: "Old", description });
+  const ids = [
+    find(target, "Adding new items here"),
+    find(other, "Add new items here")
+  ].map((title) => title.getAttribute("aria-describedby"));
+  expect(new Set(ids).size).toBe(2);
+});
+
+it("drops the hint of a picker result once it can be chosen", async () => {
+  const props = {
+    product: Product.NUCLEUM,
+    currentSpaceId: "space:a",
+    focusChain: [],
+    onSelect: () => undefined
+  };
+  const view = render(SpaceItemPicker, { props: { ...props, items: [item] } });
+  await fireEvent.input(view.getByRole("textbox"), { target: { value: "Page" } });
+  const result = await view.findByTestId("space-picker-result");
+  await fireEvent.mouseEnter(result.closest("li")!);
+  await expectVisibleHint("Already in this space");
+  await view.rerender({ ...props, items: [] });
+  expect((result as HTMLButtonElement).disabled).toBe(false);
+  expect(document.querySelector(".tooltip")).toBeNull();
+});
+
+it("shows a hint to a mouse, not to a finger, in a browser with touch", async () => {
+  Object.defineProperty(window, "ontouchstart", {
+    value: null,
+    configurable: true
+  });
+  try {
+    const { view, input } = await renameSpace();
+    await fireEvent.keyDown(input, { key: "Escape" });
+    const title = view.getByRole("button", { name: "Rename Old" });
+    const enter = async (pointerType: string) => {
+      const event = new Event("pointerenter");
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      await fireEvent(title, event);
+      await fireEvent.mouseEnter(title);
+    };
+    await enter("touch");
+    expect(document.querySelector(".tooltip")).toBeNull();
+    await enter("mouse");
+    await expectVisibleHint("Rename");
+  } finally {
+    delete (window as unknown as Record<string, unknown>).ontouchstart;
+  }
+});
+
 it("drops the status hint of a mounted row once the status clears", async () => {
   delete (window as unknown as Record<string, unknown>).ontouchstart;
   const nav = navFor(Product.NUCLEUM);
@@ -192,7 +283,7 @@ it("shows the trash hint when a trashed wall card is pointed at", async () => {
     }
   });
   await fireEvent.mouseEnter(view.getByRole("button", { name: /In trash$/ }));
-  expect(document.querySelector(".tooltip")?.textContent).toContain("In trash");
+  await expectVisibleHint("In trash");
 });
 
 it("removes a wall card in edit mode without opening it", async () => {
@@ -210,7 +301,10 @@ it("removes a wall card in edit mode without opening it", async () => {
       } as never
     }
   });
-  const remove = view.getByRole("button", { name: "Remove Page" });
+  const remove = view.getByRole("button", {
+    name: "Remove Page",
+    description: "Remove from space"
+  });
   await fireEvent.mouseEnter(remove);
   expect(document.querySelector(".tooltip")?.textContent).toContain(
     "Remove from space"

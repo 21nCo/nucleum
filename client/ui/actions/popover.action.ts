@@ -36,6 +36,12 @@ interface TooltipParams {
    * for user-provided text such as record names.
    */
   isPlainText?: boolean;
+  /**
+   * Shows the tooltip to a mouse or pen in every browser, also one that
+   * supports touch, and never to a finger. Without it, a browser that supports
+   * touch gets no tooltip at all. Read once, when the action starts.
+   */
+  isPerPointer?: boolean;
 }
 
 interface TooltipReturn {
@@ -68,8 +74,8 @@ export function tooltip(
   node: HTMLElement,
   params: TooltipParams
 ): TooltipReturn {
-  const isTouchDevice = detectTouchDevice();
-  if (isTouchDevice || "ontouchstart" in window) {
+  const isPerPointer = params.isPerPointer ?? false;
+  if (!isPerPointer && (detectTouchDevice() || "ontouchstart" in window)) {
     return {
       update: () => {},
       destroy: () => {}
@@ -79,6 +85,7 @@ export function tooltip(
   let tooltipElement: HTMLDivElement | null = null;
   let showTimeout: ReturnType<typeof setTimeout> | null = null;
   let hoverToken = 0;
+  let isTouchPointer = false;
   let {
     text,
     classList = "",
@@ -249,7 +256,16 @@ export function tooltip(
     if (tooltipElement) tooltipElement.style.opacity = "0";
   }
 
+  /**
+   * A tap also sends mouse events once the finger is lifted, so the last
+   * pointer to enter tells a finger from a mouse.
+   */
+  function onPointerEnter(event: PointerEvent): void {
+    isTouchPointer = event.pointerType === "touch";
+  }
+
   function onMouseEnter(): void {
+    if (isTouchPointer) return;
     createTooltip();
     if (!tooltipElement) return;
     const token = hoverToken;
@@ -268,6 +284,7 @@ export function tooltip(
     removeTooltip();
   }
 
+  if (isPerPointer) node.addEventListener("pointerenter", onPointerEnter);
   node.addEventListener("mouseenter", onMouseEnter);
   node.addEventListener("mouseleave", onMouseLeave);
 
@@ -302,6 +319,7 @@ export function tooltip(
       }
     },
     destroy(): void {
+      node.removeEventListener("pointerenter", onPointerEnter);
       node.removeEventListener("mouseenter", onMouseEnter);
       node.removeEventListener("mouseleave", onMouseLeave);
       removeTooltip();

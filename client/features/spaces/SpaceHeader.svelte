@@ -53,7 +53,11 @@
     { value: SpaceView.WALL, label: "Wall", icon: "widget" }
   ];
 
-  const renameTooltip = { text: "Rename", direction: Placement.Bottom };
+  const renameTooltip = {
+    text: "Rename",
+    isPerPointer: true,
+    direction: Placement.Bottom
+  };
 
   let titleInput = $state<TextInput>();
   let draftTitle = $state("");

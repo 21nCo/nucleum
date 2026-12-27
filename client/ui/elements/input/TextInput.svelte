@@ -136,7 +136,7 @@
   let inputRef = $state<any>();
   let isValidLink = $state(false);
   let onBlurCallback = onBlur;
-  let isCompositionKey = false;
+  let isCompositionEscape = false;
 
   $effect(() => {
     onBlurCallback = onBlur;
@@ -237,8 +237,24 @@
     }) as KeyboardEventDetail;
   }
 
+  /** Some browsers name a key an input method takes "Process", not "Escape". */
+  function isEscapeKey(event: KeyboardEvent) {
+    return event.key === "Escape" || event.code === "Escape";
+  }
+
+  /**
+   * An Escape an input method took stays its own until the key is released:
+   * the repeats of a held key can arrive after the composition has ended, and
+   * neither the field's owner nor the page around it acts on them.
+   */
   function emitKeyDown(event: KeyboardEvent) {
-    isCompositionKey = event.isComposing || event.keyCode === 229;
+    if (isEscapeKey(event)) {
+      if (event.repeat && isCompositionEscape) {
+        event.stopPropagation();
+        return;
+      }
+      isCompositionEscape = event.isComposing || event.keyCode === 229;
+    }
     const keydownEvent = new CustomEvent<KeyboardEventDetail>("keydown", {
       detail: createKeyboardEventDetail(event)
     });
@@ -304,10 +320,11 @@
       if (typeof onEnter === "function") {
         onEnter(enterEvent);
       }
-    } else if (event.key === "Escape" && !isCompositionKey) {
+    } else if (event.key === "Escape" && !isCompositionEscape) {
       inputRef?.blur();
       emitBlur();
     }
+    if (isEscapeKey(event)) isCompositionEscape = false;
     const keyupEvent = new CustomEvent<{ value: any; event: KeyboardEvent }>(
       "keyup",
       { detail: { value, event } }

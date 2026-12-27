@@ -190,7 +190,14 @@
     >
       {#each results as result (result.id)}
         {@const reason = blockReason(result.id)}
-        <li use:tooltip={{ text: reason, direction: Placement.Bottom }}>
+        <li
+          use:tooltip={{
+            text: reason,
+            disabled: !reason,
+            isPerPointer: true,
+            direction: Placement.Bottom
+          }}
+        >
           <UnstyledButton
             type="button"
             class={cn(

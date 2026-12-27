@@ -14,14 +14,19 @@
     label: string;
     onRemove: () => void;
   } = $props();
+
+  const hint = "Remove from space";
+  const hintId = $props.id();
 </script>
 
 <UnstyledButton
   type="button"
   class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-sm notouch:hover:bg-bgs2"
   aria-label={`Remove ${label}`}
+  aria-describedby={hintId}
   {@attach fromAction(tooltip, () => ({
-    text: "Remove from space",
+    text: hint,
+    isPerPointer: true,
     direction: Placement.Bottom
   }))}
   data-testid="space-wall-remove"
@@ -32,3 +37,4 @@
 >
   <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
 </UnstyledButton>
+<span id={hintId} hidden>{hint}</span>

@@ -29,6 +29,7 @@
     wall: ISpaceWallContext;
   } = $props();
 
+  const sectionHintId = $props.id();
   let editLabel = $state("");
   let renameInput = $state<TextInput>();
 
@@ -120,9 +121,10 @@
             }
           )}
           aria-pressed={isAddTarget}
-          aria-describedby={`space-wall-section-hint-${section.id}`}
+          aria-describedby={sectionHintId}
           {@attach fromAction(tooltip, () => ({
             text: sectionHint,
+            isPerPointer: true,
             direction: Placement.Bottom
           }))}
           data-testid="space-wall-section-title"
@@ -130,7 +132,7 @@
         >
           {label}
         </UnstyledButton>
-        <span id={`space-wall-section-hint-${section.id}`} hidden>{sectionHint}</span>
+        <span id={sectionHintId} hidden>{sectionHint}</span>
       </h3>
     {:else}
       <h3

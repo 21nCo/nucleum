@@ -103,6 +103,7 @@
       aria-disabled="true"
       {@attach fromAction(tooltip, () => ({
         text: status.text,
+        isPerPointer: true,
         direction: Placement.Bottom
       }))}
       onclick={() => open()}

@@ -376,6 +376,7 @@
         {@attach fromAction(tooltip, () => ({
           text: status?.text,
           disabled: !status,
+          isPerPointer: true,
           direction: Placement.Bottom
         }))}
         onclick={activate}
