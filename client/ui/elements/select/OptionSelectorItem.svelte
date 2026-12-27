@@ -187,8 +187,8 @@
 
 <style>
   .active {
-    background-color: var(--customcolor, rgba(var(--colors-aps1), 0.05));
-    outline-color: var(--customcolor, rgba(var(--colors-aps1), 0.4));
-    border-color: var(--customcolor, rgba(var(--colors-aps1), 0.4));
+    background-color: var(--customcolor, rgb(var(--colors-aps1) / 0.05));
+    outline-color: var(--customcolor, rgb(var(--colors-aps1) / 0.4));
+    border-color: var(--customcolor, rgb(var(--colors-aps1) / 0.4));
   }
 </style>
