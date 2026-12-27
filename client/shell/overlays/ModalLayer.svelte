@@ -147,7 +147,7 @@
     class={cn(
       "fixed bottom-0 right-0 mb-6 mr-6 flex flex-col items-end gap-4",
       {
-        "z-[100]": !$fullScreen.path && !isRightDrawerOpen,
+        "z-raised-overlay": !$fullScreen.path && !isRightDrawerOpen,
         "z-40": $fullScreen.path || isRightDrawerOpen
       }
     )}
