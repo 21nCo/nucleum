@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/svelte";
+import { render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CalendarColumnLayout } from "@nucleum/features/calendar/calendar.type";
@@ -10,10 +10,14 @@ import {
 import DayTimeline from "./DayTimeline.svelte";
 
 const reads = vi.hoisted(() => {
-  /** jsdom has no animations, so the pill's own ones end at once. */
+  /** jsdom has no animations, so the test says when the pill's own ones end. */
+  const running = new Set<{ onfinish: () => void }>();
   Element.prototype.animate = (() => {
-    const animation = { cancel: () => {}, onfinish: () => {} };
-    queueMicrotask(() => animation.onfinish());
+    const animation = {
+      cancel: () => void running.delete(animation),
+      onfinish: () => {}
+    };
+    running.add(animation);
     return animation;
   }) as never;
   const readers = new Set<(value: object[]) => void>();
@@ -35,6 +39,15 @@ const reads = vi.hoisted(() => {
       nextCursor: null,
       dispose: () => {}
     }),
+    /** Ends the running animations, and the ones that these start. */
+    async endAnimations() {
+      while (running.size > 0) {
+        const ended = [...running];
+        running.clear();
+        ended.forEach((animation) => animation.onfinish());
+        await Promise.resolve();
+      }
+    },
     setRefreshing(refreshing: boolean) {
       state.refreshing = refreshing;
       readers.forEach((reader) => reader([]));
@@ -78,7 +91,6 @@ const showCalendar = () =>
 const coverCalendar = () =>
   contextZone.setVisibleLayers([ContextZoneLayer.OVERLAY]);
 const pill = () => screen.queryByText("Refreshing");
-const expectNoPill = () => waitFor(() => expect(pill()).toBeNull());
 
 beforeEach(() => {
   reads.setRefreshing(false);
@@ -96,20 +108,41 @@ describe("the Refreshing pill of the day timeline", () => {
     await tick();
     expect(pill()).not.toBeNull();
 
+    await reads.endAnimations();
     reads.setRefreshing(false);
-    await expectNoPill();
+    await tick();
+    expect(pill()).not.toBeNull();
+    await reads.endAnimations();
+    expect(pill()).toBeNull();
   });
 
-  it("goes when the calendar is covered and is back with it while a read runs", async () => {
+  it("goes at once when the calendar is covered and is back with it while a read runs", async () => {
     reads.setRefreshing(true);
     renderTimeline();
     expect(pill()).not.toBeNull();
+    await reads.endAnimations();
 
     coverCalendar();
-    await expectNoPill();
+    await tick();
+    expect(pill()).toBeNull();
 
     showCalendar();
-    await waitFor(() => expect(pill()).not.toBeNull());
+    await tick();
+    expect(pill()).not.toBeNull();
+  });
+
+  it("goes at once when the calendar is covered while the pill moves out", async () => {
+    renderTimeline();
+    reads.setRefreshing(true);
+    await tick();
+    await reads.endAnimations();
+    reads.setRefreshing(false);
+    await tick();
+    expect(pill()).not.toBeNull();
+
+    coverCalendar();
+    await tick();
+    expect(pill()).toBeNull();
   });
 
   it("never shows in a covered calendar whose reads stay on refreshing", async () => {
@@ -120,9 +153,11 @@ describe("the Refreshing pill of the day timeline", () => {
     expect(pill()).toBeNull();
 
     showCalendar();
-    await waitFor(() => expect(pill()).not.toBeNull());
+    await tick();
+    expect(pill()).not.toBeNull();
     coverCalendar();
-    await expectNoPill();
+    await tick();
+    expect(pill()).toBeNull();
     reads.setRefreshing(true);
     await tick();
     expect(pill()).toBeNull();

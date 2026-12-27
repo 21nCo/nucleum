@@ -58,12 +58,11 @@
       ...resolveEventEntries($eventStore.data)
     ].sort((a, b) => a.startUnix - b.startUnix)
   );
-  const isRefreshing = $derived(
-    $isVisible &&
-      ($sessionStore.loading ||
-        $sessionStore.refreshing ||
-        $eventStore.loading ||
-        $eventStore.refreshing)
+  const isLoading = $derived(
+    $sessionStore.loading ||
+      $sessionStore.refreshing ||
+      $eventStore.loading ||
+      $eventStore.refreshing
   );
 
   function resolveFocusEntries(sessionRecordsInput: ISessionThumb[]) {
@@ -111,5 +110,6 @@
   {date}
   data={timelineEntries}
   {layout}
-  {isRefreshing}
+  isVisible={$isVisible}
+  isRefreshing={isLoading}
 />
