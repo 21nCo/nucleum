@@ -52,6 +52,7 @@
     isDisabled = false,
     isReadOnly = false,
     isPlainContainer = false,
+    bubbleKeydown = false,
     children = undefined,
     onBlur = undefined,
     onCancel = undefined,
@@ -106,6 +107,8 @@
     isReadOnly?: boolean;
     /** Draws the field without the popover trigger button around the text box. */
     isPlainContainer?: boolean;
+    /** Lets native keydown events from password and number fields reach ancestors. */
+    bubbleKeydown?: boolean;
     children?: Snippet | undefined;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onCancel?:
@@ -270,6 +273,11 @@
     }
   }
 
+  function handleIsolatedKeydown(event: KeyboardEvent) {
+    if (!bubbleKeydown) event.stopPropagation();
+    emitKeyDown(event);
+  }
+
   function emitBlur() {
     const blurEvent = new CustomEvent<void>("blur");
     const callback = onBlurCallback;
@@ -432,10 +440,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();
@@ -467,10 +472,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();

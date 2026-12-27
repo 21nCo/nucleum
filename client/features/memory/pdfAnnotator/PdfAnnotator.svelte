@@ -470,13 +470,16 @@
     renderHighlightLayers();
   }
 
+  function dismissAnnotation() {
+    falseAll();
+    annotClickedComment = "";
+    annotation = {};
+    removeAllRanges?.();
+  }
+
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === "Escape") {
-      falseAll();
-      annotClickedComment = "";
-      annotation = {};
-      removeAllRanges?.();
-    }
+    if (event.key !== "Escape" || (event.metaKey && commentEditorVisible)) return;
+    dismissAnnotation();
   }
 
   function onSearch() {
@@ -984,6 +987,7 @@
           onCancel={() => {
             commentEditorVisible = false;
           }}
+          onEscape={dismissAnnotation}
           comment={annotClickedComment}
           editingItemType={annotCickedType}
         />
