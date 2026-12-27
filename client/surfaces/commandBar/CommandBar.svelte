@@ -136,6 +136,10 @@
     mode = "commands";
     value = query;
   });
+  /** Search can reopen this same bar, so it takes over once no note is being written. */
+  $effect(() => {
+    if (scope === "search" && mode === "note" && !isSavingNote) mode = undefined;
+  });
   let placeholder = $state("");
   $effect(() => {
     if (!isPerformingSearchAction) {
@@ -237,7 +241,10 @@
     } finally {
       isSavingNote = false;
     }
-    if (!isDestroyed && mode === "note") close();
+    if (!isDestroyed && mode === "note") {
+      if (scope === "search") value = "";
+      else close();
+    }
     toasts.trigger({
       id,
       type: AlertType.SUCCESS,

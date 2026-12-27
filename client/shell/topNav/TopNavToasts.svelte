@@ -9,6 +9,7 @@
   import ToastNotificationContent from "@nucleum/shell/notifications/ToastNotificationContent.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tick } from "svelte";
@@ -71,15 +72,15 @@
   });
 </script>
 
-{#snippet toastAction(toast: Toast, parentBgIndex = 1, className = "")}
+{#snippet toastAction(toast: Toast, style = ButtonStyle.DEFAULT)}
   {#if toast.actionText && toast.callback}
     <Button
       label={toast.actionText}
       onclick={toast.callback}
       size={Size.xs}
       isPreventMinWidth={true}
-      {parentBgIndex}
-      class={cn("self-center shrink-0", className)}
+      {style}
+      class="self-center shrink-0"
     />
   {/if}
 {/snippet}
@@ -179,10 +180,10 @@
     >
       {#each [...$toasts].reverse() as toast (toast.id)}
         <div
-          class="group/toast flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
+          class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
-          {@render toastAction(toast, 0, "group-hover/toast:bg-bgs3")}
+          {@render toastAction(toast, ButtonStyle.GHOST)}
           <button
             type="button"
             class="text-b3 text-fgs3 hover:text-fgs1 shrink-0"

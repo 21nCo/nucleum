@@ -1,6 +1,7 @@
 import "./CmdResults.test.mocks";
 import { stubCommandBarBrowser } from "./CommandBar.test.browser";
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Action } from "@nucleum/client/config/action.enum";
@@ -28,7 +29,15 @@ vi.mock("@nucleum/features/memory/capture/capture-persistence", () => ({
 
 vi.mock("@nucleum/shared-state/resources/action-renderer", async () => {
   const { default: CommandBar } = await import("./CommandBar.svelte");
-  return { requireActionRenderer: () => CommandBar };
+  const renderAction = (
+    anchor: Parameters<typeof CommandBar>[0],
+    props: { params?: { scope?: "all" | "search" } }
+  ) => CommandBar(anchor, {
+    get scope() {
+      return props.params?.scope;
+    }
+  });
+  return { requireActionRenderer: () => renderAction };
 });
 
 const save = vi.mocked(saveQuickNote);
@@ -176,6 +185,55 @@ describe("super bar quick notes", () => {
 
     await dismiss(backdrop);
     expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: false });
+  });
+
+  async function reopenAsSearch() {
+    const { default: ModalLayer } = await import("@nucleum/shell/overlays/ModalLayer.svelte");
+    render(ModalLayer);
+    modalEvent.notify({ path: Action.CMD, isShow: true });
+    const input = await screen.findByTestId<HTMLInputElement>("command-bar-input");
+    await fireEvent.input(input, { target: { value: "`Buy milk" } });
+    return {
+      input,
+      search: async () => {
+        modalEvent.notify({ path: Action.CMD, isShow: true, componentParams: { scope: "search" } });
+        await tick();
+        expect(screen.getByTestId("command-bar-input")).toBe(input);
+      }
+    };
+  }
+
+  it("leaves note mode when Search reopens the same bar, so Enter saves nothing", async () => {
+    const { input, search } = await reopenAsSearch();
+    expect(screen.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    await search();
+
+    expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+    expect(input.value).toBe("Buy milk");
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { outcome: "saved", text: "" },
+    { outcome: "failed", text: "Buy milk" }
+  ])("switches to Search once a pending note has $outcome", async ({ outcome, text }) => {
+    let settle!: () => void;
+    save.mockReturnValueOnce(new Promise((resolve, reject) => {
+      settle = () => outcome === "saved" ? resolve(noteId) : reject(new Error("Test write failed"));
+    }));
+    const { input, search } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await search();
+    expect(input.value).toBe("Buy milk");
+    settle();
+
+    await vi.waitFor(() => expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull());
+    expect(input.value).toBe(text);
+    expect(input.readOnly).toBe(false);
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it.each([
