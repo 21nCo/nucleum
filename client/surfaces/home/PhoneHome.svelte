@@ -31,6 +31,7 @@
   import QuickAccessGrid from "@21n/ui/compositions/navigation/QuickAccessGrid.svelte";
   import type { IQuickAccessItem } from "@21n/ui/compositions/navigation/quick-access.type";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -119,7 +120,7 @@
     >
       <PhoneHomeHeader {indicators} onSettings={openSettings} />
       <div class="px-4 pb-1">
-        <button
+        <UnstyledButton
           type="button"
           data-testid="phone-home-navigator"
           class="flex items-center gap-2 w-full h-11 px-3 rounded-lg border border-brs2 bg-bgs1 text-fgs3 text-b2 active:bg-bgs3"
@@ -127,7 +128,7 @@
         >
           <Icon icon="search" size={Size.sm} />
           <span>Search or jump to&hellip;</span>
-        </button>
+        </UnstyledButton>
       </div>
       {#if destinations.length > 0}
         <nav aria-label="Destinations" data-testid="phone-home-destinations">
@@ -144,7 +145,7 @@
           <div class="grid grid-cols-2 gap-2">
             {#each spaces as space (space.id)}
               {@const label = space.label || "Untitled space"}
-              <button
+              <UnstyledButton
                 type="button"
                 class="flex items-center gap-2 px-2 h-11 min-w-0 bg-bgs1 hover:bg-bgs3 rounded-lg transition-colors"
                 data-testid="phone-home-pinned-space"
@@ -163,7 +164,7 @@
                   {label}
                 </span>
                 <Icon icon="chevron-right" size={Size.sm} class="text-fgs2" />
-              </button>
+              </UnstyledButton>
             {/each}
           </div>
         </section>
