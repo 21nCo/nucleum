@@ -28,6 +28,9 @@ const customPath = assetPath('my-custom-asset.png');
 <img src={assets.icons.arrowBack} alt="Back Arrow" />
 ```
 
+See the [Nucleus Svelte example](../../apps/nucleus/examples/StaticAssetsExample.svelte)
+for playing shared sounds with UI kit buttons.
+
 ### Available Assets
 
 #### Images
