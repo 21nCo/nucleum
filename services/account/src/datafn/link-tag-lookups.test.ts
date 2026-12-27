@@ -4,6 +4,7 @@ import { createAccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_TEST_ORIGIN, createAppKey, expectPostOk, postJson, signUpAccount } from '../testing/interface-requests.js';
 import { bulkLinkRows, escapedJsonText, linkRow } from '../testing/link-rows.js';
 import { authorizeAppScopes, filterScopedResponseBody, parseTags, type AppScopeStore, type AppScopeWhere } from './app-scopes.js';
+import { findScopedRows } from './scope-reads.js';
 
 type Row = Record<string, unknown>;
 
@@ -203,6 +204,15 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     expect(await push(store, relateTags(undefined, null, []))).toBe(true);
     expect(await filterTags(store, [])).toEqual({ ok: true, result: { data: [] } });
     expect(reads).toEqual([]);
+  });
+
+  it('refuses a tag write in a store whose tag filter is not known', async () => {
+    const findMany = vi.fn(async () => []);
+    const store: AppScopeStore = {
+      findMany: (model, where) => findScopedRows({ id: 'unknown', findMany }, model, where, 'test-namespace')
+    };
+    await expect(push(store, renameTag('linkTag:point'))).rejects.toThrow('cannot be looked up in the store unknown');
+    expect(findMany).not.toHaveBeenCalled();
   });
 });
 

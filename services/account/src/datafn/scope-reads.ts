@@ -27,7 +27,8 @@ function listsNaming(names: readonly string[]): string[] {
 /**
  * Reads the rows of a namespace that match `where`, each call in one statement.
  * `scoped` limits reads to a namespace. A `names_any` condition, which only link
- * tags use, comes alone.
+ * tags use, comes alone and throws for a store other than Drizzle and memory:
+ * a filter that finds no links there would make a tag look unused.
  */
 export async function findScopedRows(
   scoped: Pick<Adapter, 'id' | 'findMany'>,
@@ -42,7 +43,12 @@ export async function findScopedRows(
   }
   if (where.length > 1) throw new Error('A names_any condition cannot be combined with others');
   const { field, value: names } = clause;
-  return read(scoped.id === 'drizzle'
-    ? [{ field: LINK_TAG_NAMES, operator: 'json_array_contains_any', value: names.map(indexedName) }]
-    : [{ field, operator: 'in', value: listsNaming(names) }]);
+  switch (scoped.id) {
+    case 'drizzle':
+      return read([{ field: LINK_TAG_NAMES, operator: 'json_array_contains_any', value: names.map(indexedName) }]);
+    case 'memory':
+      return read([{ field, operator: 'in', value: listsNaming(names) }]);
+    default:
+      throw new Error(`Link tags cannot be looked up in the store ${scoped.id}`);
+  }
 }
