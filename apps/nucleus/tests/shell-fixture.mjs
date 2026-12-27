@@ -1,16 +1,14 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { svelte, vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import autoprefixer from "autoprefixer";
 import { createJiti } from "jiti";
 import tailwindcss from "tailwindcss";
-import { build } from "vite";
 import {
   buildViteAliases,
   loadAliasMap
 } from "../../../tools/alias-utils.mjs";
+import { buildBrowserFixture } from "../../../tests/utils/browser-fixture.mjs";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -105,85 +103,51 @@ mount(Fixture, { target: document.getElementById("app") });
  * The theme lists its sources under `purge`, which Tailwind prefers to `content`.
  */
 export async function buildShellFixture() {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "nucleum-shell-"));
-  try {
-    const { default: theme } = await createJiti(import.meta.url).import(
-      "@21n/theme/tidigit.tailwind.js"
-    );
-    await symlink(join(repoRoot, "node_modules"), join(root, "node_modules"), "dir");
-    for (const [name, source] of Object.entries(files))
-      await writeFile(join(root, name), source);
-    const { output } = await build({
-      root,
-      configFile: false,
-      envFile: false,
-      mode: "production",
-      logLevel: "error",
-      define: { __HIGHLIGHT_GRAMMAR_ALIASES__: "{}" },
-      resolve: {
-        alias: [
-          {
-            find: "$app/stores",
-            replacement: join(root, "stores.js")
-          },
-          {
-            find: "$app/navigation",
-            replacement: join(repoRoot, "tests/fixtures/sveltekit/navigation.ts")
-          },
-          ...Object.entries(buildViteAliases(loadAliasMap())).map(
-            ([find, replacement]) => ({ find, replacement })
-          )
+  const { default: theme } = await createJiti(import.meta.url).import(
+    "@21n/theme/tidigit.tailwind.js"
+  );
+  return buildBrowserFixture("shell", files, (root) => ({
+    logLevel: "error",
+    define: { __HIGHLIGHT_GRAMMAR_ALIASES__: "{}" },
+    resolve: {
+      alias: [
+        {
+          find: "$app/stores",
+          replacement: join(root, "stores.js")
+        },
+        {
+          find: "$app/navigation",
+          replacement: join(repoRoot, "tests/fixtures/sveltekit/navigation.ts")
+        },
+        ...Object.entries(buildViteAliases(loadAliasMap())).map(
+          ([find, replacement]) => ({ find, replacement })
+        )
+      ]
+    },
+    css: {
+      postcss: {
+        plugins: [
+          tailwindcss({
+            presets: [theme],
+            purge: {
+              ...theme.purge,
+              content: [
+                join(repoRoot, "client/{shell,ui,theme}/**/*.{js,svelte,ts}"),
+                join(root, "index.html")
+              ]
+            }
+          }),
+          autoprefixer()
         ]
-      },
-      css: {
-        postcss: {
-          plugins: [
-            tailwindcss({
-              presets: [theme],
-              purge: {
-                ...theme.purge,
-                content: [
-                  join(repoRoot, "client/{shell,ui,theme}/**/*.{js,svelte,ts}"),
-                  join(root, "index.html")
-                ]
-              }
-            }),
-            autoprefixer()
-          ]
-        }
-      },
-      plugins: [
-        svelte({
-          configFile: false,
-          preprocess: vitePreprocess({ script: true }),
-          compilerOptions: { compatibility: { componentApi: 4 } }
-        })
-      ],
-      build: {
-        target: "esnext",
-        write: false,
-        reportCompressedSize: false,
-        chunkSizeWarningLimit: Infinity
       }
-    });
-    return output;
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-/** Opens the built fixture inside the browser without a network listener. */
-export async function openShellFixture(page, output, query = "") {
-  const byPath = new Map(output.map((item) => [`/${item.fileName}`, item]));
-  const types = { css: "text/css", html: "text/html", js: "text/javascript" };
-  await page.route("**/*", async (route) => {
-    const { hostname, pathname } = new URL(route.request().url());
-    const item = hostname === "shell.test" && byPath.get(pathname);
-    if (!item) return route.abort();
-    await route.fulfill({
-      contentType: types[pathname.split(".").pop()],
-      body: item.type === "chunk" ? item.code : item.source
-    });
-  });
-  await page.goto(`https://shell.test/index.html${query}`);
+    },
+    plugins: [
+      svelte({
+        configFile: false,
+        preprocess: vitePreprocess({ script: true }),
+        compilerOptions: { compatibility: { componentApi: 4 } }
+      })
+    ],
+    build: { target: "esnext", chunkSizeWarningLimit: Infinity }
+  }));
 }

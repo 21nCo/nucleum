@@ -1,11 +1,6 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { build } from "vite";
+import { buildBrowserFixture } from "../../../../../tests/utils/browser-fixture.mjs";
 
-const nodeModules = fileURLToPath(new URL("../../../../../node_modules", import.meta.url));
 const html = `<!doctype html>
 <html lang="en">
   <meta charset="utf-8">
@@ -31,25 +26,20 @@ const html = `<!doctype html>
 
 /** Build equivalent client-only pages and return their in-memory Vite artifacts. */
 export async function buildTextButtonFixtures() {
-  const root = await mkdtemp(join(await realpath(tmpdir()), "nucleum-text-button-"));
-  try {
-    await Promise.all([
-      symlink(nodeModules, join(root, "node_modules"), "dir"),
-      writeFile(join(root, "index.html"), html),
-      writeFile(join(root, "main.js"), `
+  const fixtures = {};
+  for (const variant of ["native", "kit"]) {
+    const kit = variant === "kit";
+    const button = (label, attributes) => kit
+      ? `<TextButton label="${label}" ${attributes} />`
+      : `<button type="button" ${attributes}>${label}</button>`;
+    const files = {
+      "index.html": html,
+      "main.js": `
         import { mount } from "svelte";
         import Fixture from "./Fixture.svelte";
         mount(Fixture, { target: document.getElementById("app") });
-      `)
-    ]);
-
-    const fixtures = {};
-    for (const variant of ["native", "kit"]) {
-      const kit = variant === "kit";
-      const button = (label, attributes) => kit
-        ? `<TextButton label="${label}" ${attributes} />`
-        : `<button type="button" ${attributes}>${label}</button>`;
-      await writeFile(join(root, "Fixture.svelte"), `
+      `,
+      "Fixture.svelte": `
         <script>
           ${kit ? 'import TextButton from "@21n/ui/elements/button/TextButton.svelte";' : ""}
           let activations = $state(0);
@@ -61,20 +51,12 @@ export async function buildTextButtonFixtures() {
           <a href="#result">Result</a>
           <output id="result">Activations: {activations}</output>
         </form>
-      `);
-      const { output } = await build({
-        root,
-        configFile: false,
-        envFile: false,
-        mode: "production",
-        logLevel: "warn",
-        plugins: [svelte({ configFile: false, emitCss: false })],
-        build: { write: false, reportCompressedSize: false }
-      });
-      fixtures[variant] = output;
-    }
-    return fixtures;
-  } finally {
-    await rm(root, { recursive: true, force: true });
+      `
+    };
+    fixtures[variant] = await buildBrowserFixture("text-button", files, () => ({
+      logLevel: "warn",
+      plugins: [svelte({ configFile: false, emitCss: false })]
+    }));
   }
+  return fixtures;
 }

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "@playwright/test";
-import { buildShellFixture, openShellFixture } from "./shell-fixture.mjs";
+import { openBrowserFixture } from "../../../tests/utils/browser-fixture.mjs";
+import { buildShellFixture } from "./shell-fixture.mjs";
 
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 800 };
@@ -22,7 +23,7 @@ async function open(t, viewport, query) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   t.after(() => assert.deepEqual(errors, []));
-  await openShellFixture(page, output, query);
+  await openBrowserFixture(page, "https://shell.test", output, query);
   return page;
 }
 
@@ -30,11 +31,19 @@ async function open(t, viewport, query) {
 const shell = (page, change) =>
   page.evaluate(`(({ fullScreen, modalEvent, player }) => { ${change} })(window.shell)`);
 
-/** Whether the element drawn on top at the mini player's centre is in `selector`. */
+/**
+ * Whether the element painted on top at the mini player's centre is in `selector`.
+ * Hit testing skips inert elements wherever they are painted, so inert is lifted for the look.
+ */
 const isOnTop = (page, box, selector) =>
   page.evaluate(
-    ([x, y, selector]) =>
-      !!document.elementFromPoint(x, y)?.closest(selector),
+    ([x, y, selector]) => {
+      const inert = [...document.querySelectorAll("[inert]")];
+      for (const element of inert) element.inert = false;
+      const top = document.elementFromPoint(x, y);
+      for (const element of inert) element.inert = true;
+      return !!top?.closest(selector);
+    },
     [box.x + box.width / 2, box.y + box.height / 2, selector]
   );
 
@@ -54,7 +63,11 @@ test("the desktop mini player keeps its place among the shell's layers", async (
   await expect(layer).toHaveCSS("z-index", "100");
   const box = await miniPlayer.boundingBox();
   const expectOnTop = (selector) =>
-    expect.poll(() => isOnTop(page, box, selector)).toBe(true);
+    expect
+      .poll(() => isOnTop(page, box, selector), {
+        message: `${selector} should be on top at the mini player's centre`
+      })
+      .toBe(true);
 
   await t.test("above a centred modal", async () => {
     await shell(page, `modalEvent.notify({ path: "fake-modal", isShow: true })`);
