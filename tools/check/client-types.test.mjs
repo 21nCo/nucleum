@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import aliasUtilsCjs from "../alias-utils.cjs";
 import * as aliasUtilsMjs from "../alias-utils.mjs";
@@ -138,6 +138,104 @@ test("type errors in Svelte and test files are counted per folder", (context) =>
   assert.match(report, /alpha\/Broken\.svelte:2:\d+ .*not assignable/);
   assert.match(report, /beta\/broken\.test\.ts:1:\d+ .*not assignable/);
   assert.match(report, /gamma\/broken\.test\.mjs:2:\d+ .*not assignable/);
+});
+
+const clientSvelteConfig = `export { default } from ${JSON.stringify(
+  pathToFileURL(path.join(clientRoot, "svelte.config.mjs")).href
+)};\n`;
+
+test("script and style syntax errors are counted with the other errors", (context) => {
+  const workspace = makeWorkspace(context, {
+    "svelte.config.mjs": clientSvelteConfig,
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: { types: [], paths: {} },
+      include: ["**/*.svelte", "**/*.ts"]
+    }),
+    "alpha/Script.svelte":
+      '<script lang="ts">\n  const total: number = ;\n</script>\n',
+    "beta/Style.svelte":
+      '<p>example</p>\n<style lang="scss">\n  p { color: ; }\n</style>\n',
+    "gamma/broken.ts": 'export const total: number = "three";\n'
+  });
+  const { errors, folders } = checkClientTypes({ workspace });
+  assert.deepEqual(Object.keys(folders).sort(), ["alpha", "beta", "gamma"]);
+  assert.equal(folders.gamma, 1);
+  assert.deepEqual(
+    errors
+      .filter(({ source }) => source?.startsWith("svelte("))
+      .map(({ filename, source }) => `${filename} ${source}`)
+      .sort(),
+    ["alpha/Script.svelte svelte(script)", "beta/Style.svelte svelte(style)"]
+  );
+});
+
+test("a Sass deprecation warning does not stop the report", (context) => {
+  const workspace = makeWorkspace(context, {
+    "svelte.config.mjs": clientSvelteConfig,
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: { types: [], paths: {} },
+      include: ["**/*.svelte"]
+    }),
+    "alpha/Style.svelte":
+      '<p>example</p>\n<style lang="scss">\n  p { color: darken(red, 5%); }\n</style>\n'
+  });
+  assert.deepEqual(checkClientTypes({ workspace }).errors, []);
+});
+
+test("a crash beside a reported syntax error is still a failure", (context) => {
+  const workspace = makeWorkspace(context, {
+    "svelte.config.mjs": clientSvelteConfig,
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: {
+        baseUrl: ".",
+        types: [],
+        paths: { crash: ["./lib/index.ts"] }
+      },
+      include: ["**/*.svelte"]
+    }),
+    "lib/index.d.ts": "export declare const value: number;\n",
+    "alpha/Crash.svelte":
+      '<script lang="ts">\n  import { value } from "crash";\n  console.log(value);\n</script>\n',
+    "beta/Script.svelte":
+      '<script lang="ts">\n  const total: number = ;\n</script>\n'
+  });
+  assert.throws(
+    () => checkClientTypes({ workspace }),
+    /totals may be incomplete \(exit code 1\): .*Debug Failure/s
+  );
+});
+
+test("a preprocessing exception without an error record is a failure", () => {
+  assert.throws(
+    () =>
+      readCheckerResult({
+        stdout:
+          "1 COMPLETED 1 FILES 0 ERRORS 1 WARNINGS 1 FILES_WITH_PROBLEMS\n",
+        stderr: "",
+        loggedErrors: [{ preprocessing: true, text: "Error: example" }],
+        status: 0
+      }),
+    /totals may be incomplete \(exit code 0\): Error: example/
+  );
+});
+
+test("Windows paths are reported with forward slashes", () => {
+  const record = JSON.stringify({
+    type: "ERROR",
+    filename: "alpha\\nested\\file.ts",
+    start: { line: 0, character: 0 },
+    message: "example"
+  });
+  const result = readCheckerResult({
+    stdout: `1 ${record}\n1 COMPLETED 1 FILES 1 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS\n`,
+    stderr: "",
+    status: 1
+  });
+  assert.deepEqual(result.folders, { alpha: 1 });
+  assert.match(formatReport(result), /^alpha\/nested\/file\.ts:1:1 example$/m);
 });
 
 test("a Svelte file that crashes TypeScript is a failure, not zero errors", (context) => {

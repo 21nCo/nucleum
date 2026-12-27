@@ -16,6 +16,28 @@ const RECORD = /^\d+ (\{.*\}|FAILURE .*|COMPLETED .*)$/;
 const COMPLETED = /^COMPLETED (\d+) FILES (\d+) ERRORS (\d+) WARNINGS /;
 /** The whole client does not fit in the 2 GB heap that Node defaults to on small machines. */
 const HEAP_LIMIT_MB = 4096;
+/**
+ * Runs inside the checker and copies each `console.error` call to file descriptor 3, one JSON
+ * record per call. svelte-check logs every exception it catches that way, while warnings such
+ * as those of Sass reach stderr by other routes. It logs a preprocessing exception in two
+ * calls, a fixed heading and then the exception, which become one record.
+ */
+const RECORD_LOGGED_ERRORS = `data:text/javascript,${encodeURIComponent(`
+  import { writeSync } from "node:fs";
+  import { format } from "node:util";
+  const log = console.error;
+  let preprocessing = false;
+  console.error = (...args) => {
+    log(...args);
+    const text = format(...args);
+    if (!preprocessing && text === "Preprocessing failed") {
+      preprocessing = true;
+      return;
+    }
+    writeSync(3, JSON.stringify({ preprocessing, text }) + "\\n");
+    preprocessing = false;
+  };
+`)}`;
 
 /** Finds the svelte-check that the app workspaces install, since the root has none. */
 function resolveSvelteCheck() {
@@ -28,19 +50,44 @@ function resolveSvelteCheck() {
   );
 }
 
-/** Names the top-level folder of a path that svelte-check reports relative to its workspace. */
+/** Names the top-level folder of a normalized path relative to the workspace. */
 function topLevelFolder(filename) {
-  const [first, ...rest] = filename.split(/[\\/]/);
+  const [first, ...rest] = filename.split("/");
   if (first === "..") return "(outside client)";
   return rest.length === 0 ? "(client root)" : first;
 }
 
 /**
- * Reads svelte-check's `machine-verbose` output. Throws unless the run completed, logged
- * nothing to stderr, and its records, totals and exit code agree. When a diagnostic plugin
- * crashes, svelte-check only logs it to stderr and completes without that plugin's errors.
+ * Throws when svelte-check logged an exception that its error records do not show. After a
+ * crash in a diagnostic plugin it completes without that plugin's errors. A preprocessing
+ * exception in a script or style is different: svelte-check also reports it as an error.
  */
-export function readCheckerResult({ stdout, stderr, status, signal, error }) {
+function assertLoggedErrorsAreReported(loggedErrors, errors, ending) {
+  const preprocessing = loggedErrors.filter((entry) => entry.preprocessing);
+  const reported = errors.filter(({ source }) =>
+    ["svelte(script)", "svelte(style)"].includes(source)
+  );
+  const omitted = loggedErrors.filter((entry) => !entry.preprocessing);
+  if (preprocessing.length !== reported.length) omitted.push(...preprocessing);
+  if (omitted.length === 0) return;
+  const details = omitted.map(({ text }) => text).join("\n");
+  throw new Error(
+    `svelte-check logged a problem, so its totals may be incomplete (${ending}): ${details}`
+  );
+}
+
+/**
+ * Reads svelte-check's `machine-verbose` output. Throws unless the run completed, every
+ * exception it logged is among its errors, and its records, totals and exit code agree.
+ */
+export function readCheckerResult({
+  stdout,
+  stderr,
+  loggedErrors = [],
+  status,
+  signal,
+  error
+}) {
   const records = stdout
     .split(/\r?\n/)
     .map((line) => RECORD.exec(line)?.[1])
@@ -52,16 +99,16 @@ export function readCheckerResult({ stdout, stderr, status, signal, error }) {
     const detail = error?.message ?? failure ?? stderr.trim();
     throw new Error(`svelte-check did not finish (${ending}): ${detail}`);
   }
-  if (stderr.trim()) {
-    throw new Error(
-      `svelte-check logged a problem, so its totals may be incomplete (${ending}): ${stderr.trim()}`
-    );
-  }
   const [files, errorCount, warnings] = completed.slice(1).map(Number);
   const errors = records
     .filter((record) => record.startsWith("{"))
     .map((record) => JSON.parse(record))
-    .filter(({ type }) => type === "ERROR");
+    .filter(({ type }) => type === "ERROR")
+    .map((record) => ({
+      ...record,
+      filename: record.filename.replaceAll("\\", "/")
+    }));
+  assertLoggedErrorsAreReported(loggedErrors, errors, ending);
   if (files === 0) throw new Error("svelte-check checked no files");
   if (errors.length !== errorCount || status !== (errorCount > 0 ? 1 : 0)) {
     throw new Error(
@@ -82,16 +129,23 @@ export function readCheckerResult({ stdout, stderr, status, signal, error }) {
  */
 function runToFiles(args) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "client-types-run-"));
-  const files = ["stdout", "stderr"].map((name) => path.join(folder, name));
+  const files = ["stdout", "stderr", "logged-errors"].map((name) =>
+    path.join(folder, name)
+  );
   const descriptors = files.map((file) => fs.openSync(file, "w"));
   try {
     const child = spawnSync(process.execPath, args, {
       cwd: REPO_ROOT,
-      env: { ...process.env, NODE_NO_WARNINGS: "1" },
       stdio: ["ignore", ...descriptors]
     });
-    const [stdout, stderr] = files.map((file) => fs.readFileSync(file, "utf8"));
-    return { ...child, stdout, stderr };
+    const [stdout, stderr, logged] = files.map((file) =>
+      fs.readFileSync(file, "utf8")
+    );
+    const loggedErrors = logged
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    return { ...child, stdout, stderr, loggedErrors };
   } finally {
     descriptors.forEach((descriptor) => fs.closeSync(descriptor));
     fs.rmSync(folder, { recursive: true, force: true });
@@ -106,6 +160,8 @@ export function checkClientTypes({
   return readCheckerResult(
     runToFiles([
       `--max-old-space-size=${HEAP_LIMIT_MB}`,
+      "--import",
+      RECORD_LOGGED_ERRORS,
       checker,
       "--workspace",
       workspace,
