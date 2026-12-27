@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -10,6 +14,7 @@
     resolveOpenableSpacePage
   } from "@nucleum/features/spaces/space-page";
   import type { ISpaceWallContext } from "@nucleum/features/spaces/wall/space-wall.type";
+  import SpaceWallRemoveButton from "@nucleum/features/spaces/wall/SpaceWallRemoveButton.svelte";
 
   let {
     item,
@@ -37,7 +42,7 @@
   data-testid="space-wall-card"
   data-page-path={item.path}
 >
-  <button
+  <UnstyledButton
     type="button"
     class={cn(
       "flex items-center gap-3 w-full p-3 rounded-md border border-brs2 bg-bgs2 text-left",
@@ -47,7 +52,12 @@
       }
     )}
     aria-disabled={status ? "true" : undefined}
-    title={status?.text}
+    {@attach fromAction(tooltip, () => ({
+      text: status?.text,
+      disabled: !status,
+      isPerPointer: true,
+      direction: Placement.Bottom
+    }))}
     onclick={open}
   >
     <span
@@ -70,20 +80,8 @@
         <span class="text-b4 text-fgs3">{status.text}</span>
       {/if}
     </span>
-  </button>
+  </UnstyledButton>
   {#if wall.isEditMode}
-    <button
-      type="button"
-      class="absolute -top-2 -left-2 z-10 flex items-center justify-center w-7 h-7 rounded-full border border-brs2 bg-bgs1 shadow-sm notouch:hover:bg-bgs2"
-      aria-label={`Remove ${label}`}
-      title="Remove from space"
-      data-testid="space-wall-remove"
-      onclick={(event) => {
-        event.stopPropagation();
-        wall.onDelete(item, label);
-      }}
-    >
-      <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
-    </button>
+    <SpaceWallRemoveButton {label} onRemove={() => wall.onDelete(item, label)} />
   {/if}
 </li>

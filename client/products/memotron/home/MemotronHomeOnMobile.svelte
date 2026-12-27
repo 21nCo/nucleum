@@ -30,6 +30,8 @@
   } from "@nucleum/shared-state/notifications/notification.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { inlineToasts } from "@nucleum/shared-state/notifications/notification.store";
   import NotificationListener from "@nucleum/shell/notifications/NotificationListener.svelte";
   import FileUploader from "@nucleum/features/memory/capture/FileUploader.svelte";
@@ -59,7 +61,7 @@
   let inlineToast = $state<InlineToast | null>(null);
   const dev_isExpandableCaptureSection = false;
   let dev_iosCameraCaptureMethod: "input" | "swift-relay" = "input";
-  let cameraCaptureRef = $state<HTMLInputElement>();
+  let cameraCaptureRef = $state<HTMLInputElement | null>(null);
   const transitionDuration = 250;
   initializeCaptureStore();
   /** Files that are not saved yet keep the capture view open, so nothing else replaces them. */
@@ -274,7 +276,7 @@
             >
               <!-- Double entry here to avoid keyboard adjustment issues on iOS Webview -->
               {#if $captureStore.method === CaptureMethod.MARKDOWN}
-                <button
+                <UnstyledButton
                   type="button"
                   aria-label="Focus capture editor"
                   class={cn("absolute w-full h-full", {
@@ -285,13 +287,12 @@
                     focusWriter();
                     if (!mode) setModeToCapture();
                   }}
-                ></button>
+                />
               {/if}
               {#if $captureStore.method === CaptureMethod.CAMERA && dev_iosCameraCaptureMethod === "input" && $context.isEmbed && $context.os === OperatingSystem.IOS}
                 <!-- <CameraCaptureUsingInput {captureStore} /> -->
-                <input
-                  bind:this={cameraCaptureRef}
-                  type="file"
+                <FileInput
+                  bind:element={cameraCaptureRef}
                   accept="image/*"
                   capture="environment"
                   onchange={handleCapture}
