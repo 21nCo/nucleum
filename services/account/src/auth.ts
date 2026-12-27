@@ -33,7 +33,12 @@ import {
   identityKeyForUserId,
   resolveAccountCredentialPlacementIndexId
 } from "./lookup/placements.js";
-import type { NucleusLifecycleRuntimeConfig } from "./plugins/nucleus-lifecycle.js";
+import {
+  trackSignupRequests,
+  withSignupMarks,
+  type NucleusLifecycleRuntimeConfig,
+  type SignupMarksInput
+} from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -97,6 +102,8 @@ export interface CreateAccountAuthInput {
   hooks?: AuthFnServerConfig["hooks"];
   /** Gives a new user the signup trial and discount; without it, neither is given. */
   grantSignupBenefits?: NucleusLifecycleRuntimeConfig["grantSignupBenefits"];
+  /** Whether billing is switched on, so that a new user waits for the signup benefits. */
+  isBillingEnabled?: SignupMarksInput["isBillingEnabled"];
 }
 
 /**
@@ -163,8 +170,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
     credentialPlacement,
     observability: input.observability
   };
-  return accountAuthfn(regions).createServer({
-    database: input.database,
+  const server = accountAuthfn(regions).createServer({
+    database: withSignupMarks(input.database, input),
     stores: input.stores,
     rateLimit:
       input.rateLimit ??
@@ -204,6 +211,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         : {})
     }
   });
+  trackSignupRequests(server.router);
+  return server;
 }
 
 function resolveCookieSecure(authority: string): boolean {
