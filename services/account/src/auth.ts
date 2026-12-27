@@ -22,8 +22,10 @@ import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { resolveAccountAuthNamespace } from "./auth/constants.js";
+import { readCsv } from "./auth/csv.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
+import { mayEnrollAuthenticator } from "./auth/totp-enrollment.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
 import {
   createAccountCredentialPlacementIndex,
@@ -200,7 +202,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
-        encryptionKeyResolver: input.twoFactorKeyResolver
+        encryptionKeyResolver: input.twoFactorKeyResolver,
+        authorizeEnrollment: mayEnrollAuthenticator
       },
       nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
       ...(placementDirectory
@@ -317,13 +320,6 @@ function nativeOAuthReturnTargets(): string[] {
   return ["nucleum", "memotron", "pointron"].map(
     (scheme) => `${scheme}://oauthsignin`
   );
-}
-
-function readCsv(value: string | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 function createAccountOAuthDiagnostics(): NonNullable<
