@@ -18,15 +18,21 @@ describe("openapi:check command wiring", () => {
     expect(scripts["postopenapi:check"]).toBeUndefined();
   });
 
-  it("is run by the Tests workflow for the account service", () => {
+  it("is run by an enabled step of the Tests workflow for the account service", () => {
     const workflow = parse(fs.readFileSync(path.join(repoRoot, ".github/workflows/tests.yml"), "utf8"));
-    const commands = (Object.values(workflow.jobs) as Array<{ steps: Array<{ run?: string }> }>)
-      .flatMap((job) => job.steps)
-      .flatMap((step) => step.run?.split("\n") ?? [])
-      .map((line) => line.trim());
-
-    expect(commands).toContainEqual(
-      expect.stringMatching(/^npm --workspace @21n\/account-service run openapi:check( |$)/)
+    const invocation = /^\s*npm --workspace @21n\/account-service run openapi:check( |$)/m;
+    const jobs = Object.values(workflow.jobs) as Array<{
+      if?: string;
+      steps: Array<{ if?: unknown; "continue-on-error"?: unknown; run?: string }>;
+    }>;
+    const runs = jobs.flatMap((job) =>
+      job.steps.filter((step) => invocation.test(step.run ?? "")).map((step) => ({ job, step }))
     );
+    const enabled = runs.filter(
+      ({ job, step }) =>
+        step.if === undefined && step["continue-on-error"] === undefined && job.if === workflow.jobs.vitest.if
+    );
+
+    expect(enabled, "no enabled Tests step runs openapi:check").not.toHaveLength(0);
   });
 });
