@@ -379,6 +379,8 @@ export function buildAccountServices(
       database: infra.database,
       logger: infra.logger
     }),
+    /** An unreadable billing setup counts as on: the mark then waits for a sign-in that can read it. */
+    isBillingEnabled: () => getBillFn().then((billing) => billing !== null, () => true),
     hooks: {
       beforeAccountDelete: async (_ctx, deletion) => {
         if (typeof deletion.userId !== "string" || deletion.userId.length === 0) {
