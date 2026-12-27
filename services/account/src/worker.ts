@@ -1,6 +1,7 @@
 import { createAsyncLocalRequestContext } from "@superfunctions/observability/node";
 import { Hono } from "hono";
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
+import { applyWorkerEnrollmentSettings } from "./auth/totp-enrollment.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
@@ -284,6 +285,7 @@ async function copyWorkerEnvToProcessEnv(
   env: AccountWorkerEnv,
   target: Record<string, string>
 ): Promise<void> {
+  applyWorkerEnrollmentSettings(env, target);
   for (const [key, value] of Object.entries(env)) {
     if (RUNTIME_ONLY_SECRETS.has(key) || key.startsWith("BILLFN_")) continue;
     if (key === "DATAFN_COMMIT_EVENT_SECRET" || key === "FILEFN_DELETION_MODE") continue;

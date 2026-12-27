@@ -22,6 +22,7 @@ import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { resolveAccountAuthNamespace } from "./auth/constants.js";
+import { readCsv } from "./auth/csv.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
 import { mayEnrollAuthenticator } from "./auth/totp-enrollment.js";
@@ -310,13 +311,6 @@ function nativeOAuthReturnTargets(): string[] {
   return ["nucleum", "memotron", "pointron"].map(
     (scheme) => `${scheme}://oauthsignin`
   );
-}
-
-function readCsv(value: string | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 function createAccountOAuthDiagnostics(): NonNullable<

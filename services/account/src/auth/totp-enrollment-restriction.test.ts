@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
+import { ACCOUNT_TEST_ORIGIN, postJson } from '../testing/interface-requests.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
+import { loadNodeRuntime, loadWorkerRuntime, totp, useRuntimeDatabase } from './tests/runtime.js';
 
 const OPEN = 'AUTHFN_TOTP_ENROLLMENT_OPEN';
 const TEST_ACCOUNTS = 'AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS';
@@ -12,43 +13,30 @@ const totpKey = randomBytes(32).toString('base64');
 
 type Settings = Record<string, unknown>;
 
-const nodeServer = vi.hoisted(() => ({ serve: vi.fn<(options: { fetch: Hono['fetch'] }) => void>() }));
-const runtime = vi.hoisted(() => ({ database: undefined as unknown }));
-const openDatabase = vi.hoisted(() => () => ({ adapter: runtime.database, close: async () => {} }));
-
-vi.mock('@hono/node-server', () => nodeServer);
-vi.mock('@hono/node-server/conninfo', () => ({ getConnInfo: () => ({ remote: {} }) }));
-vi.mock('../db/node.js', () => ({ createNodeDatabase: openDatabase }));
-vi.mock('../db/cloudflare.js', () => ({ createCloudflareDatabase: openDatabase }));
-vi.mock('../files/processing-container.js', () => ({ FileProcessingContainer: class {} }));
-
-/** Starts the Node entry without a port or signal handlers; settings come from the process environment. */
+/** Starts the Node entry; settings come from the process environment. */
 async function startNode() {
-  const once = vi.spyOn(process, 'once').mockReturnValue(process);
-  try {
-    await import('../node.js');
-  } finally {
-    once.mockRestore();
-  }
-  const [{ fetch }] = nodeServer.serve.mock.calls[0];
+  const handle = await loadNodeRuntime();
   return (request: Request, settings: Settings) => {
     vi.stubEnv('AUTHFN_TOTP_ENCRYPTION_KEY', totpKey);
     for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value as string | undefined);
-    return fetch(request);
+    return handle(request);
   };
 }
 
-/** Loads the Worker entry; settings arrive as bindings of each request. */
+/** Starts the Worker entry; settings arrive as bindings of each request. */
 async function startWorker() {
-  const { default: worker } = await import('../worker.js');
-  return (request: Request, settings: Settings) =>
-    worker.fetch(request, { AUTHFN_TOTP_ENCRYPTION_KEY: totpKey, ...settings });
+  let bindings: Settings = {};
+  const handle = await loadWorkerRuntime(() => ({ AUTHFN_TOTP_ENCRYPTION_KEY: totpKey, ...bindings }));
+  return (request: Request, settings: Settings) => {
+    bindings = settings;
+    return handle(request);
+  };
 }
 
 describe.each([
   ['Node', startNode],
   ['Worker', startWorker]
-] as const)('authenticator enrollment in the %s runtime', (_name, start) => {
+] as const)('authenticator enrollment in the %s runtime', (name, start) => {
   let harness: AccountTestHarness;
   let send: Awaited<ReturnType<typeof start>>;
   let settings: Settings;
@@ -56,7 +44,7 @@ describe.each([
 
   beforeAll(async () => {
     harness = createAccountTestHarness();
-    runtime.database = harness.database;
+    useRuntimeDatabase(() => harness.database);
     send = await start();
   }, 60_000);
 
@@ -75,12 +63,9 @@ describe.each([
   afterAll(() => harness.reset());
 
   async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
-    const origin = 'http://127.0.0.1:8787';
-    const response = await send(new Request(`${origin}/auth${path}`, {
-      method: 'POST',
-      headers: { origin, 'content-type': 'application/json', ...headers },
-      body: JSON.stringify(body)
-    }), settings);
+    const response = await postJson(
+      (request) => send(request, settings), `/auth${path}`, { origin: ACCOUNT_TEST_ORIGIN, ...headers }, body
+    );
     const { data, error } = await response.json() as {
       data?: Record<string, any>;
       error?: { code: string; details: Record<string, string> };
@@ -128,6 +113,9 @@ describe.each([
     expect(await post('/2fa/confirm', { code: 'wrong' }, tester.headers)).toMatchObject({
       status: 400, error: { code: 'AUTHFN_2FA_INVALID_CODE' }
     });
+    expect(await post('/2fa/confirm', { code: totp(enrolled.data!.secret) }, tester.headers)).toMatchObject({
+      status: 200, data: { enabled: true }
+    });
   });
 
   it('refuses ordinary users when the settings are missing or malformed', async () => {
@@ -149,6 +137,22 @@ describe.each([
     }
   });
 
+  if (name === 'Worker') {
+    it.each([
+      ['missing', () => undefined],
+      ['unreadable', () => ({ get: async () => { throw new Error('Test binding unavailable'); } })]
+    ])('forgets an earlier setting when its binding is %s', async (_state, binding) => {
+      const ordinary = await signUp();
+      for (const earlier of [{ [OPEN]: 'true' }, { [TEST_ACCOUNTS]: ordinary.userId }]) {
+        settings = earlier;
+        await signUp();
+        expect(process.env).toMatchObject(earlier);
+        settings = Object.fromEntries(Object.keys(earlier).map((key) => [key, binding()]));
+        await expectRefused(ordinary);
+      }
+    });
+  }
+
   it('enrolls an ordinary user once enrollment is lifted, and keeps their sign-in when it is restricted again', async () => {
     const { email, userId, headers } = await signUp();
     settings = { [OPEN]: 'true' };
@@ -156,11 +160,16 @@ describe.each([
     expect(enrolled.status).toBe(200);
 
     settings = { [OPEN]: 'false' };
-    expect(await post('/2fa/confirm', { code: '000000' }, headers)).toMatchObject({
+    expect(await post('/2fa/confirm', { code: totp(enrolled.data!.secret) }, headers)).toMatchObject({
       status: 403, error: { code: 'AUTHFN_2FA_ENROLLMENT_FORBIDDEN' }
     });
 
-    await harness.database.update({ ...enrollmentOf(userId), data: { confirmedAt: new Date() } });
+    settings = { [OPEN]: 'true' };
+    expect(await post('/2fa/confirm', { code: totp(enrolled.data!.secret) }, headers)).toMatchObject({
+      status: 200, data: { enabled: true }
+    });
+
+    settings = { [OPEN]: 'false' };
     const pending = await post('/sign-in/password', { email, password });
     expect(pending).toMatchObject({ status: 401, error: { code: 'AUTHFN_2FA_REQUIRED' } });
     const { challengeId } = pending.error!.details;

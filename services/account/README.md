@@ -620,11 +620,13 @@ than `true`, or none, leaves enrollment to the listed test accounts, and with no
 list nobody can enroll. Everyone else gets HTTP 403
 `AUTHFN_2FA_ENROLLMENT_FORBIDDEN` when starting or confirming an enrollment.
 Sign-in, recovery codes and disabling two-factor are not restricted, so existing
-enrollments keep working wherever the key resolves. The Node service reads the
-same two variables from its process environment.
+enrollments keep working wherever the key resolves. The Worker takes both
+settings from its current bindings on every request, so a missing binding counts
+as unset. The Node service reads the same two variables from its process
+environment.
 
-Binding the key in pre or live, deploying it, and lifting the restriction each
-need separate owner approval. In order:
+Binding the key in pre or live, deploying it, running checks in live, and
+lifting the restriction each need separate owner approval. In order:
 
 1. Verify the resolved account database and AuthFn namespace for every regional
    Worker that can read the enrollments, including pre and live. Follow each
@@ -636,10 +638,12 @@ need separate owner approval. In order:
    `NUCLEUS_ACCOUNT_LIVE_AUTHFN_TOTP_ENCRYPTION_KEY`. Remove
    `AUTHFN_TOTP_ENCRYPTION_KEY` from the participating environments'
    `omitSecretsStoreBindings` and verify the rendered regional bindings.
-3. Add a test account's ID to `totpEnrollmentTestAccountIds` and deploy. Enroll
-   that account and, where storage is shared, verify its authenticator sign-in in
-   each participating environment. Until the key is bound, authenticator
-   operations fail closed, as on AuthFn 0.8.0 without a key resolver.
+3. Get separate owner approval before you create a test enrollment or verify
+   sign-in in live. Then add a test account's ID to
+   `totpEnrollmentTestAccountIds` and deploy. Enroll that account and, where
+   storage is shared, verify its authenticator sign-in in each participating
+   environment. Until the key is bound, authenticator operations fail closed, as
+   on AuthFn 0.8.0 without a key resolver.
 4. Only after every Worker sharing that storage resolves the same key and step 3
    has passed, set `totpEnrollmentOpen` to `true` for each participating
    environment and deploy. Set it back to `false` to restrict new enrollments
