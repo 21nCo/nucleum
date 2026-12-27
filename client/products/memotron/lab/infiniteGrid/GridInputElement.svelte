@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import GridInputElement from "@nucleum/products/memotron/lab/infiniteGrid/GridInputElement.svelte";
   import { generateUID } from "@21n/shared-utils/legacy-id";
   let {
@@ -60,21 +61,23 @@
     style="width:{size * 0.8}px;border:2px solid yellow"
   >
     <span contenteditable="true" bind:innerText={value}></span>
-    <button onclick={addChild} style="background-color:gray">+Child</button>
+    <UnstyledButton onclick={addChild} style="background-color:gray">+Child</UnstyledButton>
     {#each childItems as child (child.id)}
       <GridInputElement bind:value={child.value} size={size * 0.8} {...child} />
     {/each}
   </div>
   {#if !isChild}
-    <button
+    <UnstyledButton
       id={"sib" + id}
       style="background-color:pink;position:absolute;top:0px;right:0px;width:{size *
         0.1}px;height:{size * 0.9}px;"
-      onclick={() => onRightSiblingRequired?.(index)}>+</button
-    ><button
+      onclick={() => onRightSiblingRequired?.(index)}
+    >+</UnstyledButton>
+    <UnstyledButton
       id={"child" + id}
       style="background-color:pink;position:absolute;bottom:0px;left:0px;width:{size *
         0.9}px;height:{size * 0.1}px;"
-      onclick={() => onBottomSiblingRequired?.(index)}>+</button
-    >{/if}
+      onclick={() => onBottomSiblingRequired?.(index)}
+    >+</UnstyledButton>
+  {/if}
 </div>
