@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import { cn } from "@21n/ui/environment/presentation";
   import type {
@@ -64,7 +65,7 @@
 
 <!-- TODO - add parent breadcrumbs  and avatar in below component - moving from LinkSuggestionItem.svelte -->
 
-<button
+<UnstyledButton
   data-testid={`node-link-item:${item.id}`}
   onclick={(event) => {
     onClick?.(event);
@@ -133,4 +134,4 @@
       </span>
     {/snippet}
   </NodeThumbnail>
-</button>
+</UnstyledButton>

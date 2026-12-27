@@ -239,6 +239,6 @@
 
 <style>
   .blockbrowser {
-    box-shadow: 0px 0px 6px 0px rgba(var(--colors-bgs3), 1);
+    box-shadow: 0px 0px 6px 0px rgb(var(--colors-bgs3) / 1);
   }
 </style>

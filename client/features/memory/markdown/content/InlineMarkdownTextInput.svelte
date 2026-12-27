@@ -1402,7 +1402,7 @@
     position: fixed;
     height: 22px;
     width: 3px;
-    background-color: rgba(var(--colors-aps1), 1);
+    background-color: rgb(var(--colors-aps1) / 1);
   }
   #customcaret.nontyping {
     animation: blink 1s steps(5, start) infinite;

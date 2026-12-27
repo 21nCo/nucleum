@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import type {
@@ -131,7 +132,7 @@
             <div class="flex flex-col gap-2">
               {#each group.nodes as linkedNode}
                 {@const link = findLink(linkedNode)}
-                <button
+                <UnstyledButton
                   class="flex flex-col gap-1 p-3 rounded-md bg-bgs2 hover:bg-bgs3 border border-brs3 text-left w-full userdata"
                   onclick={(e) => handleNodeClick(linkedNode.id.toString(), e)}
                 >
@@ -149,7 +150,7 @@
                       {/each}
                     </div>
                   {/if}
-                </button>
+                </UnstyledButton>
               {/each}
             </div>
           </div>

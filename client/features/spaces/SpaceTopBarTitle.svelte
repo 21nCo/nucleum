@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
@@ -37,15 +39,15 @@
 
 {#if isCompact}
   <span class="flex items-center min-w-0" data-testid="space-top-bar-host-title">
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-2.5 min-w-0 h-4 pl-1 pr-1.5 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
       data-testid="space-top-bar-space"
-      use:tooltip={{
+      {@attach fromAction(tooltip, () => ({
         text: `Show ${$store?.label || "Untitled space"}`,
         isPlainText: true,
         direction: Placement.Bottom
-      }}
+      }))}
       onclick={onSelect}
     >
       <span class="inline-flex shrink-0 items-center justify-center w-4 h-4">
@@ -56,7 +58,7 @@
         {/if}
       </span>
       <span class="truncate">{$store?.label || "Untitled space"}</span>
-    </button>
+    </UnstyledButton>
   </span>
 {:else}
   <EditableTopBarTitle

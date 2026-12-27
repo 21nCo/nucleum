@@ -19,49 +19,70 @@ export interface CreateSignupBenefitsInput {
   logger: Logger;
 }
 
-/** Gives a user the signup benefits that are still missing; it never rejects. */
-export type GrantSignupBenefits = (userId: string) => Promise<void>;
+/**
+ * Gives a user the signup benefits that are still missing; it never rejects.
+ * `onComplete` marks a call for an account that still waits for them. It runs only when the
+ * user has both, and its failure is logged like any other step. `isWaiting` is asked first
+ * where it is not known that the account still waits; if it says no, nothing else happens.
+ */
+export type GrantSignupBenefits = (
+  userId: string,
+  onComplete?: () => Promise<void>,
+  isWaiting?: () => Promise<boolean>
+) => Promise<void>;
 
 /**
  * Creates the step that gives a new account its first-purchase discount and its
  * 14-day trial. The discount is written first, so an account that has its trial
- * is complete and a repeated call leaves it alone. An account that already has
- * a discount keeps it. Where billing is switched off nothing is written. A
- * failure is logged with only the step and error code, because the message of
- * a failed query quotes the user ID.
+ * is complete and a repeated call leaves it alone. An account that still waits
+ * for its benefits may have its trial from elsewhere, so its discount is made
+ * sure of as well. An account that already has a discount keeps it. Where
+ * billing is switched off nothing is written. A failure is logged with only the
+ * step and error code, because the message of a failed query quotes the user ID.
  */
 export function createSignupBenefits({
   getBillFn,
   database,
   logger
 }: CreateSignupBenefitsInput): GrantSignupBenefits {
-  return async (userId) => {
-    let step = "lookup";
+  return async (userId, onComplete, isWaiting) => {
+    let step = "mark";
     try {
+      if (isWaiting && !(await isWaiting())) return;
+      step = "lookup";
       const billing = await getBillFn();
       if (!billing) return;
       const subject = { principalId: userId };
       const { billingAccount, grants } = readData(await billing.getEntitlements(subject));
-      if (grants.some(({ kind }) => kind === "trial")) return;
-      step = "discount";
-      await database.upsert({
-        model: DISCOUNT_TIER_MODEL,
-        where: [{ field: "userId", operator: "eq", value: userId }],
-        create: { userId, tier: SIGNUP_DISCOUNT_TIER },
-        update: {}
-      });
-      step = "trial";
-      readData(await billing.services.grants.create({
-        billingAccountId: billingAccount.id,
-        subject,
-        planKey: SIGNUP_TRIAL_PLAN,
-        kind: "trial",
-        expiresAt: new Date(Date.now() + SIGNUP_TRIAL_MS).toISOString(),
-        operator: { id: "authfn-signup", type: "service" },
-        reason: "14-day trial of a new account"
-      }));
+      const hasTrial = grants.some(({ kind }) => kind === "trial");
+      if (!hasTrial || onComplete) {
+        step = "discount";
+        await database.upsert({
+          model: DISCOUNT_TIER_MODEL,
+          where: [{ field: "userId", operator: "eq", value: userId }],
+          create: { userId, tier: SIGNUP_DISCOUNT_TIER },
+          update: {}
+        });
+      }
+      if (!hasTrial) {
+        step = "trial";
+        try {
+          readData(await billing.services.grants.create({
+            billingAccountId: billingAccount.id,
+            subject,
+            planKey: SIGNUP_TRIAL_PLAN,
+            kind: "trial",
+            expiresAt: new Date(Date.now() + SIGNUP_TRIAL_MS).toISOString(),
+            operator: { id: "authfn-signup", type: "service" },
+            reason: "14-day trial of a new account"
+          }));
+        } catch (error) {
+          if (!isTrialAlreadyGranted(error)) throw error;
+        }
+      }
+      step = "completion";
+      await onComplete?.();
     } catch (error) {
-      if (step === "trial" && isTrialAlreadyGranted(error)) return;
       logger.error("nucleus account signup benefit failed", { step, code: errorCode(error) });
     }
   };
