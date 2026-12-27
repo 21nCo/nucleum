@@ -2,9 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   datafnCommitEventsPlugin,
+  drainCommitEvents,
   ensureCommitEventTables,
+  takeCommitEventFence,
   type DataFnAction,
-  type DatafnCommitEventsPlugin
+  type DatafnCommitEvent,
+  type DatafnCommitEventsPlugin,
+  type DrainCommitEventsResult
 } from '@datafn/server';
 import { FileFnError, type FileFn, type FileFnRuntime } from '@filefn/server';
 import {
@@ -106,6 +110,8 @@ export interface CreateFileDeletionCascadeInput {
   database: Adapter;
   /** Returns the region's FileFn, or null when file storage is not configured. */
   getFileFn: () => Promise<FileFn | null>;
+  /** Drains commit events when the commit producer is enabled. */
+  drainEvents?: (limit: number) => Promise<DrainCommitEventsResult>;
   /** Host hook that keeps deferred work alive after the response. */
   runtime?: FileFnRuntime;
   /** Receives deletion failures; it must not throw. */
@@ -177,11 +183,7 @@ export function createFileDeletionCascade(
 ): FileDeletionCascade {
   const now = input.now ?? Date.now;
   const sweepThrottle = input.sweepThrottle ?? processSweepThrottle;
-  const records = wrapWithRowLevelNamespace(input.database, {
-    enabled: true,
-    columnName: '__ns',
-    mandatory: true
-  });
+  const records = scopeFileRecords(input.database);
   const table = input.database;
 
   const report = (error: unknown, attempts: number): void => {
@@ -192,29 +194,6 @@ export function createFileDeletionCascade(
     }
   };
 
-  const findRecord = (
-    namespace: string,
-    recordId: string
-  ): Promise<Record<string, unknown> | null> =>
-    records.findOne<Record<string, unknown>>({
-      model: FILE_RESOURCE,
-      where: [{ field: 'id', operator: 'eq', value: recordId }],
-      namespace
-    });
-
-  const stillReferenced = async (
-    namespace: string,
-    fileId: string
-  ): Promise<boolean> => {
-    const referencing = await records.findMany<Record<string, unknown>>({
-      model: FILE_RESOURCE,
-      where: [{ field: 'fileId', operator: 'eq', value: fileId }],
-      namespace,
-      limit: 1
-    });
-    return referencing.length > 0;
-  };
-
   const settleOne = async (
     pending: PendingFileDeletion
   ): Promise<FileDeletionOutcome> => {
@@ -222,8 +201,8 @@ export function createFileDeletionCascade(
     try {
       const namespace = resolveAccountUserNamespace(pending.principalId);
       if (
-        (await findRecord(namespace, pending.recordId)) ||
-        (await stillReferenced(namespace, pending.fileId))
+        (await findFileRecord(records, namespace, pending.recordId)) ||
+        (await hasFileReference(records, namespace, pending.fileId))
       ) {
         await table.delete({ model: FILE_DELETIONS_MODEL, where: byId });
         return 'kept';
@@ -381,7 +360,7 @@ export function createFileDeletionCascade(
       };
       const seen = new Set<string>();
       for (const deletion of deletions) {
-        const storedFileId = (await findRecord(namespace, deletion.recordId))?.fileId;
+        const storedFileId = (await findFileRecord(records, namespace, deletion.recordId))?.fileId;
         if (
           typeof storedFileId === 'string' &&
           storedFileId.length > 0 &&
@@ -422,8 +401,43 @@ export function createFileDeletionCascade(
       if (sinceLast >= 0 && sinceLast < SWEEP_INTERVAL_MS) return;
       sweepThrottle.lastSweepAt = startedAt;
       runInBackground(retryDue({ limit: SWEEP_LIMIT }));
+      if (input.drainEvents) runInBackground(input.drainEvents(SWEEP_LIMIT));
     }
   };
+}
+
+type FileRecordReads = Pick<Adapter, 'findOne' | 'findMany'>;
+
+/** Applies the DataFn namespace rules to reads on a database or transaction. */
+function scopeFileRecords(database: Adapter | TransactionAdapter): FileRecordReads {
+  return wrapWithRowLevelNamespace(database as unknown as Adapter, {
+    enabled: true,
+    columnName: '__ns',
+    mandatory: true
+  });
+}
+
+function findFileRecord(records: FileRecordReads, namespace: string, recordId: string) {
+  return records.findOne<Record<string, unknown>>({
+    model: FILE_RESOURCE,
+    where: [{ field: 'id', operator: 'eq', value: recordId }],
+    namespace
+  });
+}
+
+/** Whether any `file` record in the namespace points at the FileFn file. */
+async function hasFileReference(
+  records: FileRecordReads,
+  namespace: string,
+  fileId: string
+): Promise<boolean> {
+  const referencing = await records.findMany({
+    model: FILE_RESOURCE,
+    where: [{ field: 'fileId', operator: 'eq', value: fileId }],
+    namespace,
+    limit: 1
+  });
+  return referencing.length > 0;
 }
 
 /**
@@ -635,6 +649,64 @@ export type FileDeletionEventPayload = {
   fileId: string;
   principalId: string | null;
 };
+
+/** The runtime and regional database used to settle file deletion commit events. */
+export interface DrainFileDeletionEventsInput {
+  database: Adapter;
+  secret: readonly string[];
+  getFileFn: CreateFileDeletionCascadeInput['getFileFn'];
+  limit?: number;
+  now?: () => number;
+}
+
+/** A file and its authorized account, taken only from a verified deletion event. */
+function eventFile(event: DatafnCommitEvent): Pick<PendingFileDeletion, 'fileId' | 'principalId'> | null {
+  const { type, resource, namespace, payload } = event;
+  if (type !== FILE_DELETION_EVENT_TYPE || resource !== FILE_RESOURCE || !isRecord(payload)) return null;
+  const { fileId, principalId } = payload;
+  if (!isFileId(fileId) || !isFileId(principalId) || resolveAccountUserNamespace(principalId) !== namespace) return null;
+  return { fileId, principalId };
+}
+
+/**
+ * Settles due events with a fresh reference check before every FileFn attempt.
+ * DataFn replays an authorized decision after interruption, so delivery takes
+ * the namespace fence again and holds it through FileFn's call. A reference
+ * committed before delivery wins, including one written after authorization.
+ * An event exists only once its deletion committed, so a record that reuses
+ * the deleted id keeps the file only when it points at that same file.
+ */
+export function drainFileDeletionEvents(input: DrainFileDeletionEventsInput): Promise<DrainCommitEventsResult> {
+  const { database, secret, getFileFn, limit, now } = input;
+  const transactionOptions = database.rawSql?.dialect === 'postgres'
+    ? { isolationLevel: 'read_committed' as const }
+    : undefined;
+  return drainCommitEvents(database, {
+    secret,
+    limit,
+    now,
+    async resolve(event, { db }) {
+      const file = eventFile(event);
+      if (!file) return { action: 'defer', delayMs: RETRY_MAX_MS };
+      return await hasFileReference(scopeFileRecords(db), event.namespace, file.fileId)
+        ? { action: 'skip' }
+        : { action: 'cleanup' };
+    },
+    async deliver(event) {
+      const file = eventFile(event);
+      if (!file) throw new Error('File deletion event has no authorized account');
+      const fileFn = await getFileFn();
+      if (!fileFn) throw new Error('FileFn is not configured for this region');
+      await ensureCommitEventTables(database, event.namespace);
+      await database.transaction(async (trx) => {
+        await takeCommitEventFence(trx, event.namespace);
+        const records = scopeFileRecords(trx);
+        if (await hasFileReference(records, event.namespace, file.fileId)) return;
+        await deleteOwnedFile(fileFn, file);
+      }, transactionOptions);
+    }
+  });
+}
 
 /**
  * Schedules FileFn deletions as DataFn commit events, stored in the same

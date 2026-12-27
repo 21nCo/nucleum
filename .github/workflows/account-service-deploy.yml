@@ -243,6 +243,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEV_ACCOUNT_ID }}
           ACCOUNT_DEV_SECRETS_STORE_ID: ${{ vars.ACCOUNT_DEV_SECRETS_STORE_ID }}
           DEPLOY_REGIONS: ${{ needs.detect.outputs.regions }}
+          AUTHFN_INSOUTH_ROOT_CA_PEM: ${{ vars.AUTHFN_INSOUTH_ROOT_CA_PEM }}
+          AUTHFN_USEAST_ROOT_CA_PEM: ${{ vars.AUTHFN_USEAST_ROOT_CA_PEM }}
+          AUTHFN_EUWEST_ROOT_CA_PEM: ${{ vars.AUTHFN_EUWEST_ROOT_CA_PEM }}
         run: npm --workspace @21n/account-service run deploy:dev -- "--regions=$DEPLOY_REGIONS" --phase=workers
 
   dev-frontends:

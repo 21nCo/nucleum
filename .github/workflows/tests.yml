@@ -51,6 +51,8 @@ jobs:
         run: npm run check:type-ownership && npm run check:no-legacy-runtime && npm run check:no-fixed-test-waits
       - name: Run app checks
         run: npm run check:apps
+      - name: Type-check the interfaces edge
+        run: npm --workspace @21n/interfaces-edge run typecheck
       - name: Check committed OpenAPI specs (apifn check for memotron, pointron, nucleum)
         env:
           BASE: ${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref || github.ref_name) }}

@@ -7,6 +7,7 @@
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { datafn } from "@nucleum/datafn/datafn.store";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import { createCalendarEventsStore } from "@nucleum/features/calendar/calendar-events.store";
 
   let {
@@ -17,9 +18,11 @@
     accessPoint?: ResourceAccessPoint;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   const eventStore = $derived(
     createCalendarEventsStore<Partial<ICalendarEvent>>(
-      datafn.temporal.resolveRangeSync({ scale: "day", at: date })
+      datafn.temporal.resolveRangeSync({ scale: "day", at: date }),
+      isVisible
     )
   );
   const events = $derived($eventStore.data.map(normalizeEventRecord));

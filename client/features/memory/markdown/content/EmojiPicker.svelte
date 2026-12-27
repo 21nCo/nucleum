@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { emojis } from "@21n/ui/elements/avatarPicker/avatars";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { onMount } from "svelte";
@@ -205,7 +206,7 @@
       </div>
     {:else}
       {#each flatEmojiList as emoji, index}
-        <button
+        <UnstyledButton
           class={cn(
             "emoji-item w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-bgs2 transition-colors cursor-pointer",
             {
@@ -221,7 +222,7 @@
           <span class="text-b3 text-fgs2 truncate">
             {emoji[0]?.name}
           </span>
-        </button>
+        </UnstyledButton>
       {/each}
     {/if}
   </div>

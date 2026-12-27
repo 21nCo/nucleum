@@ -134,6 +134,7 @@ class FileStore {
     const a = document.createElement("a");
     a.href = blobUrl;
     a.download = params?.fileName || "download";
+    // ui-kit-exempt: Temporary anchor attached only to trigger a browser download.
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

@@ -1,6 +1,7 @@
 import { createAsyncLocalRequestContext } from "@superfunctions/observability/node";
 import { Hono } from "hono";
 import { buildAccountServices, registerCoreRoutes } from "./app.js";
+import { withWorkerEnrollmentSettings } from "./auth/totp-enrollment.js";
 import { createAccountTotpKeyResolver } from "./auth/totp-key.js";
 import { createCloudflareDatabase } from "./db/cloudflare.js";
 import { createCloudflareSyncDatabase } from "./db/sync-cloudflare.js";
@@ -27,6 +28,7 @@ import {
   readCommitDeletionSecrets
 } from "./datafn/file-deletions.js";
 import type { KvIdentityCheck } from "./datafn/server.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
@@ -61,6 +63,18 @@ const SECRETS_STORE_ENV_KEYS = new Set([
   "BILLFN_OPS_TOKEN"
 ]);
 
+/** Secrets read only where they are used, never copied to the process environment. */
+const RUNTIME_ONLY_SECRETS = new Set([
+  "AUTHFN_TOTP_ENCRYPTION_KEY",
+  "INTERFACES_ROUTING_KEYRING"
+]);
+
+/** Settings read from each request's own bindings, never copied to the process environment. */
+const REQUEST_ONLY_SETTINGS = new Set([
+  "AUTHFN_TOTP_ENROLLMENT_OPEN",
+  "AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS"
+]);
+
 /** Name of the region's processing container instance. */
 const FILE_PROCESSING_CONTAINER_NAME = "file-processing";
 /** Checked once per isolate, which serves one sync database. */
@@ -77,7 +91,7 @@ export default {
     registerCoreRoutes(app, scope.services);
 
     try {
-      return await app.fetch(request, env);
+      return await withWorkerEnrollmentSettings(env, () => app.fetch(request, env));
     } finally {
       await scope.close();
     }
@@ -103,8 +117,8 @@ export default {
   /**
    * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
    * then the purges of deleted accounts, then in `commit` deletion mode the
-   * count of pending file deletion events; each is attempted even when another
-   * fails.
+   * drain and count of pending file deletion events; each is attempted even
+   * when another fails.
    */
   async scheduled(
     _controller: ScheduledController,
@@ -122,6 +136,12 @@ export default {
         }
       }
       if (isCommitDeletionMode(env)) {
+        try {
+          await scope.services.drainFileDeletionEvents();
+        } catch (error) {
+          failures.push(error);
+          scope.logger.error("nucleus account file deletion event drain failed", { error });
+        }
         try {
           const pending = await countPendingFileDeletionEvents(scope.syncDatabase());
           scope.logger.info("nucleus account file deletion events pending", { ...pending });
@@ -189,6 +209,7 @@ async function openWorkerScope(
     ? createAccountCloudflareLookupStore(env.AUTHFN_REGION_LOOKUP)
     : undefined;
   const totpKey = env.AUTHFN_TOTP_ENCRYPTION_KEY;
+  const routingKeyring = env.INTERFACES_ROUTING_KEYRING;
   const services = buildAccountServices({
     infra: {
       database: database.adapter,
@@ -216,6 +237,13 @@ async function openWorkerScope(
     },
     deployment: {
       regionLookupStore,
+      interfaceRouting: resolveInterfaceRouting(
+        env.ACCOUNT_INTERFACES_ROUTING,
+        async () =>
+          typeof routingKeyring === "string"
+            ? routingKeyring
+            : routingKeyring?.get()
+      ),
       observability,
       resolveClientIp: readCloudflareClientIp,
       workerColo
@@ -264,7 +292,7 @@ async function copyWorkerEnvToProcessEnv(
   target: Record<string, string>
 ): Promise<void> {
   for (const [key, value] of Object.entries(env)) {
-    if (key === "AUTHFN_TOTP_ENCRYPTION_KEY" || key.startsWith("BILLFN_")) continue;
+    if (RUNTIME_ONLY_SECRETS.has(key) || REQUEST_ONLY_SETTINGS.has(key) || key.startsWith("BILLFN_")) continue;
     if (key === "DATAFN_COMMIT_EVENT_SECRET" || key === "FILEFN_DELETION_MODE") continue;
     const resolved = readWorkerEnvValue(key, value);
     if (typeof resolved === "string") {

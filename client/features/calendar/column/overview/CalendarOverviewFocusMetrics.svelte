@@ -9,6 +9,9 @@
   import { toSvelteStore } from "@datafn/svelte";
   import { combineSignals, time } from "@datafn/client";
   import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
   let {
     date,
@@ -18,6 +21,7 @@
     scale?: TimeScale;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   const sessionLogStore = $derived.by(() => {
     const resolvedDate = date instanceof Date ? date : new Date(date);
     const previousDate = new Date(
@@ -25,19 +29,33 @@
       resolvedDate.getMonth(),
       resolvedDate.getDate() - 1
     );
-    const currentSignal = datafn.sessionLog.signal(
-      resolveSessionLogQuery(resolvedDate),
-      datafnHeavyComputedSignalOptions
-    );
-    const previousSignal = datafn.sessionLog.signal(
-      resolveSessionLogQuery(previousDate),
-      datafnHeavyComputedSignalOptions
-    );
     return toSvelteStore(
-      combineSignals([currentSignal, previousSignal], () => ({
-        current: resolveSignalRows(currentSignal.get()),
-        previous: resolveSignalRows(previousSignal.get())
-      })),
+      signalWhileVisible(
+        () => {
+          const [currentSignal, previousSignal] = [
+            resolvedDate,
+            previousDate
+          ].map((day) =>
+            datafn.sessionLog.signal(
+              resolveSessionLogQuery(day),
+              datafnHeavyComputedSignalOptions
+            )
+          );
+          return combineSignals([currentSignal, previousSignal], () => ({
+            current: resolveSignalRows(currentSignal.get()),
+            previous: resolveSignalRows(previousSignal.get())
+          }));
+        },
+        {
+          isVisible,
+          resources: [
+            Resource.sessionLog,
+            Resource.objective,
+            Resource.session,
+            Resource.task
+          ]
+        }
+      ),
       { initialData: { current: [], previous: [] } }
     );
   });

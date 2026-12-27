@@ -1,4 +1,4 @@
-import { writable, type Readable } from "svelte/store";
+import { get, readable, writable, type Readable } from "svelte/store";
 
 /** Records per page: the live first page's limit and each later page's limit. */
 export const PAGED_LIST_PAGE_SIZE = 50;
@@ -67,12 +67,18 @@ export function mergePagedRecords<T extends PagedListRecord>(
  * `fetchPage` with the same filters, sort, select and metadata as that
  * signal, and the sort must end in a unique field (such as `id`) so that
  * separate offset requests neither overlap nor skip tied records.
+ *
+ * While `canRead` is false no request starts, not even the next one of a
+ * refresh that needs several. The pages stay as they are, and once `canRead`
+ * is true again what came due runs once.
  */
 export function createPagedListStore<T extends PagedListRecord>(options: {
   fetchPage: (request: PagedListPageRequest) => Promise<T[]>;
   pageSize?: number;
   maxRequestLimit?: number;
+  canRead?: Readable<boolean>;
 }): PagedListStore<T> {
+  const canRead = options.canRead ?? readable(true);
   const maxRequestLimit = Math.max(
     1,
     options.maxRequestLimit ?? PAGED_LIST_MAX_REQUEST_LIMIT
@@ -91,7 +97,23 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
   let isBusy = false;
   let isRefreshQueued = false;
   let isLoadMoreQueued = false;
-  const store = writable<PagedListState<T>>(resolveState());
+  const store = writable<PagedListState<T>>(resolveState(), resumeOnRead);
+
+  /**
+   * Runs what came due once reading is allowed again, a task later: a first
+   * page that changed meanwhile then comes first, and its refresh includes it.
+   */
+  function resumeOnRead() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopCanRead = canRead.subscribe((isAllowed) => {
+      clearTimeout(timer);
+      if (isAllowed) timer = setTimeout(runQueued);
+    });
+    return () => {
+      clearTimeout(timer);
+      stopCanRead();
+    };
+  }
 
   function resolveHasMore() {
     return (
@@ -116,6 +138,7 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
   }
 
   function runQueued() {
+    if (isBusy || !get(canRead)) return;
     if (isRefreshQueued) {
       isRefreshQueued = false;
       void refreshLaterPages();
@@ -127,10 +150,11 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
 
   async function loadMore() {
     if (!resolveHasMore()) return;
-    if (isBusy) {
+    if (isBusy || !get(canRead)) {
       isLoadMoreQueued = true;
       return;
     }
+    isLoadMoreQueued = false;
     const run = generation;
     isBusy = true;
     publish();
@@ -156,10 +180,11 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
   }
 
   async function refreshLaterPages() {
-    if (isBusy) {
+    if (isBusy || !get(canRead)) {
       isRefreshQueued = true;
       return;
     }
+    isRefreshQueued = false;
     if (loadedPageCount === 0) return;
     const run = generation;
     isBusy = true;
@@ -169,6 +194,10 @@ export function createPagedListStore<T extends PagedListRecord>(options: {
       const records: T[] = [];
       let isFull = true;
       while (records.length < target) {
+        if (!get(canRead)) {
+          isRefreshQueued = true;
+          return;
+        }
         const limit = Math.min(maxRequestLimit, target - records.length);
         const chunk = await options.fetchPage({
           offset: pageSize + records.length,

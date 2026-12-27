@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -122,7 +124,7 @@
   data-testid="collections-lane"
 >
   {#if !isPreventContentTypeRender}
-    <button
+    <UnstyledButton
       class="flex items-center gap-2 h-full border border-bgs4 hover:border-fgs3 rounded-full px-2 py-0.5 text-b2 whitespace-nowrap bg-bgs2 text-fgs1"
       onclick={() => {
         navigation.closeResource();
@@ -139,13 +141,13 @@
           }
         });
       }}
-      use:tooltip={{
+      {@attach fromAction(tooltip, () => ({
         text: `See all ${resolveNodeContentLabel($node.contentType)} nodes`,
         direction:
           $node.contentType === NodeType.NODULAR_MARKDOWN
             ? Placement.Bottom
             : Placement.Top
-      }}
+      }))}
     >
       <Icon
         icon={resolveNodeIcon($node.contentType)}
@@ -153,7 +155,7 @@
         class="fill-fgs1"
       />
       {resolveNodeContentLabel($node.contentType)}
-    </button>
+    </UnstyledButton>
     <span class="h-full flex items-center justify-center">
       <Divider
         orientation={Orientation.Vertical}

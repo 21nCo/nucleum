@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import FileInput from "@21n/ui/elements/input/FileInput.svelte";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -18,13 +19,13 @@
   } from "@nucleum/products/pointron/settings/data/pointronDatafnBackup.utils";
   import { logger } from "@nucleum/client/runtime/logging/logger";
 
-  let fileInput: HTMLInputElement;
+  let fileInput: HTMLInputElement | null = null;
   let isProcessingImport: boolean = false;
   let fileName: string = "";
   let jsonData: unknown;
 
   async function importData() {
-    if (!fileInput.files) return;
+    if (!fileInput?.files) return;
     const file = fileInput.files[0];
     if (!file) return;
     const reader = new FileReader();
@@ -92,10 +93,9 @@
 <div class="flex flex-col w-full gap-4 p-4 px-6 bg-bgs2 rounded-md">
   <div class="flex w-full justify-between">
     <div class="flex items-center gap-2">
-      <input
-        type="file"
+      <FileInput
         id="fileInput"
-        bind:this={fileInput}
+        bind:element={fileInput}
         onchange={importData}
         accept=".json"
         class="hidden"
