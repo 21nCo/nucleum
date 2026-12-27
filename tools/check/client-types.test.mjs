@@ -5,9 +5,12 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import aliasUtilsCjs from "../alias-utils.cjs";
+import * as aliasUtilsMjs from "../alias-utils.mjs";
 import { checkClientTypes, formatReport } from "./client-types.mjs";
 
-const clientRoot = fileURLToPath(new URL("../../client", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const clientRoot = path.join(repoRoot, "client");
 const clientConfig = path.join(clientRoot, "tsconfig.json");
 
 function readClientConfig() {
@@ -88,6 +91,26 @@ test("the client config covers every kind of source file in client/", () => {
     []
   );
 });
+
+for (const [twin, { buildTsconfigPaths, loadAliasMap }] of [
+  ["alias-utils.mjs", aliasUtilsMjs],
+  ["alias-utils.cjs", aliasUtilsCjs]
+]) {
+  for (const name of ["client/tsconfig.json", "tsconfig.json"]) {
+    test(`the alias sync leaves the paths of ${name} unchanged with ${twin}`, () => {
+      const file = path.join(repoRoot, name);
+      const { config } = ts.readConfigFile(file, ts.sys.readFile);
+      assert.equal(
+        JSON.stringify(
+          buildTsconfigPaths(loadAliasMap(), path.dirname(file)),
+          null,
+          2
+        ),
+        JSON.stringify(config.compilerOptions.paths, null, 2)
+      );
+    });
+  }
+}
 
 test("type errors in Svelte and test files are counted per folder", (context) => {
   const { config } = ts.readConfigFile(clientConfig, ts.sys.readFile);

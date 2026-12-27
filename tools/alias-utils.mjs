@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -60,6 +60,9 @@ export const loadAliasMap = () => {
 };
 
 /**
+ * Builds the tsconfig `paths` for the aliases. A folder with an `index.d.ts` gets no index
+ * entries, because TypeScript crashes on a path that names a declaration file in full.
+ *
  * @param {AliasMap} aliasMap
  * @param {string} [baseDir=PROJECT_ROOT]
  * @returns {TsconfigPaths}
@@ -76,8 +79,10 @@ export const buildTsconfigPaths = (aliasMap, baseDir = PROJECT_ROOT) => {
     );
     const baseEntries = new Set();
 
-    for (const candidate of INDEX_CANDIDATES) {
-      baseEntries.add(`${normalizedTarget}/${candidate}`);
+    if (!existsSync(path.join(absoluteTarget, "index.d.ts"))) {
+      for (const candidate of INDEX_CANDIDATES) {
+        baseEntries.add(`${normalizedTarget}/${candidate}`);
+      }
     }
 
     baseEntries.add(normalizedTarget);
