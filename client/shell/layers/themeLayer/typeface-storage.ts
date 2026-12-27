@@ -16,7 +16,8 @@ function faceKey({ style, weight, unicodeRange }: FontFace) {
   return [style, weight, unicodeRange].join("|");
 }
 
-function familyFaces(typeface: string) {
+/** Lists the faces of a family that the document knows. */
+export function familyFaces(typeface: string) {
   return [...document.fonts].filter((face) => face.family.replace(/["']/g, "") === typeface);
 }
 
@@ -163,26 +164,23 @@ export async function loadStoredFaces(typeface: string, { faceKeys }: StoredType
 }
 
 /**
- * Takes loading and failed faces out of the document, so their text keeps its first font.
- * Styles without a usable face and the missing ranges of other styles go too, or the
- * browser would request those next. Faces that did arrive are added again because
- * removing a rule resets the sheet.
+ * Leaves loading and failed faces out of the document, so their text keeps its first font.
+ * Styles without a usable face and missing ranges go too, or the browser would request them.
+ * Arrived faces are added on their own: Chromium reloads the sheet when a rule is removed.
  */
 export function leaveOutMissingFaces(typeface: string, { style, faceKeys, leftOut }: StoredTypeface) {
   const faces = familyFaces(typeface);
   const missing = faces.filter(({ status }) => status === "loading" || status === "error");
   if (!missing.length || !style.sheet) return;
   const arrived = faces.filter((face) => face.status === "loaded" && !faceKeys.has(faceKey(face)));
-  for (const face of [...missing, ...arrived]) leftOut.add(faceKey(face));
-  const missingRanges = new Set(missing.map(({ unicodeRange }) => unicodeRange));
-  const usableStyles = new Set([...faceKeys, ...arrived.map(faceKey)]
-    .map((key) => key.slice(0, key.lastIndexOf("|"))));
+  for (const face of missing) leftOut.add(faceKey(face));
+  const usable = [...faceKeys, ...arrived.map(faceKey)];
   for (let index = style.sheet.cssRules.length - 1; index >= 0; index -= 1) {
-    const key = readFaces(style.sheet.cssRules[index].cssText, typeface)[0]?.key;
-    if (!key) continue;
-    const rangeStart = key.lastIndexOf("|");
-    if (leftOut.has(key) || !usableStyles.has(key.slice(0, rangeStart)) ||
-      missingRanges.has(key.slice(rangeStart + 1))) style.sheet.deleteRule(index);
+    const [face] = readFaces(style.sheet.cssRules[index].cssText, typeface);
+    if (!face || usable.includes(face.key)) continue;
+    const isMissing = missing.some(({ unicodeRange }) => face.key.endsWith(`|${unicodeRange}`));
+    const faceStyle = face.key.slice(0, face.key.lastIndexOf("|") + 1);
+    if (isMissing || !usable.some((key) => key.startsWith(faceStyle))) style.sheet.deleteRule(index);
   }
   try {
     for (const face of arrived) document.fonts.add(face);

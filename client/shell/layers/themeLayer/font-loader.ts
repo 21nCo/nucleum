@@ -4,6 +4,7 @@ import { FONT_FAMILIES } from "./fonts.config";
 import {
   completeRestoredTypeface,
   discardRestoredTypeface,
+  familyFaces,
   leaveOutMissingFaces,
   loadStoredFaces,
   restoreTypeface,
@@ -138,10 +139,11 @@ async function prepareStoredTypeface(
   typeface: string,
   url: string,
   view?: TypefaceView,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  canKeep = true
 ): Promise<boolean> {
   if (findStylesheet(url)) return false;
-  if (!view?.startupWindow) await completeRestoredTypeface(typeface, url);
+  if (canKeep && !view?.startupWindow) await completeRestoredTypeface(typeface, url);
   const stored = await restoreTypeface(typeface, url);
   if (!stored || signal?.aborted) return false;
 
@@ -171,7 +173,9 @@ async function waitForStartupSamples(
   startupWindow: AbortSignal,
   signal?: AbortSignal
 ) {
-  const loaded = loadSamples(typeface, samples);
+  const loaded = loadSamples(typeface, samples).then(() => Promise.allSettled(
+    familyFaces(typeface).filter(({ status }) => status === "loading").map((face) => face.load())
+  ));
   if (startupWindow.aborted || signal?.aborted) return;
   const listeners = new AbortController();
   const deadline = new Promise<void>((resolve) => {
@@ -289,7 +293,7 @@ export async function prepareTypeface(
     (canKeep || typefaceRestoration(typeface) !== undefined);
   const waitForStorage = !view?.startupWindow && pendingPicks.has(typeface);
   const isRestored =
-    url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url, view, signal));
+    url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url, view, signal, canKeep));
   if (signal?.aborted) return false;
   const onFailure = signal && onRetryReady
     ? (link: HTMLLinkElement | null, reconnected: boolean) => {

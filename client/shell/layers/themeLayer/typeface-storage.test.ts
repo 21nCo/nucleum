@@ -376,9 +376,11 @@ describe("startup with a face that was never kept", () => {
   const regular = "https://fonts.gstatic.com/s/poppins/test/400-latin.woff2";
   const bold = "https://fonts.gstatic.com/s/poppins/test/700-latin.woff2";
   const boldExtended = "https://fonts.gstatic.com/s/poppins/test/700-latin-ext.woff2";
+  const medium = "https://fonts.gstatic.com/s/poppins/test/500-latin.woff2";
   const extraBold = "https://fonts.gstatic.com/s/poppins/test/800-latin.woff2";
   const css = [
     [regular, "400", "U+0000-00FF"],
+    [medium, "500", "U+0000-00FF"],
     [extraBold, "800", "U+0000-00FF"],
     [boldExtended, "700", "U+0100-02BA"],
     [bold, "700", "U+0000-00FF"]
@@ -488,13 +490,14 @@ describe("startup with a face that was never kept", () => {
   it("keeps a second file that arrived in time when the bold one is left out", async () => {
     const add = vi.fn();
     Object.assign(document.fonts, { add });
-    const medium = poppinsFace("500", "U+0-FF", "loaded");
+    const mediumFace = poppinsFace("500", "U+0-FF", "loaded");
     const { startup, ready } = await startWithBoldLabel();
     startup.abort();
     await ready;
     expect(boldRules()).toEqual([]);
-    expect(rules()).toHaveLength(1);
-    expect(add).toHaveBeenCalledExactlyOnceWith(medium);
+    expect(rules()).toHaveLength(2);
+    expect(rules()[1]).toMatch(/font-weight: 500/);
+    expect(add).toHaveBeenCalledExactlyOnceWith(mediumFace);
   });
 
   it.each(["failed", "offline"])("shows the kept font without an error when the bold file is %s", async (outcome) => {
@@ -513,6 +516,37 @@ describe("startup with a face that was never kept", () => {
     expect(rules()).toHaveLength(1);
     await vi.waitFor(() => expect(network).toHaveBeenCalledWith(bold, { cache: "force-cache" }));
     expect(files.has(bold)).toBe(false);
+  });
+
+  it("waits for a file that can still arrive after another one failed", async () => {
+    const mediumFace = poppinsFace("500", "U+0-FF", "loading");
+    let arrive!: () => void;
+    mediumFace.load = vi.fn(() => new Promise<typeof mediumFace>((resolve) => {
+      arrive = () => {
+        mediumFace.status = "loaded";
+        resolve(mediumFace);
+      };
+    }));
+    Object.assign(document.fonts, { add: vi.fn() });
+    const { startup, applied, ready } = await startWithBoldLabel();
+    settleBold("error");
+    await vi.waitFor(() => expect(mediumFace.load).toHaveBeenCalledOnce());
+    expect(applied).not.toHaveBeenCalled();
+    arrive();
+    await ready;
+    expect(startup.signal.aborted).toBe(false);
+    expect(boldRules()).toEqual([]);
+    expect(rules().some((text) => /font-weight: 500/.test(text))).toBe(true);
+  });
+
+  it("leaves the app's font alone when the focus player window prepares it", async () => {
+    const { startup, ready } = await startWithBoldLabel();
+    startup.abort();
+    await ready;
+    const [style] = storedStyles();
+    await expect(fonts.prepareTypeface("Poppins", undefined, undefined, false)).resolves.toBe(true);
+    expect(storedStyles()).toEqual([style]);
+    expect(boldRules()).toEqual([]);
   });
 
   it("brings the bold file back when the font is chosen again after such a start", async () => {
