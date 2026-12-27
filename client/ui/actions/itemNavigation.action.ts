@@ -324,6 +324,29 @@ function resolveHighlighted(entry: ItemNavigationEntry) {
   );
 }
 
+/** Uses rounded client metrics to locate scrollbar gutters, retaining the fractional clip edges. */
+function scrollportEdges(
+  start: number,
+  size: number,
+  startBorder: string,
+  endBorder: string,
+  clientStart: number,
+  clientSize: number
+) {
+  const firstBorder = parseFloat(startBorder) || 0;
+  const lastBorder = parseFloat(endBorder) || 0;
+  const paddingSize = size - firstBorder - lastBorder;
+  const startGutter = Math.max(0, clientStart - Math.round(firstBorder));
+  const endGutter = Math.max(
+    0,
+    Math.round(paddingSize) - clientSize - startGutter
+  );
+  return [
+    start + firstBorder + startGutter,
+    start + size - lastBorder - endGutter
+  ];
+}
+
 /** Whether any part of an element is in view, not scrolled or clipped away. */
 function isInView(element: HTMLElement) {
   const rect = element.getBoundingClientRect();
@@ -337,17 +360,34 @@ function isInView(element: HTMLElement) {
     parent && parent !== document.body;
     parent = parent.parentElement
   ) {
-    const { overflowX, overflowY } = getComputedStyle(parent);
+    const style = getComputedStyle(parent);
+    const clipsX = /auto|scroll|hidden|clip/.test(style.overflowX);
+    const clipsY = /auto|scroll|hidden|clip/.test(style.overflowY);
+    if (!clipsX && !clipsY) continue;
     const clip = parent.getBoundingClientRect();
-    if (/auto|scroll|hidden|clip/.test(overflowY)) {
-      const scrollportTop = clip.top + parent.clientTop;
-      top = Math.max(top, scrollportTop);
-      bottom = Math.min(bottom, scrollportTop + parent.clientHeight);
+    if (clipsY) {
+      const [start, end] = scrollportEdges(
+        clip.top,
+        clip.height,
+        style.borderTopWidth,
+        style.borderBottomWidth,
+        parent.clientTop,
+        parent.clientHeight
+      );
+      top = Math.max(top, start);
+      bottom = Math.min(bottom, end);
     }
-    if (/auto|scroll|hidden|clip/.test(overflowX)) {
-      const scrollportLeft = clip.left + parent.clientLeft;
-      left = Math.max(left, scrollportLeft);
-      right = Math.min(right, scrollportLeft + parent.clientWidth);
+    if (clipsX) {
+      const [start, end] = scrollportEdges(
+        clip.left,
+        clip.width,
+        style.borderLeftWidth,
+        style.borderRightWidth,
+        parent.clientLeft,
+        parent.clientWidth
+      );
+      left = Math.max(left, start);
+      right = Math.min(right, end);
     }
   }
   return bottom > top && right > left;

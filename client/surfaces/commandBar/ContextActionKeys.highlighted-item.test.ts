@@ -236,6 +236,35 @@ describe("letters on a highlighted list item", () => {
     expect(ran).toEqual([]);
   });
 
+  it("does not edit the highlighted item if its menu opens during a save", async () => {
+    mountList(["node:a"]);
+    const finish = holdEdit("node:a");
+    await press("ArrowDown");
+    expect(await press("e")).toBe(true);
+
+    expect(await press(".")).toBe(true);
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector(".popover [data-context-menu-item-id='star']")
+      ).not.toBeNull()
+    );
+    finish(true);
+    await settle();
+    expect(ran).toEqual([]);
+  });
+
+  it("does not edit the highlighted item if single-key shortcuts turn off during a save", async () => {
+    mountList(["node:a"]);
+    const finish = holdEdit("node:a");
+    await press("ArrowDown");
+    expect(await press("e")).toBe(true);
+
+    syncSingleKeyShortcutsEnabled(false);
+    finish(true);
+    await settle();
+    expect(ran).toEqual([]);
+  });
+
   it("keeps letters on the shown item when another pane takes the arrow keys", async () => {
     openPage();
     const list = mountList(["node:a", "node:b"]);
@@ -334,9 +363,10 @@ describe("letters on a highlighted list item", () => {
   /** Makes an element a scroll area with the given client height and border. */
   function makeScrollArea(element: HTMLElement, height: number, border = 0) {
     element.style.overflowY = "auto";
+    element.style.border = `${border}px solid`;
     Object.defineProperties(element, {
       clientTop: { value: border },
-      clientHeight: { value: height },
+      clientHeight: { value: Math.round(height) },
       scrollHeight: { value: height * 2 }
     });
     element.getBoundingClientRect = () =>
@@ -409,6 +439,19 @@ describe("letters on a highlighted list item", () => {
     scrollItemTo(list, "node:a", -38.5);
     expect(await press("a")).toBe(true);
     expect(ran).toEqual(["archive node:a"]);
+  });
+
+  it("uses the fractional scrollport edge when the client height rounds up", async () => {
+    openPage();
+    const list = mountList(["node:a"]);
+    makeScrollArea(list, 100.5);
+    await press("ArrowDown");
+
+    scrollItemTo(list, "node:a", 100.75);
+    await press("a");
+    scrollItemTo(list, "node:a", 100.25);
+    await press("a");
+    expect(ran).toEqual(["archive node:page", "archive node:a"]);
   });
 
   it.each([false, true])(

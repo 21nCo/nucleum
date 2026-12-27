@@ -22,6 +22,7 @@
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import {
+    areSingleKeyShortcutsEnabled,
     hasLayerInFront,
     isKeyTargetPane,
     isPlainPageKey
@@ -124,6 +125,11 @@
     }
     if (value === ResourceActionType.EDIT) {
       finishEditMode(entry.id, () => {
+        if (
+          isHighlightedItem &&
+          (!areSingleKeyShortcutsEnabled() || hasLayerInFront())
+        )
+          return;
         if (isCurrent()) void run();
       }).catch(report);
       return;
