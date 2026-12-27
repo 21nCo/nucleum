@@ -148,7 +148,7 @@
             isDismissOnClick: true,
             isPlainText: true,
             isAllowTextWrap: true,
-            classList: "break-words"
+            classList: "pinned-space-tooltip right-2 w-fit"
           }))}
         >
           <div
@@ -227,3 +227,9 @@
     {/each}
   </ul>
 {/if}
+
+<style>
+  :global(.pinned-space-tooltip) {
+    overflow-wrap: anywhere;
+  }
+</style>

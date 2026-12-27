@@ -248,6 +248,11 @@ describe("client/ui/actions/popover.action tooltip", () => {
       await tick();
       vi.advanceTimersByTime(hoverTime);
       expect(trigger.querySelector(".tooltip")).not.toBeNull();
+      if (hoverTime === 300) {
+        expect(trigger.querySelector<HTMLElement>(".tooltip")?.style.opacity).toBe(
+          "1"
+        );
+      }
 
       trigger.click();
       vi.advanceTimersByTime(300);
