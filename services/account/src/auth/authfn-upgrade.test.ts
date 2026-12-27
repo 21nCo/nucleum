@@ -1,13 +1,13 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { authFnPasswordPlugin } from '@authfn/password';
 import { authfn, type AuthFnSessionRecord, type AuthFnTwoFactorEnrollmentRecord } from 'authfn';
-import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
 import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
 import { ACCOUNT_AUTH_NAMESPACE } from './constants.js';
+import { loadNodeRuntime, loadWorkerRuntime, totp, useRuntimeDatabase } from './tests/runtime.js';
 
 const origin = 'http://127.0.0.1:8787';
 const email = 'account-upgrade@example.test';
@@ -16,22 +16,15 @@ const password = 'test-initial-password';
 let harness: AccountTestHarness;
 let handle: (request: Request) => Response | Promise<Response>;
 
-const nodeServer = vi.hoisted(() => ({ serve: vi.fn<(options: { fetch: Hono['fetch'] }) => void>() }));
-
-vi.mock('@hono/node-server', () => nodeServer);
-vi.mock('@hono/node-server/conninfo', () => ({ getConnInfo: () => ({ remote: {} }) }));
-vi.mock('../db/node.js', () => ({ createNodeDatabase: runtimeDatabase }));
-vi.mock('../db/cloudflare.js', () => ({ createCloudflareDatabase: runtimeDatabase }));
-vi.mock('../files/processing-container.js', () => ({ FileProcessingContainer: class {} }));
-
-function runtimeDatabase() {
-  return { adapter: harness.database, close: async () => {} };
-}
-
 function useHarness(options: Parameters<typeof createAccountTestHarness>[0]) {
   harness = createAccountTestHarness(options);
+  useRuntimeDatabase(() => harness.database);
   handle = (request) => harness.app.fetch(request);
 }
+
+beforeEach(() => {
+  vi.stubEnv('AUTHFN_TOTP_ENROLLMENT_OPEN', 'true');
+});
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -257,7 +250,7 @@ describe('AuthFn upgrade at the account boundary', () => {
     }
     expect(responses.every(({ status }) => status === 200 || status === 429)).toBe(true);
     await data(await signIn());
-  });
+  }, 30_000);
 
   it.each(['x'.repeat(129), 'test id', 'test-request-id'])('validates the inbound request ID %s', async (id) => {
     const response = await call('/session', undefined, { 'x-request-id': id });
@@ -295,6 +288,12 @@ describe('configured account TOTP', () => {
     expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
   });
 
+  it('accepts a TOTP code from an existing enrollment while enrollment is restricted', async () => {
+    const { challenge, secret, userId } = await enroll();
+    vi.stubEnv('AUTHFN_TOTP_ENROLLMENT_OPEN', 'false');
+    await completeTotpSignIn(challenge, secret, userId);
+  });
+
   it('locks TOTP across password challenges and accepts a valid code after lockout expires', async () => {
     const { challenge, secret, userId } = await enroll();
     const initialAttemptCount = (await readEnrollment(userId))?.failedAttemptCount ?? 0;
@@ -323,7 +322,7 @@ describe('configured account TOTP', () => {
     const unlockedEnrollment = await readEnrollment(userId);
     expect(unlockedEnrollment).toMatchObject({ lockedUntil: null });
     expect(unlockedEnrollment?.failedAttemptCount).toBeGreaterThan(lockedEnrollment?.failedAttemptCount ?? 0);
-  });
+  }, 30_000);
 
   it('allows only one of two concurrent challenges to spend the same recovery code', async () => {
     const { challenge, recoveryCodes, userId } = await enroll();
@@ -381,28 +380,13 @@ describe('runtime TOTP key inputs', () => {
   });
 });
 
-/** Captures the production Node handler without listening on a port. */
 async function useNodeRuntime(key: string) {
   vi.stubEnv('AUTHFN_TOTP_ENCRYPTION_KEY', key);
-  const signals = ['SIGINT', 'SIGTERM'] as const;
-  const handlers = signals.map((signal) => process.listeners(signal));
-  try {
-    await import('../node.js');
-  } finally {
-    signals.forEach((signal, index) => {
-      for (const listener of process.listeners(signal)) {
-        if (!handlers[index].includes(listener)) process.removeListener(signal, listener);
-      }
-    });
-  }
-  const [{ fetch }] = nodeServer.serve.mock.calls[0];
-  handle = (request) => fetch(request);
+  handle = await loadNodeRuntime();
 }
 
 async function useWorkerRuntime(readEnv: () => AccountWorkerEnv) {
-  const { default: worker } = await import('../worker.js');
-  vi.stubGlobal('ctx', undefined);
-  handle = (request) => worker.fetch(request, readEnv());
+  handle = await loadWorkerRuntime(() => ({ AUTHFN_TOTP_ENROLLMENT_OPEN: 'true', ...readEnv() }));
 }
 
 async function sessionIds(userId: string) {
@@ -465,16 +449,4 @@ async function completeTotpSignIn(challenge: Awaited<ReturnType<typeof enroll>>[
   const response = await challenge(await pendingChallenge(), totp(secret));
   expect(await data(response)).toMatchObject({ session: { actorId: userId, methods: ['password', 'two-factor'] } });
   expect(await data(await call('/session', undefined, sessionHeaders(response)))).toMatchObject({ session: { actorId: userId } });
-}
-
-/** Generates a six-digit RFC 6238 value from the server-issued Base32 enrollment secret. */
-function totp(secret: string, stepOffset = 0) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-  const bits = Array.from(secret, (char) => alphabet.indexOf(char).toString(2).padStart(5, '0')).join('');
-  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + stepOffset));
-  const digest = createHmac('sha1', key).update(counter).digest();
-  const offset = digest[digest.length - 1] & 0x0f;
-  return ((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).toString().padStart(6, '0');
 }

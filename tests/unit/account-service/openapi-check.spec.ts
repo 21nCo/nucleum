@@ -58,11 +58,15 @@ function writeSpec(dir: string, name: string, spec: OpenApiSpec): string {
   return file;
 }
 
-/** Runs the account service's npm script, the command the Tests workflow runs. */
+/**
+ * Runs the script behind the account service's `openapi:check` with the running
+ * Node, so the exit code does not depend on the npm version. INIT_CWD is set as
+ * npm sets it: the script reads a relative --spec-dir from it.
+ */
 function runOpenApiCheck(args: string[]) {
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: "1", INIT_CWD: serviceRoot };
   delete env.FORCE_COLOR;
-  const result = spawnSync("npm", ["run", "--silent", "openapi:check", "--", ...args], {
+  const result = spawnSync(process.execPath, [path.join(serviceRoot, "src/api/check-openapi.mjs"), ...args], {
     cwd: serviceRoot,
     env,
     encoding: "utf8",
@@ -223,8 +227,8 @@ describe("openapi:check (apifn check gate for the committed /v1 specs)", () => {
     const step = job!.steps.find((candidate) => candidate.run?.includes("openapi:check"))!;
 
     expect(job!.steps.find((candidate) => candidate.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
-    expect(step.run).toContain('--base "origin/${BASE_REF}"');
-    expect(step.env?.BASE_REF).toBe("${{ github.base_ref || github.ref_name }}");
+    expect(step.run).toContain('--base "$BASE"');
+    expect(step.env?.BASE).toBe("${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref || github.ref_name) }}");
     expect(step.run).not.toMatch(/--write|--allow-breaking|--spec-dir|--app/);
   });
 });

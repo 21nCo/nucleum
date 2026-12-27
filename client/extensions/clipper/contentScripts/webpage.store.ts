@@ -4,6 +4,7 @@ import { ResourceErrorCode } from "@nucleum/schema/resource-error.enum";
 import { ResourceError } from "@nucleum/datafn/resource-error";
 import { DatafnExtensionMethod } from "@nucleum/extensions/extension.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { extensionDatafn } from "@nucleum/extensions/extension.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import type { CaptureOmittedFields, OmitFields, OmitForCapture, OmitForCaptureWithId } from "@nucleum/datafn/resource.type";
@@ -64,7 +65,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       return n;
     });
     appEvents.publish(ClipperExtensionEvent.REFRESH_CLIPS_RENDERING);
-    relayToSidePanel({
+    void relayToSidePanel({
       event: ExtensionEvent.PAGE_STATE,
       data: {
         page: this.get(),
@@ -145,10 +146,14 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     const url = resolveUrl(tab.url);
     const webpage = this.get();
     logger.debug({ at: "onContextChange", tab, url, webpage });
-    toolbarState.refresh();
+    toolbarState.refresh().catch((error) => {
+      logger.error({ at: "webpage.onContextChange - toolbar refresh", error });
+    });
     this.set({ url, clips: [], title: tab.title ?? window.document.title });
     feedbackPane.reset();
-    this.refresh();
+    this.refresh().catch((error) => {
+      logger.error({ at: "webpage.onContextChange - page refresh", error });
+    });
   }
 
   /**
@@ -190,7 +195,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       n.id = id;
       return n;
     });
-    relayToSidePanel({
+    void relayToSidePanel({
       event: ExtensionEvent.PAGE_STATE,
       data: {
         page: node,
@@ -297,7 +302,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       return n;
     });
     appEvents.publish(ClipperExtensionEvent.REFRESH_CLIPS_RENDERING);
-    relayToSidePanel({
+    void relayToSidePanel({
       event: ClipperExtensionEvent.CLIPS_CHANGED,
       data: clips
     });
@@ -432,7 +437,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       return n;
     });
     if (isFromTweetPage) {
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ExtensionEvent.PAGE_STATE,
         data: {
           page: this.get(),
@@ -620,7 +625,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
       });
       return posts[0];
     } else if (mainPost) {
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ExtensionEvent.PAGE_STATE,
         data: {
           page: this.get(),
@@ -713,7 +718,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
           n.collections = collections;
           return n;
         });
-        relayToSidePanel({
+        void relayToSidePanel({
           event: ClipperExtensionEvent.ON_COLLECTION_LINK_CHANGES,
           data: {
             from: webpage.id,
@@ -754,7 +759,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
         n.links = n.links?.filter((l) => !isSameResource(l, to));
         return n;
       });
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ClipperExtensionEvent.ON_COLLECTION_LINK_CHANGES,
         data: {
           from: webpage.id,
@@ -822,7 +827,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     if (!params?.isFromSidePanel) {
       this.refreshClip(from);
       if (resourceType === Resource.collection) {
-        relayToSidePanel({
+        void relayToSidePanel({
           event: ClipperExtensionEvent.ON_COLLECTION_LINK_CHANGES,
           data: {
             from,
@@ -876,7 +881,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     if (!params?.isFromSidePanel) {
       this.refreshClip(from);
       if (resourceType === Resource.collection) {
-        relayToSidePanel({
+        void relayToSidePanel({
           event: ClipperExtensionEvent.ON_COLLECTION_LINK_CHANGES,
           data: {
             from,
@@ -904,7 +909,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     removeHighlight(id);
     appEvents.publish(ClipperExtensionEvent.REFRESH_CLIPS_RENDERING);
     if (!params?.isFromSidePanel) {
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ClipperExtensionEvent.CLIPS_CHANGED,
         data: this.get().clips
       });
@@ -951,6 +956,47 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     return mergeNodeRecord(id, { notes });
   }
 
+  /**
+   * Saves a page note and rejects when the save fails, including when DataFn resolves with a failed result.
+   */
+  private async _persistPageNotes(id: IRecordId, notes: string) {
+    const response = await this._persistNotes(id, notes);
+    try {
+      assertDatafnMutationSucceeded(response);
+    } catch {
+      throw new Error("Page note save failed", { cause: response });
+    }
+    return response;
+  }
+
+  /**
+   * Returns a check for whether the feedback pane still belongs to the page, and to any clip focused, when the check was made. Closing the pane keeps the context.
+   */
+  private _trackFeedbackContext() {
+    const { url } = this.get();
+    const { focusedClip } = feedbackPane.get();
+    return () => {
+      const current = feedbackPane.get().focusedClip;
+      return this.get().url === url && (!current || current === focusedClip);
+    };
+  }
+
+  /**
+   * Shows one page note error in the feedback pane, opening the pane when it is closed.
+   */
+  private _showPageNotesFailure() {
+    const message = "Notes failed to save";
+    if (feedbackPane.get().isShown) {
+      feedbackPane.setErrorFeedback({ message });
+    } else {
+      feedbackPane.focus(null, { message, type: AlertType.ERROR });
+    }
+  }
+
+  private _logPageNotesFailure(error: unknown) {
+    logger.error({ at: "webpage - page notes save", error });
+  }
+
   set(newValue: IWebpageStore) {
     const changedProperties: any = {};
     if (this.previousValue) {
@@ -967,24 +1013,42 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
     this._set(newValue);
     this.previousValue = stringify(newValue);
     if (!objIsEmpty(changedProperties) && changedProperties.notes) {
-      this._persistNotes(newValue.id, newValue.notes);
+      const isContextCurrent = this._trackFeedbackContext();
+      this._persistPageNotes(newValue.id, newValue.notes).catch((error) => {
+        this._logPageNotesFailure(error);
+        if (isContextCurrent()) this._showPageNotesFailure();
+      });
     }
   }
 
+  /**
+   * Saves the page note. A failed save from the note box is logged and resolves with no value: the note box then writes the error, and the pane is opened again if it was closed meanwhile on the same page. Side panel saves reject so the side panel shows its own error. A save that succeeds after the page changed leaves the next page's note alone.
+   */
   async persistPageNotes(
     notes: string,
     params?: { isFromSidePanel?: boolean }
   ) {
-    const webpage = this.get();
-    if (!webpage.id) return;
-    const response = await this._persistNotes(webpage.id, notes);
-    if (!response) return;
+    const { id } = this.get();
+    if (!id) return;
+    const isContextCurrent = this._trackFeedbackContext();
+    let response;
+    try {
+      response = await this._persistPageNotes(id, notes);
+    } catch (error) {
+      if (params?.isFromSidePanel) throw error;
+      this._logPageNotesFailure(error);
+      if (isContextCurrent() && !feedbackPane.get().isShown) {
+        feedbackPane.toggle();
+      }
+      return;
+    }
+    if (this.get().id !== id) return response;
     this.update((n) => {
       n.notes = notes;
       return n;
     });
     if (!params?.isFromSidePanel) {
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ExtensionEvent.PAGE_STATE,
         data: {
           page: this.get(),
@@ -1140,7 +1204,7 @@ class WebpageStore extends ObservableStore<IWebpageStore> {
   private refreshClip(id: string, isFromSidePanel: boolean = false) {
     const clip = this.get().clips?.find(resourceInList(id));
     if (!isFromSidePanel) {
-      relayToSidePanel({
+      void relayToSidePanel({
         event: ClipperExtensionEvent.REFRESH_CLIP,
         data: { clipId: id, clip }
       });

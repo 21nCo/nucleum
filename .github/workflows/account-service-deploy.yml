@@ -178,6 +178,10 @@ jobs:
             exit 1
           fi
 
+      - name: Build file-processing base image
+        if: needs.detect.outputs.environment != 'dev'
+        run: npm --workspace @21n/file-processing run image:base
+
       - name: ${{ needs.detect.outputs.environment == 'dev' && 'Apply regional database migrations' || 'Deploy account service' }}
         env:
           DEPLOY_ENVIRONMENT: ${{ needs.detect.outputs.environment }}
@@ -230,12 +234,18 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps --ignore-scripts
 
+      - name: Build file-processing base image
+        run: npm --workspace @21n/file-processing run image:base
+
       - name: Deploy account Workers
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEV_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_DEV_ACCOUNT_ID }}
           ACCOUNT_DEV_SECRETS_STORE_ID: ${{ vars.ACCOUNT_DEV_SECRETS_STORE_ID }}
           DEPLOY_REGIONS: ${{ needs.detect.outputs.regions }}
+          AUTHFN_INSOUTH_ROOT_CA_PEM: ${{ vars.AUTHFN_INSOUTH_ROOT_CA_PEM }}
+          AUTHFN_USEAST_ROOT_CA_PEM: ${{ vars.AUTHFN_USEAST_ROOT_CA_PEM }}
+          AUTHFN_EUWEST_ROOT_CA_PEM: ${{ vars.AUTHFN_EUWEST_ROOT_CA_PEM }}
         run: npm --workspace @21n/account-service run deploy:dev -- "--regions=$DEPLOY_REGIONS" --phase=workers
 
   dev-frontends:

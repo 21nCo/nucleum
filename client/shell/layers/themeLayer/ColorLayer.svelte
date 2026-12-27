@@ -22,15 +22,15 @@
 <style>
   /* text color for accent bg */
   :global(.text-abg) {
-    color: var(--fgwhenaccentbg, rgba(var(--colors-fgs1), 1));
+    color: var(--fgwhenaccentbg, rgb(var(--colors-fgs1) / 1));
   }
   :global(.fill-abg) {
-    fill: var(--fgwhenaccentbg, rgba(var(--colors-fgs1), 1));
+    fill: var(--fgwhenaccentbg, rgb(var(--colors-fgs1) / 1));
   }
   :global(.stroke-abg) {
-    stroke: var(--fgwhenaccentbg, rgba(var(--colors-fgs1), 1));
+    stroke: var(--fgwhenaccentbg, rgb(var(--colors-fgs1) / 1));
   }
   :global(.border-abg) {
-    border-color: var(--fgwhenaccentbg, rgba(var(--colors-fgs1), 1));
+    border-color: var(--fgwhenaccentbg, rgb(var(--colors-fgs1) / 1));
   }
 </style>

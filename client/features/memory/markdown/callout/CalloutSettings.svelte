@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PHOSPHOR_ICON_SET } from "@21n/ui/elements/avatarPicker/phosphor-data";
+  import { createPhosphorIconAvatar } from "@21n/ui/elements/avatarPicker/icon-avatar";
   import Avatar from "@nucleum/features/records/avatar/Avatar.svelte";
   import ColorPickerMini from "@21n/ui/elements/colorPicker/ColorPickerMini.svelte";
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
@@ -8,7 +8,6 @@
   import { MemotronAction } from "@nucleum/features/memory/memory-action.enum";
   import {
     AvatarPickerContext,
-    AvatarType,
     type IAvatar
   } from "@21n/ui/elements/avatarPicker/avatar.type";
   import {
@@ -84,13 +83,7 @@
       ...callouts,
       {
         id: generateSimpleRandomId(),
-        avatar: {
-          type: AvatarType.ICON,
-          set: PHOSPHOR_ICON_SET,
-          name: "info",
-          isFilled: true,
-          code: "&#XE88E"
-        },
+        avatar: createPhosphorIconAvatar("info", { isFilled: true }),
         color: Math.random() * 360,
         label: ""
       }

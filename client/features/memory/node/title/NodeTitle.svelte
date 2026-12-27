@@ -9,6 +9,10 @@
   import context from "@nucleum/client/runtime/context.store";
   import TextInputOnKeyboardToolbar from "@21n/ui/elements/input/TextInputOnKeyboardToolbar.svelte";
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
+  import {
+    createEnterPress,
+    registerTitleRenamer
+  } from "@nucleum/features/records/title-rename";
   let {
     node,
     accessPoint = ResourceAccessPoint.SELF,
@@ -24,6 +28,7 @@
   let isKeyboardEditorMounted = false;
   let keyboardEditorRef: TextInputOnKeyboardToolbar;
   let textInputRef: TextInput;
+  const enterPress = createEnterPress();
 
   function propagateLabelChange(label: string) {
     onLabelChange?.(label);
@@ -32,6 +37,15 @@
   function propagateEditModeChange(value: boolean) {
     onEditModeChange?.(value);
   }
+
+  const nodeId = $derived(node.id);
+  const isFieldOpen = $derived(!!node.isInEditMode && !node.focusedBlock);
+
+  /** While the field is open, the menu's Rename returns to it. */
+  $effect(() => {
+    if (!isFieldOpen || !nodeId) return;
+    return registerTitleRenamer(nodeId, () => textInputRef?.focus());
+  });
 </script>
 
 <div
@@ -76,7 +90,9 @@
         }}
         isPreserveKeyboardToolbar={isKeyboardEditorMounted}
         isShowSaveControl={true}
+        onKeydown={({ detail }) => enterPress.press(detail)}
         onEnter={() => {
+          if (!enterPress.release()) return;
           propagateLabelChange(node.label ?? "");
           propagateEditModeChange(false);
         }}

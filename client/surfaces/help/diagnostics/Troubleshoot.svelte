@@ -68,7 +68,7 @@
     <div class="flex flex-col gap-1">
       <div class="text-b1 text-fgs1">Send diagnostic information</div>
       <div class="text-b3 text-fgs3">
-        Sends the same information to the 21n team.
+        Sending diagnostic information is not available yet.
       </div>
     </div>
     <Button

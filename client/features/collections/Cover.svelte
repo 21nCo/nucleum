@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -156,7 +158,7 @@
 
 <!-- TODO - Cover photo popover with upload, from link, solid colors, graphics and unsplash options -->
 {#if (cover && !isInEditMode) || isInEditMode}
-  <button
+  <UnstyledButton
     class={cn("relative flex justify-center items-center", {
       "bg-bgs2 bg-opacity-50 cursor-pointer": !cover,
       "border-y border-y-brs3": !cover || isInEditMode,
@@ -170,8 +172,10 @@
       ? `min-height: ${height}px; max-height: ${height}px;`
       : `min-width: ${size?.width ?? 300}px; max-width: ${size?.width ?? 300}px;`}
     onclick={onClick}
-    use:hoverable={{ onHover: onHoverChange }}
-    use:resizable={resolveResizeParams(placement, isInEditMode)}
+    {@attach fromAction(hoverable, () => ({ onHover: onHoverChange }))}
+    {@attach fromAction(resizable, () =>
+      resolveResizeParams(placement, isInEditMode)
+    )}
   >
     {#if cover}
       <CoverRenderer
@@ -253,32 +257,32 @@
         </span>
       </div>
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}
 
 <style>
   .custom-gradient {
     background-image: linear-gradient(
         to top,
-        rgba(var(--colors-fgs1), 0.8) 0%,
-        rgba(var(--colors-fgs1), 0.7) 10%,
-        rgba(var(--colors-fgs1), 0.6) 20%,
-        rgba(var(--colors-fgs1), 0.5) 30%,
-        rgba(var(--colors-fgs1), 0.4) 40%,
-        rgba(var(--colors-fgs1), 0.3) 50%,
-        rgba(var(--colors-fgs1), 0.2) 60%,
-        rgba(var(--colors-fgs1), 0.15) 70%,
-        rgba(var(--colors-fgs1), 0.075) 80%,
-        rgba(var(--colors-fgs1), 0.05) 85%,
-        rgba(var(--colors-fgs1), 0.025) 90%,
-        rgba(var(--colors-fgs1), 0.0125) 92%,
-        rgba(var(--colors-fgs1), 0.00625) 94%,
-        rgba(var(--colors-fgs1), 0.00312) 96%,
-        rgba(var(--colors-fgs1), 0.00078125) 98%,
-        rgba(var(--colors-fgs1), 0) 100%
+        rgb(var(--colors-fgs1) / 0.8) 0%,
+        rgb(var(--colors-fgs1) / 0.7) 10%,
+        rgb(var(--colors-fgs1) / 0.6) 20%,
+        rgb(var(--colors-fgs1) / 0.5) 30%,
+        rgb(var(--colors-fgs1) / 0.4) 40%,
+        rgb(var(--colors-fgs1) / 0.3) 50%,
+        rgb(var(--colors-fgs1) / 0.2) 60%,
+        rgb(var(--colors-fgs1) / 0.15) 70%,
+        rgb(var(--colors-fgs1) / 0.075) 80%,
+        rgb(var(--colors-fgs1) / 0.05) 85%,
+        rgb(var(--colors-fgs1) / 0.025) 90%,
+        rgb(var(--colors-fgs1) / 0.0125) 92%,
+        rgb(var(--colors-fgs1) / 0.00625) 94%,
+        rgb(var(--colors-fgs1) / 0.00312) 96%,
+        rgb(var(--colors-fgs1) / 0.00078125) 98%,
+        rgb(var(--colors-fgs1) / 0) 100%
       ),
       repeating-conic-gradient(
-        rgba(var(--colors-fgs1), 0.02) 0% 25%,
+        rgb(var(--colors-fgs1) / 0.02) 0% 25%,
         transparent 0% 50%
       );
     background-size:

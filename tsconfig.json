@@ -115,20 +115,6 @@
         "./client/datafn/*"
       ],
       "@nucleum/static": [
-        "./client/static/index.ts",
-        "./client/static/index.tsx",
-        "./client/static/index.js",
-        "./client/static/index.mjs",
-        "./client/static/index.cjs",
-        "./client/static/index.svelte",
-        "./client/static/index.d.ts",
-        "./client/static/src/index.ts",
-        "./client/static/src/index.tsx",
-        "./client/static/src/index.js",
-        "./client/static/src/index.mjs",
-        "./client/static/src/index.cjs",
-        "./client/static/src/index.svelte",
-        "./client/static/src/index.d.ts",
         "./client/static"
       ],
       "@nucleum/static/*": [

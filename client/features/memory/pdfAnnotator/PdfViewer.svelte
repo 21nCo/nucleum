@@ -6,6 +6,10 @@
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import { fileEmbedChannel } from "@nucleum/shared-state/files/fileEmbedChannel.store";
   import { OperatingSystem } from "@nucleum/client/runtime/context.type";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import { Size } from "@21n/ui/elements/size.enum";
   import { pdfCache } from "@nucleum/features/memory/pdfAnnotator/pdf-cache";
 
   let {
@@ -318,11 +322,23 @@
       <div class="spdfinner">
         {#if passwordError}
           <p>This document requires a password to open:</p>
-          <div>
-            <input type="password" bind:value={password} />
-            <button onclick={onPasswordSubmit} class="password-button">
-              Submit
-            </button>
+          <div class="flex items-center gap-2">
+            <TextInput
+              type="password"
+              ariaLabel="Document password"
+              width="w-72"
+              fieldSize={Size.sm}
+              isPlainContainer
+              bubbleKeydown
+              bind:value={password}
+            />
+            <Button
+              label="Submit"
+              size={Size.sm}
+              variant={ButtonVariant.PRIMARY}
+              isPreventMinWidth={true}
+              onclick={onPasswordSubmit}
+            />
           </div>
         {/if}
         <p>{loadErrorMessage}</p>

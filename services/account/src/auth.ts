@@ -22,8 +22,10 @@ import type { TwoFactorPluginRuntimeConfig } from "@authfn/two-factor";
 import type { Adapter, ConditionalKVStoreAdapter, RuntimeStores } from "@superfunctions/db";
 import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { resolveAccountAuthNamespace } from "./auth/constants.js";
+import { readCsv } from "./auth/csv.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
+import { mayEnrollAuthenticator } from "./auth/totp-enrollment.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
 import {
   createAccountCredentialPlacementIndex,
@@ -31,6 +33,12 @@ import {
   identityKeyForUserId,
   resolveAccountCredentialPlacementIndexId
 } from "./lookup/placements.js";
+import {
+  trackSignupRequests,
+  withSignupMarks,
+  type NucleusLifecycleRuntimeConfig,
+  type SignupMarksInput
+} from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -92,6 +100,10 @@ export interface CreateAccountAuthInput {
   observability?: SuperfunctionObservability<AuthFnEvent>;
   /** Runtime lifecycle hooks; a throwing `before` hook refuses the operation. */
   hooks?: AuthFnServerConfig["hooks"];
+  /** Gives a new user the signup trial and discount; without it, neither is given. */
+  grantSignupBenefits?: NucleusLifecycleRuntimeConfig["grantSignupBenefits"];
+  /** Whether billing is switched on, so that a new user waits for the signup benefits. */
+  isBillingEnabled?: SignupMarksInput["isBillingEnabled"];
 }
 
 /**
@@ -158,8 +170,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
     credentialPlacement,
     observability: input.observability
   };
-  return accountAuthfn(regions).createServer({
-    database: input.database,
+  const server = accountAuthfn(regions).createServer({
+    database: withSignupMarks(input.database, input),
     stores: input.stores,
     rateLimit:
       input.rateLimit ??
@@ -190,13 +202,17 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
-        encryptionKeyResolver: input.twoFactorKeyResolver
+        encryptionKeyResolver: input.twoFactorKeyResolver,
+        authorizeEnrollment: mayEnrollAuthenticator
       },
+      nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
       ...(placementDirectory
         ? { nucleusPlacements: { directory: placementDirectory, regionId: input.regionId } }
         : {})
     }
   });
+  trackSignupRequests(server.router);
+  return server;
 }
 
 function resolveCookieSecure(authority: string): boolean {
@@ -304,13 +320,6 @@ function nativeOAuthReturnTargets(): string[] {
   return ["nucleum", "memotron", "pointron"].map(
     (scheme) => `${scheme}://oauthsignin`
   );
-}
-
-function readCsv(value: string | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
 }
 
 function createAccountOAuthDiagnostics(): NonNullable<

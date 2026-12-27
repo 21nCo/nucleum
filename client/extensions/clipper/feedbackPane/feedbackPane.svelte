@@ -83,11 +83,15 @@
     return [...clipLinks];
   }
 
+  /**
+   * Saves the note and shows the outcome. A failed page note save says nothing once the page has changed or a clip is focused, and clears its own progress line.
+   */
   async function onNotesChange(e: CustomEvent) {
-    $feedbackPane.feedback = {
+    const progress = {
       message: "Saving notes...",
       type: AlertType.PROGRESS
     };
+    $feedbackPane.feedback = progress;
     let response;
     if ($feedbackPane.focusedClip) {
       response = await webpage.persistClipNotes(
@@ -95,7 +99,12 @@
         notes
       );
     } else {
+      const { url } = $webpage;
       response = await webpage.persistPageNotes(notes);
+      if (!response && ($webpage.url !== url || $feedbackPane.focusedClip)) {
+        if ($feedbackPane.feedback === progress) $feedbackPane.feedback = "";
+        return;
+      }
     }
     if (!response) {
       $feedbackPane.feedback = {
@@ -267,7 +276,11 @@
   }
 </script>
 
-<FeedbackPaneBase bind:isHovering {onHover}>
+<FeedbackPaneBase
+  bind:isHovering
+  isTabStop={$feedbackPane.isShowStatusOnly === true}
+  {onHover}
+>
   {#if !$feedbackPane.isShowStatusOnly}
     <div class="flex flex-col w-full gap-2">
       <div class="flex w-full justify-between items-center">

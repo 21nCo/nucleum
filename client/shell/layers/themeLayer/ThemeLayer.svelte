@@ -17,6 +17,10 @@
     resolveModeAppStyle,
     resolveModeTypeface
   } from "@nucleum/shared-state/appearance/appearance-mode";
+  import {
+    isFeaturedTypeface,
+    resolveDeviceTypefaceStack
+  } from "@nucleum/shared-state/appearance/typeface";
   import colorSchemes from "@21n/theme/colorschemes.json";
   import {
     resolveAppStyle,
@@ -61,6 +65,18 @@
       $appearance?.theme
     ) ?? defaultTypeface
   );
+  const isDeviceTypeface = $derived(!isFeaturedTypeface(typeface));
+  /**
+   * Session replay records inline styles, so a device font reaches the page
+   * through a style element that the recorder leaves out.
+   */
+  const deviceTypefaceRule = $derived.by(() => {
+    if (!isDeviceTypeface) return "";
+    const stack = resolveDeviceTypefaceStack(typeface);
+    return extensionContext
+      ? `#nthemeclipper{--fontFamily-sans-0:${stack};font-family:${stack}}`
+      : `:root{--fontFamily-sans-0:${stack}}`;
+  });
   /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
   function syncTypeface() {
     const preferenceAppearance =
@@ -200,7 +216,9 @@
    * Note: most of the colors are reassigned to new object instead of posting $appearance.colorScheme directly as the original json contains keys which are not accepted by the iOS app.
    */
   function refreshTailwind() {
-    fontFamily = typeface + ", " + fallBackTypefaceString;
+    fontFamily = isDeviceTypeface
+      ? ""
+      : typeface + ", " + fallBackTypefaceString;
     if (extensionContext && ref) {
       const element = ref as unknown as HTMLElement;
       element.style.setProperty("--fontFamily-sans-0", fontFamily);
@@ -300,6 +318,8 @@
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
+  data-device-typeface={isDeviceTypeface ? "" : undefined}
+  data-extension-context={extensionContext}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
     schemes: colorSchemes
@@ -308,10 +328,18 @@
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
   style:--app-shell-gap={appStyleTokens["--app-shell-gap"]}
-  style:--number-typeface={resolveNumberTypeface(typeface)}
+  style:--featured-print-typeface={defaultTypeface}
+  style:--number-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : resolveNumberTypeface(typeface)}
   style:--number-grid-size={resolveNumberGridSize(typeface)}
-  style:--number-grid-typeface={resolveNumberGridTypeface(typeface)}
+  style:--number-grid-typeface={isDeviceTypeface
+    ? "var(--fontFamily-sans-0)"
+    : resolveNumberGridTypeface(typeface)}
 >
+  <svelte:element this={"style"} class="ph-no-capture">
+    {deviceTypefaceRule}
+  </svelte:element>
   <ColorLayer>
     {@render children?.()}
   </ColorLayer>
@@ -319,6 +347,17 @@
 </div>
 
 <style>
+  @media print {
+    [data-device-typeface] {
+      --fontFamily-sans-0: var(--featured-print-typeface), system-ui, sans-serif !important;
+      font-family: var(--fontFamily-sans-0) !important;
+    }
+
+    [data-app-style] :global([data-device-typeface-preview]) {
+      font-family: var(--featured-print-typeface), system-ui, sans-serif !important;
+    }
+  }
+
   :global([data-frame-palette]) {
     --colors-frame-ground: var(--colors-fbgs2);
   }
@@ -344,7 +383,7 @@
     --colors-chrome-line: var(--colors-cbrs3);
     --colors-frame-line: var(--colors-fbrs4);
     --colors-chrome-cell-line: var(--colors-fbrs3);
-    color: rgba(var(--colors-fgs1), 1);
+    color: rgb(var(--colors-fgs1) / 1);
   }
 
   :global(
@@ -378,12 +417,12 @@
     --colors-aps3: var(--colors-caps3);
     --colors-onaps3: initial;
     --colors-chrome-cell-line: var(--colors-cbrs3);
-    color: rgba(var(--colors-fgs1), 1);
+    color: rgb(var(--colors-fgs1) / 1);
   }
 
   /* TODO  - clipper case - the need for below typeface settings  */
 
-  #nthemeclipper {
+  #nthemeclipper:where([data-extension-context="focusplayer"], :not([data-device-typeface])) {
     font-family:
       SenVariable,
       Sen,

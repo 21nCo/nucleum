@@ -9,6 +9,10 @@
   import RecordStarStatusFeedback from "@nucleum/features/records/RecordStarStatusFeedback.svelte";
   import { AlertType, type IInlineStatus } from "@nucleum/shared-state/notifications/notification.type";
   import ResourceInlineCloseButton from "@nucleum/shell/navigation/components/ResourceInlineCloseButton.svelte";
+  import {
+    createEnterPress,
+    registerTitleRenamer
+  } from "@nucleum/features/records/title-rename";
   import view from "@21n/ui/environment/view.store";
   import {
     contextZone,
@@ -41,6 +45,18 @@
   );
   let labelEditVal = $state($objective.label);
   let inputRef = $state<TextInput | undefined>(undefined);
+  const enterPress = createEnterPress();
+
+  const objectiveId = $derived($objective.id);
+  const isFieldOpen = $derived(
+    !isTitleInContextZone && !!$objective.isInEditMode
+  );
+
+  /** While the field is open, the menu's Rename returns to it. */
+  $effect(() => {
+    if (!isFieldOpen || !objectiveId) return;
+    return registerTitleRenamer(objectiveId, () => void inputRef?.focus());
+  });
 
   function resolveBreadcrumbs() {
     if (!$objective.parent) return [];
@@ -85,7 +101,6 @@
     await objective.modify({
       label: nextLabel
     });
-    labelEditVal = "";
     objective.toggleEditMode(false);
   }
 </script>
@@ -120,10 +135,13 @@
               parentBackgroundIndex={2}
               onDebouncedChange={handleLabelChange}
               onSave={handleLabelSave}
-              onEnter={handleLabelSave}
+              onKeydown={({ detail }) => enterPress.press(detail)}
+              onEnter={(event) => {
+                if (enterPress.release()) void handleLabelSave(event);
+              }}
               onCancel={() => {
                 objective.toggleEditMode(false);
-                labelEditVal = "";
+                labelEditVal = $objective.label;
               }}
             />
           </span>

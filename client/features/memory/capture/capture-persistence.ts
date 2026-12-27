@@ -9,6 +9,7 @@ import { type ICollectionItemPropertyValue } from "@nucleum/features/collections
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import context from "@nucleum/client/runtime/context.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 
 type CaptureRelationMutation = {
   operation: "relate";
@@ -105,10 +106,67 @@ export async function persistContentLinks(links: any[] = []) {
   );
 }
 
-/** Inserts captured nodes and their associated collection/property relations. */
+/** Takes back a link of a captured node that {@link persistContentLinks} wrote. */
+export async function removeContentLink(link: {
+  in: IRecordId;
+  out: IRecordId;
+  linkType?: LinkType;
+}) {
+  const isCollection = determineResourceType(link.out) === Resource.collection;
+  return datafn.table(determineResourceType(link.in)).mutate({
+    operation: "unrelate",
+    id: link.in.toString(),
+    relations: isCollection
+      ? { collections: [link.out.toString()] }
+      : {
+          links: [
+            {
+              $ref: link.out.toString(),
+              linkType: link.linkType ?? LinkType.DIRECT
+            }
+          ]
+        }
+  } as any);
+}
+
+/** Thrown when the store rejects or refuses captured nodes, with its answer as the cause. */
+export class NoteNotStoredError extends Error {
+  constructor(cause: unknown) {
+    super("Captured nodes were not stored", { cause });
+    this.name = "NoteNotStoredError";
+  }
+}
+
+async function assertNodesStored(write: Promise<unknown>) {
+  let result: unknown;
+  try {
+    result = await write;
+  } catch (error) {
+    throw new NoteNotStoredError(error);
+  }
+  if (!result) return;
+  try {
+    assertDatafnMutationSucceeded(result);
+  } catch {
+    throw new NoteNotStoredError(result);
+  }
+}
+
+/** Removes a captured node for good, because the user gave it up while it was being inserted. */
+export async function removeCapturedNode(id: IRecordId) {
+  assertDatafnMutationSucceeded(
+    await datafn.node.mutate({ operation: "delete", id: id.toString() })
+  );
+}
+
+/**
+ * Inserts captured nodes and their associated collection/property relations.
+ * Throws {@link NoteNotStoredError} when the store does not take the nodes, so
+ * a caller never treats them as saved.
+ */
 export async function insertCapturedNodes(
   input: INodeCapture<any> | INodeCapture<any>[],
-  params?: { context?: string }
+  params?: { context?: string; deferRelations?: boolean }
 ) {
   function resolveMarkdownParentFields(mdParent: unknown) {
     if (!Array.isArray(mdParent)) return {};
@@ -128,7 +186,7 @@ export async function insertCapturedNodes(
     ...node,
     id: node.id ?? generateResourceId(Resource.node)
   }));
-  await datafn.node.mutate(
+  const insertion = datafn.node.mutate(
     nodes.map((node) => {
       const { collections, propertyValues, ...record } =
         node as INodeCapture<any> & {
@@ -146,14 +204,30 @@ export async function insertCapturedNodes(
       };
     })
   );
+  await assertNodesStored(insertion);
+  if (!params?.deferRelations) {
+    await persistCapturedNodeRelations(nodes, params?.context);
+  }
+  return nodes.map((node) => ({
+    ...node,
+    updatedAt: "updatedAt" in node ? node.updatedAt : new Date()
+  }));
+}
+
+/** Writes collection membership and property values for nodes already stored. */
+export async function persistCapturedNodeRelations(
+  nodes: {
+    id: IRecordId;
+    collections?: IRecordId[];
+    propertyValues?: ICollectionItemPropertyValue[];
+  }[],
+  context?: string
+) {
   const relationMutations = nodes
     .map((node): CaptureRelationMutation | undefined => {
       const relations: Record<string, unknown> = {};
-      const collections =
-        (node as { collections?: IRecordId[] }).collections ?? [];
-      const propertyValues =
-        (node as { propertyValues?: ICollectionItemPropertyValue[] })
-          .propertyValues ?? [];
+      const collections = node.collections ?? [];
+      const propertyValues = node.propertyValues ?? [];
       if (collections.length > 0) {
         relations.collections = collections.map((id) => ({
           $ref: id.toString(),
@@ -173,17 +247,13 @@ export async function insertCapturedNodes(
         operation: "relate",
         id: node.id,
         relations,
-        context: params?.context
+        context
       };
     })
     .filter((mutation): mutation is CaptureRelationMutation =>
       Boolean(mutation)
     );
   if (relationMutations.length > 0) {
-    await datafn.node.mutate(relationMutations as any);
+    return datafn.node.mutate(relationMutations as any);
   }
-  return nodes.map((node) => ({
-    ...node,
-    updatedAt: "updatedAt" in node ? node.updatedAt : new Date()
-  }));
 }

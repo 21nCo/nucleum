@@ -1,5 +1,6 @@
 <script lang="ts">
   import ResourcePageSkeleton from "@21n/ui/elements/feedback/animations/ResourcePageSkeleton.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import EditModeCloseButton from "@21n/ui/elements/button/EditModeCloseButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { onMount } from "svelte";
@@ -242,7 +243,7 @@
         >{level.label}</span
       >
     {:else}
-      <button
+      <UnstyledButton
         type="button"
         class={cn(
           "min-w-0 max-w-[10rem] truncate px-1 rounded hover:bg-bgs3 hover:text-fgs1",
@@ -251,7 +252,7 @@
             : "h-8 font-normal text-fgs2"
         )}
         data-testid="space-top-bar-ancestor"
-        onclick={() => onPick(index + 1)}>{level.label}</button
+        onclick={() => onPick(index + 1)}>{level.label}</UnstyledButton
       >
     {/if}
   {/each}
@@ -270,11 +271,11 @@
       {#if index > 0}
         <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
       {/if}
-      <button
+      <UnstyledButton
         type="button"
         class="min-w-0 max-w-[10rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
         data-testid="space-top-bar-ancestor"
-        onclick={() => onFocusDepth?.(index)}>{level.label}</button
+        onclick={() => onFocusDepth?.(index)}>{level.label}</UnstyledButton
       >
     {/each}
   </span>

@@ -1,6 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import { tooltip } from "@21n/ui/actions/popover.action";
+  import { Placement } from "@21n/ui/elements/direction.enum";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
@@ -22,8 +29,9 @@
     wall: ISpaceWallContext;
   } = $props();
 
+  const sectionHintId = $props.id();
   let editLabel = $state("");
-  let renameInput = $state<HTMLInputElement>();
+  let renameInput = $state<TextInput>();
 
   const section = $derived(group.section);
   const label = $derived(section.label || "Untitled section");
@@ -38,14 +46,18 @@
     wall.isEditMode && wall.targetSectionId === section.id
   );
 
+  const sectionHint = $derived(
+    isAddTarget ? "Adding new items here" : "Add new items here"
+  );
+
   $effect(() => {
     if (isEditing) {
       editLabel = untrack(() => section.label);
-      renameInput?.focus();
-      renameInput?.select();
+      void renameInput?.select();
     }
   });
 
+  /** Saves as the field loses focus, before the press that took it acts. */
   function saveLabel() {
     if (!isEditing) return;
     const trimmed = editLabel.trim();
@@ -54,7 +66,9 @@
     else wall.onCancelEdit();
   }
 
-  function onRenameKeydown(event: KeyboardEvent) {
+  function onRenameKeydown({
+    detail: { event }
+  }: CustomEvent<{ event: KeyboardEvent }>) {
     if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter") {
       event.preventDefault();
@@ -84,17 +98,20 @@
       <AvatarRenderer avatar={section.avatar} size={Size.sm} />
     {/if}
     {#if isEditing}
-      <input
-        bind:this={renameInput}
-        bind:value={editLabel}
-        class="flex-1 min-w-0 max-w-sm px-2 py-1 rounded-md bg-bgs1 border border-brs2 text-b1 outline-none focus:border-aps1"
-        aria-label="Section name"
-        onkeydown={onRenameKeydown}
-        onblur={saveLabel}
-      />
+      <div class="flex-1 min-w-0 max-w-sm" onfocusout={saveLabel}>
+        <TextInput
+          bind:this={renameInput}
+          bind:value={editLabel}
+          fieldSize={Size.sm}
+          ariaLabel="Section name"
+          isPreventKeyboardToolbar={true}
+          isPlainContainer={true}
+          onKeydown={onRenameKeydown}
+        />
+      </div>
     {:else if wall.isEditMode}
       <h3 class="flex min-w-0">
-        <button
+        <UnstyledButton
           type="button"
           class={cn(
             "min-w-0 px-1 -mx-1 rounded-md text-left truncate hover:bg-bgs2-striped",
@@ -104,12 +121,18 @@
             }
           )}
           aria-pressed={isAddTarget}
-          title={isAddTarget ? "Adding new items here" : "Add new items here"}
+          aria-describedby={sectionHintId}
+          {@attach fromAction(tooltip, () => ({
+            text: sectionHint,
+            isPerPointer: true,
+            direction: Placement.Bottom
+          }))}
           data-testid="space-wall-section-title"
           onclick={() => wall.onSelectSection(section.id)}
         >
           {label}
-        </button>
+        </UnstyledButton>
+        <span id={sectionHintId} hidden>{sectionHint}</span>
       </h3>
     {:else}
       <h3
@@ -127,33 +150,37 @@
     {/if}
     {#if wall.isEditMode && !isEditing}
       <div class="flex shrink-0 items-center ml-auto">
-        <button
-          type="button"
-          class="p-1 rounded-md hover:bg-bgs3"
-          aria-label={`Add section inside ${label}`}
-          title="Add section inside"
+        <Button
+          icon="plus"
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
+          tooltip="Add section inside"
+          ariaLabel={`Add section inside ${label}`}
           onclick={() => wall.onAddSection(section.id)}
-        >
-          <Icon icon="plus" size={Size.sm} class="stroke-fgs2" />
-        </button>
-        <button
-          type="button"
-          class="p-1 rounded-md hover:bg-bgs3"
-          aria-label={`Rename ${label}`}
-          title="Rename"
+        />
+        <Button
+          icon="edit"
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
+          tooltip="Rename"
+          ariaLabel={`Rename ${label}`}
           onclick={() => wall.onStartEdit(section.id)}
-        >
-          <Icon icon="edit" size={Size.sm} class="stroke-fgs2" />
-        </button>
-        <button
-          type="button"
-          class="p-1 rounded-md hover:bg-bgs3"
-          aria-label={`Delete ${label}`}
-          title="Delete section"
+        />
+        <Button
+          size={Size.sm}
+          style={ButtonStyle.GHOST}
+          isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
+          tooltip="Delete section"
+          ariaLabel={`Delete ${label}`}
           onclick={() => wall.onDelete(section, label)}
         >
           <Icon icon="trash" size={Size.sm} class="stroke-ars1" />
-        </button>
+        </Button>
       </div>
     {/if}
   </div>

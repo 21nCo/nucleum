@@ -540,19 +540,12 @@ struct WebViewTwo: UIViewRepresentable, WebViewHandlerDelegate {
       "environment": LocalConfig.environment,
       "product": LocalConfig.product,
     ]
-    guard
-      let data = try? JSONSerialization.data(withJSONObject: config, options: []),
-      let json = String(data: data, encoding: .utf8)
-    else {
+    guard let script = nativeConfigUserScript(config) else {
       Log.error(message: "Unable to serialize native web config")
       return nil
     }
     Log.info("Injecting native web config for \(LocalConfig.defaultAppName): webOrigin=\(LocalConfig.webOrigin), accountUrl=\(LocalConfig.accountUrl), nativeAppleIntercept=enabled")
-    return WKUserScript(
-      source: "window.__NUCLEUM_NATIVE_CONFIG__ = \(json);",
-      injectionTime: .atDocumentStart,
-      forMainFrameOnly: false
-    )
+    return script
   }
 
   func updateUIView(_ webView: WKWebView, context: Context) {

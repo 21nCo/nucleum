@@ -1,36 +1,43 @@
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+import {
+  isVerifiedPostgresTarget,
+  postgresUrlTarget,
+  type PostgresUrlTarget
+} from "@21n/file-processing/postgres-url";
 
-/** Requires remote Postgres connections to verify the database server certificate. */
+/**
+ * Requires remote Postgres connections to verify the database server
+ * certificate. The hosts and TLS mode are the ones postgres.js derives from
+ * the URL (`postgresUrlTarget`), so every host it would connect to must be
+ * loopback unless its TLS mode is `verify-full`.
+ */
 export function requireSecureRemotePostgresUrl(value: string): void {
-  let url: URL;
+  let target: PostgresUrlTarget;
   try {
-    url = new URL(value);
+    target = postgresUrlTarget(value);
   } catch {
     throw new Error("Postgres connection string must be a valid URL");
   }
 
-  if (!["postgres:", "postgresql:"].includes(url.protocol)) {
+  if (!["postgres:", "postgresql:"].includes(target.protocol)) {
     throw new Error(
       "Postgres connection string must use the postgres protocol"
     );
   }
-
-  const sslModes = url.searchParams.getAll("sslmode");
-  const sslRootCerts = url.searchParams.getAll("sslrootcert");
-  if (sslModes.length > 1 || sslRootCerts.length > 1) {
+  if (
+    ["sslmode", "sslrootcert"].some(
+      (name) => target.searchParams.getAll(name).length > 1
+    )
+  ) {
     throw new Error(
       "Postgres connection string must not repeat TLS parameters"
     );
   }
-  if (LOOPBACK_HOSTS.has(url.hostname)) {
-    return;
-  }
 
-  const sslMode = sslModes[0]?.toLowerCase();
-  const sslRootCert = sslRootCerts[0]?.toLowerCase();
-  if (sslMode !== "verify-full" && sslRootCert !== "system") {
+  const hosts = target.hosts.map((host) => host.toLowerCase());
+  const ssl = target.ssl && target.ssl.toLowerCase();
+  if (!isVerifiedPostgresTarget({ hosts, ssl })) {
     throw new Error(
-      "Remote Postgres connection string must use sslmode=verify-full or sslrootcert=system"
+      "Remote Postgres connection string must use sslmode=verify-full"
     );
   }
 }

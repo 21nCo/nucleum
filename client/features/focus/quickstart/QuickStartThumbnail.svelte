@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Shared by all rows: a press during a finish can lose the session it starts or log time twice. */
+  let isFinishPending = false;
+</script>
+
 <script lang="ts">
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -71,17 +76,34 @@
     focusTime = Number.isFinite(resolvedFocusTime) ? resolvedFocusTime : 0;
   });
 
+  /** Ends a switch when its finish leaves the session running; quickStart would finish it again. */
   async function toggleSession(e: MouseEvent) {
     if (isInEditMode || e.altKey) {
       navigation.openResource(item.id, AccessMode.PAGE);
       return;
     }
+    if (isFinishPending) return;
     if (isActive) {
       isFinishingState = true;
-      await activeSession.finishSession({ isClose: true });
+      await finishSession({ isClose: true });
+      return;
+    }
+    if (activeSession.get().isSessionRunning) {
+      await finishSession({ isQuickStartSwitch: true });
+      if (activeSession.get().isSessionRunning) return;
+    }
+    await activeSession.quickStart(item.id);
+  }
+
+  async function finishSession(
+    params: Parameters<typeof activeSession.finishSession>[0]
+  ) {
+    isFinishPending = true;
+    try {
+      await activeSession.finishSession(params);
+    } finally {
       isFinishingState = false;
-    } else {
-      await activeSession.quickStart(item.id);
+      isFinishPending = false;
     }
   }
 
@@ -102,6 +124,13 @@
     onUnpin?.(unpinEvent);
   }
 
+  /** Keeps Space for the focused button; the global focus shortcut would cancel its click. */
+  function keepSpaceKey(event: KeyboardEvent) {
+    if (event.key !== " ") return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    event.stopPropagation();
+  }
+
   function onTitleClick(e: MouseEvent) {
     if (!$context.isEmbed) {
       navigation.openResource(item.id, AccessMode.PAGE);
@@ -119,8 +148,11 @@
       }
     }))}
     class={cn("relative cursor-pointer userdata", {})}
+    onclick={toggleSession}
+    onkeydown={keepSpaceKey}
   >
     <CustomColorPropagator
+      role="presentation"
       class={cn(
         "flex justify-between gap-2 h-16 min-h-[4rem] w-full items-center rounded-md  z-10",
         {
@@ -133,7 +165,6 @@
         }
       )}
       color={item.color}
-      onclick={toggleSession}
     >
       <div class="flex gap-2 items-center h-full flex-1 min-w-0">
         {#if !isActive && !isInEditMode}

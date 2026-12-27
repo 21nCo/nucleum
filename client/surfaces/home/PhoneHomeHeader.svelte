@@ -10,6 +10,7 @@
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { isValidString } from "@21n/shared-utils/text.utils";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
 
@@ -46,7 +47,7 @@
     <span class="shrink-0">
       <ProfilePicture context="mobile-topbar" onclick={onSettings} />
     </span>
-    <button
+    <UnstyledButton
       type="button"
       class="flex flex-col items-start min-w-0"
       onclick={onSettings}
@@ -57,7 +58,7 @@
       <span class="text-fgs1 text-h4 font-medium truncate max-w-full">
         {displayName}
       </span>
-    </button>
+    </UnstyledButton>
   </div>
   <div
     class="flex items-center gap-1 shrink-0"

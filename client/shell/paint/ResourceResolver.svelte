@@ -7,7 +7,7 @@
     isSameResource
   } from "@nucleum/datafn/resource.utils";
   import { requireActionRenderer } from "@nucleum/shared-state/resources/action-renderer";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { contextActions } from "@nucleum/shell/topNav/contextZone/context-actions";
   import {
     getContextZonePane,
@@ -32,6 +32,15 @@
   } = $props();
   let refreshId = $state<number>(new Date().getTime());
   let resolvedId = $derived(typeof id === "string" ? id : "");
+
+  /**
+   * The ID a mounted record keeps until it unmounts. While its page closes,
+   * the page's own ID is already gone, but the top bar can still update the
+   * record's title and views, which need the record.
+   */
+  function keepMountedId() {
+    return untrack(() => resolvedId);
+  }
 
   $effect(() => {
     if (
@@ -71,10 +80,11 @@
 
 {#if resolvedId}
   {#key refreshId + resolvedId}
+    {@const mountedId = keepMountedId()}
     <ComponentResolver
-      path={resolvedId.split(":")[0]}
+      path={mountedId.split(":")[0]}
       params={{
-        id: resolvedId,
+        id: mountedId,
         isFromSplitView,
         accessMode,
         ...componentParams

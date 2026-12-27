@@ -1,5 +1,5 @@
 import { copyToClipboard } from "@21n/shared-utils/clipboard";
-import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { copyWithToast } from "@nucleum/shared-state/notifications/copy-feedback";
 
 /**
  * Copies a note's text and confirms it with a toast, or says it couldn't
@@ -7,10 +7,8 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
  */
 export async function copyTextWithToast(text: string | undefined) {
   if (!text) return;
-  try {
-    await copyToClipboard(text);
-    toasts.success("Text copied to clipboard");
-  } catch {
-    toasts.error("Couldn't copy the text");
-  }
+  await copyWithToast(() => copyToClipboard(text), {
+    success: "Text copied to clipboard",
+    error: "Couldn't copy the text"
+  });
 }

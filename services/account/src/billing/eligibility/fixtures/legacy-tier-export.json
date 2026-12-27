@@ -1,0 +1,164 @@
+[
+  {
+    "actorId": "test-early-adopter",
+    "userPlan": {
+      "id": "userPlan:test1",
+      "plan": "trial",
+      "trialPlan": {
+        "plan": "1year",
+        "expiry": "2025-11-13T00:00:00.000Z"
+      },
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": []
+  },
+  {
+    "actorId": "test-early-user",
+    "userPlan": {
+      "id": "userPlan:test2",
+      "plan": "trial",
+      "trialPlan": {
+        "plan": "2w",
+        "expiry": "2026-01-15T00:00:00.000Z"
+      },
+      "discount": {
+        "first": 35
+      }
+    },
+    "transactions": [
+      {
+        "id": "transaction:test2",
+        "status": "failed",
+        "provider": "self"
+      }
+    ]
+  },
+  {
+    "actorId": "test-no-discount",
+    "userPlan": {
+      "id": "userPlan:test3",
+      "plan": "trial"
+    },
+    "transactions": []
+  },
+  {
+    "actorId": "test-unknown-discount",
+    "userPlan": {
+      "id": "userPlan:test4",
+      "plan": "trial",
+      "discount": {
+        "first": 20
+      }
+    },
+    "transactions": []
+  },
+  {
+    "actorId": "test-paid",
+    "userPlan": {
+      "id": "userPlan:test5",
+      "plan": "sync",
+      "cycle": "yearly",
+      "status": "active",
+      "transactionId": "transaction:test5",
+      "paymentDate": "2026-02-01T00:00:00.000Z",
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": [
+      {
+        "id": "transaction:test5",
+        "status": "completed",
+        "provider": "self"
+      }
+    ]
+  },
+  {
+    "actorId": "test-refunded",
+    "userPlan": {
+      "id": "userPlan:test6",
+      "plan": "nucleus",
+      "cycle": "lifetime",
+      "status": "refunded",
+      "transactionId": "transaction:test6",
+      "paymentDate": "2026-02-01T00:00:00.000Z",
+      "discount": {
+        "first": 35
+      }
+    },
+    "transactions": [
+      {
+        "id": "transaction:test6",
+        "status": "completed"
+      }
+    ]
+  },
+  {
+    "actorId": "test-unreadable",
+    "userPlan": {
+      "id": "userPlan:test7",
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": []
+  },
+  {
+    "actorId": "test-paid-without-plan",
+    "userPlan": {
+      "id": "userPlan:test9",
+      "plan": "trial",
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": [
+      {
+        "id": "transaction:test9",
+        "status": "completed",
+        "provider": "self"
+      }
+    ]
+  },
+  {
+    "actorId": "test-open-payment",
+    "userPlan": {
+      "id": "userPlan:test10",
+      "plan": "trial",
+      "discount": {
+        "first": 35
+      }
+    },
+    "transactions": [
+      {
+        "id": "transaction:test10",
+        "status": "pending",
+        "provider": "self"
+      }
+    ]
+  },
+  {
+    "actorId": "test-not-a-user",
+    "userPlan": {
+      "id": "userPlan:test11",
+      "plan": "trial",
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": []
+  },
+  {
+    "userId": "user:test8",
+    "userPlan": {
+      "id": "userPlan:test8",
+      "plan": "trial",
+      "discount": {
+        "first": 50
+      }
+    },
+    "transactions": []
+  }
+]

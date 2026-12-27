@@ -25,6 +25,20 @@ export function canStarLibraryResource(resource: Resource | string) {
   );
 }
 
+/**
+ * Resources whose changes re-run a library list of `resource`: its own and
+ * the related ones `resolveExpandedSelect` reads.
+ */
+export function resolveLibraryReadResources(resource: Resource): Resource[] {
+  if (resource === Resource.collection)
+    return [resource, Resource.property, Resource.view];
+  if (resource === Resource.node)
+    return [resource, Resource.file, Resource.collection];
+  if (resource === Resource.objective) return [resource, Resource.task];
+  if (resource === Resource.task) return [resource, Resource.objective];
+  return [resource];
+}
+
 /** Live view inputs keep reactive query policy owned by the library surface. */
 interface LibraryQueryContext {
   readonly resource: Resource;
@@ -196,12 +210,14 @@ export function createLibraryQuery(context: LibraryQueryContext) {
   /**
    * Counts the records a library view shows. Servers answer `count: true`;
    * local stores that don't report a count fall back to counting the
-   * matching rows.
+   * matching rows, unless `canCountRows` says that is no longer wanted; then
+   * there is no count.
    */
   async function queryLibraryRecordCount(params: {
     filters: any;
     subType?: NodeType | CollectionType;
     signal?: AbortSignal;
+    canCountRows?: () => Promise<boolean>;
   }) {
     const query = resolveLibraryQuery(params);
     const table = datafn.table(query.resource);
@@ -213,6 +229,7 @@ export function createLibraryQuery(context: LibraryQueryContext) {
       signal: params.signal
     } as any);
     if (typeof result?.count === "number") return result.count;
+    if (params.canCountRows && !(await params.canCountRows())) return undefined;
     const rows = await table.query({
       select: ["id", "isArchived", "trashedAt", "isAncestorInactive"],
       filters: query.filters,

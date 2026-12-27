@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import {
@@ -49,6 +50,7 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { fileDrop } from "@21n/ui/actions/fileDrop.action";
   import { MAX_FILE_SIZE_MB } from "@nucleum/shared-state/files/file.constants";
+  import { NoteNotStoredError } from "@nucleum/features/memory/capture/capture-persistence";
   import { isUploadFailureShown } from "@nucleum/shared-state/files/file-upload";
   import { resolveFileUploadErrorMessage } from "@nucleum/features/memory/capture/upload-error.utils";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
@@ -785,7 +787,9 @@
       logger.error({ at: "handlePaste", error: e });
       if (!isUploadFailureShown(e)) {
         toasts.error(
-          (e as Error).message ?? "Failed to paste. Please try again."
+          e instanceof NoteNotStoredError
+            ? "Failed to paste. Please try again."
+            : ((e as Error).message ?? "Failed to paste. Please try again.")
         );
       }
       progressState = undefined;
@@ -1042,7 +1046,7 @@
 >
   {#if isLeftControlsEnabled}
     {#if isInSelectionMode}
-      <button
+      <UnstyledButton
         class="flex items-center justify-center"
         onclick={() => {
           emitSelect();
@@ -1066,7 +1070,7 @@
             isFilled={isSelected}
           />
         {/if}
-      </button>
+      </UnstyledButton>
     {:else if $mdStore.params?.isReadOnly}
       {#if isNodularizable}
         <div

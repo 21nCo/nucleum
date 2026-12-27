@@ -1,6 +1,12 @@
 import { Placement } from "@21n/ui/elements/direction.enum";
 import type { IPopoverRenderParams } from "@21n/ui/actions/popover.type";
 
+/**
+ * Stacking order of the kit Popover, also for a dropdown that stays inside its
+ * anchor, such as one that needs the anchor's focus and pointer handling.
+ */
+export const POPOVER_Z_INDEX = "100";
+
 function documentDimensions() {
   const documentWidth = window.innerWidth;
   const documentHeight = window.innerHeight;
@@ -88,7 +94,7 @@ async function _renderPopoverUsingFixedPositioning(
   let popRect = popRef.getBoundingClientRect();
   const { documentWidth, documentHeight } = documentDimensions();
   popRef.style.position = "fixed";
-  popRef.style.zIndex = "100";
+  popRef.style.zIndex = POPOVER_Z_INDEX;
 
   if (triggerRect.top < popRect.height) {
     if (placement === Placement.TopLeft) placement = Placement.BottomLeft;
@@ -187,7 +193,7 @@ function renderPopoverUsingAbsolutePositioning(params: IPopoverRenderParams) {
   popRef.style.display = "block";
   popRef.style.opacity = "0";
   popRef.style.position = "absolute";
-  popRef.style.zIndex = "100";
+  popRef.style.zIndex = POPOVER_Z_INDEX;
   popRef.style.top = "";
   popRef.style.bottom = "";
   popRef.style.left = "";

@@ -132,6 +132,22 @@ func createUrlForCustomProtocol(with parameters: [String: String]) -> URL {
   return url
 }
 
+/// Exposes native settings to the bundled page before its own scripts run.
+///
+/// The page derives its account server from `webOrigin` as well as its links. The Mac app
+/// passes `linkOrigin` instead, which only sets the address of copied links.
+func nativeConfigUserScript(_ config: [String: String]) -> WKUserScript? {
+  guard
+    let data = try? JSONSerialization.data(withJSONObject: config, options: []),
+    let json = String(data: data, encoding: .utf8)
+  else { return nil }
+  return WKUserScript(
+    source: "window.__NUCLEUM_NATIVE_CONFIG__ = \(json);",
+    injectionTime: .atDocumentStart,
+    forMainFrameOnly: false
+  )
+}
+
 func createUrlForPublicProtocol(url: String, with parameters: [String: String]) -> URL {
   guard var components = URLComponents(string: url),
     let baseUrl = components.url,

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import MediaContentResolver from "@nucleum/features/memory/node/content/MediaContentResolver.svelte";
@@ -9,7 +11,7 @@
     type INodeThumb
   } from "@nucleum/features/memory/node/node.type";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
-  import { getContext, untrack } from "svelte";
+  import { getContext, onDestroy, untrack } from "svelte";
   import { get } from "svelte/store";
   import type { IEmbedBlockBody } from "@nucleum/features/memory/markdown/md.type";
   import EmbedContentPlaceholder from "@nucleum/features/memory/markdown/embed/EmbedContentPlaceholder.svelte";
@@ -31,7 +33,10 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import type { MdStoreType } from "@nucleum/features/memory/markdown/markdown.store";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
-  import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import {
+    confirmationNotification,
+    toasts
+  } from "@nucleum/shared-state/notifications/notification.store";
   import { formatBytes } from "@21n/shared-utils/text.utils";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -40,6 +45,7 @@
   import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
   import {
     fetchYouTubeMetadata,
+    resolveFigmaEmbedUrl,
     resolveWebpageLabel,
     sanitizeAndResolve
   } from "@nucleum/features/memory/node/url.utils";
@@ -52,7 +58,12 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { toSvelteStore } from "@datafn/svelte";
   import { generateResourceId } from "@nucleum/datafn/id.utils";
+  import {
+    resolveEmbedCaptureStore,
+    type FillEmbed
+  } from "@nucleum/features/memory/capture/capture.store";
   const nodeContext = getContext<any>(Context.NODE);
+  const captureContext = getContext<any>(Context.CAPTURE);
   const contentContext = getContext<any>(Context.CONTENT);
   let {
     id,
@@ -83,6 +94,67 @@
   let isEditingTitle = $state(false);
   let titleInputValue = $state("");
   let titleInputRef: TextInput | undefined;
+
+  const captureStore = $derived(
+    body?.subType === NodeType.AUDIO && !$mdStore.params?.isReadOnly
+      ? resolveEmbedCaptureStore(nodeContext?.id, captureContext?.id)
+      : undefined
+  );
+
+  const unsavedRecording = $derived($captureStore?.unsavedEmbedRecordings?.[id]);
+
+  /**
+   * Whether a recording made here while the audio did not resolve is still not
+   * saved. It is shown in place of that audio, so it can be saved or discarded.
+   * One made before the embed got other audio is offered below that audio.
+   */
+  const isRecordingKept = $derived(
+    unsavedRecording !== undefined &&
+      unsavedRecording.embeddedId === (body?.id || undefined)
+  );
+  let isEarlierSaveFailed = $state(false);
+
+  const embedView = {};
+  let isGone = false;
+  onDestroy(() => (isGone = true));
+
+  $effect.pre(() => {
+    captureStore?.showEmbed(id, embedView, body?.id);
+  });
+
+  /**
+   * Puts a recording that was made in this view into its block. That can come
+   * after the view is gone, for example when the block was turned, moved or
+   * deleted during the save. So it finds the block by id, fills nothing when
+   * the block shows other audio by now, and leaves a block of a Capture that
+   * was opened again elsewhere to the draft. A saved note has no draft, so its
+   * closed editor still writes the recording into the note.
+   */
+  const fillEmbed = $derived.by<FillEmbed>(() => {
+    const blockId = id;
+    const editor = mdStore;
+    const store = captureStore;
+    return (node, embeddedId) => {
+      if (
+        isGone &&
+        !nodeContext?.id &&
+        !store?.isLatestEmbedView(blockId, embedView)
+      ) {
+        return false;
+      }
+      const block = get(editor).blocks.find(({ id }) => id === blockId);
+      if (
+        block?.contentType !== NodeType.EMBED ||
+        id !== blockId ||
+        block.body?.subType !== NodeType.AUDIO ||
+        (block.body.id && (_mediaBlock || block.body.id !== embeddedId))
+      ) {
+        return false;
+      }
+      onSelectFromLibrary(new CustomEvent("select", { detail: node }));
+      return true;
+    };
+  });
 
   const titleNotRequiredTypes = [NodeType.KINDLE_BOOK];
   const resizableTypes = [
@@ -243,16 +315,17 @@
         toasts.error("Invalid URL");
         return;
       }
+      const url = resolveFigmaEmbedUrl(sanitized.url);
 
       if (body?.subType && body.subType !== NodeType.UNKNOWN) {
         if (sanitized.contentType !== body.subType) {
           toasts.error(`Invalid URL. Expected ${body.subType} URL`);
           return;
         }
-        dispatchUpdateEvent({ url: sanitized.url });
+        dispatchUpdateEvent({ url });
         return;
       }
-      const result = await createEmbeddedWebNode(sanitized);
+      const result = await createEmbeddedWebNode({ ...sanitized, url });
       if (!result || !("id" in result)) return;
       dispatchUpdateEvent({ id: result.id, subType: sanitized.contentType });
       _mediaBlock = result as unknown as INode;
@@ -335,15 +408,48 @@
     }, 100);
   }
 
+  /** Stores the earlier recording as an audio note of its own, and keeps it when that fails. */
+  async function saveEarlierRecording() {
+    if (!captureStore || !unsavedRecording) return;
+    const { data, duration, embeddedId, thumbnailBlob } = unsavedRecording;
+    isEarlierSaveFailed = false;
+    try {
+      await captureStore.saveAudioRecording(data, duration, {
+        isEmbedContext: true,
+        embedBlockId: id,
+        embeddedId,
+        creationContext: nodeContext?.id,
+        thumbnailBlob
+      });
+    } catch (error) {
+      logger.error({ at: "EmbedContent.saveEarlierRecording", error });
+      isEarlierSaveFailed = true;
+    }
+  }
+
+  function discardEarlierRecording() {
+    confirmationNotification.notify({
+      title: "Are you sure you want to discard the earlier recording?",
+      message: "You will lose your recording.",
+      confirmAction: {
+        label: "Discard",
+        callback: async () => {
+          captureStore?.discardEmbedRecording(id);
+          isEarlierSaveFailed = false;
+        }
+      }
+    });
+  }
+
   async function onNodeChange() {
     if (body.id) await assignNodeMediaContent(body.id);
     refreshId = new Date().getTime();
   }
 </script>
 
-{#if body.id && _mediaBlock && !isLoading}
+{#if body.id && _mediaBlock && !isLoading && !isRecordingKept}
   {#key refreshId}
-    <button
+    <UnstyledButton
       class={cn("flex flex-col w-full", {
         "pt-4": isShowTitle && isShowPreview,
         "py-2": !isShowTitle,
@@ -352,13 +458,13 @@
       style={isResizable
         ? `min-height: ${height}px; height: ${height}px; max-height: ${height}px;`
         : ""}
-      use:resizable={{
+      {@attach fromAction(resizable, () => ({
         enabled: !$context.isTouchDevice && isResizable && !isEditingTitle,
         minHeight: 300,
         maxHeight: 1600,
-        edges: ["bottom"],
+        edges: ["bottom" as const],
         onResize: onResize
-      }}
+      }))}
       onclick={(e) => {
         if (resolveEmbedTarget(e.target)?.classList.contains("resizer")) return;
         if (_mediaBlock?.contentType === NodeType.FILE) return;
@@ -387,7 +493,7 @@
       {/if}
       {#if isShowTitle}
         {#if isEditingTitle && !$mdStore.params?.isReadOnly}
-          <button
+          <UnstyledButton
             class="flex justify-center items-center w-full h-16 rounded-md"
             onclick={(event) => {
               event.stopPropagation();
@@ -421,9 +527,9 @@
               }}
               isShowSaveControl={true}
             />
-          </button>
+          </UnstyledButton>
         {:else}
-          <button
+          <UnstyledButton
             class={cn(
               "flex w-full justify-between items-center gap-2 rounded-md",
               {
@@ -455,7 +561,7 @@
                     : "Unknown size"}
                 </span>
               {:else if !isShowPreview && _mediaBlock?.url}
-                <button
+                <UnstyledButton
                   class="text-xs text-left text-fgs4 whitespace-nowrap shrink-0 hover:underline"
                   onclick={(e) => {
                     if (_mediaBlock?.url) {
@@ -465,7 +571,7 @@
                   }}
                 >
                   {_mediaBlock.url.replace(/^https?:\/\//, "").split("?")[0]}
-                </button>
+                </UnstyledButton>
               {/if}
             </div>
             {#if isHovering}
@@ -531,14 +637,49 @@
                 {/if}
               </div>
             {/if}
-          </button>
+          </UnstyledButton>
         {/if}
       {/if}
-    </button>
+    </UnstyledButton>
     {#if !isShowPreview}
       <FileUploadFailedIndicator fileId={mediaUploadFileId} class="mt-1 w-fit" />
     {/if}
   {/key}
+  {#if unsavedRecording}
+    {@const isSavingEarlier = captureStore?.isSavingEmbedRecording(id)}
+    <div
+      class="flex w-full items-center justify-between gap-3 px-3 py-2 mo:flex-col mo:items-start"
+    >
+      <span class="text-b3 text-fgs2" role="status">
+        {isEarlierSaveFailed
+          ? "The earlier recording could not be saved. Try again."
+          : "An earlier recording made here is not saved."}
+        {#if !nodeContext?.id}
+          The note waits until you save or discard it.
+        {/if}
+        {#if isSavingEarlier}
+          <span class="sr-only">Saving...</span>
+        {/if}
+      </span>
+      <div class="flex shrink-0 items-center gap-2">
+        <Button
+          label="Save"
+          ariaLabel="Save"
+          size={Size.sm}
+          style={ButtonStyle.OUTLINED}
+          isLoading={isSavingEarlier}
+          onclick={saveEarlierRecording}
+        />
+        <Button
+          label="Discard"
+          size={Size.sm}
+          style={ButtonStyle.OUTLINED}
+          isDisabled={isSavingEarlier}
+          onclick={discardEarlierRecording}
+        />
+      </div>
+    </div>
+  {/if}
 {:else if body?.url && isYoutubeEmbedSubType(body?.subType)}
   <YoutubeVideoPreview url={body.url} />
 {:else if body?.subType === NodeType.COLLECTION_AS_EMBED && body?.id}
@@ -566,6 +707,9 @@
   </div>
 {:else if !$mdStore.params?.isReadOnly}
   <EmbedContentPlaceholder
+    blockId={id}
+    embeddedId={body?.id}
+    {fillEmbed}
     subType={body?.subType && body.subType !== NodeType.UNKNOWN
       ? body.subType
       : undefined}

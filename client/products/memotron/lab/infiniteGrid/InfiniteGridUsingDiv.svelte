@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import GridInputElement from "@nucleum/products/memotron/lab/infiniteGrid/GridInputElement.svelte";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { generateUID } from "@21n/shared-utils/legacy-id";
@@ -120,7 +121,7 @@
   });
 </script>
 
-<button onclick={resetGrid}>Reset Grid</button>
+<UnstyledButton onclick={resetGrid}>Reset Grid</UnstyledButton>
 <div
   style="position:relative;width:{canvasWidth}px;height:{canvasWidth}px;border:1px solid pink;overflow:scroll;"
 >

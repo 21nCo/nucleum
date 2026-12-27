@@ -3,6 +3,7 @@
 
   import Icon from "@21n/ui/elements/Icon.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
   import view from "@21n/ui/environment/view.store";
   import DebugInfoItem from "@nucleum/shell/layers/debug/DebugInfoItem.svelte";
@@ -87,12 +88,12 @@
     })}
   >
     {#if !isShowAsPage}
-      <button
+      <UnstyledButton
         class="absolute top-0 right-0 flex flex-col p-1 bg-bgs3 text-fgs1 rounded-lg z-50"
         onclick={() => (isShowDebugOverlay = false)}
       >
         <Icon icon="minus-circle" />
-      </button>
+      </UnstyledButton>
     {/if}
     <DebugInfoItem
       label="Context"
@@ -124,10 +125,12 @@
         "  " +
         $appearance.colorScheme.tailwindSelector}
     />
-    <DebugInfoItem
-      label="Typeface"
-      value={$userPreferences?.appearance?.typeface}
-    />
+    <div class="ph-no-capture ph-mask">
+      <DebugInfoItem
+        label="Typeface"
+        value={$userPreferences?.appearance?.typeface}
+      />
+    </div>
     <DebugInfoItem label="Portrait mode" value={$view.isPortrait} />
     <DebugInfoItem
       label="Storage quota"
@@ -211,23 +214,23 @@
     </div>
   </div>
 {:else}
-  <button
+  <UnstyledButton
     class="absolute bottom-20 right-0 flex flex-col p-4 bg-bgs3 opacity-50 text-fgs1 rounded-lg z-50"
     onclick={() => (isShowDebugOverlay = true)}
   >
     <Icon icon="code" />
-  </button>
+  </UnstyledButton>
 {/if}
 {#if isShowLogs}
   <div
     class="absolute top-10 left-4 flex flex-col w-3/4 h-3/4 p-10 bg-bgs2 text-fgs1 rounded-lg z-50 shadow-lg border border-brs1"
   >
-    <button
+    <UnstyledButton
       class="absolute top-0 right-0 flex flex-col p-1 text-fgs1 rounded-lg z-50"
       onclick={() => (isShowLogs = false)}
     >
       <Icon icon="minus-circle" size={Size.lg} />
-    </button>
+    </UnstyledButton>
     <span> Replaced with telemetry. </span>
     <!-- <div class="flex flex-col items-start gap-2 overflow-y-auto">
       {#if $logger.items && $logger.items.length > 0}

@@ -879,7 +879,7 @@
   .main-dial::after {
     position: absolute;
     content: "";
-    background-color: rgba(var(--colors-fgs1), 1);
+    background-color: rgb(var(--colors-fgs1) / 1);
     width: 1.5px;
     left: -0.25px;
     height: 100%;
@@ -888,19 +888,19 @@
   .gradient-to-right {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs3), 0) 0%,
-      rgba(var(--colors-bgs3), 1) 35%,
-      rgba(var(--colors-fgs1), 1) 50%,
-      rgba(var(--colors-bgs3), 1) 65%,
-      rgba(var(--colors-bgs3), 0) 100%
+      rgb(var(--colors-bgs3) / 0) 0%,
+      rgb(var(--colors-bgs3) / 1) 35%,
+      rgb(var(--colors-fgs1) / 1) 50%,
+      rgb(var(--colors-bgs3) / 1) 65%,
+      rgb(var(--colors-bgs3) / 0) 100%
     );
   }
   .gradient-to-bottom {
     background-image: linear-gradient(
       to bottom,
-      rgba(var(--colors-bgs3), 1) 0%,
-      rgba(var(--colors-fgs1), 1) 50%,
-      rgba(var(--colors-bgs3), 1) 100%
+      rgb(var(--colors-bgs3) / 1) 0%,
+      rgb(var(--colors-fgs1) / 1) 50%,
+      rgb(var(--colors-bgs3) / 1) 100%
     );
   }
   .duration-readout {
@@ -910,8 +910,8 @@
   /* .right-overlay-current-time {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
       transparent 100%
     );
   }
@@ -919,14 +919,14 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
     );
   } */
   .left-overlay-slider {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
       transparent 100%
     );
   }
@@ -934,7 +934,7 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
     );
   }
 </style>

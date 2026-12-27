@@ -17,6 +17,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import TaskCheckbox from "@nucleum/features/focus/tasks/TaskCheckbox.svelte";
   import { ButtonStyle, ButtonVariant } from "@21n/ui/elements/button/button.type";
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -345,7 +346,8 @@
           {/if}
         </div>
         {#if isCurrentlyFocusing}
-          <button
+          <UnstyledButton
+            type="button"
             onclick={() => {
               navigation.gotoPath(PointronAction.FOCUS);
             }}
@@ -353,7 +355,7 @@
           >
             <Icon icon="hourglass" size={Size.sm} class="text-aps1" />
             <span> Currently focusing... </span>
-          </button>
+          </UnstyledButton>
         {/if}
         {#if trashedAt}
           <RecordTrashBanner

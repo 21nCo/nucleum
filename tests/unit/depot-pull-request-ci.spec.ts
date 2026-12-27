@@ -1,10 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
-type Step = { name?: string; if?: string; with?: Record<string, unknown> };
+type Step = { name?: string; if?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> };
 type Job = {
   name?: string;
   if?: string;
@@ -16,7 +17,7 @@ type Job = {
 type Workflow = {
   name: string;
   on: unknown;
-  concurrency?: { group: string; "cancel-in-progress": boolean };
+  concurrency?: { group: string; "cancel-in-progress"?: boolean | string };
   env?: Record<string, string>;
   jobs: Record<string, Job>;
 };
@@ -68,6 +69,15 @@ const pullRequest = (action: string, base = "dev", head = "21nCo/nucleum") => ({
   run_id: 7,
   event: { action, pull_request: { number: 5, head: { repo: { full_name: head } } } }
 });
+const queued = {
+  event_name: "merge_group",
+  repository: "21nCo/nucleum",
+  ref: "refs/heads/gh-readonly-queue/dev/pr-5-abc",
+  ref_name: "gh-readonly-queue/dev/pr-5-abc",
+  sha: "queue-5",
+  run_id: 8,
+  event: { action: "checks_requested", merge_group: { base_sha: "abc", head_sha: "queue-5" } }
+};
 const on = { CI_PR_CHECKS_ON_DEPOT: "true" };
 
 /** The names of the jobs that run for an event, with a matrix job expanded as both providers expand it. */
@@ -102,6 +112,7 @@ describe("Depot CI pull request checks", () => {
   it("starts for new commits and by hand, never for an edit, which would replace finished results", () => {
     expect(depot.on).toEqual({
       pull_request: { branches: ["dev"], types: ["opened", "synchronize", "reopened"] },
+      merge_group: { types: ["checks_requested"] },
       workflow_dispatch: null
     });
   });
@@ -118,6 +129,94 @@ describe("Depot CI pull request checks", () => {
   ])("$event: Depot reports every merge name and GitHub none", ({ github }) => {
     expect(depotNames({ github, vars: on })).toEqual(mergeNames);
     expect(githubNames({ github, vars: on })).toEqual([]);
+  });
+
+  it("reports every merge name on a merge queue commit from Depot only while the overlap is off", () => {
+    expect(depotNames({ github: queued, vars: on })).toEqual(mergeNames);
+    expect(depotNames({ github: queued, vars: {} })).toEqual([]);
+    expect(githubNames({ github: queued, vars: on })).toEqual([]);
+    for (const { workflow } of copies) {
+      expect(workflow.on).toHaveProperty("merge_group", { types: ["checks_requested"] });
+    }
+  });
+
+  it.each(["", "false", "true"].flatMap((depotValue) =>
+    ["", "false", "true"].map((githubValue) => ({ depotValue, githubValue }))
+  ))("routes every event with Depot='$depotValue' and GitHub='$githubValue'", ({ depotValue, githubValue }) => {
+    const vars = { CI_PR_CHECKS_ON_DEPOT: depotValue, CI_PR_CHECKS_ON_GITHUB: githubValue };
+    const useDepot = depotValue === "true";
+    const useGitHub = !useDepot || githubValue === "true";
+    for (const github of [pullRequest("synchronize"), queued]) {
+      expect(depotNames({ github, vars })).toEqual(useDepot ? mergeNames : []);
+      expect(githubNames({ github, vars })).toEqual(useGitHub ? mergeNames : []);
+    }
+    const fork = pullRequest("opened", "dev", "someone/nucleum");
+    const push = { event_name: "push", ref_name: "dev", event: {} };
+    const manual = { event_name: "workflow_dispatch", event: {} };
+    for (const github of [fork, push]) {
+      expect(depotNames({ github, vars })).toEqual([]);
+      expect(githubNames({ github, vars })).toEqual(mergeNames);
+    }
+    const dispatchable = copies.filter(({ workflow }) => Object.hasOwn(workflow.on as object, "workflow_dispatch"));
+    expect(runningNames(dispatchable.map(({ id, github }) => ({ id, job: github })), { github: manual, vars }))
+      .toEqual(mergeNames.filter((name) => name !== "SDK release dry-run"));
+    expect(depotNames({ github: manual, vars })).toEqual(mergeNames.map((name) =>
+      (name.startsWith("playwright-smoke (") ? "playwright-smoke" : name) + " (not for merging)"
+    ));
+  });
+
+  it("uses different GitHub check names when the jobs are skipped", () => {
+    for (const github of [pullRequest("opened"), queued, { event_name: "schedule" }]) {
+      const context = { github, vars: on };
+      const skipped = copies.filter(({ github: job }) => !evaluate(job.if!, context));
+      expect(skipped).toHaveLength(github.event_name === "schedule" ? 1 : copies.length);
+      for (const { github: job } of skipped) {
+        expect(job.name).toMatch(/^\$\{\{/);
+        expect(mergeNames).not.toContain(job.name!.slice(3, -2).trim());
+        expect(evaluate(job.name!, context)).toMatch(/ \(not for merging\)$/);
+      }
+    }
+  });
+
+  it("gives each GitHub queue entry its own concurrency group", () => {
+    const next = {
+      ...queued,
+      ref: "refs/heads/gh-readonly-queue/dev/pr-6-abc",
+      sha: "queue-6",
+      event: { ...queued.event, merge_group: { ...queued.event.merge_group, head_sha: "queue-6" } }
+    };
+    for (const workflow of new Set(copies.map(({ workflow }) => workflow))) {
+      const key = (github: typeof queued) => workflow.concurrency!.group.replace(/\$\{\{.*?\}\}/g, (value) =>
+        String(evaluate(value, { github: { ...github, workflow: workflow.name }, vars: on }))
+      );
+      expect(key(queued)).toContain("queue-5");
+      expect(key(next)).toContain("queue-6");
+    }
+  });
+
+  it("compares a merge queue commit with the commit it is built on, never with itself", () => {
+    const bases = copies
+      .flatMap(({ depot: copy }) => copy.steps)
+      .flatMap(({ env }) => Object.entries(env ?? {}).filter(([name]) => name.startsWith("BASE")));
+    expect(bases).toHaveLength(3);
+    for (const [, value] of bases) expect(evaluate(value, { github: queued, vars: on })).toBe("abc");
+  });
+
+  it("checks the OpenAPI specs against the queue's base commit, or origin/dev for a pull request", () => {
+    const step = depot.jobs["app-checks-job"].steps.find(({ run }) => run?.includes("openapi:check"))!;
+    const base = (github: Record<string, unknown>) => String(evaluate(step.env!.BASE, { github, vars: on }));
+    expect(base(queued)).toBe("abc");
+    expect(base(pullRequest("synchronize"))).toBe("origin/dev");
+
+    const run = (value: string) =>
+      spawnSync("bash", ["-e", "-c", `npm() { echo "npm $*"; }\n${step.run}`], {
+        env: { PATH: process.env.PATH, BASE: value },
+        encoding: "utf8"
+      });
+    expect(run("abc").stdout).toContain("--base abc");
+    const unreadable = run(base({ ...queued, event: {} }));
+    expect(unreadable.status).toBe(1);
+    expect(unreadable.stdout).not.toContain("npm ");
   });
 
   it.each([
@@ -150,5 +249,6 @@ describe("Depot CI pull request checks", () => {
     expect(cancel).toBe(true);
     expect(key(pullRequest("synchronize"))).toBe(5);
     expect(key({ event_name: "workflow_dispatch", run_id: 7, event: {} })).toBe(7);
+    expect(key(queued)).toBe(8);
   });
 });

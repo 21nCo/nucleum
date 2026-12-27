@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { hideHighlightColors } from "@nucleum/features/memory/node/content/web/clip-highlight";
   import ComingSoonView from "@21n/ui/elements/ComingSoonView.svelte";
   import OptionSelector from "@21n/ui/elements/select/OptionSelector.svelte";
@@ -152,7 +153,7 @@
           $hideHighlightColors || !trace.color
             ? undefined
             : highlightStore.resolveColor(trace.color)}
-        <button
+        <UnstyledButton
           class="flex flex-col gap-2 w-full cw:p-2 p-3 text-b2 text-left border border-brs3 rounded-md hover:bg-bgs2"
           onclick={() => {
             contentContext.publish("pdf-trace-click", {
@@ -231,7 +232,7 @@
               </p>
             {/if}
           </div>
-        </button>
+        </UnstyledButton>
       {/if}
     {/each}
     {#if !hasItems}

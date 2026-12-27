@@ -8,7 +8,7 @@
   import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { clientStorage } from "@nucleum/persistence/client-storage";
-  import { extractProduct } from "@21n/shared-utils/product-host";
+  import { isSignInOrigin } from "@nucleum/extensions/sign-in-origins";
   import {
     cleanExtensionSprites,
     extensionSprites
@@ -46,12 +46,7 @@
     onMount?: ((event: CustomEvent<void>) => void) | undefined;
     children?: Snippet | undefined;
   } = $props();
-  const currentPage = extractProduct(window.location.hostname);
-  const isSelfPage =
-    currentPage.product === "memotron" ||
-    (typeof process !== "undefined"
-      ? process.env?.NODE_ENV === "development"
-      : false);
+  const isSelfPage = isSignInOrigin(window.location.origin);
 
   const sprites = [
     "sprite",

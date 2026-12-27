@@ -255,6 +255,26 @@ export function performEscShortcuts(
 }
 
 /**
+ * Escapes each `<` that would start a tag or comment, other than the editor's
+ * line breaks, so markup in pasted or imported lines is shown as written.
+ * Everything else is left as it is, which keeps text copied from a block
+ * unchanged when it is pasted back.
+ */
+function escapeTags(text: string): string {
+  return text.replace(/<(?!(?:br\s*\/?|\/?div)>)(?=[a-zA-Z/!?])/gi, "&lt;");
+}
+
+/** Reads stored heading text back as the plain text the editor shows. */
+export function headingTextFromHtml(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&");
+}
+
+/**
  *
  * Note: removed generateResourceId() for generating id to keep this utility independent from app data modules.
  * @param text
@@ -277,7 +297,7 @@ export function textToMdBlocks(
       return {
         id,
         contentType: NodeType.SIMPLE_TEXT,
-        body: x
+        body: escapeTags(x)
       };
     }
     const { shortcut, type, isFullReplace, indentLevel, listOrder, isChecked } =
@@ -286,6 +306,7 @@ export function textToMdBlocks(
       return createBlock(id, type, "");
     }
     x = x.replace(shortcut, "");
+    if (type !== NodeType.CODE) x = escapeTags(x);
     if (isHeadingBlockType(type)) {
       return createBlock(id, type, x, x);
     } else if (isSimpleTextBlockType(type)) {

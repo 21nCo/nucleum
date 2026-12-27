@@ -1,6 +1,10 @@
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
+import { getTableName } from 'drizzle-orm';
+import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
+import { DIAGNOSTIC_REPORTS_MODEL } from '../support/diagnostic-report-store.js';
+import { diagnosticReports } from '../support/diagnostic-reports.schema.js';
 import type { SyncServer } from './server.js';
 import {
   deleteOwnedFile,
@@ -40,8 +44,10 @@ export interface AccountPurgeFiles {
 
 /** Dependencies of the account purge queue. */
 export interface CreateAccountPurgesInput {
-  /** Unscoped regional sync database holding the purge and file-deletion tables. */
+  /** Unscoped regional sync database holding the purge, file-deletion and diagnostic report tables. */
   database: () => Promise<Adapter>;
+  /** Regional account database, whose discount tier row of the account a purge deletes. */
+  accountDatabase?: Adapter;
   /** Region whose jobs this queue writes and runs. */
   regionId: string;
   /** The region's sync server, whose `eraseNamespace` removes the DataFn data and search entries. */
@@ -69,8 +75,8 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, clears its pending file deletions and tombstones
- * its identity placement. It is
+ * completed upload sessions, clears its pending file deletions, deletes its
+ * diagnostic reports and discount tier and tombstones its identity placement. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
@@ -221,6 +227,20 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
+      await deleteAccountRows(database, {
+        name: 'diagnostic reports',
+        table: getTableName(diagnosticReports),
+        model: DIAGNOSTIC_REPORTS_MODEL,
+        field: 'accountId'
+      }, principalId);
+      if (input.accountDatabase) {
+        await deleteAccountRows(input.accountDatabase, {
+          name: 'discount tier',
+          table: DISCOUNT_TIER_TABLE,
+          model: DISCOUNT_TIER_MODEL,
+          field: 'userId'
+        }, principalId);
+      }
       if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);
       return 'purged';
@@ -333,6 +353,48 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       return result;
     }
   };
+}
+
+/** A table whose rows of a deleted account a purge deletes under a lock. */
+interface AccountRows {
+  /** What the rows are, for the error of a failed delete. */
+  name: string;
+  table: string;
+  model: string;
+  /** The field that holds the account's user ID. */
+  field: string;
+}
+
+/**
+ * Deletes the account's rows of one table. A database without the table, whose
+ * migrations have not run, holds nothing to delete. The table lock waits for
+ * running writes, such as a discount tier import or a report being saved, which
+ * may still add a row of the account, and a purge that waits too long is
+ * retried. Read committed isolation, whatever the database's default, lets the
+ * delete see a row committed during that wait; the memory adapter refuses an
+ * isolation level, so it gets none. A failure is reported without its error,
+ * because the message of a failed query quotes the user ID and the purge logs
+ * and stores what it throws.
+ */
+async function deleteAccountRows(
+  database: Adapter,
+  { name, table, model, field }: AccountRows,
+  userId: string
+): Promise<void> {
+  const { configurableIsolation } = database.capabilities.transactions;
+  try {
+    await database.transaction(async (trx) => {
+      if (trx.rawSql) {
+        const [found] = await trx.rawSql.query(`SELECT to_regclass('${table}') IS NULL AS missing`);
+        if (found.missing === true) return;
+        await trx.rawSql.execute("SET LOCAL lock_timeout = '5s'");
+        await trx.rawSql.execute(`LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE`);
+      }
+      await trx.deleteMany({ model, where: [{ field, operator: 'eq', value: userId }] });
+    }, configurableIsolation ? { isolationLevel: 'read_committed' } : undefined);
+  } catch {
+    throw new Error(`The ${name} could not be deleted`);
+  }
 }
 
 /**
