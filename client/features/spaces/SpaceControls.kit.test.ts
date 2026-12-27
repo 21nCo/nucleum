@@ -1,3 +1,4 @@
+import "@tests/fixtures/match-media";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,14 +15,6 @@ import {
 import SpaceWallCard from "@nucleum/features/spaces/wall/SpaceWallCard.svelte";
 import SpaceWallGroup from "@nucleum/features/spaces/wall/SpaceWallGroup.svelte";
 
-vi.hoisted(() => {
-  window.matchMedia = ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  })) as unknown as typeof window.matchMedia;
-});
 vi.mock("@nucleum/datafn/datafn.store", async () =>
   (
     await import("@nucleum/features/spaces/space-nav-item.test.setup")
