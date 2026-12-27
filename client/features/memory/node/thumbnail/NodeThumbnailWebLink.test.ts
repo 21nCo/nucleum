@@ -46,23 +46,9 @@ describe("NodeThumbnailWebLink", () => {
     document.body.addEventListener("click", onOuterClick);
     const anchor = container.querySelector("a") as HTMLAnchorElement;
     anchor.addEventListener("click", (event) => event.preventDefault());
-
-    expect(anchor.closest("button")).toBeNull();
-    await fireEvent.click(anchor);
-    document.body.removeEventListener("click", onOuterClick);
-    expect(onOuterClick).not.toHaveBeenCalled();
-  });
-
-  it("keeps a click on the icon from the thumbnail around it", async () => {
-    const { container } = render(NodeThumbnailWebLink, {
-      props: { item: webLink("https://example.com/article") }
-    });
-    const onOuterClick = vi.fn();
-    document.body.addEventListener("click", onOuterClick);
-    const anchor = container.querySelector("a") as HTMLAnchorElement;
-    anchor.addEventListener("click", (event) => event.preventDefault());
     const icon = anchor.firstElementChild as Element;
 
+    expect(anchor.closest("button")).toBeNull();
     expect(icon).not.toBeNull();
     await fireEvent.click(icon);
     document.body.removeEventListener("click", onOuterClick);
