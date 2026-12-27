@@ -2,8 +2,12 @@
 # Source it from the workflow step that needs Caddy:
 #   source tools/ci/start-caddy.sh <Caddyfile> <log file> [limit in seconds]
 # Caddy stays a child of that shell: it serves until the shell exits and is stopped then.
+# It listens on 127.0.0.1 only, where the step maps its hosts: some GitHub runners have their own proxy on 127.0.0.2:443,
+# which blocks a listener on all addresses (https://github.com/actions/runner-images/issues/15496).
+# The Caddyfile must not have a global options block of its own.
 
-sudo caddy run --config "$1" --adapter caddyfile >"$2" 2>&1 &
+sudo caddy run --config - --adapter caddyfile \
+  < <(printf '{\n  default_bind 127.0.0.1\n}\n' && cat "$1") >"$2" 2>&1 &
 CADDY_PID=$!
 cleanup() {
   curl -fsS --max-time 5 -X POST http://127.0.0.1:2019/stop >/dev/null 2>&1 || true
@@ -28,6 +32,8 @@ until [ $((SECONDS - CADDY_STARTED)) -lt "$CADDY_LIMIT" ] &&
   fi
   echo "Caddy admin API did not become ready on 127.0.0.1:2019. $CADDY_STATE. Caddy log:"
   cat "$2"
+  echo "Listeners on the ports Caddy needs:"
+  sudo ss -Hltunp '( sport = :80 or sport = :443 or sport = :2019 )' || true
   exit 1
 done
 echo "Caddy was ready after $((SECONDS - CADDY_STARTED)) seconds"
