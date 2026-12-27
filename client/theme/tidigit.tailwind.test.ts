@@ -53,7 +53,7 @@ function colorVariables(colors: Record<string, string>) {
   return Object.fromEntries(
     Object.entries(colors).map(([name, value]) => [
       `--colors-${name}`,
-      toRgbTriplet(value)
+      toRgbTriplet(value).replaceAll(",", "")
     ])
   );
 }
@@ -73,12 +73,12 @@ const framePalettes = colorSchemes.flatMap((scheme) => {
 
 describe("Tailwind frame palette variables", () => {
   it.each([".cs_graphite_light", ".cs_graphite_dark"])(
-    "%s emits all 33 as comma-separated RGB triplets",
+    "%s emits all 33 as space-separated RGB channels",
     (selector) => {
       const values = Object.values(pickFrameVariables(rules[selector]));
       expect(values).toHaveLength(33);
       for (const value of values) {
-        expect(value).toMatch(/^\d+(\.\d+)?, \d+(\.\d+)?, \d+(\.\d+)?$/);
+        expect(value).toMatch(/^\d+(\.\d+)? \d+(\.\d+)? \d+(\.\d+)?$/);
       }
     }
   );
