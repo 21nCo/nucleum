@@ -5,13 +5,13 @@ import {
   requireE2EProduct,
   resolveSurfaceContract
 } from "../../config/e2e.config";
-import { expect, test } from "../fixtures/e2e-test";
+import { expect, test, type E2ESeed } from "../fixtures/e2e-test";
 import {
   blockExternalAuthRequests,
   getLinkedNodeItem,
   openNodeRecordFromLibraryById
 } from "../memory/memory-test-helpers";
-import { ensureInAppOnHome, getE2EAuthMode } from "../utils/helpers";
+import { browserShortcutModifier, ensureInAppOnHome, getE2EAuthMode } from "../utils/helpers";
 import { expectAnyLocatorVisible } from "../utils/locator-assertions";
 import { resolveRepoFsImportPath } from "../utils/repo-fs";
 
@@ -68,12 +68,10 @@ async function expectTrail(nodes: Locator, labels: string[], activeIndex: number
   await expect(nodes.nth(activeIndex)).toHaveAttribute("data-here", "true");
 }
 
-test("linked record access trail preserves order and selection across reload", async ({
-  page,
-  seed
-}, testInfo) => {
+/** Builds the same three-record access trail for each navigation case. */
+async function followLinkedRecords(page: Page, seed: E2ESeed, project: string) {
   test.skip(
-    !resolveSurfaceContract(requireE2EProduct(testInfo.project.name), "library.nodes"),
+    !resolveSurfaceContract(requireE2EProduct(project), "library.nodes"),
     "Requires the Nodes library to follow linked records"
   );
   test.skip(isStaticE2EBuild, "Access trail fixtures require the Vite DataFn module");
@@ -105,6 +103,15 @@ test("linked record access trail preserves order and selection across reload", a
     await expectRecord(page, record.label, `Access trail record ${name} body`);
   }
 
+  return records;
+}
+
+test("linked record access trail preserves order and selection across reload", async ({
+  page,
+  seed
+}, testInfo) => {
+  const records = await followLinkedRecords(page, seed, testInfo.project.name);
+  const [, b] = records;
   const nodes = await openCurrentTrail(page);
   const labels = records.map((record) => record.label);
   await expectTrail(nodes, labels, 2);
@@ -118,4 +125,40 @@ test("linked record access trail preserves order and selection across reload", a
   await page.reload();
   await expectRecord(page, b.label, "Access trail record B body");
   await expectTrail(await openCurrentTrail(page), labels, 1);
+});
+
+test("Go back follows the selected resource's parent in the access trail", async ({
+  page,
+  seed
+}, testInfo) => {
+  const records = await followLinkedRecords(page, seed, testInfo.project.name);
+  const [a, b] = records;
+  const nodes = await openCurrentTrail(page);
+  await nodes.getByRole("button", { name: b.label, exact: true }).click();
+  await expectRecord(page, b.label, "Access trail record B body");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("navigator")).toBeHidden();
+  await expectRecord(page, b.label, "Access trail record B body");
+
+  const modifier = await browserShortcutModifier(page);
+  await page.keyboard.press(`${modifier}+Shift+KeyB`);
+  await expectRecord(page, a.label, "Access trail record A body");
+  await expectTrail(
+    await openCurrentTrail(page),
+    records.map((record) => record.label),
+    0
+  );
+
+  const [, , c] = records;
+  await nodes.getByRole("button", { name: c.label, exact: true }).click();
+  await expectRecord(page, c.label, "Access trail record C body");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("navigator")).toBeHidden();
+  await page.keyboard.press(`${modifier}+Shift+KeyB`);
+  await expectRecord(page, b.label, "Access trail record B body");
+  await expectTrail(
+    await openCurrentTrail(page),
+    records.map((record) => record.label),
+    1
+  );
 });
