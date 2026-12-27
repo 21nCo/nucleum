@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import ResourceViewSwitcher from "@nucleum/features/records/ResourceViewSwitcher.svelte";
   import { createTypedCollection } from "@nucleum/features/collections/collection.utils";
   import ContextZoneEditableTitle from "@nucleum/features/records/ContextZoneEditableTitle.svelte";
@@ -174,14 +175,14 @@
       {#if index > 0}
         <span class="shrink-0 text-fgs3" aria-hidden="true">/</span>
       {/if}
-      <button
+      <UnstyledButton
         type="button"
         class="min-w-0 max-w-[12rem] truncate h-4 leading-4 px-1 rounded text-b3 text-fgs2 hover:bg-bgs3 hover:text-fgs1"
         data-testid="objective-context-parent"
         onclick={(event) => openParent(event, parent.resourceId)}
       >
         {parent.label || "Untitled"}
-      </button>
+      </UnstyledButton>
     {/each}
   </div>
 {/snippet}

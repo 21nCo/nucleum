@@ -400,9 +400,10 @@
 {/if}
 {#if archivedSubObjectivesCount}
   <div class="flex w-full justify-center">
-    <button
+    <Button
+      style={ButtonStyle.PLAIN}
       class={cn(
-        "flex items-center justify-center gap-2 text-b3 text-fgs3 rounded-md p-2",
+        "gap-2 text-b3 dp:text-b3 text-fgs3 hover:text-fgs3 rounded-md p-2",
         {
           "notouch:hover:bg-bgs2 active:bg-bgs2": !isExpandArchiveSubObjectives,
           "bg-bgs2": isExpandArchiveSubObjectives
@@ -413,7 +414,7 @@
       }}
     >
       + {archivedSubObjectivesCount} archived sub-objectives
-    </button>
+    </Button>
   </div>
 
   {#if isExpandArchiveSubObjectives}
