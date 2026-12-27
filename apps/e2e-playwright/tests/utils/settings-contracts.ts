@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { Product } from "@nucleum/client/config/product.type";
+import { recordViewTabs } from "./helpers";
 import { expectAnyLocatorVisible } from "./locator-assertions";
 import { openSettings } from "./settings";
 import { getResourceRecordSurface } from "./resource-matrix";
@@ -165,11 +166,14 @@ export async function openDeclaredNodeBookmarksPanel(
     );
   }
 
-  const tablist = page.getByRole("tablist").first();
+  const tablist = recordViewTabs(page).getByRole("tablist");
   await expect(tablist).toBeVisible({ timeout: 10_000 });
 
   if (contract.bookmarksNavigation === "overviewTabThenInfoCard") {
-    const overviewTab = tablist.getByRole("tab").nth(1);
+    const overviewTab = tablist.getByRole("tab", {
+      name: "Overview",
+      exact: true
+    });
     await expect(overviewTab).toBeVisible({ timeout: 5_000 });
     await overviewTab.click({ timeout: 5_000 });
     await expect(overviewTab).toHaveAttribute("aria-selected", "true", {
