@@ -51,6 +51,7 @@
     testId = undefined,
     isDisabled = false,
     isReadOnly = false,
+    tabIndex = 0,
     isPlainContainer = false,
     bubbleKeydown = false,
     children = undefined,
@@ -105,6 +106,8 @@
     testId?: string | undefined;
     isDisabled?: boolean;
     isReadOnly?: boolean;
+    /** Use -1 to allow programmatic focus without adding a tab stop. */
+    tabIndex?: number;
     /** Draws the field without the popover trigger button around the text box. */
     isPlainContainer?: boolean;
     /** Lets native keydown events from password and number fields reach ancestors. */
@@ -574,7 +577,7 @@
           readonly={isReadOnly}
           bind:this={inputRef}
           autocomplete="off"
-          tabindex={isDisabled ? -1 : 0}
+          tabindex={isDisabled ? -1 : tabIndex}
           {...type ? { type } : {}}
           use:mount={() => {
             const mountEvent = new CustomEvent<void>("mount");

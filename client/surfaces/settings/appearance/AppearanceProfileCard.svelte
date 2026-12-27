@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { fromAction } from "svelte/attachments";
   import { AppStyle } from "@21n/theme/app-style";
@@ -141,15 +142,22 @@
       />
     </div>
   {:else}
-    <button
+    <UnstyledButton
       type="button"
       aria-pressed={isApplied}
       data-selected={isApplied}
       data-testid="appearance-profile-option"
       data-profile-id={profile.id}
-      title={profile.name}
       class="flex items-center flex-1 min-w-0 gap-3 p-2 text-left"
       onclick={onApply}
+      {@attach fromAction(popover, () => ({
+        content: ButtonTooltip,
+        componentProps: { tooltip: profile.name, isAllowTextWrap: true },
+        placement: Placement.BottomCenter,
+        triggerMethod: [PopoverTriggerMethod.HOVER],
+        isSecondary: true,
+        id: `appearance-profile-tooltip-${profile.id}`
+      }))}
     >
       {@render swatchPreview()}
       <div class="flex flex-col min-w-0">
@@ -163,7 +171,7 @@
           {summary}
         </span>
       </div>
-    </button>
+    </UnstyledButton>
   {/if}
   {#if hasMenu && !isEditing}
     {#key menuKey}
