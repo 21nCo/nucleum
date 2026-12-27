@@ -110,5 +110,6 @@
   {date}
   data={timelineEntries}
   {layout}
+  isVisible={$isVisible}
   isRefreshing={isLoading}
 />
