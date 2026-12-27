@@ -1,4 +1,5 @@
 <script>
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { appStore } from "@nucleum/shared-state/app-context/app.store";
@@ -11,12 +12,12 @@
       Please check your internet connection and try again.
     </div>
   </div>
-  <button
+  <UnstyledButton
     class="bg-bgs2 rounded-full px-4 py-2"
     onclick={() => {
       navigation.gotoPath($appStore.currentPath);
     }}
   >
     Try again
-  </button>
+  </UnstyledButton>
 </div>
