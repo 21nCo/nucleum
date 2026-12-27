@@ -60,6 +60,14 @@ async function downloadSora(signal?: AbortSignal) {
   await expect(ready).resolves.toBe(true);
 }
 
+function holdFontFile(address: string) {
+  const fetchFont = network.getMockImplementation()!;
+  let finishFile!: (response: Response) => void;
+  const file = new Promise<Response>((resolve) => { finishFile = resolve; });
+  network.mockImplementation((url) => url === address ? file : fetchFont(url));
+  return async () => finishFile(await fetchFont(address));
+}
+
 beforeEach(async () => {
   files = new Map();
   faces = [face("U+0-FF")];
@@ -131,6 +139,41 @@ describe("stored typefaces", () => {
     await vi.waitFor(() => expect(files.has(GREEK_URL)).toBe(true));
     expect(network.mock.calls.filter(([url]) => url === LATIN_URL)).toHaveLength(1);
     selection.abort();
+  });
+
+  it("commits the loaded face before applying it so an immediate restart can use it", async () => {
+    const finishFile = holdFontFile(LATIN_URL);
+    const applied = vi.fn();
+    const ready = downloadSora().then(applied);
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(LATIN_URL));
+    expect(applied).not.toHaveBeenCalled();
+
+    await finishFile();
+    await ready;
+    await startApp();
+    network.mockClear();
+    await expect(fonts.prepareTypeface("Sora")).resolves.toBe(true);
+    expect(storedStyles()).toHaveLength(1);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("keeps a newly loaded subset before applying a partially stored family", async () => {
+    await downloadSora();
+    await startApp();
+    load.mockImplementationOnce(async () => {
+      faces.push(face("U+370-3FF"));
+      return [{}];
+    });
+    const finishFile = holdFontFile(GREEK_URL);
+    const applied = vi.fn();
+    const ready = fonts.prepareTypeface("Sora").then(applied);
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(GREEK_URL));
+    expect(applied).not.toHaveBeenCalled();
+
+    await finishFile();
+    await ready;
+    expect(applied).toHaveBeenCalledWith(true);
+    expect(files.has(GREEK_URL)).toBe(true);
   });
 
   it("downloads the typeface again when the stored copy does not load", async () => {

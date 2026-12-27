@@ -70,8 +70,8 @@ async function storeLoadedFaces(typeface: string, stylesheetUrl: string) {
 }
 
 /**
- * Keeps the stylesheet and loaded font files. With a selection signal, also
- * keeps faces that finish loading later, until the selection ends.
+ * Resolves once the current faces have been stored or storage has failed.
+ * With a selection signal, also keeps faces that finish loading later.
  */
 export function storeTypeface(
   typeface: string,
@@ -80,12 +80,13 @@ export function storeTypeface(
 ) {
   if (typeof caches === "undefined") return;
   const store = () => {
-    pendingStore = pendingStore.then(() =>
+    return pendingStore = pendingStore.then(() =>
       storeLoadedFaces(typeface, stylesheetUrl)
     );
   };
-  store();
+  const stored = store();
   if (signal) document.fonts.addEventListener("loadingdone", store, { signal });
+  return stored;
 }
 
 /**

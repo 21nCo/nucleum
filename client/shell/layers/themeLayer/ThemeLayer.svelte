@@ -39,6 +39,7 @@
     activeTypefaceFamily,
     prepareTypeface
   } from "@nucleum/shell/layers/themeLayer/font-loader";
+  import { usesTypefaceForGridNumbers, usesTypefaceForTabularNumbers } from "./typeface-view";
 
   const STARTUP_TYPEFACE_WAIT_MS = 300;
 
@@ -284,26 +285,12 @@
       });
   }
 
-  const fontsWithoutTabularSupport = [
-    "Albert Sans",
-    "Arvo",
-    "Comic Neue",
-    "Didact Gothic",
-    "DM Sans",
-    "Lexend",
-    "Maven Pro",
-    "Oxygen",
-    "Parkinsans",
-    "Poppins",
-    "Quicksand"
-  ];
   const fontsToEnlargeNumbersForGrid = ["Sen"];
-  const fontsWithNoisyGridNumbers = ["Albert Sans","DM Sans","Space Grotesk", "Twenty One Native"];
   const numberGridFallback =
     "Sen, Sen Variable, Hanken Grotesk, Hanken Grotesk Variable, system-ui, sans-serif";
 
   function resolveNumberTypeface(typeface: string) {
-    if (fontsWithoutTabularSupport.includes(typeface))
+    if (!usesTypefaceForTabularNumbers(typeface))
       return `Twenty One Native, ${numberGridFallback}`;
     else return activeTypefaceFamily(typeface);
   }
@@ -311,14 +298,14 @@
   function resolveNumberGridSize(typeface: string) {
     if (
       fontsToEnlargeNumbersForGrid.includes(typeface) ||
-      fontsWithNoisyGridNumbers.includes(typeface)
+      !usesTypefaceForGridNumbers(typeface)
     )
       return "0.9rem";
     else return "0.85rem";
   }
 
   function resolveNumberGridTypeface(typeface: string) {
-    if (fontsWithNoisyGridNumbers.includes(typeface))
+    if (!usesTypefaceForGridNumbers(typeface))
       return numberGridFallback;
     else return activeTypefaceFamily(typeface);
   }

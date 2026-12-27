@@ -189,11 +189,14 @@ describe("featured typefaces", () => {
     const text = "\u0928\u092e";
     const startup = new AbortController();
     const view = makeView('<h1 style="font-weight:700">Title</h1>', startup.signal);
+    let finishTitle!: (faces: unknown[]) => void;
+    const title = new Promise<unknown[]>((resolve) => { finishTitle = resolve; });
     let finishText!: (faces: unknown[]) => void;
     const lateText = new Promise<unknown[]>((resolve) => { finishText = resolve; });
-    const load = vi.fn((font: string, sample?: string) =>
-      sample === text && font === 'italic 400 16px "Poppins"' ? lateText : Promise.resolve([{}])
-    );
+    const load = vi.fn((font: string, sample?: string) => {
+      if (font === 'normal 700 16px "Poppins"') return title;
+      return sample === text && font === 'italic 400 16px "Poppins"' ? lateText : Promise.resolve([{}]);
+    });
     installFontLoader(load);
     const ready = fonts.prepareTypeface("Poppins", undefined, undefined, false, view);
     const settled = vi.fn();
@@ -205,10 +208,50 @@ describe("featured typefaces", () => {
     view.root().insertAdjacentHTML("beforeend", `<i style="font-style:italic">${text}</i>`);
     await vi.waitFor(() => expect(load).toHaveBeenCalledWith('italic 400 16px "Poppins"', text));
     expect(load.mock.calls.filter(([, sample]) => sample === text)).toHaveLength(1);
-    startup.abort();
+    finishTitle([{}]);
     expect(settled).not.toHaveBeenCalled();
     finishText([{}]);
     await expect(ready).resolves.toBe(true);
+    expect(startup.signal.aborted).toBe(false);
+  });
+
+  it("checks the weight of numbers that will switch from the grid fallback", async () => {
+    const view = makeView(
+      '<div style="font-family:system-ui"><span class="number-grid-size" style="font:500 12px Sen">27</span></div>'
+    );
+    const load = vi.fn(async () => [{}]);
+    installFontLoader(load);
+    const ready = fonts.prepareTypeface("Poppins", undefined, undefined, false, view);
+    fontLinks()[0].dispatchEvent(new Event("load"));
+
+    await expect(ready).resolves.toBe(true);
+    expect(load).toHaveBeenCalledWith('normal 500 16px "Poppins"', "27");
+  });
+
+  it("samples a late input value and the placeholder of an empty textarea", async () => {
+    vi.useFakeTimers();
+    const title = "\u0410\u0411";
+    const placeholder = "\u03b1\u03b2";
+    const startup = new AbortController();
+    const view = makeView(
+      `<input style="font:italic 500 16px system-ui"><textarea placeholder="${placeholder}" style="font:400 16px system-ui"></textarea>`,
+      startup.signal
+    );
+    view.root().style.fontFamily = "system-ui";
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue(
+      [new DOMRect(0, 0, 20, 20)] as unknown as DOMRectList
+    );
+    const load = vi.fn(async () => [{}]);
+    installFontLoader(load);
+    const ready = fonts.prepareTypeface("Noto Sans", undefined, undefined, false, view);
+    fontLinks()[0].dispatchEvent(new Event("load"));
+    view.root().querySelector("input")!.value = title;
+
+    await vi.advanceTimersByTimeAsync(40);
+    await expect(ready).resolves.toBe(true);
+    expect(load).toHaveBeenCalledWith('normal 400 16px "Noto Sans"', placeholder);
+    expect(load).toHaveBeenCalledWith('italic 500 16px "Noto Sans"', title);
+    expect(startup.signal.aborted).toBe(false);
   });
 
   it.each(["before", "after"])("retries an extra weight when reconnect happens %s failure", async (when) => {

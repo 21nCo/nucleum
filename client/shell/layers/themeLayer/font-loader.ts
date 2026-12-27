@@ -68,10 +68,20 @@ async function loadSamples(
   }
 }
 
-/**
- * On startup, sample again as the routed content mounts during the existing
- * reveal window. A pending replacement also rechecks the view before applying.
- */
+/** Gives the routed view a frame to commit before confirming the startup sample. */
+function waitForViewFrame(windowSignal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const frame = requestAnimationFrame(finish);
+    windowSignal.addEventListener("abort", finish, { once: true });
+    function finish() {
+      cancelAnimationFrame(frame);
+      windowSignal.removeEventListener("abort", finish);
+      resolve();
+    }
+  });
+}
+
+/** Rechecks the rendered view before applying, and preloads late startup text as it mounts. */
 async function loadViewFaces(
   family: string,
   view?: TypefaceView,
@@ -95,6 +105,7 @@ async function loadViewFaces(
   sampleView();
 
   const windowSignal = view?.startupWindow;
+  const listeners = new AbortController();
   if (windowSignal && !windowSignal.aborted) {
     const observer = new MutationObserver((records) => {
       if (records.some(({ target, attributeName }) => target !== root || attributeName !== "style")) {
@@ -106,27 +117,28 @@ async function loadViewFaces(
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "style", "hidden"]
+      attributeFilter: ["class", "style", "hidden", "value", "placeholder"]
     });
-    await new Promise<void>((resolve) => {
-      const listeners = new AbortController();
-      const finish = () => {
-        observer.disconnect();
-        listeners.abort();
-        resolve();
-      };
-      windowSignal.addEventListener("abort", finish, { signal: listeners.signal });
-      signal?.addEventListener("abort", finish, { signal: listeners.signal });
-    });
+    listeners.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+    windowSignal.addEventListener("abort", () => listeners.abort(), { signal: listeners.signal });
+    signal?.addEventListener("abort", () => listeners.abort(), { signal: listeners.signal });
+    root.addEventListener("input", sampleView, { capture: true, signal: listeners.signal });
   }
 
-  while (!signal?.aborted) {
-    const current = sampleView();
-    const ready = await current;
-    if (signal?.aborted) return false;
-    if (current === sampleView()) return ready;
+  try {
+    while (!signal?.aborted) {
+      const current = sampleView();
+      const ready = await current;
+      if (windowSignal && !windowSignal.aborted && !listeners.signal.aborted) {
+        await waitForViewFrame(listeners.signal);
+      }
+      if (signal?.aborted) return false;
+      if (current === sampleView()) return ready;
+    }
+    return false;
+  } finally {
+    listeners.abort();
   }
-  return false;
 }
 
 /** Reads a kept typeface into the document unless its stylesheet was requested already. */
@@ -254,8 +266,10 @@ export async function prepareTypeface(
     : undefined;
   const isReady =
     isRestored || (await prepareRequestedTypeface(typeface, signal, onFailure, view));
-  if (isReady && url && canKeep && !signal?.aborted) storeTypeface(typeface, url, signal);
-  return isReady;
+  if (isReady && url && canKeep && !signal?.aborted) {
+    await storeTypeface(typeface, url, signal);
+  }
+  return isReady && !signal?.aborted;
 }
 
 /** Keeps an explicit pick after it loads, even if its retry outlives the picker. */
