@@ -502,10 +502,7 @@ export class ActiveNodeStore extends CollectibleStore<
     }
   }
 
-  /**
-   * Without offline storage, holds a title from the first keystroke, so that
-   * leaving its field, the note or the page saves it.
-   */
+  /** Holds a note title from the first keystroke in direct mode. */
   holdLabel = (label: string | undefined) => {
     if (!isHoldingSaves()) return;
     this.modify(
@@ -514,11 +511,7 @@ export class ActiveNodeStore extends CollectibleStore<
     ).catch(() => undefined);
   };
 
-  /**
-   * Puts back what a refused save changed, except values edited again since,
-   * and leaves everything else as it is now. Typing that goes on is not put
-   * back: the value before it is the keystroke before, which nobody saved.
-   */
+  /** Restores only refused fields that have not since been edited. */
   private revertUnchanged(previous: IActiveNode, refused: Partial<INode>) {
     const keys = Object.keys(refused) as (keyof INode)[];
     forgetRefusedEdits(

@@ -9,11 +9,7 @@ export function isRateLimitError(error: unknown) {
   );
 }
 
-/**
- * How long to wait before sending a refused request again: the time the server
- * named, or else a delay that doubles with each attempt, counted from 1. Both
- * are capped at a minute, the length of the server's rate limit window.
- */
+/** Uses Retry-After or doubles the delay, capped at the one-minute rate window. */
 export function resolveRetryDelay(error: unknown, attempt: number) {
   const named = (
     error as { details?: { retryAfterMs?: unknown } } | null | undefined

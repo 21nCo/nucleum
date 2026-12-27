@@ -10,11 +10,7 @@ export function resolveBoundAccount(body: unknown) {
   )?.account;
 }
 
-/**
- * Runs `send` with its requests for the records `ids` naming `account`. The
- * service refuses them once another account's credential is in use, which can
- * happen before the app has switched to that account.
- */
+/** Binds requests to their account even if the active credential changes. */
 export async function sendForAccount<T>(
   account: string,
   ids: string[],

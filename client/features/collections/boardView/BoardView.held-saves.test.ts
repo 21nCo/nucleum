@@ -72,7 +72,6 @@ describe("dropping a card on the board without offline storage", () => {
     await pass(10);
     expect(test.server.mutations()).toHaveLength(0);
     expect(shownStatus()).toBe("doing");
-
     await pass(1_500);
     void drop("todo");
     await pass(10);
@@ -87,7 +86,6 @@ describe("dropping a card on the board without offline storage", () => {
     test.server.refuseForGood();
     const refused = expect(drop("doing")).rejects.toThrow();
     await pass(1_500);
-
     await refused;
     expect(shownStatus()).toBe("todo");
     expect(isAskedBeforeLeaving()).toBe(false);

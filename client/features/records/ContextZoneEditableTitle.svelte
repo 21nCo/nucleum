@@ -12,6 +12,7 @@
   }> & {
     id: IRecordId;
     modify(value: { label: string }): Promise<unknown>;
+    holdLabel?(label: string | undefined): void;
     toggleEditMode(value: boolean): unknown;
   };
 </script>
@@ -31,7 +32,11 @@
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
-  import { isHoldingSaves } from "@nucleum/features/memory/node/held-note-saves";
+  import { datafnRuntime } from "@nucleum/datafn/runtime-lifecycle";
+  import {
+    HELD_SAVE_DELAY_MS,
+    isHoldingSaves
+  } from "@nucleum/features/memory/node/held-note-saves";
 
   let {
     store,
@@ -76,19 +81,24 @@
   let isCancelled = false;
   let isDirty = false;
   let pendingSave: Promise<unknown> | undefined;
+  let typingTimer: ReturnType<typeof setTimeout> | undefined;
+  let initialLabel = "";
+  let hasAutoSaved = false;
+  const account = untrack(() => get(datafnRuntime)?.namespace);
 
   /** Set when the title renders in the top bar: full height, or the compact second row. */
   const density = getTitleDensity();
-  const queue = resolveTitleSaveQueue(untrack(() => store.id.toString()));
+  const queue = resolveTitleSaveQueue(untrack(() => `${account}|${store.id}`));
   const isEditing = $derived($store.isInEditMode);
 
   $effect(() => {
     queue.endSession();
     if (!isEditing) return;
     untrack(() => {
-      draft = $store.label ?? "";
+      draft = initialLabel = $store.label ?? "";
       isCancelled = false;
       isDirty = false;
+      hasAutoSaved = false;
       void tick().then(() => inputRef?.select());
     });
   });
@@ -101,6 +111,7 @@
    * different from the latest submitted or stored title.
    */
   function submitDraft() {
+    clearTimeout(typingTimer);
     if (isCancelled || !isDirty || !$store.isInEditMode) return;
     const next = draft.trim();
     if (next === resolveLatestLabel()) return;
@@ -161,7 +172,11 @@
   }
 
   function submitLabel(next: string) {
-    return queue.submit(next, (label) => store.modify({ label }));
+    return queue.submit(next, (label) => {
+      if (get(datafnRuntime)?.namespace !== account)
+        throw new ReportedSaveError("The account changed");
+      return store.modify({ label });
+    });
   }
 
   function resolveLatestLabel() {
@@ -231,6 +246,7 @@
   function saveOnRemoval(_field: HTMLElement) {
     return {
       destroy() {
+        clearTimeout(typingTimer);
         if (isCancelled || !isDirty) return;
         const next = draft.trim();
         if (next === resolveLatestLabel()) return;
@@ -241,13 +257,29 @@
 
   /** Without offline storage, sends or asks about a draft that never lost focus. */
   function onPageLeave(event: Event) {
-    if (isCancelled || !isDirty || !isEditing || !isHoldingSaves()) return;
-    if (event.type === "beforeunload") event.preventDefault();
-    else if (document.hidden) saveLabel().catch(() => undefined);
+    if (isCancelled || !isEditing || !isHoldingSaves()) return;
+    if (event.type === "beforeunload") {
+      if (pendingSave || (isDirty && draft.trim() !== resolveLatestLabel()))
+        event.preventDefault();
+    } else if (document.hidden) saveLabel().catch(() => undefined);
+  }
+
+  /** Starts a trailing save while typing without offline storage. */
+  function onInput() {
+    isDirty = true;
+    if (!store.holdLabel || !isHoldingSaves()) return;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => {
+      if (draft.trim() !== resolveLatestLabel()) hasAutoSaved = true;
+      submitDraft();
+    }, HELD_SAVE_DELAY_MS);
   }
 
   function cancel() {
+    clearTimeout(typingTimer);
     isCancelled = true;
+    if (hasAutoSaved && initialLabel !== resolveLatestLabel())
+      submitLabel(initialLabel).save.catch(reportSaveFailure);
     queue.endSession();
     store.toggleEditMode(false);
   }
@@ -296,7 +328,7 @@
       testId={`${testId}-input`}
       isShowSaveControl={isSaveShown}
       isPreventKeyboardToolbar={true}
-      onInput={() => (isDirty = true)}
+      {onInput}
       onKeydown={(event) => onKeydown(event.detail as unknown as KeyboardEvent)}
       onBlur={onInputBlur}
       onSave={() => void finish()}

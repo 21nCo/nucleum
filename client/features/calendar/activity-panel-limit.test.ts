@@ -72,9 +72,7 @@ describe("Activity tab of a day", () => {
     const signal = createDayActivitySignal(resources, new Date(2026, 0, 5));
     const values: DayActivityEntry[][] = [];
     const stop = signal.subscribe((value) => values.push(value));
-
     await vi.waitFor(() => expect(values).toHaveLength(1));
-
     expect(signal.error).toBeNull();
     expect(shown(values[0])).toEqual([
       "Created node:createdAt",
@@ -86,7 +84,6 @@ describe("Activity tab of a day", () => {
     ]);
     expect(server.requests).toHaveLength(1);
     expect(server.requests[0].body).toHaveLength(6);
-
     const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
     const zones = server.requests[0].body.map(
       (query: { temporal: { timezone?: string } }) => query.temporal.timezone
@@ -102,13 +99,11 @@ describe("Activity tab of a day", () => {
     await vi.waitFor(() => expect(updates).toBe(1));
     const reads = () =>
       server.requests.filter(({ endpoint }) => endpoint === "query").length;
-
     const merge = (record: Record<string, unknown>) =>
       datafn.node.mutate({ operation: "merge", id: "node:one", record });
     await merge({ body: "Typed" });
     await merge({ label: "Renamed" });
     await vi.waitFor(() => expect(updates).toBe(2));
-
     expect(reads()).toBe(2);
     stop();
   });
@@ -118,10 +113,8 @@ describe("Activity tab of a day", () => {
     const signal = createDayActivitySignal(resources, new Date(2026, 0, 5));
     let updates = 0;
     const stop = signal.subscribe(() => updates++);
-
     expect(signal.loading).toBe(true);
     await vi.waitFor(() => expect(updates).toBe(1));
-
     expect(signal.loading).toBe(false);
     expect(signal.error?.code).toBe("RATE_LIMITED");
     stop();

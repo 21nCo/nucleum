@@ -9,6 +9,7 @@ import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import {
   hideTab,
   isAskedBeforeLeaving,
+  openDirectDatafn,
   pass,
   useDirectDatafn
 } from "../../../../../tests/fixtures/direct-datafn";
@@ -17,7 +18,6 @@ vi.mock(
   "@nucleum/features/memory/node/floatingBar/CollectionsLane.svelte",
   () => ({ default: () => {} })
 );
-/** The toolbar is switched off in the app; here it shows its content in place. */
 vi.mock("@21n/ui/elements/keyboardToolbar/KeyboardToolbar.svelte", () => ({
   default: (anchor: Node, props: { children?: (anchor: Node) => void }) =>
     props.children?.(anchor)
@@ -42,7 +42,6 @@ async function open(label?: string) {
   test.server.requests.length = 0;
 }
 
-/** Opens the note's title in the panel it has on a phone, as in its overview. */
 async function openPanel(label?: string, isTouchDevice = false) {
   context.update((current) => ({ ...current, isTouchDevice }));
   await open(label);
@@ -52,7 +51,6 @@ async function openPanel(label?: string, isTouchDevice = false) {
 const pageField = 'input[placeholder="Enter title"]';
 const toolbarField = "input:not([placeholder])";
 
-/** Types once the fields have taken the focus they ask for when they open. */
 async function type(text: string, field = pageField) {
   await pass(10);
   const input = document.querySelector<HTMLInputElement>(field)!;
@@ -69,6 +67,41 @@ afterEach(() => {
 });
 
 describe("a title field without offline storage", () => {
+  it("waits for a typing pause in the top bar and lets Cancel restore the title", async () => {
+    await openToolbar();
+    await type("New");
+    await pass(1_400);
+    expect(test.server.mutations()).toHaveLength(0);
+    await pass(100);
+    expect(savedTitle()).toBe("New");
+    await fireEvent.click(document.querySelector('button[aria-label="Cancel"]')!);
+    await pass(0);
+    expect(savedTitle()).toBe("Old title");
+  });
+
+  it("asks only about an unconfirmed top-bar title", async () => {
+    await openToolbar();
+    await type("New");
+    await type("Old title");
+    expect(isAskedBeforeLeaving()).toBe(false);
+    await pass(1_500);
+    expect(test.server.mutations()).toHaveLength(0);
+  });
+
+  it("drops a queued top-bar title when the edit's account closes", async () => {
+    await openToolbar();
+    test.server.refuseForNow();
+    await type("First");
+    await pass(1_500);
+    await type("Second");
+    await pass(1_500);
+    await openDirectDatafn("user-two");
+    test.server.intercept = undefined;
+    await pass(5_000);
+    expect(savedTitle()).toBe("Old title");
+    expect(test.server.mutations()).toHaveLength(1);
+  });
+
   it.each([
     ["with a keyboard", false, pageField],
     ["in the toolbar of a touch device", true, toolbarField],
@@ -76,7 +109,6 @@ describe("a title field without offline storage", () => {
   ])("holds and sends what is typed %s", async (_name, isTouchDevice, field) => {
     await openPanel("Old title", isTouchDevice);
     await type("New title", field);
-
     expect(isAskedBeforeLeaving()).toBe(true);
     expect(test.server.mutations()).toHaveLength(0);
     hideTab();
@@ -93,7 +125,6 @@ describe("a title field without offline storage", () => {
       await pass(1_200);
     }
     await pass(1_500);
-
     expect(test.server.mutations()).toHaveLength(1);
     expect(savedTitle()).toBe("New");
   });
@@ -108,7 +139,6 @@ describe("a title field without offline storage", () => {
     await pass(wait);
     await fireEvent.click(document.querySelector('button[aria-label="Cancel"]')!);
     await pass(2_000);
-
     expect(savedTitle() ?? "").toBe(title ?? "");
     expect(isAskedBeforeLeaving()).toBe(false);
   });
@@ -118,26 +148,20 @@ describe("a title field without offline storage", () => {
     datafnRuntime.update((runtime) => runtime && { ...runtime, mode: "sync" });
     await type("New title");
     await pass(5_000);
-
     expect(test.server.mutations()).toHaveLength(0);
     expect(isAskedBeforeLeaving()).toBe(false);
   });
 
   it("asks in the top bar while its text is unsaved or refused, and saves when the tab is hidden", async () => {
-    await open("Old title");
-    const text = { inputLabel: "Title", renameLabel: "Rename", testId: "title" };
-    const props = { store: node, label: "Old title", placeholder: "Enter title" };
-    render(ContextZoneEditableTitle, { props: { ...props, ...text } });
+    await openToolbar();
     test.server.refuseForGood();
     await type("New title");
     expect(isAskedBeforeLeaving()).toBe(true);
     hideTab();
     await pass(2_000);
-
     expect(node.get().label).toBe("Old title");
     expect(document.querySelector("input")?.value).toBe("New title");
     expect(isAskedBeforeLeaving()).toBe(true);
-
     test.server.intercept = undefined;
     hideTab();
     await pass(0);
@@ -145,3 +169,13 @@ describe("a title field without offline storage", () => {
     expect(isAskedBeforeLeaving()).toBe(false);
   });
 });
+
+async function openToolbar() {
+  await open("Old title");
+  render(ContextZoneEditableTitle, {
+    props: {
+      store: node, label: "Old title", placeholder: "Enter title",
+      inputLabel: "Title", renameLabel: "Rename", testId: "title"
+    }
+  });
+}

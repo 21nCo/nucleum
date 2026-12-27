@@ -21,6 +21,7 @@
   } from "@21n/shared-utils/obj.utils";
   import {
     flushHeldSaves,
+    hasRefusedEdits,
     heldSavesState
   } from "@nucleum/features/memory/node/held-note-saves";
   import NodularMarkdown from "@nucleum/features/memory/markdown/NodularMarkdown.svelte";
@@ -123,17 +124,21 @@
   let latestSave = 0;
   let isSavePending = $state(false);
 
-  /**
-   * Shows the progress of the edits just made: "success" only once all of them
-   * are confirmed and none was made since. A retry stays pending until the
-   * server confirms or permanently refuses the save.
-   */
+  function hasRefusedContentEdits() {
+    return hasRefusedEdits([
+      String($node.id),
+      ...($node.md?.blocks ?? []).map((block) => String(block.id))
+    ]);
+  }
+
+  /** Keeps retry feedback active until the newest edits settle. */
   async function trackSaves(saves: Promise<unknown>[]) {
     const save = ++latestSave;
     isSavePending = true;
     try {
       await Promise.all(saves);
-      if (save === latestSave) propagateSavingFeedback("success");
+      if (save === latestSave)
+        propagateSavingFeedback(hasRefusedContentEdits() ? "error" : "success");
     } catch (error) {
       logger.error({ at: "NodeContent.save", error });
       if (save === latestSave) propagateSavingFeedback("error");
@@ -145,7 +150,11 @@
   $effect(() => {
     if (isSavePending) {
       propagateSavingFeedback(
-        $heldSavesState === "failing" ? "retrying" : "start"
+        $heldSavesState === "failing"
+          ? "retrying"
+          : hasRefusedContentEdits()
+            ? "error"
+            : "start"
       );
     }
   });

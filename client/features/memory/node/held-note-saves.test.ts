@@ -57,7 +57,6 @@ afterEach(() => {
 
 const stored = (id: string) => direct.server.records.get(id);
 
-/** Saves an edit of a block as typing does. */
 const hold = (id: string, changes: object) =>
   node.updateBlock(id, changes, { isDebounced: true });
 
@@ -68,7 +67,6 @@ const holdProperty = (value: string) =>
 const type = (value: string) =>
   Promise.all([hold(blockId, { body: value }), hold(noteId, { text: value })]);
 
-/** Adds a block to the note, then types in it. */
 async function typeInNewBlock() {
   void node.createBlock("node:new", NodeType.SIMPLE_TEXT, { body: "" });
   await pass(10);
@@ -105,7 +103,6 @@ describe("typing without offline storage", () => {
         await pass(pause);
       }
       await pass(1_500);
-
       const saves = direct.server.mutations();
       expect(saves.length).toBeLessThanOrEqual(3);
       for (const save of saves) {
@@ -128,7 +125,6 @@ describe("typing without offline storage", () => {
 
     leave();
     await pass(0);
-
     expect(direct.server.mutations()).toHaveLength(1);
     expect(stored(blockId)?.body).toBe(text);
     window.dispatchEvent(new Event("pageshow"));
@@ -144,7 +140,6 @@ describe("typing without offline storage", () => {
     void holdProperty("a");
     void holdProperty("ab");
     await pass(1_500);
-
     expect(direct.server.mutations()).toHaveLength(1);
     await pass(5_000);
     expect(direct.server.mutations()).toHaveLength(2);
@@ -157,15 +152,33 @@ describe("typing without offline storage", () => {
 });
 
 describe("saves refused over the rate limit", () => {
+  it.each([
+    [401, "Authenticated session is required"],
+    [403, "Authorization denied"]
+  ])("keeps edits until the session returns after a %i refusal", async (status, message) => {
+    direct.server.intercept = ({ endpoint }) => {
+      if (endpoint === "session") return Response.json({ session: null });
+      if (endpoint !== "mutation") return undefined;
+      return Response.json({ ok: false, error: { code: "FORBIDDEN", message } }, { status });
+    };
+    const saved = type("Kept across session expiry");
+    await pass(1_500);
+    expect(get(heldSavesState)).toBe("failing");
+    expect(stored(blockId)?.body).toBe("Old");
+    direct.server.intercept = undefined;
+    await pass(5_000);
+    await saved;
+    expect(stored(blockId)?.body).toBe("Kept across session expiry");
+    expect(isAskedBeforeLeaving()).toBe(false);
+  });
+
   it("keeps the text, shows the failure, and saves the latest text later", async () => {
     direct.server.refuseForNow(2);
     let isSaved = false;
     void type("First").then(() => (isSaved = true));
     await pass(1_500);
-
     expect(get(heldSavesState)).toBe("failing");
     expect(failedNotice()).toHaveLength(1);
-
     void type("First and later");
     await pass(4_900);
     expect(direct.server.mutations()).toHaveLength(1);
@@ -173,7 +186,6 @@ describe("saves refused over the rate limit", () => {
     expect(direct.server.mutations()).toHaveLength(2);
     expect(failedNotice()).toHaveLength(1);
     expect(isSaved).toBe(false);
-
     await pass(5_000);
     expect(stored(blockId)?.body).toBe("First and later");
     expect(stored(noteId)?.text).toBe("First and later");
@@ -190,7 +202,6 @@ describe("saves refused over the rate limit", () => {
     void type("Later");
     release();
     await pass(5_000);
-
     expect(stored(blockId)?.body).toBe("Later");
     expect(stored(noteId)?.text).toBe("Later");
   });
@@ -205,7 +216,6 @@ describe("saves refused over the rate limit", () => {
     };
     await typeInNewBlock();
     await pass(20_000);
-
     expect(stored("node:new")?.body).toBe("Typed");
     expect(get(heldSavesState)).toBe("saved");
   });
@@ -218,7 +228,6 @@ describe("saves refused over the rate limit", () => {
     expect(direct.server.records.has("node:new")).toBe(false);
     answer();
     await pass(10);
-
     expect(stored("node:new")?.body).toBe("Typed");
     expect(get(toasts)).toEqual([]);
     window.dispatchEvent(new Event("pageshow"));
@@ -230,7 +239,6 @@ describe("saves refused over the rate limit", () => {
     void hold(noteId, { mdChildOrder: [blockId, "node:new"] });
     void type("Unsaved text");
     await pass(1_500);
-
     const reopened = new ActiveNodeStore(noteId);
     await reopened.init({ accessPoint: ResourceAccessPoint.CALENDAR });
     expect(reopened.get().text).toBe("Unsaved text");
@@ -238,7 +246,6 @@ describe("saves refused over the rate limit", () => {
       { id: blockId, body: "Unsaved text" },
       { id: "node:new", body: "Typed" }
     ]);
-
     direct.server.intercept = undefined;
     await pass(20_000);
     expect(stored("node:new")?.body).toBe("Typed");
@@ -251,7 +258,6 @@ describe("closing the page without offline storage", () => {
     expect(isAskedBeforeLeaving()).toBe(false);
     void type("Held");
     expect(isAskedBeforeLeaving()).toBe(true);
-
     const release = direct.server.holdNextSave();
     await pass(1_500);
     expect(direct.server.mutations()).toHaveLength(1);
@@ -259,7 +265,6 @@ describe("closing the page without offline storage", () => {
     release();
     await pass(0);
     expect(isAskedBeforeLeaving()).toBe(false);
-
     direct.server.refuseForNow(1);
     void node.modify({ label: "Refused" }, { isDebounced: true });
     await pass(1_500);
@@ -278,7 +283,6 @@ describe("closing the page without offline storage", () => {
     window.dispatchEvent(new Event("pagehide"));
     await pass(10);
     window.dispatchEvent(new Event("pageshow"));
-
     let stored: string | undefined;
     void readDeviceStorage().then((text) => (stored = text));
     await vi.waitFor(() => expect(stored).toBeDefined());
@@ -292,7 +296,6 @@ describe("reading a note while its edits are saved", () => {
     direct.server.refuseForNow(1);
     void type("Older");
     await pass(1_500);
-
     let endRead = () => {};
     const reading = readWithHeldChanges(async (held) => {
       const older = { ...stored(noteId)!, id: noteId, text: "Old" };
@@ -306,7 +309,6 @@ describe("reading a note while its edits are saved", () => {
       expect(stored(noteId)?.text).toBe(newer);
     }
     endRead();
-
     expect((await reading).text).toBe(newer);
   });
 });
@@ -320,7 +322,6 @@ describe("saves the server turns down for good", () => {
       const others = [noteId, "node:a", "node:b"];
       others.forEach((id) => void hold(id, { text: "Kept" }));
       await pass(1_500);
-
       await refused;
       others.forEach((id) => expect(stored(id)?.text).toBe("Kept"));
       expect(get(heldSavesState)).toBe("refused");
@@ -335,13 +336,11 @@ describe("saves the server turns down for good", () => {
     void hold(blockId, { body: "Stuck" });
     void hold("node:a", { body: "Kept" });
     await pass(4_000);
-
     expect(stored("node:a")?.body).toBe("Kept");
     expect(get(heldSavesState)).toBe("failing");
     void hold("node:b", { body: "Later" });
     await pass(4_000);
     expect(stored("node:b")?.body).toBe("Later");
-
     direct.server.intercept = undefined;
     await pass(60_000);
     expect(stored(blockId)?.body).toBe("Stuck");
@@ -352,7 +351,6 @@ describe("saves the server turns down for good", () => {
     direct.server.refuseForGood();
     const title = node.modify({ label: "Refused" });
     node.update((current) => ({ ...current, notes: "Typed meanwhile" }));
-
     await expect(title).rejects.toThrow();
     const kept = { label: "Old title", notes: "Typed meanwhile" };
     expect(node.get()).toMatchObject(kept);
@@ -368,11 +366,9 @@ describe("an edit turned down for good that is still on screen", () => {
       await pass(100);
     }
     await pass(1_500);
-
     expect(node.get().notes).toBe("Side note");
     expect(get(heldSavesState)).toBe("refused");
     expect(isAskedBeforeLeaving()).toBe(true);
-
     direct.server.intercept = undefined;
     await node.modify({ notes: "Side" });
     expect(isAskedBeforeLeaving()).toBe(false);
@@ -384,7 +380,6 @@ describe("an edit turned down for good that is still on screen", () => {
     holdProperty("Refused").catch(() => undefined);
     await pass(1_500);
     direct.server.intercept = undefined;
-
     await node.updateBlock(blockId, { label: "Other field" });
     await node.updateBlock(blockId, { body: "Shorter" });
     expect(isAskedBeforeLeaving()).toBe(true);
@@ -409,7 +404,6 @@ describe("closing the account", () => {
   it("sends held text before the data closes", async () => {
     void type(text);
     await destroyNucleumDatafn();
-
     expect(stored(blockId)?.body).toBe(text);
   });
 
@@ -419,12 +413,10 @@ describe("closing the account", () => {
     await pass(1_500);
     await destroyNucleumDatafn();
     expect(failedNotice()).toHaveLength(0);
-
     direct.server.intercept = undefined;
     direct.server.requests.length = 0;
     await openDirectDatafn("user-two");
     await pass(120_000);
-
     await dropped;
     expect(direct.server.mutations()).toHaveLength(0);
     expect(get(heldSavesState)).toBe("saved");
@@ -432,7 +424,6 @@ describe("closing the account", () => {
 });
 
 describe("a credential that changes before the app switches accounts", () => {
-  /** The service's own check: a change naming another account is refused. */
   function signInAs(signedIn: string) {
     direct.server.intercept = ({ endpoint, account }) =>
       endpoint === "mutation" && account !== null && account !== signedIn
@@ -447,7 +438,6 @@ describe("a credential that changes before the app switches accounts", () => {
       endpoint: "mutation",
       account: get(datafnRuntime)?.namespace
     });
-
     const record = { label: "Other" };
     await datafn.node.mutate({ operation: "merge", id: noteId, record } as never);
     expect(direct.server.requests.at(-1)?.account).toBeNull();
@@ -463,7 +453,6 @@ describe("a credential that changes before the app switches accounts", () => {
     expect(direct.server.mutations().every((save) => save.length === 2)).toBe(true);
     expect(stored(blockId)?.body).toBe("Old");
     expect(isAskedBeforeLeaving()).toBe(true);
-
     signInAs(first);
     await pass(60_000);
     expect(stored(blockId)?.body).toBe("Private text");
@@ -472,7 +461,6 @@ describe("a credential that changes before the app switches accounts", () => {
 });
 
 describe("an account that closes during a save", () => {
-  /** Signs out while a save is under way for longer than closing waits. */
   async function closeDuringSave() {
     await pass(1_500);
     expect(direct.server.mutations()).toHaveLength(1);
@@ -485,11 +473,9 @@ describe("an account that closes during a save", () => {
     const release = direct.server.holdNextSave(refuseOverRateLimit(5));
     void type("Private text").catch(() => undefined);
     await closeDuringSave();
-
     release();
     await pass(10);
     expect(failedNotice()).toHaveLength(0);
-
     await openDirectDatafn("user-two");
   });
 
@@ -499,7 +485,6 @@ describe("an account that closes during a save", () => {
     await closeDuringSave();
     await openDirectDatafn("user-two");
     direct.server.requests.length = 0;
-
     release();
     await pass(60_000);
     await dropped;
@@ -519,7 +504,6 @@ describe("typing with offline storage", () => {
     const local = new ActiveNodeStore(noteId);
     const change = { body: "Typed" };
     const typing = { isDebounced: true, debounceKey: "body" };
-
     expect(await local.updateBlock(blockId, change, typing)).toMatchObject({
       ok: true
     });

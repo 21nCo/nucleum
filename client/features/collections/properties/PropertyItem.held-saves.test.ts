@@ -75,7 +75,6 @@ describe("a property field", () => {
 
     field.input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     await pass(0);
-
     expect(test.server.mutations()).toHaveLength(1);
     expect(String(savedValue())).toBe(text);
   });
@@ -89,7 +88,6 @@ describe("a property field", () => {
     await field.type("Typed");
     leave(field);
     await pass(0);
-
     expect(savedValue()).toBe("Typed");
     window.dispatchEvent(new Event("pageshow"));
   });
@@ -101,7 +99,6 @@ describe("a property field", () => {
       await pass(200);
     }
     await pass(1_500);
-
     expect(test.server.mutations()).toHaveLength(1);
     expect(savedValue()).toBe("hello");
     field.input.blur();
@@ -117,7 +114,6 @@ describe("a property field", () => {
     await field.type("hello world");
     await field.store("hello");
     expect(field.input.value).toBe("hello world");
-
     await pass(1_500);
     await field.store("Old");
     expect(field.input.value).toBe("hello world");
@@ -144,7 +140,6 @@ describe("a property field", () => {
     await field.type("Typed");
     await pass(1_400);
     expect(onChange).not.toHaveBeenCalled();
-
     await pass(100);
     expect(onChange).toHaveBeenCalledTimes(1);
   });

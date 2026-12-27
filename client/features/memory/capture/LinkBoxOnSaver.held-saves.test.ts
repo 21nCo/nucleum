@@ -75,7 +75,6 @@ describe("a property of a note just saved from a paste or share", () => {
     await type("Newer");
     confirm();
     await pass(0);
-
     expect(savedValue()).toBe("Older");
     expect(saver.container.textContent).not.toContain("Property saved.");
     await pass(1_500);
@@ -90,7 +89,6 @@ describe("a property of a note just saved from a paste or share", () => {
     await type("Typed");
     expect(test.server.mutations()).toHaveLength(0);
     await pass(1_400);
-
     expect(test.server.mutations()).toHaveLength(1);
     expect(savedValue()).toBe("Typed");
   });

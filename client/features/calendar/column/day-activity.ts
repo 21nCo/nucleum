@@ -39,10 +39,7 @@ function resolveFields(resource: Resource, dateField: string) {
   return resource === Resource.event ? [...fields, "event"] : fields;
 }
 
-/**
- * The day as this device sees it. Without a zone the server cuts days in UTC,
- * which moves a local midnight onto the day before.
- */
+/** Sets the device's zone so the server starts the day at local midnight. */
 function resolveDayWindow(field: string, date: Date) {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
   return time.day(field, date, { timezone: timeZone });
@@ -72,11 +69,7 @@ function createReads(resources: Resource[], date: Date) {
   );
 }
 
-/**
- * A live list of what was created and deleted on a day. All resources are read
- * in one request, at most {@link PAGED_LIST_MAX_REQUEST_LIMIT} records each,
- * and read again when one of them changes in a way the list shows.
- */
+/** A live day-activity list with one batched request for all resources. */
 export function createDayActivitySignal(
   resources: Resource[],
   date: Date

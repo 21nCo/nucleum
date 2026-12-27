@@ -1,6 +1,7 @@
 import { get, writable, type Readable } from "svelte/store";
 import { compareObjects } from "@21n/shared-utils/obj.utils";
 import { logger } from "@nucleum/client/runtime/logging/logger";
+import { authClient } from "@nucleum/client/runtime/account/auth";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { sendForAccount } from "@nucleum/datafn/account-bound-saves";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
@@ -78,10 +79,7 @@ type HeldSave = {
 
 type SaveOutcome = { ok: true } | { ok: false; error: unknown };
 
-/**
- * `failing` lasts from a refused save until the server confirms a later one,
- * `refused` while an edit turned down for good may still be on screen.
- */
+/** `failing` means retry scheduled, `refused` means unsaved edits remain visible. */
 export type HeldSavesState = "saved" | "saving" | "failing" | "refused";
 
 const state = writable<HeldSavesState>("saved");
@@ -106,10 +104,7 @@ let isInstalled = false;
 /** For each read under way, the changes confirmed since it started. */
 const openReads = new Set<HeldSave[]>();
 
-/**
- * Whether changes are held here rather than by DataFn: without offline storage,
- * and until the changes held so far are saved.
- */
+/** Holds new edits in direct mode and keeps outstanding edits in order. */
 export function isHoldingSaves() {
   return (
     get(datafnRuntime)?.mode === "sync-direct" ||
@@ -122,14 +117,7 @@ function tableOf(resource: Resource): ReturnType<typeof datafn.table> {
   return resource === Resource.node ? datafn.node : datafn.table(resource);
 }
 
-/**
- * Saves a change of a note, title or property. Without offline storage DataFn
- * sends every change at once and drops the ones the server refuses, so here
- * they are held, combined with the other waiting changes into one request, and
- * sent again until the server confirms them. The promise settles then, or when
- * the server turns the change down for good. With offline storage DataFn does
- * all of this itself and the change goes straight to it.
- */
+/** Batches and retries direct-mode edits until confirmed or permanently refused. */
 export async function saveNoteMutation(
   resource: Resource,
   mutation: NoteMutation
@@ -147,10 +135,7 @@ export async function saveNoteMutations(
   return Promise.all(mutations.map((mutation) => hold(resource, mutation)));
 }
 
-/**
- * Sends the waiting changes now, such as when a note closes. While saves are
- * being refused they keep waiting for the next attempt.
- */
+/** Flushes waiting edits immediately without resetting an active retry delay. */
 export function flushHeldSaves() {
   if (isFailing()) return;
   requestSend();
@@ -163,13 +148,7 @@ export type HeldChanges = {
   unsavedBlocks(ids: string[]): Record<string, unknown>[];
 };
 
-/**
- * Reads notes with the waiting changes sent first, and gives `read` the ones
- * that may still be missing from the answer. Without them a note reopened
- * while its saves are refused would show, and then save, its older text. The
- * changes are looked up when they are applied, so an edit made or confirmed
- * while the read is under way wins over the older one it replaced.
- */
+/** Flushes before reading and overlays edits that may be newer than the response. */
 export async function readWithHeldChanges<T>(
   read: (held: HeldChanges) => Promise<T>
 ): Promise<T> {
@@ -240,10 +219,7 @@ function fieldsOf({ record, relations }: HeldMutation) {
   ];
 }
 
-/**
- * Stops asking before the page closes over edits of a record that were turned
- * down for good, once no editor shows them any more. Without `fields`, all.
- */
+/** Clears the leave warning for discarded or confirmed fields of a record. */
 export function forgetRefusedEdits(id: string, fields?: string[]) {
   refusedFields.forEach((key) => {
     const isForgotten = fields
@@ -252,6 +228,12 @@ export function forgetRefusedEdits(id: string, fields?: string[]) {
     if (isForgotten) refusedFields.delete(key);
   });
   publishState();
+}
+
+/** Whether the server refused any edits to these displayed records. */
+export function hasRefusedEdits(ids: string[]) {
+  const records = new Set(ids);
+  return [...refusedFields].some((key) => records.has(key.split("|")[0]));
 }
 
 function isFailing() {
@@ -290,12 +272,7 @@ function schedule(delay: number) {
   timer = setTimeout(requestSend, delay);
 }
 
-/**
- * Adds a newer save to a list, into the waiting save of the same record when
- * there is one, with the newer values winning. Saves of one record keep their
- * order around any change they cannot be folded into, such as a deletion.
- * Returns whether the list now holds other values than before.
- */
+/** Folds newer values into the last compatible save and reports any change. */
 function combine(list: HeldSave[], next: HeldSave) {
   for (let index = list.length - 1; index >= 0; index--) {
     const older = list[index];
@@ -356,11 +333,7 @@ function requestSend() {
   sending = sendPending();
 }
 
-/**
- * Sends everything that waits as one request. Only one request is under way at
- * a time, and changes it could not save go back under the newer ones, so an
- * earlier attempt never overwrites a later edit.
- */
+/** Sends one batch at a time and settles it only for the account that owns it. */
 async function sendPending() {
   clearTimeout(timer);
   isFlushRequested = false;
@@ -428,10 +401,7 @@ function settleBatch(batch: HeldSave[], outcomes: SaveOutcome[]) {
   publishState();
 }
 
-/**
- * An insert sent again after a lost answer may already be stored; it then only
- * needs the changes made since.
- */
+/** A retried insert may already have succeeded before its answer was lost. */
 function isAlreadyInserted(save: HeldSave, error: unknown) {
   const { code, path } = (error ?? {}) as { code?: unknown; path?: unknown };
   return (
@@ -463,12 +433,21 @@ function isAccountOpen(expected: string | undefined) {
   return get(datafnRuntime)?.namespace === expected;
 }
 
-/**
- * Sends changes as one request. When the server refuses them over their
- * content, each half is sent by itself, so that only the change at fault stays
- * unsaved; an error the server does not explain gets one more try as a whole
- * first. Nothing more is sent once the account the changes belong to closes.
- */
+/** DataFn uses the same request-level denial for missing sessions and permissions. */
+async function isSessionRefusal(error: unknown) {
+  const { code, message } = (error ?? {}) as Partial<Error> & { code?: string };
+  if (code !== "FORBIDDEN") return false;
+  if (message === "Authenticated session is required") return true;
+  if (message !== "Authorization denied") return false;
+  try {
+    const session = await (await authClient()).getSession();
+    return !session.ok || !session.data.session;
+  } catch {
+    return true;
+  }
+}
+
+/** Splits permanent refusals immediately and unknown refusals after one retry. */
 async function sendBatch(
   batch: HeldSave[],
   account: string | undefined
@@ -482,7 +461,7 @@ async function sendBatch(
         resolveOutcome(Array.isArray(result) ? result[index] : result)
       );
     } catch (refusal) {
-      error = refusal;
+      error = (await isSessionRefusal(refusal)) ? undefined : refusal;
     }
   }
   const isSplit =

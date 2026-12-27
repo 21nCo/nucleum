@@ -1,20 +1,14 @@
 import { writable } from "svelte/store";
 import type { NucleumDatafnRuntime } from "./datafn.store";
 
-/**
- * The open DataFn runtime, or null while none is. `datafn.store` sets it and
- * exports it to its own users.
- */
+/** The open DataFn runtime, set and re-exported by `datafn.store`. */
 export const datafnRuntime = writable<NucleumDatafnRuntime | null>(null);
 
 const BEFORE_CLOSE_LIMIT_MS = 3_000;
 
 const beforeCloseHandlers = new Set<() => Promise<void>>();
 
-/**
- * Registers work that must reach the server before the DataFn runtime closes,
- * such as on sign-out. Closing waits for it for a few seconds at most.
- */
+/** Registers work to finish before the DataFn runtime closes, with a time limit. */
 export function onBeforeDatafnClose(handler: () => Promise<void>) {
   beforeCloseHandlers.add(handler);
   return () => beforeCloseHandlers.delete(handler);
