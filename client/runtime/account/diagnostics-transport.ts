@@ -47,11 +47,13 @@ export async function sendDiagnosticReport({
       method: "POST",
       headers: { "content-type": "application/json" }
     };
+    const headers = await getRequestHeaders(request);
+    if (await determineIfOffline()) return "offline";
     const response = await fetch(
       `${resolveAccountBaseUrl(region).replace(/\/$/, "")}/support/diagnostics`,
       {
         ...request,
-        headers: await getRequestHeaders(request),
+        headers,
         credentials,
         redirect: "error",
         body: JSON.stringify(note?.trim() ? { ...submission, note } : submission),

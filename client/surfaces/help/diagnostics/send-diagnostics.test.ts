@@ -242,6 +242,28 @@ describe("Send diagnostic information", () => {
     expect(field.value).toBe("Fake note");
   });
 
+  it("keeps the note and sends nothing if offline mode starts during request preparation", async () => {
+    const readStorage = clientStorage.get.bind(clientStorage);
+    vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+      const value = await readStorage(key);
+      if (key === ClientStorageKey.REGION) {
+        await clientStorage.set(ClientStorageKey.OFFLINE_MODE, "true");
+      }
+      return value;
+    });
+    const { field, sendButton, type } = open();
+    await type("Fake note");
+    await fireEvent.click(sendButton);
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        "Unable to send diagnostic information while offline"
+      )
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(field.value).toBe("Fake note");
+  });
+
   it("does nothing on a second click while sending", async () => {
     let finish: (response: Response) => void = () => {};
     fetchMock.mockReturnValue(
