@@ -33,6 +33,10 @@ function useHarness(options: Parameters<typeof createAccountTestHarness>[0]) {
   handle = (request) => harness.app.fetch(request);
 }
 
+beforeEach(() => {
+  vi.stubEnv('AUTHFN_TOTP_ENROLLMENT_OPEN', 'true');
+});
+
 afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
@@ -293,6 +297,12 @@ describe('configured account TOTP', () => {
     vi.setSystemTime(Date.now() + 30_000);
     await completeTotpSignIn(challenge, secret, userId);
     expect(await sessionIds(userId)).toHaveLength(initialSessions.length + 1);
+  });
+
+  it('accepts a TOTP code from an existing enrollment while enrollment is restricted', async () => {
+    const { challenge, secret, userId } = await enroll();
+    vi.stubEnv('AUTHFN_TOTP_ENROLLMENT_OPEN', 'false');
+    await completeTotpSignIn(challenge, secret, userId);
   });
 
   it('locks TOTP across password challenges and accepts a valid code after lockout expires', async () => {

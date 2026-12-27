@@ -24,6 +24,7 @@ import type { SuperfunctionObservability } from "@superfunctions/observability";
 import { resolveAccountAuthNamespace } from "./auth/constants.js";
 import { sendAccountDebugLog } from "./debug-sink.js";
 import { createAccountAuthPlugins } from "./auth/plugins.js";
+import { mayEnrollAuthenticator } from "./auth/totp-enrollment.js";
 import { ACCOUNT_TOTP_KEY_REF } from "./auth/totp-key.js";
 import {
   createAccountCredentialPlacementIndex,
@@ -193,7 +194,8 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
-        encryptionKeyResolver: input.twoFactorKeyResolver
+        encryptionKeyResolver: input.twoFactorKeyResolver,
+        authorizeEnrollment: mayEnrollAuthenticator
       },
       nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
       ...(placementDirectory
