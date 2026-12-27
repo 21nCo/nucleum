@@ -14,7 +14,6 @@
     resolveProductResources,
     shiftResourceInArray
   } from "@nucleum/datafn/resource.utils";
-  import Switch from "@21n/ui/elements/toggle/Switch.svelte";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
@@ -109,26 +108,24 @@
       >
         {#each resources as resource, index (resource.id)}
           <div
-            class="flex items-center justify-between py-1 px-1 hover:bg-bgs2 rounded transition-colors"
+            class="flex items-center gap-2 py-1 px-1 hover:bg-bgs2 rounded transition-colors"
             draggable="true"
             data-index={index}
             data-id={resource.id}
             data-testid="leftnav-pin-resource"
           >
-            <div class="flex items-center gap-2">
-              <span
-                class="cursor-grab text-fgs3 flex items-center justify-center"
-              >
-                <Icon icon="rearrange" size={Size.sm} />
-              </span>
-              <span class="text-fgs2">{resource.name}</span>
-            </div>
-            <Switch
-              on={resource.isPinned}
+            <span
+              class="cursor-grab text-fgs3 flex items-center justify-center"
+            >
+              <Icon icon="rearrange" size={Size.sm} />
+            </span>
+            <SwitchInput
+              label={{ label: resource.name }}
+              isExpanded={true}
+              checked={resource.isPinned}
               size={Size.sm}
-              ariaLabel={resource.name}
-              onChange={() => {
-                resource.isPinned = !resource.isPinned;
+              onChange={(event) => {
+                resource.isPinned = event.detail;
                 persistChanges();
               }}
             />

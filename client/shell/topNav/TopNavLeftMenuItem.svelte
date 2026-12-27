@@ -7,6 +7,7 @@
 
   import { hoverable } from "@21n/ui/actions/hover.action";
   import { popover } from "@21n/ui/actions/popover.action";
+  import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
   import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
@@ -184,7 +185,8 @@
         role="menu"
         aria-label={`${accessibleLabel} opening`}
         data-testid="quick-action-opening-menu"
-        class="absolute right-0 top-full mt-1 z-raised-toast w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
+        class="absolute right-0 top-full mt-1 w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
+        style:z-index={POPOVER_Z_INDEX}
       >
         {#each openingOptions as option (option.mode)}
           <UnstyledButton

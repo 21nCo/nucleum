@@ -7,8 +7,7 @@
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
-  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
-  import { InputStyle } from "@21n/ui/elements/input/input.type";
+  import TextSearchInput from "@21n/ui/compositions/search/TextSearchInput.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -17,7 +16,7 @@
   import { resolveNavigatorLayer } from "@nucleum/shell/navigator/navigator-layer";
 
   const query = navigatorSearch.query;
-  let inputRef = $state<TextInput | undefined>(undefined);
+  let inputRef = $state<TextSearchInput | undefined>(undefined);
   const initialFocusRequests = get(navigatorFocusRequests);
 
   onMount(() => {
@@ -36,20 +35,15 @@
   class="flex items-center w-full h-full gap-2 pl-3 pr-2 text-b3 focus-within:shadow-[inset_0_-2px_0_0_rgb(var(--colors-aps1))] app-framed:h-10 app-framed:pr-1 app-framed:bg-bgs3 app-framed:rounded-[var(--app-control-radius)] app-framed:focus-within:shadow-none"
 >
   <Icon icon="search" size={Size.sm} class="shrink-0 stroke-fgs3" />
-  <div
-    class="flex-1 min-w-0 h-full text-fgs1 [&>div]:h-full [&_input]:h-full [&_input]:placeholder:text-fgs3"
-  >
-    <TextInput
+  <div class="flex-1 min-w-0 h-full">
+    <TextSearchInput
       bind:this={inputRef}
       bind:value={$query}
-      style={InputStyle.PLAIN}
-      height="h-full"
+      isFieldOnly={true}
       placeholder="Search or jump to..."
       ariaLabel="Search the navigator"
       testId="navigator-search-input"
-      isKeepFocusOnEscape={true}
-      isPreventKeyboardToolbar={true}
-      onKeydown={({ detail: { event } }) => {
+      onKeydown={(event) => {
         if (navigatorSearch.keydown(event)) event.stopPropagation();
       }}
     />

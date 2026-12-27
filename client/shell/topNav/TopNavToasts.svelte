@@ -7,6 +7,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
   import ToastNotificationContent from "@nucleum/shell/notifications/ToastNotificationContent.svelte";
+  import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
@@ -156,11 +157,12 @@
   {#if isListOpen}
     <div
       class={cn(
-        "absolute top-full mt-1 z-raised-toast w-96 max-h-96 overflow-auto flex flex-col gap-1 p-2 rounded-md border border-brs3 bg-bgs1 shadow-lg",
+        "absolute top-full mt-1 w-96 max-h-96 overflow-auto flex flex-col gap-1 p-2 rounded-md border border-brs3 bg-bgs1 shadow-lg",
         isRaised
           ? "left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)]"
           : "right-0"
       )}
+      style:z-index={POPOVER_Z_INDEX}
       data-testid="top-bar-toast-list"
     >
       {#each [...$toasts].reverse() as toast (toast.id)}

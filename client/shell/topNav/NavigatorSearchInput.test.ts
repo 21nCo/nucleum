@@ -27,6 +27,21 @@ describe("NavigatorSearchInput", () => {
     expect(get(navigatorSearch.query)).toBe("plan");
   });
 
+  it("is a standalone field whose native events reach its ancestors", async () => {
+    const input = await renderFocusedInput();
+    expect(input.closest("button")).toBeNull();
+    const seen: string[] = [];
+    const types = ["keyup", "input", "change", "paste"];
+    const record = (event: Event) => seen.push(event.type);
+    types.forEach((type) => document.body.addEventListener(type, record));
+    await fireEvent.keyUp(input, { key: "a" });
+    await fireEvent.input(input, { target: { value: "a" } });
+    await fireEvent.change(input);
+    await fireEvent.paste(input);
+    types.forEach((type) => document.body.removeEventListener(type, record));
+    expect(seen).toEqual(types);
+  });
+
   it("keeps focus after Escape, so a second Escape reaches the navigator", async () => {
     const onKey = vi.fn((_event: KeyboardEvent) => true);
     const release = navigatorSearch.handleKeys(onKey);
