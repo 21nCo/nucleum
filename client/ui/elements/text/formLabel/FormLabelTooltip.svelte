@@ -11,11 +11,11 @@
     let {
     info,
     icon = "info",
-    label = undefined
+    label = "More information"
   }: {
     info: InputLabelInfoToolTip;
     icon?: string;
-    /** Accessible name of the icon-only button. */
+    /** Accessible name of the icon-only button, such as "About Quick Focus". */
     label?: string;
   } = $props();
 

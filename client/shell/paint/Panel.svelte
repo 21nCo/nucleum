@@ -164,7 +164,7 @@
               <div class="flex items-center px-1">
                 <FormLabelTooltip
                   {info}
-                  label={title ? `About ${title}` : "More information"}
+                  label={title ? `About ${title}` : undefined}
                 />
               </div>
             {/if}
