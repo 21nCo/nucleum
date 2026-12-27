@@ -330,6 +330,37 @@ describe("signup benefits retry", () => {
     expect(await marks()).toEqual([]);
   });
 
+  it.each([
+    { name: "leaves neither the account nor its mark", failMark: false },
+    { name: "removes the account and reports a mark that cannot be removed", failMark: true }
+  ])("$name when a step after the creation of the account fails the signup", async ({ failMark }) => {
+    const store = harness.regionLookupStore;
+    const setIfAbsent = store.setIfAbsent.bind(store);
+    let marksBeforeFailure = 0;
+    vi.spyOn(store, "setIfAbsent").mockImplementation(async (input) => {
+      if (!input.key.startsWith("authfn:placement:")) return setIfAbsent(input);
+      marksBeforeFailure = (await marks()).length;
+      throw failure;
+    });
+    if (failMark) {
+      const deleteMany = harness.database.deleteMany.bind(harness.database);
+      vi.spyOn(harness.database, "deleteMany").mockImplementation((params) =>
+        params.model === "widget_tokens" ? Promise.reject(failure) : deleteMany(params));
+    }
+    const response = await postJson((request) => app.request(request), "/auth/sign-up/password", {}, {
+      email, password, sessionMode: "bearer"
+    });
+    expect(response.ok).toBe(false);
+    expect(marksBeforeFailure).toBe(1);
+    expect(await harness.database.findMany(users)).toEqual([]);
+    expect(await marks()).toHaveLength(failMark ? 1 : 0);
+    const events = harness.authEvents();
+    expect(events.filter(({ type }) => type === "authfn.password.signup.rollback_failed")).toEqual([]);
+    const reports = events.filter(({ metadata }) => metadata?.operation === "widget_tokens.delete");
+    expect(reports).toHaveLength(failMark ? 1 : 0);
+    expect(JSON.stringify(reports)).not.toContain(email);
+  });
+
   it("keeps the mark when the owner of the email claims the account", async () => {
     await signUpWaiting();
     await failNext("trial");

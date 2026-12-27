@@ -3,6 +3,7 @@ import {
   AuthFnSessionRevokedError,
   AuthFnUnauthenticatedError,
   AuthFnValidationError,
+  type AuthFnEvent,
   type AuthFnPlugin,
   type AuthFnPluginRuntimeContext,
   type AuthFnServer,
@@ -14,6 +15,7 @@ import { isAuthFnUserDisabled } from 'authfn/core/users';
 import type { GrantSignupBenefits } from '../billing/signup-benefits.js';
 import { authenticateAccountMutation } from './request-auth.js';
 import type { Adapter } from '@superfunctions/db';
+import type { SuperfunctionObservability } from '@superfunctions/observability';
 import { createAuthFnRouteMeta } from 'authfn/http/router';
 import { jsonSuccess } from 'authfn/http/envelopes';
 
@@ -277,15 +279,22 @@ export interface SignupMarksInput {
   regionId: string;
   /** Whether billing is switched on; without it, no account is marked. */
   isBillingEnabled?: () => Promise<boolean>;
+  /** Gets an event when the mark of a removed user could not be removed. */
+  observability?: SuperfunctionObservability<AuthFnEvent>;
 }
 
 /**
  * The account database for AuthFn. It stores a new user together with the mark that the user waits for
- * the signup benefits. It also notes on the one-time code of a native social sign-in, in the insert that
+ * the signup benefits, and removes that mark after the user when AuthFn undoes a failed signup, which
+ * runs no account deletion hook. A mark that cannot be removed is reported and does not count as a
+ * failed removal of the user. It also notes on the one-time code of a native social sign-in, in the insert that
  * stores the code, that the code belongs to a signup, and recognizes that code when it is exchanged.
  */
-export function withSignupMarks(database: Adapter, { regionId, isBillingEnabled }: SignupMarksInput): Adapter {
-  const overrides: Pick<Adapter, 'create' | 'upsert' | 'findOne'> = {
+export function withSignupMarks(
+  database: Adapter,
+  { regionId, isBillingEnabled, observability }: SignupMarksInput
+): Adapter {
+  const overrides: Pick<Adapter, 'create' | 'delete' | 'upsert' | 'findOne'> = {
     create: async <T>(params: Parameters<Adapter['create']>[0]): Promise<T> => {
       if (params.model !== 'users' || !(await isBillingEnabled?.())) return database.create<T>(params);
       const userId = String((params.data as { id: unknown }).id);
@@ -310,6 +319,29 @@ export function withSignupMarks(database: Adapter, { regionId, isBillingEnabled 
         return user;
       });
     },
+    delete: async (params) => {
+      await database.delete(params);
+      const userId = params.model === 'users' ? readOnlyId(params.where) : undefined;
+      if (userId === undefined) return;
+      try {
+        await database.deleteMany(signupMark(params, userId));
+      } catch (error) {
+        await observability?.events.emit({
+          domain: 'authfn',
+          type: 'authfn.plugin.failed',
+          requestId: requestId(currentRequest.getStore()),
+          actorId: userId,
+          userId,
+          regionId,
+          pluginName: 'nucleusLifecycle',
+          outcome: 'observed',
+          metadata: {
+            operation: `${SIGNUP_MARK_MODEL}.delete`,
+            reason: error instanceof Error ? error.name : 'UnknownError'
+          }
+        });
+      }
+    },
     upsert: <T>(params: Parameters<Adapter['upsert']>[0]): Promise<T> => {
       const request = currentRequest.getStore();
       if (!isHandoff(params.model, params.create) || !request || !signupRequests.has(request)) {
@@ -333,6 +365,14 @@ export function withSignupMarks(database: Adapter, { regionId, isBillingEnabled 
       return typeof value === 'function' ? value.bind(target) : value;
     }
   });
+}
+
+/** The ID in a condition that selects exactly one row by its ID. */
+function readOnlyId(where: Parameters<Adapter['delete']>[0]['where']): string | undefined {
+  const [clause] = where;
+  return where.length === 1 && clause?.field === 'id' && clause.operator === 'eq' && typeof clause.value === 'string'
+    ? clause.value
+    : undefined;
 }
 
 function isHandoff(model: string, row: unknown): row is { state_id: string; nonce?: unknown } {
