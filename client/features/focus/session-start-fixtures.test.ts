@@ -224,6 +224,7 @@ describe("a start by the tool while the app still shows a finished session", () 
     saved = [];
     vi.spyOn(focusItemsStore, "modify").mockImplementation(async (next) => {
       focusItemsStore.loader({ ...focusItemsStore.get(), ...next });
+      return undefined;
     });
     vi.spyOn(sessionStore, "finishFocus").mockImplementation(async (params) => {
       saved.push(
