@@ -205,4 +205,35 @@ describe("ResourceIdentityPopover collection search", () => {
       "Old team"
     );
   });
+
+  it("moves through the choices with the arrow keys, starts over on typing and creates on Enter", async () => {
+    const onLink = vi.fn(async () => undefined);
+    const onCreateCollection = vi.fn(async () => ({ id: "collection:new" }));
+    const view = await openSearch("Old");
+    await view.rerender({ onLink, onCreateCollection });
+    mocks.recent.at(-1)!.resolve([]);
+    answerSearch(OLD);
+    await settle();
+    const field = view.getByTestId("resource-identity-search");
+    const highlighted = () =>
+      document.getElementById(field.getAttribute("aria-activedescendant")!)
+        ?.dataset.testid;
+    expect(highlighted()).toBe("resource-identity-choice");
+    await fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(highlighted()).toBe("resource-identity-create");
+
+    await fireEvent.input(field, { target: { value: "Old t" } });
+    answerSearch(OLD);
+    await settle();
+    expect(highlighted()).toBe("resource-identity-choice");
+
+    await fireEvent.keyDown(field, { key: "ArrowUp" });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    expect(onCreateCollection).toHaveBeenCalledWith("Old t", Resource.node);
+    expect(onLink).toHaveBeenCalledWith("collection:new");
+    expect(document.activeElement).toBe(
+      view.getByTestId("resource-identity-add")
+    );
+  });
 });

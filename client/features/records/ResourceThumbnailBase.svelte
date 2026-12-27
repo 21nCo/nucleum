@@ -12,6 +12,7 @@
   } from "@nucleum/datafn/resource.utils";
   import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
   import Check from "@21n/ui/icons/Check.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
@@ -173,7 +174,7 @@
 >
   {@render children?.()}
   {#if isSelected || hasSelection}
-    <button
+    <UnstyledButton
       aria-label={isSelected
         ? `Deselect ${item.label || "resource"}`
         : `Select ${item.label || "resource"}`}
@@ -200,7 +201,7 @@
           }}
         />
       {/if}
-    </button>
+    </UnstyledButton>
   {/if}
   {#if shouldRenderContextMenu}
     <ResourceThumbnailContextMenu

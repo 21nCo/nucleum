@@ -2,6 +2,9 @@
   import { onMount, tick, untrack } from "svelte";
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -63,7 +66,7 @@
   let isLoading = $state(false);
   let isBusy = $state(false);
   let activeIndex = $state(0);
-  let input = $state<HTMLInputElement | undefined>();
+  let input = $state<TextInput | undefined>();
   let addButton = $state<HTMLButtonElement | undefined>();
   /** Id of the choices list; each choice's id adds its index. */
   const listId = `resource-identity-list-${generateSimpleRandomId()}`;
@@ -229,7 +232,7 @@
     else if (choices.createLabel) void create(choices.createLabel);
   }
 
-  function onkeydown(event: KeyboardEvent) {
+  function onKeydown({ detail: event }: CustomEvent<KeyboardEvent>) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       activeIndex = (activeIndex + 1) % Math.max(rowCount, 1);
@@ -274,21 +277,23 @@
   {#if isAdding}
     <div class="flex items-center gap-2 px-2 h-9 rounded-lg bg-bgs2">
       <Icon icon="search" size={Size.sm} class="shrink-0 text-fgs3" />
-      <input
-        bind:this={input}
-        bind:value={query}
-        {onkeydown}
-        oninput={() => (activeIndex = 0)}
-        class="flex-1 min-w-0 bg-transparent text-b1 text-fgs1 placeholder:text-fgs3 outline-none"
-        placeholder="Find or create a collection"
-        aria-label="Find or create a collection"
-        role="combobox"
-        aria-expanded="true"
-        aria-autocomplete="list"
-        aria-controls={listId}
-        aria-activedescendant={rowCount > 0 ? `${listId}-${activeIndex}` : undefined}
-        data-testid="resource-identity-search"
-      />
+      <div class="flex-1 min-w-0 text-fgs1 [&_input]:placeholder:text-fgs3">
+        <TextInput
+          bind:this={input}
+          bind:value={query}
+          style={InputStyle.PLAIN}
+          placeholder="Find or create a collection"
+          ariaLabel="Find or create a collection"
+          combobox={{
+            listId,
+            activeId: rowCount > 0 ? `${listId}-${activeIndex}` : undefined
+          }}
+          isPreventKeyboardToolbar={true}
+          testId="resource-identity-search"
+          {onKeydown}
+          onInput={() => (activeIndex = 0)}
+        />
+      </div>
     </div>
     <div
       class="flex flex-col gap-0.5 max-h-64 overflow-y-auto pt-1"
@@ -297,7 +302,7 @@
       aria-label="Collections"
     >
       {#each choices.matches as collection, index (collection.id.toString())}
-        <button
+        <UnstyledButton
           type="button"
           role="option"
           id={`${listId}-${index}`}
@@ -312,11 +317,11 @@
         >
           <IdentityAvatar {collection} />
           <span class="truncate">{collection.label || "Untitled"}</span>
-        </button>
+        </UnstyledButton>
       {/each}
       {#if choices.createLabel}
         {@const index = choices.matches.length}
-        <button
+        <UnstyledButton
           type="button"
           role="option"
           id={`${listId}-${index}`}
@@ -334,7 +339,7 @@
             ><Icon icon="plus" size={Size.xs} /></span
           >
           <span class="truncate">Create “{choices.createLabel}”</span>
-        </button>
+        </UnstyledButton>
       {/if}
       {#if isSearchFailed}
         <div
@@ -342,10 +347,10 @@
           data-testid="resource-identity-search-failed"
         >
           <span>Could not look up collections</span>
-          <button
+          <UnstyledButton
             type="button"
             class="px-2 py-0.5 rounded-md text-fgs1 hover:bg-bgs2"
-            onclick={retrySearch}>Retry</button
+            onclick={retrySearch}>Retry</UnstyledButton
           >
         </div>
       {:else if isNameUndecided}
@@ -369,7 +374,7 @@
     </div>
     {#each collections as collection (collection.id.toString())}
       <div class="group flex items-center gap-1 rounded-lg hover:bg-bgs2">
-        <button
+        <UnstyledButton
           type="button"
           class="flex flex-1 min-w-0 items-center gap-2.5 px-2 py-1.5 text-left text-b1 text-fgs1"
           data-testid="resource-identity-collection"
@@ -382,9 +387,9 @@
         >
           <IdentityAvatar {collection} />
           <span class="truncate">{collection.label || "Untitled"}</span>
-        </button>
+        </UnstyledButton>
         {#if !isReadOnly}
-          <button
+          <UnstyledButton
             type="button"
             class="flex items-center justify-center w-7 h-7 mr-1 rounded-md text-fgs3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-bgs3 hover:text-fgs1"
             aria-label={`Remove from ${collection.label || "Untitled"}`}
@@ -395,13 +400,13 @@
             }}
           >
             <Icon icon="close" size={Size.sm} />
-          </button>
+          </UnstyledButton>
         {/if}
       </div>
     {/each}
     {#if !isReadOnly}
-      <button
-        bind:this={addButton}
+      <UnstyledButton
+        bind:ref={addButton}
         type="button"
         class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs2 hover:bg-bgs2 hover:text-fgs1"
         data-testid="resource-identity-add"
@@ -415,10 +420,10 @@
           ><Icon icon="plus" size={Size.xs} /></span
         >
         Add to collection…
-      </button>
+      </UnstyledButton>
     {/if}
     <div class="h-px my-1 mx-1 bg-brs2"></div>
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left text-b1 text-fgs1 hover:bg-bgs2"
       data-testid="resource-identity-type"
@@ -434,6 +439,6 @@
       >
       <span class="flex-1 truncate">{typeLabel}</span>
       <span class="text-b3 text-fgs3">All in Library</span>
-    </button>
+    </UnstyledButton>
   {/if}
 </div>

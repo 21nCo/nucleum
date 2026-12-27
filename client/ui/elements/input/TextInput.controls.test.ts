@@ -50,4 +50,26 @@ describe("TextInput controls", () => {
       true
     );
   });
+
+  it("is a combobox of the caller's list only when asked", async () => {
+    const { rerender } = render(TextInput, {
+      value: "Dra",
+      ariaLabel: "Find a draft",
+      combobox: { listId: "drafts", activeId: "drafts-1" }
+    });
+
+    const field = screen.getByRole("combobox", { name: "Find a draft" });
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+    expect(field.getAttribute("aria-controls")).toBe("drafts");
+    expect(field.getAttribute("aria-activedescendant")).toBe("drafts-1");
+
+    await rerender({ combobox: undefined });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(
+      screen
+        .getByRole("textbox", { name: "Find a draft" })
+        .hasAttribute("aria-expanded")
+    ).toBe(false);
+  });
 });
