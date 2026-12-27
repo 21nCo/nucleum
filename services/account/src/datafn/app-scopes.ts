@@ -352,14 +352,14 @@ function createSharedVisibility(store: AppScopeStore): SharedVisibility {
  * index `record_links_text_tags_idx`, which must name the same bounds. The
  * memory adapter compares as JavaScript does, where the upper bound reads as a
  * backslash: the character after the `[` that opens a list. The few other
- * values inside the range are dropped here.
+ * values inside the range change no result. Rows are returned as read, because
+ * the Postgres driver may already have decoded the text into its array.
  */
-async function readTextTagLinks(store: AppScopeStore, policy: LinkTagPolicy): Promise<Record<string, unknown>[]> {
-  const links = await store.findMany(policy.joinTable, [
+function readTextTagLinks(store: AppScopeStore, policy: LinkTagPolicy): Promise<Record<string, unknown>[]> {
+  return store.findMany(policy.joinTable, [
     { field: policy.tagsField, operator: 'gte', value: '' },
     { field: policy.tagsField, operator: 'lt', value: ['\\'] }
   ]);
-  return links.filter((link) => typeof link[policy.tagsField] === 'string');
 }
 
 /**
