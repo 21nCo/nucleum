@@ -124,6 +124,7 @@
   }
 
   function hide() {
+    searchResultsPopover?.cancelLateResults();
     popoverRef?.hidePopover();
     emitHide();
   }

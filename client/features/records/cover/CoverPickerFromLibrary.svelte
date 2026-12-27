@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Resource } from "@nucleum/datafn/resource.enum";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { requireRecordRenderer } from "@nucleum/shared-state/resources/record-renderer";
   const Records = requireRecordRenderer();
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
@@ -24,24 +24,27 @@
   let isLoading = $state(true);
   let searchQuery = $state("");
   let imageNodes = $state.raw<any[]>([]);
-  let latestRequest = 0;
+  let lateResultsController: AbortController | undefined;
   onMount(refresh);
+  onDestroy(() => lateResultsController?.abort());
 
   /** Shows the images of the latest request, unless the input changed since. */
   async function refresh() {
-    const request = ++latestRequest;
+    lateResultsController?.abort();
+    const controller = new AbortController();
+    lateResultsController = controller;
     isLoading = true;
     const nodes = await queryImageNodes(() => {
-      if (request === latestRequest) imageNodes = resolveRecentImages();
-    });
-    if (request !== latestRequest) return;
+      if (!controller.signal.aborted) imageNodes = resolveRecentImages();
+    }, controller.signal);
+    if (controller.signal.aborted) return;
     imageNodes = nodes;
     isLoading = false;
   }
 
   /** Shows the loading state until the images for the new input arrive. */
   function onInput() {
-    latestRequest++;
+    lateResultsController?.abort();
     isLoading = true;
   }
 
@@ -51,7 +54,7 @@
       .filter((node) => node.contentType === NodeType.IMAGE);
   }
 
-  async function queryImageNodes(onLateRecents: () => void) {
+  async function queryImageNodes(onLateRecents: () => void, signal: AbortSignal) {
     try {
       if (searchQuery) {
         const result = await datafn.search({
@@ -71,7 +74,7 @@
           .map((entry: any) => entry.data)
           .filter(activeResourceFilter);
       } else {
-        await recentsStore.ensureLoaded(onLateRecents);
+        await recentsStore.ensureLoaded(onLateRecents, signal);
         return resolveRecentImages();
       }
     } catch (error) {

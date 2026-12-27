@@ -89,3 +89,28 @@ it("shows late results of the shown input, keeps the selection and ignores older
   await tick();
   expect(isShown("late")).toBe(false);
 });
+
+it("ignores Enter while results load or after a late answer drops the highlight", async () => {
+  let showLate: (results: Result[]) => void = () => {};
+  let finish: (results: Result[]) => void = () => {};
+  const searchCallback = vi.fn((_: string, __: unknown, onLateResults: typeof showLate) => {
+    showLate = onLateResults;
+    return new Promise<Result[]>((resolve) => { finish = resolve; });
+  });
+  const callback = vi.fn();
+  const action = { searchActionParams: { searchCallback, callback } } as unknown as IAction;
+  const { component } = render(SearchActionResults, { action });
+  await waitFor(() => expect(searchCallback).toHaveBeenCalledOnce(), { timeout: 2000 });
+  await expect(component.select()).resolves.toBeUndefined();
+  finish([{ id: "node:first", label: "First choice" }]);
+  await screen.findAllByText("First choice");
+  const replacement = { id: "node:replacement", label: "Replacement choice" };
+  showLate([]);
+  component.moveSelection("down");
+  showLate([replacement]);
+  await component.select();
+  expect(callback).not.toHaveBeenCalled();
+  component.moveSelection("down");
+  await component.select();
+  expect(callback).toHaveBeenCalledWith(replacement, undefined);
+});

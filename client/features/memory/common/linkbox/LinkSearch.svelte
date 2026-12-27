@@ -111,7 +111,8 @@
 
   function onsearch(
     searchQuery: string,
-    onLateResults?: (results: any[]) => void
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
   ) {
     let query = searchQuery;
     let resource = isCollectionsLane
@@ -139,7 +140,8 @@
               ? [Resource.node]
               : undefined
       },
-      onLateResults
+      onLateResults,
+      signal
     );
   }
 

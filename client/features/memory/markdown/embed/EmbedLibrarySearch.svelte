@@ -21,7 +21,8 @@
 
   function searchCallback(
     searchQuery: string,
-    onLateResults?: (results: any[]) => void
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
   ) {
     return queryLinkingSearchResults(
       searchQuery,
@@ -38,7 +39,8 @@
             ? subType
             : undefined
       },
-      onLateResults
+      onLateResults,
+      signal
     );
   }
   const label = $derived(subType ? enumToString(subType) + "s" : "");

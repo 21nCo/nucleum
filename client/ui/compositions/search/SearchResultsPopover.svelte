@@ -69,8 +69,8 @@
     id?: string;
     isPreventAutoSelectZeroIndex?: boolean;
     /**
-     * Gives the search callback a second argument, a function that replaces the
-     * results while they are still shown for the same input.
+     * Gives the search callback a function to replace late results and a
+     * signal that aborts when the input or the popover is retired.
      */
     hasLateResults?: boolean;
   } = $props();
@@ -81,9 +81,11 @@
     event: KeyboardEvent;
   }
   let results = $state<SearchItem[]>([]);
-  let selectedIndex = $state(resolveDefaultIndexSelection());
-  let currentValue = $state("");
+  let selectedIndex = $state<number | undefined>(resolveDefaultIndexSelection());
+  let currentValue = $state<string>();
   let isSearchInProgress = $state(false);
+  let isSearchQueued = false;
+  let lateResultsController: AbortController | undefined;
   let searchGeneration = 0;
   const pendingSearchCancels = new Set<() => void>();
 
@@ -98,6 +100,12 @@
 
   export function resetSelectedIndex() {
     selectedIndex = resolveDefaultIndexSelection();
+  }
+
+  /** Retires late results when the owning input hides the popover. */
+  export function cancelLateResults() {
+    lateResultsController?.abort();
+    lateResultsController = undefined;
   }
 
   function resolveDefaultIndexSelection() {
@@ -123,9 +131,11 @@
   }
   function resetSearch() {
     searchGeneration += 1;
+    isSearchQueued = false;
+    currentValue = undefined;
     isSearchInProgress = false;
     results = [];
-    selectedIndex = resolveDefaultIndexSelection();
+    resetSelectedIndex();
     hide();
   }
 
@@ -181,6 +191,8 @@
     );
     return () => {
       searchGeneration += 1;
+      debouncedSearch.cancel();
+      cancelLateResults();
       pendingSearchCancels.forEach((cancel) => cancel());
       pendingSearchCancels.clear();
       window.removeEventListener(
@@ -196,14 +208,17 @@
 
   export function keydown(event: KeyboardEvent) {
     logger.log({ at: "SearchResultsPopover - keydown", event });
+    if (selectedIndex === undefined && results.length === 0 &&
+        (event.key === KeyboardKey.ARROW_DOWN || event.key === KeyboardKey.ARROW_UP))
+      return event.preventDefault();
     if (event.key === KeyboardKey.ARROW_DOWN) {
-      selectedIndex = Math.min(selectedIndex + 1);
+      selectedIndex = (selectedIndex ?? -1) + 1;
       if (selectedIndex === results?.length) {
         selectedIndex = 0;
       }
       event.preventDefault();
     } else if (event.key === KeyboardKey.ARROW_UP) {
-      selectedIndex = Math.max(selectedIndex - 1, -1);
+      selectedIndex = Math.max((selectedIndex ?? 0) - 1, -1);
       if (selectedIndex === -1) {
         const count = results?.length ?? 0;
         selectedIndex = count > 0 ? count - 1 : -1;
@@ -240,14 +255,14 @@
         onBlur(blurEvent);
       }
     } else if (event.key === KeyboardKey.BACKSPACE) {
-      currentValue = value;
       queueSearch(value);
     } else if (event.key === KeyboardKey.ENTER) {
+      if (selectedIndex === undefined) return;
       if (results && results.length > 0) {
         onSearchResultSelection(results[selectedIndex]);
       } else {
         const emptyEnterEvent = new CustomEvent("empty-enter", {
-          detail: { event, value, isSearchInProgress }
+          detail: { event, value, isSearchInProgress: isSearchInProgress || isSearchQueued }
         });
         if (typeof onEmptyEnter === "function") {
           onEmptyEnter(emptyEnterEvent);
@@ -257,7 +272,6 @@
       event.key !== KeyboardKey.ARROW_DOWN &&
       event.key !== KeyboardKey.ARROW_UP
     ) {
-      currentValue = value;
       queueSearch(value);
     }
   }
@@ -268,16 +282,24 @@
   }, 500);
 
   export function queueSearch(newValue?: string) {
+    const nextValue = newValue ?? value;
+    if (hasLateResults && currentValue === nextValue) return;
+    cancelLateResults();
+    selectedIndex ??= resolveDefaultIndexSelection();
+    isSearchQueued = true;
     const generation = ++searchGeneration;
-    currentValue = newValue ?? value;
-    debouncedSearch(currentValue, generation);
+    currentValue = nextValue;
+    debouncedSearch(nextValue, generation);
   }
 
   export async function search(newValue?: string) {
+    cancelLateResults();
+    isSearchQueued = false;
     const val = newValue ?? value;
+    currentValue = val;
     const generation = ++searchGeneration;
     isSearchInProgress = true;
-    selectedIndex = resolveDefaultIndexSelection();
+    resetSelectedIndex();
     results = [];
     if (!val && isPreventDefaultResults) {
       results = [];
@@ -286,11 +308,15 @@
       return;
     }
     if (searchCallback) {
+      const controller = hasLateResults ? new AbortController() : undefined;
+      lateResultsController = controller;
       try {
-        const request = hasLateResults
+        const request = controller
           ? searchCallback(val, (lateResults: SearchItem[]) => {
-              if (generation === searchGeneration) showLateResults(lateResults);
-            })
+              if (!controller.signal.aborted && generation === searchGeneration) {
+                showLateResults(lateResults);
+              }
+            }, controller.signal)
           : searchCallback(val);
         const result = await settleSearch(request);
         if (generation !== searchGeneration) return;
@@ -299,6 +325,7 @@
           show();
         }
       } catch (error) {
+        controller?.abort();
         if (generation !== searchGeneration) return;
         logger.error({
           at: "SearchResultsPopover.search",
@@ -335,10 +362,12 @@
 
   /** Replaces the shown results and keeps the selected one selected. */
   function showLateResults(lateResults: SearchItem[]) {
-    const selectedId = results[selectedIndex]?.id;
-    const index = lateResults.findIndex((item) => item.id === selectedId);
+    const selectedId = selectedIndex === undefined ? undefined : results[selectedIndex]?.id;
     results = lateResults;
-    selectedIndex = index === -1 ? resolveDefaultIndexSelection() : index;
+    if (selectedId != null) {
+      const index = lateResults.findIndex((item) => item.id === selectedId);
+      selectedIndex = index === -1 ? undefined : index;
+    }
   }
 
   /**
@@ -373,6 +402,7 @@
   }
 
   function hide() {
+    cancelLateResults();
     const hideEvent = new CustomEvent<void>("hide");
     if (typeof onHide === "function") {
       onHide(hideEvent);

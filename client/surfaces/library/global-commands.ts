@@ -110,7 +110,8 @@ export const libraryCommands = {
       searchCallback: async (
         query: string,
         componentParams?: any,
-        onLateResults?: (results: any[]) => void
+        onLateResults?: (results: any[]) => void,
+        signal?: AbortSignal
       ) => {
         const resource = componentParams?.resource ?? Resource.node;
         if (isValidString(query)) {
@@ -128,8 +129,9 @@ export const libraryCommands = {
           );
         } else {
           const resolveItems = () => recentsStore.resolve({ type: resource });
-          await recentsStore.ensureLoaded(() =>
-            onLateResults?.(resolveItems())
+          await recentsStore.ensureLoaded(
+            onLateResults && (() => onLateResults(resolveItems())),
+            signal
           );
           return resolveItems();
         }
@@ -186,7 +188,8 @@ export const libraryCommands = {
       searchCallback: async (
         search: string,
         componentParams?: any,
-        onLateResults?: (results: any[]) => void
+        onLateResults?: (results: any[]) => void,
+        signal?: AbortSignal
       ) => {
         const collectionResource = componentParams?.items?.[0]
           ? [determineResourceType(componentParams.items[0])]
@@ -198,7 +201,8 @@ export const libraryCommands = {
             collectionResource:
               componentParams?.collectionResource ?? collectionResource
           },
-          onLateResults
+          onLateResults,
+          signal
         );
       },
       placeholder: (componentParams?: any) => {

@@ -31,6 +31,7 @@ type RecentsStorage = NonNullable<NucleumDatafnRuntime["storage"]>;
 
 /** Query rows of every resource that was read, and the error if one was not. */
 type RecentsLoad = { rows: Map<Resource, RecentEntry[]>; error?: unknown };
+type LateListener = { load: number; stop: () => void };
 
 /** Dates records by their last update and drops those without a valid date. */
 function toRecentEntries(type: Resource, records: any[]): RecentEntry[] {
@@ -90,12 +91,13 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
   private latestLoad = 0;
   /** The number of the load that callers wait for, or 0 when none runs. */
   private runningLoad = 0;
+  private timedOutLoad = 0;
   /** Loads up to this number belong to an earlier session. */
   private endedLoad = 0;
   /** The number of the latest load that read each resource. */
   private readBy = new Map<Resource, number>();
   /** Late-result callbacks and the load each caller was waiting for. */
-  private lateListeners = new Map<() => void, number>();
+  private lateListeners = new Map<() => void, LateListener>();
   /** Records opened in this session, kept apart from the query rows. */
   private opened: RecentEntry[] = [];
   /** The query rows of the latest load. */
@@ -113,7 +115,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     this.loading = undefined;
     this.runningLoad = 0;
     this.endedLoad = this.latestLoad;
-    this.lateListeners.clear();
+    this.lateListeners.forEach(({ stop }) => stop());
     this.replaceWith(new Map());
     this.publish(false);
   }
@@ -125,16 +127,21 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    * again. A load that misses some resources shows the others and is also tried
    * again. A load without an answer in time counts as failed, but its answer is
    * still taken when it comes later. `onLateRows` is called when rows arrive
-   * after the returned promise has ended without them.
+   * after the returned promise has timed out. Aborting `signal` withdraws it.
    */
-  ensureLoaded(onLateRows?: () => void): Promise<void> {
+  ensureLoaded(onLateRows?: () => void, signal?: AbortSignal): Promise<void> {
     const id = this.loading ? this.runningLoad : this.latestLoad + 1;
     const loading = this.loading ?? this.startLoad();
-    if (onLateRows) {
+    if (onLateRows && !signal?.aborted) {
       void loading.then(() => {
-        if (id > this.endedLoad && this.loading !== loading) {
-          this.lateListeners.set(onLateRows, id);
-        }
+        if (signal?.aborted || id <= this.endedLoad || id !== this.timedOutLoad) return;
+        this.lateListeners.get(onLateRows)?.stop();
+        const stop = () => {
+          this.lateListeners.delete(onLateRows);
+          signal?.removeEventListener("abort", stop);
+        };
+        this.lateListeners.set(onLateRows, { load: id, stop });
+        signal?.addEventListener("abort", stop, { once: true });
       });
     }
     return loading;
@@ -151,29 +158,29 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
         this.finishLoad(id, load);
         resolve();
       };
-      const readTimer = setTimeout(
-        async () => {
-          const rows = await this.readReadyTables(readyRows);
-          rows.forEach((entries, type) => readyRows.set(type, entries));
-        },
-        ANSWER_LIMIT_MS - READY_READ_MS
-      );
-      const timer = setTimeout(async () => {
+      const readReady = async () => {
+        const rows = await this.readReadyTables(readyRows);
+        const newRows = new Map(
+          [...rows].filter(([type]) => !readyRows.has(type))
+        );
+        newRows.forEach((entries, type) => readyRows.set(type, entries));
+        if (timeoutError) this.finishLoad(id, { rows: newRows, error: timeoutError });
+      };
+      const readTimer = setTimeout(readReady, ANSWER_LIMIT_MS - READY_READ_MS);
+      const timer = setTimeout(() => {
         const error = new Error("No answer to the recents request in time");
         timeoutError = error;
+        this.timedOutLoad = id;
         finish({ rows: new Map([...answeredRows, ...readyRows]), error });
-        const rows = await this.readReadyTables(readyRows);
-        rows.forEach((entries, type) => readyRows.set(type, entries));
-        this.finishLoad(id, { rows, error });
+        void readReady();
       }, ANSWER_LIMIT_MS);
-      void this.queryAll(readyRows, (type, entries) => {
-        answeredRows.set(type, entries);
-        if (timeoutError && !readyRows.has(type)) {
-          this.finishLoad(id, {
-            rows: new Map([[type, entries]]),
-            error: timeoutError
-          });
-        }
+      void this.queryAll(readyRows, (rows) => {
+        rows.forEach((entries, type) => answeredRows.set(type, entries));
+        if (!timeoutError) return;
+        const newRows = new Map(
+          [...rows].filter(([type]) => !readyRows.has(type))
+        );
+        this.finishLoad(id, { rows: newRows, error: timeoutError });
       })
         .catch((error): RecentsLoad => ({
           rows: new Map([...answeredRows, ...readyRows]),
@@ -182,6 +189,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
         .then((load) => {
           clearTimeout(readTimer);
           clearTimeout(timer);
+          if (this.timedOutLoad === id) this.timedOutLoad = 0;
           finish(load);
         });
     });
@@ -209,13 +217,14 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
       this.loading = undefined;
     }
     const kept = [...this.loaded].filter(([type]) => error || isReadLater(type));
+    const hasNewRows = taken.some(([type, entries]) => this.loaded.get(type) !== entries);
     this.loaded = new Map([...kept, ...taken]);
     taken.forEach(([type]) => this.readBy.set(type, id));
     this.publish(isRunning || this.get().isInitialized);
-    const listeners = taken.length > 0 ? [...this.lateListeners.keys()] : [];
+    const listeners = hasNewRows ? [...this.lateListeners.keys()] : [];
     if (!error) {
-      for (const [listener, load] of this.lateListeners) {
-        if (load <= id) this.lateListeners.delete(listener);
+      for (const { load, stop } of this.lateListeners.values()) {
+        if (load <= id) stop();
       }
     }
     listeners.forEach((listener) => listener());
@@ -314,7 +323,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
    */
   private async queryAll(
     readyRows: RecentsLoad["rows"],
-    onAnswer: (type: Resource, entries: RecentEntry[]) => void
+    onAnswer: (rows: RecentsLoad["rows"]) => void
   ): Promise<RecentsLoad> {
     const resources = requireRecentsHost().resources() ?? [];
     const storage = get(datafnRuntime)?.storage;
@@ -329,27 +338,29 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
     const needsOverlay = !changes || changes.some(
       (change) => !change.settled && !change.repairPending && !change.staging
     );
-    const [local, remote] = await Promise.all([
-      localQuery,
-      needsOverlay
-        ? this.queryIndividually(others, onAnswer)
-        : this.queryBatch(others)
-    ]);
-    const [nowReady, unready] = await splitByReadiness(others, storage);
+    const remoteQuery = needsOverlay
+      ? this.queryIndividually(others, onAnswer)
+      : this.queryBatch(others).then((answer) => {
+          onAnswer(answer.rows);
+          return answer;
+        });
+    const [local, remote] = await Promise.all([localQuery, remoteQuery]);
+    const [nowReady] = await splitByReadiness(others, storage);
     const late = await this.queryBatch(nowReady);
-    const remoteRows = [...remote.rows].filter(([type]) => unready.includes(type));
     return {
-      rows: new Map([...local.rows, ...remoteRows, ...late.rows]),
+      rows: new Map([...remote.rows, ...local.rows, ...readyRows, ...late.rows]),
       error:
         local.error ?? late.error ??
-        (unready.some((type) => !remote.rows.has(type)) ? remote.error : undefined)
+        (others.some((type) => !remote.rows.has(type) && !late.rows.has(type))
+          ? remote.error
+          : undefined)
     };
   }
 
   /** Keeps successful single-table answers when another table fails or times out. */
   private async queryIndividually(
     resources: Resource[],
-    onAnswer: (type: Resource, entries: RecentEntry[]) => void
+    onAnswer: (rows: RecentsLoad["rows"]) => void
   ): Promise<RecentsLoad> {
     const rows: RecentsLoad["rows"] = new Map();
     let error: unknown;
@@ -358,7 +369,7 @@ export class RecentsStore extends ObservableStore<IRecentsStore> {
         try {
           const entries = toRecentEntries(type, await this.recentResources(type));
           rows.set(type, entries);
-          onAnswer(type, entries);
+          onAnswer(new Map([[type, entries]]));
         } catch (cause) {
           error ??= cause;
         }

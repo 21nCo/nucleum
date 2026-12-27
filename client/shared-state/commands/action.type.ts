@@ -113,7 +113,8 @@ export type IAction = {
     searchCallback?: (
       search: string,
       componentParams?: any,
-      onLateResults?: (results: any[]) => void
+      onLateResults?: (results: any[]) => void,
+      signal?: AbortSignal
     ) => Promise<any>;
     /**
      * @deprecated - use placeholder instead

@@ -865,13 +865,15 @@
   }
   async function onMentionSearch(
     searchQuery: string,
-    onLateResults?: (results: any[]) => void
+    onLateResults?: (results: any[]) => void,
+    signal?: AbortSignal
   ) {
     mentionSearchQuery = searchQuery;
     const results = await queryLinkingSearchResults(
       searchQuery,
       { exclude: [nodeContext?.id] },
-      (lateResults) => onLateResults?.(withoutOwnBlocks(lateResults))
+      onLateResults && ((lateResults) => onLateResults(withoutOwnBlocks(lateResults))),
+      signal
     );
     return withoutOwnBlocks(results);
   }

@@ -664,4 +664,71 @@ describe("a load without an answer", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(ids(store)).toEqual(["task:late"]);
   });
+  it.each(["before", "after"])("withdraws callbacks %s a timeout", async (when) => {
+    const request = deferredQuery();
+    const store = new RecentsStore();
+    const [closed, open, rejected] = [vi.fn(), vi.fn(), vi.fn()];
+    const picker = new AbortController();
+    const load = store.ensureLoaded(closed, picker.signal);
+    void store.ensureLoaded(open);
+    if (when === "before") picker.abort();
+    await vi.advanceTimersByTimeAsync(LIMIT_MS);
+    await load;
+    if (when === "after") picker.abort();
+    mocks.query.mockRejectedValueOnce(new Error("next use rejected"));
+    await store.ensureLoaded(rejected);
+    request.resolve(nodeRows("node:late"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).not.toHaveBeenCalled();
+    expect(rejected).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it("uses an answered remote batch while another local read is stalled", async () => {
+    useLocalTables([Resource.node]);
+    mocks.query.mockImplementation((queries: { resource: Resource }[]) =>
+      queries.some(({ resource }) => resource === Resource.node)
+        ? Promise.resolve([{ data: [{ id: "node:remote", updatedAt: 1000 }] }])
+        : new Promise(() => {})
+    );
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await load;
+    expect(ids(store)).toEqual(["node:remote"]);
+  });
+
+  it("publishes a readiness probe that completes after the timeout", async () => {
+    const hydrating = [...resources];
+    useLocalTables(hydrating);
+    deferredQuery();
+    const local = deferredQuery();
+    mocks.query.mockRejectedValueOnce(new Error("second probe refused"));
+    const store = new RecentsStore();
+    const onLateRows = vi.fn();
+    const load = store.ensureLoaded(onLateRows);
+    await vi.advanceTimersByTimeAsync(8_999);
+    hydrating.shift();
+    await vi.advanceTimersByTimeAsync(1_001);
+    await load;
+    local.resolve(nodeRows("node:local"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ids(store)).toEqual(["node:local"]);
+    expect(onLateRows).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])("uses a remote fallback only if the local reread fails (%s)", async (fails) => {
+    const hydrating = [...resources];
+    useLocalTables(hydrating);
+    const request = deferredQuery();
+    const store = new RecentsStore();
+    const load = store.ensureLoaded();
+    await vi.advanceTimersByTimeAsync(1);
+    hydrating.shift();
+    if (fails) mocks.query.mockRejectedValueOnce(new Error("local reread refused"));
+    else mocks.query.mockResolvedValueOnce([{ data: [] }]);
+    request.resolve(nodeRows("node:remote"));
+    await load;
+    expect(ids(store)).toEqual(fails ? ["node:remote"] : []);
+  });
 });

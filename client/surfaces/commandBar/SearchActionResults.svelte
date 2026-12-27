@@ -60,10 +60,15 @@
     action;
     componentParams;
     latestSearch++;
-    debouncedSearch();
+    const controller = new AbortController();
+    debouncedSearch(controller.signal);
+    return () => {
+      controller.abort();
+      debouncedSearch.cancel();
+    };
   });
   /** Shows the results of the current input and ignores those of older ones. */
-  async function searchResources() {
+  async function searchResources(signal: AbortSignal) {
     const currentSearch = latestSearch;
     try {
       resetSearch();
@@ -75,10 +80,11 @@
           search,
           componentParams,
           (lateResults) => {
-            if (currentSearch === latestSearch) showLateResults(lateResults);
-          }
+            if (!signal.aborted && currentSearch === latestSearch) showLateResults(lateResults);
+          },
+          signal
         );
-        if (currentSearch !== latestSearch) return;
+        if (signal.aborted || currentSearch !== latestSearch) return;
         results = Array.isArray(searchResults) ? searchResults : [];
       }
       isSearchInProgress = false;
@@ -90,19 +96,19 @@
   function showLateResults(lateResults: SearchActionResult[]) {
     const selectedId = results[selectedIndex]?.id;
     results = lateResults;
-    selectedIndex = Math.max(
-      lateResults.findIndex((result) => result.id === selectedId),
-      0
-    );
+    if (selectedId != null) {
+      selectedIndex = lateResults.findIndex((result) => result.id === selectedId);
+    }
   }
   export async function select() {
-    const selectedItem = results[selectedIndex] ?? results[0];
-    if (!selectedItem.id) return;
+    const selectedItem = results[selectedIndex];
+    if (!selectedItem?.id) return;
     onClose?.();
     await tick();
     action.searchActionParams?.callback(selectedItem, componentParams);
   }
   export function moveSelection(direction: "up" | "down") {
+    if (selectedIndex < 0 && results.length === 0) return;
     let nextIndex = selectedIndex;
     if (direction === "down") {
       nextIndex = selectedIndex + 1 >= results.length ? 0 : selectedIndex + 1;

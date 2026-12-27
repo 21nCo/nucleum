@@ -156,3 +156,53 @@ describe("SearchResultsPopover late results", () => {
     expect(searchCallback).toHaveBeenCalledTimes(2);
   });
 });
+
+it("requires a new selection after late results remove the highlighted item", async () => {
+  let showLate: (results: unknown[]) => void = () => {};
+  const searchCallback = async (_: string, onLateResults: typeof showLate) => {
+    showLate = onLateResults;
+    return [{ id: "node:first", label: "First choice" }];
+  };
+  const onSelect = vi.fn();
+  const onEmptyEnter = vi.fn();
+  const { component, getByText } = render(SearchResultsPopover, {
+    searchCallback,
+    hasLateResults: true,
+    onSelect,
+    onEmptyEnter
+  });
+  await component.search("");
+  const enter = new KeyboardEvent("keyup", { key: "Enter" });
+  showLate([]);
+  component.keydown(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+  component.keyup(enter);
+  expect(onEmptyEnter).not.toHaveBeenCalled();
+  const replacement = { id: "node:replacement", label: "Replacement choice" };
+  showLate([replacement]);
+  await tick();
+  expect(getByText(replacement.label).closest(".bg-bgs2")).toBeNull();
+  component.keyup(enter);
+  expect(onSelect).not.toHaveBeenCalled();
+  component.keydown(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+  component.keyup(enter);
+  expect(onSelect.mock.calls[0][0].detail.item).toEqual(replacement);
+});
+
+it("reports a queued search during empty Enter before the callback starts", async () => {
+  vi.useFakeTimers();
+  const searchCallback = vi.fn().mockResolvedValue([]);
+  const onEmptyEnter = vi.fn();
+  const { component } = render(SearchResultsPopover, { searchCallback, onEmptyEnter });
+  await component.search("");
+  const input = document.createElement("input");
+  input.value = "@";
+  component.queueSearch(input.value);
+  const enter = new KeyboardEvent("keyup", { key: "Enter" });
+  Object.defineProperty(enter, "target", { value: input });
+  component.keyup(enter);
+  expect(searchCallback).toHaveBeenCalledOnce();
+  expect(onEmptyEnter.mock.calls[0][0].detail).toMatchObject({
+    value: "@",
+    isSearchInProgress: true
+  });
+});

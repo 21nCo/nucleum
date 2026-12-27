@@ -278,14 +278,18 @@ function resolveRecentItems(
 export async function queryLinkingSearchResults(
   query: string,
   params?: LinkingSearchParams,
-  onLateResults?: (results: any[]) => void
+  onLateResults?: (results: any[]) => void,
+  signal?: AbortSignal
 ) {
   logger.log({ at: "queryLinkingSearchResults", query, params });
   const collectionResource =
     params?.collectionResource ?? resolveCollectionResource(get(appStore).product);
   if (!isValidString(query)) {
     const resolveItems = () => resolveRecentItems(params, collectionResource);
-    await recentsStore.ensureLoaded(() => onLateResults?.(resolveItems()));
+    await recentsStore.ensureLoaded(
+      onLateResults && (() => onLateResults(resolveItems())),
+      signal
+    );
     return resolveItems();
   }
   const nodes =
