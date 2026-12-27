@@ -15,7 +15,7 @@ test("the Nucleus app's Vitest run collects no Node test suite", () => {
     })
   );
   const nodeSuites = collected.filter((file) =>
-    /from ["']node:test["']/.test(readFileSync(path.join(nucleus, file), "utf8"))
+    /["'`]node:test["'`]/.test(readFileSync(path.join(nucleus, file), "utf8"))
   );
 
   expect(nodeSuites).toEqual([]);
@@ -24,10 +24,12 @@ test("the Nucleus app's Vitest run collects no Node test suite", () => {
 /** The limit covers each file as a whole, so a stalled build or browser shutdown ends the command. */
 test("the Nucleus app's Node test commands have a time limit", () => {
   const { scripts } = JSON.parse(readFileSync(path.join(nucleus, "package.json"), "utf8"));
-  const commands = Object.values<string>(scripts).filter((script) =>
-    /\bnode\b.* --test\b/.test(script)
-  );
+  const commands = Object.values<string>(scripts)
+    .flatMap((script) => script.split(/&&|\|\||;/))
+    .filter((command) => /\bnode\b.* --test\b/.test(command));
 
   expect(commands).not.toEqual([]);
-  for (const command of commands) expect(command).toMatch(/ --test-timeout=[1-9]\d*\b/);
+  // Node passes everything after the first file name to the test as its own arguments.
+  for (const command of commands)
+    expect(command).toMatch(/\bnode(?: --\S+)* --test-timeout=[1-9]\d*(?: |$)/);
 });

@@ -73,6 +73,8 @@ test("the desktop mini player keeps its place among the shell's layers", async (
     await shell(page, `modalEvent.notify({ path: "fake-modal", isShow: true })`);
     await expect(page.getByTestId("modal-fake-modal")).toBeVisible();
     const backdrop = await page.locator("#fake-modal").boundingBox();
+    assert.ok(backdrop.x <= box.x);
+    assert.ok(backdrop.y <= box.y);
     assert.ok(backdrop.x + backdrop.width >= box.x + box.width);
     assert.ok(backdrop.y + backdrop.height >= box.y + box.height);
     await expectOnTop(".player");
@@ -144,6 +146,12 @@ for (const [size, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE }
     const back = page.getByRole("button", { name: "Back from Fake panel", exact: true });
     const help = page.getByRole("button", { name: "About Fake panel", exact: true });
     const helpText = page.getByText("Fake help text.");
+    const helpPopover = page.locator(".popover", { has: helpText });
+    // Playwright counts text in a transparent popover as visible.
+    const expectHelpShown = async () => {
+      await expect(helpText).toBeVisible();
+      await expect(helpPopover).toHaveCSS("opacity", "1");
+    };
     const count = page.getByRole("status");
 
     await back.click();
@@ -157,13 +165,13 @@ for (const [size, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE }
     await expect(help).toBeFocused();
     await expect(helpText).toBeHidden();
     await page.keyboard.press("Enter");
-    await expect(helpText).toBeVisible();
+    await expectHelpShown();
     await expect(count).toHaveText("Back: 3");
 
     if (isPhone) return;
     await page.reload();
     await help.hover();
-    await expect(helpText).toBeVisible();
+    await expectHelpShown();
     await page.mouse.move(900, 600);
     await expect(helpText).toBeHidden();
     await expect(count).toHaveText("Back: 0");
