@@ -1,8 +1,14 @@
 <script lang="ts">
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
+  import TextArea from "@21n/ui/elements/input/TextArea.svelte";
   import { copyToClipboard } from "@21n/shared-utils/clipboard";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+  import { appStore } from "@nucleum/shared-state/app-context/app.store";
+  import {
+    MAX_DIAGNOSTICS_NOTE_LENGTH,
+    sendDiagnosticReport
+  } from "@nucleum/client/runtime/account/diagnostics-transport";
   import { logger } from "@nucleum/client/runtime/logging/logger";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { onMount } from "svelte";
@@ -12,7 +18,10 @@
   } from "@nucleum/surfaces/help/diagnostics/diagnostic-report";
 
   let isCopyInProgress = $state(false);
+  let isSendInProgress = $state(false);
+  let note = $state("");
   let storageEstimate: string | undefined = $state();
+  const extraNoteLength = $derived(note.length - MAX_DIAGNOSTICS_NOTE_LENGTH);
 
   onMount(() => {
     let isActive = true;
@@ -43,7 +52,38 @@
     }
   }
 
-  function sendDiagnostics() {}
+  /**
+   * Sends the report Copy produces, with the note as typed. The note is
+   * cleared once it is sent and stays after a failure.
+   */
+  async function sendDiagnostics() {
+    if (isSendInProgress || extraNoteLength > 0) return;
+    isSendInProgress = true;
+    try {
+      const result = await sendDiagnosticReport({
+        report: buildDiagnosticReport(storageEstimate, new Date()),
+        product: $appStore.product,
+        environment: $appStore.env || "unknown",
+        appVersion: $appStore.version || "unknown",
+        note
+      });
+      if (result === "sent") {
+        note = "";
+        toasts.success("Diagnostic information sent");
+      } else if (result === "offline") {
+        toasts.error("Unable to send diagnostic information while offline");
+      } else if (result === "rate-limited") {
+        toasts.error("Too many reports sent. Try again in an hour");
+      } else {
+        toasts.error("Unable to send diagnostic information");
+      }
+    } catch (error) {
+      logger.error({ at: "Troubleshoot.sendDiagnostics", error });
+      toasts.error("Unable to send diagnostic information");
+    } finally {
+      isSendInProgress = false;
+    }
+  }
 </script>
 
 <div class="flex flex-col gap-6 w-full max-w-xl" data-testid="troubleshoot">
@@ -64,20 +104,43 @@
       testId="copy-diagnostic-information"
     />
   </div>
-  <div class="flex items-center justify-between gap-6">
+  <div class="flex flex-col gap-3">
+    <div class="flex items-center justify-between gap-6">
+      <div class="flex flex-col gap-1">
+        <div class="text-b1 text-fgs1">Send diagnostic information</div>
+        <div class="text-b3 text-fgs3">
+          Sends the same information to the 21n team.
+        </div>
+      </div>
+      <Button
+        label="Send"
+        icon="share"
+        type={ButtonVariant.SECONDARY}
+        isLoading={isSendInProgress}
+        isDisabled={extraNoteLength > 0}
+        onclick={sendDiagnostics}
+        testId="send-diagnostic-information"
+      />
+    </div>
     <div class="flex flex-col gap-1">
-      <div class="text-b1 text-fgs1">Send diagnostic information</div>
+      <TextArea
+        bind:value={note}
+        placeholder="Add a note (optional)"
+        rows={3}
+        isDisabled={isSendInProgress}
+      />
       <div class="text-b3 text-fgs3">
-        Sending diagnostic information is not available yet.
+        Your note is sent exactly as you type it, including any personal details
+        in it.
+      </div>
+      <div class="text-b3 text-ars1" role="status">
+        {#if extraNoteLength > 0}
+          The note is {extraNoteLength.toLocaleString("en-US")} over the limit of
+          {MAX_DIAGNOSTICS_NOTE_LENGTH.toLocaleString("en-US")} characters. Shorten
+          it to send.
+        {/if}
       </div>
     </div>
-    <Button
-      label="Send"
-      icon="share"
-      type={ButtonVariant.SECONDARY}
-      onclick={sendDiagnostics}
-      testId="send-diagnostic-information"
-    />
   </div>
   <div class="flex items-center justify-between gap-6">
     <div class="flex flex-col gap-1">
