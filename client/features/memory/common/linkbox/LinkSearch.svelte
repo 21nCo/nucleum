@@ -185,10 +185,22 @@
     }
   }
 
+  /** Whether the input names nothing to create, such as a bare `@` prefix. */
+  function isNameMissing(value: string) {
+    const hasPrefix =
+      isCollectionsLane || accessPoint !== ResourceAccessPoint.NODE_LINKS;
+    return !(hasPrefix ? value.replace(/^@/, "") : value).trim();
+  }
+
   async function onEmptyEnter(
-    e: CustomEvent<{ event: KeyboardEvent; value: string }>
+    e: CustomEvent<{
+      event: KeyboardEvent;
+      value: string;
+      isSearchInProgress: boolean;
+    }>
   ) {
     if (!e.detail.event || !e.detail.value) return;
+    if (e.detail.isSearchInProgress && isNameMissing(e.detail.value)) return;
     isCreationInProgress = true;
     let result: any;
     if (

@@ -55,8 +55,15 @@
     onShow?: ((event: CustomEvent<void>) => void) | undefined;
     onCount?: ((event: CustomEvent<{ count: number }>) => void) | undefined;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
+    /** Enter without results. `isSearchInProgress`: they may still arrive. */
     onEmptyEnter?:
-      | ((event: CustomEvent<{ event: KeyboardEvent; value: string }>) => void)
+      | ((
+          event: CustomEvent<{
+            event: KeyboardEvent;
+            value: string;
+            isSearchInProgress: boolean;
+          }>
+        ) => void)
       | undefined;
     isApplyPopoverStyling?: boolean;
     id?: string;
@@ -240,7 +247,7 @@
         onSearchResultSelection(results[selectedIndex]);
       } else {
         const emptyEnterEvent = new CustomEvent("empty-enter", {
-          detail: { event, value }
+          detail: { event, value, isSearchInProgress }
         });
         if (typeof onEmptyEnter === "function") {
           onEmptyEnter(emptyEnterEvent);

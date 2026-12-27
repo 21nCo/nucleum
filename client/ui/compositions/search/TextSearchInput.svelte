@@ -74,7 +74,13 @@
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onChange?: ((event: CustomEvent<{ value: any }>) => void) | undefined;
     onEmptyEnter?:
-      | ((event: CustomEvent<{ event: KeyboardEvent; value: any }>) => void)
+      | ((
+          event: CustomEvent<{
+            event: KeyboardEvent;
+            value: any;
+            isSearchInProgress: boolean;
+          }>
+        ) => void)
       | undefined;
     onFocus?: ((event: CustomEvent<void>) => void) | undefined;
     onHide?: ((event: CustomEvent<void>) => void) | undefined;
