@@ -3,11 +3,16 @@ name: Architecture report
 on:
   pull_request:
     branches: [dev]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [dev]
   schedule:
     - cron: "23 2 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: architecture-report-${{ github.event.merge_group.head_sha || github.run_id }}
 
 permissions:
   contents: read
@@ -17,8 +22,15 @@ env:
 
 jobs:
   reliability-and-privacy:
-    name: ${{ vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository && 'Architecture report / Reliability and privacy (on Depot CI)' || 'Architecture report / Reliability and privacy' }}
-    if: ${{ github.event_name != 'schedule' && !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}
+    name: >-
+      ${{ (github.event_name == 'schedule' || vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository)))
+        && 'Architecture report / Reliability and privacy (not for merging)' || 'Architecture report / Reliability and privacy' }}
+    if: >-
+      ${{ github.event_name != 'schedule' && !(vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&
+        (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+        github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     continue-on-error: true
