@@ -17,7 +17,7 @@ const stepScript = [
 
 /** The only job condition allowed: the job is off here only where Depot CI runs it instead. */
 const depotHandOff =
-  "${{ !(vars.CI_PR_CHECKS_ON_DEPOT == 'true' && github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository) }}";
+  "${{ !(vars.CI_PR_CHECKS_ON_GITHUB != 'true' && vars.CI_PR_CHECKS_ON_DEPOT == 'true' &&\n  (github.event_name == 'merge_group' || (github.event_name == 'pull_request' && github.base_ref == 'dev' &&\n  github.event.pull_request.head.repo.full_name == github.repository))) }}";
 
 /**
  * openapi-check.spec.ts starts check-openapi.mjs itself, so these cases tie the
