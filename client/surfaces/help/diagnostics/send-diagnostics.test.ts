@@ -96,6 +96,16 @@ afterEach(async () => {
 describe("submitted diagnostic drafts", () => {
   const note = "Fake note\n  Keep this line as typed. ";
 
+  function deferResponse() {
+    let resolve!: (response: Response) => void;
+    fetchMock.mockReturnValue(
+      new Promise<Response>((done) => {
+        resolve = done;
+      })
+    );
+    return resolve;
+  }
+
   it.each([
     {
       name: "refusal",
@@ -114,8 +124,7 @@ describe("submitted diagnostic drafts", () => {
     toast,
     value
   }) => {
-    const { promise, resolve } = Promise.withResolvers<Response>();
-    fetchMock.mockReturnValue(promise);
+    const resolve = deferResponse();
     const first = open();
     await first.type(note);
     await fireEvent.click(first.sendButton);
@@ -165,8 +174,7 @@ describe("submitted diagnostic drafts", () => {
     "isolates a pending draft and a later refusal from %s",
     async (viewer) => {
       const owner = account.get().userId;
-      const { promise, resolve } = Promise.withResolvers<Response>();
-      fetchMock.mockReturnValue(promise);
+      const resolve = deferResponse();
       const first = open();
       await first.type(note);
       await fireEvent.click(first.sendButton);
