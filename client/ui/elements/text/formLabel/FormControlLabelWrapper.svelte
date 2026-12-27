@@ -12,6 +12,7 @@
     isFill = false,
     width = undefined,
     isCellEnd = false,
+    isTextOnly = false,
     children = undefined
   }: {
     props?: InputLabel | undefined;
@@ -25,6 +26,8 @@
      * end border, such as the context tab taking the accent while it has focus.
      */
     isCellEnd?: boolean;
+    /** Shows the text without a label element, for a control that has its own. */
+    isTextOnly?: boolean;
     children?: Snippet | undefined;
   } = $props();
 </script>
@@ -61,7 +64,7 @@
   })}
 >
   {#if props?.label}
-    <FormControlLabel {props} />
+    <FormControlLabel {props} {isTextOnly} />
   {/if}
   {@render children?.()}
 </div>
