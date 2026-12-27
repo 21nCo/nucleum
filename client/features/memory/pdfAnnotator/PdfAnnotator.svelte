@@ -478,7 +478,8 @@
   }
 
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === "Escape") dismissAnnotation();
+    if (event.key !== "Escape" || (event.metaKey && commentEditorVisible)) return;
+    dismissAnnotation();
   }
 
   function onSearch() {
