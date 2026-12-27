@@ -17,23 +17,26 @@
 <div class="sound-controls">
   <Button
     style={ButtonStyle.PLAIN}
+    isFixedHeight
     label="Play Tick"
     onclick={() => playSound("tick")}
   />
   <Button
     style={ButtonStyle.PLAIN}
+    isFixedHeight
     label="Play Chime"
     onclick={() => playSound("upchime")}
   />
   <Button
     style={ButtonStyle.PLAIN}
+    isFixedHeight
     label="Play Notification"
     onclick={() => playSound("dingding")}
   />
 </div>
 
-<!-- Custom asset using the helper -->
-<img src={assetPath("custom/my-image.png")} alt="Custom" />
+<!-- Bundled asset using the helper -->
+<img src={assetPath("icons/arrow_forward.svg")} alt="Forward Arrow" />
 
 <!-- Individual SVG icon -->
 <img src={assets.icons.arrowBack} alt="Back Arrow" class="icon" />
@@ -46,6 +49,7 @@
 
   .sound-controls {
     display: flex;
+    flex-wrap: wrap;
     gap: 1rem;
     margin: 1rem 0;
   }
