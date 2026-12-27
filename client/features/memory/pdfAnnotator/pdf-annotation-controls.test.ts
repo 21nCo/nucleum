@@ -32,9 +32,10 @@ describe("CommentEditor", () => {
 
   it("lets shell shortcuts bubble and keeps comment Escape local", async () => {
     const keydown = vi.fn();
+    const onEscape = vi.fn();
     window.addEventListener("keydown", keydown);
     try {
-      render(CommentEditor, { props: { editingItemType: "COMMENT" } });
+      render(CommentEditor, { props: { editingItemType: "COMMENT", onEscape } });
       const field = screen.getByRole("textbox");
       const shortcut = new KeyboardEvent("keydown", {
         key: "k",
@@ -44,8 +45,18 @@ describe("CommentEditor", () => {
 
       await fireEvent(field, shortcut);
       expect(keydown.mock.calls[0]?.[0]).toBe(shortcut);
+      const closeShortcut = new KeyboardEvent("keydown", {
+        key: "Escape",
+        metaKey: true,
+        bubbles: true
+      });
+      await fireEvent(field, closeShortcut);
+      expect(keydown.mock.calls[1]?.[0]).toBe(closeShortcut);
+      expect(onEscape).not.toHaveBeenCalled();
+
       await fireEvent.keyDown(field, { key: "Escape" });
-      expect(keydown).toHaveBeenCalledOnce();
+      expect(keydown).toHaveBeenCalledTimes(2);
+      expect(onEscape).toHaveBeenCalledOnce();
     } finally {
       window.removeEventListener("keydown", keydown);
     }

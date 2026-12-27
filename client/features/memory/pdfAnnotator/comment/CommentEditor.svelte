@@ -26,7 +26,7 @@
     onSave?: ((detail: { comment: string; dueDate?: Date }) => void) | undefined;
     onUpdate?: ((comment: string) => void) | undefined;
     onCancel?: (() => void) | undefined;
-    /** Escape pressed in the comment field. */
+    /** Escape pressed without Cmd in the comment field. */
     onEscape?: (() => void) | undefined;
   } = $props();
 
@@ -52,7 +52,8 @@
   }
 
   function handleKeydownCapture(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.target !== commentField) return;
+    if (event.key !== "Escape" || event.metaKey || event.target !== commentField)
+      return;
     event.stopPropagation();
     onEscape?.();
   }
