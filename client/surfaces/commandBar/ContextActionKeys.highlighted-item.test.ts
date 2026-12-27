@@ -106,9 +106,10 @@ describe("letters on a highlighted list item", () => {
   }
 
   function holdEdit(resourceId: string) {
-    const pending = Promise.withResolvers<boolean>();
-    release.push(registerEditModeFinisher(resourceId, () => pending.promise));
-    return pending.resolve;
+    let finish: (saved: boolean) => void = () => undefined;
+    const pending = new Promise<boolean>((resolve) => (finish = resolve));
+    release.push(registerEditModeFinisher(resourceId, () => pending));
+    return finish;
   }
 
   const hints = () =>
