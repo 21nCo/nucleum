@@ -1,6 +1,11 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
+  UserDataMode,
+  UserSessionType
+} from "@nucleum/client/runtime/account/account.type";
 import { clearStoredCloudAuthState } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -14,10 +19,20 @@ const SENT_URL = "https://useast.fake.test/support/diagnostics";
 const OVER_LIMIT_TEXT = /over the limit of 2,000 characters/;
 const fetchMock = vi.fn<typeof fetch>();
 const writeText = vi.fn<(text: string) => Promise<void>>();
+const originalAccount = account.get();
+let testAccountIndex = 0;
 
 const accepted = () => Response.json({ ok: true }, { status: 201 });
 const refused = (status: number) => () =>
   Response.json({ ok: false }, { status });
+
+function useAccount(userId?: string) {
+  account.set({
+    userId,
+    dataMode: userId ? UserDataMode.CLOUD : UserDataMode.LOCAL,
+    sessionType: UserSessionType.RETURNING
+  });
+}
 
 function open() {
   const view = render(Troubleshoot);
@@ -46,6 +61,7 @@ function sentRequest() {
 }
 
 beforeEach(async () => {
+  useAccount(`test-account-${++testAccountIndex}`);
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T00:00:00Z") });
   vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", "https://{region}.fake.test");
   vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "fake");
@@ -66,6 +82,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   cleanup();
+  account.set(originalAccount);
   document.cookie = "fake.csrf=; max-age=0";
   await clientStorage.remove(ClientStorageKey.REGION);
   await clientStorage.remove(ClientStorageKey.OFFLINE_MODE);
@@ -74,6 +91,106 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+});
+
+describe("submitted diagnostic drafts", () => {
+  const note = "Fake note\n  Keep this line as typed. ";
+
+  it.each([
+    {
+      name: "refusal",
+      response: refused(403),
+      toast: "error" as const,
+      value: note
+    },
+    {
+      name: "success",
+      response: accepted,
+      toast: "success" as const,
+      value: ""
+    }
+  ])("keeps one request across reopening and handles $name while closed", async ({
+    response,
+    toast,
+    value
+  }) => {
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValue(promise);
+    const first = open();
+    await first.type(note);
+    await fireEvent.click(first.sendButton);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    first.unmount();
+
+    try {
+      const reopened = open();
+      expect(reopened.field.value).toBe(note);
+      expect(reopened.field.disabled).toBe(true);
+      expect(reopened.sendButton.disabled).toBe(true);
+      await fireEvent.click(reopened.sendButton);
+      reopened.unmount();
+    } finally {
+      resolve(response());
+      await waitFor(() => expect(toasts[toast]).toHaveBeenCalledOnce());
+    }
+    expect(open().field.value).toBe(value);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it("recovers a note refused before leaving and forgets it when emptied", async () => {
+    fetchMock.mockImplementation(async () => refused(403)());
+    const first = open();
+    await first.type(note);
+    await fireEvent.click(first.sendButton);
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+    first.unmount();
+
+    const reopened = open();
+    expect(reopened.field.value).toBe(note);
+    await reopened.type("");
+    await reopened.type("Unsent replacement");
+    reopened.unmount();
+    expect(open().field.value).toBe("");
+  });
+
+  it("discards a note that was never submitted", async () => {
+    const first = open();
+    await first.type(note);
+    first.unmount();
+    expect(open().field.value).toBe("");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["another account", "no signed-in account"])(
+    "isolates a pending draft and a later refusal from %s",
+    async (viewer) => {
+      const owner = account.get().userId;
+      const { promise, resolve } = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValue(promise);
+      const first = open();
+      await first.type(note);
+      await fireEvent.click(first.sendButton);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+
+      try {
+        useAccount(viewer === "another account" ? `${owner}-other` : undefined);
+        await waitFor(() => {
+          expect(first.field.value).toBe("");
+          expect(first.sendButton.disabled).toBe(false);
+        });
+        await first.type("New viewer's unsent note");
+      } finally {
+        resolve(refused(403)());
+        await waitFor(() => expect(toasts.error).toHaveBeenCalledOnce());
+      }
+      expect(first.field.value).toBe("New viewer's unsent note");
+      first.unmount();
+      const reopened = open();
+      expect(reopened.field.value).toBe("");
+      useAccount(owner);
+      await waitFor(() => expect(reopened.field.value).toBe(note));
+    }
+  );
 });
 
 describe("Send diagnostic information", () => {

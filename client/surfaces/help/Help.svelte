@@ -16,12 +16,8 @@
 
   import account from "@nucleum/client/runtime/account/account.store";
   import { PlanType } from "@nucleum/schema/account/subscription";
-  import { setContext } from "svelte";
-  import { DIAGNOSTIC_DRAFT_CONTEXT } from "./diagnostics/Troubleshoot.svelte";
   import { resolveHelpSections } from "./help-sections";
   const ComponentResolver = requireActionRenderer();
-  const diagnosticDraft = $state({ note: "", isSending: false });
-  setContext(DIAGNOSTIC_DRAFT_CONTEXT, diagnosticDraft);
   let pageAction = $state<IAction | null>(null);
   let updatedDate: string | undefined = resolveUpdatedDate();
   let sections = $derived(
