@@ -76,6 +76,19 @@ function expectNoReportText(output: unknown) {
   expect(text).not.toContain("fake-note-text");
 }
 
+/** Starts the Node service without leaving its stop signal listeners on the test process. */
+async function importNodeService() {
+  const once = vi.spyOn(process, "once");
+  try {
+    await import("../node.js");
+  } finally {
+    for (const [event, listener] of once.mock.calls) {
+      if (event === "SIGINT" || event === "SIGTERM") process.removeListener(event, listener);
+    }
+    once.mockRestore();
+  }
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now });
 });
@@ -226,7 +239,7 @@ describe("diagnostic reports in the account runtimes", () => {
   it.each([
     ["Worker", async (request: Request) => worker.fetch(request, workerEnv, ctx())],
     ["Node service", async (request: Request) => {
-      await import("../node.js");
+      await importNodeService();
       const [[options]] = runtime.serve.mock.calls as unknown as [[{ fetch: Hono["fetch"] }]];
       return options.fetch(request, { incoming: { socket: { remoteAddress: "192.0.2.1" } } });
     }]
