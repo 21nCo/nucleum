@@ -145,7 +145,7 @@ describe("app typeface loading", () => {
       expect.any(AbortSignal),
       expect.any(Function),
       true,
-      expect.any(Function)
+      { root: expect.any(Function), startupWindow: expect.any(AbortSignal) }
     );
     finish(true);
     await tick();
@@ -172,7 +172,7 @@ describe("app typeface loading", () => {
       expect.any(AbortSignal),
       expect.any(Function),
       true,
-      undefined
+      { root: expect.any(Function), startupWindow: undefined }
     );
     expect(getComputedStyle(theme).visibility).toBe("visible");
     expect(appFont()).toBe("Sora, sans-serif");
@@ -220,7 +220,7 @@ describe("app typeface loading", () => {
 
     appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
     await tick();
-    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]?.()).toContain(
+    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]?.root()?.textContent).toContain(
       "\u0417\u0430\u0434\u0430\u0447\u0430"
     );
   });

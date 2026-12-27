@@ -68,21 +68,7 @@
   let appliedTypeface = $state<string>();
   let settledTypeface = $state<string>();
   let hasRevealedApp = $state(false);
-
-  /** Reads painted-layout text even while the first view is visibility-hidden. */
-  function firstViewText(): string | undefined {
-    if (!ref) return;
-    const walker = document.createTreeWalker(ref, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    const text: string[] = [];
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const content = node.textContent?.trim();
-      if (!content) continue;
-      range.selectNodeContents(node);
-      if (range.getClientRects?.().length !== 0) text.push(content);
-    }
-    return text.join(" ") || undefined;
-  }
+  const startupWindow = new AbortController();
 
   /**
    * Startup shows the bundled default until the saved choice is known, so the
@@ -108,7 +94,12 @@
         appliedTypeface = selected;
       },
       !extensionContext,
-      readyForFirstView ? firstViewText : undefined
+      readyForFirstView || !firstView
+        ? {
+            root: () => ref,
+            startupWindow: readyForFirstView ? startupWindow.signal : undefined
+          }
+        : undefined
     ).then((ready) => {
       if (controller.signal.aborted) return;
       appliedTypeface = ready ? selected : undefined;
@@ -122,9 +113,13 @@
   $effect(() => {
     if (!isAppReady || hasRevealedApp) return;
     const timeout = setTimeout(() => {
+      startupWindow.abort();
       hasRevealedApp = true;
     }, STARTUP_TYPEFACE_WAIT_MS);
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      startupWindow.abort();
+    };
   });
   $effect(() => {
     const element = extensionContext ? ref : document.documentElement;

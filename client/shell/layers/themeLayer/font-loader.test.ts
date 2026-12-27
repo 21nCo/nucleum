@@ -18,6 +18,16 @@ function fontLinks() {
   ];
 }
 
+function makeView(markup: string, startupWindow?: AbortSignal) {
+  const root = document.createElement("div");
+  root.innerHTML = markup;
+  document.body.appendChild(root);
+  vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+    getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+  }));
+  return { root: () => root, startupWindow };
+}
+
 beforeEach(async () => {
   vi.resetModules();
   fonts = await import("./font-loader");
@@ -26,6 +36,7 @@ beforeEach(async () => {
 afterEach(() => {
   window.dispatchEvent(new Event("online"));
   for (const link of fontLinks()) link.remove();
+  document.body.replaceChildren();
   if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
   else Reflect.deleteProperty(document, "fonts");
   vi.useRealTimers();
@@ -109,16 +120,17 @@ describe("featured typefaces", () => {
     let finishTitle!: (faces: unknown[]) => void;
     const title = new Promise<unknown[]>((resolve) => { finishTitle = resolve; });
     const load = vi.fn((font: string) =>
-      font === '500 16px "Poppins"' ? title : Promise.resolve([{}])
+      font === 'normal 500 16px "Poppins"' ? title : Promise.resolve([{}])
     );
     installFontLoader(load);
-    const ready = fonts.prepareTypeface("Poppins");
+    const view = makeView('<h1 style="font-weight:500">Title</h1>');
+    const ready = fonts.prepareTypeface("Poppins", undefined, undefined, false, view);
     const onReady = vi.fn();
     void ready.then(onReady);
 
     fontLinks()[0].dispatchEvent(new Event("load"));
     await Promise.resolve();
-    expect(load).toHaveBeenCalledWith('500 16px "Poppins"');
+    expect(load).toHaveBeenCalledWith('normal 500 16px "Poppins"', "Teilt");
     expect(onReady).not.toHaveBeenCalled();
 
     finishTitle([{}]);
@@ -151,29 +163,56 @@ describe("featured typefaces", () => {
   });
 
   it("waits for the subset used by the first view's glyphs", async () => {
-    const title = "\u0417\u0430\u0434\u0430\u0447\u0430";
+    const title = "\u0417\u0430\u0434\u0447";
     let finishSubset!: (faces: unknown[]) => void;
     const subset = new Promise<unknown[]>((resolve) => { finishSubset = resolve; });
     const load = vi.fn((font: string, sample?: string) =>
-      font === '500 16px "Noto Sans"' && sample?.includes(title)
+      font === 'italic 500 16px "Noto Sans"' && sample === title
         ? subset
         : Promise.resolve([{}])
     );
     installFontLoader(load);
-    const ready = fonts.prepareTypeface("Noto Sans", undefined, undefined, false, () => title);
+    const view = makeView(`<i style="font-style:italic;font-weight:500">${title}</i>`);
+    const ready = fonts.prepareTypeface("Noto Sans", undefined, undefined, false, view);
     const settled = vi.fn();
     void ready.then(settled);
     fontLinks()[0].dispatchEvent(new Event("load"));
     await Promise.resolve();
 
-    expect(load).toHaveBeenCalledWith('500 16px "Noto Sans"', ` ${title}`);
+    expect(load).toHaveBeenCalledWith('italic 500 16px "Noto Sans"', title);
     expect(settled).not.toHaveBeenCalled();
     finishSubset([{}]);
     await expect(ready).resolves.toBe(true);
   });
 
+  it("samples late startup text and pairs each subset with its own style and weight", async () => {
+    const text = "\u0928\u092e";
+    const startup = new AbortController();
+    const view = makeView('<h1 style="font-weight:700">Title</h1>', startup.signal);
+    let finishText!: (faces: unknown[]) => void;
+    const lateText = new Promise<unknown[]>((resolve) => { finishText = resolve; });
+    const load = vi.fn((font: string, sample?: string) =>
+      sample === text && font === 'italic 400 16px "Poppins"' ? lateText : Promise.resolve([{}])
+    );
+    installFontLoader(load);
+    const ready = fonts.prepareTypeface("Poppins", undefined, undefined, false, view);
+    const settled = vi.fn();
+    void ready.then(settled);
+    fontLinks()[0].dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('normal 700 16px "Poppins"', "Teilt"));
+    expect(settled).not.toHaveBeenCalled();
+
+    view.root().insertAdjacentHTML("beforeend", `<i style="font-style:italic">${text}</i>`);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledWith('italic 400 16px "Poppins"', text));
+    expect(load.mock.calls.filter(([, sample]) => sample === text)).toHaveLength(1);
+    startup.abort();
+    expect(settled).not.toHaveBeenCalled();
+    finishText([{}]);
+    await expect(ready).resolves.toBe(true);
+  });
+
   it.each(["before", "after"])("retries an extra weight when reconnect happens %s failure", async (when) => {
-    const failedWeight = '500 16px "Poppins"';
+    const failedWeight = 'normal 500 16px "Poppins"';
     const load = vi.fn(async (font: string) => {
       if (font === failedWeight) throw new Error("Test weight failed");
       return [{}];
@@ -181,7 +220,8 @@ describe("featured typefaces", () => {
     installFontLoader(load);
     const controller = new AbortController();
     const onRetry = vi.fn();
-    const ready = fonts.prepareTypeface("Poppins", controller.signal, onRetry, false);
+    const view = makeView('<h1 style="font-weight:500">Title</h1>');
+    const ready = fonts.prepareTypeface("Poppins", controller.signal, onRetry, false, view);
     const [original] = fontLinks();
     original.dispatchEvent(new Event("load"));
     if (when === "before") window.dispatchEvent(new Event("online"));

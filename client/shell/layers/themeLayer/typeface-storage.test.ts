@@ -97,6 +97,8 @@ afterEach(() => {
   if (originalFonts) Object.defineProperty(document, "fonts", originalFonts);
   else Reflect.deleteProperty(document, "fonts");
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  document.getElementById("ntheme")?.remove();
 });
 
 describe("stored typefaces", () => {
@@ -176,13 +178,42 @@ describe("stored typefaces", () => {
     const preview = fonts.requestTypeface("Sora");
     expect(openStorage).not.toHaveBeenCalled();
 
-    const ready = fonts.prepareTypeface("Sora", undefined, undefined, true, () => "Sora");
+    fonts.keepPickedTypeface("Sora");
     await Promise.resolve();
     expect(load).not.toHaveBeenCalled();
     expect(links()).toEqual([preview]);
     preview?.dispatchEvent(new Event("load"));
-    await expect(ready).resolves.toBe(true);
     await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+  });
+
+  it("keeps the displayed subset for an inactive pick after reconnect", async () => {
+    const text = "\u03b1\u03b2";
+    const root = document.createElement("div");
+    root.id = "ntheme";
+    root.textContent = text;
+    document.body.appendChild(root);
+    vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+      getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+    }));
+    const loadText = vi.fn(async (_font: string, sample?: string) => {
+      if (sample === text) faces.push(face("U+370-3FF"));
+      return [{}];
+    });
+    Object.assign(document.fonts, { load: loadText });
+
+    fonts.keepPickedTypeface("Sora");
+    await vi.waitFor(() => expect(links()).toHaveLength(1));
+    const [failed] = links();
+    failed.dispatchEvent(new Event("error"));
+    expect(files.has(GREEK_URL)).toBe(false);
+    window.dispatchEvent(new Event("online"));
+    await vi.waitFor(() => expect(links()).toHaveLength(1));
+    const [replacement] = links();
+    expect(replacement).not.toBe(failed);
+    Object.defineProperty(replacement, "sheet", { value: {} });
+    replacement.dispatchEvent(new Event("load"));
+    await vi.waitFor(() => expect(files.has(GREEK_URL)).toBe(true));
+    expect(loadText).toHaveBeenCalledWith('normal 350 16px "Sora"', text);
   });
 
   it("downloads the typeface when the browser refuses storage", async () => {
