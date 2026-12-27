@@ -315,6 +315,43 @@ describe("Send diagnostic information", () => {
     expect(body.note).toBe("Fake signed-out note");
   });
 
+  it.each(["cookie", "bearer"])(
+    "keeps the note when the service refuses a report whose %s session has ended",
+    async (session) => {
+      if (session === "bearer") {
+        vi.stubEnv("VITE_NATIVE_EMBED", "true");
+        await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "fake-token");
+      }
+      fetchMock.mockImplementation(async (_url, init) =>
+        new Headers(init?.headers).has("x-nucleum-signed-in")
+          ? refused(403)()
+          : accepted()
+      );
+      const view = open();
+      await view.type("Fake private note");
+      await fireEvent.click(view.sendButton);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      await waitFor(() => expect(view.sendButton.disabled).toBe(false));
+      expect(toasts.error).toHaveBeenCalledExactlyOnceWith(
+        "Unable to send diagnostic information"
+      );
+      expect(toasts.success).not.toHaveBeenCalled();
+      expect(view.field.value).toBe("Fake private note");
+      const { init, headers } = sentRequest();
+      expect(headers.get("x-nucleum-signed-in")).toBe("1");
+      expect(
+        JSON.stringify([[...headers], init?.body])
+      ).not.toContain(account.get()?.userId);
+    }
+  );
+
+  it("does not mark a signed-out report as begun signed in", async () => {
+    useAccount();
+    await fireEvent.click(open().sendButton);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(sentRequest().headers.has("x-nucleum-signed-in")).toBe(false);
+  });
+
   it("posts the text Copy produces once to the user's region", async () => {
     const { copyButton, sendButton } = open();
     await fireEvent.click(copyButton);

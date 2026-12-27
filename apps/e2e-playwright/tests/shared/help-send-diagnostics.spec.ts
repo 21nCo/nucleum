@@ -1,9 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
   ensureInAppOnHome,
+  getE2EAuthMode,
   readToastNotificationContent,
   runCommand
 } from "../utils/helpers";
+
+test.skip(
+  getE2EAuthMode() !== "offline",
+  "The stubbed session answers require an isolated signed-out app"
+);
 
 async function stubDiagnosticReports(
   page: Page,

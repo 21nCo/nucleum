@@ -20,6 +20,12 @@ import { hasFullAppAccess, resolveAppScopeAccess } from "../datafn/app-scopes.js
 /** Path that accepts diagnostic reports. */
 export const DIAGNOSTICS_PATH = "/support/diagnostics";
 
+/**
+ * Marks a report begun signed in, whatever its value. It names no account and
+ * only makes the check stricter: without a full session the report is refused.
+ */
+const DIAGNOSTICS_SIGNED_IN_HEADER = "x-nucleum-signed-in";
+
 /** The largest request body accepted, note included. */
 export const MAX_DIAGNOSTICS_BYTES = 32_768;
 
@@ -109,7 +115,8 @@ type Rejection = keyof typeof REJECTIONS;
 
 /**
  * Registers `POST /support/diagnostics`, which checks a report and its limits
- * and passes it to the store. The account link comes only from the session.
+ * and passes it to the store. The account link comes only from the session, and
+ * a report marked as begun signed in is refused without one.
  * The report and note reach nothing but the store: logs hold the outcome, body
  * size and request ID, and error text is dropped because it can quote the
  * values it failed on. The server makes the request ID and ignores an inbound
@@ -154,6 +161,7 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       const link = await resolveAccountLink(auth, request);
       if (!link) return reject("forbidden");
       const { accountId } = link;
+      if (!accountId && request.headers.has(DIAGNOSTICS_SIGNED_IN_HEADER)) return reject("forbidden");
 
       const clientIp = accountId ? undefined : (await input.resolveClientIp?.(request))?.trim();
       const limit = await limiter.check({

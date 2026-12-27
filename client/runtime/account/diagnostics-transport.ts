@@ -37,7 +37,9 @@ export type DiagnosticSendResult =
  * It works with and without a session, and only the service links the report to
  * an account. Bearer sessions send only their token, without cookies; cookie
  * sessions keep the original CSRF token, which AuthFn checks against the
- * session at receipt. The draft owner stays local. Logs hold only the outcome.
+ * session at receipt. A report begun signed in says so, without naming the
+ * account, and the service refuses it when the session has ended by then. The
+ * draft owner stays local. Logs hold only the outcome.
  */
 export async function sendDiagnosticReport(
   { note, ...submission }: DiagnosticSubmission,
@@ -77,6 +79,7 @@ export async function sendDiagnosticReport(
     ) {
       return "failed";
     }
+    if (draftOwner) headers.set("x-nucleum-signed-in", "1");
 
     const response = await fetch(
       `${resolveAccountBaseUrl(region).replace(/\/$/, "")}/support/diagnostics`,

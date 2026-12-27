@@ -3,6 +3,7 @@ import { AuthFnPlacementDirectoryUnavailableError, type AuthFnSession } from "au
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerCoreRoutes } from "../app.js";
+import { registerAccountCors } from "../http/cors.js";
 import { createAccountTestHarness, type AccountTestHarness } from "../testing/harness.js";
 import {
   ACCOUNT_TEST_ORIGIN,
@@ -432,6 +433,81 @@ describe("POST /support/diagnostics", () => {
     });
     expect((await send(stream)).status).toBe(413);
     expect(save).not.toHaveBeenCalled();
+  });
+
+  describe("a report begun signed in", () => {
+    const header = "x-nucleum-signed-in";
+    const signedIn = { [header]: "1" };
+
+    async function expectRefused(headers: Headers): Promise<void> {
+      const before = harness.logEvents().length;
+      const response = await send(valid, { ...headers, ...signedIn });
+      expect(response.status).toBe(403);
+      expect(save).not.toHaveBeenCalled();
+      const events = harness.logEvents().slice(before) as { ctx: object }[];
+      expect(events.map(({ ctx }) => ctx)).toEqual([
+        { outcome: "forbidden", bytes: JSON.stringify(valid).length, requestId: expect.any(String) }
+      ]);
+    }
+
+    it("needs its bearer session at receipt", async () => {
+      const { headers } = await signUpBearer("diagnostics-ended-bearer@example.test");
+      vi.setSystemTime(now.getTime() + 400 * 24 * 3_600_000);
+      await expectRefused(headers);
+      expect((await send(valid, headers)).status).toBe(201);
+      expect(saved().accountId).toBeNull();
+    });
+
+    it("needs its cookie session at receipt, also once the browser dropped the cookie", async () => {
+      const { headers } = await signUp("diagnostics-ended-cookie@example.test");
+      const { cookie: _dropped, ...withoutCookie } = headers;
+      vi.setSystemTime(now.getTime() + 400 * 24 * 3_600_000);
+      await expectRefused(headers);
+      await expectRefused(withoutCookie);
+      expect((await send(valid, withoutCookie)).status).toBe(201);
+      expect(saved().accountId).toBeNull();
+    });
+
+    it.each(["session", "api-key"] as const)(
+      "is refused for a %s credential that is no full session",
+      async (type) => {
+        vi.spyOn(harness.services.auth, "authorizeMutation").mockResolvedValue({
+          type,
+          id: "fake-credential",
+          actorId: "fake-actor",
+          actorType: "user",
+          subject: { actorId: "fake-actor", actorType: "user" },
+          methods: [type],
+          scopes: type === "session" ? ["nucleum:read"] : ["*"],
+          credential: { type, id: "fake-credential" }
+        } as unknown as AuthFnSession);
+        await expectRefused({});
+      }
+    );
+
+    it.each([
+      ["cookie", signUp],
+      ["bearer", signUpBearer]
+    ])("is linked to the account of its valid %s session", async (name, start) => {
+      const { accountId, headers } = await start(`diagnostics-marked-${name}@example.test`);
+      expect((await send(valid, { ...headers, ...signedIn })).status).toBe(201);
+      expect(saved().accountId).toBe(accountId);
+    });
+
+    it("may say so from an allowed origin", async () => {
+      const crossOrigin = new Hono();
+      registerAccountCors(crossOrigin, ["https://app.example.test"]);
+      const response = await crossOrigin.request(new URL(DIAGNOSTICS_PATH, authority), {
+        method: "OPTIONS",
+        headers: {
+          origin: "https://app.example.test",
+          "access-control-request-method": "POST",
+          "access-control-request-headers": header
+        }
+      });
+      expect(response.status).toBe(204);
+      expect(response.headers.get("access-control-allow-headers")?.split(",")).toContain(header);
+    });
   });
 
   it("answers 503 without a store", async () => {
