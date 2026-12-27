@@ -146,9 +146,36 @@ describe.each([
       for (const earlier of [{ [OPEN]: 'true' }, { [TEST_ACCOUNTS]: ordinary.userId }]) {
         settings = earlier;
         await signUp();
-        expect(process.env).toMatchObject(earlier);
+        expect(process.env).not.toMatchObject(earlier);
         settings = Object.fromEntries(Object.keys(earlier).map((key) => [key, binding()]));
         await expectRefused(ordinary);
+      }
+    });
+
+    it('keeps a restricted request restricted while an open one overlaps it', async () => {
+      const ordinary = await signUp();
+      const findOne = harness.database.findOne.bind(harness.database);
+      let reach!: () => void;
+      let release!: () => void;
+      const reached = new Promise<void>((resolve) => { reach = resolve; });
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      const held = vi.spyOn(harness.database, 'findOne').mockImplementationOnce(async (query) => {
+        reach();
+        await released;
+        return findOne(query);
+      });
+      try {
+        settings = { [OPEN]: 'false' };
+        const restricted = expectRefused(ordinary);
+        await reached;
+        settings = { [OPEN]: 'true' };
+        const other = await signUp();
+        expect((await post('/2fa/enroll', {}, other.headers)).status).toBe(200);
+        release();
+        await restricted;
+      } finally {
+        release();
+        held.mockRestore();
       }
     });
   }
