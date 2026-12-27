@@ -1,0 +1,253 @@
+import { mount, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../../tests/fixtures/match-media";
+import EmptyStub from "../../../tests/fixtures/components/EmptyStub.svelte";
+import { clientStorage } from "@nucleum/persistence/client-storage";
+import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
+import { accountSession } from "@nucleum/surfaces/account/account-session";
+import {
+  reopenSessionLifetime,
+  startUploadReplayForSession,
+  stopUploadReplayForSession
+} from "@nucleum/surfaces/account/account-upload-replay";
+import { startAccountUploadReplay } from "@nucleum/shared-state/files/filefn-client";
+import { navigation } from "@nucleum/shell/navigation/navigation";
+import Signup from "@nucleum/surfaces/account/authentication/Signup.svelte";
+import {
+  authClient,
+  clearStoredCloudAuthState,
+  invalidateSessionOnVisibility,
+  performSessionCheck,
+  resolveAuthSession
+} from "./auth";
+import { peformAccountApiCall } from "./network";
+
+vi.mock("@nucleum/shell/navigation/navigation", () => ({
+  navigation: { gotoPath: vi.fn() }
+}));
+
+vi.mock("@nucleum/shared-state/product/product-presentation-host", () => ({
+  requireAppLoadingView: () => EmptyStub,
+  requireProductLogo: () => EmptyStub
+}));
+
+vi.mock("@nucleum/surfaces/account/authentication/AccountForm.svelte", () => ({
+  default: EmptyStub
+}));
+
+vi.mock("@nucleum/shared-state/files/filefn-client", () => ({
+  startAccountUploadReplay: vi.fn(),
+  stopAccountUploadReplay: vi.fn(),
+  endAccountUploadReplay: vi.fn()
+}));
+
+const firstAccount = { actorId: "user:first", regionId: "insouth" };
+const secondAccount = { actorId: "user:second", regionId: "insouth" };
+const clockStart = Date.parse("2026-12-01T00:00:00Z");
+
+function authResponse(data: object) {
+  return Response.json({ ok: true, data, requestId: "test-request" });
+}
+
+function sessionResponse(session: typeof firstAccount | null) {
+  return authResponse({ session });
+}
+
+function waitForResponse() {
+  let respond!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => (respond = resolve));
+  return { pending, respond };
+}
+
+const serveSession = vi.fn<() => Response | Promise<Response>>();
+const serveRegion = vi.fn<() => Response | Promise<Response>>();
+
+beforeEach(async () => {
+  vi.mocked(startAccountUploadReplay).mockClear();
+  vi.mocked(navigation.gotoPath).mockClear();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+  await clearStoredCloudAuthState();
+  vi.useFakeTimers({ toFake: ["Date", "performance"] });
+  vi.setSystemTime(clockStart);
+  vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", "https://account-{region}.example.test");
+  serveSession.mockReset().mockImplementation(() => sessionResponse(firstAccount));
+  serveRegion.mockReset().mockImplementation(() =>
+    authResponse({ regionId: "useast", authority: "https://account-useast.example.test" })
+  );
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
+    const path = new URL(String(input)).pathname;
+    switch (path) {
+      case "/auth/session":
+        return serveSession();
+      case "/auth/regions/lookup":
+        return serveRegion();
+      case "/auth/social/handoff/exchange":
+        return authResponse({ session: secondAccount });
+      case "/auth/sign-out":
+        serveSession.mockImplementation(() => sessionResponse(null));
+        return authResponse({ signedOut: true });
+      case "/account-test":
+        return new Response(null, { status: 401 });
+      default:
+        throw new Error(`Unexpected account path: ${path}`);
+    }
+  }));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("shared account session checks", () => {
+  it("sends one session request for ten path changes and sends another at 60 seconds", async () => {
+    for (let step = 0; step < 10; step += 1) {
+      if (step > 0) vi.advanceTimersByTime(6_000);
+      window.history.replaceState(null, "", `/page-${step}`);
+      await expect(resolveAuthSession()).resolves.toMatchObject({
+        status: "authenticated",
+        session: firstAccount
+      });
+    }
+    expect(serveSession).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(6_001);
+    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "authenticated" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks again after a 401 or when a hidden tab becomes visible", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    await resolveAuthSession();
+    invalidateSessionOnVisibility();
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(1);
+
+    visibility.mockReturnValue("visible");
+    invalidateSessionOnVisibility();
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+
+    expect((await peformAccountApiCall("account-test", null)).status).toBe(401);
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks the server within the reuse window for recovery and sign-in", async () => {
+    await resolveAuthSession();
+    expect(await performSessionCheck()).toBe(true);
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(await accountSession.signInFromAuthFnSession({ isPreventRedirect: true })).toBe(true);
+    expect(serveSession).toHaveBeenCalledTimes(3);
+  });
+
+  it("checks the server when the signup page mounts within the reuse window", async () => {
+    await resolveAuthSession();
+    const signup = mount(Signup, { target: document.body });
+    try {
+      await vi.waitFor(() => expect(navigation.gotoPath).toHaveBeenCalledWith("/"));
+      expect(serveSession).toHaveBeenCalledTimes(2);
+    } finally {
+      await unmount(signup);
+    }
+  });
+
+  it("checks the server before replaying uploads after reconnecting", async () => {
+    const { storedState } = await resolveAuthSession();
+    try {
+      startUploadReplayForSession({ status: "cached-cloud", storedState });
+      await vi.waitFor(() => expect(startAccountUploadReplay).toHaveBeenCalledTimes(1));
+      window.dispatchEvent(new Event("online"));
+      await vi.waitFor(() =>
+        expect(startAccountUploadReplay).toHaveBeenLastCalledWith({
+          userId: "first",
+          region: "insouth"
+        })
+      );
+      expect(serveSession).toHaveBeenCalledTimes(2);
+    } finally {
+      await stopUploadReplayForSession();
+      reopenSessionLifetime();
+    }
+  });
+
+  it("checks again after signing out", async () => {
+    await resolveAuthSession();
+    await (await authClient()).signOut({ allSessions: false });
+    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "expired" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("creates a new shared client when the stored region changes", async () => {
+    const original = await authClient();
+    await resolveAuthSession();
+    await clientStorage.set(ClientStorageKey.REGION, "useast");
+    expect(await authClient()).not.toBe(original);
+    await resolveAuthSession();
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenLastCalledWith(
+      "https://account-useast.example.test/auth/session",
+      expect.anything()
+    );
+  });
+
+  it("drops an earlier account after an isolated sign-in, even with a check in flight", async () => {
+    await resolveAuthSession();
+    const oldCheck = waitForResponse();
+    serveSession.mockReturnValueOnce(oldCheck.pending);
+    const pending = resolveAuthSession({ fresh: true });
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(2));
+
+    const isolated = await authClient({ isIsolated: true });
+    const result = await isolated.exchangeSocialHandoff({ code: "test-code", verifier: "test-verifier" });
+    expect(result.ok).toBe(true);
+    serveSession.mockImplementation(() => sessionResponse(secondAccount));
+    expect(await accountSession.signInFromAuthFnSession({
+      session: result.ok ? result.data.session : undefined,
+      isPreventRedirect: true
+    })).toBe(true);
+    oldCheck.respond(sessionResponse(firstAccount));
+    await expect(pending).resolves.toMatchObject({ status: "signed-out" });
+    await expect(resolveAuthSession()).resolves.toMatchObject({ session: secondAccount });
+    expect(serveSession).toHaveBeenCalledTimes(3);
+  });
+
+  it("lets one caller abort while another still receives the shared answer", async () => {
+    const gate = waitForResponse();
+    serveSession.mockReturnValueOnce(gate.pending);
+    const controller = new AbortController();
+    const checked = resolveAuthSession({ signal: controller.signal });
+    const other = resolveAuthSession();
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await expect(checked).resolves.toMatchObject({ status: "signed-out" });
+    gate.respond(sessionResponse(firstAccount));
+    await expect(other).resolves.toMatchObject({ session: firstAccount });
+    expect(serveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores no region from a lookup that finishes after the caller aborts", async () => {
+    const withEmail = {
+      ...firstAccount,
+      primaryEmail: "first@example.test"
+    };
+    serveSession.mockReturnValueOnce(sessionResponse(withEmail));
+    const gate = waitForResponse();
+    serveRegion.mockReturnValueOnce(gate.pending);
+    const controller = new AbortController();
+    const checked = resolveAuthSession({ signal: controller.signal });
+    await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
+    controller.abort();
+    gate.respond(authResponse({
+      regionId: "useast",
+      authority: "https://account-useast.example.test"
+    }));
+    await expect(checked).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.REGION)).toBeNull();
+    expect(await clientStorage.get(ClientStorageKey.USER_REGION_MAP)).toBeNull();
+  });
+});

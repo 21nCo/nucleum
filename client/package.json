@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@21n/shared-utils": "*",
-    "@authfn/client": "0.5.0",
+    "@authfn/client": "0.6.2",
     "@billfn/client": "0.7.1",
     "@datafn/client": "0.2.1",
     "@nucleum/schema": "*",

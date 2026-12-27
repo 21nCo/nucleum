@@ -1,6 +1,7 @@
 import { createBillFnClient, type BillFnClient } from "@billfn/client";
 import {
   createNucleumAuthFnTransportAuth,
+  invalidateAuthSession,
   shouldUseAuthFnBearerSession
 } from "@nucleum/client/runtime/account/auth";
 import {
@@ -51,7 +52,9 @@ export async function createNucleumBillFnClient(
       if (isBearerSession || init?.method === "GET") {
         headers.delete("x-authfn-csrf");
       }
-      return fetch(input, { ...init, headers });
+      const response = await fetch(input, { ...init, headers });
+      if (response.status === 401) invalidateAuthSession();
+      return response;
     }
   });
 }

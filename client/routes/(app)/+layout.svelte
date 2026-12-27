@@ -5,7 +5,10 @@
 
   import type { Snippet } from "svelte";
   import { page } from "$app/stores";
-  import { resolveAuthSession } from "@nucleum/client/runtime/account/auth";
+  import {
+    invalidateSessionOnVisibility,
+    resolveAuthSession
+  } from "@nucleum/client/runtime/account/auth";
   import AppLoadingView from "@nucleum/composition/AppLoadingView.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
 
@@ -112,6 +115,8 @@
     });
   }
 </script>
+
+<svelte:document onvisibilitychange={invalidateSessionOnVisibility} />
 
 {#if routeAuthState === undefined}
   <AppLoadingView />

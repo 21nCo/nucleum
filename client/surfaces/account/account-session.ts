@@ -25,6 +25,7 @@ import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enu
 import { parse } from "@21n/shared-utils/json.utils";
 import {
   bootstrapNucleusAccount,
+  invalidateAccountIdentity,
   resolveAuthSession,
   shouldUseAuthFnBearerSession
 } from "@nucleum/client/runtime/account/auth";
@@ -112,6 +113,7 @@ async function signIn(
     persistToken?: boolean;
   } = { isNewUser: false }
 ) {
+  invalidateAccountIdentity();
   const shouldPersistToken =
     params.persistToken ?? shouldUseAuthFnBearerSession();
   if (shouldPersistToken) {
@@ -121,6 +123,7 @@ async function signIn(
   }
   await clientStorage.remove(ClientStorageKey.STOKEN);
   await clientStorage.set(ClientStorageKey.USER_INFO, data.userInfo);
+  invalidateAccountIdentity();
   postToEmbed({
     token: shouldPersistToken ? data.token : undefined,
     userInfo: data.userInfo
@@ -153,6 +156,7 @@ async function signOut(params?: {
   isPreventDapIdClear?: boolean;
   isPreventRedirect?: boolean;
 }) {
+  invalidateAccountIdentity();
   try {
     await stopUploadReplayForSession();
     try {
@@ -167,6 +171,7 @@ async function signOut(params?: {
     }));
     await signout(params, "signOut account.store");
   } finally {
+    invalidateAccountIdentity();
     reopenSessionLifetime();
   }
   if (!params?.isPreventRedirect) goto("/account/login");
@@ -200,7 +205,7 @@ async function resolveAuthFnSessionUserInfo(): Promise<{
   userInfo: UserInformation;
 } | null> {
   const { authClient } = await import("@nucleum/client/runtime/account/auth");
-  const response = await (await authClient()).getSession();
+  const response = await (await authClient()).getSession({ fresh: true });
   if (!response.ok || !response.data.session) return null;
   return {
     userInfo: resolveUserInfoFromAuthFnSession(response.data.session)
@@ -243,6 +248,7 @@ async function signInFromAuthFnSession(params?: {
     return true;
   };
   if (isStale()) return false;
+  invalidateAccountIdentity();
   const shouldPersistToken =
     params?.persistToken ?? shouldUseAuthFnBearerSession();
   const previousAuthFnToken = shouldPersistToken
@@ -269,9 +275,7 @@ async function signInFromAuthFnSession(params?: {
   let authSession = params?.session;
   if (!authSession) {
     const { authClient } = await import("@nucleum/client/runtime/account/auth");
-    const response = await (
-      await authClient({ isPreventCachedInstance: true })
-    ).getSession();
+    const response = await (await authClient()).getSession({ fresh: true });
     if (response.ok && response.data.session) {
       authSession = response.data.session;
     }
@@ -313,6 +317,7 @@ async function signInFromAuthFnSession(params?: {
     (await writeIfCurrent(() => clientStorage.set(ClientStorageKey.USER, authSession))) &&
     (await writeIfCurrent(() => clientStorage.set(ClientStorageKey.USER_INFO, userInfo)));
   if (!committed || isStale()) return false;
+  invalidateAccountIdentity();
   postToEmbed({ token: sessionToken, userInfo });
   account.update(() => ({
     token: sessionToken,

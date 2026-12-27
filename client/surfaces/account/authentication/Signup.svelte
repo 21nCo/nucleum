@@ -65,7 +65,7 @@
       isLoginFromExtension = true;
       clientStorage.setForSession(ClientStorageKey.IS_EXTENSION_LOGIN, true);
     }
-    const session = await (await authClient()).getSession();
+    const session = await (await authClient()).getSession({ fresh: true });
     if (session.ok && session.data.session) {
       navigation.gotoPath("/");
     }

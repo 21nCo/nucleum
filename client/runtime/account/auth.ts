@@ -4,6 +4,7 @@ import {
   type AuthFnClientRequestMetric,
   type AuthFnRegionalClient,
   type AuthFnRegionStorage,
+  type AuthFnSessionReuseClient,
   type AuthFnSocialHandoffClient,
   type AuthFnTransportAuthOptions
 } from "@authfn/client";
@@ -25,61 +26,70 @@ import type {
 type StoredRegionValue = string | AuthFnCachedRegion;
 
 /** The regional AuthFn client, including the social handoff exchange it always provides. */
-type NucleumAuthClient = AuthFnRegionalClient & AuthFnSocialHandoffClient;
+type NucleumAuthClient = AuthFnRegionalClient &
+  AuthFnSocialHandoffClient &
+  AuthFnSessionReuseClient;
 
-const authClientsMap: Map<string, NucleumAuthClient> = new Map();
+let sharedClient: { region: string; client: NucleumAuthClient } | undefined;
+let accountIdentityVersion = 0;
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
- * Returns the regional AuthFn client for `region`. The shared instance is
- * re-pointed on every call; `isIsolated` returns a new client pinned to
- * `region` that other callers can't re-point, without replacing the shared one.
- * With `signal`, the new client returned stores no region it resolves once the
- * signal aborts; a shared instance it replaces is not bound to the signal.
+ * Shares a client while its region and cookie prefix apply. Isolated
+ * operations get a client of their own.
  */
 export const authClient = async (params?: {
   region?: string;
-  isPreventCachedInstance?: boolean;
   isIsolated?: boolean;
-  signal?: AbortSignal;
 }): Promise<NucleumAuthClient> => {
   const region =
     params?.region ??
     (await clientStorage.get(ClientStorageKey.REGION)) ??
     "insouth";
-  const cacheKey = "regional";
-  if (
-    authClientsMap.has(cacheKey) &&
-    !params?.isPreventCachedInstance &&
-    !params?.isIsolated
-  ) {
-    const existing = authClientsMap.get(cacheKey) as NucleumAuthClient;
-    existing.setCurrentRegionId(region);
-    return existing;
+  if (params?.isIsolated) return createRegionalAuthClient(region);
+  if (sharedClient?.region !== region) {
+    if (sharedClient) invalidateAccountIdentity();
+    sharedClient = {
+      region,
+      client: createRegionalAuthClient(region, { reuseSession: true })
+    };
   }
-
-  const client = createRegionalAuthClient(region, params?.signal);
-  if (!params?.isIsolated) {
-    authClientsMap.set(
-      cacheKey,
-      params?.signal ? createRegionalAuthClient(region) : client
-    );
-  }
-  return client;
+  sharedClient.client.setCurrentRegionId(region);
+  return sharedClient.client;
 };
+
+/** Drops the session answer when the account service or tab requires a new check. */
+export function invalidateAuthSession(): void {
+  sharedClient?.client.invalidateSession();
+}
+
+/** Fences checks that started before a sign-in, sign-out or account switch. */
+export function invalidateAccountIdentity(): void {
+  accountIdentityVersion += 1;
+  invalidateAuthSession();
+}
+
+/** Drops the saved session answer on return to a visible tab. */
+export function invalidateSessionOnVisibility(): void {
+  if (document.visibilityState === "visible") invalidateAuthSession();
+}
 
 function createRegionalAuthClient(
   region: string,
-  signal?: AbortSignal
+  {
+    canStoreRegion = () => true,
+    reuseSession = false
+  }: { canStoreRegion?: () => boolean; reuseSession?: boolean } = {}
 ): NucleumAuthClient {
   const client = createAuthFnRegionalClient({
     defaultRegionId: region,
     resolveBaseUrl: resolveAuthFnBaseUrl,
-    storage: createNucleusRegionStorage(signal),
+    storage: createNucleusRegionStorage(canStoreRegion),
     cacheTtlMs: REGION_CACHE_TTL_MS,
     clientOptions: {
       cookiePrefix: resolveAccountCookiePrefix(region),
       credentials: "include",
+      sessionReuse: reuseSession ? { maxAgeMs: 60_000 } : undefined,
       bearerToken: shouldUseAuthFnBearerSession()
         ? async () =>
             (await clientStorage.get(ClientStorageKey.AUTHFN_TOKEN)) ??
@@ -88,7 +98,7 @@ function createRegionalAuthClient(
       onRequestMetric: emitAccountNetworkMetric
     },
     onRegionChanged: async (event) => {
-      if (signal?.aborted) return;
+      if (!canStoreRegion()) return;
       await clientStorage.set(ClientStorageKey.REGION, event.toRegionId);
     }
   });
@@ -114,7 +124,13 @@ export function resolveAuthFnSessionMode(): "cookie" | "hybrid" {
 export async function createNucleumAuthFnTransportAuth(
   input: AuthFnTransportAuthOptions = {}
 ): Promise<HttpTransportAuthProvider> {
-  return (await authClient()).createTransportAuth(input);
+  return (await authClient()).createTransportAuth({
+    ...input,
+    onUnauthorized(event) {
+      if (event.status === 401) invalidateAuthSession();
+      return input.onUnauthorized?.(event);
+    }
+  });
 }
 
 /**
@@ -171,10 +187,11 @@ export async function bootstrapNucleusAccount(region: string) {
         body: JSON.stringify({ region })
       }
     );
-    const result = await response.json().catch(() => null);
-    if (!token && response.status === 401) {
-      return { kind: "not-authfn" as const };
+    if (response.status === 401) {
+      invalidateAuthSession();
+      if (!token) return { kind: "not-authfn" as const };
     }
+    const result = await response.json().catch(() => null);
     if (!response.ok || !result?.ok || !result.data?.session) {
       return {
         kind: "failed" as const,
@@ -183,6 +200,7 @@ export async function bootstrapNucleusAccount(region: string) {
       };
     }
 
+    invalidateAccountIdentity();
     return {
       kind: "success" as const,
       token: token ?? undefined,
@@ -198,6 +216,7 @@ export async function bootstrapNucleusAccount(region: string) {
 }
 
 function emitAccountNetworkMetric(metric: AuthFnClientRequestMetric) {
+  if (metric.status === 401) invalidateAuthSession();
   if (!shouldEmitAccountLatencyMetric()) return;
   logger.debug({
     at: "authfn.account.network",
@@ -289,7 +308,7 @@ export function isRetryableAuthFnError(error: unknown) {
 }
 
 export async function clearStoredCloudAuthState(): Promise<void> {
-  authClientsMap.clear();
+  sharedClient = undefined;
   await Promise.all([
     clientStorage.remove(ClientStorageKey.AUTHFN_TOKEN),
     clientStorage.remove(ClientStorageKey.AUTHFN_WIDGET_TOKEN),
@@ -349,6 +368,7 @@ async function resolveMissingAuthSession(
  */
 export async function resolveAuthSession(options?: {
   signal?: AbortSignal;
+  fresh?: boolean;
 }): Promise<AuthSessionResolution> {
   const resolution = await resolveUnfencedAuthSession(options);
   if (options?.signal?.aborted) {
@@ -359,6 +379,7 @@ export async function resolveAuthSession(options?: {
 
 async function resolveUnfencedAuthSession(options?: {
   signal?: AbortSignal;
+  fresh?: boolean;
 }): Promise<AuthSessionResolution> {
   const storedState = await resolveStoredAuthSessionState();
   if (typeof window === "undefined") {
@@ -380,13 +401,18 @@ async function resolveUnfencedAuthSession(options?: {
     };
   }
 
+  let version = accountIdentityVersion;
+  const isCurrent = () =>
+    !options?.signal?.aborted && version === accountIdentityVersion;
   try {
-    const client = await authClient({
-      isPreventCachedInstance: true,
-      signal: options?.signal
-    });
-    const session = await client.getSession();
-    if (options?.signal?.aborted) {
+    const client = await authClient();
+    version = accountIdentityVersion;
+    if (client !== sharedClient?.client) {
+      return { status: "signed-out", storedState };
+    }
+    const region = sharedClient.region;
+    const session = await client.getSession(options);
+    if (!isCurrent()) {
       return { status: "signed-out", storedState };
     }
     if (!session.ok) {
@@ -397,14 +423,15 @@ async function resolveUnfencedAuthSession(options?: {
     }
     const activeSession = session.data.session;
     if (activeSession.primaryEmail) {
-      await client.resolveRegion({
-        identifier: activeSession.primaryEmail
-      });
-      if (options?.signal?.aborted) {
+      await createRegionalAuthClient(region, {
+        canStoreRegion: isCurrent
+      }).resolveRegion({ identifier: activeSession.primaryEmail });
+      if (!isCurrent()) {
         return { status: "signed-out", storedState };
       }
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
+    if (!isCurrent()) return { status: "signed-out", storedState };
     logger.info({
       at: "resolveAuthSession.session.result",
       hasAuthFnToken: Boolean(storedState.authFnToken),
@@ -421,7 +448,7 @@ async function resolveUnfencedAuthSession(options?: {
       session: activeSession
     };
   } catch (error) {
-    if (options?.signal?.aborted) {
+    if (!isCurrent()) {
       return { status: "signed-out", storedState };
     }
     const canUseCachedCloudSession = canUseStoredCloudSession(
@@ -450,7 +477,7 @@ async function resolveUnfencedAuthSession(options?: {
 }
 
 export async function performSessionCheck(): Promise<boolean | undefined> {
-  const resolution = await resolveAuthSession();
+  const resolution = await resolveAuthSession({ fresh: true });
   if (
     resolution.status === "authenticated" ||
     resolution.status === "offline-only" ||
@@ -464,7 +491,7 @@ export async function performSessionCheck(): Promise<boolean | undefined> {
   return false;
 }
 
-function createNucleusRegionStorage(signal?: AbortSignal): AuthFnRegionStorage {
+function createNucleusRegionStorage(canStoreRegion: () => boolean): AuthFnRegionStorage {
   return {
     async get(identifier) {
       const map = await readRegionMap();
@@ -476,13 +503,13 @@ function createNucleusRegionStorage(signal?: AbortSignal): AuthFnRegionStorage {
     },
     async set(identifier, value) {
       const map = await readRegionMap();
-      if (signal?.aborted) return;
+      if (!canStoreRegion()) return;
       map[normalizeIdentifier(identifier)] = value;
       await clientStorage.set(ClientStorageKey.USER_REGION_MAP, map);
     },
     async delete(identifier) {
       const map = await readRegionMap();
-      if (signal?.aborted) return;
+      if (!canStoreRegion()) return;
       delete map[normalizeIdentifier(identifier)];
       await clientStorage.set(ClientStorageKey.USER_REGION_MAP, map);
     }
