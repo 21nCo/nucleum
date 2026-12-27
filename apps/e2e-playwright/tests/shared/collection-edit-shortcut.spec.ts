@@ -18,8 +18,11 @@ test("Edit mode shortcut renames a collection and saves from the focused editor"
 }, testInfo) => {
   const project = testInfo.project.name;
   test.skip(
-    !requireResourceBrowseContract(project, "collection").renameEnabled,
-    "Collection rename is not part of this product contract"
+    !requireResourceBrowseContract(
+      project,
+      "collection"
+    ).recordActionIds.includes("edit"),
+    "Collection record editing is not part of this product contract"
   );
   test.skip(
     isStaticE2EBuild,

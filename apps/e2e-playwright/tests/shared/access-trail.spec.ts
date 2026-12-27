@@ -148,4 +148,17 @@ test("Go back follows the selected resource's parent in the access trail", async
     records.map((record) => record.label),
     0
   );
+
+  const [, , c] = records;
+  await nodes.getByRole("button", { name: c.label, exact: true }).click();
+  await expectRecord(page, c.label, "Access trail record C body");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("navigator")).toBeHidden();
+  await page.keyboard.press(`${modifier}+Shift+KeyB`);
+  await expectRecord(page, b.label, "Access trail record B body");
+  await expectTrail(
+    await openCurrentTrail(page),
+    records.map((record) => record.label),
+    1
+  );
 });
