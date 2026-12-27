@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { UploadStatus } from "@nucleum/surfaces/settings/import/uploadStatus.enum";
   import view from "@21n/ui/environment/view.store";
@@ -35,9 +36,9 @@
     <div class="flex text-b3 justify-between items-center w-full">
       <div class="text-fgs2">{label} ({size})</div>
       {#if uploadStatus === UploadStatus.NOT_STARTED}
-        <button onclick={onRemove}>
+        <UnstyledButton onclick={onRemove}>
           <Icon size={Size.sm} icon="cross" />
-        </button>
+        </UnstyledButton>
       {:else if uploadStatus === UploadStatus.UPLOADING || uploadProgress !== 100}
         <span class="text-aps1">Uploading</span>
       {:else if uploadStatus === UploadStatus.UPLOADED && uploadProgress === 100}
