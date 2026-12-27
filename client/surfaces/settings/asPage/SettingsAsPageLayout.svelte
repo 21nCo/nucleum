@@ -1,5 +1,6 @@
 <script lang="ts">
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { resolveNavigationLinkTarget } from "@nucleum/shell/navigation/link-target";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import type { Snippet } from "svelte";
@@ -17,6 +18,7 @@
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import NavigationHeader from "@nucleum/shell/navigation/components/NavigationHeader.svelte";
   import SettingsFooter from "@nucleum/surfaces/settings/SettingsFooter.svelte";
+  import { requireProductConfig } from "@nucleum/shared-state/product/product-config-host";
   import { requireSurfaceProductConfig } from "@nucleum/shared-state/product/surface-config-host";
   import OfflineStatusIndicator from "@nucleum/surfaces/settings/sync/OfflineStatusIndicator.svelte";
   let {
@@ -36,11 +38,14 @@
   } = $props();
   /**
    * Ends the index above the floating Back control, so no row slides under it.
-   * A window too short for that keeps the index's height; the clearance inside
-   * the index still lets its last rows scroll free.
+   * In short windows the left gutter keeps rows beside Back and end padding
+   * lets the last rows scroll above the dock.
    */
   const listInset = $derived(
     backClearance && `clamp(0px, 100vh - 12rem, ${backClearance})`
+  );
+  const listBackGutter = $derived(
+    listInset && `clamp(0px, (${backClearance} - ${listInset}) * 4, 4rem)`
   );
   const selectedSetting = $derived(
     $page.url.searchParams.get(AppSearchParam.SETTING)
@@ -55,6 +60,22 @@
   let color = retrieveCurrentColors($appearance)?.aps1;
   const cpConfiguration = requireSurfaceProductConfig().settings;
   void color;
+
+  /** Only forward an in-app return destination to the Settings page callback. */
+  function backFromIndex() {
+    const path = $page.url.searchParams.get(AppSearchParam.RETURN_TO);
+    if (
+      path &&
+      /^\/(?![/\\\t\r\n])/.test(path) &&
+      resolveNavigationLinkTarget(path, $page.url.origin)?.kind === "internal"
+    ) {
+      onBack?.();
+      return;
+    }
+    const product = requireProductConfig();
+    const home = $view.isPortrait ? product.homePathPt : product.homePath;
+    navigation.gotoPath(`/${home}`);
+  }
 </script>
 
 {#if $view.isPortrait && !isCpHome}
@@ -76,12 +97,18 @@
   </div>
 {:else if isCpHome || !$view.isPortrait}
   <div class="flex w-full h-full bg-bgs2">
-    <Panel title="Settings" {isShowBackButton} parentBgIndex={2} {onBack}>
+    <Panel
+      title="Settings"
+      {isShowBackButton}
+      parentBgIndex={2}
+      onBack={backFromIndex}
+    >
       {#snippet nonPadded()}
         <div
           data-testid="settings-index-scroll"
           class="grow overflow-auto"
           style:margin-bottom={listInset}
+          style:padding-left={listBackGutter}
         >
           <div
             class="flex flex-col gap-8 {listInset ? '' : 'pb-20'}"

@@ -152,6 +152,43 @@ describe("Settings Back controls stay reachable", () => {
   );
 
   it.each([
+    { name: "narrow index", isConstrainedWidth: true },
+    { name: "two columns", isConstrainedWidth: false }
+  ])(
+    "uses phone home for an external $name Back destination",
+    async ({ isConstrainedWidth }) => {
+      mocks.view.set({ isConstrainedWidth, isPortrait: true });
+      const url = new URL(INDEX_URL);
+      url.searchParams.set("returnTo", "https://outside.invalid/");
+      mocks.page.set({ url });
+      const { getByRole } = render(SettingsAsPage);
+
+      await fireEvent.click(getByRole("button", { name: "Settings" }));
+
+      expect(mocks.gotoPath.mock.calls).toEqual([["/home"]]);
+    }
+  );
+
+  it.each([
+    { isConstrainedWidth: true, scroller: "settings-index-scroll" },
+    { isConstrainedWidth: false, scroller: "settings-sidebar-list" }
+  ])(
+    "reserves space beside floating Back when $scroller has a capped inset",
+    ({ isConstrainedWidth, scroller }) => {
+      mocks.docked.set(true);
+      mocks.view.set({ isConstrainedWidth, isPortrait: true });
+      mocks.page.set({ url: new URL(INDEX_URL) });
+      const { getByTestId } = render(SettingsAsPage);
+      const { paddingLeft, marginBottom } = getByTestId(scroller).style;
+
+      expect(paddingLeft).toContain("11rem");
+      expect(paddingLeft.replaceAll(" ", "")).toContain(
+        marginBottom.replaceAll(" ", "")
+      );
+    }
+  );
+
+  it.each([
     { docked: false, clearance: "6rem" },
     { docked: true, clearance: "11rem" }
   ])(

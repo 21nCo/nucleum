@@ -35,11 +35,14 @@
   } = $props();
   /**
    * Ends the list above the floating Back control, so no row slides under it.
-   * A window too short for that keeps the list's height; the clearance inside
-   * the list still lets its last rows scroll free.
+   * In short windows the left gutter keeps rows beside Back and end padding
+   * lets the last rows scroll above the dock.
    */
   const listInset = $derived(
     backClearance && `clamp(0px, 100vh - 12rem, ${backClearance})`
+  );
+  const listBackGutter = $derived(
+    listInset && `clamp(0px, (${backClearance} - ${listInset}) * 4, 4rem)`
   );
   const ComponentResolver = requireActionRenderer();
   let selected: string = $state("");
@@ -73,7 +76,7 @@
    * a Settings target) falls back to the product home.
    */
   function appReturnPath(path: string | null) {
-    if (!path?.startsWith("/") || path.startsWith("//")) return null;
+    if (!path || !/^\/(?![/\\\t\r\n])/.test(path)) return null;
     const base = "https://return-to.invalid";
     try {
       const url = new URL(path, base);
@@ -178,7 +181,9 @@
         {parentBgIndex}
         isPreventDefault={true}
         onclick={() => {
-          if (backPath) navigation.gotoPath(backPath);
+          const product = requireProductConfig();
+          const home = $view.isPortrait ? product.homePathPt : product.homePath;
+          navigation.gotoPath(appReturnPath(backPath) ?? `/${home}`);
         }}
       >
         <Text
@@ -191,6 +196,7 @@
       data-testid="settings-sidebar-list"
       class="flex flex-col min-h-0 overflow-auto gap-8 w-full"
       style:margin-bottom={listInset}
+      style:padding-left={listBackGutter}
       bind:this={listElement}
     >
       <ProfileCpSection
