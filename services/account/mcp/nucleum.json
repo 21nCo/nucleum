@@ -1672,7 +1672,7 @@
     {
       "name": "start_focus_session",
       "title": "Start a focus session",
-      "description": "Starts a focus session, as Start in the app does: a countdown of `durationSeconds`, or an open-ended timer without it, on the focus items already listed in the app. Returns `{ session }` in the shape of `current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, or when its time is over but it is not saved in the app yet. Requires nucleum:write. Pass `idempotencyKey` to make retries safe: a repeat returns the first result.",
+      "description": "Starts a focus session, as Start in the app does: a countdown of `durationSeconds`, or an open-ended timer without it, on the focus items already listed in the app. Returns `{ session }` in the shape of `current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, or when its time is over but it is not saved in the app yet. Requires nucleum:write. Pass `idempotencyKey` to make retries safe: a repeat returns the first result, also after the session ended; use `current_focus_session` for the current one.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2135,5 +2135,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "b2803117693795a3a2f69b4cd6dedc1e374d5c6d2e4d5709b46507720d50c189"
+  "hash": "c31f0fa9341517e772c429893986da6b8412a29263fc1bdbf8f559ca2f212ace"
 }

@@ -4,6 +4,7 @@ import { DATAFN_E2EE_ENVELOPE_MARKER, kvId } from '@datafn/core';
 import { Resource } from '@nucleum/schema/resource.enum';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateKv, type InterfaceApiServices, type KvUpdate } from '../../api/router.js';
+import { createMapAtomicKv } from '../../testing/atomic-kv.js';
 import { createAccountTestHarness } from '../../testing/harness.js';
 import {
   ACCOUNT_TEST_ORIGIN, createAppKey, expectPostOk, kvMergeMutation, mcpClientFor, postJson, signUpAccount
@@ -210,13 +211,16 @@ describe(toolName, () => {
     await withClient('pointron', pointron, (client) => expectFailure(client, {}, { code }));
   });
 
-  it('keeps notes prepared before the start and drops what a finished session left', async () => {
+  it('drops what a closed or finished session left, notes included', async () => {
     const notes = { blocks: [{ id: 'block:test-note' }] };
-    await seed(sessionKey, { isSessionRunning: false, state: 0, notes });
+    await seed(sessionKey, { ...running, notes });
+    await seed(sessionKey, { isSessionRunning: false, state: 0 });
+    expect(await storedSnapshot()).toMatchObject({ notes });
     await withClient('pointron', pointron, (client) => start(client));
-    expect(await storedSnapshot()).toMatchObject({ notes, isSessionRunning: true });
+    expect(await storedSnapshot()).toMatchObject({ isSessionRunning: true });
+    expect(await storedSnapshot()).not.toHaveProperty('notes');
 
-    await seed(sessionKey, { isSessionRunning: false, state: FINISHED });
+    await seed(sessionKey, { isSessionRunning: false, state: FINISHED, notes });
     await seed(itemsKey, { items: [{ id: 'task:old', blocks: [{ start: 1, end: 2 }] }], removedItems: [{ id: 'task:older' }] });
     await withClient('pointron', pointron, async (client) => {
       expect(await start(client)).toMatchObject({ focusItemIds: [] });
@@ -242,6 +246,32 @@ describe('repeated and racing starts', () => {
       expect(await start(client, input)).toEqual(first);
       expect(await readKv()).toEqual(ended);
     });
+  });
+
+  it.each([
+    { name: 'a countdown with another length', first: 1500, again: 3000 },
+    { name: 'a countdown with the same length', first: 1500, again: 1500 },
+    { name: 'an open-ended session again', first: undefined, again: undefined }
+  ])('never starts $name under a saved session id once the key is forgotten', async ({ first, again }) => {
+    const idempotencyKey = 'test-forgotten';
+    const started = await startWith(apiServices(), { durationSeconds: first, idempotencyKey });
+    const answer = await started.json() as { session: Value };
+    await expectPostOk(await postJson(fetchApp, '/datafn/mutation', owner, {
+      resource: Resource.session, version: 1, operation: 'insert', id: answer.session.id,
+      record: { type: 'COUNTDOWN', startUnix: 1, endUnix: 2, elapsed: 1, extended: 0, blocks: [] }, clientId: 'test-app', mutationId: 'test-save'
+    }));
+    await seed(sessionKey, { isSessionRunning: false, state: 0, type: 'COUNTUP', plannedDuration: 0 });
+    const closed = await readKv();
+
+    const repeated = await startWith(apiServices(), { durationSeconds: first, idempotencyKey });
+    expect(await repeated.json()).toEqual(answer);
+
+    await harness.datafnDatabase.internal.delete('__datafn_idempotency', []);
+    expect(await harness.datafnDatabase.internal.findMany('__datafn_idempotency', [])).toEqual([]);
+    const forgotten = await startWith(apiServices({ idempotencyStore: createMapAtomicKv() }), { durationSeconds: again, idempotencyKey });
+    expect(forgotten.status).toBe(409);
+    expect(await forgotten.json()).toMatchObject({ code: 'idempotency_conflict' });
+    expect(await readKv()).toEqual(closed);
   });
 
   it('lets one of several racing starts win', async () => {

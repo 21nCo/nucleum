@@ -1372,7 +1372,10 @@ export interface KvUpdate {
  * write also plans again when the values changed. An `Idempotency-Key` derives the record's id and
  * keeps the first answer, which a repeat returns without writing; a repeat
  * after the claim lapsed that only DataFn's receipt remembers answers from the
- * values, or `idempotency_conflict` when they hold another record. Answers 201, or the problem a v1 route would give.
+ * values, or `idempotency_conflict` when they hold another record. A key whose
+ * claim ended gets that answer too once the record it derives is saved under
+ * its resource, whatever the input, so no new values take a saved record's id.
+ * Answers 201, or the problem a v1 route would give.
  */
 export async function updateKv(
   app: InterfaceApp,
@@ -1412,6 +1415,10 @@ export async function updateKv(
       await refuseEncrypted(caller);
       for (let attempt = 0; attempt < MAX_KV_UPDATE_ATTEMPTS; attempt += 1) {
         const before = await readRows(caller.services.readStored);
+        if (keyed.enabled && await caller.services.readStored(update.resource, id, namespace) !== null) {
+          throw new ApiProblem(409, 'idempotency_conflict',
+            'The record this Idempotency-Key created is already saved; use a new key to create another.');
+        }
         const replayed = keyed.enabled ? answerFrom(before) : null;
         if (replayed !== null) {
           await committed(replayed);

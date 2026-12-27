@@ -1370,7 +1370,7 @@
     {
       "name": "start_focus_session",
       "title": "Start a focus session",
-      "description": "Starts a focus session, as Start in the app does: a countdown of `durationSeconds`, or an open-ended timer without it, on the focus items already listed in the app. Returns `{ session }` in the shape of `current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, or when its time is over but it is not saved in the app yet. Requires pointron:write (or nucleum). Pass `idempotencyKey` to make retries safe: a repeat returns the first result.",
+      "description": "Starts a focus session, as Start in the app does: a countdown of `durationSeconds`, or an open-ended timer without it, on the focus items already listed in the app. Returns `{ session }` in the shape of `current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, or when its time is over but it is not saved in the app yet. Requires pointron:write (or nucleum). Pass `idempotencyKey` to make retries safe: a repeat returns the first result, also after the session ended; use `current_focus_session` for the current one.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1769,5 +1769,5 @@
   "resources": [],
   "resourceTemplates": [],
   "prompts": [],
-  "hash": "3b0f229369194fb9d7eacff11daac15e6468c5183f11c31fd8c90765bb58a42c"
+  "hash": "a81b03b8141492b402cc958d079a376fcc544847d0efb601f73e31afd6c6bd9e"
 }

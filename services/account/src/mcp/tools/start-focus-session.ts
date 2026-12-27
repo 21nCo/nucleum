@@ -120,15 +120,16 @@ function startingItems(stored: StoredValue, sessionId: string, isFinished: boole
 /**
  * The snapshot the app writes when a session starts: `startSession` of
  * `client/features/focus/session.store.ts` for a countdown or an open-ended
- * timer without scheduled breaks. Keeps what the user prepared, such as
- * notes, and drops what belongs to an earlier session.
+ * timer without scheduled breaks. Drops what belongs to an earlier session,
+ * its notes included: the app takes notes only while a session runs, and a KV
+ * merge keeps them when the app closes it.
  */
 function startingSnapshot(
   stored: StoredValue,
   list: StoredValue,
   { id, durationSeconds, now }: { id: string; durationSeconds?: number; now: Date }
 ): StoredValue {
-  const { end: _end, currentFocusItem: _item, timeRemainingToTakeBreak: _remaining, ...prepared } = stored;
+  const { end: _end, notes: _notes, currentFocusItem: _item, timeRemainingToTakeBreak: _remaining, ...prepared } = stored;
   const isCountdown = durationSeconds !== undefined;
   const start = now.getTime();
   const blockId = crypto.randomUUID();
@@ -206,7 +207,8 @@ export function startFocusSessionTool(app: Exclude<InterfaceApp, 'memotron'>): M
       '`current_focus_session`. Fails with `focus_session_running` and changes nothing while a session is running, ' +
       'or when its time is over but it is not saved in the app yet. ' +
       `Requires ${scopes.write}${app === 'nucleum' ? '' : ' (or nucleum)'}. ` +
-      `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe: a repeat returns the first result.`,
+      `Pass \`${IDEMPOTENCY_ARGUMENT}\` to make retries safe: a repeat returns the first result, also after the session ended; ` +
+      'use `current_focus_session` for the current one.',
     inputSchema: {
       type: 'object',
       properties: {
