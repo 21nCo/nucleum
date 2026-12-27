@@ -26,6 +26,7 @@
   },
   "include": [
     "../../client/ambient/**/*.d.ts",
+    "examples/StaticAssetsExample.svelte",
     "src/**/*.d.ts",
     "src/**/*.js",
     "src/**/*.ts",
