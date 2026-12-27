@@ -51,10 +51,12 @@ describe("SpaceWallCard status", () => {
   });
 
   it("shows a record in the trash as a disabled status card", () => {
-    const { getByText, getByTitle } = render(SpaceWallCard, {
+    const { getByText, getByRole } = render(SpaceWallCard, {
       props: { item, wall: wallWith({ trashedAt: 1 }) }
     });
     expect(getByText("In trash")).toBeTruthy();
-    expect(getByTitle("In trash").getAttribute("aria-disabled")).toBe("true");
+    expect(
+      getByRole("button", { name: /In trash$/ }).getAttribute("aria-disabled")
+    ).toBe("true");
   });
 });

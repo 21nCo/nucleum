@@ -669,7 +669,7 @@
           ? (0 ?? 0)
           : 0
       )
-      .attr("stroke", "rgba(var(--colors-fgs1),1)")
+      .attr("stroke", "rgb(var(--colors-fgs1) / 1)")
       .attr("stroke-width", 1)
       .attr("stroke-dasharray", "5,5")
       .attr("stroke-opacity", 0.5)

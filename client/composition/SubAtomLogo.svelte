@@ -31,17 +31,17 @@
   const width = $derived(size === Size.md ? 180 : size === Size.sm ? 30 : 25);
   const threadColor = $derived(
     variant === "accent"
-      ? "rgba(var(--colors-aps1), 0.5)"
+      ? "rgb(var(--colors-aps1) / 0.5)"
       : variant === "subtle"
-        ? "rgba(var(--colors-fgs3), 0.4)"
-        : "rgba(var(--colors-fgs1), 0.45)"
+        ? "rgb(var(--colors-fgs3) / 0.4)"
+        : "rgb(var(--colors-fgs1) / 0.45)"
   );
   const bgColor = $derived(
     variant === "accent"
-      ? "rgba(var(--colors-aps2), 0.05)"
+      ? "rgb(var(--colors-aps2) / 0.05)"
       : variant === "subtle"
-        ? "rgba(var(--colors-bgs3), 0.5)"
-        : "rgba(var(--colors-bgs2), 0.5)"
+        ? "rgb(var(--colors-bgs3) / 0.5)"
+        : "rgb(var(--colors-bgs2) / 0.5)"
   );
   onMount(() => {
     cssRoot = logoRoot;

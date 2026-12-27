@@ -193,6 +193,11 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
   }
   const processingMode = fileProcessingMode(config, environment);
   lines.push(kv('FILEFN_PROCESSING_MODE', processingMode));
+  const databaseRootCa = processingMode === 'local' ? undefined : fileProcessingDatabaseRootCa(environment, regionId);
+  if (databaseRootCa) {
+    lines.push(kv('FILEFN_PROCESSING_DEPLOY_ENVIRONMENT', environment));
+    lines.push(kv('FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM', databaseRootCa));
+  }
 
   for (const [provider, redirectUris] of oauthRedirectUris) {
     lines.push(kv(`${provider.toUpperCase()}_OAUTH_REDIRECT_URIS`, redirectUris));
@@ -376,6 +381,22 @@ function renderFileProcessing(config, environment, regionId, wranglerEnv) {
  */
 export function fileProcessingDatabaseSecretName(environment, regionId) {
   return `NUCLEUS_ACCOUNT_${environment}_${regionId}_FILEFN_PROCESSING_DATABASE_URL`.toUpperCase();
+}
+
+/**
+ * The certificate authority pinned for a dev region's Postgres instance, which
+ * holds both its account and its DataFn database, with the FileFn tables
+ * (`AUTHFN_<REGION>_ROOT_CA_PEM`, which the dev migrations use too), or
+ * undefined when it is unset or the environment is not `dev`.
+ */
+function fileProcessingDatabaseRootCa(environment, regionId) {
+  if (environment !== 'dev') return undefined;
+  return process.env[regionVariable('AUTHFN', regionId, 'ROOT_CA_PEM')]?.trim() || undefined;
+}
+
+/** The deploy variable that holds a region's database setting, such as `AUTHFN_INSOUTH_DATABASE_URL`. */
+export function regionVariable(prefix, region, suffix) {
+  return `${prefix}_${region}_${suffix}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
 }
 
 /**

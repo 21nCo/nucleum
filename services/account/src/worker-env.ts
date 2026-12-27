@@ -10,6 +10,10 @@ export interface AccountWorkerEnv {
   AUTHFN_REGION_LOOKUP?: DurableObjectNamespace;
   ACCOUNT_RUNTIME_STORES?: DurableObjectNamespace;
   AUTHFN_TOTP_ENCRYPTION_KEY?: CloudflareSecretsStoreBinding | string;
+  /** Exactly `true` lets every signed-in user enroll an authenticator; see `mayEnrollAuthenticator`. */
+  AUTHFN_TOTP_ENROLLMENT_OPEN?: string;
+  /** Comma-separated account IDs that may enroll while enrollment is restricted. */
+  AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS?: string;
   /** `gateway` when `/mcp` and `/v1` serve only requests the interfaces edge routed here. */
   ACCOUNT_INTERFACES_ROUTING?: string;
   /** JSON keyring that verifies the interfaces edge's routing assertions. */

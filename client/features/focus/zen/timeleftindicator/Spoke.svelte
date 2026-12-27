@@ -106,8 +106,8 @@
   .right-overlay-bgs2 {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
       transparent 100%
     );
   }
@@ -115,15 +115,15 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 50%,
-      rgba(var(--colors-bgs2), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs2) / var(--tw-bg-opacity)) 100%
     );
   }
   .right-overlay-bgs1 {
     background-image: linear-gradient(
       to right,
-      rgba(var(--colors-bgs1), var(--tw-bg-opacity)) 0%,
-      rgba(var(--colors-bgs1), var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 0%,
+      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 50%,
       transparent 100%
     );
   }
@@ -131,8 +131,8 @@
     background-image: linear-gradient(
       to right,
       transparent 0%,
-      rgba(var(--colors-bgs1), var(--tw-bg-opacity)) 50%,
-      rgba(var(--colors-bgs1), var(--tw-bg-opacity)) 100%
+      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 50%,
+      rgb(var(--colors-bgs1) / var(--tw-bg-opacity)) 100%
     );
   }
 </style>

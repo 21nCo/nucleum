@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
   import {
     isSameResource,
@@ -48,7 +49,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class="flex gap-3 flex-wrap items-center userdata"
   onclick={(event) => event.stopPropagation()}
 >
@@ -65,4 +66,4 @@
         : "default"}
     />
   {/each}
-</button>
+</UnstyledButton>

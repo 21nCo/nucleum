@@ -58,8 +58,15 @@ export interface DiagnosticReport extends DiagnosticSubmission {
 
 /** Keeps accepted diagnostic reports. */
 export interface DiagnosticReportStore {
-  save(report: DiagnosticReport): Promise<void>;
+  /**
+   * Keeps the report, unless it is linked to an account that `accountExists`
+   * no longer finds; that report is not kept and the save rejects.
+   */
+  save(report: DiagnosticReport, accountExists: AccountExists): Promise<void>;
 }
+
+/** Resolves true while AuthFn still holds the account. */
+export type AccountExists = (accountId: string) => Promise<boolean>;
 
 const SESSION_ABSENT_ERRORS = [
   AuthFnUnauthenticatedError,
@@ -80,6 +87,7 @@ export interface RegisterDiagnosticsRoutesInput {
   auth: DiagnosticsAuth;
   /** Undefined answers every report with 503. */
   store: DiagnosticReportStore | undefined;
+  accountExists: AccountExists;
   /** Without `atomicKv` the hourly limit cannot hold, so every report gets 503. */
   stores: RuntimeStores;
   regionId: string;
@@ -110,7 +118,7 @@ type Rejection = keyof typeof REJECTIONS;
  * timing.
  */
 export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput): void {
-  const { app, auth, store, stores, regionId, logger } = input;
+  const { app, auth, store, accountExists, stores, regionId, logger } = input;
   const limiter =
     typeof stores.atomicKv?.compareAndSet === "function"
       ? createRateLimiter({
@@ -157,7 +165,7 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
       }
 
       try {
-        await store.save({ ...submission, accountId, receivedAt: new Date(), regionId });
+        await store.save({ ...submission, accountId, receivedAt: new Date(), regionId }, accountExists);
       } catch {
         return reject("store_failed");
       }
@@ -305,7 +313,11 @@ function hasCookieNamed(request: Request, name: string): boolean {
   return header.split(";").some((part) => part.split("=")[0]?.trim() === name);
 }
 
-/** Returns the checked fields, or null for malformed JSON, an unknown field or a wrong value. */
+/**
+ * Returns the checked fields, or null for malformed JSON, an unknown field or a
+ * wrong value. Text that PostgreSQL cannot keep exactly is one: a NUL character
+ * is refused there, and half of a surrogate pair is stored as another character.
+ */
 function parseSubmission(body: string): DiagnosticSubmission | null {
   let value: unknown;
   try {
@@ -316,12 +328,17 @@ function parseSubmission(body: string): DiagnosticSubmission | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const fields = value as Record<string, unknown>;
   if (Object.keys(fields).some((name) => !KNOWN_FIELDS.has(name))) return null;
+  if (Object.values(fields).some((field) => typeof field === "string" && !isStorable(field))) return null;
 
   const { report, product, environment, appVersion, note = "" } = fields;
   if (!isFilled(report)) return null;
   if (!isLabel(product) || !isLabel(environment) || !isLabel(appVersion)) return null;
   if (typeof note !== "string" || note.length > MAX_DIAGNOSTICS_NOTE_LENGTH) return null;
   return { report, product, environment, appVersion, note: note.trim() ? note : null };
+}
+
+function isStorable(text: string): boolean {
+  return !text.includes("\0") && !/\p{Surrogate}/u.test(text);
 }
 
 function isFilled(value: unknown): value is string {

@@ -187,8 +187,20 @@ In `remote` and `both` modes each regional Worker gets:
 - the `FileProcessingContainer` container and Durable Object, and the
   `FILEFN_PROCESSING_DATABASE_URL` Secrets Store binding
   (`NUCLEUS_ACCOUNT_<ENV>_<REGION>_FILEFN_PROCESSING_DATABASE_URL`), a URL
-  with the exact lowercase `sslmode=verify-full`, `ssl=verify-full` or
-  `sslrootcert=system`.
+  with the exact lowercase `sslmode=verify-full` or `ssl=verify-full` and no
+  `sslrootcert`: the start check accepts `sslrootcert=system`, but without a
+  pinned authority PostgreSQL then refuses the connection;
+- on dev only, when the region's `AUTHFN_<REGION>_ROOT_CA_PEM` variable is set
+  on the `dev` GitHub environment, that certificate authority as the
+  `FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM` var, with
+  `FILEFN_PROCESSING_DEPLOY_ENVIRONMENT=dev`. The container then checks the
+  database certificate against exactly that authority and the name
+  `localhost`, whatever TLS mode the URL names. Without it the rule above
+  applies on dev too. Pre and live never render it, and a Worker that has it
+  without the dev marker refuses to start the container. The FileFn tables are
+  in the region's DataFn database, which on dev runs on the same Postgres
+  instance as its account database, so `AUTHFN_<REGION>_ROOT_CA_PEM` and
+  `DATAFN_<REGION>_ROOT_CA_PEM` must hold the same authority.
 
 Before switching an environment, create both queues per region, add each
 region's database URL to the Secrets Store and build the container's base
@@ -204,7 +216,10 @@ as `node-inline-processing-native-codecs` in TIDY-552.
 
 An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
-permanently deleted `file` records, and runs the purges of deleted accounts.
+permanently deleted `file` records, runs the purges of deleted accounts, and
+removes diagnostic reports received more than 90 days ago. The cron belongs
+to the Worker: the Node service, which is for development, has no scheduled
+run, so its database keeps expired reports until a Worker runs on it.
 
 `FILEFN_DELETION_MODE` selects how a permanently deleted `file` record
 schedules its FileFn deletion. `request` (the default) records it in
@@ -592,11 +607,29 @@ key stable wherever the same encrypted enrollments are used. Authenticator
 operations require a usable key. Password sign-in for accounts without TOTP
 continues to work when the key is unavailable.
 
-The account service does not yet restrict who can enroll an authenticator: any
-signed-in user can enroll on a Worker that resolves the key. Do not bind the key
-in pre or live until enrollment is limited to test accounts in code. After that,
-obtain separate owner approval for environment access, key provisioning and
-deployment, then:
+The account service restricts who can enroll an authenticator, because a user
+who enrolls on one Worker is locked out on any other Worker that shares the
+enrollment storage without the same key. Two settings per environment in
+`config/environments.json` decide who may enroll. They are deployed as Worker
+variables:
+
+| Setting | Worker variable | Meaning |
+| --- | --- | --- |
+| `totpEnrollmentTestAccountIds` | `AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS` | Account IDs (not email addresses) that may enroll while enrollment is restricted |
+| `totpEnrollmentOpen` | `AUTHFN_TOTP_ENROLLMENT_OPEN` | `true` lifts the restriction for every signed-in user |
+
+The restriction fails closed: any value of `AUTHFN_TOTP_ENROLLMENT_OPEN` other
+than `true`, or none, leaves enrollment to the listed test accounts, and with no
+list nobody can enroll. Everyone else gets HTTP 403
+`AUTHFN_2FA_ENROLLMENT_FORBIDDEN` when starting or confirming an enrollment.
+Sign-in, recovery codes and disabling two-factor are not restricted, so existing
+enrollments keep working wherever the key resolves. The Worker takes both
+settings from its current bindings on every request, so a missing binding counts
+as unset. The Node service reads the same two variables from its process
+environment.
+
+Binding the key in pre or live, deploying it, running checks in live, and
+lifting the restriction each need separate owner approval. In order:
 
 1. Verify the resolved account database and AuthFn namespace for every regional
    Worker that can read the enrollments, including pre and live. Follow each
@@ -608,10 +641,16 @@ deployment, then:
    `NUCLEUS_ACCOUNT_LIVE_AUTHFN_TOTP_ENCRYPTION_KEY`. Remove
    `AUTHFN_TOTP_ENCRYPTION_KEY` from the participating environments'
    `omitSecretsStoreBindings` and verify the rendered regional bindings.
-3. Where storage is shared, use a test enrollment created on that storage and
-   verify authenticator sign-in in each participating environment before enabling
-   enrollment for users. Until the key is bound, authenticator operations fail
-   closed, as on AuthFn 0.8.0 without a key resolver.
+3. Get separate owner approval before you create a test enrollment or verify
+   sign-in in live. Then add a test account's ID to
+   `totpEnrollmentTestAccountIds` and deploy. Enroll that account and, where
+   storage is shared, verify its authenticator sign-in in each participating
+   environment. Until the key is bound, authenticator operations fail closed, as
+   on AuthFn 0.8.0 without a key resolver.
+4. Only after every Worker sharing that storage resolves the same key and step 3
+   has passed, set `totpEnrollmentOpen` to `true` for each participating
+   environment and deploy. Set it back to `false` to restrict new enrollments
+   again.
 
 Sync missing secrets from local env files:
 
@@ -735,7 +774,7 @@ then upgraded at its next sign-in.
 ### Coordinated dev rollout
 
 On a push to `dev` or a manual dev run of [Account Service Deploy](../../.github/workflows/account-service-deploy.yml),
-the workflow applies the regional DataFn and AuthFn migrations, deploys the
+the workflow applies the regional DataFn, AuthFn, and BillFn migrations, deploys the
 lookup and regional account Workers, then deploys Nucleum, Memotron, and
 Pointron from the same commit. Each stage starts after the previous one
 succeeds. Manual dev runs also require all three regions: `insouth`, `useast`,

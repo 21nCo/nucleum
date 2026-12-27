@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { getContext, onMount } from "svelte";
   import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
   import type { INode } from "@nucleum/features/memory/node/node.type";
@@ -65,11 +66,11 @@
       class="relative w-9/10 flex-grow flex flex-col items-center max-w-2xl px-4 py-6 z-10"
     >
       {#if $context.isEmbed}
-        <button
+        <UnstyledButton
           class="absolute inset-0 z-20"
           aria-label="Keep embed interaction inside the preview"
           onclick={(event) => event.stopPropagation()}
-        ></button>
+        />
       {/if}
       {#if node.contentType === NodeType.TWEET}
         <TweetPreviewUsingWidget tweetUrl={widgetUrl} />

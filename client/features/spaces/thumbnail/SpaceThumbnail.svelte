@@ -1,6 +1,7 @@
 <script lang="ts">
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import ResourceThumbnailBase from "@nucleum/features/records/ResourceThumbnailBase.svelte";
   import {
     ResourceAccessPoint,
@@ -104,7 +105,8 @@
       />
     </div>
   {:else if arrangement === Arrangement.LIST}
-    <button
+    <UnstyledButton
+      type="button"
       class="userdata ph-no-capture flex items-center gap-3 w-full h-20 rounded-md bg-bgs2 border border-transparent hover:border-bgs3 p-3 text-left"
       data-access-point-state={accessPointState}
       onclick={onClick}
@@ -132,6 +134,6 @@
           {/if}
         </div>
       </div>
-    </button>
+    </UnstyledButton>
   {/if}
 </ResourceThumbnailBase>

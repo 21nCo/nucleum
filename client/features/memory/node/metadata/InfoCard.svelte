@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { formatDateRelativeToToday, formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
@@ -33,7 +34,7 @@
   }
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "flex group items-start justify-between gap-1 rounded-md p-2 dp:px-3",
     span,
@@ -54,4 +55,4 @@
       <Icon icon="chevron-right" class="text-fgs4" />
     </div>
   {/if}
-</button>
+</UnstyledButton>
