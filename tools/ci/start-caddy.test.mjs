@@ -119,3 +119,21 @@ test("still fails with Caddy's log when the listeners cannot be read", (t) => {
   assert.equal(status, 1, output);
   assert.match(output, /Caddy log:\nfake caddy log: exits/);
 });
+
+test("does not start Caddy when the Caddyfile cannot be read", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "start-caddy-missing-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "sudo"), '#!/usr/bin/env bash\ntouch "$FAKE_DIR/started"\n', { mode: 0o755 });
+  const missing = path.join(dir, "Caddyfile");
+  const step = 'source "$1" "$2" "$FAKE_DIR/log" 2; echo "tests ran"';
+  const result = spawnSync("bash", ["-c", step, "step", script, missing], {
+    env: { PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir },
+    encoding: "utf8",
+    timeout: 20000
+  });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /No such file or directory/);
+  assert.ok(result.stdout.includes(`The Caddyfile ${missing} could not be read, so Caddy was not started.`));
+  assert.doesNotMatch(result.stdout, /tests ran/);
+  assert.ok(!fs.existsSync(path.join(dir, "started")), "Caddy was started");
+});

@@ -6,8 +6,12 @@
 # which blocks a listener on all addresses (https://github.com/actions/runner-images/issues/15496).
 # The Caddyfile must not have a global options block of its own.
 
+CADDY_CONFIG=$(cat "$1") || {
+  echo "The Caddyfile $1 could not be read, so Caddy was not started."
+  exit 1
+}
 sudo caddy run --config - --adapter caddyfile \
-  < <(printf '{\n  default_bind 127.0.0.1\n}\n' && cat "$1") >"$2" 2>&1 &
+  < <(printf '{\n  default_bind 127.0.0.1\n}\n%s\n' "$CADDY_CONFIG") >"$2" 2>&1 &
 CADDY_PID=$!
 cleanup() {
   curl -fsS --max-time 5 -X POST http://127.0.0.1:2019/stop >/dev/null 2>&1 || true
