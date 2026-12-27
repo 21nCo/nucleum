@@ -46,6 +46,8 @@ import { sendAccountDebugLog } from "./debug-sink.js";
 import { createSyncServer, removeAccountPublicLinks } from "./datafn/server.js";
 import { createSyncSearchProvider } from "./datafn/search-provider.js";
 import type { KvIdentityCheck, SyncServer } from "./datafn/server.js";
+import type { AppScopeWhere } from "./datafn/app-scopes.js";
+import { findScopedRows } from "./datafn/scope-reads.js";
 import { registerAccountDatafnRoutes } from "./datafn/routes.js";
 import {
   createFileDeletionCascade,
@@ -236,7 +238,7 @@ export interface SyncTransactionReads {
   read: SyncRecordReader;
   find(
     model: string,
-    where: readonly { field: string; operator: "eq" | "in"; value: unknown }[],
+    where: readonly AppScopeWhere[],
     namespace: string
   ): Promise<Record<string, unknown>[]>;
 }
@@ -260,12 +262,7 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
         where: [{ field: "id", operator: "eq", value: id }],
         namespace
       }),
-    find: (model, where, namespace) =>
-      scoped.findMany<Record<string, unknown>>({
-        model,
-        where: where.map((clause) => ({ ...clause })),
-        namespace
-      })
+    find: (model, where, namespace) => findScopedRows(scoped, model, where, namespace)
   };
 }
 
