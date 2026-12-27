@@ -171,6 +171,9 @@ describe("fileStore.downloadFromBlob", () => {
     vi.restoreAllMocks();
     URL.createObjectURL = originalCreateObjectUrl;
     URL.revokeObjectURL = originalRevokeObjectUrl;
+    document
+      .querySelectorAll(`a[href="${blobUrl}"]`)
+      .forEach((link) => link.remove());
   });
 
   it.each([
