@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createAccountTestHarness } from '../testing/harness.js';
 import { ACCOUNT_TEST_ORIGIN, createAppKey, expectPostOk, postJson, signUpAccount } from '../testing/interface-requests.js';
-import { bulkLinkRows, linkRow } from '../testing/link-rows.js';
-import { authorizeAppScopes, filterScopedResponseBody, type AppScopeStore, type AppScopeWhere } from './app-scopes.js';
+import { bulkLinkRows, escapedJsonText, linkRow } from '../testing/link-rows.js';
+import { authorizeAppScopes, filterScopedResponseBody, parseTags, type AppScopeStore, type AppScopeWhere } from './app-scopes.js';
 
 type Row = Record<string, unknown>;
 
@@ -14,10 +14,13 @@ const seededLinks = [
   linkRow('node:a', 'objective:a', ['linkTag:cross'])
 ];
 
-/** Links that name no tag any test asks for: untagged, tagged in JSON text, or holding no list. */
+/** Links that name no tag any test asks for: untagged, holding no list, or tagged in JSON text or with characters `jsonb` lacks. */
 const unrelatedLinks = Array.from({ length: 1_000 }, (_, index) => [
   linkRow(`node:untagged-${index}`, 'node:b', []),
   linkRow(`node:text-${index}`, 'node:b', `["linkTag:other-${index}", "linkTag:other"]`),
+  linkRow(`node:prefix-${index}`, 'node:b', `["linkTag:memo-${index}", "linkTag:text-${index}"]`),
+  linkRow(`node:escaped-${index}`, 'node:b', `[${escapedJsonText(`linkTag:other-${index}`)}, "\\"\\u0000\\ud800"]`),
+  linkRow(`node:memory-${index}`, 'node:b', [`linkTag:nul-\0${index}`, `linkTag:half-\ud800${index}`]),
   linkRow(`node:none-${index}`, 'node:b', null)
 ]).flat();
 
@@ -26,8 +29,7 @@ function matches(row: Row, clause: AppScopeWhere): boolean {
   if (clause.operator !== 'names_any') {
     return clause.operator === 'eq' ? stored === clause.value : (clause.value as unknown[]).includes(stored);
   }
-  if (typeof stored === 'string') return ['\\', ...clause.value].some((name) => stored.includes(name));
-  return Array.isArray(stored) && stored.some((entry) => clause.value.includes(entry));
+  return parseTags(stored).some((name) => clause.value.includes(name));
 }
 
 /** A store over the seeded, bulk, unrelated and `extra` links that records every read and the rows it returned. */
@@ -144,9 +146,36 @@ describe('link tag lookups in a namespace with thousands of links', () => {
       relateTags(['linkTag:memo', 'linkTag:new']),
       renameTag('linkTag:new')
     )).toBe(true);
-    expect(reads.map(({ where }) => where)).toEqual([
-      tagLookup('linkTag:memo'), tagLookup('linkTag:new')
-    ]);
+    expect(reads.map(({ where }) => where)).toEqual([tagLookup('linkTag:memo', 'linkTag:new')]);
+  });
+
+  it.each([
+    ['push of two tag writes', 'push', { mutations: [renameTag('linkTag:one'), renameTag('linkTag:two')] }],
+    ['list of two tag writes', 'mutation', [renameTag('linkTag:one'), renameTag('linkTag:two')]],
+    ['transaction of a link and a tag write', 'transact', {
+      steps: [{ mutation: relateTags(['linkTag:one']) }, { mutation: renameTag('linkTag:two') }]
+    }],
+    ['push of a space item and a tag write', 'push', {
+      mutations: [
+        { resource: 'space', operation: 'insert', id: 'space:s', record: {
+          items: [{ id: 'item', type: 'resource', resourceType: 'linkTag', resourceId: 'linkTag:one' }]
+        } },
+        renameTag('linkTag:two')
+      ]
+    }]
+  ] as const)('denies a %s while a link of another app moves between their tags', async (_, action, payload) => {
+    const lookups: AppScopeWhere[] = [];
+    const store: AppScopeStore = {
+      findMany: async (model, where) => {
+        if (model !== 'record_links') return [];
+        lookups.push(...where);
+        const moving = linkRow('objective:a', 'objective:b', [lookups.length === 1 ? 'linkTag:two' : 'linkTag:one']);
+        return [moving].filter((row) => where.every((clause) => matches(row, clause)));
+      }
+    };
+    const access = { read: memotron, write: memotron };
+    expect(await authorizeAppScopes({ access, action, payload, schema: nucleumDatafnSchema, store })).toBe(false);
+    expect(lookups).toEqual(tagLookup('linkTag:one', 'linkTag:two'));
   });
 
   it('counts tags stored as JSON text, also those an array cannot hold', async () => {
@@ -161,7 +190,7 @@ describe('link tag lookups in a namespace with thousands of links', () => {
     expect(await filterTags(store, ['linkTag:text-memo', 'linkTag:text-point', 'linkTag:plain'])).toEqual({
       ok: true, result: { data: [{ id: 'linkTag:text-memo' }] }
     });
-    expect(reads.map(({ rows }) => rows.map((row) => row.in))).toEqual([['node:text', 'objective:text', 'objective:plain']]);
+    expect(reads.map(({ rows }) => rows.map((row) => row.in))).toEqual([['node:text', 'objective:text']]);
     for (const [id, allowed] of [
       ['linkTag:text-memo', true], ['linkTag:plain', true], ['linkTag:text-point', false], ['linkTag:\ud800', false]
     ] as const) {
@@ -200,7 +229,7 @@ describe('link tag lookups through the account routes', () => {
       filter: params.where?.find(({ field }) => field === 'tags'),
       ids: (await result).map((row) => row.id)
     })));
-    return reads.map(({ filter, ids }) => ({ tags: filter?.value, ids }));
+    return reads.map(({ filter, ids }) => ({ tags: Array.from(filter?.value as string[]), ids }));
   }
 
   beforeAll(async () => {
@@ -283,6 +312,7 @@ describe('link tag lookups through the account routes', () => {
     const denied = await postJson(handle, '/datafn/mutation', writer,
       mutation('linkTag', 'merge', 'linkTag:text', { record: { label: 'Hijacked' } }));
     expect(denied.status).toBe(403);
+    expect((await linkReads()).at(-1)).toEqual({ tags: ['linkTag:text'], ids: ['objective:b:objective:a:linkType=direct'] });
   });
 
   it.each([
@@ -297,5 +327,6 @@ describe('link tag lookups through the account routes', () => {
     const denied = await postJson(handle, '/datafn/mutation', writer,
       mutation('linkTag', 'merge', tag, { record: { label: 'Hijacked' } }));
     expect(denied.status).toBe(403);
+    expect((await linkReads()).at(-1)).toEqual({ tags: [tag], ids: [`objective:${tag}:objective:b:linkType=direct`] });
   });
 });

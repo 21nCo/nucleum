@@ -1,5 +1,5 @@
 {
-  "id": "e470c05a-7251-4a08-abf5-aaff61be3dde",
+  "id": "9c75b4fa-c0b6-4dd3-b7a8-9aefa818b78b",
   "prevId": "e00c9303-76be-43c7-9455-c990d3cee53b",
   "version": "7",
   "dialect": "postgresql",
@@ -4961,7 +4961,7 @@
           "name": "record_links_tags_idx",
           "columns": [
             {
-              "expression": "(CASE WHEN jsonb_typeof(\"tags\") = 'string' THEN ('[\"' || replace(replace(regexp_replace(\"tags\" #>> '{}', '[\\u0001-\\u001f]', ' ', 'g'), '\"', '\",\"'), '\\', '\",\"\\\\\",\"') || '\"]')::jsonb ELSE \"tags\" END)",
+              "expression": "(CASE WHEN jsonb_typeof(\"tags\") = 'string' THEN ('[null' || regexp_replace(regexp_replace(replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(replace(replace(\"tags\" #>> '{}', '\\\\', '\\u005c'), '\\\"', '\\u0022'), '[\\u0001-\\u001f]', ' ', 'g'), '\\\\(?![/bfnrt]|u[0-9a-fA-F]{4})', ' ', 'g'), '(\\\\u[dD][89abAB]..)\\\\u([dD][c-fC-F]..)', '\\1\\\\p\\2', 'g'), '\\\\u(0000|[dD][c-fC-F]..|[dD][89abAB]..(?!\\\\p))', '\\\\ufffd', 'g'), '\\p', '\\u'), '^[^\"]*', ''), '\"([^\"]*)(\"[^\"]*|$)', ',\"\\1\"', 'g') || ']')::jsonb ELSE \"tags\" END)",
               "asc": true,
               "isExpression": true,
               "nulls": "last"

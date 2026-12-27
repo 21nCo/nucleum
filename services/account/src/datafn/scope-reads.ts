@@ -4,15 +4,24 @@ import { parseTags, type AppScopeWhere } from './app-scopes.js';
 
 type Row = Record<string, unknown>;
 
-/** In JSON text only an escape has a backslash, and it can spell any character of a name. */
-const ESCAPE = '\\';
+/**
+ * A name as the tag index holds it: Postgres `jsonb` has no NUL character and no
+ * unpaired surrogate, so U+FFFD stands for both.
+ */
+function indexedName(name: string): string {
+  return name.replace(/\0|[\uD800-\uDFFF]/gu, '\uFFFD');
+}
 
 /**
- * True when Postgres `jsonb` can hold `value`: no stored array names text with a
- * NUL character or an unpaired surrogate, and the membership filter rejects it.
+ * Value of an `in` filter on a stored list. The memory store asks the value
+ * itself whether it includes what a row holds, so rows that name none of
+ * `names` are never returned.
  */
-function isStorableText(value: string): boolean {
-  return !value.includes('\0') && !/[\uD800-\uDFFF]/u.test(value);
+function listsNaming(names: readonly string[]): string[] {
+  const wanted = new Set(names);
+  return Object.assign([...names], {
+    includes: (stored: unknown) => parseTags(stored).some((name) => wanted.has(name))
+  });
 }
 
 /**
@@ -33,16 +42,7 @@ export async function findScopedRows(
   }
   if (where.length > 1) throw new Error('A names_any condition cannot be combined with others');
   const { field, value: names } = clause;
-  const storable = names.filter(isStorableText);
-  if (scoped.id === 'drizzle') {
-    return read([{ field: LINK_TAG_NAMES, operator: 'json_array_contains_any', value: [...storable, ESCAPE] }]);
-  }
-  if (storable.length < names.length) {
-    const wanted = new Set(names);
-    return (await read([])).filter((row) => parseTags(row[field]).some((name) => wanted.has(name)));
-  }
-  return read([
-    { field, operator: 'json_array_contains_any', value: storable },
-    ...[...storable, ESCAPE].map((text) => ({ field, operator: 'contains', value: text, connector: 'OR' }) as const)
-  ]);
+  return read(scoped.id === 'drizzle'
+    ? [{ field: LINK_TAG_NAMES, operator: 'json_array_contains_any', value: names.map(indexedName) }]
+    : [{ field, operator: 'in', value: listsNaming(names) }]);
 }

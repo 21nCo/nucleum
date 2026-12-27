@@ -52,14 +52,21 @@ export const LINK_TAG_NAMES = "tagNames";
 
 /**
  * Tags as a JSON array that never fails to build. Tags stored as JSON text give
- * the pieces of that text between quotes and backslashes. A tag written without
- * escapes is one of the pieces. Text with an escape gives the piece `\` as well,
- * so a lookup that also asks for `\` finds every text that may name a tag.
+ * an array of every string in that text, at any depth, with its escapes decoded.
+ * A NUL character or an unpaired surrogate in one becomes U+FFFD, so a lookup
+ * asks for such a tag the same way. Text that is no list gives what it quotes.
+ * `\p` marks the second half of a surrogate pair meanwhile: a lookbehind would
+ * make Postgres read the text again for every match.
  */
 function linkTagNames(tags: LinkTable["tags"]): SQL {
-  const spaced = sql`regexp_replace(${tags} #>> '{}', '[\\u0001-\\u001f]', ' ', 'g')`;
-  const pieces = sql`replace(replace(${spaced}, '"', '","'), '\\', '","\\\\","')`;
-  return sql`(CASE WHEN jsonb_typeof(${tags}) = 'string' THEN ('["' || ${pieces} || '"]')::jsonb ELSE ${tags} END)`;
+  const text = sql`replace(replace(${tags} #>> '{}', '\\\\', '\\u005c'), '\\"', '\\u0022')`;
+  const spaced = sql`regexp_replace(${text}, '[\\u0001-\\u001f]', ' ', 'g')`;
+  const decodable = sql`regexp_replace(${spaced}, '\\\\(?![/bfnrt]|u[0-9a-fA-F]{4})', ' ', 'g')`;
+  const paired = sql`regexp_replace(${decodable}, '(\\\\u[dD][89abAB]..)\\\\u([dD][c-fC-F]..)', '\\1\\\\p\\2', 'g')`;
+  const unpaired = sql`'\\\\u(0000|[dD][c-fC-F]..|[dD][89abAB]..(?!\\\\p))'`;
+  const storable = sql`replace(regexp_replace(${paired}, ${unpaired}, '\\\\ufffd', 'g'), '\\p', '\\u')`;
+  const quoted = sql`regexp_replace(regexp_replace(${storable}, '^[^"]*', ''), '"([^"]*)("[^"]*|$)', ',"\\1"', 'g')`;
+  return sql`(CASE WHEN jsonb_typeof(${tags}) = 'string' THEN ('[null' || ${quoted} || ']')::jsonb ELSE ${tags} END)`;
 }
 
 /**

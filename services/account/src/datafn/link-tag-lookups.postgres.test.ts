@@ -5,7 +5,7 @@ import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
-import { bulkLinkRows, linkRow } from '../testing/link-rows.js';
+import { bulkLinkRows, escapedJsonText, linkRow } from '../testing/link-rows.js';
 import { findScopedRows } from './scope-reads.js';
 import { authorizeAppScopes, filterScopedResponseBody, type AppScopeStore } from './app-scopes.js';
 
@@ -97,8 +97,13 @@ it('serves link tag lookups from the tag index after an upgrade that keeps exist
       linkRow('node:e', 'node:f', null),
       ...Array.from({ length: 1_000 }, (_, index) => [
         linkRow(`node:untagged-${index}`, 'node:b', []),
-        linkRow(`node:text-${index}`, 'node:b', `["linkTag:other-${index}", "linkTag:other"]`)
+        linkRow(`node:text-${index}`, 'node:b', `["linkTag:other-${index}", "linkTag:other"]`),
+        linkRow(`node:prefix-${index}`, 'node:b', `["linkTag:memo-${index}"]`),
+        linkRow(`node:escaped-${index}`, 'node:b', `[${escapedJsonText(`linkTag:other-${index}`)}, "\\"\\u0000\\ud800"]`)
       ]).flat(),
+      linkRow('objective:escaped', 'objective:b', `[${escapedJsonText('linkTag:escaped')}]`),
+      linkRow('objective:nul', 'objective:b', '["linkTag:nul-\\u0000"]'),
+      linkRow('objective:pair', 'objective:b', '["\\ud83d\\ude00", "\\ud83d", "linkTag:\\uD83D\\uDE00"]'),
       linkRow('objective:text', 'objective:b', ' [ "linkTag:text", "linkTag:unasked" ]'),
       ...bulkLinkRows()
     ];
@@ -115,7 +120,18 @@ it('serves link tag lookups from the tag index after an upgrade that keeps exist
       .toEqual(['memo', 'shared', 'bulk-7']);
     expect(rowCounts).toEqual([4]);
     await vi.waitFor(() => expect(scans()).toBe('1'), { timeout: 15_000, interval: 250 });
+    for (const tag of ['escaped', 'nul-\0', '\u{1f600}']) expect(await mayRename(store, tag), tag).toBe(false);
+    expect(await mayRename(store, 'half-\ud800')).toBe(true);
+    expect(rowCounts).toEqual([4, 1, 1, 1, 0]);
   }), 60_000);
+
+it('stores long text of escapes without reading it again for each one', () =>
+  withLinkDatabase('link_tag_long', async ({ sql, insert, upgrade }) => {
+    upgrade();
+    const long = ['\\ud800', '\\udc00', '\\ud83d\\ude00', '\\u0000', '\\"', '\\x', '[', '"'].map((part) => part.repeat(100_000));
+    await insert(long.map((text, index) => linkRow(`node:${index}`, 'node:b', `["${text}"]`)));
+    expect(sql('SELECT count(*) FROM record_links')).toBe(String(long.length));
+  }), 30_000);
 
 /** One link of each app per `prefix`, its tags stored as JSON text, some of which a `jsonb` array cannot hold. */
 function textLinks(prefix: string) {
