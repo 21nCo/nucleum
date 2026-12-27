@@ -4,10 +4,9 @@
   import { bg, cn } from "@21n/ui/environment/presentation";
   import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
-  import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { keepSpaceKey } from "@nucleum/features/focus/advanced/presets/keep-space-key";
   import AnalyticsCardView from "@nucleum/features/focus/analytics/page/AnalyticsCardView.svelte";
-  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
@@ -149,32 +148,32 @@
       />
     {/each}
     {#if $isInEditMode && cards.length < 10}
-      <div
-        role="presentation"
-        onkeydowncapture={keepSpaceKey}
-        style:--add-card-height={$view.isPortrait
-          ? undefined
-          : cards.length === 1
-            ? "calc(100vh - 8rem)"
-            : $view.height < 900
-              ? `calc(70vh - ${heightAdjuster})`
-              : `calc(60vh - ${heightAdjuster})`}
-      >
-        <Button
+      <div>
+        <UnstyledButton
+          type="button"
           class={cn(
-            "border-2 border-dotted border-fgs4 !rounded-md grow !flex-col !gap-1 !text-inherit hover:!text-inherit",
+            "border-2 border-dotted border-fgs4 rounded-md grow flex flex-col gap-1 justify-center items-center",
             `hover:${bg(parentBgIndex)}`,
             {
               "w-full": $view.isPortrait,
-              "w-60 h-[var(--add-card-height)]": !$view.isPortrait
+              "w-60": !$view.isPortrait
             }
           )}
-          style={ButtonStyle.PLAIN}
+          style={$view.isPortrait
+            ? undefined
+            : cards.length === 1
+              ? "height: calc(100vh - 8rem);"
+              : $view.height < 900
+                ? `height: calc(70vh - ${heightAdjuster});`
+                : `height: calc(60vh - ${heightAdjuster});`}
           onclick={addCard}
+          onkeydowncapture={keepSpaceKey}
         >
           <Icon icon="plus-circled" />
-          <span class="whitespace-nowrap text-fgs2 hover:text-aps1">Add card</span>
-        </Button>
+          <span class="whitespace-nowrap text-b2 dp:text-base text-fgs2 hover:text-aps1">
+            Add card
+          </span>
+        </UnstyledButton>
       </div>
     {/if}
     {#if $view.isPortrait}
