@@ -97,18 +97,18 @@ describe("app typeface loading", () => {
     vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
     const finish = pendingTypeface();
     const theme = await renderTheme();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Sora, sans-serif");
 
     setTheme(Theme.DARK);
     await vi.advanceTimersByTimeAsync(500);
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
     await vi.advanceTimersByTimeAsync(299);
-    expect(getComputedStyle(theme).visibility).toBe("hidden");
+    expect(theme.classList.contains("opacity-0")).toBe(true);
     finish(true);
     await tick();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Lexend, sans-serif");
   });
 
@@ -126,7 +126,7 @@ describe("app typeface loading", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(prepareTypeface).toHaveBeenCalledOnce();
     expect(appFont()).toBe(`${DEFAULT_TYPEFACE}, sans-serif`);
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
   });
 
   it("shows the startup fallback after 300 ms and applies a later successful download", async () => {
@@ -134,9 +134,9 @@ describe("app typeface loading", () => {
     const theme = await renderTheme();
 
     await vi.advanceTimersByTimeAsync(299);
-    expect(getComputedStyle(theme).visibility).toBe("hidden");
+    expect(theme.classList.contains("opacity-0")).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe(fallback);
 
     await vi.advanceTimersByTimeAsync(2000);
@@ -149,8 +149,28 @@ describe("app typeface loading", () => {
     );
     finish(true);
     await tick();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Sora, sans-serif");
+  });
+
+  it("keeps first-view input focus while the font is pending", async () => {
+    pendingTypeface();
+    const { container } = render(ThemeLayer, {
+      children: createRawSnippet(() => ({
+        render: () => '<input aria-label="Task name">',
+        setup: (input) => { void tick().then(() => (input as HTMLInputElement).focus()); }
+      }))
+    });
+    await tick();
+    await Promise.resolve();
+    const theme = container.querySelector("#ntheme")!;
+    const name = container.querySelector("input");
+    expect(theme.classList.contains("opacity-0")).toBe(true);
+    expect(document.activeElement).toBe(name);
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(theme.classList.contains("opacity-0")).toBe(false);
+    expect(document.activeElement).toBe(name);
   });
 
   it.each([
@@ -162,7 +182,7 @@ describe("app typeface loading", () => {
     vi.mocked(prepareTypeface).mockResolvedValueOnce(true);
     const finish = pendingTypeface();
     const theme = await renderTheme();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Sora, sans-serif");
 
     change();
@@ -174,12 +194,12 @@ describe("app typeface loading", () => {
       true,
       { root: expect.any(Function), startupWindow: undefined }
     );
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Sora, sans-serif");
 
     finish(true);
     await tick();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe("Lexend, sans-serif");
   });
 
@@ -193,7 +213,7 @@ describe("app typeface loading", () => {
     await tick();
     finish(false);
     await tick();
-    expect(getComputedStyle(theme).visibility).toBe("visible");
+    expect(theme.classList.contains("opacity-0")).toBe(false);
     expect(appFont()).toBe(fallback);
   });
 
@@ -227,7 +247,7 @@ describe("app typeface loading", () => {
       }))
     });
     await tick();
-    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]).toBeUndefined();
+    expect(vi.mocked(prepareTypeface).mock.lastCall?.[4]?.root()).toBeUndefined();
 
     appLoadingState.set({ isBaseLoaded: true, isLocalLoaded: true });
     await tick();

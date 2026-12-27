@@ -19,6 +19,7 @@ class FakeFontFace {
   weight: string;
   unicodeRange: string;
   status = "loaded";
+  load = vi.fn(async () => this);
   constructor(public family: string, _source: string, descriptors: FontFaceDescriptors) {
     this.style = descriptors.style ?? "normal";
     this.weight = descriptors.weight ?? "normal";
@@ -117,10 +118,20 @@ describe("stored typefaces", () => {
 
     await startApp();
     network.mockClear();
-    await expect(fonts.prepareTypeface("Sora")).resolves.toBe(true);
+    load.mockClear();
+    const unstored = face("U+370-3FF");
+    unstored.status = "unloaded";
+    faces.push(unstored);
+    await expect(fonts.prepareTypeface("Sora", undefined, undefined, true, {
+      root: () => undefined,
+      startupWindow: new AbortController().signal
+    })).resolves.toBe(true);
     fonts.requestTypeface("Sora");
     await Promise.resolve();
 
+    expect(faces[0].load).toHaveBeenCalledOnce();
+    expect(unstored.load).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
     expect(links()).toHaveLength(0);
     expect(network).not.toHaveBeenCalled();
     const [style] = storedStyles();
@@ -141,15 +152,14 @@ describe("stored typefaces", () => {
     selection.abort();
   });
 
-  it("commits the loaded face before applying it so an immediate restart can use it", async () => {
+  it("applies an active startup face while storage is still pending", async () => {
     const finishFile = holdFontFile(LATIN_URL);
-    const applied = vi.fn();
-    const ready = downloadSora().then(applied);
+    await downloadSora();
     await vi.waitFor(() => expect(network).toHaveBeenCalledWith(LATIN_URL));
-    expect(applied).not.toHaveBeenCalled();
+    expect(files.has(LATIN_URL)).toBe(false);
 
     await finishFile();
-    await ready;
+    await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
     await startApp();
     network.mockClear();
     await expect(fonts.prepareTypeface("Sora")).resolves.toBe(true);
@@ -157,14 +167,16 @@ describe("stored typefaces", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
-  it("keeps a newly loaded subset before applying a partially stored family", async () => {
+  it("keeps a newly loaded subset before applying a manually picked family", async () => {
     await downloadSora();
+    await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
     await startApp();
     load.mockImplementationOnce(async () => {
       faces.push(face("U+370-3FF"));
       return [{}];
     });
     const finishFile = holdFontFile(GREEK_URL);
+    fonts.keepPickedTypeface("Sora");
     const applied = vi.fn();
     const ready = fonts.prepareTypeface("Sora").then(applied);
     await vi.waitFor(() => expect(network).toHaveBeenCalledWith(GREEK_URL));

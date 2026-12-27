@@ -2,9 +2,13 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 
 const CACHE_NAME = "typefaces-v1";
 
-const restorations = new Map<string, Promise<HTMLStyleElement | null>>();
+interface StoredTypeface {
+  style: HTMLStyleElement;
+  faceKeys: Set<string>;
+}
 
-let pendingStore = Promise.resolve();
+const restorations = new Map<string, Promise<StoredTypeface | null>>();
+const pendingStores = new Map<string, Promise<void>>();
 
 /** Identifies a face within its family by the descriptors its stylesheet sets. */
 function faceKey({ style, weight, unicodeRange }: FontFace) {
@@ -80,9 +84,13 @@ export function storeTypeface(
 ) {
   if (typeof caches === "undefined") return;
   const store = () => {
-    return pendingStore = pendingStore.then(() =>
-      storeLoadedFaces(typeface, stylesheetUrl)
-    );
+    const stored = (pendingStores.get(typeface) ?? Promise.resolve())
+      .then(() => storeLoadedFaces(typeface, stylesheetUrl))
+      .finally(() => {
+        if (pendingStores.get(typeface) === stored) pendingStores.delete(typeface);
+      });
+    pendingStores.set(typeface, stored);
+    return stored;
   };
   const stored = store();
   if (signal) document.fonts.addEventListener("loadingdone", store, { signal });
@@ -98,7 +106,8 @@ async function insertStoredStylesheet(typeface: string, stylesheetUrl: string) {
     const cache = await caches.open(CACHE_NAME);
     const css = await (await cache.match(stylesheetUrl))?.text();
     if (!css) return null;
-    const urls = new Set(readFaces(css, typeface).map(({ url }) => url));
+    const faces = readFaces(css, typeface);
+    const urls = new Set(faces.map(({ url }) => url));
     const files = await Promise.all(
       [...urls].map(async (url) => {
         const file = await cache.match(url);
@@ -114,7 +123,9 @@ async function insertStoredStylesheet(typeface: string, stylesheetUrl: string) {
       css
     );
     document.head.appendChild(style);
-    return style;
+    const storedUrls = new Set(stored.map(({ url }) => url));
+    const faceKeys = new Set(faces.filter(({ url }) => storedUrls.has(url)).map(({ key }) => key));
+    return { style, faceKeys };
   } catch (error) {
     logger.debug({ at: "typefaceStorage.restore", error });
     return null;
@@ -125,17 +136,30 @@ async function insertStoredStylesheet(typeface: string, stylesheetUrl: string) {
 export async function restoreTypeface(
   typeface: string,
   stylesheetUrl: string
-): Promise<boolean> {
-  if (typeof caches === "undefined") return false;
+): Promise<StoredTypeface | null> {
+  if (typeof caches === "undefined") return null;
   let restoration = restorations.get(typeface);
   if (!restoration) {
-    restoration = insertStoredStylesheet(typeface, stylesheetUrl).then((style) => {
-      if (!style) restorations.delete(typeface);
-      return style;
+    restoration = insertStoredStylesheet(typeface, stylesheetUrl).then((stored) => {
+      if (!stored) restorations.delete(typeface);
+      return stored;
     });
     restorations.set(typeface, restoration);
   }
-  return (await restoration) !== null;
+  return restoration;
+}
+
+/** Prepares every face kept on this browser without requesting unstored files. */
+export async function loadStoredFaces(typeface: string, { faceKeys }: StoredTypeface) {
+  const faces = [...document.fonts].filter((face) =>
+    face.family.replace(/["']/g, "") === typeface && faceKeys.has(faceKey(face))
+  );
+  try {
+    await Promise.all(faces.map((face) => face.load()));
+    return faces.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /** Gives the running or finished restoration of a typeface, if there is one. */
@@ -147,5 +171,5 @@ export function typefaceRestoration(typeface: string) {
 export async function discardRestoredTypeface(typeface: string) {
   const restoration = restorations.get(typeface);
   restorations.delete(typeface);
-  (await restoration)?.remove();
+  (await restoration)?.style.remove();
 }

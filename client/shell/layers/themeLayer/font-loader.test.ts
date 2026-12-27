@@ -212,8 +212,10 @@ describe("featured typefaces", () => {
     finishTitle([{}]);
     expect(settled).not.toHaveBeenCalled();
     finishText([{}]);
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    startup.abort();
     await expect(ready).resolves.toBe(true);
-    expect(startup.signal.aborted).toBe(false);
   });
 
   it("checks the weight of numbers that will switch from the grid fallback", async () => {
@@ -246,13 +248,14 @@ describe("featured typefaces", () => {
     installFontLoader(load);
     const ready = fonts.prepareTypeface("Noto Sans", undefined, undefined, false, view);
     fontLinks()[0].dispatchEvent(new Event("load"));
-    view.root().querySelector("input")!.value = title;
-
-    await vi.advanceTimersByTimeAsync(40);
-    await expect(ready).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
+    const input = view.root().querySelector("input")!;
+    input.value = title;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(load).toHaveBeenCalledWith('normal 400 16px "Noto Sans"', placeholder);
     expect(load).toHaveBeenCalledWith('italic 500 16px "Noto Sans"', title);
-    expect(startup.signal.aborted).toBe(false);
+    startup.abort();
+    await expect(ready).resolves.toBe(true);
   });
 
   it.each(["before", "after"])("retries an extra weight when reconnect happens %s failure", async (when) => {

@@ -1,9 +1,13 @@
 <svelte:options runes={true} />
 
+<script module lang="ts">
+  const appliedTypefaceContext = Symbol("appliedTypeface");
+</script>
+
 <script lang="ts">
   import { resolveInterfaceRootSize } from "@nucleum/shared-state/preferences/interface-size";
   import type { Snippet } from "svelte";
-  import { onMount, untrack } from "svelte";
+  import { getContext, onMount, setContext, untrack } from "svelte";
   import "@21n/fonts";
   import "@21n/fonts/styles.css";
   import view from "@21n/ui/environment/view.store";
@@ -70,60 +74,64 @@
   const isAppReady = $derived(
     $appLoadingState.isBaseLoaded && $appLoadingState.isLocalLoaded
   );
-  let appliedTypeface = $state<string>();
+  const parentTypeface = getContext<(() => string | undefined) | undefined>(appliedTypefaceContext);
+  const inheritsTypeface = $derived(!!parentTypeface && !extensionContext);
+  const gatesStartup = $derived(!inheritsTypeface && !extensionContext && !isSheetContext);
+  let loadedTypeface = $state<string>();
+  const appliedTypeface = $derived(inheritsTypeface ? parentTypeface?.() : loadedTypeface);
+  setContext(appliedTypefaceContext, () => appliedTypeface);
   let settledTypeface = $state<string>();
   let hasRevealedApp = $state(false);
   const startupWindow = new AbortController();
   const deviceTypefaceRule = $derived.by(() => {
-    if (!appliedTypeface || isFeaturedTypeface(appliedTypeface)) return "";
+    if (inheritsTypeface || !appliedTypeface || isFeaturedTypeface(appliedTypeface)) return "";
     const stack = resolveDeviceTypefaceStack(appliedTypeface);
     return extensionContext
       ? `#nthemeclipper{--fontFamily-sans-0:${stack};font-family:${stack}}`
       : `:root{--fontFamily-sans-0:${stack}}`;
   });
-  const isDeviceTypeface = $derived(deviceTypefaceRule !== "");
+  const isDeviceTypeface = $derived(!!appliedTypeface && !isFeaturedTypeface(appliedTypeface));
 
   /**
    * Startup shows the bundled default until the saved choice is known, so the
    * weights a first app view needs are prepared once the app is ready.
    */
   $effect(() => {
+    if (inheritsTypeface) return;
     const selected = typeface;
     if (!isFeaturedTypeface(selected)) {
-      appliedTypeface = selected;
+      loadedTypeface = selected;
       settledTypeface = selected;
       return;
     }
     const firstView = !untrack(() => hasRevealedApp);
     const readyForFirstView = firstView && isAppReady;
-    const samplesStartupView = readyForFirstView && !extensionContext && !isSheetContext &&
-      untrack(() => ref === document.getElementById("ntheme"));
     if (selected === DEFAULT_TYPEFACE && firstView && !readyForFirstView) {
-      appliedTypeface = selected;
+      loadedTypeface = selected;
       return;
     }
     const controller = new AbortController();
     if (firstView) {
-      appliedTypeface = undefined;
+      loadedTypeface = undefined;
       settledTypeface = undefined;
     }
     void prepareTypeface(
       selected,
       controller.signal,
       () => {
-        appliedTypeface = selected;
+        loadedTypeface = selected;
       },
       !extensionContext,
-      readyForFirstView || !firstView
+      (gatesStartup && firstView) || readyForFirstView || !firstView
         ? {
-            root: () => ref,
-            startupWindow: samplesStartupView ? startupWindow.signal : undefined
+            root: () => !firstView || readyForFirstView ? ref : undefined,
+            startupWindow: gatesStartup && firstView ? startupWindow.signal : undefined
           }
         : undefined
     ).then((ready) => {
       if (controller.signal.aborted) return;
-      appliedTypeface = ready ? selected : undefined;
-      settledTypeface = selected;
+      loadedTypeface = ready ? selected : undefined;
+      if (ready || !gatesStartup || !firstView) settledTypeface = selected;
     });
     return () => controller.abort();
   });
@@ -131,7 +139,7 @@
     if (isAppReady && settledTypeface === typeface) hasRevealedApp = true;
   });
   $effect(() => {
-    if (!isAppReady || hasRevealedApp) return;
+    if (!gatesStartup || !isAppReady || hasRevealedApp) return;
     const timeout = setTimeout(() => {
       startupWindow.abort();
       hasRevealedApp = true;
@@ -142,6 +150,7 @@
     };
   });
   $effect(() => {
+    if (inheritsTypeface) return;
     const element = extensionContext ? ref : document.documentElement;
     if (!element) return;
     const family = isDeviceTypeface
@@ -354,7 +363,8 @@
   data-app-style={appStyle}
   data-device-typeface={isDeviceTypeface ? "" : undefined}
   data-extension-context={extensionContext}
-  style:visibility={isAppReady && !hasRevealedApp ? "hidden" : undefined}
+  class:opacity-0={gatesStartup && isAppReady && !hasRevealedApp}
+  class:pointer-events-none={gatesStartup && isAppReady && !hasRevealedApp}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
     schemes: colorSchemes

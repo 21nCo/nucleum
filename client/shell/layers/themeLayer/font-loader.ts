@@ -3,6 +3,7 @@ import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mo
 import { FONT_FAMILIES } from "./fonts.config";
 import {
   discardRestoredTypeface,
+  loadStoredFaces,
   restoreTypeface,
   storeTypeface,
   typefaceRestoration
@@ -17,6 +18,7 @@ const googleFamilies = new Map(
 );
 
 const pendingPicks = new Map<string, AbortController>();
+const PICK_STORAGE_WAIT_MS = 2000;
 
 /** Resolves the bundled face used for the active Sen preference. */
 export function activeTypefaceFamily(typeface: string): string {
@@ -68,19 +70,6 @@ async function loadSamples(
   }
 }
 
-/** Gives the routed view a frame to commit before confirming the startup sample. */
-function waitForViewFrame(windowSignal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const frame = requestAnimationFrame(finish);
-    windowSignal.addEventListener("abort", finish, { once: true });
-    function finish() {
-      cancelAnimationFrame(frame);
-      windowSignal.removeEventListener("abort", finish);
-      resolve();
-    }
-  });
-}
-
 /** Rechecks the rendered view before applying, and preloads late startup text as it mounts. */
 async function loadViewFaces(
   family: string,
@@ -126,12 +115,14 @@ async function loadViewFaces(
   }
 
   try {
+    if (windowSignal && !windowSignal.aborted && !listeners.signal.aborted) {
+      await new Promise<void>((resolve) => {
+        listeners.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    }
     while (!signal?.aborted) {
       const current = sampleView();
       const ready = await current;
-      if (windowSignal && !windowSignal.aborted && !listeners.signal.aborted) {
-        await waitForViewFrame(listeners.signal);
-      }
       if (signal?.aborted) return false;
       if (current === sampleView()) return ready;
     }
@@ -148,11 +139,31 @@ async function prepareStoredTypeface(
   view?: TypefaceView,
   signal?: AbortSignal
 ): Promise<boolean> {
-  if (findStylesheet(url) || !(await restoreTypeface(typeface, url))) return false;
-  if (await loadViewFaces(typeface, view, signal)) return true;
+  if (findStylesheet(url)) return false;
+  const stored = await restoreTypeface(typeface, url);
+  if (!stored || signal?.aborted) return false;
+  const ready = view?.startupWindow
+    ? await loadStoredFaces(typeface, stored)
+    : await loadViewFaces(typeface, view, signal);
+  if (ready) return true;
   if (signal?.aborted) return false;
   await discardRestoredTypeface(typeface);
   return false;
+}
+
+/** Gives a manually picked face time to persist before it applies. */
+async function waitForPickedStorage(stored: Promise<void>) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      stored,
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, PICK_STORAGE_WAIT_MS);
+      })
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /** Follows a shared-loader replacement, or replaces a link with failed extra faces on reconnect. */
@@ -271,7 +282,10 @@ export async function prepareTypeface(
   const isReady =
     isRestored || (await prepareRequestedTypeface(typeface, signal, onFailure, view));
   if (isReady && url && canKeep && !signal?.aborted) {
-    await storeTypeface(typeface, url, signal);
+    const stored = storeTypeface(typeface, url, signal);
+    if (stored && !view?.startupWindow && pendingPicks.has(typeface)) {
+      await waitForPickedStorage(stored);
+    }
   }
   return isReady && !signal?.aborted;
 }
