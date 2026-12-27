@@ -38,9 +38,13 @@
       (name) => name.toLowerCase() !== family.toLowerCase()
     ) === true
   );
+  const isAvailabilityUnknown = $derived(
+    !isFeatured && $deviceFontFamilies === undefined
+  );
   const selectedLabel = $derived(
     isMissing ? `${family} (not on this device)` : family
   );
+  const unknownStatus = "(availability unknown)";
 
   function close() {
     trigger?.dispatchEvent(new CustomEvent("hide"));
@@ -79,19 +83,26 @@
       style={ButtonStyle.OUTLINED}
       class="justify-between"
       isExpandToFullWidth
-      ariaLabel={`${label.label}: ${selectedLabel}`}
+      ariaLabel={`${label.label}: ${selectedLabel}${isAvailabilityUnknown ? ` ${unknownStatus}` : ""}`}
       ariaHaspopup="dialog"
       ariaExpanded={isOpen}
       testId="typeface-picker"
     >
       <span
         class="min-w-0 truncate"
+        class:flex={isAvailabilityUnknown}
+        class:gap-1={isAvailabilityUnknown}
         data-device-typeface-preview={isFeatured ? undefined : ""}
         style:font-family={isFeatured
           ? quoteTypeface(family)
           : resolveDeviceTypefaceStack(family)}
       >
-        {selectedLabel}
+        {#if isAvailabilityUnknown}
+          <span class="truncate">{selectedLabel}</span>
+          <span class="shrink-0">{unknownStatus}</span>
+        {:else}
+          {selectedLabel}
+        {/if}
       </span>
       <Icon icon={isOpen ? "chevron-up" : "chevron-down"} size={Size.sm} />
     </Button>

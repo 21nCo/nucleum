@@ -66,17 +66,25 @@ describe("device fonts", () => {
     expect(screen.queryByRole("button", { name: showFonts })).toBeNull();
   });
 
-  it("keeps the synced name and fallback when the font's presence is unknown", async () => {
-    const query = vi.fn();
-    vi.stubGlobal("queryLocalFonts", query);
-    const onSelect = renderPicker("Example Serif");
+  it.each([true, false])(
+    "keeps the synced name and shows unknown availability before enumeration (API supported: %s)",
+    async (isSupported) => {
+      const query = vi.fn();
+      vi.stubGlobal("queryLocalFonts", isSupported ? query : undefined);
+      const onSelect = renderPicker("Example Serif");
 
-    const label = await screen.findByText("Example Serif", { exact: true });
-    expect(label.style.fontFamily).toContain('"Twenty One Native", system-ui, sans-serif');
-    expect(label.closest(".ph-no-capture.ph-mask")).not.toBeNull();
-    expect(query).not.toHaveBeenCalled();
-    expect(onSelect).not.toHaveBeenCalled();
-  });
+      const trigger = await screen.findByRole("button", {
+        name: "Font: Example Serif (availability unknown)"
+      });
+      const status = screen.getByText("(availability unknown)", { exact: true });
+      expect(trigger.contains(status)).toBe(true);
+      const preview = status.closest<HTMLElement>("[data-device-typeface-preview]");
+      expect(preview?.style.fontFamily).toContain('"Twenty One Native", system-ui, sans-serif');
+      expect(preview?.closest(".ph-no-capture.ph-mask")).not.toBeNull();
+      expect(query).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    }
+  );
 
   it("leaves Featured usable and offers a retry if font access is denied", async () => {
     vi.stubGlobal("queryLocalFonts", vi.fn().mockRejectedValue(new Error("Denied")));
@@ -113,6 +121,7 @@ describe("device fonts", () => {
     expect(deviceFont.closest(".ph-no-capture.ph-mask")).not.toBeNull();
     const label = await screen.findByText("Missing Example Serif (not on this device)");
     expect(label.style.fontFamily).toContain('"Twenty One Native", system-ui, sans-serif');
+    expect(screen.queryByText("(availability unknown)", { exact: true })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Inter" })).toHaveLength(1);
     expect(onSelect).not.toHaveBeenCalled();
     await fireEvent.click(deviceFont);
