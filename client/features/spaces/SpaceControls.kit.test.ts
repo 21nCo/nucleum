@@ -11,6 +11,7 @@ import {
   navFor,
   pageId
 } from "@nucleum/features/spaces/space-nav-item.test.setup";
+import SpaceWallCard from "@nucleum/features/spaces/wall/SpaceWallCard.svelte";
 import SpaceWallGroup from "@nucleum/features/spaces/wall/SpaceWallGroup.svelte";
 
 vi.hoisted(() => {
@@ -27,6 +28,21 @@ vi.mock("@nucleum/datafn/datafn.store", async () =>
   ).createSpaceNavItemDatafnStub()
 );
 vi.mock("@nucleum/features/spaces/wall/SpaceWallGrid.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/collections/thumbnail/CollectionThumbnail.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/focus/goals/thumbnail/GoalThumbnail.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/memory/node/thumbnail/NodeThumbnail.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/spaces/thumbnail/SpaceThumbnail.svelte", () => ({
+  default: () => {}
+}));
+vi.mock("@nucleum/features/spaces/wall/SpaceWallPageCard.svelte", () => ({
   default: () => {}
 }));
 
@@ -179,4 +195,18 @@ it("drops the status hint of a mounted row once the status clears", async () => 
   await view.rerender(withTarget({ trashedAt: undefined }));
   expect(view.queryByText("In trash")).toBeNull();
   expect(document.querySelector(".tooltip")).toBeNull();
+});
+
+it("shows the trash hint when a trashed wall card is pointed at", async () => {
+  delete (window as unknown as Record<string, unknown>).ontouchstart;
+  const nav = navFor(Product.NUCLEUM);
+  const target = { ...nav.targets[pageId], trashedAt: 1 };
+  const view = render(SpaceWallCard, {
+    props: {
+      item,
+      wall: { ...nav, targets: { [pageId]: target } } as never
+    }
+  });
+  await fireEvent.mouseEnter(view.getByRole("button", { name: /In trash$/ }));
+  expect(document.querySelector(".tooltip")?.textContent).toContain("In trash");
 });
