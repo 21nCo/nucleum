@@ -53,10 +53,9 @@
       style={ButtonStyle.PLAIN}
       size={Size.xs}
       isSquare={true}
-      isRound={true}
+      isInset={true}
       ariaLabel="Close navigator"
       testId="navigator-inline-close"
-      class="hover:bg-bgs3 app-framed:h-8 app-framed:w-8 app-framed:rounded-[var(--app-control-radius)] app-framed:bg-bgs1 app-framed:hover:bg-bgs2"
       onclick={() =>
         navigation.toggleSearchParam([
           resolveNavigatorLayer(new URL(window.location.href)) ??

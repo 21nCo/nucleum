@@ -25,7 +25,7 @@
     class: className = "",
     variant = ButtonVariant.SECONDARY,
     type: buttonType = undefined,
-    size = Size.md,
+    size: requestedSize = Size.md,
     isExpandToFullWidth = false,
     style = ButtonStyle.DEFAULT,
     icon = undefined,
@@ -52,6 +52,7 @@
     isBoxed = false,
     isSquare = false,
     isRound = false,
+    isInset = false,
     onclick = undefined,
     onmousedown = undefined,
     children = undefined
@@ -99,6 +100,12 @@
     isSquare?: boolean;
     /** A circle or pill in every app style, such as a floating control. */
     isRound?: boolean;
+    /**
+     * Sits inside another control, such as the close button of a search field.
+     * The boxed style draws a circle that fills on hover; framed styles draw
+     * the control shape on its own fill, an extra small button one size larger.
+     */
+    isInset?: boolean;
     onclick?: MouseEventHandler<HTMLButtonElement> | undefined;
     onmousedown?: MouseEventHandler<HTMLButtonElement> | undefined;
     children?: Snippet | undefined;
@@ -106,6 +113,16 @@
 
   let buttonRef: any;
   const isCell = $derived(isBoxedCell(isBoxed, $shape));
+  const size = $derived(
+    isInset && $shape.isFramed && requestedSize === Size.xs
+      ? Size.sm
+      : requestedSize
+  );
+  const radiusClass = $derived(
+    isRound || (isInset && !$shape.isFramed)
+      ? "rounded-full"
+      : !isCell && $shape.radiusClass
+  );
   const hasDefaultContent = $derived(!!children);
   const type = $derived(
     (buttonType ?? variant) as
@@ -205,8 +222,7 @@
       "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
       "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
       "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
-      [$shape.radiusClass]: !isCell && !isRound,
-      "rounded-full": isRound,
+      "hover:bg-bgs3 app-framed:bg-bgs1 app-framed:hover:bg-bgs2": isInset,
       [bg(parentBgIndex)]:
         isHovering &&
         isIconOnlyButton &&
@@ -215,6 +231,7 @@
       "underline-dotted hover:underline-dotted-primary":
         style === ButtonStyle.PLAIN && isUnderlined
     },
+    radiusClass,
     style === ButtonStyle.GHOST && {
       "text-fgs1": type !== ButtonVariant.PRIMARY,
       [ghostHoverClass(parentBgIndex + 1)]: type !== ButtonVariant.PRIMARY,
