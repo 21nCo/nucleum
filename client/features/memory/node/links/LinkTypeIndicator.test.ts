@@ -21,6 +21,15 @@ describe("LinkTypeIndicator", () => {
     expect(onclick).toHaveBeenCalledOnce();
   });
 
+  it("is named after the current link type", async () => {
+    const { rerender } = render(LinkTypeIndicator, {
+      props: { linkType: LinkType.MENTION, direction: "incoming" }
+    });
+    expect(screen.getByRole("button", { name: "Incoming mention" })).toBeTruthy();
+    await rerender({ linkType: LinkType.MENTION, direction: "outgoing" });
+    expect(screen.getByRole("button", { name: "Outgoing mention" })).toBeTruthy();
+  });
+
   it("names the current link type in its tooltip after the type changes", async () => {
     vi.useFakeTimers();
     const { rerender } = render(LinkTypeIndicator, {

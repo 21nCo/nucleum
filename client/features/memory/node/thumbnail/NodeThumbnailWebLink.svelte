@@ -1,5 +1,4 @@
 <script lang="ts">
-  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { toExternalHttpUrl } from "@21n/shared-utils/url.utils";
@@ -18,13 +17,15 @@
 </script>
 
 {#if href}
-  <UnstyledButton
-    class="flex gap-0.5 items-center underline text-fgs3 text-b4"
-    onclick={(event) => event.stopPropagation()}
-  >
+  <span class="flex w-fit gap-0.5 items-center underline text-fgs3 text-b4">
     <Icon icon="link-mini" size={Size.sm} />
-    <a {href} target="_blank" rel="noopener noreferrer">
+    <a
+      {href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onclick={(event) => event.stopPropagation()}
+    >
       {domain}
     </a>
-  </UnstyledButton>
+  </span>
 {/if}
