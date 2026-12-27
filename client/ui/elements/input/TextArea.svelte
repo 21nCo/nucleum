@@ -19,6 +19,8 @@
     width = "w-full",
     isDisabled = false,
     codeEditor = false,
+    isPlainContainer = false,
+    bubbleKeydown = false,
     onfocus = undefined,
     onblur = undefined,
     ref = $bindable()
@@ -36,6 +38,10 @@
     isDisabled?: boolean;
     /** Use a full-height monospace field without form chrome. */
     codeEditor?: boolean;
+    /** Draw the field without a popover trigger button. */
+    isPlainContainer?: boolean;
+    /** Let native keydown events reach ancestors. */
+    bubbleKeydown?: boolean;
     onfocus?: HTMLTextareaAttributes["onfocus"];
     onblur?: HTMLTextareaAttributes["onblur"];
     ref?: HTMLTextAreaElement;
@@ -80,7 +86,7 @@
     rows={codeEditor ? undefined : rows}
     bind:value
     onchange={codeEditor ? undefined : stopPropagation}
-    onkeydown={codeEditor ? undefined : stopPropagation}
+    onkeydown={codeEditor || bubbleKeydown ? undefined : stopPropagation}
     onkeyup={codeEditor ? undefined : stopPropagation}
     onblur={(event) => {
       isFocused = false;
@@ -109,7 +115,7 @@
 {#if codeEditor}
   {@render field()}
 {:else}
-  <InputBaseElement {style} {label} {isFocused}>
+  <InputBaseElement {style} {label} {isFocused} {isPlainContainer}>
     {@render field()}
   </InputBaseElement>
 {/if}

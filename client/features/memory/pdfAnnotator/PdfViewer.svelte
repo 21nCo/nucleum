@@ -328,6 +328,8 @@
               ariaLabel="Document password"
               width="w-72"
               fieldSize={Size.sm}
+              isPlainContainer
+              bubbleKeydown
               bind:value={password}
             />
             <Button

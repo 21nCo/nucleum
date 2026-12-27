@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
+import TextInput from "@21n/ui/elements/input/TextInput.svelte";
 import TracesPanel from "@nucleum/features/memory/pdfAnnotator/TracesPanel.svelte";
 import CommentEditor from "@nucleum/features/memory/pdfAnnotator/comment/CommentEditor.svelte";
 
@@ -28,6 +29,62 @@ describe("CommentEditor", () => {
     await fireEvent.keyDown(field, { key: "Escape" });
     expect(onEscape).toHaveBeenCalledOnce();
   });
+
+  it("lets shell shortcuts bubble and keeps comment Escape local", async () => {
+    const keydown = vi.fn();
+    window.addEventListener("keydown", keydown);
+    try {
+      render(CommentEditor, { props: { editingItemType: "COMMENT" } });
+      const field = screen.getByRole("textbox");
+      const shortcut = new KeyboardEvent("keydown", {
+        key: "k",
+        metaKey: true,
+        bubbles: true
+      });
+
+      await fireEvent(field, shortcut);
+      expect(keydown.mock.calls[0]?.[0]).toBe(shortcut);
+      await fireEvent.keyDown(field, { key: "Escape" });
+      expect(keydown).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener("keydown", keydown);
+    }
+  });
+
+  it("focuses the comment field when its padding is clicked", async () => {
+    const { container } = render(CommentEditor, {
+      props: { editingItemType: "COMMENT" }
+    });
+    const field = screen.getByRole("textbox");
+    expect(field.closest("button")).toBeNull();
+    expect(document.activeElement).not.toBe(field);
+    const padding = container.querySelector(
+      "[data-pdf-annotation-overlay] > div"
+    )!;
+    await fireEvent.click(padding);
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+it("lets password field shortcuts bubble from a non-interactive container", async () => {
+  const keydown = vi.fn();
+  window.addEventListener("keydown", keydown);
+  try {
+    render(TextInput, {
+      props: {
+        type: "password",
+        ariaLabel: "Document password",
+        isPlainContainer: true,
+        bubbleKeydown: true
+      }
+    });
+    const field = screen.getByLabelText("Document password");
+    expect(field.closest("button")).toBeNull();
+    await fireEvent.keyDown(field, { key: "k", metaKey: true });
+    expect(keydown).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener("keydown", keydown);
+  }
 });
 
 describe("TracesPanel", () => {

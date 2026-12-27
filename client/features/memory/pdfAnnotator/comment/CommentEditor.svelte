@@ -26,7 +26,7 @@
     onSave?: ((detail: { comment: string; dueDate?: Date }) => void) | undefined;
     onUpdate?: ((comment: string) => void) | undefined;
     onCancel?: (() => void) | undefined;
-    /** Escape pressed in the comment field, which keeps its keys to itself. */
+    /** Escape pressed in the comment field. */
     onEscape?: (() => void) | undefined;
   } = $props();
 
@@ -52,7 +52,9 @@
   }
 
   function handleKeydownCapture(event: KeyboardEvent) {
-    if (event.key === "Escape" && event.target === commentField) onEscape?.();
+    if (event.key !== "Escape" || event.target !== commentField) return;
+    event.stopPropagation();
+    onEscape?.();
   }
 
   function onSaveClick() {
@@ -75,11 +77,19 @@
   onmousedown={(event) => event.stopPropagation()}
   onkeydowncapture={handleKeydownCapture}
 >
-  <div class="mb-1.5 min-w-52 min-h-20 text-b3 bg-bgs1 rounded-md p-2">
+  <div
+    class="mb-1.5 min-w-52 min-h-20 text-b3 bg-bgs1 rounded-md p-2"
+    role="presentation"
+    onclick={(event) => {
+      if (event.target === event.currentTarget) commentField?.focus();
+    }}
+  >
     <TextArea
       style={InputStyle.PLAIN}
       rows={3}
       placeholder="Enter your comment"
+      isPlainContainer
+      bubbleKeydown
       bind:value={comment}
       bind:ref={commentField}
     />
