@@ -1,12 +1,14 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { page } from "$app/stores";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { Action } from "@nucleum/client/config/action.enum";
   import { accessTrailCount } from "@nucleum/shell/navigator/access-trail.store";
   import { resolveNavigatorLayer } from "@nucleum/shell/navigator/navigator-layer";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { tooltip } from "@21n/ui/actions/popover.action";
@@ -55,22 +57,22 @@
     <NavigatorSearchInput />
   </div>
 {:else if actionState === "compact"}
-  <button
-    bind:this={pillRef}
+  <UnstyledButton
+    bind:ref={pillRef}
     type="button"
     data-testid="navigator-pill"
     aria-label={trailCount > 0
       ? `Search or jump to, ${trailCount} items in trail`
       : "Search or jump to"}
     class="flex items-center justify-center h-full min-w-12 px-3.5 border-x border-r-transparent border-l-chrome-cell-line text-fgs2 hover:border-chrome-cell-line hover:bg-bgs3 hover:text-fgs1 app-framed:h-10 app-framed:w-10 app-framed:min-w-10 app-framed:px-0 app-framed:border-transparent app-framed:hover:border-transparent app-framed:rounded-[var(--app-control-radius)]"
-    use:tooltip={{ text: "Search or jump to" }}
+    {@attach fromAction(tooltip, () => ({ text: "Search or jump to" }))}
     onclick={() => requireCommandHost().runAction(Action.NAVIGATOR)}
   >
     <Icon icon="search" size={Size.md} />
-  </button>
+  </UnstyledButton>
 {:else}
-  <button
-    bind:this={pillRef}
+  <UnstyledButton
+    bind:ref={pillRef}
     type="button"
     data-testid="navigator-pill"
     aria-label={trailCount > 0
@@ -104,5 +106,5 @@
         >
       {/if}
     </span>
-  </button>
+  </UnstyledButton>
 {/if}

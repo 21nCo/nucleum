@@ -32,6 +32,9 @@
     emptyStateLabel = undefined,
     isChipsMode = false,
     isInline = false,
+    isFieldOnly = false,
+    ariaLabel = undefined,
+    testId = undefined,
     width = undefined,
     bottomMessage = undefined,
     popover: popoverSnippet = undefined,
@@ -63,6 +66,15 @@
       string | { mainText?: string; subText?: string } | undefined;
     isChipsMode?: boolean;
     isInline?: boolean;
+    /**
+     * Only the text field, filling the space its parent gives it, for an owner
+     * that shows the results and handles the keys itself. Native events bubble.
+     */
+    isFieldOnly?: boolean;
+    /** Accessible name of the field-only input. */
+    ariaLabel?: string | undefined;
+    /** Test id of the field-only input. */
+    testId?: string | undefined;
     width?: string | undefined;
     bottomMessage?: string | undefined;
     popover?: Snippet | undefined;
@@ -231,7 +243,20 @@
   }
 </script>
 
-{#if isInline}
+{#if isFieldOnly}
+  <input
+    id={id || undefined}
+    data-testid={testId}
+    class="w-full h-full bg-transparent outline-none text-fgs1 placeholder:text-fgs3"
+    bind:value
+    onkeydown={(event) => onKeydown?.(event)}
+    type="text"
+    {placeholder}
+    aria-label={ariaLabel}
+    disabled={isDisabled}
+    bind:this={inputRef}
+  />
+{:else if isInline}
   <div
     class={cn(
       "flex flex-col gap-1 bg-bgs1 p-2 rounded-md border border-brs2",
