@@ -14,6 +14,7 @@ export type SessionFinishResult = {
   session: ISessionCapture;
   items: SessionItemRelationRef[];
   logs: ISessionLogCapture[];
+  mutationIds?: { session: string; items: string; logs: string[] };
 };
 
 export type IActiveSessionStore = {

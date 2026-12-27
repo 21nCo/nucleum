@@ -986,7 +986,13 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
           }
         : item
     );
-    return deepCopy(buildFinishResult(finished, { ...focusItems, items }, end));
+    const result = buildFinishResult(finished, { ...focusItems, items }, end);
+    const mutationIds = {
+      session: generateSimpleRandomId(),
+      items: generateSimpleRandomId(),
+      logs: result.logs.map(generateSimpleRandomId)
+    };
+    return deepCopy({ ...result, mutationIds });
   }
 
   async startTask(id: IRecordId) {
@@ -1430,11 +1436,16 @@ function buildFinishResult(
   return { session, logs, items: createSessionItemRelationRefs(allItems) };
 }
 
+/** Lets the service recognise a repeated write; without an id it stays unmarked. */
+function repeatable(mutationId?: string) {
+  return mutationId ? { clientId: "focus-finish", mutationId } : {};
+}
+
 async function finishFocus(params?: {
   end?: number;
   result?: SessionFinishResult;
 }) {
-  const { session, logs, items } =
+  const { session, logs, items, mutationIds }: SessionFinishResult =
     params?.result ??
     buildFinishResult(activeSession.get(), focusItemsStore.get(), params?.end);
   const sessionResult = await datafn.session.mutate([
@@ -1442,7 +1453,8 @@ async function finishFocus(params?: {
       operation: "insert",
       id: session.id,
       record: session,
-      context: PointronAction.FINISH_FOCUS_SESSION
+      context: PointronAction.FINISH_FOCUS_SESSION,
+      ...repeatable(mutationIds?.session)
     },
     {
       operation: "relate",
@@ -1450,12 +1462,13 @@ async function finishFocus(params?: {
       relations: {
         items
       },
-      context: PointronAction.FINISH_FOCUS_SESSION
+      context: PointronAction.FINISH_FOCUS_SESSION,
+      ...repeatable(mutationIds?.items)
     }
   ]);
   assertDatafnMutationSucceeded(sessionResult);
   const logResult = await datafn.sessionLog.mutate(
-    logs.map((record) => ({
+    logs.map((record, index) => ({
       operation: "insert",
       id: record.id,
       record: {
@@ -1464,7 +1477,8 @@ async function finishFocus(params?: {
         sessionId: record.sessionId ?? "",
         taskId: record.taskId ?? ""
       },
-      context: PointronAction.FINISH_FOCUS_SESSION
+      context: PointronAction.FINISH_FOCUS_SESSION,
+      ...repeatable(mutationIds?.logs[index])
     }))
   );
   assertDatafnMutationSucceeded(logResult);

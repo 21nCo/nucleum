@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
+import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
 import { createReactiveNotes } from "../../../tests/fixtures/focus-notes.svelte";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
@@ -66,6 +67,7 @@ let loadSession: typeof store.activeSession.loader;
 let loadItems: typeof store.focusItemsStore.loader;
 
 const runAction = vi.fn();
+let server: Awaited<ReturnType<typeof startMemorySyncServer>> | undefined;
 
 beforeAll(async () => {
   configureCommandHost({
@@ -98,6 +100,10 @@ beforeEach(async () => {
     account: { dataMode: UserDataMode.LOCAL, userId: "focus-done-test" },
     dapId: "focus-done-device"
   });
+  await addObjectives();
+});
+
+async function addObjectives() {
   const result = await datafn.objective.mutate(
     [original, selected, replacement].map((id) => ({
       id,
@@ -111,13 +117,42 @@ beforeEach(async () => {
     }))
   );
   assertDatafnMutationSucceeded(result);
-});
+}
+
+/** Moves to a signed-in user who writes straight to the account service. */
+async function connectDirectly() {
+  const userId = "user:focus-done-test";
+  const service = await startMemorySyncServer(userId);
+  server = service;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    const { pathname } = new URL(input instanceof Request ? input.url : input);
+    const url = `http://localhost${pathname.replace(/^.*\/datafn/, "/datafn")}`;
+    return service.router.handle(
+      new Request(url, {
+        method: init?.method,
+        headers: init?.headers,
+        body: init?.body
+      })
+    );
+  });
+  const runtime = await initializeNucleumDatafn({
+    env: "test",
+    product: Product.POINTRON,
+    account: { dataMode: UserDataMode.CLOUD, userId },
+    dapId: "focus-done-device",
+    isOfflinabilityEnabled: false
+  });
+  expect(runtime.mode).toBe("sync-direct");
+  await addObjectives();
+}
 
 afterEach(async () => {
   intercept.logs = undefined;
   store.activeSession.shallowReset();
   store.currentFocusItem.set(undefined);
   await destroyNucleumDatafn();
+  await server?.close();
+  server = undefined;
   window.localStorage.removeItem("uiState");
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -266,30 +301,64 @@ async function expectQuickFocusOnSelected() {
 }
 
 it.each([
-  { interruption: "after the session write", logCount: 0 },
-  { interruption: "after the first log write", logCount: 1 }
-])("replays the identical result $interruption", async ({ logCount }) => {
+  { interruption: "after the session write", logCount: 0, isDirect: false },
+  { interruption: "after the first log write", logCount: 1, isDirect: false },
+  {
+    interruption: "after the direct session write",
+    logCount: 0,
+    isDirect: true
+  },
+  {
+    interruption: "after the direct first log write",
+    logCount: 1,
+    isDirect: true
+  }
+])(
+  "replays the identical result $interruption",
+  async ({ logCount, isDirect }) => {
+    if (isDirect) await connectDirectly();
+    await runOut({ items: itemsWithSelection(), selection });
+    const { held } = holdLogWrite(logCount);
+    void done();
+    const firstLogIds = await held;
+    const firstSession = await savedSession();
+    expect(await savedLogs()).toHaveLength(logCount);
+
+    await reload();
+    await done();
+
+    expect(await savedSession()).toMatchObject({
+      blocks: firstSession.blocks,
+      items: firstSession.items,
+      startUnix: firstSession.startUnix,
+      endUnix: firstSession.endUnix,
+      elapsed: firstSession.elapsed
+    });
+    await expectOriginalLogs();
+    expect((await savedLogs()).map(({ id }) => id).sort()).toEqual(firstLogIds);
+    await waitForClose();
+    expect((await readSnapshot()).pendingCompletion).toBeNull();
+  }
+);
+
+it("keeps an older stored result without write ids as it was", async () => {
   await runOut({ items: itemsWithSelection(), selection });
-  const { held } = holdLogWrite(logCount);
+  const { held } = holdLogWrite(0);
   void done();
   const firstLogIds = await held;
-  const firstSession = await savedSession();
-  expect(await savedLogs()).toHaveLength(logCount);
+  const { pendingCompletion } = await readSnapshot();
+  const { mutationIds, ...older } = pendingCompletion!;
+  expect(mutationIds?.logs).toHaveLength(firstLogIds.length);
 
   await reload();
+  await store.activeSession.modify(
+    { pendingCompletion: older },
+    { isPersist: false }
+  );
   await done();
 
-  expect(await savedSession()).toMatchObject({
-    blocks: firstSession.blocks,
-    items: firstSession.items,
-    startUnix: firstSession.startUnix,
-    endUnix: firstSession.endUnix,
-    elapsed: firstSession.elapsed
-  });
   await expectOriginalLogs();
   expect((await savedLogs()).map(({ id }) => id).sort()).toEqual(firstLogIds);
-  await waitForClose();
-  expect((await readSnapshot()).pendingCompletion).toBeNull();
 });
 
 it("replays the original items when replacement items load before the new timer", async () => {
