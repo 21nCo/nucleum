@@ -24,7 +24,8 @@
     onShow = undefined,
     isCell = false,
     cellEdges = "both",
-    width = undefined
+    width = undefined,
+    isPlainContainer = false
   }: {
     class?: string;
     style?: InputStyle;
@@ -43,6 +44,12 @@
     cellEdges?: "both" | "start";
     /** Width class of the whole field, such as w-72. */
     width?: string;
+    /**
+     * Draws the field in a plain container instead of a popover trigger, for
+     * a field that opens no popover: pressing its border or padding keeps
+     * the focus in the text box.
+     */
+    isPlainContainer?: boolean;
   } = $props();
   let popoverRef: any;
   let isOptionsVisible = $state(false);
@@ -62,21 +69,15 @@
     const showEvent = new CustomEvent<void>("show");
     onShow?.(showEvent);
   }
-</script>
 
-<FormControlLabelWrapper props={label} {size} isFill={isCell}
-  {width}
-  isCellEnd={isCell && cellEdges === "start"}
->
-  <Popover
-    bind:this={popoverRef}
-    onShow={onPopoverShow}
-    isPreventDefault={!popoverOptions || popoverOptions.isPreventDefault}
-    options={popoverOptions}
-    isPreventDefaultStyling={popoverOptions?.isPreventDefaultStyling}
-    bind:isPopoverVisible={isOptionsVisible}
-    {popover}
-    triggerClass={cn("flex items-center gap-1 rounded-md", classList, {
+  function focusTextBox(event: MouseEvent & { currentTarget: HTMLElement }) {
+    if (event.target !== event.currentTarget) return;
+    event.preventDefault();
+    event.currentTarget.querySelector("input")?.focus();
+  }
+
+  const containerClass = $derived(
+    cn("flex items-center gap-1 rounded-md", classList, {
       "w-full":
         (label?.orientation === Orientation.Vertical && !label?.isShrink) ||
         !label?.label,
@@ -90,8 +91,34 @@
       "border border-bgs2 ": style === InputStyle.FILLED && !isActive,
       "h-full !rounded-none !border-y-0": isCell,
       "!border-r-0": isCell && cellEdges === "start"
-    })}
-  >
-    {@render children?.()}
-  </Popover>
+    })
+  );
+</script>
+
+<FormControlLabelWrapper props={label} {size} isFill={isCell}
+  {width}
+  isCellEnd={isCell && cellEdges === "start"}
+>
+  {#if isPlainContainer}
+    <div
+      class={cn(containerClass, "cursor-text")}
+      role="presentation"
+      onmousedown={focusTextBox}
+    >
+      {@render children?.()}
+    </div>
+  {:else}
+    <Popover
+      bind:this={popoverRef}
+      onShow={onPopoverShow}
+      isPreventDefault={!popoverOptions || popoverOptions.isPreventDefault}
+      options={popoverOptions}
+      isPreventDefaultStyling={popoverOptions?.isPreventDefaultStyling}
+      bind:isPopoverVisible={isOptionsVisible}
+      {popover}
+      triggerClass={containerClass}
+    >
+      {@render children?.()}
+    </Popover>
+  {/if}
 </FormControlLabelWrapper>

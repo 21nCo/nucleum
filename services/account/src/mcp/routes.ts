@@ -10,6 +10,7 @@ import {
   createRecordSet,
   invalidJsonProblem,
   toProblem,
+  updateKv,
   type InterfaceApiServices
 } from '../api/router.js';
 import { MAX_BODY_BYTES } from '../api/limits.js';
@@ -207,6 +208,7 @@ async function authenticate(
       }));
     },
     createRecordSet: (write) => createRecordSet(app, services, request, write),
+    updateKv: (update) => updateKv(app, services, request, update),
     readFocusSession: () => readCurrentFocusSession(request, services)
   };
   return {

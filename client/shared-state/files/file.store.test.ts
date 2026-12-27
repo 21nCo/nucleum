@@ -135,3 +135,64 @@ describe("fileStore with FileFn records", () => {
     );
   });
 });
+
+describe("fileStore.downloadFromBlob", () => {
+  const blobUrl = "blob:fake-download";
+  const originalCreateObjectUrl = URL.createObjectURL;
+  const originalRevokeObjectUrl = URL.revokeObjectURL;
+  const createObjectUrl = vi.fn((_source: Blob) => blobUrl);
+  const revokeObjectUrl = vi.fn();
+  const clicks: Array<{
+    href: string;
+    name: string;
+    attached: boolean;
+    revoked: boolean;
+  }> = [];
+
+  beforeEach(() => {
+    clicks.length = 0;
+    createObjectUrl.mockClear();
+    revokeObjectUrl.mockClear();
+    URL.createObjectURL = createObjectUrl as typeof URL.createObjectURL;
+    URL.revokeObjectURL = revokeObjectUrl;
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement
+    ) {
+      clicks.push({
+        href: this.href,
+        name: this.download,
+        attached: this.isConnected,
+        revoked: revokeObjectUrl.mock.calls.length > 0
+      });
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    URL.createObjectURL = originalCreateObjectUrl;
+    URL.revokeObjectURL = originalRevokeObjectUrl;
+    document
+      .querySelectorAll(`a[href="${blobUrl}"]`)
+      .forEach((link) => link.remove());
+  });
+
+  it.each([
+    { fileName: "fake-backup.bin", expected: "fake-backup.bin" },
+    { fileName: undefined, expected: "download" }
+  ])(
+    "saves the blob as $expected, then removes the link and revokes its URL",
+    async ({ fileName, expected }) => {
+      const blob = new Blob([new Uint8Array([0, 1, 127, 128, 255])]);
+
+      expect(await fileStore.downloadFromBlob(blob, { fileName })).toBe(true);
+
+      expect(createObjectUrl).toHaveBeenCalledTimes(1);
+      expect(createObjectUrl.mock.calls[0][0]).toBe(blob);
+      expect(clicks).toEqual([
+        { href: blobUrl, name: expected, attached: true, revoked: false }
+      ]);
+      expect(document.querySelector("a[download]")).toBeNull();
+      expect(revokeObjectUrl.mock.calls).toEqual([[blobUrl]]);
+    }
+  );
+});

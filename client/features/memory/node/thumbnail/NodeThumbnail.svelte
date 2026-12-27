@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
   import type { Snippet } from "svelte";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
@@ -255,7 +256,7 @@
         "pt-2": isLinkContext && (isFullExpand || filePreview || urlPreview)
       })}
     >
-      <button
+      <UnstyledButton
         class={cn(
           "flex w-full items-center border- rounded--md truncate",
           !isFullExpand && {
@@ -375,7 +376,7 @@
             {/if}
           </div>
         {/if}
-      </button>
+      </UnstyledButton>
       {#if item.contentType === NodeType.YOUTUBE_BOOKMARK && accessPoint === ResourceAccessPoint.NODE_TRACES}
         <span
           class={cn(

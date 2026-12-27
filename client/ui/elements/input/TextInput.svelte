@@ -52,6 +52,8 @@
     testId = undefined,
     isDisabled = false,
     isReadOnly = false,
+    isPlainContainer = false,
+    bubbleKeydown = false,
     children = undefined,
     onBlur = undefined,
     onCancel = undefined,
@@ -109,6 +111,10 @@
     testId?: string | undefined;
     isDisabled?: boolean;
     isReadOnly?: boolean;
+    /** Draws the field without the popover trigger button around the text box. */
+    isPlainContainer?: boolean;
+    /** Lets native keydown events from password and number fields reach ancestors. */
+    bubbleKeydown?: boolean;
     children?: Snippet | undefined;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onCancel?:
@@ -139,6 +145,7 @@
   let inputRef = $state<any>();
   let isValidLink = $state(false);
   let onBlurCallback = onBlur;
+  let isCompositionEscape = false;
 
   $effect(() => {
     onBlurCallback = onBlur;
@@ -239,7 +246,24 @@
     }) as KeyboardEventDetail;
   }
 
+  /** Some browsers name a key an input method takes "Process", not "Escape". */
+  function isEscapeKey(event: KeyboardEvent) {
+    return event.key === "Escape" || event.code === "Escape";
+  }
+
+  /**
+   * An Escape an input method took stays its own until the key is released:
+   * the repeats of a held key can arrive after the composition has ended, and
+   * neither the field's owner nor the page around it acts on them.
+   */
   function emitKeyDown(event: KeyboardEvent) {
+    if (isEscapeKey(event)) {
+      if (event.repeat && isCompositionEscape) {
+        event.stopPropagation();
+        return;
+      }
+      isCompositionEscape = event.isComposing || event.keyCode === 229;
+    }
     const keydownEvent = new CustomEvent<KeyboardEventDetail>("keydown", {
       detail: createKeyboardEventDetail(event)
     });
@@ -253,6 +277,11 @@
     if (typeof onFocus === "function") {
       onFocus(focusEvent);
     }
+  }
+
+  function handleIsolatedKeydown(event: KeyboardEvent) {
+    if (!bubbleKeydown) event.stopPropagation();
+    emitKeyDown(event);
   }
 
   function emitBlur() {
@@ -291,7 +320,16 @@
     }
   }
 
+  /**
+   * Escape leaves the field, unless an input method took the key to close its
+   * suggestions; its key up can arrive after the composition has ended, so
+   * the key down decides. The field's owner does not hear of that release.
+   */
   function handleKeyUp(event: KeyboardEvent) {
+    if (isCompositionEscape && isEscapeKey(event)) {
+      isCompositionEscape = false;
+      return;
+    }
     if (event.key === "Enter") {
       const enterEvent = new CustomEvent<{ value: any; event: KeyboardEvent }>(
         "enter",
@@ -397,6 +435,7 @@
     {isCell}
     {cellEdges}
     {width}
+    {isPlainContainer}
     size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}
   >
@@ -407,10 +446,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();
@@ -442,10 +478,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();

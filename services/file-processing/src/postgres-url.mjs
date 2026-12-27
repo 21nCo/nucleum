@@ -45,6 +45,24 @@ export function isVerifiedPostgresTarget({ hosts, ssl }) {
 }
 
 /**
+ * The certificate authority pinned for a dev database, or undefined when none
+ * is set and the ordinary rule applies. The dev databases present a
+ * certificate for `localhost` signed by their own authority, so they can never
+ * pass `verify-full`. Throws when an authority is set in any environment other
+ * than `dev`. Worker-safe: no imports.
+ */
+export function pinnedPostgresRootCa(rootCa, environment) {
+  const pinned = rootCa?.trim();
+  if (!pinned) return undefined;
+  if (environment !== 'dev') {
+    throw new Error(
+      `${INVALID}: a pinned database certificate authority is allowed only in the dev environment, not in ${environment || 'an unnamed environment'}`
+    );
+  }
+  return pinned;
+}
+
+/**
  * The processing container's Postgres TLS rule, decided on the host list and
  * TLS mode postgres.js itself derives (postgresUrlTarget): every host must be
  * loopback, or postgres.js must connect with `ssl=verify-full`, which it does
@@ -52,9 +70,11 @@ export function isVerifiedPostgresTarget({ hosts, ssl }) {
  * `sslrootcert=system`.
  * Plaintext, `sslmode=require` (no certificate check), other spellings and
  * repeated TLS parameters are refused. The container also checks the options
- * of the client it builds (openFileFnDatabase). Worker-safe: no imports.
+ * of the client it builds (openFileFnDatabase). With a pinned `rootCa`
+ * (pinnedPostgresRootCa) the client's own TLS options decide instead of the
+ * URL's TLS mode, so only the URL's form is checked. Worker-safe: no imports.
  */
-export function requireVerifiedPostgresUrl(value) {
+export function requireVerifiedPostgresUrl(value, rootCa) {
   let target;
   try {
     target = postgresUrlTarget(value);
@@ -69,7 +89,7 @@ export function requireVerifiedPostgresUrl(value) {
       throw new Error(`${INVALID}: FILEFN_DATABASE_URL must not repeat TLS parameters`);
     }
   }
-  if (!isVerifiedPostgresTarget(target)) {
+  if (!rootCa && !isVerifiedPostgresTarget(target)) {
     throw new Error(
       `${INVALID}: a remote FILEFN_DATABASE_URL must use sslmode=verify-full, ssl=verify-full or sslrootcert=system (exact lowercase values), unless every host is loopback`
     );
