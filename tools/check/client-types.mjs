@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -34,8 +36,9 @@ function topLevelFolder(filename) {
 }
 
 /**
- * Reads svelte-check's `machine-verbose` output. Throws unless the run completed and its
- * records, totals and exit code agree, because svelte-check can fail internally and exit 0.
+ * Reads svelte-check's `machine-verbose` output. Throws unless the run completed, logged
+ * nothing to stderr, and its records, totals and exit code agree. When a diagnostic plugin
+ * crashes, svelte-check only logs it to stderr and completes without that plugin's errors.
  */
 export function readCheckerResult({ stdout, stderr, status, signal, error }) {
   const records = stdout
@@ -49,6 +52,11 @@ export function readCheckerResult({ stdout, stderr, status, signal, error }) {
     const detail = error?.message ?? failure ?? stderr.trim();
     throw new Error(`svelte-check did not finish (${ending}): ${detail}`);
   }
+  if (stderr.trim()) {
+    throw new Error(
+      `svelte-check logged a problem, so its totals may be incomplete (${ending}): ${stderr.trim()}`
+    );
+  }
   const [files, errorCount, warnings] = completed.slice(1).map(Number);
   const errors = records
     .filter((record) => record.startsWith("{"))
@@ -60,12 +68,34 @@ export function readCheckerResult({ stdout, stderr, status, signal, error }) {
       `svelte-check gave an inconsistent result (${ending}): ${errors.length} error records, ${errorCount} errors in its total`
     );
   }
-  const folders = {};
+  const folders = new Map();
   for (const { filename } of errors) {
     const folder = topLevelFolder(filename);
-    folders[folder] = (folders[folder] ?? 0) + 1;
+    folders.set(folder, (folders.get(folder) ?? 0) + 1);
   }
-  return { files, warnings, errors, folders };
+  return { files, warnings, errors, folders: Object.fromEntries(folders) };
+}
+
+/**
+ * Runs a Node command with its output in files. svelte-check calls `process.exit` right after
+ * its last write, which drops whatever a pipe has not taken yet.
+ */
+function runToFiles(args) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "client-types-run-"));
+  const files = ["stdout", "stderr"].map((name) => path.join(folder, name));
+  const descriptors = files.map((file) => fs.openSync(file, "w"));
+  try {
+    const child = spawnSync(process.execPath, args, {
+      cwd: REPO_ROOT,
+      env: { ...process.env, NODE_NO_WARNINGS: "1" },
+      stdio: ["ignore", ...descriptors]
+    });
+    const [stdout, stderr] = files.map((file) => fs.readFileSync(file, "utf8"));
+    return { ...child, stdout, stderr };
+  } finally {
+    descriptors.forEach((descriptor) => fs.closeSync(descriptor));
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /** Type-checks a workspace, by default all of `client/`, and returns its errors. */
@@ -73,9 +103,8 @@ export function checkClientTypes({
   workspace = path.join(REPO_ROOT, "client"),
   checker = resolveSvelteCheck()
 } = {}) {
-  const child = spawnSync(
-    process.execPath,
-    [
+  return readCheckerResult(
+    runToFiles([
       `--max-old-space-size=${HEAP_LIMIT_MB}`,
       checker,
       "--workspace",
@@ -84,14 +113,8 @@ export function checkClientTypes({
       path.join(workspace, "tsconfig.json"),
       "--output",
       "machine-verbose"
-    ],
-    { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 1024 * 1024 * 64 }
+    ])
   );
-  return readCheckerResult({
-    ...child,
-    stdout: child.stdout ?? "",
-    stderr: child.stderr ?? ""
-  });
 }
 
 /** Formats every error, the total, and the count per top-level folder. */

@@ -7,7 +7,11 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import aliasUtilsCjs from "../alias-utils.cjs";
 import * as aliasUtilsMjs from "../alias-utils.mjs";
-import { checkClientTypes, formatReport } from "./client-types.mjs";
+import {
+  checkClientTypes,
+  formatReport,
+  readCheckerResult
+} from "./client-types.mjs";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const clientRoot = path.join(repoRoot, "client");
@@ -134,6 +138,71 @@ test("type errors in Svelte and test files are counted per folder", (context) =>
   assert.match(report, /alpha\/Broken\.svelte:2:\d+ .*not assignable/);
   assert.match(report, /beta\/broken\.test\.ts:1:\d+ .*not assignable/);
   assert.match(report, /gamma\/broken\.test\.mjs:2:\d+ .*not assignable/);
+});
+
+test("a Svelte file that crashes TypeScript is a failure, not zero errors", (context) => {
+  const workspace = makeWorkspace(context, {
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: {
+        baseUrl: ".",
+        types: [],
+        paths: { crash: ["./lib/index.ts"] }
+      },
+      include: ["**/*.svelte"]
+    }),
+    "lib/index.d.ts": "export declare const value: number;\n",
+    "alpha/Crash.svelte":
+      '<script lang="ts">\n  import { value } from "crash";\n  console.log(value);\n</script>\n'
+  });
+  assert.throws(
+    () => checkClientTypes({ workspace }),
+    /totals may be incomplete \(exit code 0\): .*Debug Failure/s
+  );
+});
+
+test("all output of a checker that exits right after writing is read", (context) => {
+  const count = 20000;
+  const workspace = makeWorkspace(context, {
+    "checker.mjs": `
+      const record = JSON.stringify({
+        type: "ERROR",
+        filename: "alpha/file.ts",
+        start: { line: 0, character: 0 },
+        message: "example ".repeat(40)
+      });
+      for (let index = 0; index < ${count}; index += 1) {
+        process.stdout.write("1 " + record + "\\n");
+      }
+      process.stdout.write("1 COMPLETED 5 FILES ${count} ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS\\n");
+      process.exit(1);
+    `
+  });
+  const result = checkClientTypes({
+    workspace,
+    checker: path.join(workspace, "checker.mjs")
+  });
+  assert.deepEqual(result.folders, { alpha: count });
+});
+
+test("folders named like built-in object properties are counted", () => {
+  const names = ["constructor", "__proto__", "toString"];
+  const records = names.map(
+    (name) =>
+      `1 ${JSON.stringify({ type: "ERROR", filename: `${name}/file.ts` })}`
+  );
+  const { folders } = readCheckerResult({
+    stdout: [
+      ...records,
+      "1 COMPLETED 3 FILES 3 ERRORS 0 WARNINGS 3 FILES_WITH_PROBLEMS"
+    ].join("\n"),
+    stderr: "",
+    status: 1
+  });
+  assert.deepEqual(
+    Object.entries(folders),
+    names.map((name) => [name, 1])
+  );
 });
 
 const errorRecord = JSON.stringify({

@@ -61,7 +61,7 @@ export const loadAliasMap = () => {
 
 /**
  * Builds the tsconfig `paths` for the aliases. A folder with an `index.d.ts` gets no index
- * entries, because TypeScript crashes on a path that names a declaration file in full.
+ * entries, because TypeScript crashes when the `index.ts` entry leads it to that file.
  *
  * @param {AliasMap} aliasMap
  * @param {string} [baseDir=PROJECT_ROOT]
