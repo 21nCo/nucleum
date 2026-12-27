@@ -211,11 +211,13 @@ export interface AccountServices {
    * write opens (one for a DataFn transact call), after the transaction's
    * work and before it commits. `check` reads rows through that transaction,
    * scoped as readSyncRecord is; a check that throws rolls the transaction
-   * back.
+   * back. `begin` runs the same way before the transaction's work, and may
+   * lock the rows that work replaces.
    */
   inSyncWriteTransaction: <T>(
     check: (transaction: SyncTransactionReads) => Promise<void>,
-    write: () => Promise<T>
+    write: () => Promise<T>,
+    begin?: (transaction: SyncTransactionStart) => Promise<void>
   ) => Promise<T>;
   regionId: string;
   corsOrigins: string[];
@@ -243,13 +245,26 @@ export interface SyncTransactionReads {
   ): Promise<Record<string, unknown>[]>;
 }
 
-type SyncWriteCheck = (transaction: SyncTransactionReads) => Promise<void>;
+/** What a sync write may do in its transaction before the write's own work. */
+export interface SyncTransactionStart extends SyncTransactionReads {
+  /** Holds one row of a namespace against other writers until the transaction ends. */
+  lock(resource: string, id: string, namespace: string): Promise<void>;
+}
+
+interface SyncWriteChecks {
+  begin?: (transaction: SyncTransactionStart) => Promise<void>;
+  check: (transaction: SyncTransactionReads) => Promise<void>;
+}
 
 /** The checks of the sync write running in the current async context. */
-const syncWriteChecks = new AsyncLocalStorage<SyncWriteCheck>();
+const syncWriteChecks = new AsyncLocalStorage<SyncWriteChecks>();
 
-/** Reads scoped to a namespace by the `__ns` column, as DataFn scopes its reads. */
-function namespacedReads(database: Adapter): SyncTransactionReads {
+/**
+ * Reads and row locks scoped to a namespace by the `__ns` column, as DataFn
+ * scopes its reads. A lock is an update that changes nothing, as DataFn locks
+ * a KV row it merges.
+ */
+function namespacedReads(database: Adapter): SyncTransactionStart {
   const scoped = wrapWithRowLevelNamespace(database, {
     enabled: true,
     columnName: "__ns",
@@ -262,13 +277,23 @@ function namespacedReads(database: Adapter): SyncTransactionReads {
         where: [{ field: "id", operator: "eq", value: id }],
         namespace
       }),
-    find: (model, where, namespace) => findScopedRows(scoped, model, where, namespace)
+    find: (model, where, namespace) => findScopedRows(scoped, model, where, namespace),
+    lock: async (resource, id, namespace) => {
+      await scoped.updateMany({
+        model: resource,
+        where: [{ field: "id", operator: "eq", value: id }],
+        data: { id },
+        namespace
+      });
+    }
   };
 }
 
 /**
  * The sync database with the current sync write's checks run inside each
- * transaction it opens, after the transaction's work and before it commits.
+ * transaction it opens: `begin` before the transaction's work, `check` after
+ * it and before the commit. Only their reads and locks run on the
+ * transaction itself, which lacks `transaction()` and `close()`.
  */
 export function withSyncWriteChecks(database: Adapter): Adapter {
   return new Proxy(database, {
@@ -283,10 +308,12 @@ export function withSyncWriteChecks(database: Adapter): Adapter {
         options?: Parameters<Adapter["transaction"]>[1]
       ): Promise<R> =>
         target.transaction(async (trx) => {
+          const checks = syncWriteChecks.getStore();
+          if (!checks) return callback(trx);
+          const scoped = namespacedReads(trx as unknown as Adapter);
+          await checks.begin?.(scoped);
           const result = await callback(trx);
-          const check = syncWriteChecks.getStore();
-          // Only the reads below run on the transaction, which lacks transaction() and close().
-          if (check) await check(namespacedReads(trx as unknown as Adapter));
+          await checks.check(scoped);
           return result;
         }, options);
     }
@@ -544,7 +571,7 @@ export function buildAccountServices(
       if (!readSyncDatabase) throw new Error("Sync database unavailable");
       return readSyncDatabase.find(model, where, namespace);
     },
-    inSyncWriteTransaction: (check, write) => syncWriteChecks.run(check, write),
+    inSyncWriteTransaction: (check, write, begin) => syncWriteChecks.run({ begin, check }, write),
     regionId,
     corsOrigins,
     observability,
