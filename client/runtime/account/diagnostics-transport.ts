@@ -1,11 +1,5 @@
-import {
-  createNucleumAuthFnTransportAuth,
-  shouldUseAuthFnBearerSession
-} from "@nucleum/client/runtime/account/auth";
-import {
-  resolveAccountBaseUrl,
-  resolveAccountCookiePrefix
-} from "@nucleum/client/runtime/account/network";
+import { createAccountSessionRequestPolicy } from "@nucleum/client/runtime/account/auth";
+import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { determineIfOffline } from "@nucleum/client/runtime/connectivity";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -47,35 +41,30 @@ export async function sendDiagnosticReport({
     if (await determineIfOffline()) return "offline";
     const region =
       (await clientStorage.get(ClientStorageKey.REGION)) ?? "insouth";
+    const { credentials, getRequestHeaders } =
+      await createAccountSessionRequestPolicy(region);
+    const request = {
+      method: "POST",
+      headers: { "content-type": "application/json" }
+    };
     const response = await fetch(
       `${resolveAccountBaseUrl(region).replace(/\/$/, "")}/support/diagnostics`,
       {
-        method: "POST",
-        ...(await resolveSessionRequest(region)),
+        ...request,
+        headers: await getRequestHeaders(request),
+        credentials,
+        redirect: "error",
         body: JSON.stringify(note?.trim() ? { ...submission, note } : submission),
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS)
       }
     );
-    if (response.ok) return "sent";
+    if (response.status === 201 && (await response.json())?.ok === true) {
+      return "sent";
+    }
     logger.error({ at: "sendDiagnosticReport", status: response.status });
     return response.status === 429 ? "rate-limited" : "failed";
-  } catch (error) {
-    logger.error({ at: "sendDiagnosticReport", error });
+  } catch {
+    logger.error({ at: "sendDiagnosticReport" });
     return "failed";
   }
-}
-
-async function resolveSessionRequest(
-  region: string
-): Promise<Pick<RequestInit, "credentials" | "headers">> {
-  const isBearerSession = shouldUseAuthFnBearerSession();
-  const transport = await createNucleumAuthFnTransportAuth({
-    cookiePrefix: resolveAccountCookiePrefix(region)
-  });
-  const headers = new Headers(
-    (await transport.getRequestHeaders?.()) ?? undefined
-  );
-  headers.set("content-type", "application/json");
-  if (isBearerSession) headers.delete("x-authfn-csrf");
-  return { credentials: isBearerSession ? "omit" : "include", headers };
 }

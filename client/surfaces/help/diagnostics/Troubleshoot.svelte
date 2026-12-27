@@ -122,7 +122,7 @@
         testId="send-diagnostic-information"
       />
     </div>
-    <div class="flex flex-col gap-1">
+    <div class="flex flex-col gap-1 ph-no-capture">
       <TextArea
         bind:value={note}
         placeholder="Add a note (optional)"

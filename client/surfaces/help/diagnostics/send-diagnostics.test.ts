@@ -173,6 +173,49 @@ describe("Send diagnostic information", () => {
     await waitFor(() => expect(sendButton.disabled).toBe(false));
   });
 
+  it("rejects redirects before forwarding the report or note", async () => {
+    const forwarded = vi.fn();
+    fetchMock.mockImplementation(async (_url, init) => {
+      if (init?.redirect === "error") throw new TypeError("Redirect rejected");
+      forwarded(init?.body);
+      return accepted();
+    });
+    const { field, sendButton, type } = open();
+    await type("Fake private note");
+    await fireEvent.click(sendButton);
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        "Unable to send diagnostic information"
+      )
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(forwarded).not.toHaveBeenCalled();
+    expect(field.value).toBe("Fake private note");
+  });
+
+  it.each([
+    { name: "a generic success", respond: () => Response.json({ ok: true }) },
+    { name: "a refused receipt", respond: refused(201) },
+    {
+      name: "an HTML page",
+      respond: () => new Response("<html></html>", { status: 201 })
+    }
+  ])("keeps the note after $name without acceptance", async ({ respond }) => {
+    fetchMock.mockImplementation(async () => respond());
+    const { field, sendButton, type } = open();
+    await type("Fake note");
+    await fireEvent.click(sendButton);
+
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith(
+        "Unable to send diagnostic information"
+      )
+    );
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(field.value).toBe("Fake note");
+  });
+
   it.each([
     {
       name: "without a network",
@@ -222,6 +265,10 @@ describe("Send diagnostic information", () => {
 });
 
 describe("the note", () => {
+  it("is inside a subtree excluded from session replay", () => {
+    expect(open().field.closest(".ph-no-capture")).not.toBeNull();
+  });
+
   it("is sent exactly as typed, and cleared after success", async () => {
     const note = "  First line\n\nReach me at someone@example.test  ";
     const { field, sendButton, type } = open();
