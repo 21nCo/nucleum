@@ -63,30 +63,54 @@ test("the client config covers Svelte and test files", () => {
   for (const file of [
     "composition/configure-hosts.ts",
     "composition/ComponentResolver.svelte",
-    "composition/ComponentResolver.test.ts"
+    "composition/ComponentResolver.test.ts",
+    "ui/elements/button/text-button-bundle.test.mjs"
   ]) {
     assert.ok(files.includes(file), `${file} is not checked`);
   }
 });
 
+test("the client config covers every kind of source file in client/", () => {
+  const checked = new Set(readClientConfig().fileNames);
+  const extensions = "ts tsx mts cts js jsx mjs cjs svelte".split(" ");
+  const sources = ts.sys.readDirectory(
+    clientRoot,
+    extensions.map((extension) => `.${extension}`),
+    ["**/node_modules"],
+    ["**/*"]
+  );
+  assert.ok(sources.length > 0);
+  assert.deepEqual(
+    sources.filter(
+      (file) =>
+        !checked.has(file) && !checked.has(file.replace(/\.js$/, ".d.ts"))
+    ),
+    []
+  );
+});
+
 test("type errors in Svelte and test files are counted per folder", (context) => {
+  const { config } = ts.readConfigFile(clientConfig, ts.sys.readFile);
   const workspace = makeWorkspace(context, {
     "tsconfig.json": JSON.stringify({
       extends: clientConfig,
       compilerOptions: { types: [], paths: {} },
-      include: ["**/*.ts", "**/*.svelte"]
+      include: config.include
     }),
     "alpha/Broken.svelte":
       '<script lang="ts">\n  export const total: number = "one";\n</script>\n',
     "beta/broken.test.ts": 'export const total: number = "two";\n',
+    "gamma/broken.test.mjs":
+      '/** @type {number} */\nexport const total = "three";\n',
     "beta/fine.ts": "export const total: number = 3;\n"
   });
   const result = checkClientTypes({ workspace });
-  assert.deepEqual(result.folders, { alpha: 1, beta: 1 });
+  assert.deepEqual(result.folders, { alpha: 1, beta: 1, gamma: 1 });
   const report = formatReport(result);
-  assert.match(report, /client types: 2 errors, 0 warnings in \d+ files/);
+  assert.match(report, /client types: 3 errors, 0 warnings in \d+ files/);
   assert.match(report, /alpha\/Broken\.svelte:2:\d+ .*not assignable/);
   assert.match(report, /beta\/broken\.test\.ts:1:\d+ .*not assignable/);
+  assert.match(report, /gamma\/broken\.test\.mjs:2:\d+ .*not assignable/);
 });
 
 const errorRecord = JSON.stringify({

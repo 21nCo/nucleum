@@ -356,6 +356,7 @@
   "include": [
     "**/*.ts",
     "**/*.js",
+    "**/*.mjs",
     "**/*.svelte"
   ],
   "exclude": [
