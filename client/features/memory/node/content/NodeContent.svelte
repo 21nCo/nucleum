@@ -34,7 +34,7 @@
   import { getContextZonePane } from "@nucleum/shell/topNav/contextZone/context-zone";
   import ScrollViewBottomSpacer from "@21n/ui/compositions/scrollView/ScrollViewBottomSpacer.svelte";
   import { formatDatetime } from "@21n/shared-utils/datetime/date-formatting";
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
 
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -149,13 +149,13 @@
 
   $effect(() => {
     if (isSavePending) {
-      propagateSavingFeedback(
+      const feedback =
         $heldSavesState === "failing"
           ? "retrying"
           : hasRefusedContentEdits()
             ? "error"
-            : "start"
-      );
+            : "start";
+      untrack(() => propagateSavingFeedback(feedback));
     }
   });
 
