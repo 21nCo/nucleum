@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { AppStyle } from "@21n/theme/app-style";
 import { elementAppearance } from "@21n/ui/environment/element-environment.store";
 import { Size } from "@21n/ui/elements/size.enum";
+import { ButtonStyle } from "./button.type";
 import Button from "./Button.svelte";
 
 const initialAppearance = get(elementAppearance);
@@ -52,5 +53,21 @@ describe("Button shape", () => {
       isInset: true
     });
     expect(cornersAndSize(classes)).toEqual(expected);
+  });
+
+  it.each([
+    [true, Size.xs, ["h-6", "px-1.5"]],
+    [true, Size.sm, ["h-8", "px-2"]],
+    [true, Size.md, ["h-10", "px-3"]],
+    [true, Size.lg, ["h-10", "px-3"]],
+    [false, Size.xs, []]
+  ])("with fixed height %s and size %s uses the expected dimensions", (isFixedHeight, size, dimensions) => {
+    const classes = renderClasses(AppStyle.Boxed, {
+      label: "Example",
+      style: ButtonStyle.PLAIN,
+      isFixedHeight,
+      size
+    });
+    expect(classes.filter((name) => /^(h|px)-/.test(name)).sort()).toEqual(dimensions);
   });
 });

@@ -436,7 +436,9 @@
     <div class="self-start" data-section={key}>
       <Button
         style={ButtonStyle.PLAIN}
-        class="group/toggle h-6 px-1.5 hover:bg-bgs3"
+        size={Size.xs}
+        isFixedHeight
+        class="group/toggle hover:bg-bgs3"
         ariaExpanded={isSectionExpanded(key)}
         testId="navigator-section-toggle"
         onclick={() => toggleSection(key)}
@@ -675,7 +677,9 @@
                   {#if trail.nodes.length > 1}
                     <Button
                       style={ButtonStyle.PLAIN}
-                      class="group/count h-6 px-1.5 shrink-0 hover:bg-bgs3"
+                      size={Size.xs}
+                      isFixedHeight
+                      class="group/count shrink-0 hover:bg-bgs3"
                       ariaExpanded={isExpanded}
                       ariaLabel={`${trail.nodes.length} items in trail`}
                       onclick={() => toggleTrail(trail.key)}

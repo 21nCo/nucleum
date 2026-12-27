@@ -32,6 +32,7 @@
     isDisabled = false,
     tooltip = undefined,
     isPreventMinWidth = false,
+    isFixedHeight = false,
     tooltipOptions = {
       placement: Placement.BottomCenter,
       offsetInPx: 4,
@@ -70,6 +71,8 @@
     isDisabled?: boolean;
     tooltip?: string | undefined;
     isPreventMinWidth?: boolean;
+    /** Gives a plain text button the row height and padding for its size. */
+    isFixedHeight?: boolean;
     tooltipOptions?: IPopoverRenderBaseParams;
     isLoading?: boolean;
     isUnderlined?: boolean;
@@ -251,6 +254,15 @@
       "text-aps1 hover:brightness-110": type === ButtonVariant.PRIMARY,
       "text-ars1 hover:brightness-110": type === ButtonVariant.DANGER
     },
+    style === ButtonStyle.PLAIN &&
+      isFixedHeight &&
+      !isCell &&
+      !isSquare &&
+      !isIconOnlyButton && {
+        "h-6 px-1.5": size === Size.xs,
+        "h-8 px-2": size === Size.sm,
+        "h-10 px-3": size === Size.md || size === Size.lg
+      },
     style !== ButtonStyle.PLAIN &&
       style !== ButtonStyle.GHOST &&
       !isPreventMinWidth &&
