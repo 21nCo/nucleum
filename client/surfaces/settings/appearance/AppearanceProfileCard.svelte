@@ -1,4 +1,6 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
   import { AppStyle } from "@21n/theme/app-style";
   import type { ColorScheme } from "@21n/theme/appearance.type";
   import colorSchemes from "@21n/theme/colorschemes.json";
@@ -165,15 +167,15 @@
   {/if}
   {#if hasMenu && !isEditing}
     {#key menuKey}
-      <button
+      <UnstyledButton
         type="button"
         aria-label={`More actions for ${profile.name}`}
         data-testid="appearance-profile-menu"
         class="flex items-center justify-center w-8 h-8 mr-2 shrink-0 rounded-md text-fgs3 hover:bg-bgs1 hover:text-fgs1"
-        use:popover={menu}
+        {@attach fromAction(popover, () => menu)}
       >
         <Icon icon="ellipsis" size={Size.sm} />
-      </button>
+      </UnstyledButton>
     {/key}
   {/if}
 </div>
