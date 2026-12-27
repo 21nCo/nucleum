@@ -237,6 +237,33 @@ describe("super bar quick notes", () => {
   });
 
   it.each([
+    { bar: "closes Search, which would cover the note", reopenedWith: undefined, isShow: false },
+    { bar: "keeps a bar that holds a new draft", reopenedWith: "`Feed cat", isShow: true }
+  ])("opens the note saved behind Search and $bar", async ({ reopenedWith, isShow }) => {
+    const open = vi.spyOn(navigation, "openResource").mockImplementation(() => {});
+    let finishSave!: (id: Awaited<ReturnType<typeof saveQuickNote>>) => void;
+    save.mockReturnValueOnce(new Promise((resolve) => {
+      finishSave = resolve;
+    }));
+    const { input, search } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await search();
+    finishSave(noteId);
+    await vi.waitFor(() => expect(get(toasts)).toHaveLength(1));
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+    if (reopenedWith) {
+      modalEvent.notify({ path: Action.CMD, isShow: true });
+      await tick();
+      await fireEvent.input(input, { target: { value: reopenedWith } });
+    }
+
+    get(toasts)[0].callback?.();
+    expect(open).toHaveBeenCalledExactlyOnceWith(noteId, AccessMode.PAGE);
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow });
+    if (reopenedWith) expect(input.value).toBe("Feed cat");
+  });
+
+  it.each([
     { typed: "`Existing draft", clipboard: "Buy milk\r\nFeed cat" },
     { typed: "", clipboard: "`Buy milk\nFeed cat" }
   ])("uses the first line of a multiline note paste", async ({ typed, clipboard }) => {

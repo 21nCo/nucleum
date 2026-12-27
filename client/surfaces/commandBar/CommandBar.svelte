@@ -250,8 +250,17 @@
       type: AlertType.SUCCESS,
       message: "Note saved",
       actionText: "Open",
-      callback: () => navigation.openResource(id, AccessMode.PAGE)
+      callback: () => openSavedNote(id)
     });
+  }
+
+  /**
+   * Opens a saved note from its toast. A bar that Search kept open closes first,
+   * so it does not cover the note; one that holds a new note draft stays.
+   */
+  function openSavedNote(id: string) {
+    if (!isDestroyed && mode !== "note") close();
+    navigation.openResource(id, AccessMode.PAGE);
   }
 
   function resetContext() {
