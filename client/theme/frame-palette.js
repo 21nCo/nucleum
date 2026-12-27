@@ -6,7 +6,7 @@
  * the selected frame accent. ThemeLayer remaps the role variables to the frame
  * copies inside `.app-chrome` and back to the content copies inside
  * `.app-content`. The tokens are only read through those CSS variables:
- * `generated/schemes.css` declares them as `--colors-*` RGB triplets, like the
+ * `generated/schemes.css` declares them as `--colors-*` RGB channels, like the
  * shared roles, without making them Tailwind colours.
  */
 export const FRAME_PALETTE_ROLES = [
@@ -148,8 +148,8 @@ function hslToRgb(value) {
 }
 
 /**
- * Converts an `hsl(h s% l%)` colour to the comma-separated RGB triplet that
- * `--colors-*` variables hold.
+ * Converts an `hsl(h s% l%)` colour to a comma-separated RGB triplet. The
+ * `--colors-*` variables hold the same channels separated by spaces.
  *
  * @param {string} value
  * @returns {string}
