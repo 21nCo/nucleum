@@ -37,12 +37,15 @@ test.describe("letters on a highlighted list item", () => {
       label: `E2E list item letters ${Date.now()}`
     });
     await openNodesLibrary(page);
+    const search = page.getByTestId("search-nodes");
+    await search.fill(node.label);
+    await expect(page.getByTestId(/^resource-thumbnail:/)).toHaveCount(1);
     const thumbnail = getResourceThumbnail(page, node.id);
     const star = thumbnail.locator(".text-yellow-400");
     await expect(thumbnail).toBeVisible({ timeout: 15_000 });
     await expect(star).toHaveCount(0);
 
-    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    await search.blur();
     await expect(async () => {
       await page.keyboard.press("ArrowDown");
       await expect(thumbnail).toHaveAttribute("data-item-highlighted", "true", {

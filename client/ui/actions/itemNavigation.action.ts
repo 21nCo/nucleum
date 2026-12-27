@@ -77,7 +77,8 @@ function resolveItems(entry: ItemNavigationEntry) {
   ).filter(isShownElement);
 }
 
-function resolveItemKey(element: HTMLElement) {
+/** Returns an item's stable navigation key, with its DOM ID as a fallback. */
+export function resolveItemKey(element: HTMLElement) {
   return element.dataset.id ?? element.id;
 }
 
@@ -132,6 +133,7 @@ function paintHighlight(entry: ItemNavigationEntry) {
   )) {
     if (resolveItemKey(element) === shownKey) continue;
     element.removeAttribute(highlightAttribute);
+    element.removeAttribute("aria-current");
   }
   if (shownKey === undefined) return;
   const element = resolveItems(entry).find(
@@ -139,6 +141,7 @@ function paintHighlight(entry: ItemNavigationEntry) {
   );
   if (!element || element.hasAttribute(highlightAttribute)) return;
   element.setAttribute(highlightAttribute, "true");
+  element.setAttribute("aria-current", "true");
 }
 
 function clearHighlight(entry: ItemNavigationEntry) {
@@ -347,7 +350,7 @@ function isInView(element: HTMLElement) {
       right = Math.min(right, scrollportLeft + parent.clientWidth);
     }
   }
-  return bottom - top >= 1 && right - left >= 1;
+  return bottom > top && right > left;
 }
 
 /**

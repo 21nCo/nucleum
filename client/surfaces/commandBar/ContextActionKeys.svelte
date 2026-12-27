@@ -14,7 +14,10 @@
     keyedContextActions,
     requestItemActions
   } from "@nucleum/features/records/resource-action-keys";
-  import { resolveHighlightedItem } from "@21n/ui/actions/itemNavigation.action";
+  import {
+    resolveHighlightedItem,
+    resolveItemKey
+  } from "@21n/ui/actions/itemNavigation.action";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
   import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
   import { ButtonVariant } from "@21n/ui/elements/button/button.type";
@@ -39,18 +42,22 @@
   function resolveKeyTarget() {
     const highlighted = resolveHighlightedItem();
     if (highlighted) {
-      const id = highlighted.dataset.id;
+      const key = resolveItemKey(highlighted);
       return {
         isHighlightedItem: true,
         entry: requestItemActions(highlighted),
-        isCurrent: () => resolveHighlightedItem()?.dataset.id === id
+        isCurrent: () => {
+          const current = resolveHighlightedItem();
+          return current !== undefined && resolveItemKey(current) === key;
+        }
       };
     }
     const entry = get(keyedContextActions);
     return {
       isHighlightedItem: false,
       entry,
-      isCurrent: () => get(keyedContextActions)?.key === entry?.key
+      isCurrent: () =>
+        !resolveHighlightedItem() && get(keyedContextActions)?.key === entry?.key
     };
   }
 

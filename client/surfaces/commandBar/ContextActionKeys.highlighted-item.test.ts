@@ -20,6 +20,7 @@ import {
 } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 import { confirmationNotification } from "@nucleum/shared-state/notifications/notification.store";
 import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
+import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
 import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-host";
 import ContextActionKeys from "./ContextActionKeys.svelte";
 
@@ -60,7 +61,11 @@ describe("letters on a highlighted list item", () => {
   /** Mounts a list of real thumbnails; `isNavigable` gives it the arrow keys. */
   function mountList(
     ids: string[],
-    { isNavigable = true, accessPoint = ResourceAccessPoint.LIBRARY } = {}
+    {
+      isNavigable = true,
+      accessPoint = ResourceAccessPoint.LIBRARY,
+      itemSelector = "[id^='thumbnail-'][data-id]"
+    } = {}
   ) {
     const list = document.createElement("div");
     document.body.append(list);
@@ -83,9 +88,7 @@ describe("letters on a highlighted list item", () => {
           ({ top: index * 50, left: 0, width: 100, height: 40 }) as DOMRect;
       });
     if (isNavigable) {
-      const action = itemNavigation(list, {
-        itemSelector: "[id^='thumbnail-'][data-id]"
-      });
+      const action = itemNavigation(list, { itemSelector });
       release.push(() => action.destroy());
     }
     return list;
@@ -100,6 +103,12 @@ describe("letters on a highlighted list item", () => {
       })
     );
     contextZone.activatePane(BASE_CONTEXT_ZONE_PANE.id);
+  }
+
+  function holdEdit(resourceId: string) {
+    const pending = Promise.withResolvers<boolean>();
+    release.push(registerEditModeFinisher(resourceId, () => pending.promise));
+    return pending.resolve;
   }
 
   const hints = () =>
@@ -170,6 +179,60 @@ describe("letters on a highlighted list item", () => {
     await press("ArrowDown");
     await press("s");
     expect(ran).toEqual(["star node:a", "star node:b"]);
+  });
+
+  it("marks only the highlighted item as current without moving focus", async () => {
+    const list = mountList(["node:a", "node:b"]);
+    const focus = document.activeElement;
+
+    await press("ArrowDown");
+    expect(
+      list.querySelector('[aria-current="true"]')?.getAttribute("data-id")
+    ).toBe("node:a");
+    await press("ArrowDown");
+    expect(list.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
+    expect(
+      list.querySelector('[aria-current="true"]')?.getAttribute("data-id")
+    ).toBe("node:b");
+    await press("Escape");
+    expect(list.querySelector("[aria-current]")).toBeNull();
+    expect(document.activeElement).toBe(focus);
+  });
+
+  it.each([
+    [undefined, ["edit node:a"]],
+    ["Escape", []],
+    ["ArrowDown", []]
+  ] as const)(
+    "rechecks an ID-only highlight after saving with %s",
+    async (key, expected) => {
+      const list = mountList(["node:a", "node:b"], {
+        itemSelector: "[id^='thumbnail-']"
+      });
+      list.querySelectorAll("[data-id]").forEach((item) => {
+        item.removeAttribute("data-id");
+      });
+      const finish = holdEdit("node:a");
+      await press("ArrowDown");
+      expect(await press("e")).toBe(true);
+
+      if (key) await press(key);
+      finish(true);
+      await settle();
+      expect(ran).toEqual(expected);
+    }
+  );
+
+  it("does not edit the open page once a highlight takes its letters during a save", async () => {
+    openPage();
+    mountList(["node:a"]);
+    const finish = holdEdit("node:page");
+    expect(await press("e")).toBe(true);
+
+    await press("ArrowDown");
+    finish(true);
+    await settle();
+    expect(ran).toEqual([]);
   });
 
   it("keeps letters on the shown item when another pane takes the arrow keys", async () => {
@@ -334,6 +397,17 @@ describe("letters on a highlighted list item", () => {
       "archive node:page",
       "archive node:a"
     ]);
+  });
+
+  it("keeps letters on a highlight with a fractional overlap inside the scrollport", async () => {
+    openPage();
+    const list = mountList(["node:a"]);
+    makeScrollArea(list, 100, 1);
+    await press("ArrowDown");
+
+    scrollItemTo(list, "node:a", -38.5);
+    expect(await press("a")).toBe(true);
+    expect(ran).toEqual(["archive node:a"]);
   });
 
   it.each([false, true])(
