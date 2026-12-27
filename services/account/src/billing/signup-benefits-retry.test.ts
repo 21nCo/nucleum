@@ -28,20 +28,26 @@ describe("signup benefits retry", () => {
   let harness: AccountTestHarness;
   let services: AccountServices;
   let app: Hono;
-  let billingEnv: Record<string, string | undefined>;
   let logError: MockInstance<Logger["error"]>;
+
+  /** Starts the account service over the harness database, with billing switched on or off. */
+  function start(billing: "on" | "off") {
+    const { infra, deployment, integrations } = harness.services;
+    const env = { BILLFN_ENABLED: String(billing === "on") };
+    services = buildAccountServices({ infra: { ...infra, billing: { env: () => env } }, deployment, integrations });
+    app = new Hono();
+    registerCoreRoutes(app, services);
+  }
+
+  async function restart(billing: "on" | "off") {
+    await services.close();
+    start(billing);
+  }
 
   beforeEach(() => {
     harness = createAccountTestHarness({ authority: ACCOUNT_TEST_ORIGIN, enableRateLimit: false });
-    billingEnv = {};
     logError = vi.spyOn(harness.services.infra.logger, "error");
-    services = buildAccountServices({
-      infra: { ...harness.services.infra, billing: { env: () => billingEnv } },
-      deployment: harness.services.deployment,
-      integrations: harness.services.integrations
-    });
-    app = new Hono();
-    registerCoreRoutes(app, services);
+    start("on");
   });
 
   afterEach(async () => {
@@ -142,17 +148,9 @@ describe("signup benefits retry", () => {
   });
 
   it("gives an account without the mark nothing at a sign-in or at bootstrap", async () => {
-    billingEnv.BILLFN_ENABLED = "false";
+    await restart("off");
     await signUp();
-    await services.close();
-    billingEnv = {};
-    services = buildAccountServices({
-      infra: { ...harness.services.infra, billing: { env: () => billingEnv } },
-      deployment: harness.services.deployment,
-      integrations: harness.services.integrations
-    });
-    app = new Hono();
-    registerCoreRoutes(app, services);
+    await restart("on");
     expect(await services.getBillFn()).not.toBeNull();
 
     const { token } = await signIn();
@@ -239,7 +237,7 @@ describe("signup benefits retry", () => {
   });
 
   it("writes no mark and nothing at a sign-in where billing is switched off", async () => {
-    billingEnv.BILLFN_ENABLED = "false";
+    await restart("off");
     await signUp({ nucleus: { [MARK]: true } });
     expect((await user()).metadata.nucleus).not.toHaveProperty(MARK);
     await signIn();
