@@ -319,6 +319,7 @@
   })}
   data-app-style={appStyle}
   data-device-typeface={isDeviceTypeface ? "" : undefined}
+  data-extension-context={extensionContext}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
     schemes: colorSchemes
@@ -421,7 +422,7 @@
 
   /* TODO  - clipper case - the need for below typeface settings  */
 
-  #nthemeclipper:not([data-device-typeface]) {
+  #nthemeclipper:where([data-extension-context="focusplayer"], :not([data-device-typeface])) {
     font-family:
       SenVariable,
       Sen,
