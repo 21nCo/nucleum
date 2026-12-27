@@ -51,22 +51,38 @@ type ExtraConfig = (columns: LinkTable) => PgTableExtraConfigValue[];
 export const LINK_TAG_NAMES = "tagNames";
 
 /**
- * Tags as a JSON array that never fails to build. Tags stored as JSON text give
- * an array of every string in that text, at any depth, with its escapes decoded.
- * A NUL character or an unpaired surrogate in one becomes U+FFFD, so a lookup
- * asks for such a tag the same way. Text that is no list gives what it quotes.
- * `\p` marks the second half of a surrogate pair meanwhile: a lookbehind would
- * make Postgres read the text again for every match.
+ * Every string that `text` quotes, at any depth, as a JSON array after a leading
+ * null, with the escapes in it decoded. It never fails to build: `unstorable`
+ * replaces a NUL character (`\1` is its escape without `\u`) and an unpaired
+ * surrogate, which `jsonb` cannot hold. `\p` marks the second half of a
+ * surrogate pair meanwhile: a lookbehind would make Postgres read the text again
+ * for every match.
  */
-function linkTagNames(tags: LinkTable["tags"]): SQL {
-  const text = sql`replace(replace(${tags} #>> '{}', '\\\\', '\\u005c'), '\\"', '\\u0022')`;
-  const spaced = sql`regexp_replace(${text}, '[\\u0001-\\u001f]', ' ', 'g')`;
+function quotedStrings(text: SQL, unstorable: SQL): SQL {
+  const plain = sql`replace(replace(${text}, '\\\\', '\\u005c'), '\\"', '\\u0022')`;
+  const spaced = sql`regexp_replace(${plain}, '[\\u0001-\\u001f]', ' ', 'g')`;
   const decodable = sql`regexp_replace(${spaced}, '\\\\(?![/bfnrt]|u[0-9a-fA-F]{4})', ' ', 'g')`;
   const paired = sql`regexp_replace(${decodable}, '(\\\\u[dD][89abAB]..)\\\\u([dD][c-fC-F]..)', '\\1\\\\p\\2', 'g')`;
   const unpaired = sql`'\\\\u(0000|[dD][c-fC-F]..|[dD][89abAB]..(?!\\\\p))'`;
-  const storable = sql`replace(regexp_replace(${paired}, ${unpaired}, '\\\\ufffd', 'g'), '\\p', '\\u')`;
+  const storable = sql`replace(regexp_replace(${paired}, ${unpaired}, ${unstorable}, 'g'), '\\p', '\\u')`;
   const quoted = sql`regexp_replace(regexp_replace(${storable}, '^[^"]*', ''), '"([^"]*)("[^"]*|$)', ',"\\1"', 'g')`;
-  return sql`(CASE WHEN jsonb_typeof(${tags}) = 'string' THEN ('[null' || ${quoted} || ']')::jsonb ELSE ${tags} END)`;
+  return sql`('[null' || ${quoted} || ']')::jsonb`;
+}
+
+/**
+ * Tags as a JSON array of at least the names the service reads from them. Tags
+ * stored as text are decoded once by Drizzle and once by the service, so both
+ * the text of a list and a JSON string holding such a text name tags; deeper
+ * nesting names none. The inner text keeps an unpaired surrogate as its escape,
+ * which may form a pair with the escape beside it. In a name, a NUL character or
+ * an unpaired surrogate is U+FFFD, so a lookup asks for such a tag the same way.
+ * Text that is no list gives what it quotes.
+ */
+function linkTagNames(tags: LinkTable["tags"]): SQL {
+  const text = sql`(${tags} #>> '{}')`;
+  const inner = sql`(${quotedStrings(text, sql`'\\\\\\\\u\\1'`)} ->> 1)`;
+  const names = (list: SQL) => quotedStrings(list, sql`'\\\\ufffd'`);
+  return sql`(CASE WHEN jsonb_typeof(${tags}) <> 'string' THEN ${tags} WHEN ${text} ~ '^[ \\t\\n\\r]*"' THEN ${names(inner)} ELSE ${names(text)} END)`;
 }
 
 /**

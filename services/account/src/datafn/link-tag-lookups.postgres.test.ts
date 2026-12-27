@@ -6,8 +6,9 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNodeSyncDatabase } from '../db/datafn-node.js';
 import { startDisposablePostgres, type DisposablePostgres } from '../testing/disposable-postgres.js';
 import { bulkLinkRows, escapedJsonText, linkRow } from '../testing/link-rows.js';
+import { storedTagForms } from '../testing/stored-tag-forms.js';
 import { findScopedRows } from './scope-reads.js';
-import { authorizeAppScopes, filterScopedResponseBody, type AppScopeStore } from './app-scopes.js';
+import { authorizeAppScopes, filterScopedResponseBody, parseTags, type AppScopeStore } from './app-scopes.js';
 
 const namespace = 'user:test-link-tags';
 const memotron = new Set(['memotron'] as const);
@@ -133,8 +134,9 @@ it('stores long text of escapes without reading it again for each one', () =>
   withLinkDatabase('link_tag_long', async ({ sql, insert, upgrade }) => {
     upgrade();
     const long = ['\\ud800', '\\udc00', '\\ud83d\\ude00', '\\u0000', '\\"', '\\x', '[', '"'].map((part) => part.repeat(100_000));
-    await insert(long.map((text, index) => linkRow(`node:${index}`, 'node:b', `["${text}"]`)));
-    expect(sql('SELECT count(*) FROM record_links')).toBe(String(long.length));
+    const texts = long.flatMap((text) => [`["${text}"]`, `"${text}"`, JSON.stringify(`["${text}"]`)]);
+    await insert(texts.map((text, index) => linkRow(`node:${index}`, 'node:b', text)));
+    expect(sql('SELECT count(*) FROM record_links')).toBe(String(texts.length));
   }), 30_000);
 
 /** One link of each app per `prefix`, its tags stored as JSON text, some of which a `jsonb` array cannot hold. */
@@ -170,4 +172,56 @@ it('counts link tags stored as JSON text and leaves every stored value as it was
     expect(await readableTags(store, [...inGrant, ...outOfGrant, 'plain'])).toEqual(inGrant);
     for (const tag of [...inGrant, 'plain']) expect(await mayRename(store, tag), tag).toBe(true);
     for (const tag of outOfGrant) expect(await mayRename(store, tag), tag).toBe(false);
+  }), 60_000);
+
+it('denies a tag write when a JSON string holding the text of a list has its only use outside the grant', () =>
+  withLinkDatabase('link_tag_quoted', async ({ insert, upgrade, store, rowCounts }) => {
+    const quoted = {
+      plain: JSON.stringify('["linkTag:plain"]'),
+      spaced: ` \t\r\n${JSON.stringify(' [ "linkTag:other", "linkTag:spaced" ] ')}\n`,
+      escaped: escapedJsonText(`[${escapedJsonText('linkTag:escaped')}]`),
+      'pair-\u{1f600}': '"[\\"linkTag:pair-\\ud83d\\\\ude00\\"]"',
+      'nul-\0': '"[\\"linkTag:nul-\\\\u0000\\"]"',
+      'half-\ud800': '"[\\"linkTag:half-\\ud800\\"]"'
+    };
+    const tags = Object.keys(quoted);
+    await insert([
+      ...Object.values(quoted).map((text, index) => linkRow(`objective:${index}`, 'objective:b', text)),
+      linkRow('node:memo', 'node:b', JSON.stringify('["linkTag:memo"]')),
+      linkRow('objective:deeper', 'objective:b', JSON.stringify(JSON.stringify('["linkTag:deeper"]'))),
+      ...Array.from({ length: 1_000 }, (_, index) =>
+        linkRow(`node:quoted-${index}`, 'node:b', JSON.stringify(`["linkTag:plain-${index}", "linkTag:unrelated"]`))),
+      ...bulkLinkRows()
+    ]);
+    upgrade();
+    for (const tag of tags) expect(await mayRename(store, tag), tag).toBe(false);
+    expect(rowCounts).toEqual(tags.map(() => 1));
+    expect(await readableTags(store, ['memo', 'deeper', 'plain'])).toEqual(['memo']);
+    expect(await mayRename(store, 'deeper')).toBe(true);
+  }), 60_000);
+
+it('finds every tag that the service reads from any stored form', () =>
+  withLinkDatabase('link_tag_forms', async ({ insert, upgrade, store }) => {
+    const forms = storedTagForms(4_000);
+    await insert(forms.map(({ tags }, index) => linkRow(`node:${index}`, 'node:b', tags)));
+    upgrade();
+    const linksByTag = new Map<string, Set<unknown>>();
+    const namingByDepth = [0, 0, 0, 0, 0];
+    const links = await store.findMany('record_links', []);
+    expect(links).toHaveLength(forms.length);
+    for (const link of links) {
+      const names = parseTags(link.tags);
+      if (names.length > 0) namingByDepth[forms[Number(String(link.in).slice('node:'.length))].depth] += 1;
+      for (const name of names) linksByTag.set(name, (linksByTag.get(name) ?? new Set()).add(link.in));
+    }
+    expect(namingByDepth.map((count) => count > 300)).toEqual([true, true, true, false, false]);
+    expect(namingByDepth.slice(3)).toEqual([0, 0]);
+
+    const missed: unknown[] = [];
+    for (const [name, expected] of linksByTag) {
+      const found = await store.findMany('record_links', [{ field: 'tags', operator: 'names_any', value: [name] }]);
+      const ids = new Set(found.map((link) => link.in));
+      missed.push(...[...expected].filter((id) => !ids.has(id)).map((id) => ({ name, id })));
+    }
+    expect(missed).toEqual([]);
   }), 60_000);
