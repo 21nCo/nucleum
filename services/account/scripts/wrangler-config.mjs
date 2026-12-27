@@ -143,6 +143,7 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
       cookie: { domain: cookieDomain(envConfig, domain) }
     }))
   );
+  const totpEnrollment = totpEnrollmentSettings(config, environment);
   const corsOrigins = webOrigins(config, environment, envConfig, options);
   const oauthReturnTo = [...corsOrigins, ...(config.nativeOAuthSchemes ?? [])];
   const oauthRedirectUris = ['google', 'apple'].map((provider) => [
@@ -169,6 +170,8 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('AUTHFN_CACHE_PREFIX', envConfig.cachePrefix),
     kv('AUTHFN_COOKIE_PREFIX', envConfig.cookiePrefix ?? config.cookiePrefix),
     kv('AUTHFN_COOKIE_SECURE', 'true'),
+    kv('AUTHFN_TOTP_ENROLLMENT_OPEN', String(totpEnrollment.open)),
+    kv('AUTHFN_TOTP_ENROLLMENT_TEST_ACCOUNT_IDS', totpEnrollment.testAccountIds.join(',')),
     kv('ACCOUNT_LATENCY_DEBUG', String(envConfig.latencyDebug === true)),
     ...((envConfig.debugSinkUrl ?? config.debugSinkUrl) ? [kv('DEBUG_SINK_URL', envConfig.debugSinkUrl ?? config.debugSinkUrl)] : []),
     kv('ACCOUNT_REGION_ID', regionId),
@@ -182,11 +185,19 @@ function renderRegionalEnvironment(config, environment, regionId, options) {
     kv('ACCOUNT_REGIONS_JSON', JSON.stringify(regionRecords)),
     kv('ACCOUNT_EMAIL_FROM', config.emailFrom)
   ];
+  if (interfacesRoutedByEdge(envConfig)) {
+    lines.push(kv('ACCOUNT_INTERFACES_ROUTING', 'gateway'));
+  }
   if (envConfig.filefnR2Bucket) {
     lines.push(kv('FILEFN_R2_BUCKET', fileFnR2Bucket(envConfig, regionId)));
   }
   const processingMode = fileProcessingMode(config, environment);
   lines.push(kv('FILEFN_PROCESSING_MODE', processingMode));
+  const databaseRootCa = processingMode === 'local' ? undefined : fileProcessingDatabaseRootCa(environment, regionId);
+  if (databaseRootCa) {
+    lines.push(kv('FILEFN_PROCESSING_DEPLOY_ENVIRONMENT', environment));
+    lines.push(kv('FILEFN_PROCESSING_DATABASE_ROOT_CA_PEM', databaseRootCa));
+  }
 
   for (const [provider, redirectUris] of oauthRedirectUris) {
     lines.push(kv(`${provider.toUpperCase()}_OAUTH_REDIRECT_URIS`, redirectUris));
@@ -287,6 +298,26 @@ export function fileProcessingMode(config, environment) {
   return mode;
 }
 
+/**
+ * The settings for who may enroll an authenticator in an environment: everyone when
+ * `totpEnrollmentOpen` is true, otherwise only the accounts whose IDs
+ * `totpEnrollmentTestAccountIds` lists. They are only rendered as Worker variables
+ * and do not restrict enrollment until TIDY-999 enforces them. Unset settings mean
+ * restricted with no test accounts. Any other `totpEnrollmentOpen` value throws,
+ * and so does an entry that is not a plain account ID, such as an email address.
+ */
+export function totpEnrollmentSettings(config, environment) {
+  const { totpEnrollmentOpen: open = false, totpEnrollmentTestAccountIds: testAccountIds = [] } =
+    readEnvironment(config, environment);
+  if (typeof open !== 'boolean') {
+    throw new Error(`${environment}: totpEnrollmentOpen must be true or false, got ${JSON.stringify(open)}`);
+  }
+  if (!Array.isArray(testAccountIds) || !testAccountIds.every((id) => typeof id === 'string' && /^[\w-]+$/.test(id))) {
+    throw new Error(`${environment}: totpEnrollmentTestAccountIds must be a list of account IDs`);
+  }
+  return { open, testAccountIds };
+}
+
 /** Names of a region's processing queue and its dead-letter queue. */
 export function fileProcessingQueueNames(config, environment, regionId) {
   const queue = `${workerName(config, environment, regionId)}-file-processing`;
@@ -353,6 +384,22 @@ export function fileProcessingDatabaseSecretName(environment, regionId) {
 }
 
 /**
+ * The certificate authority pinned for a dev region's Postgres instance, which
+ * holds both its account and its DataFn database, with the FileFn tables
+ * (`AUTHFN_<REGION>_ROOT_CA_PEM`, which the dev migrations use too), or
+ * undefined when it is unset or the environment is not `dev`.
+ */
+function fileProcessingDatabaseRootCa(environment, regionId) {
+  if (environment !== 'dev') return undefined;
+  return process.env[regionVariable('AUTHFN', regionId, 'ROOT_CA_PEM')]?.trim() || undefined;
+}
+
+/** The deploy variable that holds a region's database setting, such as `AUTHFN_INSOUTH_DATABASE_URL`. */
+export function regionVariable(prefix, region, suffix) {
+  return `${prefix}_${region}_${suffix}`.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+}
+
+/**
  * Resolves the Secrets Store ID for an environment.
  *
  * Environments in a different Cloudflare account than the shared store (dev and
@@ -369,12 +416,12 @@ export function resolveSecretsStoreId(config, environment) {
 /**
  * Returns a human-readable error when the environment's resolved Secrets Store
  * ID (after the `secretsStoreIdEnv` override) is missing or a `REPLACE_WITH_*`
- * placeholder, or null when the ID is usable or no secrets are configured.
+ * placeholder, or null when the ID is usable or the environment has no secrets.
  */
 export function missingSecretsStoreId(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  if (!config.secretsStore?.names || Object.keys(config.secretsStore.names).length === 0) return null;
+  if (Object.keys(secretNameTemplates(config, envConfig)).length === 0) return null;
   if (!isPlaceholder(storeId)) return null;
   const hint = envConfig.secretsStoreIdEnv ? `set ${envConfig.secretsStoreIdEnv} or ` : '';
   return `${environment}: ${hint}replace secretsStoreId (${storeId ?? 'missing'}) in services/account/config/environments.json`;
@@ -388,7 +435,7 @@ export function missingSecretsStoreId(config, environment) {
 export function secretStoreBindingsForEnvironment(config, environment) {
   const envConfig = readEnvironment(config, environment);
   const storeId = resolveSecretsStoreId(config, environment);
-  const names = config.secretsStore?.names ?? {};
+  const names = secretNameTemplates(config, envConfig);
   if (!storeId) return [];
   const omitted = new Set(envConfig.omitSecretsStoreBindings ?? []);
   return Object.entries(names)
@@ -398,6 +445,37 @@ export function secretStoreBindingsForEnvironment(config, environment) {
       storeId,
       secretName: renderSecretName(template, environment)
     }));
+}
+
+/** Secret name templates by binding: the configured ones, and the routing keyring in gateway mode. */
+function secretNameTemplates(config, envConfig) {
+  return {
+    ...config.secretsStore?.names,
+    ...(interfacesRoutedByEdge(envConfig) ? { [INTERFACES_ROUTING_KEYRING]: INTERFACES_ROUTING_SECRET } : {})
+  };
+}
+
+/** Worker binding of the keyring the interfaces edge signs routing assertions with. */
+export const INTERFACES_ROUTING_KEYRING = 'INTERFACES_ROUTING_KEYRING';
+
+const INTERFACES_ROUTING_SECRET = `NUCLEUS_ACCOUNT_{ENV}_${INTERFACES_ROUTING_KEYRING}`;
+
+/** Secrets Store name of the environment's routing keyring, shared by the edge and every region. */
+export function interfacesRoutingSecretName(environment) {
+  return renderSecretName(INTERFACES_ROUTING_SECRET, environment);
+}
+
+/**
+ * Whether the environment's regions serve `/mcp` and `/v1` only through the
+ * interfaces edge: its `interfacesRouting` is `gateway`, not `direct` (the
+ * default). Any other value throws.
+ */
+function interfacesRoutedByEdge(envConfig) {
+  const { interfacesRouting: routing = 'direct' } = envConfig;
+  if (routing !== 'direct' && routing !== 'gateway') {
+    throw new Error(`interfacesRouting must be direct or gateway, got ${JSON.stringify(routing)}`);
+  }
+  return routing === 'gateway';
 }
 
 /**
@@ -456,7 +534,8 @@ export function localBrowserOrigins(config, localHttpsPort) {
   });
 }
 
-function webOrigins(config, environment, envConfig, options = {}) {
+/** The browser origins an environment's account Workers and interfaces edge allow. */
+export function webOrigins(config, environment, envConfig = readEnvironment(config, environment), options = {}) {
   const origins = environment === 'local'
     ? localBrowserOrigins(config, resolveLocalHttpsPort(environment, options))
     : productDomains(config).map((domain) => `https://${webHost(config, envConfig, domain)}`);
@@ -492,7 +571,8 @@ function renderHostTemplate(template, values) {
   );
 }
 
-function routeZoneName(envConfig, domain) {
+/** The Cloudflare zone of a domain's routes: the environment's own zone, or else the domain itself. */
+export function routeZoneName(envConfig, domain) {
   return envConfig.hosts?.zoneName ?? domain;
 }
 
@@ -500,7 +580,8 @@ function productDomains(config) {
   return Array.from(new Set(Object.values(config.productDomains ?? { default: config.accountDomain }).filter(Boolean)));
 }
 
-function accountAuthority(config, environment, regionId, domain = config.accountDomain, options = {}) {
+/** The origin of a region's account host for a product domain; the interfaces edge forwards to it. */
+export function accountAuthority(config, environment, regionId, domain = config.accountDomain, options = {}) {
   const localHttpsPort = resolveLocalHttpsPort(environment, options);
   const portSuffix = localHttpsPort ? `:${localHttpsPort}` : '';
   return `https://${accountHost(config, environment, regionId, domain)}${portSuffix}`;
@@ -530,7 +611,8 @@ function cookieDomain(envConfig, domain) {
   return `.${value.replace(/^\./, '')}`;
 }
 
-function workerName(config, environment, regionId) {
+/** The script name of a region's account Worker; the interfaces edge binds to it. */
+export function workerName(config, environment, regionId) {
   return `${config.workerNamePrefix}-${environment}-${regionId}`;
 }
 

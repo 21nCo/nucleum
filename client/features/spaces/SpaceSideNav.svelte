@@ -16,6 +16,7 @@
   } from "@nucleum/features/spaces/space-maximize-return";
   import { toSvelteStore } from "@datafn/svelte";
   import { cn } from "@21n/ui/environment/presentation";
+  import { elementControlShape } from "@21n/ui/environment/control-shape";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -745,6 +746,7 @@
         {focusChain}
         {items}
         {targetSection}
+        parentBgIndex={$elementControlShape.isFramed ? 2 : 1}
         hint="Drag the grip, or Alt and the arrow keys, to reorder."
         onClearTarget={() => (targetSectionId = null)}
         onSelect={addRecord}

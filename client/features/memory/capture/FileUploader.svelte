@@ -30,10 +30,18 @@
 
   let {
     captureStore,
-    onClear = undefined
+    onClear = undefined,
+    saveUploadDetails = false,
+    onFilesSaved = undefined
   }: {
     captureStore: IActiveCaptureStore;
     onClear?: (() => void) | undefined;
+    saveUploadDetails?: boolean;
+    /**
+     * Runs with the store the files were saved from, once every file is saved.
+     * Read it before a save starts: a host may remove this view while saving.
+     */
+    onFilesSaved?: ((store: IActiveCaptureStore) => void) | undefined;
   } = $props();
   const captureSource = resolveCaptureSourceReader();
 
@@ -112,19 +120,29 @@
   async function saveSingleFile(file: File) {
     const store = captureStore;
     const retried = selectedFiles;
+    const onSaved = onFilesSaved;
+    const selection = retried ?? resolveMultipleFilesData([file], MAX_FILE_SIZE_MB);
+    const uploadDetails = saveUploadDetails ? selection.files[0] : undefined;
     error = undefined;
     try {
       const saved = await store.saveFile(file, undefined, {
         source: captureSource(),
+        uploadDetails,
         isErrorToastSuppressed: true
       });
-      if (retried && !(saved && "id" in saved)) {
+      const isSaved = !!saved && "id" in saved;
+      if (!isSaved && uploadDetails?.savedNode) {
+        selectFiles(store, selection);
+        return;
+      }
+      if (retried && !isSaved) {
         throw new Error("The selected file was not saved");
       }
       clearSaved(store, retried);
+      if (isSaved) onSaved?.(store);
     } catch (e: any) {
       if (store.reportNoteNotStored(e)) {
-        selectFiles(store, resolveMultipleFilesData([file], MAX_FILE_SIZE_MB));
+        selectFiles(store, selection);
         return;
       }
       logger.error({ at: "FileUploader.saveSingleFile", error: e });
@@ -144,15 +162,19 @@
     if (!selectedFiles) return;
     const store = captureStore;
     const saved = selectedFiles;
+    const onSaved = onFilesSaved;
+    const saveDetails = saveUploadDetails;
     error = undefined;
     store.update((prev) => ({ ...prev, isSaving: true }));
     await wait(10);
     try {
       const result = await store.saveMultipleFiles(saved.files, {
         uploadProgressId: uploadProgressElementId,
-        source: captureSource()
+        source: captureSource(),
+        saveUploadDetails: saveDetails
       });
       if (result) clearSaved(store, saved);
+      if (result?.length) onSaved?.(store);
     } catch (error) {
       if (!store.reportNoteNotStored(error)) throw error;
     }

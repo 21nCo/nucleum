@@ -382,7 +382,7 @@
     --colors-chrome-line: var(--colors-cbrs3);
     --colors-frame-line: var(--colors-fbrs4);
     --colors-chrome-cell-line: var(--colors-fbrs3);
-    color: rgba(var(--colors-fgs1), 1);
+    color: rgb(var(--colors-fgs1) / 1);
   }
 
   :global(
@@ -416,7 +416,7 @@
     --colors-aps3: var(--colors-caps3);
     --colors-onaps3: initial;
     --colors-chrome-cell-line: var(--colors-cbrs3);
-    color: rgba(var(--colors-fgs1), 1);
+    color: rgb(var(--colors-fgs1) / 1);
   }
 
   /* TODO  - clipper case - the need for below typeface settings  */

@@ -50,6 +50,7 @@ import {
 import { forgetPageScroll } from "@nucleum/shell/navigation/page-scroll";
 import { resolveNavigatorLayer } from "@nucleum/shell/navigator/navigator-layer";
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import { isLayerCloseRefused } from "@nucleum/shell/navigation/layer-close-refusal";
 
 /**
  * How a page open changes the access trail: start a new trail, extend the
@@ -312,13 +313,15 @@ export const navigation = {
   },
   /**
    * Goes back from the open resource page: to the resource it was opened
-   * from in the access trail, otherwise to the base page.
+   * from in the access trail, otherwise to the base page. Stays when the page
+   * refuses to close, which also counts as handled.
    */
   backInTrail() {
     const openPage = new URLSearchParams(window.location.search).get(
       AccessMode.PAGE
     );
     if (!openPage) return false;
+    if (isLayerCloseRefused(AccessMode.PAGE)) return true;
     const trail = accessTrail.get().current;
     const parent = resolveAccessTrailParent(trail);
     if (parent === undefined || !trail) {

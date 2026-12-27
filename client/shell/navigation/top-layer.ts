@@ -6,6 +6,7 @@ import {
 } from "@nucleum/shell/navigation/full-screen-origin";
 import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
 import { navigation } from "@nucleum/shell/navigation/navigation";
+import { isLayerCloseRefused } from "@nucleum/shell/navigation/layer-close-refusal";
 import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
 import { isOverlayAbovePage } from "@nucleum/shell/navigator/navigator-layer";
@@ -163,6 +164,18 @@ const layerParams: Partial<Record<TopLayer, AccessMode>> = {
   "beside-base": AccessMode.BESIDE_BASE
 };
 
+/** Whether `layer` stays open. Leaving full screen counts only when it closes the page. */
+function isTopLayerCloseRefused(
+  layer: TopLayer,
+  searchParams: URLSearchParams
+) {
+  if (layer === "full-screen" && !isPageOpenedInFullScreen(searchParams)) {
+    return false;
+  }
+  const param = layer === "full-screen" ? AccessMode.PAGE : layerParams[layer];
+  return !!param && isLayerCloseRefused(param);
+}
+
 /**
  * Whether closing `layer` goes through `navigation.minimizeFullScreen()`: the
  * full screen layer, or, in portrait, a page opened straight into full screen,
@@ -208,7 +221,8 @@ function closeOverlayInPlace(searchParams: URLSearchParams): boolean {
  * leaving full screen; Esc includes both. Full screen minimizes: a page opened
  * straight into it returns to the view it was opened from, and portrait,
  * which shows such a page as a plain page, closes it the same way. Returns
- * the closed layer.
+ * the closed layer, or undefined when nothing closed, also because the layer
+ * refused it with `refuseLayerClose`.
  */
 export function closeTopLayer(options?: {
   isIncludePanel?: boolean;
@@ -227,6 +241,7 @@ export function closeTopLayer(options?: {
     bulkEditStore.reset();
     return layer;
   }
+  if (isTopLayerCloseRefused(layer, searchParams)) return undefined;
   if (isFullScreenExit(layer, searchParams)) {
     navigation.minimizeFullScreen();
     return layer;

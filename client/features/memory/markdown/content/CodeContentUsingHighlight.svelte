@@ -42,6 +42,8 @@
 </script>
 
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextArea from "@21n/ui/elements/input/TextArea.svelte";
   import { onMount, tick } from "svelte";
   import { canonicalLanguage, getReadyHighlighter, loadHighlighter } from "./code-block-highlighter";
   import type { ICodeBlockBody } from "@nucleum/features/memory/markdown/md.type";
@@ -83,8 +85,9 @@
     onUpdate?.(new CustomEvent("update", { detail: { language } }));
   }
 
-  function handleCodeChange() {
-    onUpdate?.(new CustomEvent("update", { detail: { text: code } }));
+  function handleCodeChange(text: string) {
+    onUpdate?.(new CustomEvent("update", { detail: { text } }));
+    autoResize();
   }
 
   function handleFocus() {
@@ -164,7 +167,7 @@
 {/snippet}
 
 <div
-  class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md bg-[#1e1e1e]"
+  class="flex flex-col gap-3 w-full p-2 border border-brs3 rounded-md bg-code-surface"
   use:hoverable={{
     onHover: (e) => {
       isHovering = e;
@@ -215,26 +218,21 @@
     style="min-height: 300px; height: {containerHeight};"
   >
     {#if readOnly}
-      <pre class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
+      <pre class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"><code
         class="language-{language || 'plaintext'}"
       >{@render codeText()}</code></pre>
     {:else if isEditing}
-      <textarea
-        bind:this={textareaElement}
+      <TextArea
+        bind:ref={textareaElement}
         bind:value={code}
-        oninput={() => {
-          handleCodeChange();
-          autoResize();
-        }}
+        codeEditor
+        changeCallback={handleCodeChange}
         onfocus={handleFocus}
         onblur={handleBlur}
-        class="bg-[#1e1e1e] text-[#d4d4d4] p-4 text-sm font-mono leading-relaxed resize-none w-full h-full border-none outline-none rounded-md"
         placeholder="Enter your code here..."
-        spellcheck={false}
-        style="font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace; min-height: 300px;"
       />
     {:else}
-      <button
+      <UnstyledButton
         type="button"
         class="block h-full w-full cursor-text border-none bg-transparent p-0 text-left"
         onclick={async () => {
@@ -245,12 +243,12 @@
         }}
       >
         <pre
-          class="hljs m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
+          class="hljs !bg-code-surface text-code-foreground m-0 p-4 text-sm font-mono leading-relaxed overflow-x-auto h-full"
           style="min-height: 300px;"
         ><code
             class="language-{language || 'plaintext'}"
           >{@render codeText()}</code></pre>
-      </button>
+      </UnstyledButton>
     {/if}
   </div>
 </div>
@@ -260,39 +258,18 @@
     transition: height 0.1s ease-out;
     box-sizing: border-box;
   }
-  
-  .code-container pre,
-  .code-container textarea {
+
+  .code-container pre {
     box-sizing: border-box;
     margin: 0;
     padding: 16px;
     font-size: 14px;
     line-height: 1.5;
     font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
-  }
-  
-  .code-container pre {
     white-space: pre-wrap;
     word-wrap: break-word;
   }
-  
-  .code-container textarea {
-    resize: none;
-    outline: none;
-    border: none;
-    background: #1e1e1e;
-    color: #d4d4d4;
-  }
-  
-  .code-container textarea::placeholder {
-    color: #6a6a6a;
-  }
 
-  :global(.hljs) {
-    background: #1e1e1e !important;
-    color: #d4d4d4;
-  }
-  
   :global(.hljs-keyword) {
     color: #569cd6;
   }

@@ -21,10 +21,18 @@ import {
   type AccountFileProcessing
 } from "./files/processing.js";
 import { createAccountFileStorage } from "./files/storage.js";
+import { resolveInterfaceRouting } from "./interfaces/routing.js";
 import { createAccountLookupStore } from "./lookup/dynamodb.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability } from "./observability/events.js";
 import { createAccountNodeRuntimeStores } from "./runtime-stores.js";
+import { createDiagnosticReportStore } from "./support/diagnostic-report-store.js";
+
+if (resolveInterfaceRouting(process.env.ACCOUNT_INTERFACES_ROUTING, async () => undefined)) {
+  throw new Error(
+    "ACCOUNT_INTERFACES_ROUTING needs the Worker's durable runtime store; the Node service supports only direct"
+  );
+}
 
 const logger = createLogger();
 const database = createNodeDatabase();
@@ -38,13 +46,15 @@ const verifiedClientIps = new WeakMap<Request, string>();
 const fileDeferredWork = createFileDeferredWork(undefined, (error) => {
   logger.error("nucleus account deferred file work failed", { error });
 });
+const openSyncDatabase = () => {
+  syncDatabase ??= createNodeSyncDatabase();
+  return syncDatabase.adapter;
+};
 const services = buildAccountServices({
   infra: {
     database: database.adapter,
-    syncDatabase: () => {
-      syncDatabase ??= createNodeSyncDatabase();
-      return syncDatabase.adapter;
-    },
+    syncDatabase: openSyncDatabase,
+    diagnosticReports: createDiagnosticReportStore(openSyncDatabase),
     stores: createAccountNodeRuntimeStores(),
     logger,
     billing: isAccountBillingEnabled(process.env)

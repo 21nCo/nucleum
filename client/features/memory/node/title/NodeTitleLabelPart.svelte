@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import {
@@ -148,7 +149,7 @@
           <span class="truncate">
             {_label?.label}
           </span>
-          <button
+          <UnstyledButton
             class={cn("truncate flex-1 min-w-0 text-left", {
               "underline-dotted cursor-pointer hover:underline-dotted-primary":
                 isNodePageContext
@@ -156,7 +157,7 @@
             onclick={onParentClick}
           >
             {resolveLabelObject()?.parent?.label}
-          </button>
+          </UnstyledButton>
         </span>
       {/if}
     {:else if resolveTextFallback()}

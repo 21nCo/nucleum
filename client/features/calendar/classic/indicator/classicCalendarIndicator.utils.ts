@@ -41,6 +41,22 @@ export function resolveIndicatorResources(
 }
 
 /**
+ * Resources whose changes re-run the indicator queries. Calendar notes are
+ * nodes.
+ */
+export function resolveIndicatorReadResources(
+  resources: IndicatorResources
+): string[] {
+  return [
+    ...new Set(
+      resources.map((resource) =>
+        resource === MetaResource.calendarNotes ? Resource.node : resource
+      )
+    )
+  ];
+}
+
+/**
  * Resolves the display color token used by classic calendar tile indicators.
  */
 export function resolveIndicatorColor(resource: Resource | MetaResource) {

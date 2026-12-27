@@ -1,6 +1,7 @@
 <script lang="ts">
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import ResourceThumbnailBase from "@nucleum/features/records/ResourceThumbnailBase.svelte";
   import {
     ResourceAccessPoint,
@@ -12,6 +13,7 @@
   import type { ISpace } from "@nucleum/features/spaces/space.type";
   import { resolveSpaceContextMenu } from "@nucleum/features/spaces/space.actions";
   import { previewRecords } from "@nucleum/features/records/preview/preview-records";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
   import {
     pluralize,
     resolvePreviewAvatar,
@@ -37,6 +39,7 @@
     onClick?: ((event: MouseEvent) => void) | undefined;
   } = $props();
 
+  const isVisible = resolveHostVisibility();
   let isSelected = $state(false);
   let isGrid = $derived(
     arrangement === Arrangement.GRID || arrangement === Arrangement.MASONRY
@@ -52,7 +55,7 @@
       .join(",")
   );
   let records = $derived(
-    previewRecords(previewIdsKey ? previewIdsKey.split(",") : [])
+    previewRecords(previewIdsKey ? previewIdsKey.split(",") : [], isVisible)
   );
   /** The loaded records' current names and avatars, over the stored ones. */
   let preview = $derived({
@@ -102,7 +105,8 @@
       />
     </div>
   {:else if arrangement === Arrangement.LIST}
-    <button
+    <UnstyledButton
+      type="button"
       class="userdata ph-no-capture flex items-center gap-3 w-full h-20 rounded-md bg-bgs2 border border-transparent hover:border-bgs3 p-3 text-left"
       data-access-point-state={accessPointState}
       onclick={onClick}
@@ -130,6 +134,6 @@
           {/if}
         </div>
       </div>
-    </button>
+    </UnstyledButton>
   {/if}
 </ResourceThumbnailBase>

@@ -3,6 +3,7 @@ import { toSvelteStore } from "@datafn/svelte";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 
 type PreviewRecords = Record<string, Record<string, unknown>>;
 
@@ -18,9 +19,13 @@ const selectByResource: Partial<Record<Resource, string[]>> = {
 /**
  * The records of the items a thumbnail previews, by id, with what
  * their images need: a note's file, and every record's cover. One table
- * query per resource, so each is released with the thumbnail.
+ * query per resource, so each is released with the thumbnail. The records are
+ * not re-read while `isVisible` is false.
  */
-export function previewRecords(ids: string[]): Readable<PreviewRecords> {
+export function previewRecords(
+  ids: string[],
+  isVisible: Readable<boolean>
+): Readable<PreviewRecords> {
   const idsByResource = new Map<Resource, string[]>();
   for (const id of ids) {
     const resource = determineResourceType(id);
@@ -30,12 +35,20 @@ export function previewRecords(ids: string[]): Readable<PreviewRecords> {
   if (idsByResource.size === 0) return empty;
   const stores = [...idsByResource].map(([resource, resourceIds]) =>
     toSvelteStore<Record<string, unknown>[]>(
-      datafn.table(resource).signal({
-        filters: { id: { $in: resourceIds } },
-        select: selectByResource[resource],
-        limit: resourceIds.length,
-        metadata: { includeTrashed: true, includeArchived: true }
-      }),
+      signalWhileVisible<any>(
+        () =>
+          datafn.table(resource).signal({
+            filters: { id: { $in: resourceIds } },
+            select: selectByResource[resource],
+            limit: resourceIds.length,
+            metadata: { includeTrashed: true, includeArchived: true }
+          }),
+        {
+          isVisible,
+          resources:
+            resource === Resource.node ? [resource, Resource.file] : [resource]
+        }
+      ),
       { initialData: [] }
     )
   );

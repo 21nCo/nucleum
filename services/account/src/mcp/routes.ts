@@ -9,10 +9,11 @@ import {
   createInterfaceApiRouter,
   createRecordSet,
   invalidJsonProblem,
-  MAX_BODY_BYTES,
   toProblem,
+  updateKv,
   type InterfaceApiServices
 } from '../api/router.js';
+import { MAX_BODY_BYTES } from '../api/limits.js';
 import { ApiProblem } from '../api/problem.js';
 import { createInterfaceMcpServer, type McpCaller } from './tools.js';
 import { readCurrentFocusSession } from './tools/current-focus-session.js';
@@ -207,6 +208,7 @@ async function authenticate(
       }));
     },
     createRecordSet: (write) => createRecordSet(app, services, request, write),
+    updateKv: (update) => updateKv(app, services, request, update),
     readFocusSession: () => readCurrentFocusSession(request, services)
   };
   return {

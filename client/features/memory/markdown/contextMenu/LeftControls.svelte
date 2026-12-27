@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -468,17 +470,17 @@
     }
   }}
 >
-  <button
+  <UnstyledButton
     class="flex w-full h-full items-center justify-center"
-    use:tooltip={{
+    {@attach fromAction(tooltip, () => ({
       disabled: isDisableTooltip || isPopoverVisible,
       text: isNodularizable
         ? "Click ring to zoom in"
         : "Drag to rearrange / Click for options",
       direction: Placement.Bottom,
       delay: 500
-    }}
-    tabindex="-1"
+    }))}
+    tabindex={-1}
   >
     {#if isNodularizable && (isBlockHovering || isDebugLeftControls || isPopoverVisible || isHovering || isFocusing)}
       <FocusRing onclick={onNodularizeClick} />
@@ -503,5 +505,5 @@
         <Icon icon="rearrange" size={Size.lg} class="fill-fgs3" />
       </span>
     {/if}
-  </button>
+  </UnstyledButton>
 </div>

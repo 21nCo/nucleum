@@ -3,6 +3,7 @@ import { toSvelteStore } from "@datafn/svelte";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { datafnHeavyComputedSignalOptions } from "@nucleum/datafn/signalCache";
+import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
 import {
   previewItemFromRecord,
   resolvePreviewImage,
@@ -32,12 +33,19 @@ const selectByResource: Partial<Record<Resource, string[]>> = {
   [Resource.objective]: ["*"]
 };
 
+const readResourcesByResource: Partial<Record<Resource, Resource[]>> = {
+  [Resource.node]: [Resource.node, Resource.file],
+  [Resource.objective]: [Resource.objective]
+};
+
 /**
  * The most recently changed items of a collection, at most `limit`, with
- * their images. Collections of other resources preview nothing.
+ * their images. Collections of other resources preview nothing. The items are
+ * not re-read while `isVisible` is false.
  */
 export function collectionPreview(
   collectionId: string | undefined,
+  isVisible: Readable<boolean>,
   resource: Resource = Resource.node,
   limit = 4
 ): Readable<CollectionPreview> {
@@ -54,10 +62,13 @@ export function collectionPreview(
     limit,
     select
   };
-  const signal =
-    resource === Resource.objective
-      ? datafn.objective.signal(query, datafnHeavyComputedSignalOptions)
-      : datafn.node.signal(query, datafnHeavyComputedSignalOptions);
+  const signal = signalWhileVisible<any>(
+    () =>
+      resource === Resource.objective
+        ? datafn.objective.signal(query, datafnHeavyComputedSignalOptions)
+        : datafn.node.signal(query, datafnHeavyComputedSignalOptions),
+    { isVisible, resources: readResourcesByResource[resource] ?? [resource] }
+  );
   const store = toSvelteStore(signal, { initialData: [] });
   return derived(store, (value) => {
     const records = ((value.data ?? []) as unknown as Record<string, unknown>[]).slice(0, limit);
