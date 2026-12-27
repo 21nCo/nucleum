@@ -147,7 +147,7 @@ for (const [size, viewport] of Object.entries({ desktop: DESKTOP, phone: PHONE }
     const help = page.getByRole("button", { name: "About Fake panel", exact: true });
     const helpText = page.getByText("Fake help text.");
     const helpPopover = page.locator(".popover", { has: helpText });
-    // Playwright counts text in a transparent popover as visible.
+    /** Playwright counts text in a transparent popover as visible, so its opacity is checked too. */
     const expectHelpShown = async () => {
       await expect(helpText).toBeVisible();
       await expect(helpPopover).toHaveCSS("opacity", "1");
