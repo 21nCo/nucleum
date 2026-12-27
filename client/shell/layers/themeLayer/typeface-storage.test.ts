@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const LATIN_URL = "https://fonts.gstatic.com/s/sora/test/latin.woff2";
 const GREEK_URL = "https://fonts.gstatic.com/s/sora/test/greek.woff2";
+const CYRILLIC_URL = "https://fonts.gstatic.com/s/sora/test/cyrillic.woff2";
 const SORA_CSS = [
+  [CYRILLIC_URL, "U+0400-04FF"],
   [GREEK_URL, "U+0370-03FF"],
   [LATIN_URL, "U+0000-00FF"]
 ].map(([url, range]) => `@font-face {
@@ -36,7 +38,7 @@ let files: Map<string, Response>;
 let faces: FakeFontFace[];
 let fontEvents: EventTarget;
 let load: ReturnType<typeof vi.fn<(font: string) => Promise<unknown[]>>>;
-let network: ReturnType<typeof vi.fn<(url: string) => Promise<Response>>>;
+let network: ReturnType<typeof vi.fn<(url: string, options?: RequestInit) => Promise<Response>>>;
 let fonts: typeof import("./font-loader");
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
 
@@ -65,7 +67,7 @@ function holdFontFile(address: string) {
   const fetchFont = network.getMockImplementation()!;
   let finishFile!: (response: Response) => void;
   const file = new Promise<Response>((resolve) => { finishFile = resolve; });
-  network.mockImplementation((url) => url === address ? file : fetchFont(url));
+  network.mockImplementation((url, options) => url === address ? file : fetchFont(url, options));
   return async () => finishFile(await fetchFont(address));
 }
 
@@ -74,7 +76,7 @@ beforeEach(async () => {
   faces = [face("U+0-FF")];
   fontEvents = new EventTarget();
   load = vi.fn(async () => [{}]);
-  network = vi.fn(async (url: string) =>
+  network = vi.fn(async (url: string, _options?: RequestInit) =>
     new Response(url.includes("googleapis") ? SORA_CSS : `file ${url}`, {
       headers: { "Content-Type": url.includes("googleapis") ? "text/css" : "font/woff2" }
     })
@@ -88,7 +90,8 @@ beforeEach(async () => {
       });
     },
     put: async (url: string, response: Response) => void files.set(url, response),
-    add: async (url: string) => void files.set(url, await network(url))
+    add: async (request: Request) =>
+      void files.set(request.url, await network(request.url, { cache: request.cache }))
   };
   openStorage = vi.fn(async () => cache);
   vi.stubGlobal("caches", { open: openStorage });
@@ -152,10 +155,57 @@ describe("stored typefaces", () => {
     selection.abort();
   });
 
+  it.each(["covered", "arrives", "deadline", "offline"])(
+    "keeps the restored face when the startup title is %s",
+    async (outcome) => {
+      await downloadSora();
+      await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+      await startApp();
+      network.mockClear();
+
+      const text = outcome === "covered" ? "Title" : "\u0417\u0430\u0434\u0430\u0447\u0430";
+      const root = document.createElement("div");
+      root.id = "ntheme";
+      root.textContent = text;
+      document.body.appendChild(root);
+      vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+        getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+      }));
+
+      let finishSubset!: (faces: unknown[]) => void;
+      const subset = new Promise<unknown[]>((resolve) => { finishSubset = resolve; });
+      const sample = vi.fn(() => outcome === "covered"
+        ? Promise.resolve([faces[0]])
+        : outcome === "offline" ? Promise.reject(new Error("Test offline")) : subset);
+      Object.assign(document.fonts, { load: sample });
+      const startup = new AbortController();
+      const applied = vi.fn();
+      const ready = fonts.prepareTypeface("Sora", undefined, undefined, true, {
+        root: () => root,
+        startupWindow: startup.signal
+      }).then(applied);
+      await vi.waitFor(() => expect(sample).toHaveBeenCalledWith(
+        'normal 350 16px "Sora"', outcome === "covered" ? "Teilt" : "\u0417\u0430\u0434\u0447"
+      ));
+      if (outcome === "arrives" || outcome === "deadline") {
+        expect(applied).not.toHaveBeenCalled();
+        if (outcome === "arrives") finishSubset([{}]);
+        else startup.abort();
+      }
+      await ready;
+
+      expect(applied).toHaveBeenCalledWith(true);
+      expect(storedStyles()).toHaveLength(1);
+      expect(links()).toHaveLength(0);
+      expect(network).not.toHaveBeenCalled();
+      expect(startup.signal.aborted).toBe(outcome === "deadline");
+    }
+  );
+
   it("applies an active startup face while storage is still pending", async () => {
     const finishFile = holdFontFile(LATIN_URL);
     await downloadSora();
-    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(LATIN_URL));
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(LATIN_URL, { cache: "force-cache" }));
     expect(files.has(LATIN_URL)).toBe(false);
 
     await finishFile();
@@ -179,13 +229,42 @@ describe("stored typefaces", () => {
     fonts.keepPickedTypeface("Sora");
     const applied = vi.fn();
     const ready = fonts.prepareTypeface("Sora").then(applied);
-    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(GREEK_URL));
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(GREEK_URL, { cache: "force-cache" }));
     expect(applied).not.toHaveBeenCalled();
 
     await finishFile();
     await ready;
     expect(applied).toHaveBeenCalledWith(true);
     expect(files.has(GREEK_URL)).toBe(true);
+  });
+
+  it("applies an explicit pick after its files are stored even when storage is slow", async () => {
+    vi.useFakeTimers();
+    try {
+      const finishFile = holdFontFile(LATIN_URL);
+      const preview = fonts.requestTypeface("Sora")!;
+      fonts.keepPickedTypeface("Sora");
+      const applied = vi.fn();
+      const ready = fonts.prepareTypeface("Sora").then(applied);
+      await vi.advanceTimersByTimeAsync(0);
+      preview.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(2500);
+
+      expect(network).toHaveBeenCalledWith(preview.href, { cache: "force-cache" });
+      expect(network).toHaveBeenCalledWith(LATIN_URL, { cache: "force-cache" });
+      expect(applied).not.toHaveBeenCalled();
+      await finishFile();
+      await ready;
+      expect(applied).toHaveBeenCalledWith(true);
+
+      await startApp();
+      network.mockClear();
+      await expect(fonts.prepareTypeface("Sora")).resolves.toBe(true);
+      expect(storedStyles()).toHaveLength(1);
+      expect(network).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("downloads the typeface again when the stored copy does not load", async () => {
@@ -275,5 +354,19 @@ describe("stored typefaces", () => {
     vi.stubGlobal("caches", { open: () => Promise.reject(new Error("Storage refused")) });
     await downloadSora();
     expect(storedStyles()).toHaveLength(0);
+  });
+
+  it("applies an explicit pick when writing the downloaded files fails", async () => {
+    const fetchFont = network.getMockImplementation()!;
+    network.mockImplementation((url, options) => url === LATIN_URL
+      ? Promise.reject(new Error("Test storage write refused"))
+      : fetchFont(url, options));
+    const preview = fonts.requestTypeface("Sora")!;
+    fonts.keepPickedTypeface("Sora");
+    const ready = fonts.prepareTypeface("Sora");
+    await Promise.resolve();
+    preview.dispatchEvent(new Event("load"));
+    await expect(ready).resolves.toBe(true);
+    expect(files.has(LATIN_URL)).toBe(false);
   });
 });

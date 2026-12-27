@@ -18,7 +18,6 @@ const googleFamilies = new Map(
 );
 
 const pendingPicks = new Map<string, AbortController>();
-const PICK_STORAGE_WAIT_MS = 2000;
 
 /** Resolves the bundled face used for the active Sen preference. */
 export function activeTypefaceFamily(typeface: string): string {
@@ -142,27 +141,44 @@ async function prepareStoredTypeface(
   if (findStylesheet(url)) return false;
   const stored = await restoreTypeface(typeface, url);
   if (!stored || signal?.aborted) return false;
-  const ready = view?.startupWindow
-    ? await loadStoredFaces(typeface, stored)
-    : await loadViewFaces(typeface, view, signal);
-  if (ready) return true;
+
+  const startupWindow = view?.startupWindow;
+  if (startupWindow) {
+    if (await loadStoredFaces(typeface, stored) && !signal?.aborted) {
+      const root = view.root();
+      if (root) {
+        const samples = collectTypefaceSamples(root, typeface);
+        if (samples.length) await waitForStartupSamples(typeface, samples, startupWindow, signal);
+      }
+      return !signal?.aborted;
+    }
+  } else if (await loadViewFaces(typeface, view, signal)) {
+    return true;
+  }
   if (signal?.aborted) return false;
   await discardRestoredTypeface(typeface);
   return false;
 }
 
-/** Gives a manually picked face time to persist before it applies. */
-async function waitForPickedStorage(stored: Promise<void>) {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+/** Starts missing visible faces while keeping the restored family at the deadline or on failure. */
+async function waitForStartupSamples(
+  typeface: string,
+  samples: ReturnType<typeof collectTypefaceSamples>,
+  startupWindow: AbortSignal,
+  signal?: AbortSignal
+) {
+  const loaded = loadSamples(typeface, samples);
+  if (startupWindow.aborted || signal?.aborted) return;
+  const listeners = new AbortController();
+  const deadline = new Promise<void>((resolve) => {
+    const options = { signal: listeners.signal };
+    startupWindow.addEventListener("abort", () => resolve(), options);
+    signal?.addEventListener("abort", () => resolve(), options);
+  });
   try {
-    await Promise.race([
-      stored,
-      new Promise<void>((resolve) => {
-        timeout = setTimeout(resolve, PICK_STORAGE_WAIT_MS);
-      })
-    ]);
+    await Promise.race([loaded, deadline]);
   } finally {
-    clearTimeout(timeout);
+    listeners.abort();
   }
 }
 
@@ -267,6 +283,7 @@ export async function prepareTypeface(
   const canRestore =
     typeof caches !== "undefined" &&
     (canKeep || typefaceRestoration(typeface) !== undefined);
+  const waitForStorage = !view?.startupWindow && pendingPicks.has(typeface);
   const isRestored =
     url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url, view, signal));
   if (signal?.aborted) return false;
@@ -283,9 +300,7 @@ export async function prepareTypeface(
     isRestored || (await prepareRequestedTypeface(typeface, signal, onFailure, view));
   if (isReady && url && canKeep && !signal?.aborted) {
     const stored = storeTypeface(typeface, url, signal);
-    if (stored && !view?.startupWindow && pendingPicks.has(typeface)) {
-      await waitForPickedStorage(stored);
-    }
+    if (waitForStorage) await stored;
   }
   return isReady && !signal?.aborted;
 }

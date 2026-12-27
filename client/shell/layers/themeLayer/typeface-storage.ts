@@ -45,7 +45,7 @@ async function storeLoadedFaces(typeface: string, stylesheetUrl: string) {
     const cache = await caches.open(CACHE_NAME);
     let stylesheet = await cache.match(stylesheetUrl);
     if (!stylesheet) {
-      stylesheet = await fetch(stylesheetUrl);
+      stylesheet = await fetch(stylesheetUrl, { cache: "force-cache" });
       if (!stylesheet.ok) return;
       await cache.put(stylesheetUrl, stylesheet.clone());
     }
@@ -65,7 +65,9 @@ async function storeLoadedFaces(typeface: string, stylesheetUrl: string) {
     );
     await Promise.all(
       [...files].map(async (url) => {
-        if (!(await cache.match(url))) await cache.add(url);
+        if (!(await cache.match(url))) {
+          await cache.add(new Request(url, { cache: "force-cache" }));
+        }
       })
     );
   } catch (error) {
