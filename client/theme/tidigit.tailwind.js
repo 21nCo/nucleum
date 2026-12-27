@@ -133,6 +133,13 @@ export default {
       vm: { raw: "(min-height: 1500px)" }
     },
     extend: {
+      colors: {
+        code: {
+          surface: "#1e1e1e",
+          foreground: "#d4d4d4",
+          placeholder: "#6a6a6a"
+        }
+      },
       backgroundImage: {
         dividerHorizontal:
           "linear-gradient(90deg, rgba(209, 208, 208, 0.18) 0%, #D1D0D0 50.5%, rgba(209, 208, 208, 0.16) 100%)"

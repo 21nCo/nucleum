@@ -37,6 +37,7 @@ import {
   resolveAppScopeAccess,
   type AppScopeStore
 } from './app-scopes.js';
+import { findScopedRows } from './scope-reads.js';
 
 const DEFAULT_LEGACY_RECEIPT_CUTOFF = '2027-01-15T00:00:00Z';
 
@@ -212,14 +213,7 @@ export async function createSyncServer(
   const scopedDatabase = scopeByNamespace(input.database);
   const scopeStore = (session: AuthFnSession): AppScopeStore => {
     const namespace = resolveAccountUserNamespace(session.actorId);
-    return {
-      findMany: (model, where) =>
-        scopedDatabase.findMany<Record<string, unknown>>({
-          model,
-          where: where.map((clause) => ({ ...clause })),
-          namespace
-        })
-    };
+    return { findMany: (model, where) => findScopedRows(scopedDatabase, model, where, namespace) };
   };
   const regionHeader = input.regionId ?? process.env.ACCOUNT_REGION_ID;
   const legacyReceiptTransitionUntil =
@@ -241,7 +235,7 @@ export async function createSyncServer(
     return hook.response;
   };
   const server = await app.createServer<SyncContext>({
-    database: input.database,
+    database: input.fileDeletionEvents?.observe(input.database) ?? input.database,
     databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
@@ -287,7 +281,12 @@ export async function createSyncServer(
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;
         const fullAccess = hasFullAppAccess(access);
         if (input.fileDeletionEvents) {
-          input.fileDeletionEvents.authorize(fullAccess ? ctx.session.actorId : null);
+          input.fileDeletionEvents.authorize({
+            action,
+            payload,
+            namespace: resolveAccountUserNamespace(ctx.session.actorId),
+            principalId: fullAccess ? ctx.session.actorId : null
+          });
         } else if (input.fileDeletions && fullAccess) {
           const captured = await input.fileDeletions.capture(
             action, payload, ctx.session.actorId
@@ -297,7 +296,11 @@ export async function createSyncServer(
         return authorization;
       }
       if (!ctx.publicLink) return false;
-      return !MUTATING_DATAFN_ACTIONS.has(action) || isForSignedInAccount(ctx);
+      if (!MUTATING_DATAFN_ACTIONS.has(action)) return true;
+      if (!isForSignedInAccount(ctx)) return false;
+      const { namespace } = ctx.publicLink;
+      input.fileDeletionEvents?.authorize({ action, payload, namespace, principalId: null });
+      return true;
     },
     namespaceProvider: {
       getNamespace: (ctx) => {
@@ -325,6 +328,10 @@ export async function createSyncServer(
         answerRejectedCredential,
         answerOtherAccount,
         settleFileDeletions,
+        async ({ response }) => {
+          await input.fileDeletionEvents?.settle(input.database, response);
+          return response;
+        },
         (hook) => filterScopedResponse(hook, scopeStore)
       ],
       ...(regionHeader ? { headers: { 'x-datafn-region': regionHeader } } : {})

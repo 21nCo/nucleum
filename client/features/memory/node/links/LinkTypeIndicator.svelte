@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { LinkType } from "@nucleum/datafn/link.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -19,14 +21,15 @@
   let linkConfig = $derived(resolveLinkTypeConfig(linkType, direction));
 </script>
 
-<button
+<UnstyledButton
   class={cn(
     "flex items-center justify-center gap-1 h-6 w-6 rounded-md border border-brs3 text-b4 font-medium hover:bg-bgs2"
   )}
-  use:tooltip={{
+  aria-label={linkConfig.label}
+  {@attach fromAction(tooltip, () => ({
     text: linkConfig.label
-  }}
+  }))}
   {onclick}
 >
   <Icon icon={linkConfig.icon} size={Size.sm} />
-</button>
+</UnstyledButton>

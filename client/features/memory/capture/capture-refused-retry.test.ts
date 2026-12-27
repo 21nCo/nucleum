@@ -5,12 +5,9 @@ import {
   waitFor,
   within
 } from "@testing-library/svelte";
-import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  insertNodes: vi.fn(),
-  upload: vi.fn(),
   onDrop: undefined as
     undefined | ((all: File[], valid: File[], errors: unknown[]) => unknown)
 }));
@@ -25,60 +22,25 @@ vi.hoisted(() => {
 vi.mock("@nucleum/shell/navigation/navigation", () => ({
   navigation: { closeResource: vi.fn(), openResource: vi.fn() }
 }));
-vi.mock("@nucleum/shared-state/files/file-upload", () => ({
-  fileUpload: { uploadFileV2: mocks.upload },
-  isUploadFailureShown: () => false
-}));
-vi.mock("@nucleum/features/memory/capture/capture-location", () => ({
-  resolveLocation: vi.fn(async () => undefined)
-}));
-vi.mock("./capture-metadata", () => ({
-  parseMetadata: vi.fn(async () => undefined)
-}));
-vi.mock(
-  "@nucleum/client/runtime/audio/audio.utils",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    convertWebMToWav: vi.fn(async (blob: Blob) => blob)
-  })
-);
 vi.mock("@21n/ui/actions/fileDrop.action", () => ({
   fileDrop: (_node: HTMLElement, options: { onDrop: typeof mocks.onDrop }) => {
     mocks.onDrop = options.onDrop;
     return { update: () => undefined, destroy: () => undefined };
   }
 }));
-vi.mock("./capture-persistence", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  insertCapturedNodes: mocks.insertNodes
-}));
 
+import { insertNodes, shownErrors, upload } from "./capture-refusal.test.setup";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { NoteNotStoredError } from "./capture-persistence";
 import { ActiveCaptureStore } from "./capture.store";
-
-vi.stubGlobal(
-  "matchMedia",
-  vi.fn(() => ({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn()
-  }))
-);
 
 const { default: AudioCapture } = await import("./AudioCapture.svelte");
 const { default: FileUploader } = await import("./FileUploader.svelte");
 
 const recording = new Blob(["fake recording"], { type: "audio/webm" });
-const shownErrors = () =>
-  get(toasts)
-    .filter((toast) => toast.type === AlertType.ERROR)
-    .map((toast) => toast.message);
-
 const controlLabelled = (label: HTMLElement) =>
   within(label.parentElement!).getByRole("button");
 
@@ -87,8 +49,8 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
 
   beforeEach(() => {
     toasts.reset();
-    mocks.upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
-    mocks.insertNodes
+    upload.mockReset().mockResolvedValue([{ id: "file:fake" }]);
+    insertNodes
       .mockReset()
       .mockRejectedValue(new NoteNotStoredError({ ok: false }));
     captureStore = new ActiveCaptureStore("capture:retry" as IRecordId);
@@ -116,7 +78,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
       ])
     );
 
-    mocks.insertNodes.mockResolvedValue([{ id: "node:fake" }]);
+    insertNodes.mockResolvedValue([{ id: "node:fake" }]);
     await fireEvent.click(controlLabelled(getByText("Save")));
     await findByText("Start");
 
@@ -138,7 +100,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
     ]);
 
     const save = vi.spyOn(captureStore, "saveFile");
-    mocks.insertNodes.mockResolvedValue([{ id: "node:fake" }]);
+    insertNodes.mockResolvedValue([{ id: "node:fake" }]);
     await fireEvent.click(getByRole("button", { name: "Save" }));
     await findByText("Drag and drop your files here");
 
@@ -179,7 +141,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
     await mocks.onDrop?.([file], [file], []);
     await findByText("1 file selected");
 
-    mocks.upload.mockRejectedValue(new Error("fake upload failure"));
+    upload.mockRejectedValue(new Error("fake upload failure"));
     await fireEvent.click(getByRole("button", { name: "Save" }));
     await findByText("Something went wrong");
 
@@ -229,7 +191,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
     await findByText("2 files selected");
     const selected = captureStore.get().selectedFiles;
     let refuse = () => {};
-    mocks.insertNodes.mockReturnValue(
+    insertNodes.mockReturnValue(
       new Promise((_resolve, reject) => {
         refuse = () => reject(new NoteNotStoredError({ ok: false }));
       })
@@ -241,7 +203,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
     await findByText("Something went wrong");
     expect(saveFile).not.toHaveBeenCalled();
 
-    await waitFor(() => expect(mocks.insertNodes).toHaveBeenCalled());
+    await waitFor(() => expect(insertNodes).toHaveBeenCalled());
     refuse();
     await findByText("2 files selected");
     expect(captureStore.get().selectedFiles).toBe(selected);
@@ -260,7 +222,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
         })
       );
       files[broken].text.mockRejectedValueOnce(new Error("fake read failure"));
-      mocks.insertNodes.mockImplementation(async (nodes) => nodes);
+      insertNodes.mockImplementation(async (nodes) => nodes);
       const deleteDraft = vi
         .spyOn(captureStore, "deletePermanently")
         .mockResolvedValue(undefined as never);
@@ -278,14 +240,14 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
 
       await fireEvent.click(getByRole("button", { name: "Save all" }));
       await waitFor(() => expect(deleteDraft).toHaveBeenCalledTimes(1));
-      expect(mocks.insertNodes).toHaveBeenCalledTimes(2);
+      expect(insertNodes).toHaveBeenCalledTimes(2);
       expect(captureStore.get().selectedFiles).toBeUndefined();
     }
   );
 
   it("Markdown files until every started save has ended", async () => {
     let isSecondStored = false;
-    mocks.insertNodes
+    insertNodes
       .mockRejectedValueOnce(new NoteNotStoredError({ ok: false }))
       .mockImplementationOnce(
         (nodes) =>
@@ -325,9 +287,7 @@ describe("Capture keeps what the store refused, so it can be saved again", () =>
 
     const save = vi.spyOn(captureStore, "saveAudioRecording");
     let finish = (_nodes: unknown) => {};
-    mocks.insertNodes.mockReturnValue(
-      new Promise((resolve) => (finish = resolve))
-    );
+    insertNodes.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     captureStore.update((prev) => ({ ...prev, isSaving: false }));
     const button = controlLabelled(standalone.getByText("Save"));
     await fireEvent.click(button);

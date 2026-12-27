@@ -1,0 +1,265 @@
+{
+  "identifier" : "B1F11070",
+  "nonRenewingSubscriptions" : [],
+  "products" : [],
+  "settings" : {
+    "_applicationInternalID" : "6750000000",
+    "_developerTeamID" : "TESTTEAM00",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "21750001",
+      "localizations" : [],
+      "name" : "Nucleum plans",
+      "subscriptions" : [
+        {
+          "displayPrice" : "15.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000001",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nucleum nucleus monthly",
+              "displayName" : "Nucleum nucleus monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.nucleum.nucleus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Nucleum nucleus monthly",
+          "subscriptionGroupID" : "21750001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "144.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000002",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nucleum nucleus yearly",
+              "displayName" : "Nucleum nucleus yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.nucleum.nucleus.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Nucleum nucleus yearly",
+          "subscriptionGroupID" : "21750001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "7.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000003",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nucleum sync monthly",
+              "displayName" : "Nucleum sync monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.nucleum.sync.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Nucleum sync monthly",
+          "subscriptionGroupID" : "21750001",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "60.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000004",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Nucleum sync yearly",
+              "displayName" : "Nucleum sync yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.nucleum.sync.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Nucleum sync yearly",
+          "subscriptionGroupID" : "21750001",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    },
+    {
+      "id" : "21750002",
+      "localizations" : [],
+      "name" : "Memotron plans",
+      "subscriptions" : [
+        {
+          "displayPrice" : "15.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000005",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Memotron nucleus monthly",
+              "displayName" : "Memotron nucleus monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.memotron.nucleus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Memotron nucleus monthly",
+          "subscriptionGroupID" : "21750002",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "144.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000006",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Memotron nucleus yearly",
+              "displayName" : "Memotron nucleus yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.memotron.nucleus.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Memotron nucleus yearly",
+          "subscriptionGroupID" : "21750002",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "7.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000007",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Memotron sync monthly",
+              "displayName" : "Memotron sync monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.memotron.sync.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Memotron sync monthly",
+          "subscriptionGroupID" : "21750002",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "60.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000008",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Memotron sync yearly",
+              "displayName" : "Memotron sync yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.memotron.sync.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Memotron sync yearly",
+          "subscriptionGroupID" : "21750002",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    },
+    {
+      "id" : "21750003",
+      "localizations" : [],
+      "name" : "Pointron plans",
+      "subscriptions" : [
+        {
+          "displayPrice" : "15.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000009",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pointron nucleus monthly",
+              "displayName" : "Pointron nucleus monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.pointron.nucleus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Pointron nucleus monthly",
+          "subscriptionGroupID" : "21750003",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "144.00",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6750000010",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pointron nucleus yearly",
+              "displayName" : "Pointron nucleus yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.pointron.nucleus.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Pointron nucleus yearly",
+          "subscriptionGroupID" : "21750003",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "7.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000011",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pointron sync monthly",
+              "displayName" : "Pointron sync monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.pointron.sync.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Pointron sync monthly",
+          "subscriptionGroupID" : "21750003",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "displayPrice" : "60.00",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6750000012",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Pointron sync yearly",
+              "displayName" : "Pointron sync yearly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "app.pointron.sync.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Pointron sync yearly",
+          "subscriptionGroupID" : "21750003",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

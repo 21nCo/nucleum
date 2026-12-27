@@ -196,13 +196,13 @@
     </div>
   {/if}
   {#if !$view.isConstrainedWidth && !isExpanded && !isHideRightSplit}
-    {#if right && !(isFramedSidePanel && $shape.isFramed)}
+    {#if right && !isCollapsed && !(isFramedSidePanel && $shape.isFramed)}
       <Divider
         orientation={Orientation.Vertical}
         colorStrength={ColorStrength.Normal}
       />
     {/if}
-    {#if isProminentDivider}
+    {#if isProminentDivider && !isCollapsed}
       <div class="w-0.5 bg-bgs2"></div>
       <Divider
         orientation={Orientation.Vertical}

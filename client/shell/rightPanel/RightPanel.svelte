@@ -11,6 +11,7 @@
   import { focusTrap } from "@21n/ui/actions/focus-trap.action";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import { navigation } from "@nucleum/shell/navigation/navigation";
+  import { isLayerCloseRefused } from "@nucleum/shell/navigation/layer-close-refusal";
   import { untrack } from "svelte";
   import { fromAction } from "svelte/attachments";
   import { writable } from "svelte/store";
@@ -38,6 +39,11 @@
      */
     isSuspended?: boolean;
   } = $props();
+
+  function onClose() {
+    if (isLayerCloseRefused(AccessMode.PANEL)) return;
+    navigation.toggleSearchParam([AccessMode.PANEL]);
+  }
 
   const visibility = writable(untrack(() => !isSuspended));
   provideRightPanelVisibility(visibility);
@@ -114,7 +120,7 @@
         aria-label="Close"
         data-testid="right-panel-sheet-close"
         class="flex items-center justify-center h-10 w-10 rounded-full text-fgs2 active:bg-bgs3"
-        onclick={() => navigation.toggleSearchParam([AccessMode.PANEL])}
+        onclick={onClose}
       >
         <Icon icon="cross" size={Size.md} />
       </UnstyledButton>

@@ -37,6 +37,10 @@
   import { datafn } from "@nucleum/datafn/datafn.store";
   import { time } from "@datafn/client";
   import { toSvelteStore } from "@datafn/svelte";
+  import { untrack } from "svelte";
+  import { Resource } from "@nucleum/datafn/resource.enum";
+  import { resolveHostVisibility } from "@nucleum/shell/rightPanel/right-panel-visibility";
+  import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
   let {
     accessPoint = ResourceAccessPoint.CALENDAR,
     date,
@@ -50,6 +54,7 @@
     scale?: TimeScale;
     objectiveId?: IRecordId;
   } = $props();
+  const isVisible = resolveHostVisibility();
   let periodValue = $state<TimePeriodValue>({
     type: TimePeriodType.RELATIVE,
     param: 0
@@ -67,34 +72,46 @@
     resolveRelativeTimePeriodOptions(scale ?? TimeScale.DAYS)
   );
   const objectiveStore = toSvelteStore<IObjectiveThumb[]>(
-    datafn.objective.signal({
-      select: ["*", "parent.*", "children.*", "tasks.*"],
-      filters: {
-        id: { $ne: "" }
-      }
-    }),
+    signalWhileVisible<any>(
+      () =>
+        datafn.objective.signal({
+          select: ["*", "parent.*", "children.*", "tasks.*"],
+          filters: {
+            id: { $ne: "" }
+          }
+        }),
+      { isVisible, resources: [Resource.objective, Resource.task] }
+    ),
     { initialData: [] }
   );
   const queryContext = $derived.by(() =>
     resolveQueryContext($objectiveStore.data)
   );
-  const sessionLogStore = $derived.by(() =>
-    toSvelteStore<ISessionLog[]>(
-      datafn.sessionLog.signal({
-        select: ["id", "startUnix", "objectiveId", "focus", "breakTime"],
-        filters: {
-          ...(queryContext.startFilter
-            ? { startUnix: queryContext.startFilter }
-            : {}),
-          ...(queryContext.objectiveIds.length > 0
-            ? { objectiveId: { $in: queryContext.objectiveIds } }
-            : {})
-        },
-        ...(queryContext.temporal ? { temporal: queryContext.temporal } : {})
+  const sessionLogQuery = $derived.by(() => ({
+    select: ["id", "startUnix", "objectiveId", "focus", "breakTime"],
+    filters: {
+      ...(queryContext.startFilter
+        ? { startUnix: queryContext.startFilter }
+        : {}),
+      ...(queryContext.objectiveIds.length > 0
+        ? { objectiveId: { $in: queryContext.objectiveIds } }
+        : {})
+    },
+    ...(queryContext.temporal ? { temporal: queryContext.temporal } : {})
+  }));
+  /** Changes only with the query, so new objectives alone don't read the logs again. */
+  const sessionLogQueryKey = $derived(JSON.stringify(sessionLogQuery));
+  const sessionLogStore = $derived.by(() => {
+    void sessionLogQueryKey;
+    const query = untrack(() => sessionLogQuery);
+    return toSvelteStore<ISessionLog[]>(
+      signalWhileVisible<any>(() => datafn.sessionLog.signal(query), {
+        isVisible,
+        resources: [Resource.sessionLog]
       }),
       { initialData: [] }
-    )
-  );
+    );
+  });
   const data = $derived(
     resolveChartData($sessionLogStore.data, queryContext.objectives)
   );

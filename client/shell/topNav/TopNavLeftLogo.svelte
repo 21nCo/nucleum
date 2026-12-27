@@ -13,6 +13,9 @@
   import { onMount } from "svelte";
 
   import Icon from "@21n/ui/elements/Icon.svelte";
+
+  const ACCOUNT_SETTINGS_LABEL = "Account & settings";
+
   let {
     action = undefined,
     isRenderProfilePicture = false,
@@ -60,6 +63,8 @@
 
 <button
   data-testid="topnav-account-settings"
+  aria-label={ACCOUNT_SETTINGS_LABEL}
+  data-drawer-focus-fallback
   class={cn(
     "chrome-joins-below group flex items-center h-full w-fit hover:bg-bgs3-striped border-r border-chrome-line app-framed:border-r-transparent app-framed:h-10 app-framed:rounded-[var(--app-control-radius)]",
     !action && {
@@ -92,7 +97,7 @@
           "hover:outline group-hover:outline-brs3": !isSubscriber
         })}
         use:tooltip={{
-          text: "Account & settings"
+          text: ACCOUNT_SETTINGS_LABEL
         }}
       >
         {@render profilePicture?.("topbar")}

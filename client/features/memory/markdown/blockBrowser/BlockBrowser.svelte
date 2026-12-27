@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import EmptyStatusView from "@21n/ui/elements/feedback/EmptyStatusView.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -195,7 +196,7 @@
         <Text content="Block type" style={TextStyle.SECTION_HEADING_SMALL} />
         <div class="flex flex-col gap-1 w-full overflow-auto">
           {#each config as section}
-            <button
+            <UnstyledButton
               class={cn(
                 "flex items-center gap-3 hover:bg-bgs3 py-2 px-2 rounded-md text-h5",
                 {
@@ -213,7 +214,7 @@
               {#if section.badge}
                 <Badge text={section.badge} />
               {/if}
-            </button>
+            </UnstyledButton>
           {/each}
         </div>
       </aside>

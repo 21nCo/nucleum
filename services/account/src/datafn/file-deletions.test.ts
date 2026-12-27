@@ -4,12 +4,22 @@ import { getSchema } from '@filefn/server';
 import { memoryAdapter } from '@superfunctions/db/adapters/memory';
 import { wrapWithSchema, type Adapter } from '@superfunctions/db';
 import type { StorageAdapter } from '@superfunctions/storage';
+import {
+  createFileMutations,
+  fileTestRecord,
+  fileTestMutation,
+  postAs,
+  startFileDeletionServer,
+  storedFileEvents,
+  TEST_COMMIT_EVENT_SECRET
+} from '../testing/file-deletion-server.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { FileFn } from '@filefn/server';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { ACCOUNT_PURGES_MODEL } from './account-purges.js';
 import {
   createFileDeletionCascade,
+  drainFileDeletionEvents,
   fileRecordDeletions,
   FILE_DELETIONS_MODEL
 } from './file-deletions.js';
@@ -132,24 +142,7 @@ async function signUp(harness: AccountTestHarness): Promise<Headers> {
   return { cookie: cookies.join('; '), 'x-authfn-csrf': csrf, origin: base };
 }
 
-let mutationSequence = 0;
-
-function fileMutation(
-  operation: string,
-  id: string,
-  record?: Record<string, unknown>
-): Record<string, unknown> {
-  mutationSequence += 1;
-  return {
-    resource: 'file',
-    version: 1,
-    operation,
-    id,
-    ...(record ? { record } : {}),
-    clientId: 'file-deletions-test',
-    mutationId: `file-deletions-${mutationSequence}`
-  };
-}
+const fileMutation = createFileMutations('file-deletions');
 
 async function pushAll(
   fixture: Fixture,
@@ -170,14 +163,7 @@ async function push(
 }
 
 function fileRecord(recordId: string, fileId: string): Record<string, unknown> {
-  return {
-    id: recordId,
-    label: 'photo.png',
-    type: 'image/png',
-    size: 4,
-    name: 'photo.png',
-    fileId
-  };
+  return { id: recordId, ...fileTestRecord(fileId, 'photo.png') };
 }
 
 /** Creates a `file` record pointing at a new FileFn file owned by the record's actor. */
@@ -272,6 +258,116 @@ async function pendingDeletions(fixture: Fixture): Promise<Record<string, unknow
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('file deletion commit event delivery', () => {
+  async function prepareDeletion(fixture: Fixture, ownerOverride?: string) {
+    const actor = 'test-commit-owner';
+    const fileId = 'file_test_commit_delivery';
+    const recordId = 'file:test-commit-delivery';
+    const storageKey = await createFileFnFile(fixture, fileId, ownerOverride ?? actor);
+    const file = { fileId, recordId, storageKey };
+    const database = fixture.harness.datafnDatabase;
+    const server = await startFileDeletionServer(database);
+    const seed = fileTestMutation('insert', recordId, fileTestRecord(fileId));
+    expect((await postAs(server, actor, 'mutation', seed)).status).toBe(200);
+    const drain = (now = Date.now) => drainFileDeletionEvents({
+      database, secret: [TEST_COMMIT_EVENT_SECRET], getFileFn: fixture.harness.services.getFileFn, now
+    });
+    return { database, file, server, actor, drain };
+  }
+
+  it.each(['surviving reference', 'restored record', 'another owner'] as const)(
+    'retains the stored object for %s', async (reason) => {
+      const fixture = createFixture();
+      const { file, server, actor, database, drain } = await prepareDeletion(
+        fixture, reason === 'another owner' ? 'test-other-owner' : undefined
+      );
+      try {
+        if (reason === 'surviving reference') {
+          const reference = fileTestMutation('insert', 'file:test-surviving', fileTestRecord(file.fileId));
+          expect((await postAs(server, actor, 'mutation', reference)).status).toBe(200);
+        }
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+        if (reason === 'restored record') {
+          const restored = fileTestMutation('insert', file.recordId, fileTestRecord(file.fileId));
+          expect((await postAs(server, actor, 'mutation', restored)).status).toBe(200);
+        }
+        expect(await storedFileEvents(database)).toHaveLength(1);
+        expect(await drain()).toMatchObject({ skipped: reason === 'another owner' ? 0 : 1 });
+        expect(await storedFileEvents(database)).toEqual([]);
+        expect(await fileExists(fixture, file.fileId)).toBe(true);
+        expect(fixture.deletedKeys).toEqual([]);
+      } finally {
+        await server.close();
+      }
+    }
+  );
+
+  it.each(['before the drain', 'after a failed attempt'] as const)(
+    'deletes the old file when its record id is reused for another file %s', async (moment) => {
+      const fixture = createFixture();
+      const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+      const replacementId = 'file_test_commit_replacement';
+      await createFileFnFile(fixture, replacementId, actor);
+      try {
+        expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+        if (moment === 'after a failed attempt') {
+          fixture.failFileFn.next = true;
+          expect(await drain()).toMatchObject({ retried: 1, delivered: 0 });
+        }
+        const reused = fileTestMutation('insert', file.recordId, fileTestRecord(replacementId));
+        expect((await postAs(server, actor, 'mutation', reused)).status).toBe(200);
+        expect(await drain(() => Date.now() + 60_000)).toMatchObject({ delivered: 1, skipped: 0 });
+        expect(await storedFileEvents(database)).toEqual([]);
+        expect(await fileExists(fixture, file.fileId)).toBe(false);
+        expect(await fileExists(fixture, replacementId)).toBe(true);
+        expect(fixture.deletedKeys).toEqual([file.storageKey]);
+      } finally {
+        await server.close();
+      }
+    }
+  );
+
+  it.each([false, true])('retries FileFn failure with reattachment=%s', async (reattached) => {
+    const fixture = createFixture();
+    const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+    try {
+      expect((await postAs(server, actor, 'mutation', fileTestMutation('delete', file.recordId))).status).toBe(200);
+      fixture.failFileFn.next = true;
+      expect(await drain()).toMatchObject({ retried: 1, delivered: 0 });
+      expect(await storedFileEvents(database)).toEqual([expect.objectContaining({ state: 'authorized' })]);
+      expect(await fileExists(fixture, file.fileId)).toBe(true);
+      if (reattached) {
+        const reference = fileTestMutation('insert', 'file:test-retry-reference', fileTestRecord(file.fileId));
+        expect((await postAs(server, actor, 'mutation', reference)).status).toBe(200);
+      }
+      const later = () => Date.now() + 60_000;
+      expect(await drain(later)).toMatchObject({ delivered: 1, retried: 0 });
+      expect(await drain(later)).toMatchObject({ claimed: 0 });
+      expect(await storedFileEvents(database)).toEqual([]);
+      expect(await fileExists(fixture, file.fileId)).toBe(reattached);
+      expect(fixture.deletedKeys).toEqual(reattached ? [] : [file.storageKey]);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('leaves a deletion without an authorized account pending', async () => {
+    const fixture = createFixture();
+    const { file, server, actor, database, drain } = await prepareDeletion(fixture);
+    try {
+      const deletion = fileTestMutation('delete', file.recordId);
+      const response = await postAs(server, actor, 'mutation', deletion, ['memotron:read', 'memotron:write']);
+      expect(response.status).toBe(200);
+      expect(await drain()).toMatchObject({ deferred: 1, delivered: 0 });
+      expect(await storedFileEvents(database)).toEqual([expect.objectContaining({ state: 'queued' })]);
+      expect(await fileExists(fixture, file.fileId)).toBe(true);
+      expect(fixture.deletedKeys).toEqual([]);
+    } finally {
+      await server.close();
+    }
+  });
 });
 
 describe('file record deletion cascade', () => {
