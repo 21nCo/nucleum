@@ -20,6 +20,7 @@
   import { isPortraitMiniPlayerDocked } from "@nucleum/shell/overlays/portrait-dock";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
 
   const EDGE_WIDTH = 24;
@@ -83,7 +84,7 @@
 />
 
 {#if isShown && (!isPageOpen || isPageCovered)}
-  <button
+  <UnstyledButton
     type="button"
     data-testid="portrait-back"
     aria-label="Back"
@@ -97,5 +98,5 @@
     onclick={back}
   >
     <Icon icon="chevron-left" size={Size.md} />
-  </button>
+  </UnstyledButton>
 {/if}

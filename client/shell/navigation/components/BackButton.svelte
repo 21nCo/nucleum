@@ -7,6 +7,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { bg, cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import view from "@21n/ui/environment/view.store";
 
   import modalEvent from "@nucleum/shell/overlays/modal.store";
@@ -77,7 +78,7 @@
     {@render children?.()}
   </div>
 {:else}
-  <button
+  <UnstyledButton
     class={classes}
     type="button"
     tabindex={isEnabled ? 0 : -1}
@@ -95,5 +96,5 @@
       <Icon icon="chevron-left" size={Size.sm} />
       <div class="pr-1 text-fgs1">{text ?? "Back"}</div>
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}

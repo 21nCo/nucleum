@@ -1,14 +1,16 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { page } from "$app/stores";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
-  import { popover } from "@21n/ui/actions/popover.action";
+  import { popover, tooltip } from "@21n/ui/actions/popover.action";
   import { cn } from "@21n/ui/environment/presentation";
   import {
     createPinnedSpacesStore,
@@ -108,7 +110,7 @@
       {@const isActive = activeSpaceId === space.id}
       {@const label = space.label || "Untitled space"}
       <li class="w-full min-w-0">
-        <button
+        <UnstyledButton
           type="button"
           class={cn(
             "flex items-center w-full min-w-0 cursor-pointer",
@@ -133,13 +135,17 @@
           )}
           aria-current={isActive ? "page" : undefined}
           aria-label={label}
-          title={label}
           data-testid="app-menu-pinned-space"
           onclick={(event) => {
             event.stopPropagation();
             open(space);
           }}
-          use:popover={resolvePopover(space)}
+          {@attach fromAction(popover, () => resolvePopover(space))}
+          {@attach fromAction(tooltip, () => ({
+            text: label,
+            direction: Placement.Right,
+            isPlainText: true
+          }))}
         >
           <div
             class={cn("flex gap-1 min-w-0", {
@@ -212,7 +218,7 @@
               </span>
             {/if}
           </div>
-        </button>
+        </UnstyledButton>
       </li>
     {/each}
   </ul>

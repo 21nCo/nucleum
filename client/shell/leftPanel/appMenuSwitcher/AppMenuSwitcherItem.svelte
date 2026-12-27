@@ -1,12 +1,14 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { page } from "$app/stores";
   import { LayoutContext } from "@nucleum/shell/layout-mode.type";
   import { onMount } from "svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import view from "@21n/ui/environment/view.store";
   import type { IAction } from "@nucleum/shared-state/commands/action.type";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -89,7 +91,7 @@
       (layoutContext === LayoutContext.THIN_WITH_LABEL && !hideMenuLabels)
   );
   let buttonRef = $state<HTMLElement>();
-  let popRef: HTMLButtonElement;
+  let popRef = $state<HTMLButtonElement | undefined>(undefined);
   let pad: number;
   let rive: any;
   let isOutlineStyle: boolean = false;
@@ -144,7 +146,7 @@
         requireCommandHost().runAction(
           resourceAction(resource, ResourceActionType.CREATE)
         );
-        popRef.dispatchEvent(new CustomEvent("hide"));
+        popRef?.dispatchEvent(new CustomEvent("hide"));
       }
     };
     if (isHideCreateAction(resource)) return [];
@@ -208,8 +210,8 @@
   })}
   use:popover={resolveTooltipPopover(layoutContext)}
 >
-  <button
-    bind:this={popRef}
+  <UnstyledButton
+    bind:ref={popRef}
     class={cn(
       "appmenuitem flex items-center cursor-pointer w-full",
       (layoutContext === LayoutContext.DEFAULT ||
@@ -242,12 +244,12 @@
       event.stopPropagation();
       handleClick(event);
     }}
-    use:hoverable={{
+    {@attach fromAction(hoverable, () => ({
       onHover: (isHoveringParam) => {
         isHovering = isHoveringParam;
       }
-    }}
-    use:popover={resolvePopover()}
+    }))}
+    {@attach fromAction(popover, () => resolvePopover())}
   >
     <div
       class={cn("flex gap-1", {
@@ -360,5 +362,5 @@
         </span>
       {/if}
     {/if}
-  </button>
+  </UnstyledButton>
 </div>

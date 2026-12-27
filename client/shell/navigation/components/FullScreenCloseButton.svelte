@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { tooltip } from "@21n/ui/actions/popover.action";
@@ -10,6 +11,7 @@
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   let {
     path = undefined,
     accessMode = undefined,
@@ -28,7 +30,7 @@
 </script>
 
 <!-- TODO - watch - changing z-[1000] to z-40 as this is showing close button on top of resource modal when something is in split screen inline -->
-<button
+<UnstyledButton
   class={cn(
     "absolute w-10 h-10 bg-ars1 opacity-70 hover:opacity-100 flex justify-center items-center z-40 top-0 right-0 cw:mt-12",
     {
@@ -38,7 +40,10 @@
       "bg-ars1": style === ButtonVariant.DANGER
     }
   )}
-  use:tooltip={{ text: "Close", direction: Placement.Left }}
+  {@attach fromAction(tooltip, () => ({
+    text: "Close",
+    direction: Placement.Left
+  }))}
   onclick={() => {
     if ($view.isConstrainedWidth && !path) navigation.goBack();
     if (accessMode) navigation.closeResource({ accessMode });
@@ -52,4 +57,4 @@
       "stroke-fgs1": style === ButtonVariant.SECONDARY
     })}
   />
-</button>
+</UnstyledButton>

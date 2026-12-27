@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import TopBarResourceItem from "../topNav/tabs/TopBarResourceItem.svelte";
@@ -46,6 +47,7 @@
     type AccessTrail
   } from "@nucleum/shell/navigator/access-trail";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import { navigatorSearch } from "@nucleum/shell/navigator/navigator-search";
   import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
@@ -431,7 +433,7 @@
 
 {#snippet sectionToggle(key: string, hiddenCount: number)}
   {#if hiddenCount > 0 || isSectionExpanded(key)}
-    <button
+    <UnstyledButton
       type="button"
       class="self-start px-1.5 h-6 rounded-md text-b3 text-fgs3 hover:bg-bgs3 hover:text-fgs1"
       aria-expanded={isSectionExpanded(key)}
@@ -440,7 +442,7 @@
       onclick={() => toggleSection(key)}
     >
       {isSectionExpanded(key) ? "Show less" : `Show ${hiddenCount} more`}
-    </button>
+    </UnstyledButton>
   {/if}
 {/snippet}
 
@@ -558,14 +560,14 @@
           data-testid="navigator-current-trail"
         >
           {#snippet endTrail()}
-            <button
+            <UnstyledButton
               type="button"
               class="shrink-0 text-b3 font-medium text-aps1 hover:underline"
               data-testid="navigator-end-trail"
               onclick={() => navigation.endAccessTrail()}
             >
               End trail
-            </button>
+            </UnstyledButton>
           {/snippet}
           {@render band(resolveCurrentTrailBandLabel(currentTrail), endTrail)}
           <div
@@ -597,15 +599,15 @@
       <section class="flex flex-col shrink-0" data-testid="navigator-frequent">
         {#if frequentContext}
           {#snippet clearContext()}
-            <button
+            <UnstyledButton
               type="button"
               aria-label="Show frequently accessed everywhere"
               class="flex items-center justify-center h-6 w-6 shrink-0 rounded-md text-fgs3 hover:bg-bgs3 hover:text-fgs1"
-              use:tooltip={{ text: "Clear context" }}
+              {@attach fromAction(tooltip, () => ({ text: "Clear context" }))}
               onclick={() => (clearedFrequentContext = frequentContext)}
             >
               <Icon icon="cross" size={Size.xs} />
-            </button>
+            </UnstyledButton>
           {/snippet}
           <div data-testid="navigator-frequent-context">
             {@render band(
@@ -664,7 +666,7 @@
                     />
                   </div>
                   {#if trail.nodes.length > 1}
-                    <button
+                    <UnstyledButton
                       type="button"
                       class="flex items-center gap-1 h-6 px-1.5 rounded-md text-b3 text-fgs3 hover:bg-bgs3 hover:text-fgs2 shrink-0"
                       aria-expanded={isExpanded}
@@ -676,7 +678,7 @@
                         icon={isExpanded ? "chevron-up" : "chevron-down"}
                         size={Size.xs}
                       />
-                    </button>
+                    </UnstyledButton>
                   {/if}
                 </div>
                 {#if isExpanded}

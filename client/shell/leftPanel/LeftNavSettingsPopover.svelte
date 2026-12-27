@@ -14,7 +14,7 @@
     resolveProductResources,
     shiftResourceInArray
   } from "@nucleum/datafn/resource.utils";
-  import { cn } from "@21n/ui/environment/presentation";
+  import Switch from "@21n/ui/elements/toggle/Switch.svelte";
   import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
   import { TextStyle } from "@21n/ui/elements/text/text.enum";
@@ -123,36 +123,15 @@
               </span>
               <span class="text-fgs2">{resource.name}</span>
             </div>
-            <label class="relative inline-block w-10 h-5 cursor-pointer">
-              <input
-                type="checkbox"
-                class="opacity-0 w-0 h-0"
-                checked={resource.isPinned}
-                onchange={() => {
-                  resource.isPinned = !resource.isPinned;
-                  persistChanges();
-                }}
-              />
-              <span
-                class={cn(
-                  "absolute cursor-pointer inset-0 rounded-full transition-colors duration-200",
-                  {
-                    "bg-aps1": resource.isPinned,
-                    "bg-bgs4": !resource.isPinned
-                  }
-                )}
-              >
-                <span
-                  class={cn(
-                    "absolute left-0.5 bottom-0.5 w-4 h-4 rounded-full transition-transform duration-200",
-                    {
-                      "transform translate-x-5 bg-bgs1": resource.isPinned,
-                      "bg-fgs3": !resource.isPinned
-                    }
-                  )}
-                ></span>
-              </span>
-            </label>
+            <Switch
+              on={resource.isPinned}
+              size={Size.sm}
+              ariaLabel={resource.name}
+              onChange={() => {
+                resource.isPinned = !resource.isPinned;
+                persistChanges();
+              }}
+            />
           </div>
         {/each}
       </div>

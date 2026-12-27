@@ -1,6 +1,7 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { topBarDropdown } from "@nucleum/shell/topNav/top-bar-dropdown";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -8,6 +9,7 @@
   import { popover } from "@21n/ui/actions/popover.action";
   import ButtonTooltip from "@21n/ui/elements/button/ButtonTooltip.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import { cn } from "@21n/ui/environment/presentation";
@@ -108,7 +110,7 @@
       onDismiss: () => (isOpeningMenuOpen = false)
     }}
   >
-    <button
+    <UnstyledButton
       aria-label={accessibleLabel}
       aria-pressed={isExpanded ? true : undefined}
       class={cn("relative flex items-center gap-1 h-full transition-colors", {
@@ -126,29 +128,29 @@
         "text-fgs2": !isActive && !isExpanded,
         "bg-aps3 text-[rgb(var(--colors-onaps3,var(--colors-aps1)))]": isActive && !isExpanded
       })}
-      use:hoverable={{
+      {@attach fromAction(hoverable, () => ({
         onHover: (val) => {
           queueMicrotask(() => {
             isHovered = val;
           });
         }
-      }}
-      use:popover={{
+      }))}
+      {@attach fromAction(popover, () => ({
         content: hasTooltip ? ButtonTooltip : "",
         triggerMethod: hasTooltip ? [PopoverTriggerMethod.HOVER] : [],
         placement: Placement.BottomCenter,
         offsetInPx: 5,
         isSecondary: true,
-        id: `topnav-menu-tooltip-popover-${data.icon || "default"}`,
+        id: `topnav-menu-tooltip-popover-${data?.icon || "default"}`,
         componentProps: hasTooltip
           ? {
-              tooltip: tooltip ?? label ?? data.label,
+              tooltip: tooltip ?? label ?? data?.label,
               shortcut,
               parentBgIndex: 2,
               size: Size.sm
             }
           : {}
-      }}
+      }))}
       onclick={handleClick}
       oncontextmenu={handleContextMenu}
     >
@@ -176,16 +178,16 @@
           Click to close
         </span>
       {/if}
-    </button>
+    </UnstyledButton>
     {#if isOpeningMenuOpen}
       <div
         role="menu"
         aria-label={`${accessibleLabel} opening`}
         data-testid="quick-action-opening-menu"
-        class="absolute right-0 top-full mt-1 z-[60] w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
+        class="absolute right-0 top-full mt-1 z-raised-toast w-52 flex flex-col p-1 rounded-md border border-brs3 bg-bgs1 shadow-lg"
       >
         {#each openingOptions as option (option.mode)}
-          <button
+          <UnstyledButton
             type="button"
             role="menuitemradio"
             aria-checked={openingMode === option.mode}
@@ -199,7 +201,7 @@
             {#if openingMode === option.mode}
               <Icon icon="check" size={Size.sm} />
             {/if}
-          </button>
+          </UnstyledButton>
         {/each}
       </div>
     {/if}

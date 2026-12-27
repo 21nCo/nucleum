@@ -7,6 +7,7 @@
   } from "@nucleum/shared-state/notifications/notification.store";
   import { AlertType, type Toast } from "@nucleum/shared-state/notifications/notification.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { linear } from "svelte/easing";
   import { onMount } from "svelte";
   import { renderMdAsHtml } from "@21n/ui/elements/markdown/markdown.utils";
@@ -109,7 +110,7 @@
     </div>
     <div class="flex gap-2 items-center">
       {#if notification.actionText}
-        <button
+        <UnstyledButton
           type="button"
           onclick={(event) => {
             event.stopPropagation();
@@ -118,7 +119,7 @@
           class="bg-fgs2 rounded-full px-2 py-1 text-b3"
         >
           {notification.actionText}
-        </button>
+        </UnstyledButton>
       {/if}
       {#if !notification.isNonDismissable && notification.type !== AlertType.PROGRESS}
         <div

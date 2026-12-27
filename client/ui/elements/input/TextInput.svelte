@@ -46,6 +46,7 @@
     isRounded = false,
     height = undefined,
     isPreventKeyboardToolbar = false,
+    isKeepFocusOnEscape = false,
     isPreserveKeyboardToolbar = false,
     isAccentBackground = false,
     testId = undefined,
@@ -98,6 +99,8 @@
     isRounded?: boolean;
     height?: string | undefined;
     isPreventKeyboardToolbar?: boolean;
+    /** Keeps the field focused on Escape, for owners that handle the key themselves. */
+    isKeepFocusOnEscape?: boolean;
     isPreserveKeyboardToolbar?: boolean;
     isAccentBackground?: boolean;
     testId?: string | undefined;
@@ -294,7 +297,7 @@
       if (typeof onEnter === "function") {
         onEnter(enterEvent);
       }
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !isKeepFocusOnEscape) {
       inputRef?.blur();
       emitBlur();
     }

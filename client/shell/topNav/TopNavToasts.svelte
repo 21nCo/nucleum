@@ -9,6 +9,7 @@
   import ToastNotificationContent from "@nucleum/shell/notifications/ToastNotificationContent.svelte";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tick } from "svelte";
 
@@ -97,7 +98,7 @@
   in:fly={{ duration: 200, y: -10, easing: quadIn }}
 >
   {#if $toasts.length > 1}
-    <button
+    <UnstyledButton
       type="button"
       class="group/count flex items-center pl-2 pr-2"
       aria-label={`${$toasts.length} notifications`}
@@ -113,7 +114,7 @@
       >
         {$toasts.length}
       </span>
-    </button>
+    </UnstyledButton>
   {/if}
   <div
     aria-live="polite"
@@ -125,7 +126,7 @@
   >
     {#if latest}
       {#key latest.id}
-        <button
+        <UnstyledButton
           type="button"
           class={cn("flex items-center min-w-0 truncate text-left", {
             "cursor-default": $toasts.length < 2
@@ -134,10 +135,10 @@
           onclick={toggleList}
         >
           <ToastNotificationContent notification={latest} />
-        </button>
+        </UnstyledButton>
       {/key}
       {#if isLatestDismissable}
-        <button
+        <UnstyledButton
           type="button"
           class={cn(
             "flex items-center justify-center self-center w-6 h-6 shrink-0 rounded-md hover:bg-bgs3 transition-opacity",
@@ -148,14 +149,14 @@
           onclick={() => toasts.dismiss(latest.id)}
         >
           <Icon icon="cross" size={Size.xs} />
-        </button>
+        </UnstyledButton>
       {/if}
     {/if}
   </div>
   {#if isListOpen}
     <div
       class={cn(
-        "absolute top-full mt-1 z-[60] w-96 max-h-96 overflow-auto flex flex-col gap-1 p-2 rounded-md border border-brs3 bg-bgs1 shadow-lg",
+        "absolute top-full mt-1 z-raised-toast w-96 max-h-96 overflow-auto flex flex-col gap-1 p-2 rounded-md border border-brs3 bg-bgs1 shadow-lg",
         isRaised
           ? "left-1/2 -translate-x-1/2 max-w-[calc(100%-1rem)]"
           : "right-0"
@@ -167,14 +168,14 @@
           class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
-          <button
+          <UnstyledButton
             type="button"
             class="text-b3 text-fgs3 hover:text-fgs1 shrink-0"
             aria-label="Dismiss notification"
             onclick={() => toasts.dismiss(toast.id)}
           >
             Dismiss
-          </button>
+          </UnstyledButton>
         </div>
       {/each}
     </div>
