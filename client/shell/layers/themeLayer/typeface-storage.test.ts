@@ -257,6 +257,7 @@ describe("stored typefaces", () => {
       await ready;
       expect(applied).toHaveBeenCalledWith(true);
 
+      vi.useRealTimers();
       await startApp();
       network.mockClear();
       await expect(fonts.prepareTypeface("Sora")).resolves.toBe(true);
