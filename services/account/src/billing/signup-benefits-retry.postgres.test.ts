@@ -50,14 +50,14 @@ it.each([
   const [signingIn, changing] = databases.map(({ adapter }) => adapter);
   try {
     const now = new Date();
-    const nucleus = { product: "nucleus", signupBenefitsPending: true };
+    const nucleus = { product: "nucleus" };
     await bindSignupMarks(signingIn).create({
       model: row.model,
       namespace: row.namespace,
-      data: { id: "test-user", metadata: { nucleus }, createdAt: now, updatedAt: now }
+      data: { id: "test-user", metadata: { nucleus, signupBenefitsPending: true }, createdAt: now, updatedAt: now }
     });
     const stored = await signingIn.findOne<AuthFnUserRecord>(row);
-    expect(stored?.metadata).toEqual({ nucleus: { ...nucleus, signupBenefitsPending: "test-user" } });
+    expect(stored?.metadata).toEqual({ nucleus, signupBenefitsPending: { userId: "test-user" } });
 
     let signedIn: Promise<unknown> | undefined;
     await changing.transaction(async (trx) => {
@@ -69,7 +69,7 @@ it.each([
     await signedIn;
 
     expect((await signingIn.findOne<AuthFnUserRecord>(row))?.metadata).toEqual({
-      disabled: true, nucleus: { product: "nucleus" }
+      disabled: true, nucleus
     });
   } finally {
     await Promise.all(databases.map((database) => database.close()));

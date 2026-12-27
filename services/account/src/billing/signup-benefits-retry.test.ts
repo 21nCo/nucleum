@@ -10,6 +10,7 @@ import { DISCOUNT_TIER_MODEL } from "./eligibility/discount-tiers.schema.js";
 
 const email = "retry-account@example.test";
 const password = "test-password-long-enough";
+const verifier = "test-verifier-".repeat(4);
 const MARK = "signupBenefitsPending";
 const failure = Object.assign(new Error(`test failure for ${email}`), { code: "TEST_FAILURE" });
 
@@ -22,7 +23,8 @@ interface Session {
 
 interface UserRow {
   id: string;
-  metadata: Record<string, unknown> & { nucleus: Record<string, unknown> };
+  primaryEmail: string;
+  metadata: Record<string, unknown>;
 }
 
 describe("signup benefits retry", () => {
@@ -75,7 +77,7 @@ describe("signup benefits retry", () => {
   /** Expects the account to wait for its benefits: its mark holds its own user ID. */
   async function expectWaiting() {
     const { id, metadata } = await user();
-    expect(metadata.nucleus[MARK]).toBe(id);
+    expect(metadata[MARK]).toMatchObject({ userId: id });
   }
 
   async function changeUser(data: Record<string, unknown>) {
@@ -109,7 +111,7 @@ describe("signup benefits retry", () => {
   async function expectComplete(tier = 35) {
     expect(await tiers()).toEqual([tier]);
     expect(await trials()).toMatchObject([{ kind: "trial" }]);
-    expect((await user()).metadata.nucleus).not.toHaveProperty(MARK);
+    expect((await user()).metadata).not.toHaveProperty(MARK);
   }
 
   it.each<{ step: Step; tiersAfterSignup: number[] }>([
@@ -211,19 +213,19 @@ describe("signup benefits retry", () => {
     await signIn();
     const { metadata } = await user();
     expect(metadata.disabled).toBe(true);
-    expect(metadata.nucleus).not.toHaveProperty(MARK);
+    expect(metadata).not.toHaveProperty(MARK);
     expect(await trials()).toHaveLength(1);
   });
 
-  it.each([true, "user_0000000000000000"])("ignores a mark of %s that an older build stored for the caller", async (sent) => {
+  it.each([true, { userId: "user_0000000000000000" }])("ignores a mark of %j that an older build stored for the caller", async (sent) => {
     await restart("off");
     await signUp();
     const { metadata } = await user();
-    await changeUser({ metadata: { ...metadata, nucleus: { ...metadata.nucleus, [MARK]: sent } } });
+    await changeUser({ metadata: { ...metadata, [MARK]: sent } });
     await restart("on");
     const lookup = vi.spyOn((await services.getBillFn())!, "getEntitlements");
     const { session } = await signIn();
-    expect(session.metadata.nucleus).not.toHaveProperty(MARK);
+    expect(JSON.stringify(session)).not.toContain(MARK);
     expect(lookup).not.toHaveBeenCalled();
     expect([await tiers(), await trials()]).toEqual([[], []]);
   });
@@ -251,32 +253,80 @@ describe("signup benefits retry", () => {
     expect(await trials()).toEqual(before);
   });
 
-  it("counts the first code exchange of a native social signup as part of the signup", async () => {
-    const verifier = "test-verifier-".repeat(4);
-    const handoffChallenge = createHash("sha256").update(verifier).digest("base64url");
-    async function signInNatively(path: string) {
-      const { stateId } = await post("/auth/social/start", {
-        provider: "google", returnTo: "nucleum://oauthsignin", callbackMode: "redirect",
-        handoffMode: "session-token", handoffChallenge
-      }) as unknown as { stateId: string };
-      const callback = await app.request(new URL(
-        `/auth/social/callback/google?code=test-native&state=${encodeURIComponent(stateId)}`, ACCOUNT_TEST_ORIGIN
-      ));
-      expect(callback.status).toBe(303);
-      const code = new URLSearchParams(callback.headers.get("location")!.split("#")[1]).get("token");
-      await post(path, { code, verifier });
-    }
+  /** Signs in with Google in the browser of a native app and returns the one-time code for the app. */
+  async function startNatively() {
+    const { stateId } = await post("/auth/social/start", {
+      provider: "google", returnTo: "nucleum://oauthsignin", callbackMode: "redirect",
+      handoffMode: "session-token",
+      handoffChallenge: createHash("sha256").update(verifier).digest("base64url")
+    }) as unknown as { stateId: string };
+    const callback = await app.request(new URL(
+      `/auth/social/callback/google?code=test-native&state=${encodeURIComponent(stateId)}`, ACCOUNT_TEST_ORIGIN
+    ));
+    expect(callback.status).toBe(303);
+    return new URLSearchParams(callback.headers.get("location")!.split("#")[1]).get("token")!;
+  }
+  const exchange = (code: string, path = "/auth/social/handoff/exchange") => post(path, { code, verifier });
+
+  it("counts the code exchange of a native social signup as part of the signup", async () => {
     await failNext("trial");
-    await signInNatively("/auth/social/handoff/exchange/");
+    await exchange(await startNatively(), "/auth/social/handoff/exchange/");
     await expectWaiting();
     expect(await trials()).toEqual([]);
 
-    await signInNatively("/auth/social/handoff/exchange");
+    await exchange(await startNatively());
     await expectComplete();
   });
 
-  it.each([true, false, "user_0000000000000000"])("ignores a mark of %s that the caller sends at signup", async (sent) => {
-    const profile = { nucleus: { [MARK]: sent } };
+  it("retries at the next native sign-in when the code of the signup was never exchanged", async () => {
+    await failNext("trial");
+    await startNatively();
+    await expectWaiting();
+
+    await exchange(await startNatively());
+    await expectComplete();
+  });
+
+  it("keeps waiting when the code of the signup is exchanged after another sign-in", async () => {
+    await failNext("trial");
+    const signupCode = await startNatively();
+    const signInCode = await startNatively();
+    await failNext("trial");
+    await exchange(signInCode);
+    await exchange(signupCode);
+    await expectWaiting();
+    expect(await trials()).toEqual([]);
+
+    await exchange(await startNatively());
+    await expectComplete();
+  });
+
+  it("keeps waiting when a signed-in user sets a password, and retries at the next sign-in", async () => {
+    await failNext("trial");
+    const { handoff } = await exchange(await startNatively()) as unknown as { handoff: { token: string } };
+    const { primaryEmail } = await user();
+    const credentials = { email: primaryEmail, password, sessionMode: "bearer" };
+    await post("/auth/sign-up/password", credentials, handoff.token);
+    await expectWaiting();
+    expect(await trials()).toEqual([]);
+
+    await post("/auth/sign-in/password", credentials);
+    await expectComplete();
+  });
+
+  it("does not bring the mark back when bootstrap runs while a sign-in takes it away", async () => {
+    const { token } = await signUpWaiting();
+    const transaction = harness.database.transaction.bind(harness.database);
+    vi.spyOn(harness.database, "transaction").mockImplementationOnce(async (callback) => {
+      await signIn();
+      return transaction(callback);
+    });
+    await post("/auth/nucleus/bootstrap", {}, token);
+    await expectComplete();
+  });
+
+  it.each([true, false, { userId: "user_0000000000000000" }])("ignores a mark of %j that the caller sends at signup", async (sent) => {
+    const profile = { [MARK]: sent };
     await failNext("trial");
     await signUp(profile);
     await expectWaiting();
@@ -305,8 +355,8 @@ describe("signup benefits retry", () => {
 
   it("writes no mark and nothing at a sign-in where billing is switched off", async () => {
     await restart("off");
-    await signUp({ nucleus: { [MARK]: true } });
-    expect((await user()).metadata.nucleus).not.toHaveProperty(MARK);
+    await signUp({ [MARK]: true });
+    expect((await user()).metadata).not.toHaveProperty(MARK);
     await signIn();
     expect([await tiers(), await trials()]).toEqual([[], []]);
     expect(logError).not.toHaveBeenCalled();
