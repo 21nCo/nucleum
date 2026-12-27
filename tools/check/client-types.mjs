@@ -102,9 +102,11 @@ export function readCheckerResult({
     throw new Error(`svelte-check did not finish (${ending}): ${detail}`);
   }
   const [files, errorCount, warnings] = completed.slice(1).map(Number);
-  const errors = records
+  const diagnostics = records
     .filter((record) => record.startsWith("{"))
-    .map((record) => JSON.parse(record))
+    .map((record) => JSON.parse(record));
+  const warningRecords = diagnostics.filter(({ type }) => type === "WARNING");
+  const errors = diagnostics
     .filter(({ type }) => type === "ERROR")
     .map((record) => ({
       ...record,
@@ -112,9 +114,13 @@ export function readCheckerResult({
     }));
   assertLoggedErrorsAreReported(loggedErrors, errors, ending);
   if (files === 0) throw new Error("svelte-check checked no files");
-  if (errors.length !== errorCount || status !== (errorCount > 0 ? 1 : 0)) {
+  if (
+    errors.length !== errorCount ||
+    warningRecords.length !== warnings ||
+    status !== (errorCount > 0 ? 1 : 0)
+  ) {
     throw new Error(
-      `svelte-check gave an inconsistent result (${ending}): ${errors.length} error records, ${errorCount} errors in its total`
+      `svelte-check gave an inconsistent result (${ending}): ${errors.length} error records, ${errorCount} errors in its total, ${warningRecords.length} warning records, ${warnings} warnings in its total`
     );
   }
   const folders = new Map();

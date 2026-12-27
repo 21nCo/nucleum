@@ -167,6 +167,20 @@ test("script and style syntax errors are counted with the other errors", (contex
   );
 });
 
+test("warnings are counted and are no failure", (context) => {
+  const workspace = makeWorkspace(context, {
+    "tsconfig.json": JSON.stringify({
+      extends: clientConfig,
+      compilerOptions: { types: [], paths: {} },
+      include: ["**/*.svelte"]
+    }),
+    "alpha/Image.svelte": '<img src="example.png" />\n'
+  });
+  const { errors, warnings } = checkClientTypes({ workspace });
+  assert.deepEqual(errors, []);
+  assert.equal(warnings, 1);
+});
+
 test("a Sass deprecation warning does not stop the report", (context) => {
   const workspace = makeWorkspace(context, {
     "svelte.config.mjs": clientSvelteConfig,
@@ -382,6 +396,11 @@ for (const [name, source, expected] of [
     "loses error records",
     'console.log("1 COMPLETED 5 FILES 2 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS"); process.exitCode = 1;',
     /0 error records, 2 errors/
+  ],
+  [
+    "loses warning records",
+    'console.log("1 COMPLETED 5 FILES 0 ERRORS 2 WARNINGS 1 FILES_WITH_PROBLEMS");',
+    /0 warning records, 2 warnings/
   ],
   [
     "checks no files",
