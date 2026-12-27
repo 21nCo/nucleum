@@ -31,7 +31,12 @@ import {
   identityKeyForUserId,
   resolveAccountCredentialPlacementIndexId
 } from "./lookup/placements.js";
-import { bindSignupMarks, trackSignupMarks, type NucleusLifecycleRuntimeConfig } from "./plugins/nucleus-lifecycle.js";
+import {
+  trackSignupRequests,
+  withSignupMarks,
+  type NucleusLifecycleRuntimeConfig,
+  type SignupMarksInput
+} from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
 
@@ -96,7 +101,7 @@ export interface CreateAccountAuthInput {
   /** Gives a new user the signup trial and discount; without it, neither is given. */
   grantSignupBenefits?: NucleusLifecycleRuntimeConfig["grantSignupBenefits"];
   /** Whether billing is switched on, so that a new user waits for the signup benefits. */
-  isBillingEnabled?: NucleusLifecycleRuntimeConfig["isBillingEnabled"];
+  isBillingEnabled?: SignupMarksInput["isBillingEnabled"];
 }
 
 /**
@@ -164,7 +169,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
     observability: input.observability
   };
   const server = accountAuthfn(regions).createServer({
-    database: bindSignupMarks(input.database),
+    database: withSignupMarks(input.database, input),
     stores: input.stores,
     rateLimit:
       input.rateLimit ??
@@ -197,16 +202,13 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,
         encryptionKeyResolver: input.twoFactorKeyResolver
       },
-      nucleusLifecycle: {
-        grantSignupBenefits: input.grantSignupBenefits,
-        isBillingEnabled: input.isBillingEnabled
-      },
+      nucleusLifecycle: { grantSignupBenefits: input.grantSignupBenefits },
       ...(placementDirectory
         ? { nucleusPlacements: { directory: placementDirectory, regionId: input.regionId } }
         : {})
     }
   });
-  trackSignupMarks(server.router, { database: input.database, namespace: resolveAccountAuthNamespace() });
+  trackSignupRequests(server.router);
   return server;
 }
 
