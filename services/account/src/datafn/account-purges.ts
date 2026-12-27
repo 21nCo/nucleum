@@ -2,6 +2,7 @@ import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
 import { DISCOUNT_TIER_MODEL, DISCOUNT_TIER_TABLE } from '../billing/eligibility/discount-tiers.schema.js';
 import type { AccountOwnedFiles } from '../files/server.js';
+import { deleteAccountDiagnosticReports } from '../support/diagnostic-report-store.js';
 import type { SyncServer } from './server.js';
 import {
   deleteOwnedFile,
@@ -41,7 +42,7 @@ export interface AccountPurgeFiles {
 
 /** Dependencies of the account purge queue. */
 export interface CreateAccountPurgesInput {
-  /** Unscoped regional sync database holding the purge and file-deletion tables. */
+  /** Unscoped regional sync database holding the purge, file-deletion and diagnostic report tables. */
   database: () => Promise<Adapter>;
   /** Regional account database, whose discount tier row of the account a purge deletes. */
   accountDatabase?: Adapter;
@@ -73,7 +74,7 @@ export interface CreateAccountPurgesInput {
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
  * completed upload sessions, clears its pending file deletions, deletes its
- * discount tier and tombstones its identity placement. It is
+ * diagnostic reports and discount tier and tombstones its identity placement. It is
  * finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
@@ -224,6 +225,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         model: FILE_DELETIONS_MODEL,
         where: [{ field: 'principalId', operator: 'eq', value: principalId }]
       });
+      await deleteAccountDiagnosticReports(database, principalId);
       if (input.accountDatabase) await deleteDiscountTier(input.accountDatabase, principalId);
       if (placement[0].status === 'rejected') throw placement[0].reason;
       await settleClaimed(database, claimed);

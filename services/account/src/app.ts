@@ -187,8 +187,9 @@ export interface AccountServices {
   drainFileDeletionEvents: () => Promise<void>;
   /**
    * Runs the due purges of deleted accounts in this region: their DataFn
-   * data, change log and search entries, and their FileFn files. Account
-   * deletion records each purge first; the hourly cron calls this.
+   * data, change log and search entries, their FileFn files and their
+   * diagnostic reports. Account deletion records each purge first; the hourly
+   * cron calls this.
    */
   runAccountPurges: (options?: { limit?: number }) => Promise<AccountPurgeRunResult>;
   /**

@@ -32,6 +32,10 @@ import { createAccountCloudflareLookupStore } from "./lookup/cloudflare-do.js";
 import { createLogger } from "./logging.js";
 import { createAccountObservability as createObservability } from "./observability/events.js";
 import { createAccountCloudflareRuntimeStores } from "./runtime-stores.js";
+import {
+  createDiagnosticReportStore,
+  runScheduledDiagnosticReportCleanup
+} from "./support/diagnostic-report-store.js";
 import type {
   AccountWorkerEnv,
   CloudflareSecretsStoreBinding
@@ -109,9 +113,9 @@ export default {
 
   /**
    * Hourly cron, in every `fileProcessingMode`: upload and deletion upkeep,
-   * then the purges of deleted accounts, then in `commit` deletion mode the
-   * drain and count of pending file deletion events; each is attempted even
-   * when another fails.
+   * then the purges of deleted accounts, then the removal of expired
+   * diagnostic reports, then in `commit` deletion mode the drain and count of
+   * pending file deletion events; each is attempted even when another fails.
    */
   async scheduled(
     _controller: ScheduledController,
@@ -124,6 +128,13 @@ export default {
       for (const task of [runScheduledFileCleanup, runScheduledAccountPurges]) {
         try {
           await task(scope.services, scope.logger);
+        } catch (error) {
+          failures.push(error);
+        }
+      }
+      if (scope.diagnosticReports) {
+        try {
+          await runScheduledDiagnosticReportCleanup(scope.diagnosticReports, scope.logger);
         } catch (error) {
           failures.push(error);
         }
@@ -155,7 +166,8 @@ export default {
 /**
  * Builds the account services for one Worker invocation (a request or a
  * scheduled event) and returns them with the close that releases their
- * resources once deferred FileFn work settles.
+ * resources once deferred FileFn work settles. Diagnostic reports have a store
+ * only where the environment names a sync database to keep them in.
  */
 async function openWorkerScope(
   env: AccountWorkerEnv,
@@ -189,6 +201,9 @@ async function openWorkerScope(
     syncDatabase ??= createCloudflareSyncDatabase(env);
     return syncDatabase.adapter;
   };
+  const diagnosticReports = env.SYNC_DB || env.DATAFN_DATABASE_URL
+    ? createDiagnosticReportStore(openSyncDatabase)
+    : undefined;
   let fileDatabase: AccountFileDatabase | undefined;
   const fileDeferredWork = createFileDeferredWork(ctx, (error) => {
     logger.error("nucleus account deferred file work failed", { error });
@@ -207,6 +222,7 @@ async function openWorkerScope(
     infra: {
       database: database.adapter,
       syncDatabase: openSyncDatabase,
+      diagnosticReports,
       syncKvIdentity,
       stores: createAccountCloudflareRuntimeStores(env),
       logger,
@@ -268,6 +284,7 @@ async function openWorkerScope(
     services,
     logger,
     syncDatabase: openSyncDatabase,
+    diagnosticReports,
     close: () =>
       closeAfterDeferredWork({
         ctx,

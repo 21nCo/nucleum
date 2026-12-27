@@ -216,7 +216,8 @@ as `node-inline-processing-native-codecs` in TIDY-552.
 
 An hourly cron (`0 * * * *`) runs in every mode: it deletes upload sessions
 that expired before completing, retries FileFn deletions still owed for
-permanently deleted `file` records, and runs the purges of deleted accounts.
+permanently deleted `file` records, runs the purges of deleted accounts, and
+removes diagnostic reports received more than 90 days ago.
 
 `FILEFN_DELETION_MODE` selects how a permanently deleted `file` record
 schedules its FileFn deletion. `request` (the default) records it in

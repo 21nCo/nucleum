@@ -305,7 +305,10 @@ function hasCookieNamed(request: Request, name: string): boolean {
   return header.split(";").some((part) => part.split("=")[0]?.trim() === name);
 }
 
-/** Returns the checked fields, or null for malformed JSON, an unknown field or a wrong value. */
+/**
+ * Returns the checked fields, or null for malformed JSON, an unknown field or a
+ * wrong value. A NUL character is one, because PostgreSQL text cannot hold it.
+ */
 function parseSubmission(body: string): DiagnosticSubmission | null {
   let value: unknown;
   try {
@@ -316,6 +319,7 @@ function parseSubmission(body: string): DiagnosticSubmission | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const fields = value as Record<string, unknown>;
   if (Object.keys(fields).some((name) => !KNOWN_FIELDS.has(name))) return null;
+  if (Object.values(fields).some((field) => typeof field === "string" && field.includes("\0"))) return null;
 
   const { report, product, environment, appVersion, note = "" } = fields;
   if (!isFilled(report)) return null;
