@@ -25,7 +25,6 @@
     placeholder = undefined,
     label = undefined,
     ariaLabel = undefined,
-    combobox = undefined,
     style = InputStyle.BORDERED,
     size = Size.md,
     parentBackgroundIndex = 1,
@@ -74,11 +73,6 @@
     label?: InputLabel | undefined;
     /** Accessible name of the input when no visible label names it. */
     ariaLabel?: string | undefined;
-    /**
-     * Makes a text field the combobox of an open list of choices: `listId` is
-     * the list's element id and `activeId` that of its highlighted choice.
-     */
-    combobox?: { listId: string; activeId?: string | undefined } | undefined;
     style?: InputStyle;
     size?: Size;
     parentBackgroundIndex?: number;
@@ -575,12 +569,7 @@
             emitInputChange();
           }}
           {placeholder}
-          aria-label={ariaLabel}
-          role={combobox ? "combobox" : undefined}
-          aria-expanded={combobox ? "true" : undefined}
-          aria-autocomplete={combobox ? "list" : undefined}
-          aria-controls={combobox?.listId}
-          aria-activedescendant={combobox?.activeId}
+        aria-label={ariaLabel}
           disabled={isDisabled}
           readonly={isReadOnly}
           bind:this={inputRef}

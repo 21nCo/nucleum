@@ -3,8 +3,7 @@
   import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
-  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
-  import { InputStyle } from "@21n/ui/elements/input/input.type";
+  import TextSearchInput from "@21n/ui/compositions/search/TextSearchInput.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -66,7 +65,7 @@
   let isLoading = $state(false);
   let isBusy = $state(false);
   let activeIndex = $state(0);
-  let input = $state<TextInput | undefined>();
+  let input = $state<TextSearchInput | undefined>();
   let addButton = $state<HTMLButtonElement | undefined>();
   /** Id of the choices list; each choice's id adds its index. */
   const listId = `resource-identity-list-${generateSimpleRandomId()}`;
@@ -232,7 +231,7 @@
     else if (choices.createLabel) void create(choices.createLabel);
   }
 
-  function onKeydown({ detail: event }: CustomEvent<KeyboardEvent>) {
+  function onKeydown(event: KeyboardEvent) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       activeIndex = (activeIndex + 1) % Math.max(rowCount, 1);
@@ -277,21 +276,20 @@
   {#if isAdding}
     <div class="flex items-center gap-2 px-2 h-9 rounded-lg bg-bgs2">
       <Icon icon="search" size={Size.sm} class="shrink-0 text-fgs3" />
-      <div class="flex-1 min-w-0 text-fgs1 [&_input]:placeholder:text-fgs3">
-        <TextInput
+      <div class="flex-1 min-w-0">
+        <TextSearchInput
           bind:this={input}
           bind:value={query}
-          style={InputStyle.PLAIN}
+          isFieldOnly={true}
           placeholder="Find or create a collection"
           ariaLabel="Find or create a collection"
           combobox={{
             listId,
             activeId: rowCount > 0 ? `${listId}-${activeIndex}` : undefined
           }}
-          isPreventKeyboardToolbar={true}
           testId="resource-identity-search"
           {onKeydown}
-          onInput={() => (activeIndex = 0)}
+          onChange={() => (activeIndex = 0)}
         />
       </div>
     </div>

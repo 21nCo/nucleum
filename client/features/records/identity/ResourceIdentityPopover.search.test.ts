@@ -190,6 +190,25 @@ describe("ResourceIdentityPopover collection search", () => {
     );
   });
 
+  it("focuses the collection combobox outside any interactive trigger", async () => {
+    const view = await openSearch("Old team");
+    const field = view.getByRole("combobox", {
+      name: "Find or create a collection"
+    });
+    expect(document.activeElement).toBe(field);
+    expect(field.parentElement?.closest("button, [role='button']")).toBeNull();
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(field.getAttribute("aria-autocomplete")).toBe("list");
+  });
+
+  it("puts the placeholder color token on the collection search input", async () => {
+    const view = await openSearch("");
+    const field = view.getByRole("combobox", {
+      name: "Find or create a collection"
+    });
+    expect(field.classList.contains("placeholder:text-fgs3")).toBe(true);
+  });
+
   it("offers no Create for a name too many collections contain, and asks for more of it", async () => {
     const { CollectionNameUndecidedError } = await import(
       "@nucleum/features/records/identity/identity-collections"
