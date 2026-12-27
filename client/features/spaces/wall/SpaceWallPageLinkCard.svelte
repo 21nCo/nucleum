@@ -51,11 +51,11 @@
       }
     )}
     aria-disabled={status ? "true" : undefined}
-    {@attach status &&
-      fromAction(tooltip, () => ({
-        text: status.text,
-        direction: Placement.Bottom
-      }))}
+    {@attach fromAction(tooltip, () => ({
+      text: status?.text,
+      disabled: !status,
+      direction: Placement.Bottom
+    }))}
     onclick={open}
   >
     <span

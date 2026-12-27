@@ -51,6 +51,7 @@
     testId = undefined,
     isDisabled = false,
     isReadOnly = false,
+    isPlainContainer = false,
     children = undefined,
     onBlur = undefined,
     onCancel = undefined,
@@ -103,6 +104,8 @@
     testId?: string | undefined;
     isDisabled?: boolean;
     isReadOnly?: boolean;
+    /** Draws the field without the popover trigger button around the text box. */
+    isPlainContainer?: boolean;
     children?: Snippet | undefined;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onCancel?:
@@ -133,6 +136,7 @@
   let inputRef = $state<any>();
   let isValidLink = $state(false);
   let onBlurCallback = onBlur;
+  let isCompositionKey = false;
 
   $effect(() => {
     onBlurCallback = onBlur;
@@ -234,6 +238,7 @@
   }
 
   function emitKeyDown(event: KeyboardEvent) {
+    isCompositionKey = event.isComposing || event.keyCode === 229;
     const keydownEvent = new CustomEvent<KeyboardEventDetail>("keydown", {
       detail: createKeyboardEventDetail(event)
     });
@@ -285,6 +290,11 @@
     }
   }
 
+  /**
+   * Escape leaves the field, unless an input method took the key to close its
+   * suggestions; its key up can arrive after the composition has ended, so
+   * the key down decides.
+   */
   function handleKeyUp(event: KeyboardEvent) {
     if (event.key === "Enter") {
       const enterEvent = new CustomEvent<{ value: any; event: KeyboardEvent }>(
@@ -294,7 +304,7 @@
       if (typeof onEnter === "function") {
         onEnter(enterEvent);
       }
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && !isCompositionKey) {
       inputRef?.blur();
       emitBlur();
     }
@@ -391,6 +401,7 @@
     {isCell}
     {cellEdges}
     {width}
+    {isPlainContainer}
     size={fieldSize === Size.xs || fieldSize === Size.sm ? Size.sm : Size.md}
     class={cn(resolvedHeight, { "!rounded-full": isRounded })}
   >

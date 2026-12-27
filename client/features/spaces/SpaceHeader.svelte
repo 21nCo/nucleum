@@ -10,6 +10,7 @@
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
   import { tooltip } from "@21n/ui/actions/popover.action";
   import { Placement } from "@21n/ui/elements/direction.enum";
+  import { elementControlShape } from "@21n/ui/environment/control-shape";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { SpaceView } from "@nucleum/features/spaces/space.type";
@@ -62,6 +63,10 @@
   );
   const editedSpace = $derived($editedStore);
   const title = $derived(space?.label || "Untitled space");
+  /** The framed app styles draw the side nav one shade above the page. */
+  const parentBgIndex = $derived(
+    view === SpaceView.SIDENAV && $elementControlShape.isFramed ? 2 : 1
+  );
   const isEditMode = $derived(Boolean(space?.isInEditMode));
   const isTitleEditing = $derived(Boolean(editedSpace?.isTitleEditing));
   const isFocusedTitleEditing = $derived(
@@ -112,6 +117,7 @@
     if (trimmed !== (get(target)?.label ?? "")) target.updateLabel(trimmed);
   }
 
+  /** Saves as the field loses focus, before the press that took it acts. */
   function saveTitle() {
     if (!isTitleEditing) return;
     commitDraft(editedStore);
@@ -139,6 +145,7 @@
       size={Size.sm}
       style={ButtonStyle.GHOST}
       isSquare={true}
+      {parentBgIndex}
       tooltip="Edit items"
       ariaLabel="Edit items"
       testId="space-edit"
@@ -159,6 +166,7 @@
           size={Size.sm}
           style={ButtonStyle.GHOST}
           isSquare={true}
+          {parentBgIndex}
           ariaLabel={`Back to ${parentLabel || "Untitled space"}`}
           tooltip={`Back to ${parentLabel || "Untitled space"}`}
           testId="space-back"
@@ -201,7 +209,10 @@
         <AvatarRenderer avatar={space.avatar} size={Size.md} />
       {/if}
       {#if isTitleEditing}
-        <div class="flex-1 min-w-0 text-h4 font-semibold">
+        <div
+          class="flex-1 min-w-0 text-h4 font-semibold"
+          onfocusout={saveTitle}
+        >
           <TextInput
             bind:this={titleInput}
             bind:value={draftTitle}
@@ -210,8 +221,8 @@
             ariaLabel="Space name"
             testId="space-title-input"
             isPreventKeyboardToolbar={true}
+            isPlainContainer={true}
             onKeydown={onTitleKeydown}
-            onBlur={saveTitle}
           />
         </div>
       {:else}
@@ -261,6 +272,7 @@
         size={Size.sm}
         style={ButtonStyle.GHOST}
         isSquare={true}
+        {parentBgIndex}
         ariaPressed={isPinned}
         ariaLabel="Pin to app menu"
         tooltip={isPinned ? "Unpin from app menu" : "Pin to app menu"}

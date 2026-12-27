@@ -3,9 +3,14 @@ import { writable } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Product } from "@nucleum/client/config/product.type";
 import SpaceHeader from "@nucleum/features/spaces/SpaceHeader.svelte";
+import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
 import { SpaceNavItemType, SpaceView } from "@nucleum/features/spaces/space.type";
 import type { ActiveSpaceStore } from "@nucleum/features/spaces/space.store";
-import { navFor } from "@nucleum/features/spaces/space-nav-item.test.setup";
+import {
+  item,
+  navFor,
+  pageId
+} from "@nucleum/features/spaces/space-nav-item.test.setup";
 import SpaceWallGroup from "@nucleum/features/spaces/wall/SpaceWallGroup.svelte";
 
 vi.hoisted(() => {
@@ -16,6 +21,11 @@ vi.hoisted(() => {
     removeEventListener: () => {}
   })) as unknown as typeof window.matchMedia;
 });
+vi.mock("@nucleum/datafn/datafn.store", async () =>
+  (
+    await import("@nucleum/features/spaces/space-nav-item.test.setup")
+  ).createSpaceNavItemDatafnStub()
+);
 vi.mock("@nucleum/features/spaces/wall/SpaceWallGrid.svelte", () => ({
   default: () => {}
 }));
@@ -100,12 +110,30 @@ describe.each([
     expect(save.mock.lastCall?.at(-1)).toBe("New");
   });
 
-  it("saves when the field loses focus", async () => {
+  it("saves as the field loses focus, before the press that took it acts", async () => {
     const { input, save } = await open();
     await fireEvent.input(input, { target: { value: "New" } });
-    await fireEvent.blur(input);
-    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    input.blur();
+    expect(save).toHaveBeenCalledOnce();
     expect(save.mock.lastCall?.at(-1)).toBe("New");
+  });
+
+  it("stays open and unsaved when Escape belongs to an input method", async () => {
+    const { input, save } = await open();
+    await fireEvent.input(input, { target: { value: "New" } });
+    await fireEvent.keyDown(input, { key: "Escape", keyCode: 229 });
+    await fireEvent.keyUp(input, { key: "Escape", keyCode: 27 });
+    expect(document.activeElement).toBe(input);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the focus when its border or padding is pressed", async () => {
+    const { input, save } = await open();
+    expect(input.closest("button")).toBeNull();
+    const isDefaultKept = await fireEvent.mouseDown(input.parentElement!);
+    expect(isDefaultKept).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
@@ -134,4 +162,21 @@ it("describes what choosing a wall section title does", () => {
     description: "Adding new items here"
   });
   expect(title).toBeTruthy();
+});
+
+it("drops the status hint of a mounted row once the status clears", async () => {
+  delete (window as unknown as Record<string, unknown>).ontouchstart;
+  const nav = navFor(Product.NUCLEUM);
+  const target = nav.targets[pageId];
+  const withTarget = (patch: Record<string, unknown>) => ({
+    item,
+    nav: { ...nav, targets: { [pageId]: { ...target, ...patch } } }
+  });
+  const view = render(SpaceNavItem, { props: withTarget({ trashedAt: 1 }) });
+  const row = view.container.querySelector('[data-role="space-item-main"]')!;
+  await fireEvent.mouseEnter(row);
+  expect(document.querySelector(".tooltip")?.textContent).toContain("In trash");
+  await view.rerender(withTarget({ trashedAt: undefined }));
+  expect(view.queryByText("In trash")).toBeNull();
+  expect(document.querySelector(".tooltip")).toBeNull();
 });

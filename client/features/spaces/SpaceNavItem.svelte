@@ -7,6 +7,7 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
+  import { elementControlShape } from "@21n/ui/environment/control-shape";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -91,6 +92,10 @@
   const isActive = $derived(nav.activeItemId === item.id);
   const isAddTarget = $derived(
     nav.isEditMode && isSection && nav.targetSectionId === item.id
+  );
+  /** Shade of the row: the side nav's own, or one up while it is marked. */
+  const parentBgIndex = $derived(
+    ($elementControlShape.isFramed ? 2 : 1) + (isActive || isAddTarget ? 1 : 0)
   );
   const label = $derived(
     isDivider
@@ -316,7 +321,7 @@
         size={Size.xs}
         style={ButtonStyle.GHOST}
         isSquare={true}
-        parentBgIndex={2}
+        {parentBgIndex}
         ariaLabel={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
         ariaExpanded={isExpanded}
         onclick={() => nav.onToggle(item.id, isSection)}
@@ -368,11 +373,11 @@
         data-role="space-item-main"
         aria-current={isActive ? "true" : undefined}
         aria-disabled={isUnavailable ? "true" : undefined}
-        {@attach status &&
-          fromAction(tooltip, () => ({
-            text: status.text,
-            direction: Placement.Bottom
-          }))}
+        {@attach fromAction(tooltip, () => ({
+          text: status?.text,
+          disabled: !status,
+          direction: Placement.Bottom
+        }))}
         onclick={activate}
         ondblclick={() => {
           if (isSection) nav.onStartEdit(item.id);

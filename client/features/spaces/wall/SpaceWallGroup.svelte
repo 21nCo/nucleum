@@ -56,6 +56,7 @@
     }
   });
 
+  /** Saves as the field loses focus, before the press that took it acts. */
   function saveLabel() {
     if (!isEditing) return;
     const trimmed = editLabel.trim();
@@ -96,15 +97,15 @@
       <AvatarRenderer avatar={section.avatar} size={Size.sm} />
     {/if}
     {#if isEditing}
-      <div class="flex-1 min-w-0 max-w-sm">
+      <div class="flex-1 min-w-0 max-w-sm" onfocusout={saveLabel}>
         <TextInput
           bind:this={renameInput}
           bind:value={editLabel}
           fieldSize={Size.sm}
           ariaLabel="Section name"
           isPreventKeyboardToolbar={true}
+          isPlainContainer={true}
           onKeydown={onRenameKeydown}
-          onBlur={saveLabel}
         />
       </div>
     {:else if wall.isEditMode}
@@ -152,6 +153,7 @@
           size={Size.sm}
           style={ButtonStyle.GHOST}
           isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
           tooltip="Add section inside"
           ariaLabel={`Add section inside ${label}`}
           onclick={() => wall.onAddSection(section.id)}
@@ -161,6 +163,7 @@
           size={Size.sm}
           style={ButtonStyle.GHOST}
           isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
           tooltip="Rename"
           ariaLabel={`Rename ${label}`}
           onclick={() => wall.onStartEdit(section.id)}
@@ -169,6 +172,7 @@
           size={Size.sm}
           style={ButtonStyle.GHOST}
           isSquare={true}
+          parentBgIndex={isAddTarget ? 2 : 1}
           tooltip="Delete section"
           ariaLabel={`Delete ${label}`}
           onclick={() => wall.onDelete(section, label)}

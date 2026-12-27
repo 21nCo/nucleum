@@ -28,6 +28,7 @@
     items,
     targetSection = undefined,
     hint,
+    parentBgIndex = 1,
     class: className = undefined,
     onClearTarget,
     onSelect,
@@ -43,6 +44,8 @@
     /** Section that picked records and new sections go into; the root when absent. */
     targetSection?: ISpaceNavItem;
     hint: string;
+    /** Shade of the surface the panel sits on. */
+    parentBgIndex?: number;
     class?: string;
     onClearTarget: () => void;
     /** Receives the picked record and the section it was picked for. */
@@ -149,6 +152,7 @@
         size={Size.xs}
         style={ButtonStyle.GHOST}
         isSquare={true}
+        {parentBgIndex}
         ariaLabel="Add to the top level instead"
         onclick={onClearTarget}
       />

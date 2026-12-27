@@ -120,6 +120,14 @@ describe("shared/utils/browser-platform", () => {
     expect(detectTouchDevice()).toBe(true);
   });
 
+  it("reports no touch device where media queries are missing", () => {
+    Object.defineProperty(window, "matchMedia", {
+      value: undefined,
+      configurable: true
+    });
+    expect(detectTouchDevice()).toBe(false);
+  });
+
   it("retrieves device info", async () => {
     const info = await getDeviceInfo();
     expect(info).toHaveProperty("platform");
