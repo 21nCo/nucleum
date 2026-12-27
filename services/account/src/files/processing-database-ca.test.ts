@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createSecureContext, TLSSocket } from 'node:tls';
 import { fileURLToPath } from 'node:url';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openFileFnDatabase } from '../../../file-processing/src/postgres.mjs';
 import * as filefnSchema from '../db/generated/filefn/filefn-schema.js';
 import { findDocker, run, startDisposablePostgres, waitUntil, type DisposablePostgres } from '../testing/disposable-postgres.js';
@@ -144,6 +144,23 @@ describe('pinned database authority: TLS handshake', () => {
     }
   );
 
+  describe('without a pinned authority', () => {
+    beforeEach(() => vi.stubEnv('NODE_TLS_REJECT_UNAUTHORIZED', '0'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each([
+      ['removes sslrootcert=system from', 'sslrootcert=system', false],
+      ['keeps a certificate file, which postgres.js never loads, in', 'sslmode=verify-full&sslrootcert=/etc/ca.pem', true]
+    ])('%s the startup message', async (_label, query, kept) => {
+      const server = await startHandshakeServer(certificates.localhost);
+      const error = await readFiles(server.url.replace('sslmode=disable', query)).catch(reasons);
+      await server.close();
+      expect(error).toContain(REACHED);
+      expect(server.sessions).toEqual(['tls']);
+      expect(server.startups[0].includes('sslrootcert')).toBe(kept);
+    });
+  });
+
   it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
     const server = await startHandshakeServer(certificate ? certificates[certificate] : null);
     const error = await readFiles(server.url, authority).catch(reasons);
@@ -200,8 +217,10 @@ describe.skipIf(!dockerRuns)('pinned database authority: PostgreSQL in Docker', 
     30_000
   );
 
-  it('reads the files table over loopback without a pinned authority when the URL names a certificate file', async () => {
-    expect(await readFiles(`${postgres.url('postgres')}?sslrootcert=/etc/ca.pem`)).toEqual([]);
+  it('refuses a URL that names a certificate file without a pinned authority', async () => {
+    expect(await readFiles(`${postgres.url('postgres')}?sslrootcert=/etc/ca.pem`).catch(reasons)).toMatch(
+      /unrecognized configuration parameter "sslrootcert"/
+    );
   }, 30_000);
 
   it.each(REFUSED)('refuses %s', async (_label, certificate, authority, reason) => {
