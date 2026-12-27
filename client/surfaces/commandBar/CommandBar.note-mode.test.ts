@@ -264,6 +264,34 @@ describe("super bar quick notes", () => {
   });
 
   it.each([
+    { bar: "closes a newly opened bar in Search", scope: "search", typed: "", isShow: false },
+    { bar: "closes a newly opened bar with a query", scope: "all", typed: "milk", isShow: false },
+    { bar: "keeps a newly opened bar that holds a draft", scope: "all", typed: "`Feed cat", isShow: true },
+    { bar: "needs no open bar", scope: undefined, typed: "", isShow: false }
+  ])("opens a note saved by a bar that is gone and $bar", async ({ scope, typed, isShow }) => {
+    const open = vi.spyOn(navigation, "openResource").mockImplementation(() => {});
+    save.mockResolvedValueOnce(noteId);
+    const { input } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(screen.queryByTestId("command-bar-input")).toBeNull());
+    expect(get(toasts)).toHaveLength(1);
+    const [{ callback }] = get(toasts);
+    if (scope) {
+      modalEvent.notify({ path: Action.CMD, isShow: true, componentParams: { scope } });
+      const fresh = await screen.findByTestId<HTMLInputElement>("command-bar-input");
+      expect(fresh).not.toBe(input);
+      await fireEvent.input(fresh, { target: { value: typed } });
+    }
+    const hide = vi.spyOn(modalEvent, "hide");
+
+    callback?.();
+    expect(open).toHaveBeenCalledExactlyOnceWith(noteId, AccessMode.PAGE);
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow });
+    expect(hide).toHaveBeenCalledTimes(scope && !isShow ? 1 : 0);
+    if (isShow) expect(screen.getByTestId<HTMLInputElement>("command-bar-input").value).toBe("Feed cat");
+  });
+
+  it.each([
     { typed: "`Existing draft", clipboard: "Buy milk\r\nFeed cat" },
     { typed: "", clipboard: "`Buy milk\nFeed cat" }
   ])("uses the first line of a multiline note paste", async ({ typed, clipboard }) => {

@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** The super bar on screen, which can be a newer one than the bar that saved a note. */
+  let mountedBar: { close: () => void; isNoteMode: () => boolean } | undefined;
+</script>
+
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
@@ -146,11 +151,14 @@
       placeholder = defaultPlaceholder;
     }
   });
+  const thisBar = { close, isNoteMode: () => mode === "note" };
   onMount(() => {
+    mountedBar = thisBar;
     inputRef?.focus();
   });
   onDestroy(() => {
     isDestroyed = true;
+    if (mountedBar === thisBar) mountedBar = undefined;
   });
   let appliedCommand: string | undefined;
   $effect(() => {
@@ -255,11 +263,11 @@
   }
 
   /**
-   * Opens a saved note from its toast. A bar that Search kept open closes first,
-   * so it does not cover the note; one that holds a new note draft stays.
+   * Opens a saved note from its toast. The bar on screen closes first, so it does
+   * not cover the note; one that holds a new note draft stays.
    */
   function openSavedNote(id: string) {
-    if (!isDestroyed && mode !== "note") close();
+    if (mountedBar && !mountedBar.isNoteMode()) mountedBar.close();
     navigation.openResource(id, AccessMode.PAGE);
   }
 

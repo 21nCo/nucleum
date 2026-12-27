@@ -12,6 +12,7 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
   import { tick } from "svelte";
 
   let {
@@ -60,6 +61,13 @@
     tick().then(syncFocus);
   });
 
+  /** Leaves a plain Space or Enter to the focused action, which app shortcuts would otherwise take. */
+  function keepActivationKey(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === " " || event.key === KeyboardKey.ENTER)
+      event.stopPropagation();
+  }
+
   function toggleList() {
     if ($toasts.length > 1) isListOpen = !isListOpen;
   }
@@ -74,14 +82,16 @@
 
 {#snippet toastAction(toast: Toast, style = ButtonStyle.DEFAULT)}
   {#if toast.actionText && toast.callback}
-    <Button
-      label={toast.actionText}
-      onclick={toast.callback}
-      size={Size.xs}
-      isPreventMinWidth={true}
-      {style}
-      class="self-center shrink-0"
-    />
+    <div class="contents" role="presentation" onkeydown={keepActivationKey}>
+      <Button
+        label={toast.actionText}
+        onclick={toast.callback}
+        size={Size.xs}
+        isPreventMinWidth={true}
+        {style}
+        class="self-center shrink-0"
+      />
+    </div>
   {/if}
 {/snippet}
 
