@@ -122,6 +122,7 @@
             <SwitchInput
               label={{ label: resource.name }}
               isExpanded={true}
+              isStandalone={true}
               checked={resource.isPinned}
               size={Size.sm}
               onChange={(event) => {

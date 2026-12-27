@@ -5,6 +5,7 @@ import { navigatorSearch } from "@nucleum/shell/navigator/navigator-search";
 import NavigatorSearchInput from "./NavigatorSearchInput.svelte";
 
 vi.mock("@21n/ui/actions/popover.action", () => ({
+  popover: () => ({ update: () => undefined, destroy: () => undefined }),
   tooltip: () => ({ update: () => undefined, destroy: () => undefined })
 }));
 vi.mock("@nucleum/shell/navigation/navigation", () => ({

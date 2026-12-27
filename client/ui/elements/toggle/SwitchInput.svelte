@@ -14,6 +14,7 @@
     checked = $bindable(false),
     size = Size.md,
     isExpanded = false,
+    isStandalone = false,
     isDisabled = false,
     parentBgIndex = 1,
     onChange = undefined
@@ -23,6 +24,11 @@
     checked?: boolean;
     size?: Size;
     isExpanded?: boolean;
+    /**
+     * Keeps an expanded plain switch out of the input frame's trigger button,
+     * so that the switch is its row's only control and label.
+     */
+    isStandalone?: boolean;
     isDisabled?: boolean;
     parentBgIndex?: number;
     onChange?: ((event: CustomEvent<boolean>) => void) | undefined;
@@ -76,7 +82,7 @@
       isWrapText={isExpanded}
     />
   </button>
-{:else if style === InputStyle.PLAIN}
+{:else if isStandalone && style === InputStyle.PLAIN}
   <FormControlLabelWrapper props={resolvedLabel} isTextOnly={true}>
     <div
       class={cn("flex items-center gap-1 rounded-md", {

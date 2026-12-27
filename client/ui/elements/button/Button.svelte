@@ -51,6 +51,7 @@
     badge = undefined,
     isBoxed = false,
     isSquare = false,
+    isRound = false,
     onclick = undefined,
     onmousedown = undefined,
     children = undefined
@@ -96,6 +97,8 @@
     isBoxed?: boolean;
     /** As wide as tall, such as for an avatar or a single icon with content. */
     isSquare?: boolean;
+    /** A circle or pill in every app style, such as a floating control. */
+    isRound?: boolean;
     onclick?: MouseEventHandler<HTMLButtonElement> | undefined;
     onmousedown?: MouseEventHandler<HTMLButtonElement> | undefined;
     children?: Snippet | undefined;
@@ -202,7 +205,8 @@
       "h-6 w-6": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.xs,
       "h-8 w-8": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && size === Size.sm,
       "h-10 w-10": (isBoxed || isSquare) && !isCell && (isIconOnlyButton || isSquare) && (size === Size.md || size === Size.lg),
-      [$shape.radiusClass]: !isCell,
+      [$shape.radiusClass]: !isCell && !isRound,
+      "rounded-full": isRound,
       [bg(parentBgIndex)]:
         isHovering &&
         isIconOnlyButton &&

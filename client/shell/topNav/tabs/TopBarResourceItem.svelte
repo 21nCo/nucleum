@@ -1,7 +1,6 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { fromAction } from "svelte/attachments";
   import type { Snippet } from "svelte";
   import {
     isFullScreenPage,
@@ -28,10 +27,10 @@
   import { abg, cn } from "@21n/ui/environment/presentation";
   import { tabs } from "@nucleum/shell/topNav/tabs/tabs.store";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { rearrangeOnAxis } from "@21n/ui/actions/rearrange.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import context from "@nucleum/client/runtime/context.store";
   let {
     item,
@@ -218,22 +217,21 @@
             }
           )}
         >
-          <UnstyledButton
-            type="button"
-            onclick={(event) => {
-              event.stopPropagation();
-              tabs.remove(item);
-              if (isActive) {
-                navigation.goBack();
-              }
-            }}
-            {@attach fromAction(tooltip, () => ({
-              text: "Close"
-            }))}
-            class="h-full flex justify-center items-center pr-2"
-          >
-            <Icon icon="cross" size={Size.sm} class="stroke-fgs2" />
-          </UnstyledButton>
+          <div class="h-full" use:tooltip={{ text: "Close" }}>
+            <Button
+              style={ButtonStyle.PLAIN}
+              class="h-full pr-2"
+              onclick={(event) => {
+                event.stopPropagation();
+                tabs.remove(item);
+                if (isActive) {
+                  navigation.goBack();
+                }
+              }}
+            >
+              <Icon icon="cross" size={Size.sm} class="stroke-fgs2" />
+            </Button>
+          </div>
         </div>
       {/if}
     </div>

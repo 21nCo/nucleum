@@ -1,12 +1,12 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
-  import { fromAction } from "svelte/attachments";
   import { onMount, untrack } from "svelte";
   import { get } from "svelte/store";
   import { AccessMode } from "@nucleum/datafn/resource.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import TextSearchInput from "@21n/ui/compositions/search/TextSearchInput.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
@@ -48,17 +48,22 @@
       }}
     />
   </div>
-  <UnstyledButton
-    type="button"
-    aria-label="Close navigator"
-    data-testid="navigator-inline-close"
-    class="flex items-center justify-center h-6 w-6 shrink-0 rounded-full text-fgs3 hover:bg-bgs3 hover:text-fgs1 app-framed:h-8 app-framed:w-8 app-framed:rounded-[var(--app-control-radius)] app-framed:bg-bgs1 app-framed:hover:bg-bgs2"
-    {@attach fromAction(tooltip, () => ({ text: "Close (Esc)" }))}
-    onclick={() =>
-      navigation.toggleSearchParam([
-        resolveNavigatorLayer(new URL(window.location.href)) ?? AccessMode.PANEL
-      ])}
-  >
-    <Icon icon="cross" size={Size.xs} />
-  </UnstyledButton>
+  <div class="shrink-0" use:tooltip={{ text: "Close (Esc)" }}>
+    <Button
+      style={ButtonStyle.PLAIN}
+      size={Size.xs}
+      isSquare={true}
+      isRound={true}
+      ariaLabel="Close navigator"
+      testId="navigator-inline-close"
+      class="hover:bg-bgs3 app-framed:h-8 app-framed:w-8 app-framed:rounded-[var(--app-control-radius)] app-framed:bg-bgs1 app-framed:hover:bg-bgs2"
+      onclick={() =>
+        navigation.toggleSearchParam([
+          resolveNavigatorLayer(new URL(window.location.href)) ??
+            AccessMode.PANEL
+        ])}
+    >
+      <Icon icon="cross" size={Size.xs} />
+    </Button>
+  </div>
 </div>

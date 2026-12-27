@@ -10,6 +10,8 @@
   import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tick } from "svelte";
@@ -139,18 +141,20 @@
         </UnstyledButton>
       {/key}
       {#if isLatestDismissable}
-        <UnstyledButton
-          type="button"
+        <Button
+          style={ButtonStyle.PLAIN}
+          size={Size.xs}
+          isSquare={true}
           class={cn(
-            "flex items-center justify-center self-center w-6 h-6 shrink-0 rounded-md hover:bg-bgs3 transition-opacity",
+            "self-center hover:bg-bgs3 transition-opacity",
             { "opacity-0 focus-visible:opacity-100": !isEngaged }
           )}
-          aria-label="Dismiss notification"
-          data-testid="top-bar-toast-dismiss"
+          ariaLabel="Dismiss notification"
+          testId="top-bar-toast-dismiss"
           onclick={() => toasts.dismiss(latest.id)}
         >
           <Icon icon="cross" size={Size.xs} />
-        </UnstyledButton>
+        </Button>
       {/if}
     {/if}
   </div>
@@ -170,14 +174,14 @@
           class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
-          <UnstyledButton
-            type="button"
-            class="text-b3 text-fgs3 hover:text-fgs1 shrink-0"
-            aria-label="Dismiss notification"
+          <Button
+            style={ButtonStyle.PLAIN}
+            class="shrink-0"
+            ariaLabel="Dismiss notification"
             onclick={() => toasts.dismiss(toast.id)}
           >
-            Dismiss
-          </UnstyledButton>
+            <span class="text-b3 text-fgs3 hover:text-fgs1">Dismiss</span>
+          </Button>
         </div>
       {/each}
     </div>

@@ -6,13 +6,23 @@ import SwitchInput from "@21n/ui/elements/toggle/SwitchInput.svelte";
 afterEach(cleanup);
 
 describe("SwitchInput expanded", () => {
+  it("keeps the input frame's button around the switch by default", () => {
+    const { getByRole } = render(SwitchInput, {
+      label: { label: "Example option" },
+      isExpanded: true
+    });
+    const box = getByRole("checkbox", { name: "Example option" });
+    expect(box.closest("button")).not.toBeNull();
+  });
+
   it.each([Orientation.Horizontal, Orientation.Vertical])(
-    "renders a named switch outside any other control (%s)",
+    "renders a standalone named switch outside any other control (%s)",
     async (orientation) => {
       const onChange = vi.fn();
       const { getByRole, getByText, container } = render(SwitchInput, {
         label: { label: "Example option", orientation },
         isExpanded: true,
+        isStandalone: true,
         onChange
       });
       const box = getByRole("checkbox", {

@@ -20,7 +20,8 @@
   import { isPortraitMiniPlayerDocked } from "@nucleum/shell/overlays/portrait-dock";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
-  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import Button from "@21n/ui/elements/button/Button.svelte";
+  import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
 
   const EDGE_WIDTH = 24;
@@ -84,19 +85,24 @@
 />
 
 {#if isShown && (!isPageOpen || isPageCovered)}
-  <UnstyledButton
-    type="button"
-    data-testid="portrait-back"
-    aria-label="Back"
+  <div
     class={cn(
-      "fixed left-0 bottom-0 z-50 ml-3 flex h-11 w-11 items-center justify-center rounded-full border border-brs3 bg-bgs2 text-fgs1 shadow-md active:bg-bgs3",
+      "fixed left-0 bottom-0 z-50 ml-3 flex h-11 w-11 rounded-full border border-brs3 bg-bgs2 shadow-md active:bg-bgs3",
       {
         "mb-8": !$isPortraitMiniPlayerDocked,
         "mb-[6.5rem]": $isPortraitMiniPlayerDocked
       }
     )}
-    onclick={back}
   >
-    <Icon icon="chevron-left" size={Size.md} />
-  </UnstyledButton>
+    <Button
+      style={ButtonStyle.PLAIN}
+      isExpandToFullWidth={true}
+      isRound={true}
+      ariaLabel="Back"
+      testId="portrait-back"
+      onclick={back}
+    >
+      <Icon icon="chevron-left" size={Size.md} />
+    </Button>
+  </div>
 {/if}
