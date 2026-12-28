@@ -61,15 +61,21 @@ it('keeps an edit saved between the guard check and the guarded write of a space
     auth: { authenticate: () => session, authorizeMutation: async () => session },
     rateLimit: false
   });
-  const post = async (endpoint: string, body: unknown) => {
+  const post = async <Result>(endpoint: string, body: unknown): Promise<Result> => {
     const response = await server.router.handle(new Request(`https://datafn.test/datafn/${endpoint}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body)
     }));
-    return (await response.json()).result;
+    const { result } = await response.json() as { result: Result };
+    return result;
   };
-  const readSpace = async () => (await post('query', { resource: 'space', version: 1, filters: { id: spaceId } })).data[0];
+  const readSpace = async () => {
+    const { data } = await post<{ data: { updatedAt: number; items: unknown[] }[] }>('query', {
+      resource: 'space', version: 1, filters: { id: spaceId }
+    });
+    return data[0];
+  };
   try {
     const created = await post('mutation', {
       resource: 'space', version: 1, operation: 'insert', id: spaceId,
