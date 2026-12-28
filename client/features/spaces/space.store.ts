@@ -11,10 +11,12 @@ import {
   type IActiveSpace,
   type ISpace,
   type ISpaceNavItem,
+  type ISpaceResourceNavItem,
   type SpaceDropPosition
 } from "@nucleum/features/spaces/space.type";
 import {
   cloneNavItems,
+  collectResourceItems,
   findItemPath,
   hasEquivalentNavItem,
   indentItem,
@@ -33,6 +35,7 @@ import {
   isTrashedResource
 } from "@nucleum/datafn/resource.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import { withAccountLock } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -141,10 +144,12 @@ export class ActiveSpaceStore {
     const write = this.itemsWrites.then(async () => {
       try {
         if (!isCurrent() || !this.isItemsCurrent()) return false;
-        return await this.mutate({ items: this.readItems() }, async () => {
-          this.settledItemsRevision = revision;
-          if (revision === this.itemsRevision && isCurrent()) await this.init();
-        });
+        return await this.lockItems(() =>
+          this.mutate({ items: this.readItems() }, async () => {
+            this.settledItemsRevision = revision;
+            if (revision === this.itemsRevision && isCurrent()) await this.init();
+          })
+        );
       } finally {
         this.settledItemsRevision = revision;
       }
@@ -194,14 +199,16 @@ export class ActiveSpaceStore {
   }
 
   /**
-   * Lets the move commit an append and the source removal together. The
-   * saved tree is read again on conflict, and this view's queued item edits
-   * inherit the append once it has committed.
+   * Lets a move commit this space's tree and the source removal together.
+   * `read` returns the space as the server has it. The tree is always sent,
+   * also when it holds the item already, so the server verifies it in the
+   * same transaction. When `commit` returns false the tree changed meanwhile
+   * and is read again.
    */
   async appendForMove(
-    item: ISpaceNavItem,
-    refresh: () => Promise<void>,
-    commit: (mutation?: {
+    item: ISpaceResourceNavItem,
+    read: () => Promise<ISpace | undefined>,
+    commit: (mutation: {
       resource: typeof Resource.space;
       version: number;
       operation: "merge";
@@ -216,42 +223,33 @@ export class ActiveSpaceStore {
     const id = this.id.toString();
     const task = this.itemsWrites.then(async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
-        await refresh();
-        const saved = await datafn.space.select(id, { metadata: recordMetadata });
+        const saved = await read();
         if (
           !saved || saved.isArchived || isTrashedResource(saved) ||
           datafn.currentNamespace() !== namespace
         ) {
           throw new Error("The space is no longer available");
         }
-        const items = normalizeNavItems(saved.items as ISpaceNavItem[]);
-        const next = appendMissingItems(items, [item]);
-        const needsAppend = next.length !== items.length;
         const updatedAt = Number(saved.updatedAt);
-        if (needsAppend && (!updatedAt || !Number.isFinite(updatedAt))) {
-          throw new Error("The space has no saved update timestamp");
-        }
-        const committed = await commit(needsAppend ? {
+        if (!updatedAt) throw new Error("The space has no saved update timestamp");
+        const items = appendMissingItems(normalizeNavItems(saved.items ?? []), [item]);
+        const isCommitted = await commit({
           resource: Resource.space,
           version: 1,
           operation: "merge",
           id,
-          record: { items: next },
+          record: { items },
           if: { updatedAt },
           context: ResourceAccessPoint.SPACE
-        } : undefined);
-        if (!committed) continue;
-        if (
-          needsAppend &&
-          datafn.currentNamespace() === namespace &&
-          this.hasLoadedItems()
-        ) {
-          this.update((prev) => ({
-            ...prev,
-            items: revision === this.itemsRevision
-              ? next
-              : appendMissingItems(prev.items, [item])
-          }));
+        });
+        if (!isCommitted) continue;
+        const entry = collectResourceItems(items).find(
+          (existing) => existing.resourceId.toString() === item.resourceId.toString()
+        );
+        if (datafn.currentNamespace() === namespace) {
+          await this.showSavedItems(items, revision, (shown) =>
+            appendMissingItems(shown, [entry ?? item])
+          );
         }
         return;
       }
@@ -259,6 +257,41 @@ export class ActiveSpaceStore {
     });
     this.itemsWrites = task.catch(() => undefined);
     return task;
+  }
+
+  /**
+   * Brings an open view in line with the tree just saved or verified: it shows
+   * `saved`, or applies `change` to the shown items when the user edited them
+   * since `revision`. A view still loading loads again, so it cannot end up
+   * with an older tree.
+   */
+  private async showSavedItems(
+    saved: ISpaceNavItem[],
+    revision: number,
+    change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined
+  ) {
+    if (!this.hasLoadedItems()) {
+      if (get(this.subject)) {
+        await this.init(undefined, { isRecordedInRecents: false });
+      }
+      return;
+    }
+    if (this.itemsRevision === revision) {
+      this.itemsRevision++;
+      this.settledItemsRevision = this.itemsRevision;
+      this.update((prev) => (prev ? { ...prev, items: saved } : prev));
+    } else {
+      this.update((prev) =>
+        prev
+          ? { ...prev, items: change(prev.items ?? []) ?? prev.items }
+          : prev
+      );
+    }
+  }
+
+  /** Keeps saves of this space's items one after another across tabs. */
+  private lockItems<T>(task: () => Promise<T>) {
+    return withAccountLock(`space-items:${this.id}`, task);
   }
 
   /** Applies an edit to the current persisted tree in the space's write queue. */
@@ -269,34 +302,21 @@ export class ActiveSpaceStore {
     const revision = this.itemsRevision;
     const isCurrent = () => datafn.currentNamespace() === namespace;
     const task = this.itemsWrites.then(async () => {
-      if (!isCurrent()) return false;
-      const saved = (await datafn.space.select(this.id.toString(), {
-        metadata: recordMetadata
-      })) as ISpace | undefined;
-      if (!saved || isTrashedResource(saved) || !isCurrent()) return false;
-      const next = change(normalizeNavItems(saved.items ?? []));
-      if (!next) return true;
-      if (!(await this.mutate({ items: next }, async () => undefined))) {
-        return false;
-      }
-      if (!isCurrent()) return true;
-      if (!this.hasLoadedItems()) {
-        if (get(this.subject)) {
-          await this.init(undefined, { isRecordedInRecents: false });
-        }
-        return true;
-      }
-      if (this.itemsRevision === revision) {
-        this.itemsRevision++;
-        this.settledItemsRevision = this.itemsRevision;
-        this.update((prev) => (prev ? { ...prev, items: next } : prev));
-      } else {
-        this.update((prev) =>
-          prev
-            ? { ...prev, items: change(prev.items ?? []) ?? prev.items }
-            : prev
-        );
-      }
+      const items = await this.lockItems(async () => {
+        if (!isCurrent()) return undefined;
+        const saved = (await datafn.space.select(this.id.toString(), {
+          metadata: recordMetadata
+        })) as ISpace | undefined;
+        if (!saved || isTrashedResource(saved) || !isCurrent()) return undefined;
+        const current = normalizeNavItems(saved.items ?? []);
+        const next = change(current);
+        if (!next) return current;
+        return (await this.mutate({ items: next }, async () => undefined))
+          ? next
+          : undefined;
+      });
+      if (!items) return false;
+      if (isCurrent()) await this.showSavedItems(items, revision, change);
       return true;
     });
     this.itemsWrites = task.catch(() => undefined);

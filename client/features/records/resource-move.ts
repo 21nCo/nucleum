@@ -6,14 +6,15 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import {
   datafn,
   datafnRuntime,
-  pullDatafnNow,
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
 import {
   addDatafnRecordToCollection,
   hasDatafnRelation,
-  refreshDatafnSpacesForMove,
-  resolveRelationMutation
+  pullLatestDatafn,
+  readServerSpace,
+  resolveRelationMutation,
+  withAccountLock
 } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -35,7 +36,9 @@ import {
 } from "@nucleum/features/spaces/space.store";
 import {
   SpaceNavItemType,
-  type ISpaceNavItem
+  type ISpace,
+  type ISpaceNavItem,
+  type ISpaceResourceNavItem
 } from "@nucleum/features/spaces/space.type";
 import { resolveSpaceItemResources } from "@nucleum/features/spaces/space.utils";
 import account from "@nucleum/client/runtime/account/account.store";
@@ -79,7 +82,7 @@ export async function queryMoveTargets(
 }
 
 /** Builds the same space entry for local and synced moves. */
-function toSpaceNavItem(item: ResourceMoveRequest["item"]): ISpaceNavItem {
+function toSpaceNavItem(item: ResourceMoveRequest["item"]): ISpaceResourceNavItem {
   return {
     id: generateSimpleRandomId(),
     type: SpaceNavItemType.RESOURCE,
@@ -134,8 +137,7 @@ function assertMoveConnection(runtime: NucleumDatafnRuntime) {
  */
 async function settleMoveEdits(
   runtime: NucleumDatafnRuntime,
-  ids: string[],
-  refreshesSpaces = false
+  ids: string[]
 ) {
   const storage = runtime.storage;
   if (!storage) return;
@@ -149,10 +151,7 @@ async function settleMoveEdits(
     });
     const hasPendingEdits = entries.some(({ mutation, settled }) => {
       const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
-      return !settled && (
-        (refreshesSpaces && mutation.resource === Resource.space) ||
-        ids.some((id) => mutationIds.includes(id))
-      );
+      return !settled && ids.some((id) => mutationIds.includes(id));
     });
     if (!hasPendingEdits) return;
     if (Date.now() >= deadline) {
@@ -170,7 +169,7 @@ async function refreshSyncedMove(
 ) {
   if (get(datafnRuntime) !== runtime) return;
   try {
-    await pullDatafnNow();
+    await pullLatestDatafn(runtime);
     if (get(datafnRuntime) === runtime) {
       await refreshCollectionItemLists(collections);
     }
@@ -179,7 +178,11 @@ async function refreshSyncedMove(
   }
 }
 
-/** Moves both memberships on the server without staging a local mutation. */
+/**
+ * Moves both memberships on the server without staging a local mutation. The
+ * destination is always written in the same transaction as the removal, so an
+ * item that has just left it cannot end up in neither place.
+ */
 async function moveSyncedItem(
   request: ResourceMoveRequest,
   targetId: IRecordId,
@@ -197,26 +200,20 @@ async function moveSyncedItem(
   };
   assertMoveConnection(runtime);
   if (determineResourceType(targetId) === Resource.space) {
-    const editIds = [source.id, id];
     await ActiveSpaceStore.resolve(targetId).appendForMove(
       toSpaceNavItem(item),
       async () => {
-        await settleMoveEdits(runtime, editIds, true);
-        await pullDatafnNow();
+        await settleMoveEdits(runtime, [source.id, id]);
         assertMoveConnection(runtime);
-        if (runtime.storage) {
-          await settleMoveEdits(runtime, editIds, true);
-          await refreshDatafnSpacesForMove(runtime, id);
-        }
+        return (await readServerSpace(runtime, id)) as ISpace | undefined;
       },
       async (mutation) => {
         assertMoveConnection(runtime);
         const result = await datafn.transact({
           atomic: true,
-          steps: mutation ? [{ mutation }, unlink] : [unlink]
+          steps: [{ mutation }, unlink]
         });
         if (
-          mutation &&
           typeof result === "object" && result !== null &&
           "results" in result && Array.isArray(result.results) &&
           result.results[0]?.error?.code === "CONFLICT"
@@ -229,9 +226,8 @@ async function moveSyncedItem(
     return;
   }
   await settleMoveEdits(runtime, [source.id, id]);
-  await pullDatafnNow();
+  await pullLatestDatafn(runtime);
   await requireMoveTarget(targetId, runtime.namespace);
-  const existing = await hasDatafnRelation(source, "collections", id);
   assertMoveConnection(runtime);
   const add = {
     mutation: resolveRelationMutation({
@@ -243,7 +239,7 @@ async function moveSyncedItem(
   };
   assertDatafnMutationSucceeded(await datafn.transact({
     atomic: true,
-    steps: existing ? [unlink] : [add, unlink]
+    steps: [add, unlink]
   }));
   await refreshSyncedMove(runtime, [collectionId, targetId]);
 }
@@ -266,12 +262,24 @@ export async function moveOutOfCollection(
   request: ResourceMoveRequest,
   targetId: IRecordId
 ) {
-  const { item, collectionId } = request;
+  const { item } = request;
   const runtime = get(datafnRuntime);
   if (!runtime) throw new Error("DataFn runtime is not initialized");
   if (account.get()?.dataMode === UserDataMode.CLOUD || runtime.mode !== "local-only") {
     return moveSyncedItem(request, targetId, runtime);
   }
+  await withAccountLock(`item-move:${item.id}`, () => moveLocalItem(request, targetId));
+}
+
+/**
+ * Moves an item of a device-only account: added first, then taken out, and the
+ * addition undone when that fails. Moves of one item run one at a time, so an
+ * undo cannot take away what another move relies on.
+ */
+async function moveLocalItem(
+  { item, collectionId }: ResourceMoveRequest,
+  targetId: IRecordId
+) {
   const namespace = datafn.currentNamespace();
   await requireMoveTarget(targetId, namespace);
   const undo =

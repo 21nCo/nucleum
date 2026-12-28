@@ -977,7 +977,7 @@ async function settleKeptFiles(
 }
 
 /** `target` with some members replaced; the others run on the target itself, which may use private state. */
-function withOverrides<T extends object>(target: T, overrides: Partial<T>): T {
+export function withOverrides<T extends object>(target: T, overrides: Partial<T>): T {
   return new Proxy(target, {
     get(object, property) {
       if (Object.hasOwn(overrides, property)) return Reflect.get(overrides, property);

@@ -272,8 +272,15 @@ export const libraryCommands = {
     searchActionParams: {
       placeholder: "select a collection or a space",
       searchResultComponent: LinkSearchResultItem,
-      searchCallback: (search: string, request: ResourceMoveRequest) =>
-        queryMoveTargets(search, request),
+      searchCallback: async (search: string, request: ResourceMoveRequest) => {
+        try {
+          return await queryMoveTargets(search, request);
+        } catch (error) {
+          logger.error({ at: "moveItem.search", error });
+          toasts.error("Couldn't move the item");
+          return [];
+        }
+      },
       callback: async (target: any, request: ResourceMoveRequest) => {
         try {
           await moveOutOfCollection(request, target.id);

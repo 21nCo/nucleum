@@ -22,13 +22,20 @@ type RemoteE2eeMetadataContext = {
   namespace: string;
   remoteUrl: string;
   http: DatafnHttpTransportOptions;
+  e2ee?: DatafnE2eeConfig;
 };
 
-function createRemoteE2eeMetadataClient(input: RemoteE2eeMetadataContext) {
+/**
+ * Creates a client that talks to the server only: it has no storage, so what
+ * it reads changes neither the offline copy nor its cursors. The caller
+ * destroys it.
+ */
+export function createRemoteDatafnClient(input: RemoteE2eeMetadataContext) {
   return createDatafnClient({
     schema: nucleumDatafnSchema,
     clientId: input.clientId,
     namespace: input.namespace,
+    e2ee: input.e2ee,
     sync: {
       mode: "sync",
       remote: input.remoteUrl,
@@ -70,7 +77,7 @@ export async function readRemoteDatafnE2eeSettings(input: {
   remoteUrl: string;
   http: DatafnHttpTransportOptions;
 }) {
-  const metadataClient = createRemoteE2eeMetadataClient({
+  const metadataClient = createRemoteDatafnClient({
     ...input,
     clientId: input.dapId
   });
@@ -92,7 +99,7 @@ export async function writeRemoteDatafnE2eeSettings(
     expectedSettings?: NucleumDatafnE2eeSettings | null;
   }
 ) {
-  const metadataClient = createRemoteE2eeMetadataClient(input);
+  const metadataClient = createRemoteDatafnClient(input);
   try {
     if ("expectedSettings" in input) {
       const currentSettings =
