@@ -726,7 +726,7 @@ secrets. It does not need Workers Route edit permissions.
    to succeed. Match each job's reported Worker version to the active deployment
    for that product and environment in Cloudflare. At the run's checkout SHA,
    verify that `client/package.json` and `client/surfaces/package.json` pin
-   `@authfn/client` to `0.5.0` and that `package-lock.json` resolves that version.
+   `@authfn/client` to `0.6.2` and that `package-lock.json` resolves that version.
 2. After all three frontend deployments are verified, cut the matching
    `backend-pre-<version>` or `backend-live-<version>` tag. After the backend
    rollout, verify cookie-authenticated **Set password** in a freshly loaded

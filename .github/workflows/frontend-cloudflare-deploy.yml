@@ -156,11 +156,11 @@ jobs:
             echo "Dev moved. Deploy from the current dev commit." >&2
             exit 1
           fi
-          jq -es 'all(.[]; .dependencies["@authfn/client"] == "0.5.0")' \
+          jq -es 'all(.[]; .dependencies["@authfn/client"] == "0.6.2")' \
             client/package.json client/surfaces/package.json
           npm ls @authfn/client --all --json | jq -e '
             [.. | objects | .dependencies?["@authfn/client"]?.version // empty]
-            | length > 0 and all(. == "0.5.0")
+            | length > 0 and all(. == "0.6.2")
           '
 
       - name: Deploy frontend Worker assets

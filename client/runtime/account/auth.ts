@@ -32,6 +32,7 @@ type NucleumAuthClient = AuthFnRegionalClient &
 
 let sharedClient: { region: string; client: NucleumAuthClient } | undefined;
 let accountIdentityVersion = 0;
+let sessionVersion = 0;
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
@@ -53,13 +54,17 @@ export const authClient = async (params?: {
       region,
       client: createRegionalAuthClient(region, { reuseSession: true })
     };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", invalidateSessionOnVisibility);
+    }
   }
   sharedClient.client.setCurrentRegionId(region);
   return sharedClient.client;
 };
 
-/** Drops the session answer when the account service or tab requires a new check. */
+/** Drops the session answer and fences pending work that could still publish it. */
 export function invalidateAuthSession(): void {
+  sessionVersion += 1;
   sharedClient?.client.invalidateSession();
 }
 
@@ -69,8 +74,7 @@ export function invalidateAccountIdentity(): void {
   invalidateAuthSession();
 }
 
-/** Drops the saved session answer on return to a visible tab. */
-export function invalidateSessionOnVisibility(): void {
+function invalidateSessionOnVisibility(): void {
   if (document.visibilityState === "visible") invalidateAuthSession();
 }
 
@@ -370,17 +374,41 @@ export async function resolveAuthSession(options?: {
   signal?: AbortSignal;
   fresh?: boolean;
 }): Promise<AuthSessionResolution> {
-  const resolution = await resolveUnfencedAuthSession(options);
-  if (options?.signal?.aborted) {
+  let resolution = await resolveAuthSessionAttempt(options);
+  if (
+    resolution.status === "superseded" &&
+    !resolution.identityChanged &&
+    !options?.signal?.aborted
+  ) {
+    resolution = await resolveAuthSessionAttempt({ ...options, fresh: true });
+  }
+  if (
+    options?.signal?.aborted ||
+    (resolution.status === "superseded" && resolution.identityChanged)
+  ) {
     return { status: "signed-out", storedState: resolution.storedState };
+  }
+  if (resolution.status === "superseded") {
+    return {
+      status: "unavailable",
+      storedState: resolution.storedState,
+      error: new Error("The session check was superseded")
+    };
   }
   return resolution;
 }
 
-async function resolveUnfencedAuthSession(options?: {
+type AuthSessionAttempt = AuthSessionResolution | {
+  status: "superseded";
+  storedState: StoredAuthSessionState;
+  identityChanged: boolean;
+};
+
+/** Resolves a session while the caller, identity and reused answer are current. */
+async function resolveAuthSessionAttempt(options?: {
   signal?: AbortSignal;
   fresh?: boolean;
-}): Promise<AuthSessionResolution> {
+}): Promise<AuthSessionAttempt> {
   const storedState = await resolveStoredAuthSessionState();
   if (typeof window === "undefined") {
     return {
@@ -401,19 +429,24 @@ async function resolveUnfencedAuthSession(options?: {
     };
   }
 
-  let version = accountIdentityVersion;
+  let identityVersion = accountIdentityVersion;
+  let version = sessionVersion;
   const isCurrent = () =>
-    !options?.signal?.aborted && version === accountIdentityVersion;
+    !options?.signal?.aborted && version === sessionVersion;
+  const superseded = (
+    identityChanged = identityVersion !== accountIdentityVersion
+  ): AuthSessionAttempt => ({ status: "superseded", storedState, identityChanged });
   try {
     const client = await authClient();
-    version = accountIdentityVersion;
+    identityVersion = accountIdentityVersion;
+    version = sessionVersion;
     if (client !== sharedClient?.client) {
-      return { status: "signed-out", storedState };
+      return superseded(true);
     }
     const region = sharedClient.region;
     const session = await client.getSession(options);
     if (!isCurrent()) {
-      return { status: "signed-out", storedState };
+      return superseded();
     }
     if (!session.ok) {
       return resolveFailedAuthSession(storedState, session.error);
@@ -427,11 +460,11 @@ async function resolveUnfencedAuthSession(options?: {
         canStoreRegion: isCurrent
       }).resolveRegion({ identifier: activeSession.primaryEmail });
       if (!isCurrent()) {
-        return { status: "signed-out", storedState };
+        return superseded();
       }
     }
     await clientStorage.set(ClientStorageKey.USER, activeSession);
-    if (!isCurrent()) return { status: "signed-out", storedState };
+    if (!isCurrent()) return superseded();
     logger.info({
       at: "resolveAuthSession.session.result",
       hasAuthFnToken: Boolean(storedState.authFnToken),
@@ -449,7 +482,7 @@ async function resolveUnfencedAuthSession(options?: {
     };
   } catch (error) {
     if (!isCurrent()) {
-      return { status: "signed-out", storedState };
+      return superseded();
     }
     const canUseCachedCloudSession = canUseStoredCloudSession(
       storedState,
@@ -477,7 +510,7 @@ async function resolveUnfencedAuthSession(options?: {
 }
 
 export async function performSessionCheck(): Promise<boolean | undefined> {
-  const resolution = await resolveAuthSession({ fresh: true });
+  const resolution = await resolveAuthSessionAttempt({ fresh: true });
   if (
     resolution.status === "authenticated" ||
     resolution.status === "offline-only" ||
@@ -485,7 +518,7 @@ export async function performSessionCheck(): Promise<boolean | undefined> {
   ) {
     return true;
   }
-  if (resolution.status === "unavailable") {
+  if (resolution.status === "unavailable" || resolution.status === "superseded") {
     return undefined;
   }
   return false;

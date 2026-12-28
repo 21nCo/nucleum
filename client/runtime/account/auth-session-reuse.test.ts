@@ -16,7 +16,6 @@ import Signup from "@nucleum/surfaces/account/authentication/Signup.svelte";
 import {
   authClient,
   clearStoredCloudAuthState,
-  invalidateSessionOnVisibility,
   performSessionCheck,
   resolveAuthSession
 } from "./auth";
@@ -123,12 +122,12 @@ describe("shared account session checks", () => {
     const visibility = vi.spyOn(document, "visibilityState", "get");
     visibility.mockReturnValue("hidden");
     await resolveAuthSession();
-    invalidateSessionOnVisibility();
+    document.dispatchEvent(new Event("visibilitychange"));
     await resolveAuthSession();
     expect(serveSession).toHaveBeenCalledTimes(1);
 
     visibility.mockReturnValue("visible");
-    invalidateSessionOnVisibility();
+    document.dispatchEvent(new Event("visibilitychange"));
     await resolveAuthSession();
     expect(serveSession).toHaveBeenCalledTimes(2);
 
@@ -214,6 +213,43 @@ describe("shared account session checks", () => {
     await expect(pending).resolves.toMatchObject({ status: "signed-out" });
     await expect(resolveAuthSession()).resolves.toMatchObject({ session: secondAccount });
     expect(serveSession).toHaveBeenCalledTimes(3);
+  });
+
+  it("rechecks after a 401 invalidates a reused answer during its region lookup", async () => {
+    serveSession.mockReturnValueOnce(sessionResponse({
+      ...firstAccount,
+      primaryEmail: "first@example.test"
+    }));
+    await (await authClient()).getSession();
+    const gate = waitForResponse();
+    serveRegion.mockReturnValueOnce(gate.pending);
+    const checked = resolveAuthSession();
+    await vi.waitFor(() => expect(serveRegion).toHaveBeenCalledTimes(1));
+    expect(serveSession).toHaveBeenCalledTimes(1);
+
+    expect((await peformAccountApiCall("account-test", null)).status).toBe(401);
+    serveSession.mockReturnValueOnce(sessionResponse(null));
+    gate.respond(authResponse({
+      regionId: "useast",
+      authority: "https://account-useast.example.test"
+    }));
+
+    await expect(checked).resolves.toMatchObject({ status: "signed-out" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    expect(await clientStorage.get(ClientStorageKey.REGION)).toBeNull();
+  });
+
+  it("leaves recovery undecided when a newer regional client supersedes its check", async () => {
+    const gate = waitForResponse();
+    serveSession.mockReturnValueOnce(gate.pending);
+    const checked = performSessionCheck();
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+
+    await authClient({ region: "useast" });
+    gate.respond(sessionResponse(null));
+
+    await expect(checked).resolves.toBeUndefined();
   });
 
   it("lets one caller abort while another still receives the shared answer", async () => {

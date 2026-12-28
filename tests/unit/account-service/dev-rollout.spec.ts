@@ -129,7 +129,7 @@ case "$(basename "$0"):$1:$2" in
   npm:run:billfn:migrate) call="$2 $(basename "$DATABASE_URL")" ;;
   npm:run:build) call=build ;;
   npm:ls:@authfn/client)
-    printf '%s\n' '{"dependencies":{"@authfn/client":{"version":"0.5.0"}}}'
+    printf '%s\n' '{"dependencies":{"@authfn/client":{"version":"0.6.2"}}}'
     exit
     ;;
   npm:--workspace:@21n/frontend-deploy) call="frontend $PRODUCT" ;;
@@ -186,6 +186,19 @@ describe("coordinated dev rollout order", () => {
   function rolloutLog() {
     return readFileSync(join(directory, "rollout.log"), "utf8").trim().split("\n");
   }
+
+  it.each([
+    ["the old version", { "@authfn/client": { version: "0.5.0" } }],
+    ["a second installed version", {
+      "@authfn/client": { version: "0.6.2" },
+      "test-workspace": { dependencies: { "@authfn/client": { version: "0.5.0" } } }
+    }]
+  ])("refuses a frontend rollout with %s", (_scenario, dependencies) => {
+    writeFileSync(join(directory, "npm"), `#!/bin/bash\nprintf '%s\\n' '${JSON.stringify({ dependencies })}'\n`);
+    const result = runOffline(verifyFrontend, {});
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stdout.trim()).toBe("true\nfalse");
+  });
 
   it("only starts each dev rollout job after its dependency succeeds", () => {
     expect(account.jobs.migrate).toMatchObject({ needs: "detect" });
