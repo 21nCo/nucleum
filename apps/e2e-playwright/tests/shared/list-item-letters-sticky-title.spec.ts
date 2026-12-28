@@ -6,7 +6,10 @@ import {
 } from "../../config/e2e.config";
 import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
-import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
+import {
+  blockExternalAuthRequests,
+  readNodeStarred
+} from "../memory/memory-test-helpers";
 import { ensureInAppOnHome } from "../utils/helpers";
 import {
   getResourceRecordContextMenuTrigger,
@@ -143,11 +146,15 @@ test.describe("letters under sticky collection titles", () => {
 
       const item = await highlightAboveFold(page, items, title);
       const star = item.locator(".text-yellow-400");
-      const itemTestId = await item.getAttribute("data-testid");
+      const itemId = (await item.getAttribute("data-id"))!;
+      const itemTestId = "resource-thumbnail:" + itemId;
       await expect(star).toHaveCount(0);
       await page.keyboard.press("s");
       await expect(star).toBeVisible();
       await expectCollectionStar(page, false);
+      await expect.poll(() => readNodeStarred(page, itemId), {
+        message: "The highlighted note's star is stored"
+      }).toBe(true);
 
       await showBelowTitle(item, title, 0);
       await page.keyboard.press("s");
@@ -159,10 +166,15 @@ test.describe("letters under sticky collection titles", () => {
       await page.keyboard.press("s");
       await expect(star).toHaveCount(0);
       await expectCollectionStar(page, true);
+      await expect.poll(() => readNodeStarred(page, itemId), {
+        message: "The partially visible note's star is removed in storage"
+      }).toBe(false);
 
       await page.reload();
       await expectCollectionStar(page, true);
-      await expect(surface.getByTestId(itemTestId!).locator(".text-yellow-400")).toHaveCount(0);
+      const reopenedItem = surface.getByTestId(itemTestId);
+      await expect(reopenedItem).toBeVisible();
+      await expect(reopenedItem.locator(".text-yellow-400")).toHaveCount(0);
     });
   }
 });
