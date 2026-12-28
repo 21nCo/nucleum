@@ -448,7 +448,12 @@ describe("moving in a synced account", () => {
     userId: "test-move",
     sessionType: UserSessionType.RETURNING
   };
-  const heading = { id: "other", type: SpaceNavItemType.SECTION, label: "Saved edit", children: [] };
+  const heading: ISpaceNavItem = {
+    id: "other",
+    type: SpaceNavItemType.SECTION,
+    label: "Saved edit",
+    children: []
+  };
   let server: Awaited<ReturnType<typeof startMemorySyncServer>>;
   let transactions: Array<{ atomic: boolean; steps: { mutation: { id: string; operation: string; if?: object } }[] }>;
   let intercept: (req: Request) => Promise<Response | undefined>;

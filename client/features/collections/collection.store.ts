@@ -202,7 +202,7 @@ export function collectionItemsStore(id: string, resource: Resource) {
       const requestedRevision = ++revision;
       const result = await table.query(query);
       if (revision === requestedRevision && runtime === get(datafnRuntime)) {
-        set({ data: result.data as ICollectionItem[], loading: false });
+        set({ data: result.data as unknown as ICollectionItem[], loading: false });
       }
     };
     const listeners = openCollectionItemLists.get(id) ?? new Set();
