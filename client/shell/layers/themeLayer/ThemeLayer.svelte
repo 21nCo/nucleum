@@ -1,16 +1,20 @@
 <svelte:options runes={true} />
 
+<script module lang="ts">
+  const appliedTypefaceContext = Symbol("appliedTypeface");
+</script>
+
 <script lang="ts">
   import { resolveInterfaceRootSize } from "@nucleum/shared-state/preferences/interface-size";
   import type { Snippet } from "svelte";
-  import { onMount } from "svelte";
-  import { get } from "svelte/store";
+  import { getContext, onMount, setContext, untrack } from "svelte";
   import "@21n/fonts";
   import "@21n/fonts/styles.css";
   import view from "@21n/ui/environment/view.store";
   import { AppSkin } from "@21n/theme/appearance.type";
   import { resolveFramePaletteAttribute } from "@21n/theme/frame-palette.js";
   import { resolveFrameTone } from "@21n/theme/frame-tone";
+  import { appLoadingState } from "@nucleum/shared-state/app-context/app.store";
   import {
     DEFAULT_TYPEFACE,
     resolveDarkAppStyle,
@@ -33,15 +37,20 @@
   import ColorLayer from "@nucleum/shell/layers/themeLayer/ColorLayer.svelte";
   import GlassSkin from "@nucleum/shell/layers/themeLayer/GlassSkin.svelte";
   import { cn } from "@21n/ui/environment/presentation";
-  import "@fontsource-variable/space-grotesk";
   import "@fontsource-variable/hanken-grotesk";
   import "@fontsource-variable/sen";
-  import "@fontsource/noto-color-emoji";
   // Do not remove this import as it is required for the global css propagation in case of custom colors are absent - ex: PanelSwitcher
   import CustomColorPropagator from "@21n/ui/elements/style/CustomColorPropagator.svelte";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
-  import { generateGoogleFontsUrl } from "@nucleum/shell/layers/themeLayer/fonts.config";
+  import {
+    activeTypefaceFamily,
+    prepareTypeface,
+    requestTypeface
+  } from "@nucleum/shell/layers/themeLayer/font-loader";
+  import { usesTypefaceForGridNumbers, usesTypefaceForTabularNumbers } from "./typeface-view";
+
+  const STARTUP_TYPEFACE_WAIT_MS = 300;
 
   let {
     children,
@@ -54,40 +63,105 @@
     isInlineExtensionContext?: boolean;
     isSheetContext?: boolean;
   } = $props();
-  let fontFamily = $state("Avenir");
   let defaultRootFontSize = $state(16);
   let rootFontSize = $state(defaultRootFontSize + 0.6 * $view?.scale);
-  let ref: HTMLDivElement;
-  const defaultTypeface = DEFAULT_TYPEFACE;
-  let typeface = $state(
+  let ref = $state<HTMLDivElement>();
+  const typeface = $derived(
     resolveModeTypeface(
       $userPreferences?.appearance ?? {},
       $appearance?.theme
-    ) ?? defaultTypeface
+    ) ?? DEFAULT_TYPEFACE
   );
-  const isDeviceTypeface = $derived(!isFeaturedTypeface(typeface));
-  /**
-   * Session replay records inline styles, so a device font reaches the page
-   * through a style element that the recorder leaves out.
-   */
+  const isAppReady = $derived(
+    $appLoadingState.isBaseLoaded && $appLoadingState.isLocalLoaded
+  );
+  const parentTypeface = getContext<(() => string | undefined) | undefined>(appliedTypefaceContext);
+  const inheritsTypeface = $derived(!!parentTypeface && !extensionContext);
+  const gatesStartup = $derived(!inheritsTypeface && !extensionContext && !isSheetContext);
+  let loadedTypeface = $state<string>();
+  const appliedTypeface = $derived(inheritsTypeface ? parentTypeface?.() : loadedTypeface);
+  setContext(appliedTypefaceContext, () => appliedTypeface);
+  let settledTypeface = $state<string>();
+  let hasRevealedApp = $state(false);
+  const startupWindow = new AbortController();
   const deviceTypefaceRule = $derived.by(() => {
-    if (!isDeviceTypeface) return "";
-    const stack = resolveDeviceTypefaceStack(typeface);
+    if (inheritsTypeface || !appliedTypeface || isFeaturedTypeface(appliedTypeface)) return "";
+    const stack = resolveDeviceTypefaceStack(appliedTypeface);
     return extensionContext
       ? `#nthemeclipper{--fontFamily-sans-0:${stack};font-family:${stack}}`
       : `:root{--fontFamily-sans-0:${stack}}`;
   });
-  /** Applies the typeface of the shown theme, refreshing the fonts when it changes. */
-  function syncTypeface() {
-    const preferenceAppearance =
-      userPreferences.get()?.appearance ?? userPreferences.seed.appearance;
-    const next =
-      resolveModeTypeface(preferenceAppearance, get(appearance).theme) ??
-      defaultTypeface;
-    if (next === typeface) return false;
-    typeface = next;
-    return true;
-  }
+  const isDeviceTypeface = $derived(!!appliedTypeface && !isFeaturedTypeface(appliedTypeface));
+
+  /**
+   * Startup shows the bundled default until the saved choice is known, so the
+   * weights a first app view needs are prepared once the app is ready.
+   */
+  $effect(() => {
+    if (inheritsTypeface) return;
+    const selected = typeface;
+    if (!isFeaturedTypeface(selected)) {
+      loadedTypeface = selected;
+      settledTypeface = selected;
+      return;
+    }
+    const firstView = !untrack(() => hasRevealedApp);
+    const readyForFirstView = firstView && isAppReady;
+    if (selected === DEFAULT_TYPEFACE && firstView && !readyForFirstView) {
+      loadedTypeface = selected;
+      return;
+    }
+    const controller = new AbortController();
+    if (firstView) {
+      loadedTypeface = undefined;
+      settledTypeface = undefined;
+    }
+    void prepareTypeface(
+      selected,
+      controller.signal,
+      () => {
+        loadedTypeface = selected;
+      },
+      !extensionContext,
+      (gatesStartup && firstView) || readyForFirstView || !firstView
+        ? {
+            root: () => !firstView || readyForFirstView ? ref : undefined,
+            startupWindow: gatesStartup && firstView ? startupWindow.signal : undefined
+          }
+        : undefined
+    ).then((ready) => {
+      if (controller.signal.aborted) return;
+      loadedTypeface = ready ? selected : undefined;
+      if (ready || !gatesStartup || !firstView) settledTypeface = selected;
+    });
+    return () => controller.abort();
+  });
+  $effect(() => {
+    if (isAppReady && settledTypeface === typeface) hasRevealedApp = true;
+  });
+  $effect(() => {
+    if (!gatesStartup || !isAppReady || hasRevealedApp) return;
+    const timeout = setTimeout(() => {
+      startupWindow.abort();
+      hasRevealedApp = true;
+    }, STARTUP_TYPEFACE_WAIT_MS);
+    return () => {
+      clearTimeout(timeout);
+      startupWindow.abort();
+    };
+  });
+  $effect(() => {
+    if (inheritsTypeface) return;
+    const element = extensionContext ? ref : document.documentElement;
+    if (!element) return;
+    const family = isDeviceTypeface
+      ? ""
+      : appliedTypeface
+        ? `${activeTypefaceFamily(appliedTypeface)}, ${fallBackTypefaceString}`
+        : "system-ui, sans-serif";
+    element.style.setProperty("--fontFamily-sans-0", family);
+    if (extensionContext) element.style.fontFamily = family;
+  });
   let accessibilitySizingFactor = $state(
     $userPreferences?.accessibilitySizingFactor ?? 1
   );
@@ -99,13 +173,16 @@
   );
 
   onMount(() => {
-    refreshTailwind();
+    if (extensionContext && extensionContext !== "focusplayer") requestTypeface("Sen");
+    const darkModeMediaQuery = window.matchMedia(
+      "(prefers-color-scheme: dark)"
+    );
+    appearance.setSystemTheme(darkModeMediaQuery.matches);
     refreshSizing();
     const userPreferencesSub = userPreferences.subscribe((x) => {
       if (!userPreferences.isInitialized) return;
       const preferenceAppearance =
         x.appearance ?? userPreferences.seed.appearance;
-      if (syncTypeface()) refreshTailwind();
       if (x.accessibilitySizingFactor !== accessibilitySizingFactor) {
         accessibilitySizingFactor = x.accessibilitySizingFactor ?? 1;
         refreshSizing();
@@ -129,14 +206,7 @@
         appearance.syncAppearanceFromCloud(preferenceAppearance);
       }
     });
-    const appearanceSub = appearance.subscribe(() => {
-      if (userPreferences.isInitialized) syncTypeface();
-      refreshTailwind();
-    });
-    const darkModeMediaQuery = window.matchMedia(
-      "(prefers-color-scheme: dark)"
-    );
-    appearance.setSystemTheme(darkModeMediaQuery.matches);
+    const appearanceSub = appearance.subscribe(syncEmbeddedColors);
     const onDarkModeChange = (e: MediaQueryListEvent) => {
       appearance.setSystemTheme(e.matches);
     };
@@ -215,20 +285,8 @@
    *
    * Note: most of the colors are reassigned to new object instead of posting $appearance.colorScheme directly as the original json contains keys which are not accepted by the iOS app.
    */
-  function refreshTailwind() {
-    fontFamily = isDeviceTypeface
-      ? ""
-      : typeface + ", " + fallBackTypefaceString;
-    if (extensionContext && ref) {
-      const element = ref as unknown as HTMLElement;
-      element.style.setProperty("--fontFamily-sans-0", fontFamily);
-      element.style.fontFamily = fontFamily;
-      return;
-    }
-    document.documentElement.style.setProperty(
-      "--fontFamily-sans-0",
-      fontFamily
-    );
+  function syncEmbeddedColors() {
+    if (extensionContext) return;
     if ($appearance?.colorScheme)
       postDataToParent(EmbedDataMessage.COLORS, {
         id: $appearance?.colorScheme?.id,
@@ -257,41 +315,29 @@
       });
   }
 
-  const fontsWithoutTabularSupport = [
-    "Albert Sans",
-    "Arvo",
-    "Comic Neue",
-    "Didact Gothic",
-    "DM Sans",
-    "Lexend",
-    "Maven Pro",
-    "Oxygen",
-    "Parkinsans",
-    "Poppins",
-    "Quicksand"
-  ];
   const fontsToEnlargeNumbersForGrid = ["Sen"];
-  const fontsWithNoisyGridNumbers = ["Albert Sans","DM Sans","Space Grotesk", "Twenty One Native"];
+  const numberGridFallback =
+    "Sen, Sen Variable, Hanken Grotesk, Hanken Grotesk Variable, system-ui, sans-serif";
 
   function resolveNumberTypeface(typeface: string) {
-    if (fontsWithoutTabularSupport.includes(typeface))
-      return "Twenty One Native, Sen, Hanken Grotesk, system-ui, sans-serif";
-    else return typeface;
+    if (!usesTypefaceForTabularNumbers(typeface))
+      return `Twenty One Native, ${numberGridFallback}`;
+    else return activeTypefaceFamily(typeface);
   }
 
   function resolveNumberGridSize(typeface: string) {
     if (
       fontsToEnlargeNumbersForGrid.includes(typeface) ||
-      fontsWithNoisyGridNumbers.includes(typeface)
+      !usesTypefaceForGridNumbers(typeface)
     )
       return "0.9rem";
     else return "0.85rem";
   }
 
   function resolveNumberGridTypeface(typeface: string) {
-    if (fontsWithNoisyGridNumbers.includes(typeface))
-      return "Sen, Hanken Grotesk, system-ui, sans-serif";
-    else return typeface;
+    if (!usesTypefaceForGridNumbers(typeface))
+      return numberGridFallback;
+    else return activeTypefaceFamily(typeface);
   }
 </script>
 
@@ -302,7 +348,6 @@
     href="https://fonts.gstatic.com"
     crossorigin="anonymous"
   />
-  <link href={generateGoogleFontsUrl()} rel="stylesheet" />
 </svelte:head>
 
 <!--Note: The font weight and tracking corrections are applied for each typeface. Space Grotesk is falling back to next available typeface if font-normal (or 400) is used. For some reason, 401 and beyond is working fine. -->
@@ -310,16 +355,18 @@
   bind:this={ref}
   id={extensionContext ? "nthemeclipper" : "ntheme"}
   class={cn("flex h-full w-full", {
-    "tracking-[0.01em]": typeface === "Hanken Grotesk",
-    "font-[350]": typeface === "Sora",
-    "font-[401]": typeface === "Space Grotesk",
-    "font-[500]": typeface === "Quicksand",
+    "tracking-[0.01em]": appliedTypeface === "Hanken Grotesk",
+    "font-[350]": appliedTypeface === "Sora",
+    "font-[401]": appliedTypeface === "Space Grotesk",
+    "font-[500]": appliedTypeface === "Quicksand",
     glassy: $userPreferences?.appearance?.skin == AppSkin.Glassy,
     dark: $appearance?.colorScheme?.isDark
   })}
   data-app-style={appStyle}
   data-device-typeface={isDeviceTypeface ? "" : undefined}
   data-extension-context={extensionContext}
+  class:opacity-0={gatesStartup && isAppReady && !hasRevealedApp}
+  class:pointer-events-none={gatesStartup && isAppReady && !hasRevealedApp}
   data-frame-palette={resolveFramePaletteAttribute($appearance?.colorScheme, {
     frameTone: $appearance?.frameTone,
     schemes: colorSchemes
@@ -328,14 +375,14 @@
   style:--app-panel-radius={appStyleTokens["--app-panel-radius"]}
   style:--app-tab-radius={appStyleTokens["--app-tab-radius"]}
   style:--app-shell-gap={appStyleTokens["--app-shell-gap"]}
-  style:--featured-print-typeface={defaultTypeface}
+  style:--featured-print-typeface={DEFAULT_TYPEFACE}
   style:--number-typeface={isDeviceTypeface
     ? "var(--fontFamily-sans-0)"
-    : resolveNumberTypeface(typeface)}
-  style:--number-grid-size={resolveNumberGridSize(typeface)}
+    : appliedTypeface && resolveNumberTypeface(appliedTypeface)}
+  style:--number-grid-size={appliedTypeface && resolveNumberGridSize(appliedTypeface)}
   style:--number-grid-typeface={isDeviceTypeface
     ? "var(--fontFamily-sans-0)"
-    : resolveNumberGridTypeface(typeface)}
+    : appliedTypeface && resolveNumberGridTypeface(appliedTypeface)}
 >
   <svelte:element this={"style"} class="ph-no-capture">
     {deviceTypefaceRule}
@@ -424,11 +471,12 @@
 
   #nthemeclipper:where([data-extension-context="focusplayer"], :not([data-device-typeface])) {
     font-family:
-      SenVariable,
       Sen,
+      Sen Variable,
       Space Grotesk,
       Sora,
       Hanken Grotesk,
+      Hanken Grotesk Variable,
       system-ui,
       -apple-system,
       sans-serif !important;
@@ -439,8 +487,9 @@
 
   :root {
     --number-fallback-typeface:
-      Twenty One Native, Sen, Hanken Grotesk, system-ui, sans-serif;
-    --number-grid-fallback-typeface: Sen, Hanken Grotesk, system-ui, sans-serif;
+      Twenty One Native, var(--number-grid-fallback-typeface);
+    --number-grid-fallback-typeface: Sen, Sen Variable, Hanken Grotesk,
+      Hanken Grotesk Variable, system-ui, sans-serif;
   }
 
   /**
@@ -455,7 +504,7 @@
   * Adds support for typefaces that has noise when the numbers are arranged in a grid like in Calendar view or date picker.
   */
   :global(.number-grid-size) {
-    font-size: var(--number-grid-size, 1) !important;
+    font-size: var(--number-grid-size, 0.9rem) !important;
     font-family: var(
       --number-grid-typeface,
       var(--number-grid-fallback-typeface)
