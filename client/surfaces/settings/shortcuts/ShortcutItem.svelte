@@ -38,12 +38,15 @@
   let inputRef = $state<TextInput>();
   let triggerRef = $state<HTMLButtonElement>();
   let savedShortcut = $derived(shortcut);
+  const savedShortcutText = $derived(
+    resolveShortcutText({ ...savedShortcut, os: $context.os })
+  );
   const actionDetails = $derived(requireCommandHost().resolveAction(action));
   const systemShortcuts = $derived.by(() => resolveSystemShortcuts());
 
   $effect(() => {
     if (isConfigurationInProgress) return;
-    value = resolveShortcutText({ ...savedShortcut, os: $context.os });
+    value = savedShortcutText;
   });
 
   function resolveSystemShortcuts() {
@@ -166,7 +169,7 @@
           bind:ref={triggerRef}
           type="button"
           class="absolute inset-0 rounded-md"
-          aria-label={`Record shortcut for ${actionDetails.label}`}
+          aria-label={`Record shortcut for ${actionDetails.label}${savedShortcutText ? `, ${savedShortcutText}` : ""}`}
           onclick={startRecording}
           onkeydown={(event) => {
             if (

@@ -51,7 +51,7 @@
     testId = undefined,
     isDisabled = false,
     isReadOnly = false,
-    tabIndex = 0,
+    tabIndex = undefined,
     isPlainContainer = false,
     bubbleKeydown = false,
     children = undefined,
@@ -106,7 +106,7 @@
     testId?: string | undefined;
     isDisabled?: boolean;
     isReadOnly?: boolean;
-    /** Use -1 to allow programmatic focus without adding a tab stop. */
+    /** Tab order for native inputs. Use -1 for programmatic focus without a tab stop. */
     tabIndex?: number;
     /** Draws the field without the popover trigger button around the text box. */
     isPlainContainer?: boolean;
@@ -467,6 +467,7 @@
         disabled={isDisabled}
         bind:this={inputRef}
         autocomplete="off"
+        tabindex={tabIndex}
       />
     {:else if type === "number"}
       <input
@@ -501,6 +502,7 @@
         aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
+        tabindex={tabIndex}
       />
     {:else}
       {#if !isFocused && isLinkType && value}
@@ -577,7 +579,7 @@
           readonly={isReadOnly}
           bind:this={inputRef}
           autocomplete="off"
-          tabindex={isDisabled ? -1 : tabIndex}
+          tabindex={isDisabled ? -1 : (tabIndex ?? 0)}
           {...type ? { type } : {}}
           use:mount={() => {
             const mountEvent = new CustomEvent<void>("mount");
