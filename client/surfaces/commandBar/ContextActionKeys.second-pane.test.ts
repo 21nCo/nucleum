@@ -142,12 +142,12 @@ it("scrolls the highlight clear of a sticky title and routes letters by its visi
   try {
     await press("ArrowDown");
     await press("ArrowDown");
-    expect(nextNote).toHaveAttribute("data-item-highlighted", "true");
+    expect(nextNote.getAttribute("data-item-highlighted")).toBe("true");
     scrollport.scrollTop = 112;
     title.getBoundingClientRect = () =>
       new DOMRect(0, Math.min(0, 100 - scrollport.scrollTop), 160, 48);
     await press("ArrowUp");
-    expect(note).toHaveAttribute("data-item-highlighted", "true");
+    expect(note.getAttribute("data-item-highlighted")).toBe("true");
     expect(note.getBoundingClientRect().top).toBe(48);
     expect(document.activeElement).toBe(focus);
     await press("s");
@@ -159,7 +159,7 @@ it("scrolls the highlight clear of a sticky title and routes letters by its visi
     await press("s");
     expect(starNote).toHaveBeenCalledTimes(1);
     expect(starCollection).toHaveBeenCalledTimes(1);
-    expect(note).toHaveAttribute("data-item-highlighted", "true");
+    expect(note.getAttribute("data-item-highlighted")).toBe("true");
 
     scrollport.scrollTop = 111;
     await press("s");
