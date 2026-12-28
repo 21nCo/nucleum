@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { cleanup, render, waitFor } from "@testing-library/svelte";
-import { get } from "svelte/store";
+import { get, type Writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { page } from "$app/stores";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
@@ -10,23 +11,27 @@ import {
   destroyNucleumDatafn,
   initializeNucleumDatafn
 } from "@nucleum/datafn/datafn.store";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import {
-  configureOverlayHost,
-  fullScreen
-} from "@nucleum/shell/overlays/modal.store";
+import { configureOverlayHost } from "@nucleum/shell/overlays/modal.store";
 import { isToastRaisedAboveModal } from "@nucleum/shell/overlays/raised-toasts";
 import type { IFocusItemsStore } from "./session.type";
 import { SessionState } from "./sessionState.enum";
 
 vi.setConfig({ testTimeout: 30_000 });
 
+const HOME = vi.hoisted(() => "https://local.pointron.app/calendar");
 const row = vi.hoisted(() => ({
   createTask: undefined as ((event: CustomEvent) => unknown) | undefined
 }));
+
+vi.mock("$app/stores", async () => {
+  const { writable } = await import("svelte/store");
+  return { page: writable({ url: new URL(HOME) }) };
+});
 
 vi.mock("./elements/focusitem/FocusItem.svelte", () => ({
   default: (_: unknown, props: { onCreateNew: typeof row.createTask }) => {
@@ -74,7 +79,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   cleanup();
   toasts.reset();
-  fullScreen.set({ path: undefined });
+  openUrl(HOME);
   stores.activeSession.shallowReset();
   await stores.activeSession.modify(stores.activeSession.reset(), {
     isPersist: false
@@ -83,6 +88,10 @@ afterEach(async () => {
   await destroyNucleumDatafn();
   vi.unstubAllGlobals();
 });
+
+function openUrl(url: string) {
+  (page as unknown as Writable<{ url: URL }>).set({ url: new URL(url) });
+}
 
 function openAccount() {
   return initializeNucleumDatafn({
@@ -97,7 +106,10 @@ function openAccount() {
  * Records the writes that reach the local storage, a list write with its items,
  * and refuses some of them there.
  */
-function watchStorage(refused: Refused, hold?: Promise<void>) {
+function watchStorage(
+  refused: Refused,
+  { hold, error }: { hold?: Promise<void>; error?: Error } = {}
+) {
   const storage = get(datafnRuntime)!.storage!;
   const { mergeRecord, upsertRecord } = storage;
   const isRefused = async (id: string) => {
@@ -105,21 +117,27 @@ function watchStorage(refused: Refused, hold?: Promise<void>) {
     if (!isList && !id.startsWith("task:")) return;
     if (refused !== "both" && refused !== (isList ? "list" : "task")) return;
     await hold;
-    throw new Error("test storage write failed");
+    throw error ?? new Error("test storage write failed");
   };
   writes = [];
-  vi.spyOn(storage, "mergeRecord").mockImplementation(async (...write) => {
+  vi.spyOn(storage, "mergeRecord").mockImplementation(async function (
+    this: typeof storage,
+    ...write
+  ) {
     const [, id, record] = write;
     const { items } = (record.value ?? {}) as Partial<IFocusItemsStore>;
     writes.push(items ? items.map((x) => x.id.toString()) : id);
     await isRefused(id);
-    return mergeRecord.apply(storage, write);
+    return mergeRecord.apply(this, write);
   });
-  vi.spyOn(storage, "upsertRecord").mockImplementation(async (...write) => {
+  vi.spyOn(storage, "upsertRecord").mockImplementation(async function (
+    this: typeof storage,
+    ...write
+  ) {
     const id = String(write[1].id);
     writes.push(id);
     await isRefused(id);
-    return upsertRecord.apply(storage, write);
+    return upsertRecord.apply(this, write);
   });
 }
 
@@ -134,9 +152,16 @@ function shownItems() {
   return stores.focusItemsStore.get().items.map((x) => x.id);
 }
 
-/** Lets every open save and its answer end. */
-async function settle() {
-  await new Promise((resolve) => setTimeout(resolve, 60));
+/** Waits for the next second of the running timer, long after a local save. */
+async function tick() {
+  const { totalElapsed = 0 } = stores.activeSession.get();
+  await waitFor(
+    () =>
+      expect(stores.activeSession.get().totalElapsed).toBeGreaterThan(
+        totalElapsed
+      ),
+    { timeout: 3000 }
+  );
 }
 
 /** Lists one goal that is saved, with a session running on it. */
@@ -144,7 +169,7 @@ async function startSession() {
   await stores.focusItemsStore.addObjective(listed);
   await stores.activeSession.startSession();
   await waitFor(async () => expect(await readItems()).toEqual([listed]));
-  await settle();
+  await tick();
 }
 
 /** Creates a task under the listed goal from its row in the Focus list. */
@@ -185,28 +210,28 @@ const additions = [
     add: () => stores.focusItemsStore.addNewTask("Test task"),
     items: [listed, newTask],
     focused: listed,
-    saves: [newTask, [listed, newTask], newTask]
+    saves: [newTask, [listed, newTask]]
   },
   {
     name: "a new task under a goal",
     add: createTaskInList,
     items: [listed, newTask],
     focused: listed,
-    saves: [newTask, [listed, newTask], newTask]
+    saves: [newTask, [listed, newTask]]
   },
   {
     name: "Focus now on a goal",
     add: () => stores.activeSession.focusObjective(goal),
     items: [listed, goal],
     focused: goal,
-    saves: [[listed, goal], [listed, goal], TIMER, TIMER]
+    saves: [[listed, goal], [listed, goal], TIMER]
   },
   {
     name: "Focus now on a task",
     add: () => stores.activeSession.focusTask(task, listed),
     items: [listed, task],
     focused: task,
-    saves: [[listed, task], [listed, task], TIMER, TIMER]
+    saves: [[listed, task], [listed, task], TIMER]
   }
 ];
 
@@ -215,7 +240,7 @@ async function addWhileRunning(add: () => unknown, refused: Refused) {
   await startSession();
   watchStorage(refused);
   await add();
-  await settle();
+  await tick();
 }
 
 function expectMessages(count: number) {
@@ -249,14 +274,6 @@ describe("a refused save of an added focus item", () => {
       expect(await readItems()).toEqual([listed]);
       expect(writes).toEqual(saves);
       expectRunning(focused);
-      const elapsed = stores.activeSession.get().totalElapsed ?? 0;
-      await waitFor(
-        () =>
-          expect(stores.activeSession.get().totalElapsed).toBeGreaterThan(
-            elapsed
-          ),
-        { timeout: 3000 }
-      );
     }
   );
 
@@ -269,8 +286,8 @@ describe("a refused save of an added focus item", () => {
   it.each([true, false])(
     "raises the message over full screen Focus: %s",
     async (isFullScreen) => {
+      if (isFullScreen) openUrl(`${HOME}?overlay=FULL_SCREEN_FOCUS&max=true`);
       await addWhileRunning(additions[0].add, "list");
-      fullScreen.set({ path: isFullScreen ? "focus" : undefined });
       expectMessages(1);
       expect(get(isToastRaisedAboveModal)).toBe(isFullScreen);
     }
@@ -286,21 +303,21 @@ describe("a refused Quick Focus", () => {
     async (x) => {
       watchStorage(x.refused);
       await stores.activeSession.quickStart(goal);
-      await settle();
+      await tick();
       expectMessages(x.messages);
     }
   );
 
   it("leaves list, saves and timer alone", async () => {
     await stores.focusItemsStore.addObjective(listed);
-    await settle();
+    await waitFor(async () => expect(await readItems()).toEqual([listed]));
     watchStorage("list");
     await stores.activeSession.quickStart(goal);
-    await settle();
+    await tick();
 
     expect(shownItems()).toEqual([goal]);
     expect(await readItems()).toEqual([listed]);
-    expect(writes).toEqual([[goal], TIMER, TIMER, TIMER, TIMER]);
+    expect(writes).toEqual([[goal], TIMER, TIMER]);
     expect(stores.activeSession.get().isQuickStartOn).toBe(true);
     expectRunning(goal);
   });
@@ -330,19 +347,44 @@ describe("a new task that cannot be created", () => {
 });
 
 describe("an account change before the refusal", () => {
+  /** Waits until the refusal was handled. Its message would show in the same step. */
+  function expectHandled(logged: { mock: { calls: unknown[][] } }) {
+    return waitFor(() =>
+      expect(logged.mock.calls).toContainEqual([
+        expect.objectContaining({ at: "saveFocusItems" })
+      ])
+    );
+  }
+
   it.each([
     { name: "a goal", refused: "list", index: 0 },
     { name: "a new task", refused: "both", index: 3 }
   ] as const)("shows no message for $name", async ({ refused, index }) => {
+    const logged = vi.spyOn(logger, "error");
     let refuse!: () => void;
     await startSession();
-    watchStorage(refused, new Promise((resolve) => (refuse = resolve)));
+    watchStorage(refused, {
+      hold: new Promise((resolve) => (refuse = resolve))
+    });
     const adding = additions[index].add();
     await waitFor(() => expect(writes).not.toEqual([]));
     await openAccount();
     refuse();
     await adding;
-    await settle();
+    await expectHandled(logged);
+    expectMessages(0);
+  });
+
+  it("shows no message when another tab changed the account", async () => {
+    const logged = vi.spyOn(logger, "error");
+    await startSession();
+    watchStorage("list", {
+      error: Object.assign(new Error("test other account"), {
+        code: "ACCOUNT_MISMATCH"
+      })
+    });
+    await additions[0].add();
+    await expectHandled(logged);
     expectMessages(0);
   });
 });

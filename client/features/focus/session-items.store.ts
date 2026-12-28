@@ -11,6 +11,7 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
 import { isSameResource, resourceInList } from "@nucleum/datafn/resource.utils";
 import {
@@ -87,7 +88,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       );
     } catch (error) {
       logger.error({ at: "saveFocusItems", error });
-      if (account === datafn.currentNamespace())
+      if (account === datafn.currentNamespace() && !isAccountMismatch(error))
         toasts.error("Couldn't save the focus item change. Try again.");
     }
   }
@@ -134,6 +135,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   async addNewTask(label: string, objectiveId?: IRecordId) {
     let id = generateResourceId(Resource.task);
     const listing = this.listTask(id, objectiveId);
+    await Promise.resolve();
     const task: ITaskCapture = {
       id,
       label,

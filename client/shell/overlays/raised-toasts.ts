@@ -1,6 +1,7 @@
 import { derived, writable } from "svelte/store";
 import view from "@21n/ui/environment/view.store";
-import { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import { page } from "$app/stores";
+import { resolveFullScreenOverlayPath } from "@nucleum/shell/overlays/full-screen-overlay";
 import {
   confirmationNotification,
   toasts
@@ -17,12 +18,14 @@ export const modalLayerOpenCount = writable(0);
  * layer and the top bar both read it, so exactly one toast host is mounted.
  */
 export const isToastRaisedAboveModal = derived(
-  [toasts, confirmationNotification, view, modalLayerOpenCount, fullScreen],
-  ([$toasts, $confirmation, $view, $openModalCount, $fullScreen]) =>
+  [toasts, confirmationNotification, view, modalLayerOpenCount, page],
+  ([$toasts, $confirmation, $view, $openModalCount, $page]) =>
     shouldRaiseToasts({
       toastCount: $toasts.length,
       openModalCount: $openModalCount,
-      isFullScreen: Boolean($fullScreen?.path),
+      isFullScreen: Boolean(
+        resolveFullScreenOverlayPath($page.url.searchParams)
+      ),
       hasConfirmation: Boolean($confirmation),
       isPortrait: $view.isPortrait
     })
