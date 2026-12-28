@@ -45,7 +45,9 @@
   import view from "@21n/ui/environment/view.store";
   import { Display } from "@21n/ui/elements/display.enum";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
+  import UnstyledTextInput from "@21n/ui/elements/input/UnstyledTextInput.svelte";
   import ShortcutText from "@21n/ui/elements/text/ShortcutText.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import { Embed, OperatingSystem } from "@nucleum/client/runtime/context.type";
@@ -434,7 +436,7 @@
 </script>
 
 {#snippet contextDismissButton()}
-  <button
+  <UnstyledButton
     type="button"
     class="flex items-center justify-center w-5 h-5 shrink-0 rounded hover:bg-bgs3"
     aria-label="Remove context"
@@ -445,7 +447,7 @@
     }}
   >
     <Icon icon="cross" size={Size.xs} />
-  </button>
+  </UnstyledButton>
 {/snippet}
 
 <div
@@ -507,10 +509,9 @@
     <span class="sr-only" role="status"
       >{mode === "note" ? "Note mode. Press Enter to save." : ""}</span
     >
-    <input
+    <UnstyledTextInput
       data-testid="command-bar-input"
-      bind:this={inputRef}
-      type="text"
+      bind:element={inputRef}
       bind:value={() => value, setValue}
       readonly={isSavingNote}
       onkeydown={handleKeyDown}
