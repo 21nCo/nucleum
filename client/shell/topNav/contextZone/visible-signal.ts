@@ -65,7 +65,8 @@ function changedResources(event: ChangeEvent) {
  */
 export function subscribeToChanges(
   resources: readonly string[],
-  onChange: (event: ChangeEvent) => void
+  onChange: (event: ChangeEvent) => void,
+  onClient?: () => void
 ) {
   let stopEvents = () => {};
   const stopClient = datafn.subscribeClient((client) => {
@@ -74,6 +75,7 @@ export function subscribeToChanges(
       if (changedResources(event).some((x) => x && resources.includes(x)))
         onChange(event);
     });
+    onClient?.();
   });
   return () => {
     stopClient();
@@ -160,6 +162,7 @@ export function signalWhileVisible<T>(
   let isShown = get(isVisible);
   let source = isShown ? createSignal() : undefined;
   let value = source?.get() as T;
+  let namespace = datafn.currentNamespace?.();
   let isSettled = value !== undefined && !source?.loading;
   let isCatchingUp = false;
   let isHeld = false;
@@ -185,6 +188,10 @@ export function signalWhileVisible<T>(
     return Boolean(source?.loading || source?.refreshing);
   }
 
+  function isCurrentNamespace() {
+    return namespace === datafn.currentNamespace?.();
+  }
+
   function resolveReportedState() {
     return {
       refreshing: !isCatchingUp && Boolean(source?.refreshing),
@@ -200,7 +207,7 @@ export function signalWhileVisible<T>(
 
   function publish(next: T) {
     isHeld = false;
-    value = next ?? value;
+    value = next;
     reported = resolveReportedState();
     handlers.forEach((handler) => handler(value));
   }
@@ -280,6 +287,13 @@ export function signalWhileVisible<T>(
   }
 
   function receive(next: T) {
+    const changedNamespace = scopeValue();
+    if (next === undefined && (changedNamespace || source?.loading)) {
+      isSettled = false;
+      clearReadDue();
+      publish(next);
+      return;
+    }
     if (isReadDue && !isReading()) {
       if (isRecordReadRunning) endRecordRead();
       else expectRead(isRecordReadDue);
@@ -294,7 +308,19 @@ export function signalWhileVisible<T>(
       if (next === value && !isStateOutdated()) return;
     }
     if (!source?.loading) isSettled = true;
-    publish(next);
+    publish(next ?? value);
+  }
+
+  /** Forgets the cached value even when the hidden view has no query reader. */
+  function scopeValue() {
+    const current = datafn.currentNamespace?.();
+    if (current === namespace) return false;
+    namespace = current;
+    isSettled = false;
+    value = undefined as T;
+    clearReadDue();
+    if (!unfollow) source = undefined;
+    return true;
   }
 
   /** Ends a catch-up. One that failed is still due the next time it is shown. */
@@ -363,8 +389,11 @@ export function signalWhileVisible<T>(
    */
   function start() {
     isShown = get(isVisible);
+    if (scopeValue()) publish(value);
     if (isShown) follow();
-    const stopChanges = subscribeToChanges(resources, onChange);
+    const stopChanges = subscribeToChanges(resources, onChange, () => {
+      if (scopeValue()) publish(value);
+    });
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;
@@ -391,7 +420,8 @@ export function signalWhileVisible<T>(
   }
 
   return {
-    get: () => value,
+    get: () =>
+      isCurrentNamespace() ? value : (undefined as T),
     subscribe(handler) {
       handlers.add(handler);
       if (!stop) stop = start();
@@ -404,19 +434,20 @@ export function signalWhileVisible<T>(
       };
     },
     get loading() {
+      if (!isCurrentNamespace()) return true;
       if (value === undefined && (!source || cancelReturn)) return true;
       return isCatchingUp && value !== undefined
         ? false
         : Boolean(source?.loading);
     },
     get error() {
-      return source?.error ?? null;
+      return isCurrentNamespace() ? source?.error ?? null : null;
     },
     get refreshing() {
-      return !isCatchingUp && Boolean(source?.refreshing);
+      return isCurrentNamespace() && !isCatchingUp && Boolean(source?.refreshing);
     },
     get nextCursor() {
-      return source?.nextCursor ?? null;
+      return isCurrentNamespace() ? source?.nextCursor ?? null : null;
     },
     dispose() {
       stop?.();

@@ -1,0 +1,364 @@
+import { toSvelteStore } from "@datafn/svelte";
+import { get, writable } from "svelte/store";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { datafn } from "@nucleum/datafn/datafn.store";
+import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
+import { Resource } from "@nucleum/datafn/resource.enum";
+import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
+import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
+import { SessionState } from "@nucleum/features/focus/sessionState.enum";
+import {
+  activeSession,
+  currentFocusItem,
+  focusItemsStore
+} from "@nucleum/features/focus/session.store";
+import { highlightStore } from "@nucleum/features/memory/common/highlighters/highlight.store";
+import { markdownSettings } from "@nucleum/features/memory/markdown/markdown.settings";
+import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
+import { preferences } from "@nucleum/shared-state/preferences/preferences.store";
+import { uiState } from "@nucleum/shared-state/preferences/ui-state/uiState.store";
+import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
+import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
+import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
+import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
+import { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
+import { liveResource } from "@nucleum/shell/topNav/tabs/live-resource";
+import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
+
+const taskId = (label: string) => `task:${label}`;
+const nodeId = "node:account-change";
+const cleanups: Array<() => void | Promise<void>> = [];
+let connection = 0;
+
+/** Holds requests until the test releases them, including on a failed assertion. */
+function hold() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  cleanups.unshift(release);
+  return { promise, release };
+}
+
+/** Every store has a distinct, observable value in both accounts. */
+function settings(label: string, extendDuration: number) {
+  const focusItem = { id: taskId(label), start: Date.now() - 2500 };
+  return {
+    [Resource.pointSessionSnapshotv2]: {
+      ...defaultSession,
+      start: focusItem.start,
+      currentSessionId: `session:${label}`,
+      currentFocusItem: focusItem,
+      state: SessionState.FOCUS_RUNNING,
+      isSessionRunning: true,
+      isQuickStartOn: true
+    },
+    [Resource.sessionFocusItems]: { items: [{ id: focusItem.id }], removedItems: [] },
+    [Resource.preferences]: { example: label },
+    [Resource.pointAnalyticsConfig]: { pages: [{ id: label, label, cards: [] }] },
+    [Resource.pointronPreferences]: { extendDuration },
+    [Resource.highlight]: { highlighters: [{ id: label, label, color: "#00aaff" }] },
+    [Resource.markdownSettings]: { callout: [{ id: label, label }] },
+    [Resource.uiState]: { example: label },
+    [Resource.globalPreferences]: { name: label },
+    [Resource.keyboardShortcuts]: { example: { key: label } },
+    [Resource.appMenu]: { nucleum: { user: [label] } },
+    [Resource.navigatorHistory]: {
+      version: 1,
+      entries: {
+        [`calendar/${label}`]: { kind: "page", opens: [], lastOpenedAt: 0, from: {} }
+      }
+    }
+  };
+}
+
+const defaultSession = activeSession.get();
+
+function displayedSettings() {
+  return {
+    session: activeSession.get().currentSessionId,
+    focusItems: focusItemsStore.get().items.map((item) => item.id),
+    preference: preferences.get().example,
+    analytics: analyticsConfigStore.get().pages.map((page) => page.id),
+    focusPreferences: pointronPreferences.get().extendDuration,
+    highlights: highlightStore.get().highlighters.map((item) => item.id),
+    markdown: markdownSettings.get().callout.map((item) => item.id),
+    uiState: uiState.get().example,
+    user: userPreferences.get().name,
+    shortcut: keyboardShortcuts.get().example?.key,
+    menu: appMenuStore.get().nucleum?.user,
+    history: Object.keys(navigatorHistory.get().entries)
+  };
+}
+
+function accountSettings(label: string, extendDuration: number) {
+  return {
+    session: `session:${label}`,
+    focusItems: [taskId(label)],
+    preference: label,
+    analytics: [label],
+    focusPreferences: extendDuration,
+    highlights: [label],
+    markdown: [label],
+    uiState: label,
+    user: label,
+    shortcut: label,
+    menu: [label],
+    history: [`calendar/${label}`]
+  };
+}
+
+const defaultSettings = displayedSettings();
+
+type Query = {
+  resource: string;
+  filters: { id?: string | { eq: string } };
+  offset?: number;
+  limit: number;
+};
+
+/** Serves synthetic records through the real remote query path. */
+async function connect(
+  label: string,
+  options: {
+    values?: ReturnType<typeof settings>;
+    query?: (query: Query) => void | Response | Promise<void | Response>;
+    mutation?: (id: string) => void | Response | Promise<void | Response>;
+  } = {}
+) {
+  const disconnect = await connectDatafnRemote(
+    `user:${label}-${++connection}`,
+    async (request) => {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/mutation")) {
+        const { id } = await request.json();
+        return options.mutation?.(id);
+      }
+      if (!pathname.endsWith("/query")) return;
+      const query: Query = await request.json();
+      const intercepted = await options.query?.(query);
+      if (intercepted) return intercepted;
+      const { resource, filters, limit, offset = 0 } = query;
+      if (resource === "kv") {
+        const id = typeof filters.id === "string" ? filters.id : filters.id?.eq;
+        const key = id?.slice(3) as keyof ReturnType<typeof settings>;
+        const value = options.values?.[key];
+        if (value !== undefined) return records([{ id, value }]);
+      }
+      if (resource === "node") {
+        const nodes = [
+          { id: nodeId, label },
+          { id: `node:${label}-later`, label: `${label} later` },
+          { id: `node:${label}-last`, label: `${label} last` }
+        ];
+        return records(filters?.id ? nodes.slice(0, 1) : nodes.slice(offset, offset + limit));
+      }
+    }
+  );
+  cleanups.push(disconnect);
+}
+
+function records(data: unknown[]) {
+  return Response.json({ ok: true, result: { data, nextCursor: null } });
+}
+
+beforeEach(() => {
+  configureCommandHost({
+    resolveAction: () => null,
+    runAction: () => undefined,
+    runResourceAction: () => undefined
+  });
+});
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+  activeSession.clearIntervals();
+  vi.restoreAllMocks();
+});
+
+describe("account changes with live DataFn readers", () => {
+  it.each(["success", "failure"])("shows defaults until the new settings read ends in %s", async (outcome) => {
+    const previous = settings("previous", 9);
+    const current = settings("current", 11);
+    const reads = hold();
+    const saving = hold();
+    const saveArrived = vi.fn();
+    const savedToCurrent = vi.fn();
+
+    await connect("previous", {
+      values: previous,
+      mutation: async (id) => {
+        saveArrived(id);
+        await saving.promise;
+        return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Test refusal" } }, { status: 403 });
+      }
+    });
+    await vi.waitFor(() => expect(displayedSettings()).toEqual(accountSettings("previous", 9)));
+    const timer = activeSession.timer;
+    expect(timer).toBeDefined();
+    expect(get(currentFocusItem)?.id).toBe(taskId("previous"));
+    const clear = vi.spyOn(globalThis, "clearInterval");
+
+    const pendingPreference = preferences.modify({ unsaved: "previous" });
+    expect(preferences.get().unsaved).toBe("previous");
+    await vi.waitFor(() => expect(saveArrived).toHaveBeenCalledWith(`kv:${Resource.preferences}`));
+
+    await connect("current", {
+      values: current,
+      query: async () => {
+        await reads.promise;
+        if (outcome === "failure") {
+          return Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Test read refused" } }, { status: 403 });
+        }
+      },
+      mutation: savedToCurrent
+    });
+
+    expect(displayedSettings()).toEqual(defaultSettings);
+    expect(clear).toHaveBeenCalledWith(timer);
+    expect(activeSession.get().isSessionRunning).toBe(false);
+    expect(activeSession.get().currentFocusItem).toBeUndefined();
+    expect(get(currentFocusItem)).toBeUndefined();
+    expect(focusItemsStore.isInitialized).toBe(false);
+    expect(activeSession.isInitialized).toBe(false);
+    expect(preferences.get()).toEqual({});
+
+    saving.release();
+    await pendingPreference;
+    expect(preferences.get()).toEqual({});
+    reads.release();
+    if (outcome === "success") {
+      await vi.waitFor(() => expect(displayedSettings()).toEqual(accountSettings("current", 11)));
+      expect(focusItemsStore.isInitialized).toBe(true);
+      expect(activeSession.isInitialized).toBe(true);
+    } else {
+      const signals = Object.keys(current).map((key) => datafn.kv.signal(key));
+      await vi.waitFor(() => {
+        for (const signal of signals) {
+          expect(signal.loading).toBe(false);
+          expect(signal.error).toBeTruthy();
+        }
+      });
+      expect(displayedSettings()).toEqual(defaultSettings);
+    }
+    expect(preferences.get().unsaved).toBeUndefined();
+    expect(saveArrived).toHaveBeenCalledTimes(1);
+    expect(savedToCurrent).not.toHaveBeenCalled();
+  }, 8000);
+
+  it("keeps an unrelated full-screen view open while the first account read is missing", async () => {
+    const reads = hold();
+    fullScreen.show("test-other-fullscreen");
+    cleanups.push(() => fullScreen.hide(false));
+    await connect("first", { query: () => reads.promise });
+    expect(fullScreen.get().path).toBe("test-other-fullscreen");
+    expect(activeSession.isInitialized).toBe(false);
+  });
+
+  it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {
+    const reads = hold();
+    const laterPage = hold();
+    const requestedLaterPage = vi.fn();
+    await connect("previous", {
+      query: async ({ resource, offset }) => {
+        if (resource === "node" && offset === 2) {
+          requestedLaterPage();
+          await laterPage.promise;
+        }
+      }
+    });
+    const query = { limit: 1, sort: ["id"] };
+    const source = () => datafn.node.signal(query);
+    const shown = writable(true);
+    const followReturning = vi.fn(source);
+    const returning = signalWhileVisible(followReturning, {
+      isVisible: shown,
+      resources: ["node"]
+    });
+    const visible = signalWhileVisible(source, {
+      isVisible: writable(true),
+      resources: ["node"]
+    });
+    const followingVisibility = writable(true);
+    const tab = liveResource(nodeId);
+    const reopened = toSvelteStore(source());
+    const stopReopened = reopened.subscribe(() => {});
+    cleanups.push(returning.subscribe(() => {}), visible.subscribe(() => {}), tab.subscribe(() => {}));
+    await vi.waitFor(() => expect(returning.get()?.[0]?.label).toBe("previous"));
+
+    shown.set(false);
+    await datafn.node.mutate({
+      operation: "insert",
+      id: "node:hide-query",
+      record: { label: "Hide the query", contentType: "SIMPLE_TEXT" }
+    });
+    const following = signalWhileVisible(source, {
+      isVisible: followingVisibility,
+      resources: ["node"]
+    });
+    cleanups.push(following.subscribe(() => {}));
+    await vi.waitFor(() => {
+      expect(visible.get()?.[0]?.label).toBe("previous");
+      expect(following.get()?.[0]?.label).toBe("previous");
+      expect(get(tab).resource?.label).toBe("previous");
+      expect(get(reopened).data?.[0]?.label).toBe("previous");
+    });
+    followingVisibility.set(false);
+    stopReopened();
+
+    const pager = createPagedListStore({
+      pageSize: 1,
+      fetchPage: async ({ offset, limit }) => {
+        const result = await datafn.node.query({ ...query, offset, limit });
+        return result.data ?? [];
+      }
+    });
+    const firstPage = toSvelteStore(visible, { initialData: [] });
+    cleanups.push(firstPage.subscribe(({ data }) => pager.setFirstPage(data)));
+    await pager.loadMore();
+    expect(get(pager).items).toHaveLength(2);
+    const stalePage = pager.loadMore();
+    await vi.waitFor(() => expect(requestedLaterPage).toHaveBeenCalledTimes(1));
+
+    await connect("current", { query: () => reads.promise });
+    expect(visible.get()).toBeUndefined();
+    expect(following.get()).toBeUndefined();
+    expect(returning.get()).toBeUndefined();
+    shown.set(true);
+    expect(returning.loading).toBe(true);
+    await vi.waitFor(() => expect(followReturning).toHaveBeenCalledTimes(3));
+    expect(get(pager).items).toEqual([]);
+    expect(get(tab)).toMatchObject({ resource: undefined, isResolved: false });
+    expect(get(reopened)).toMatchObject({ data: undefined, loading: true });
+
+    laterPage.release();
+    await stalePage;
+    expect(get(pager).items).toEqual([]);
+
+    reads.release();
+    await vi.waitFor(() => {
+      expect(visible.get()?.[0]?.label).toBe("current");
+      expect(following.get()?.[0]?.label).toBe("current");
+      expect(returning.get()?.[0]?.label).toBe("current");
+      expect(get(pager).items).toHaveLength(1);
+      expect(get(tab).resource?.label).toBe("current");
+    });
+  }, 8000);
+
+  it("keeps an open reader's value through a switch inside its namespace", async () => {
+    const reads = hold();
+    let isHeld = false;
+    await connect("same", { query: () => isHeld ? reads.promise : undefined });
+    const signal = datafn.node.signal({ limit: 1 });
+    const shown = vi.fn();
+    cleanups.push(signal.subscribe(shown));
+    await vi.waitFor(() => expect(signal.get()?.[0]?.label).toBe("same"));
+    shown.mockClear();
+
+    isHeld = true;
+    await datafn.switchContext({ clientId: "same-account-connection" });
+    expect(signal.get()?.[0]?.label).toBe("same");
+    reads.release();
+    await vi.waitFor(() => expect(signal.loading).toBe(false));
+    expect(shown).not.toHaveBeenCalledWith(undefined);
+  });
+});

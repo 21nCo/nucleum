@@ -126,7 +126,7 @@
       "@datafn/core": "0.3.0"
     },
     "@datafn/cli": {
-      "@datafn/client": "0.2.1",
+      "@datafn/client": "0.2.2",
       "@datafn/core": "0.3.0"
     },
     "@datafn/svelte": {

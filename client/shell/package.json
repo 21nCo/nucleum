@@ -8,8 +8,8 @@
   },
   "dependencies": {
     "@21n/fonts": "^1.0.1",
-    "@datafn/client": "0.2.1",
-    "@datafn/svelte": "0.1.1",
+    "@datafn/client": "0.2.2",
+    "@datafn/svelte": "0.1.2",
     "@nucleum/datafn": "*",
     "@nucleum/schema": "*",
     "@nucleum/shared-state": "*",

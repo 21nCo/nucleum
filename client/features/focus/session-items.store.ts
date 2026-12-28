@@ -45,11 +45,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     });
   }
 
-  loader(data: IFocusItemsStore) {
-    if (!data.items) data.items = [];
-    if (!data.removedItems) data.removedItems = [];
-    this.isInitialized = true;
-    this._set({ ...data });
+  /** Shows the current account's items, or an empty list while it loads. */
+  loader(data: IFocusItemsStore | undefined) {
+    this.isInitialized = data !== undefined;
+    this._set({
+      ...data,
+      items: data?.items ?? [],
+      removedItems: data?.removedItems ?? []
+    });
   }
 
   async modify(

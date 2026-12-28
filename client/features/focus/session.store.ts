@@ -722,7 +722,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return session;
   }
 
-  async loader(savedSessionStore: IActiveSessionStore) {
+  /** Restores the active session or clears a session from the previous account. */
+  async loader(savedSessionStore: IActiveSessionStore | undefined) {
+    if (savedSessionStore === undefined) {
+      this.isInitialized = false;
+      if (this.get().currentSessionId || this.hasPresentedRunningSessionUi) {
+        this._set(this.reset());
+      }
+      currentFocusItem.set(undefined);
+      return;
+    }
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
     this.isInitialized = true;
     logger.log({ context: "session store loader", savedSessionStore });
