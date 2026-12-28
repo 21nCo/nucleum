@@ -20,6 +20,7 @@
 {#if arrangement === Arrangement.LIST}
   <div
     class="animate-pulse grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4"
+    aria-busy={isTail ? undefined : "true"}
   >
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 h-20" />
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 h-20" />
@@ -29,6 +30,7 @@
 {:else if isConstrainedWidth}
   <div
     class="animate-pulse grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-4"
+    aria-busy="true"
   >
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 h-32" />
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 h-32" />
@@ -43,6 +45,7 @@
 {:else}
   <div
     class="animate-pulse grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4"
+    aria-busy="true"
   >
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 mo:h-10 h-60" />
     <div class="rounded-md bg-bgs3 dark:bg-bgs2 mo:h-10 h-60" />

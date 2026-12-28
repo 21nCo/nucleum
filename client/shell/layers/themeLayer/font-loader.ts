@@ -20,7 +20,13 @@ const googleFamilies = new Map(
   ])
 );
 
-const pendingPicks = new Map<string, AbortController>();
+type TypefacePick = { attempt?: Promise<void> };
+const pendingPicks = new Map<string, TypefacePick>();
+/** Layers that stay mounted while another layer hides them. */
+const coveredLayers = ["[inert]", "[hidden]", "[data-layer-covered]"]
+  .flatMap((layer) => [layer, `${layer} *`]).join(", ");
+const pendingStartupView =
+  `[data-layout-ready="false"], :is([data-first-view-pending], [aria-busy="true"]):not(${coveredLayers})`;
 
 /** Resolves the bundled face used for the active Sen preference. */
 export function activeTypefaceFamily(typeface: string): string {
@@ -76,62 +82,41 @@ async function loadSamples(
 async function loadViewFaces(
   family: string,
   view?: TypefaceView,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  hasKeptFaces = false
 ) {
   if (!document.fonts || signal?.aborted) return false;
   const root = view?.root();
-  if (!root) return loadSamples(family, []);
+  if (!root) return hasKeptFaces || loadSamples(family, []);
 
   let lastSample: string | undefined;
   let pending: Promise<boolean>;
   const sampleView = () => {
-    const samples = collectTypefaceSamples(root, family);
+    const samples = collectTypefaceSamples(root, family, !!view?.startupWindow);
     const key = JSON.stringify(samples);
     if (key !== lastSample) {
       lastSample = key;
-      pending = loadSamples(family, samples);
+      pending = hasKeptFaces && !samples.length
+        ? Promise.resolve(true)
+        : loadSamples(family, samples);
     }
     return pending;
   };
   sampleView();
 
   const windowSignal = view?.startupWindow;
-  const listeners = new AbortController();
   if (windowSignal && !windowSignal.aborted) {
-    const observer = new MutationObserver((records) => {
-      if (records.some(({ target, attributeName }) => target !== root || attributeName !== "style")) {
-        sampleView();
-      }
-    });
-    observer.observe(root, {
-      subtree: true,
-      childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["class", "style", "hidden", "value", "placeholder"]
-    });
-    listeners.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
-    windowSignal.addEventListener("abort", () => listeners.abort(), { signal: listeners.signal });
-    signal?.addEventListener("abort", () => listeners.abort(), { signal: listeners.signal });
-    root.addEventListener("input", sampleView, { capture: true, signal: listeners.signal });
+    await waitForStartupSamples(root, sampleView, windowSignal, signal, hasKeptFaces ? family : undefined);
   }
 
-  try {
-    if (windowSignal && !windowSignal.aborted && !listeners.signal.aborted) {
-      await new Promise<void>((resolve) => {
-        listeners.signal.addEventListener("abort", () => resolve(), { once: true });
-      });
-    }
-    while (!signal?.aborted) {
-      const current = sampleView();
-      const ready = await current;
-      if (signal?.aborted) return false;
-      if (current === sampleView()) return ready;
-    }
-    return false;
-  } finally {
-    listeners.abort();
+  if (hasKeptFaces) return !signal?.aborted;
+  while (!signal?.aborted) {
+    const current = sampleView();
+    const ready = await current;
+    if (signal?.aborted) return false;
+    if (current === sampleView()) return ready;
   }
+  return false;
 }
 
 /** Reads a kept typeface into the document unless its stylesheet was requested already. */
@@ -147,15 +132,10 @@ async function prepareStoredTypeface(
   const stored = await restoreTypeface(typeface, url);
   if (!stored || signal?.aborted) return false;
 
-  const startupWindow = view?.startupWindow;
-  if (startupWindow) {
+  if (view?.startupWindow) {
     if (await loadStoredFaces(typeface, stored) && !signal?.aborted) {
-      const root = view.root();
-      if (root) {
-        const samples = collectTypefaceSamples(root, typeface);
-        if (samples.length) await waitForStartupSamples(typeface, samples, startupWindow, signal);
-        if (!signal?.aborted) leaveOutMissingFaces(typeface, stored);
-      }
+      await loadViewFaces(typeface, view, signal, true);
+      if (!signal?.aborted) leaveOutMissingFaces(typeface, stored);
       return !signal?.aborted;
     }
   } else if (await loadViewFaces(typeface, view, signal)) {
@@ -166,28 +146,58 @@ async function prepareStoredTypeface(
   return false;
 }
 
-/** Gives missing visible faces until the deadline to load. */
-async function waitForStartupSamples(
-  typeface: string,
-  samples: ReturnType<typeof collectTypefaceSamples>,
+/** Watches the startup view so late text loads its faces within the same deadline. */
+function waitForStartupSamples(
+  root: HTMLElement,
+  sampleView: () => Promise<boolean>,
   startupWindow: AbortSignal,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  keptFamily?: string
 ) {
-  const loaded = loadSamples(typeface, samples).then(() => Promise.allSettled(
-    familyFaces(typeface).filter(({ status }) => status === "loading").map((face) => face.load())
-  ));
-  if (startupWindow.aborted || signal?.aborted) return;
-  const listeners = new AbortController();
-  const deadline = new Promise<void>((resolve) => {
+  return new Promise<void>((resolve) => {
+    const listeners = new AbortController();
     const options = { signal: listeners.signal };
-    startupWindow.addEventListener("abort", () => resolve(), options);
-    signal?.addEventListener("abort", () => resolve(), options);
+    let checking: Promise<boolean> | undefined;
+    const finish = () => {
+      observer.disconnect();
+      listeners.abort();
+      resolve();
+    };
+    const checkView = () => {
+      const current = sampleView();
+      if (!keptFamily || current === checking || root.querySelector(pendingStartupView)) return;
+      checking = current;
+      void current.then(async (isLoaded) => {
+        if (listeners.signal.aborted || current !== checking) return;
+        if (!isLoaded) {
+          await Promise.allSettled(
+            familyFaces(keptFamily).filter(({ status }) => status === "loading").map((face) => face.load())
+          );
+        }
+        if (listeners.signal.aborted || current !== checking) return;
+        checking = undefined;
+        if (current !== sampleView()) checkView();
+        else if (!root.querySelector(pendingStartupView)) finish();
+      });
+    };
+    const observer = new MutationObserver((records) => {
+      if (records.some(({ target, attributeName }) => target !== root || attributeName !== "style")) {
+        checkView();
+      }
+    });
+    observer.observe(root, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "hidden", "value", "placeholder",
+        "inert", "data-layer-covered", "data-layout-ready", "data-first-view-pending", "aria-busy"]
+    });
+    startupWindow.addEventListener("abort", finish, options);
+    signal?.addEventListener("abort", finish, options);
+    root.addEventListener("input", checkView, { capture: true, ...options });
+    checkView();
   });
-  try {
-    await Promise.race([loaded, deadline]);
-  } finally {
-    listeners.abort();
-  }
 }
 
 /** Follows a shared-loader replacement, or replaces a link with failed extra faces on reconnect. */
@@ -260,7 +270,7 @@ function prepareRequestedTypeface(
         face,
         isBundled && view ? { root: view.root } : view,
         listeners.signal
-      ).then(finish);
+      ).then(finish, useFallback);
     if (!link || link.sheet) loadFont();
     else {
       link.addEventListener("load", loadFont, { signal: listeners.signal });
@@ -274,11 +284,31 @@ function prepareRequestedTypeface(
  * and keeps a downloaded face for the next start. Pass `canKeep` as false on
  * pages the app does not own, whose storage belongs to another site.
  */
-export async function prepareTypeface(
+export function prepareTypeface(
   typeface: string,
   signal?: AbortSignal,
   onRetryReady?: () => void,
   canKeep = true,
+  view?: TypefaceView
+): Promise<boolean> {
+  const onFailure = signal && onRetryReady
+    ? (link: HTMLLinkElement | null, reconnected: boolean) => {
+        watchTypefaceRetry(typeface, link, signal, reconnected, () => {
+          void prepareTypeface(typeface, signal, onRetryReady, canKeep, view).then((ready) => {
+            if (ready && !signal.aborted) onRetryReady();
+          });
+        });
+      }
+    : undefined;
+  return prepareTypefaceAttempt(typeface, signal, onFailure, canKeep, view);
+}
+
+/** Prepares one attempt, giving the caller control over any later retry. */
+async function prepareTypefaceAttempt(
+  typeface: string,
+  signal: AbortSignal | undefined,
+  onFailure: Parameters<typeof prepareRequestedTypeface>[2],
+  canKeep: boolean,
   view?: TypefaceView
 ): Promise<boolean> {
   if (signal?.aborted || typeof document === "undefined") return false;
@@ -295,15 +325,6 @@ export async function prepareTypeface(
   const isRestored =
     url !== undefined && canRestore && (await prepareStoredTypeface(typeface, url, view, signal, canKeep));
   if (signal?.aborted) return false;
-  const onFailure = signal && onRetryReady
-    ? (link: HTMLLinkElement | null, reconnected: boolean) => {
-        watchTypefaceRetry(typeface, link, signal, reconnected, () => {
-          void prepareTypeface(typeface, signal, onRetryReady, canKeep, view).then((ready) => {
-            if (ready && !signal.aborted) onRetryReady();
-          });
-        });
-      }
-    : undefined;
   const isReady =
     isRestored || (await prepareRequestedTypeface(typeface, signal, onFailure, view));
   if (isReady && url && canKeep && !signal?.aborted) {
@@ -313,19 +334,40 @@ export async function prepareTypeface(
   return isReady && !signal?.aborted;
 }
 
-/** Keeps an explicit pick after it loads, even if its retry outlives the picker. */
+/**
+ * Keeps a picked typeface and retries failed downloads on reconnect. Resolves
+ * once the current attempt has written its files or has failed, however long
+ * that takes.
+ */
 export function keepPickedTypeface(typeface: string) {
-  if (typeof caches === "undefined" ||
-    !stylesheetUrl(typeface) || pendingPicks.has(typeface)) return;
+  if (typeof caches === "undefined" || !stylesheetUrl(typeface)) return;
+  const existing = pendingPicks.get(typeface);
+  if (existing) return existing.attempt;
+  const pick: TypefacePick = {};
+  pendingPicks.set(typeface, pick);
   const controller = new AbortController();
-  pendingPicks.set(typeface, controller);
   const finish = () => {
-    pendingPicks.delete(typeface);
+    if (pendingPicks.get(typeface) === pick) pendingPicks.delete(typeface);
     controller.abort();
   };
-  void prepareTypeface(typeface, controller.signal, finish, true, {
-    root: () => document.getElementById("ntheme") ?? undefined
-  }).then((ready) => {
-    if (ready) finish();
-  });
+
+  /** Starts the first download, or the next one on a reconnect. */
+  function startAttempt() {
+    let isRetrying = false;
+    const onFailure = (link: HTMLLinkElement | null, reconnected: boolean) => {
+      isRetrying = true;
+      watchTypefaceRetry(typeface, link, controller.signal, reconnected, startAttempt);
+    };
+    const attempt = prepareTypefaceAttempt(typeface, controller.signal, onFailure, true, {
+      root: () => document.getElementById("ntheme") ?? undefined
+    }).then((ready) => {
+      if (ready || !isRetrying) finish();
+    }, finish).finally(() => {
+      if (pick.attempt === attempt) pick.attempt = undefined;
+    });
+    pick.attempt = attempt;
+    return attempt;
+  }
+
+  return startAttempt();
 }
