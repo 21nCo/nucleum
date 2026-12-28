@@ -49,6 +49,33 @@ it("keeps recording when Enter repeats after opening the recorder", async () => 
   expect(saveShortcut).not.toHaveBeenCalled();
 });
 
+it.each(["Clear", "Accept", "Reset to old value"])(
+  "cancels recording from %s without closing Settings",
+  async (control) => {
+    saveShortcut.mockReset();
+    const { field, onError } = await startRecording();
+    await fireEvent.keyDown(field, { key: "k" });
+
+    const button = screen.getByRole("button", { name: control });
+    const onWindowKeydown = vi.fn();
+    window.addEventListener("keydown", onWindowKeydown);
+    try {
+      button.focus();
+      await fireEvent.keyDown(button, { key: "Escape" });
+    } finally {
+      window.removeEventListener("keydown", onWindowKeydown);
+    }
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Record shortcut for Library, L" })
+    );
+    expect(field.value).toBe("L");
+    expect(onWindowKeydown).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    expect(saveShortcut).not.toHaveBeenCalled();
+  }
+);
+
 it("saves the displayed modifiers after a modifier-only press", async () => {
   saveShortcut.mockReset().mockResolvedValue({ ok: true });
   const { field } = await startRecording();

@@ -87,6 +87,10 @@
     ];
   }
   function onKeydown(event: KeyboardEvent) {
+    if (event.key === KeyboardKey.ESCAPE) {
+      cancelRecordingOnEscape(event);
+      return;
+    }
     event.stopPropagation();
     if (
       event.key === KeyboardKey.TAB &&
@@ -97,10 +101,7 @@
       return;
     }
     event.preventDefault();
-    if (event.key === KeyboardKey.ESCAPE) {
-      void stopRecording();
-      return;
-    } else if (event.key === KeyboardKey.ENTER) {
+    if (event.key === KeyboardKey.ENTER) {
       if (!event.repeat) void accept();
       return;
     }
@@ -155,6 +156,13 @@
     isConfigurationInProgress = false;
     await tick();
     triggerRef?.focus();
+  }
+
+  function cancelRecordingOnEscape(event: KeyboardEvent) {
+    if (event.key !== KeyboardKey.ESCAPE) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void stopRecording();
   }
 
   async function accept() {
@@ -226,7 +234,11 @@
       </div>
       {#if isConfigurationInProgress}
         {@const parentBgIndex = 2}
-        <div class="flex shrink-0 gap-1">
+        <div
+          class="flex shrink-0 gap-1"
+          role="presentation"
+          onkeydowncapture={cancelRecordingOnEscape}
+        >
           <Button
             ariaLabel="Clear"
             tooltip="Clear"
