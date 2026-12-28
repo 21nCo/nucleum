@@ -1,23 +1,34 @@
 import { get } from "svelte/store";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
+import { dispatchCustomEvent } from "@21n/shared-utils/dom-events";
 import { isValidString } from "@21n/shared-utils/text.utils";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+import {
+  datafn,
+  datafnRuntime,
+  pullDatafnNow,
+  type NucleumDatafnRuntime
+} from "@nucleum/datafn/datafn.store";
 import {
   addDatafnRecordToCollection,
-  hasDatafnRelation
+  hasDatafnRelation,
+  resolveRelationMutation
 } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
+import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import { searchResources } from "@nucleum/shared-state/resources/resource-search";
 import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
-import { removeFromCollection } from "@nucleum/features/records/resource.actions";
+import {
+  collectionUnlinkMutation,
+  removeFromCollection
+} from "@nucleum/features/records/resource.actions";
 import {
   ActiveSpaceStore,
   appendSpaceItems
@@ -27,6 +38,10 @@ import {
   type ISpaceNavItem
 } from "@nucleum/features/spaces/space.type";
 import { resolveSpaceItemResources } from "@nucleum/features/spaces/space.utils";
+import account from "@nucleum/client/runtime/account/account.store";
+import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
+import context from "@nucleum/client/runtime/context.store";
+import { logger } from "@nucleum/client/runtime/logging/logger";
 
 async function querySpaces(search: string) {
   if (!isValidString(search)) {
@@ -63,9 +78,9 @@ export async function queryMoveTargets(
   return [...collections, ...spaces].filter(activeResourceFilter);
 }
 
-/** Adds the item to a space and returns how to take that addition back. */
-async function addToSpace(item: ResourceMoveRequest["item"], id: IRecordId) {
-  const added: ISpaceNavItem = {
+/** Builds the same space entry for local and synced moves. */
+function toSpaceNavItem(item: ResourceMoveRequest["item"]): ISpaceNavItem {
+  return {
     id: generateSimpleRandomId(),
     type: SpaceNavItemType.RESOURCE,
     label: item.label ?? "",
@@ -73,6 +88,10 @@ async function addToSpace(item: ResourceMoveRequest["item"], id: IRecordId) {
     resourceId: item.id,
     resourceType: determineResourceType(item.id)
   };
+}
+
+/** Adds the item to a space and returns how to take that addition back. */
+async function addToSpace(added: ISpaceNavItem, id: IRecordId) {
   if (!(await appendSpaceItems(id, [added], { skipIfPresent: true }))) {
     throw new Error("The item was not added to the space");
   }
@@ -88,8 +107,7 @@ async function addToCollection(id: IRecordId, collectionId: IRecordId) {
   const addedCount = await addDatafnRecordToCollection({
     sourceId: id,
     collectionId,
-    context: collectionId.toString(),
-    localFirst: true
+    context: collectionId.toString()
   });
   if (addedCount === 0) return;
   return async () => {
@@ -97,28 +115,122 @@ async function addToCollection(id: IRecordId, collectionId: IRecordId) {
   };
 }
 
-/** A lost remote response can leave a write running even while a read succeeds. */
-function isDirectRemovalRejection(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string" &&
-    error.code.startsWith("DFQL_")
-  );
+/** Rejects a move before sending if the account or connection has changed. */
+function assertMoveConnection(runtime: NucleumDatafnRuntime) {
+  if (
+    get(datafnRuntime) !== runtime ||
+    datafn.currentNamespace() !== runtime.namespace ||
+    runtime.mode === "local-only" ||
+    get(context).isInOfflineMode ||
+    !datafn.sync.getStatus().online
+  ) {
+    throw new Error("The move requires a connection to the active account");
+  }
 }
 
 /**
- * Moves an item from the collection it is shown in to another collection or a
- * space. It joins the target first, then undoes a new addition only after
- * confirming the item is still in the source and the unlink cannot commit later.
+ * Waits for older local edits that could replay over this move. A held edit or
+ * an unavailable server leaves the move unstarted.
  */
-export async function moveOutOfCollection(
-  { item, collectionId }: ResourceMoveRequest,
-  targetId: IRecordId
+async function settleMoveEdits(runtime: NucleumDatafnRuntime, ids: string[]) {
+  const storage = runtime.storage;
+  if (!storage) return;
+  const deadline = Date.now() + 2500;
+  await datafn.flushAll();
+  for (;;) {
+    assertMoveConnection(runtime);
+    const entries = await storage.changelogList({ includeDeferred: true });
+    if (!entries.some(({ mutation, settled }) =>
+      !settled && ids.some((id) =>
+        Array.isArray(mutation.id) ? mutation.id.includes(id) : id === mutation.id
+      )
+    )) return;
+    if (Date.now() >= deadline) {
+      throw new Error("Earlier edits have not been saved to the server");
+    }
+    await datafn.sync.schedulePush();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** Publishes committed memberships without turning refresh errors into move errors. */
+async function refreshSyncedMove(
+  runtime: NucleumDatafnRuntime,
+  collections: IRecordId[]
 ) {
-  const namespace = datafn.currentNamespace();
-  const isDirect = get(datafnRuntime)?.mode === "sync-direct";
+  if (get(datafnRuntime) !== runtime) return;
+  try {
+    await pullDatafnNow();
+    if (get(datafnRuntime) === runtime && runtime.mode === "sync-direct") {
+      for (const id of collections) {
+        dispatchCustomEvent(GlobalEvent.RELOAD_RESOURCE, { id });
+      }
+    }
+  } catch (error) {
+    logger.error({ at: "moveOutOfCollection.refresh", error });
+  }
+}
+
+/** Moves both memberships on the server without staging a local mutation. */
+async function moveSyncedItem(
+  request: ResourceMoveRequest,
+  targetId: IRecordId,
+  runtime: NucleumDatafnRuntime
+) {
+  const { item, collectionId } = request;
+  const id = targetId.toString();
+  const source = { id: item.id.toString(), resource: determineResourceType(item.id) };
+  const unlink = { mutation: collectionUnlinkMutation(item.id, collectionId) };
+  assertMoveConnection(runtime);
+  if (determineResourceType(targetId) === Resource.space) {
+    await ActiveSpaceStore.resolve(targetId).appendForMove(
+      toSpaceNavItem(item),
+      async () => {
+        await settleMoveEdits(runtime, [source.id, id]);
+        await pullDatafnNow();
+        assertMoveConnection(runtime);
+      },
+      async (mutation) => {
+        assertMoveConnection(runtime);
+        const result = await datafn.transact({
+          atomic: true,
+          steps: mutation ? [{ mutation }, unlink] : [unlink]
+        });
+        if (
+          mutation &&
+          typeof result === "object" && result !== null &&
+          "results" in result && Array.isArray(result.results) &&
+          result.results[0]?.error?.code === "CONFLICT"
+        ) return false;
+        assertDatafnMutationSucceeded(result);
+        await refreshSyncedMove(runtime, [collectionId]);
+        return true;
+      }
+    );
+    return;
+  }
+  await settleMoveEdits(runtime, [source.id, id]);
+  await pullDatafnNow();
+  await requireMoveTarget(targetId, runtime.namespace);
+  const existing = await hasDatafnRelation(source, "collections", id);
+  assertMoveConnection(runtime);
+  const add = {
+    mutation: resolveRelationMutation({
+      source,
+      targetId: id,
+      targetResource: Resource.collection,
+      context: id
+    })
+  };
+  assertDatafnMutationSucceeded(await datafn.transact({
+    atomic: true,
+    steps: existing ? [unlink] : [add, unlink]
+  }));
+  await refreshSyncedMove(runtime, [collectionId, targetId]);
+}
+
+/** Verifies that a picked destination is still active in the same account. */
+async function requireMoveTarget(targetId: IRecordId, namespace: string | undefined) {
   const targetResource = determineResourceType(targetId);
   const target = await datafn.table(targetResource).select(targetId.toString());
   if (
@@ -128,23 +240,33 @@ export async function moveOutOfCollection(
   ) {
     throw new Error("The target is no longer available");
   }
+}
+
+/** Moves both memberships atomically for synced accounts, or locally on this device. */
+export async function moveOutOfCollection(
+  request: ResourceMoveRequest,
+  targetId: IRecordId
+) {
+  const { item, collectionId } = request;
+  const runtime = get(datafnRuntime);
+  if (!runtime) throw new Error("DataFn runtime is not initialized");
+  if (account.get()?.dataMode === UserDataMode.CLOUD || runtime.mode !== "local-only") {
+    return moveSyncedItem(request, targetId, runtime);
+  }
+  const namespace = datafn.currentNamespace();
+  await requireMoveTarget(targetId, namespace);
   const undo =
-    targetResource === Resource.space
-      ? await addToSpace(item, targetId)
+    determineResourceType(targetId) === Resource.space
+      ? await addToSpace(toSpaceNavItem(item), targetId)
       : await addToCollection(item.id, targetId);
   if (datafn.currentNamespace() !== namespace) {
     throw new Error("The active account changed during the move");
   }
-  let sourceResponded = false;
   try {
     const result = await removeFromCollection(item.id, collectionId);
-    sourceResponded = true;
     assertDatafnMutationSucceeded(result);
   } catch (error) {
     if (!undo || datafn.currentNamespace() !== namespace) throw error;
-    if (isDirect && !sourceResponded && !isDirectRemovalRejection(error)) {
-      throw error;
-    }
     const stillInSource = await hasDatafnRelation(
       { id: item.id.toString(), resource: determineResourceType(item.id) },
       "collections",

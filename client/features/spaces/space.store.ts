@@ -193,6 +193,70 @@ export class ActiveSpaceStore {
     );
   }
 
+  /**
+   * Lets the move commit an append and the source removal together. The
+   * saved tree is read again on conflict, and this view's queued item edits
+   * inherit the append once it has committed.
+   */
+  async appendForMove(
+    item: ISpaceNavItem,
+    refresh: () => Promise<void>,
+    commit: (mutation?: {
+      resource: typeof Resource.space;
+      version: number;
+      operation: "merge";
+      id: string;
+      record: { items: ISpaceNavItem[] };
+      if: { updatedAt: number };
+      context: ResourceAccessPoint.SPACE;
+    }) => Promise<boolean>
+  ) {
+    const namespace = datafn.currentNamespace();
+    const revision = this.itemsRevision;
+    const id = this.id.toString();
+    const task = this.itemsWrites.then(async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await refresh();
+        const saved = await datafn.space.select(id, { metadata: recordMetadata });
+        if (
+          !saved || saved.isArchived || isTrashedResource(saved) ||
+          datafn.currentNamespace() !== namespace
+        ) {
+          throw new Error("The space is no longer available");
+        }
+        const items = normalizeNavItems(saved.items as ISpaceNavItem[]);
+        const next = appendMissingItems(items, [item]);
+        const needsAppend = next.length !== items.length;
+        const updatedAt = Number(saved.updatedAt);
+        if (needsAppend && (!updatedAt || !Number.isFinite(updatedAt))) {
+          throw new Error("The space has no saved update timestamp");
+        }
+        const committed = await commit(needsAppend ? {
+          resource: Resource.space,
+          version: 1,
+          operation: "merge",
+          id,
+          record: { items: next },
+          if: { updatedAt },
+          context: ResourceAccessPoint.SPACE
+        } : undefined);
+        if (!committed) continue;
+        if (needsAppend && this.hasLoadedItems()) {
+          this.update((prev) => ({
+            ...prev,
+            items: revision === this.itemsRevision
+              ? next
+              : appendMissingItems(prev.items, [item])
+          }));
+        }
+        return;
+      }
+      throw new Error("The space changed while moving the item");
+    });
+    this.itemsWrites = task.catch(() => undefined);
+    return task;
+  }
+
   /** Applies an edit to the current persisted tree in the space's write queue. */
   private async changeSavedItems(
     change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined

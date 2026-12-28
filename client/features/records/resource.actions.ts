@@ -151,16 +151,24 @@ export function createRangeSelection() {
   };
 }
 
-/** Takes a record out of a collection and returns the mutation result. */
-export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
-  return datafn.table(determineResourceType(id)).mutate({
+/** Builds the source unlink used by the collection menu and the move transaction. */
+export function collectionUnlinkMutation(id: IRecordId, collectionId: IRecordId) {
+  return {
+    resource: determineResourceType(id),
+    version: 1,
     operation: "unrelate",
     id: id.toString(),
     relations: {
       collections: [collectionId.toString()]
     },
     context: collectionId.toString()
-  } as any);
+  };
+}
+
+/** Takes a record out of a collection and returns the mutation result. */
+export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
+  const { resource, ...mutation } = collectionUnlinkMutation(id, collectionId);
+  return datafn.table(resource).mutate(mutation);
 }
 
 export class ResourceActions<T extends IActionableResource> {

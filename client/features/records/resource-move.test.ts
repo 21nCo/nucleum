@@ -3,13 +3,22 @@ import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { Product } from "@nucleum/client/config/product.type";
-import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
+import account from "@nucleum/client/runtime/account/account.store";
+import {
+  UserDataMode,
+  UserSessionType
+} from "@nucleum/client/runtime/account/account.type";
 import {
   datafn,
   datafnRuntime,
   destroyNucleumDatafn,
-  initializeNucleumDatafn
+  initializeNucleumDatafn,
+  pullDatafnNow
 } from "@nucleum/datafn/datafn.store";
+import {
+  clearCachedDatafnE2eeState,
+  createDatafnE2eeSetup
+} from "@nucleum/datafn/datafnE2ee.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
@@ -36,6 +45,7 @@ import {
   configureResourceActionHost,
   type ResourceActionHost
 } from "@nucleum/shared-state/resources/resource-action-host";
+import { startMemorySyncServer } from "../../../services/account/src/testing/memory-sync-server";
 
 const writes = vi.hoisted(() => ({
   isRefused: (_mutation: any): boolean => false,
@@ -97,6 +107,41 @@ const objectiveMenu = (accessPoint: ResourceAccessPoint, parentId?: string) =>
 
 const findAction = (menu: IContextMenu, value: string) =>
   menu.flatMap((group) => group.items ?? []).find((x) => x.value === value);
+
+const request = { item: { id: noteId, label: "Example note" }, collectionId: from };
+const spaceId = "space:move-target";
+
+async function seedMoveRecords() {
+  for (const [id, resource] of [
+    [from, "node"],
+    [kept, "node"],
+    [target, "node"],
+    [objectives, "objective"]
+  ]) {
+    await datafn.collection.mutate({
+      operation: "insert",
+      id,
+      record: { label: `Example ${id.split("-")[1]}`, type: "TYPED", resource }
+    });
+  }
+  await datafn.node.mutate([
+    {
+      operation: "insert",
+      id: noteId,
+      record: { label: "Example note", body: "", contentType: NodeType.NODULAR_MARKDOWN }
+    },
+    {
+      operation: "relate",
+      id: noteId,
+      relations: { collections: [from, kept] }
+    }
+  ]);
+}
+
+async function readCollections() {
+  const result = await datafn.node.relation("collections").query(noteId, { select: ["id"] });
+  return result.data.map((record) => record.id).sort();
+}
 
 describe("Move to... in the menu of an item", () => {
   const menus: [string, (accessPoint: ResourceAccessPoint) => IContextMenu][] =
@@ -162,11 +207,6 @@ describe("Move to... in the menu of an item", () => {
 });
 
 describe("moving an item out of a collection", () => {
-  const request = {
-    item: { id: noteId, label: "Example note" },
-    collectionId: from
-  };
-
   beforeEach(async () => {
     appStore.set({ ...get(appStore), product: Product.NUCLEUM });
     await initializeNucleumDatafn({
@@ -175,35 +215,7 @@ describe("moving an item out of a collection", () => {
       dapId: "resource-move-dap",
       env: `test-${crypto.randomUUID()}`
     });
-    for (const [id, resource] of [
-      [from, "node"],
-      [kept, "node"],
-      [target, "node"],
-      [objectives, "objective"]
-    ]) {
-      await datafn.collection.mutate({
-        operation: "insert",
-        id,
-        record: { id, label: `Example ${id.split("-")[1]}`, resource }
-      } as any);
-    }
-    await datafn.node.mutate([
-      {
-        operation: "insert",
-        id: noteId,
-        record: {
-          id: noteId,
-          label: "Example note",
-          body: "",
-          contentType: NodeType.NODULAR_MARKDOWN
-        }
-      },
-      {
-        operation: "relate",
-        id: noteId,
-        relations: { collections: [from, kept] }
-      }
-    ] as any);
+    await seedMoveRecords();
   });
 
   afterEach(async () => {
@@ -222,14 +234,6 @@ describe("moving an item out of a collection", () => {
       record: { id, label: "Example space", view: "sidenav", items: [] }
     } as any);
     return id;
-  }
-
-  async function readCollections() {
-    const result = await datafn
-      .table(Resource.node)
-      .relation("collections")
-      .query(noteId, { select: ["id"] });
-    return result.data.map((record: any) => record.id).sort();
   }
 
   async function readSpaceItems(id: string) {
@@ -265,29 +269,6 @@ describe("moving an item out of a collection", () => {
 
   it("joins the picked collection and keeps the other ones", async () => {
     await moveOutOfCollection(request, target);
-    expect(await readCollections()).toEqual([kept, target]);
-  });
-
-  it("shows the destination membership immediately in a hydrated sync client", async () => {
-    const local = get(datafnRuntime)!;
-    const fetch = vi.fn(async () =>
-      Response.json({ ok: true, result: { ok: true } })
-    );
-    await datafn.switchContext({
-      namespace: local.namespace,
-      storage: local.storage,
-      sync: {
-        mode: "sync",
-        remote: "https://datafn.test/datafn",
-        offlinability: true,
-        ws: false,
-        http: { fetch }
-      }
-    });
-    datafnRuntime.set({ ...local, mode: "sync" });
-
-    await moveOutOfCollection(request, target);
-
     expect(await readCollections()).toEqual([kept, target]);
   });
 
@@ -378,27 +359,6 @@ describe("moving an item out of a collection", () => {
     }
   );
 
-  it("keeps the target while a direct unlink with a lost response can still commit", async () => {
-    datafnRuntime.set({ ...get(datafnRuntime)!, mode: "sync-direct" });
-    let commitUnlink: (() => Promise<unknown>) | undefined;
-    writes.intercept = async (mutation, apply) => {
-      if (isSourceUnlink(mutation)) {
-        commitUnlink = apply;
-        throw new Error("Fake transport timeout");
-      }
-      return apply();
-    };
-
-    await expect(moveOutOfCollection(request, target)).rejects.toThrow(
-      "Fake transport timeout"
-    );
-    expect(await readCollections()).toEqual([from, kept, target]);
-
-    expect(commitUnlink).toBeDefined();
-    await commitUnlink?.();
-    expect(await readCollections()).toEqual([kept, target]);
-  });
-
   it("undoes only the new space item after another writer changes an open space", async () => {
     const id = await insertSpace("space:move-concurrent");
     const prior = spaceLink("old-link", "node:removed-elsewhere");
@@ -479,4 +439,194 @@ describe("moving an item out of a collection", () => {
       ]);
     }
   );
+});
+
+describe("moving in a synced account", () => {
+  const cloud = {
+    dataMode: UserDataMode.CLOUD,
+    userId: "test-move",
+    sessionType: UserSessionType.RETURNING
+  };
+  const heading = { id: "other", type: SpaceNavItemType.SECTION, label: "Saved edit", children: [] };
+  let server: Awaited<ReturnType<typeof startMemorySyncServer>>;
+  let transactions: Array<{ atomic: boolean; steps: { mutation: { id: string; operation: string; if?: object } }[] }>;
+  let intercept: (req: Request) => Promise<Response | undefined>;
+  let env: string;
+  let previousAccount: ReturnType<typeof account.get>;
+  let writes: string[];
+
+  async function connect(isOfflinabilityEnabled: boolean, isOffline = false) {
+    const runtime = await initializeNucleumDatafn({
+      product: Product.NUCLEUM,
+      account: cloud,
+      dapId: "test-move-device",
+      env,
+      isOfflinabilityEnabled,
+      isOffline
+    });
+    if (runtime.mode === "sync") {
+      await vi.waitFor(async () => {
+        for (const resource of ["collection", "node", "space"]) {
+          expect(await runtime.storage?.getHydrationState(resource)).toBe("ready");
+        }
+      }, { timeout: 8000 });
+    }
+    return runtime;
+  }
+
+  async function saveTargetSpace(items: ISpaceNavItem[] = []) {
+    const result = await datafn.space.mutate({
+      operation: "merge",
+      id: spaceId,
+      record: { label: "Example space", view: "sidenav", items }
+    });
+    expect(result).toMatchObject({ ok: true });
+  }
+
+  beforeEach(async () => {
+    previousAccount = account.get();
+    account.set(cloud);
+    server = await startMemorySyncServer(`user:${cloud.userId}`);
+    env = `test-${crypto.randomUUID()}`;
+    transactions = [];
+    writes = [];
+    intercept = async () => undefined;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const endpoint = new URL(request.url).pathname.split("/").at(-1)!;
+      if (endpoint === "transact") transactions.push(await request.clone().json());
+      if (["mutation", "transact", "push"].includes(endpoint)) writes.push(endpoint);
+      return (await intercept(request.clone())) ?? server.router.handle(request);
+    });
+  });
+
+  afterEach(async () => {
+    await destroyNucleumDatafn();
+    await clearCachedDatafnE2eeState();
+    await server.close();
+    account.set(previousAccount);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([false, true])("moves a note in one transaction and reads both collections (offline copy %s)", async (isOfflinableEnabled) => {
+    await connect(false);
+    await seedMoveRecords();
+    if (isOfflinableEnabled) await connect(true);
+    writes.length = 0;
+
+    await moveOutOfCollection(request, target);
+
+    expect(writes).toEqual(["transact"]);
+    expect(transactions).toMatchObject([{
+      atomic: true,
+      steps: [
+        { mutation: { id: noteId, operation: "relate", relations: { collections: [{ $ref: target }] } } },
+        { mutation: { id: noteId, operation: "unrelate", relations: { collections: [from] } } }
+      ]
+    }]);
+    expect(await readCollections()).toEqual([kept, target]);
+  });
+
+  it("refuses an offline move before staging either membership", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await connect(true);
+    const offline = await connect(true, true);
+    writes.length = 0;
+
+    await expect(moveOutOfCollection(request, target)).rejects.toThrow();
+
+    expect(writes).toEqual([]);
+    expect(await offline.storage?.changelogList({ includeDeferred: true })).toEqual([]);
+    expect(await readCollections()).toEqual([from, kept]);
+  });
+
+  it("rolls back the destination when the account server refuses the second step", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await saveTargetSpace();
+    intercept = async (req) => {
+      if (!req.url.endsWith("/transact")) return undefined;
+      const body = await req.json();
+      body.steps[1].mutation.if = { label: "Different title" };
+      return server.router.handle(new Request(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(body) }));
+    };
+
+    await expect(moveOutOfCollection(request, spaceId)).rejects.toMatchObject({ code: "TRANSACTION_ROLLED_BACK" });
+    expect(await readCollections()).toEqual([from, kept]);
+    expect((await datafn.space.select(spaceId))?.items).toEqual([]);
+  });
+
+  it("retries a real guard conflict against the newly saved space tree", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    await saveTargetSpace();
+    let conflictingResult: unknown;
+    intercept = async (req) => {
+      if (!req.url.endsWith("/transact") || transactions.length !== 1) return undefined;
+      const timestamp = (await datafn.space.select(spaceId))?.updatedAt;
+      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Number(timestamp)));
+      await saveTargetSpace([heading]);
+      const response = await server.router.handle(req);
+      conflictingResult = await response.clone().json();
+      return response;
+    };
+
+    await moveOutOfCollection(request, spaceId);
+
+    expect(conflictingResult).toMatchObject({
+      result: { ok: false, results: [{ error: { code: "CONFLICT" } }] }
+    });
+    expect(transactions).toHaveLength(2);
+    expect((await datafn.space.select(spaceId))?.items).toMatchObject([heading, { resourceId: noteId }]);
+    expect(await readCollections()).toEqual([kept]);
+  });
+
+  it("moves into an encrypted space after an edit from the same hydrated device", async () => {
+    await createDatafnE2eeSetup(["Test", "phrase", "1!"].join("-"), `user:${cloud.userId}`);
+    const runtime = await connect(true);
+    await seedMoveRecords();
+    await saveTargetSpace();
+    await vi.waitFor(async () => {
+      expect(await runtime.storage?.changelogList()).toEqual([]);
+    });
+    await pullDatafnNow();
+    await saveTargetSpace([heading]);
+
+    const replies: unknown[] = [];
+    intercept = async (req) => {
+      if (!req.url.endsWith("/transact")) return undefined;
+      const response = await server.router.handle(req);
+      const { result } = await response.clone().json();
+      replies.push({
+        code: result?.error?.code,
+        firstStep: result?.results?.[0]?.error
+      });
+      return response;
+    };
+    try {
+      await moveOutOfCollection(request, spaceId);
+    } catch (error) {
+      const response = await server.router.handle(new Request("https://datafn.test/datafn/query", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ resource: "space", version: 1, filters: { id: spaceId } })
+      }));
+      const { result } = await response.json();
+      throw new Error(JSON.stringify({
+        error: (error as Error).message,
+        guards: transactions.map(({ steps }) => steps[0]?.mutation.if),
+        replies,
+        storedUpdatedAt: result?.data?.[0]?.updatedAt,
+        localUpdatedAt: Number((await datafn.space.select(spaceId))?.updatedAt),
+        pending: (await runtime.storage?.changelogList({ includeDeferred: true }))?.length,
+        collections: await readCollections()
+      }), { cause: error });
+    }
+
+    expect(transactions).toHaveLength(1);
+    expect((await datafn.space.select(spaceId))?.items).toMatchObject([heading, { resourceId: noteId }]);
+    expect(await readCollections()).toEqual([kept]);
+  });
 });

@@ -43,7 +43,8 @@ function assertRelationSelection(
   }
 }
 
-function resolveRelationMutation(input: {
+/** Builds a DataFn relation write for a batch or an atomic transaction. */
+export function resolveRelationMutation(input: {
   source: DatafnRelationSource;
   targetId: string;
   targetResource: Resource;
@@ -186,34 +187,12 @@ export async function relateDatafnRecords(input: {
   return pendingSources.length;
 }
 
-/** Adds one membership. Moves need the write in hydrated state before unlinking. */
+/** Adds one membership through the current DataFn runtime. */
 export async function addDatafnRecordToCollection(input: {
   sourceId: IRecordId;
   collectionId: IRecordId;
   context?: unknown;
-  localFirst?: boolean;
 }) {
-  if (input.localFirst) {
-    const source = {
-      id: input.sourceId.toString(),
-      resource: determineResourceType(input.sourceId)
-    };
-    const targetId = input.collectionId.toString();
-    const targetResource = determineResourceType(input.collectionId);
-    assertRelationSelection(targetResource, [source]);
-    if (await hasDatafnRelation(source, "collections", targetId)) return 0;
-    assertDatafnMutationSucceeded(
-      await datafn.mutate(
-        resolveRelationMutation({
-          source,
-          targetId,
-          targetResource,
-          context: input.context
-        })
-      )
-    );
-    return 1;
-  }
   return relateDatafnRecords({
     sourceIds: [input.sourceId],
     targetId: input.collectionId,
