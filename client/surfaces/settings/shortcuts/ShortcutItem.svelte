@@ -32,6 +32,7 @@
     onError?: ((event: CustomEvent<string>) => void) | undefined;
   } = $props();
   let isConfigurationInProgress = $state(false);
+  let isSaving = false;
   let value = $state("");
   let key = $state("");
   let modifiers = $state<ModifierKey[]>([]);
@@ -87,16 +88,24 @@
   }
   function onKeydown(event: KeyboardEvent) {
     event.stopPropagation();
+    if (
+      event.key === KeyboardKey.TAB &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      return;
+    }
     event.preventDefault();
     if (event.key === KeyboardKey.ESCAPE) {
       void stopRecording();
       return;
     } else if (event.key === KeyboardKey.ENTER) {
-      accept();
+      if (!event.repeat) void accept();
       return;
     }
-    modifiers = resolveModifiers(event);
     if (Object.values(ModifierKey).every((key) => key !== event.key)) {
+      modifiers = resolveModifiers(event);
       key = event.key;
       value = resolveShortcutText({
         key,
@@ -136,6 +145,7 @@
     modifiers = [];
   }
   function startRecording() {
+    if (isSaving) return;
     reset();
     isConfigurationInProgress = true;
     void inputRef?.focus();
@@ -147,12 +157,28 @@
     triggerRef?.focus();
   }
 
-  function accept() {
-    if (!isValidConfiguration()) return;
+  async function accept() {
+    if (isSaving || !isValidConfiguration()) return;
     const nextShortcut = { key, modifiers: [...modifiers] };
-    savedShortcut = nextShortcut;
-    void keyboardShortcuts.saveShortcut(action, nextShortcut);
+    isSaving = true;
     void stopRecording();
+    let saved: boolean;
+    try {
+      saved = (await keyboardShortcuts.saveShortcut(action, nextShortcut)).ok;
+    } catch {
+      saved = false;
+    } finally {
+      isSaving = false;
+    }
+    if (saved) {
+      savedShortcut = nextShortcut;
+    } else {
+      onError?.(
+        new CustomEvent<string>("error", {
+          detail: "Could not save the shortcut. Please try again."
+        })
+      );
+    }
   }
 </script>
 
@@ -202,6 +228,7 @@
         {@const parentBgIndex = 2}
         <div class="flex shrink-0 gap-1">
           <Button
+            ariaLabel="Clear"
             tooltip="Clear"
             size={Size.sm}
             {parentBgIndex}
@@ -217,14 +244,16 @@
           />
           <span data-testid="shortcut-accept">
             <Button
+              ariaLabel="Accept"
               tooltip="Accept"
               icon="check-circle"
               size={Size.sm}
               {parentBgIndex}
-              onclick={accept}
+              onclick={() => void accept()}
             />
           </span>
           <Button
+            ariaLabel="Reset to old value"
             tooltip="Reset to old value"
             icon="reload"
             size={Size.sm}
