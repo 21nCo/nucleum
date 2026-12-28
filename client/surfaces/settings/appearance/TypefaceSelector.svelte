@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { get } from "svelte/store";
   import { Orientation, Placement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import Icon from "@21n/ui/elements/Icon.svelte";
@@ -19,24 +20,34 @@
   } from "@nucleum/shared-state/appearance/typeface";
   import TypefaceDropdown from "./TypefaceDropdown.svelte";
   import { deviceFontFamilies } from "./device-fonts";
+  import account from "@nucleum/client/runtime/account/account.store";
+  import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import type {
+    PendingTypeface,
+    TypefacePreference
+  } from "@nucleum/shared-state/appearance/appearance.type";
 
   let {
     value,
     label,
+    preference = "typeface",
     parentBackgroundIndex = 1,
     size = Size.sm,
     onSelect
   }: {
     value: string;
     label: { label: string; orientation: Orientation };
+    preference?: TypefacePreference;
     parentBackgroundIndex?: number;
     size?: Size.md | Size.sm;
-    onSelect?: (event: CustomEvent<string>) => void;
+    onSelect?: (event: CustomEvent<string>) => void | Promise<{ ok: boolean }>;
   } = $props();
 
   let isOpen = $state(false);
   let trigger = $state<HTMLDivElement>();
-  const family = $derived(value || DEFAULT_TYPEFACE);
+  const family = $derived(
+    $appearance.pendingTypefaces?.[preference]?.saved?.family ?? (value || DEFAULT_TYPEFACE)
+  );
   const isFeatured = $derived(isFeaturedTypeface(family));
   const isMissing = $derived(
     !isFeatured && $deviceFontFamilies?.every(
@@ -55,9 +66,42 @@
     if (isFeatured) requestTypeface(family);
   });
 
-  function selectTypeface(name: string) {
-    onSelect?.(new CustomEvent<string>("select", { detail: name }));
-    if (isFeaturedTypeface(name) && !isExtensionEnvironment()) keepPickedTypeface(name);
+  /** Calls `onEnd` once the account state is no longer that of the current session. */
+  function watchSessionEnd(onEnd: () => void) {
+    const session = account.get();
+    return account.subscribe((current) => {
+      if (current?.userId !== session?.userId || current?.dataMode !== session?.dataMode) onEnd();
+    });
+  }
+
+  /**
+   * Confirms the latest choice for this preference once its files are kept and
+   * the preference is written. A device font has no files to keep. The pick
+   * survives closing the picker, but not the end of its session.
+   */
+  async function selectTypeface(name: string) {
+    const target = preference;
+    const confirm = onSelect;
+    const event = new CustomEvent<string>("select", { detail: name });
+    const markedFamily = family;
+    const latestPick = () => get(appearance).pendingTypefaces?.[target];
+    const pick: PendingTypeface = { family: name, saved: latestPick()?.saved };
+    appearance.setPendingTypeface(target, pick);
+    const stopWatching = watchSessionEnd(() => {
+      if (latestPick() === pick) appearance.setPendingTypeface(target);
+    });
+    try {
+      if (isFeaturedTypeface(name) && !isExtensionEnvironment()) await keepPickedTypeface(name);
+      if (latestPick() !== pick) return;
+      const saved = (pick.saved ??= { family: markedFamily });
+      appearance.setPendingTypeface(target, pick);
+      const result = await Promise.resolve(confirm?.(event)).catch(() => undefined);
+      if (result?.ok) saved.family = name;
+      const latest = latestPick();
+      appearance.setPendingTypeface(target, latest === pick ? undefined : latest);
+    } finally {
+      stopWatching();
+    }
   }
 
   function close() {
@@ -80,7 +124,8 @@
       isSpanToTriggerWidth: true,
       id: "typeface-selector-popover",
       componentProps: {
-        selectedValue: family,
+        selectedValue: () => family,
+        pendingValue: () => $appearance.pendingTypefaces?.[preference]?.family,
         size,
         onSelect: selectTypeface,
         onClose: close

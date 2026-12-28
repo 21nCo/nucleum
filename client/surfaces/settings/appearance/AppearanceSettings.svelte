@@ -119,6 +119,7 @@
    * turning them off makes dark mode follow light mode again.
    */
   function setPerMode(isOn: boolean) {
+    appearance.setPendingTypeface("darkTypeface");
     if (isOn) {
       editingMode = Theme.DARK;
       pairBeforePerMode = {
@@ -309,7 +310,9 @@
         </div>
         <TypefaceSelector
           label={{ label: "Font", orientation: Orientation.Vertical }}
+          preference="darkTypeface"
           value={darkTypeface ??
+            $appearance.pendingTypefaces?.typeface?.saved?.family ??
             $userPreferences.appearance.typeface ??
             DEFAULT_TYPEFACE}
           onSelect={(event) =>

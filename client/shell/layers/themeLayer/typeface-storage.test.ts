@@ -114,6 +114,100 @@ afterEach(() => {
 });
 
 describe("stored typefaces", () => {
+  it.each([
+    ["no other layer", ""],
+    ["a busy inert layer", '<div inert><p aria-busy="true"></p></div>'],
+    ["a busy hidden layer", '<div hidden><p aria-busy="true"></p></div>'],
+    ["a busy covered layer", '<div data-layer-covered><p aria-busy="true"></p></div>']
+  ])("waits only for the visible loading page with %s", async (_name, otherLayer) => {
+    await downloadSora();
+    await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+    await startApp();
+    const root = document.createElement("div");
+    root.id = "ntheme";
+    root.innerHTML = `${otherLayer}<section data-layout-ready="true" aria-busy="true"></section>`;
+    document.body.appendChild(root);
+    const startup = new AbortController();
+    const revealed = vi.fn();
+    const result = fonts.prepareTypeface("Sora", undefined, undefined, true, {
+      root: () => root,
+      startupWindow: startup.signal
+    }).then(revealed);
+
+    await vi.waitFor(() => expect(faces[0].load).toHaveBeenCalled());
+    expect(revealed).not.toHaveBeenCalled();
+    root.querySelector("section")!.setAttribute("aria-busy", "false");
+    await result;
+
+    expect(revealed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(startup.signal.aborted).toBe(false);
+  });
+
+  it("waits for the active cache write when a failed pick is retried", async () => {
+    const finishFile = holdFontFile(LATIN_URL);
+    const first = fonts.keepPickedTypeface("Sora");
+    await vi.waitFor(() => expect(links()).toHaveLength(1));
+    const [failed] = links();
+    failed.dispatchEvent(new Event("error"));
+    await first;
+
+    window.dispatchEvent(new Event("online"));
+    const [replacement] = links();
+    expect(replacement).not.toBe(failed);
+    Object.defineProperty(replacement, "sheet", { value: {} });
+    await vi.waitFor(() => expect(network).toHaveBeenCalledWith(LATIN_URL, { cache: "force-cache" }));
+
+    const pickAgain = fonts.keepPickedTypeface("Sora");
+    expect(pickAgain).toBeInstanceOf(Promise);
+    expect(pickAgain).not.toBe(first);
+    const confirmed = vi.fn();
+    void pickAgain?.then(confirmed);
+    await Promise.resolve();
+    expect(confirmed).not.toHaveBeenCalled();
+
+    await finishFile();
+    await pickAgain;
+    expect(confirmed).toHaveBeenCalledOnce();
+    expect(files.has(LATIN_URL)).toBe(true);
+  });
+
+  it("settles a pick when preparing its stylesheet throws", async () => {
+    vi.spyOn(document.head, "querySelector").mockImplementationOnce(() => {
+      throw new Error("Test stylesheet lookup failed");
+    });
+    const picked = fonts.keepPickedTypeface("Sora");
+    await expect(picked).resolves.toBeUndefined();
+    const next = fonts.keepPickedTypeface("Sora");
+    expect(next).not.toBe(picked);
+    await vi.waitFor(() => expect(links()).toHaveLength(1));
+    links()[0].dispatchEvent(new Event("load"));
+    await next;
+    expect(files.has(LATIN_URL)).toBe(true);
+  });
+
+  it("keeps a pick pending for as long as its files are being written", async () => {
+    vi.useFakeTimers();
+    try {
+      const finishFile = holdFontFile(LATIN_URL);
+      const preview = fonts.requestTypeface("Sora")!;
+      const confirmed = vi.fn();
+      const pick = fonts.keepPickedTypeface("Sora")?.then(confirmed);
+      await vi.advanceTimersByTimeAsync(0);
+      preview.dispatchEvent(new Event("load"));
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(network).toHaveBeenCalledWith(LATIN_URL, { cache: "force-cache" });
+      expect(files.has(LATIN_URL)).toBe(false);
+      expect(confirmed).not.toHaveBeenCalled();
+
+      await finishFile();
+      await pick;
+      expect(files.has(LATIN_URL)).toBe(true);
+      expect(confirmed).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads the picked typeface from the browser at the second start without a request", async () => {
     await downloadSora();
     await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
@@ -201,6 +295,107 @@ describe("stored typefaces", () => {
       expect(startup.signal.aborted).toBe(outcome === "deadline");
     }
   );
+
+  it.each(["covered", "arrives", "deadline", "offline"])(
+    "samples the routed title after restoring Latin when the title is %s",
+    async (outcome) => {
+      await downloadSora();
+      await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+      await startApp();
+      const root = document.createElement("div");
+      root.id = "ntheme";
+      root.innerHTML = '<span>Home</span><section data-first-view-pending></section>';
+      document.body.appendChild(root);
+      vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+        getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+      }));
+
+      const late = "\u0417\u0430\u0434\u0430\u0447\u0430";
+      let release!: (matching: unknown[]) => void;
+      const subset = new Promise<unknown[]>((resolve) => { release = resolve; });
+      const sample = vi.fn(async (_format: string, text?: string) => {
+        if (!text?.includes("\u0417")) return [faces[0]];
+        if (outcome === "offline") throw new TypeError("Offline");
+        return subset;
+      });
+      Object.assign(document.fonts, { load: sample });
+      const startup = new AbortController();
+      const settled = vi.fn();
+      const result = fonts.prepareTypeface("Sora", undefined, undefined, true, {
+        root: () => root,
+        startupWindow: startup.signal
+      }).then(settled);
+      await vi.waitFor(() => expect(sample).toHaveBeenCalledWith('normal 400 16px "Sora"', "Hemo"));
+      expect(settled).not.toHaveBeenCalled();
+
+      const route = root.querySelector("section")!;
+      route.textContent = outcome === "covered" ? "Title" : late;
+      route.removeAttribute("data-first-view-pending");
+      if (outcome !== "covered") {
+        await vi.waitFor(() => expect(sample).toHaveBeenCalledWith(
+          'normal 400 16px "Sora"', "Hemo\u0417\u0430\u0434\u0447"
+        ));
+      }
+      if (outcome === "arrives" || outcome === "deadline") {
+        expect(settled).not.toHaveBeenCalled();
+        if (outcome === "arrives") release([{}]);
+        else startup.abort();
+      }
+
+      await result;
+      expect(settled).toHaveBeenCalledExactlyOnceWith(true);
+      expect(startup.signal.aborted).toBe(outcome === "deadline");
+      expect(storedStyles()).toHaveLength(1);
+      expect(links()).toHaveLength(0);
+    }
+  );
+
+  it.each([
+    ["mounts under the open page", true],
+    ["is covered while its file is loading", false]
+  ])("does not wait for covered text that %s", async (_name, startsCovered) => {
+    await downloadSora();
+    await vi.waitFor(() => expect(files.has(LATIN_URL)).toBe(true));
+    await startApp();
+    const root = document.createElement("div");
+    root.id = "ntheme";
+    root.innerHTML = '<div id="below"></div><section data-first-view-pending>Title</section>';
+    document.body.appendChild(root);
+    const below = root.querySelector("#below")!;
+    below.toggleAttribute("data-layer-covered", startsCovered);
+    vi.spyOn(document, "createRange").mockImplementation(() => Object.assign(new Range(), {
+      getClientRects: () => [new DOMRect(0, 0, 20, 20)]
+    }));
+    const stalled = Object.assign(face("U+0400-04FF"), {
+      status: "loading",
+      load: vi.fn(() => new Promise<never>(() => {}))
+    });
+    const sample = vi.fn(async (_format: string, text?: string) => {
+      if (!text?.includes("\u0417")) return [faces[0]];
+      faces.push(stalled);
+      return new Promise<never>(() => {});
+    });
+    Object.assign(document.fonts, { load: sample });
+    const startup = new AbortController();
+    const revealed = vi.fn();
+    const result = fonts.prepareTypeface("Sora", undefined, undefined, true, {
+      root: () => root,
+      startupWindow: startup.signal
+    }).then(revealed);
+    await vi.waitFor(() => expect(sample).toHaveBeenCalled());
+
+    below.innerHTML = '<p>\u0417</p><input value="\u0417">';
+    if (!startsCovered) {
+      await vi.waitFor(() => expect(faces).toContain(stalled));
+      below.toggleAttribute("data-layer-covered", true);
+    }
+    root.querySelector("section")!.removeAttribute("data-first-view-pending");
+    await result;
+
+    expect(revealed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(startup.signal.aborted).toBe(false);
+    expect(faces.includes(stalled)).toBe(!startsCovered);
+  });
 
   it("applies an active startup face while storage is still pending", async () => {
     const finishFile = holdFontFile(LATIN_URL);
