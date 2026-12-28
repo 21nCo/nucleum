@@ -20,7 +20,7 @@ async function expectCollectionStar(page: Page, starred: boolean) {
     .locator("[data-context-menu-item-id='star']")
     .filter({ visible: true });
   await trigger.dispatchEvent("click");
-  await expect(star).toContainText(starred ? /\bStarred\b/ : /\bStar\b/);
+  await expect(star).toContainText(starred ? "Unstar" : "Star this resource");
   await trigger.dispatchEvent("click");
   await expect(star).toBeHidden();
 }
