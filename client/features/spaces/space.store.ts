@@ -176,7 +176,27 @@ export class ActiveSpaceStore {
    * view has not loaded items of the active account yet, it loads them after
    * the write instead; with no view yet, the first view loads them when it opens.
    */
-  async appendItems(items: ISpaceNavItem[]) {
+  async appendItems(
+    items: ISpaceNavItem[],
+    { skipIfPresent = false }: { skipIfPresent?: boolean } = {}
+  ) {
+    return this.changeSavedItems((current) => {
+      const next = appendMissingItems(current, items);
+      return skipIfPresent && next.length === current.length ? undefined : next;
+    });
+  }
+
+  /** Undoes an append by id in the saved tree, keeping edits made elsewhere. */
+  async removeAppendedItem(itemId: string) {
+    return this.changeSavedItems((items) =>
+      findItemPath(items, itemId) ? removeItemById(items, itemId) : undefined
+    );
+  }
+
+  /** Applies an edit to the current persisted tree in the space's write queue. */
+  private async changeSavedItems(
+    change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined
+  ) {
     const namespace = datafn.currentNamespace();
     const revision = this.itemsRevision;
     const isCurrent = () => datafn.currentNamespace() === namespace;
@@ -186,10 +206,8 @@ export class ActiveSpaceStore {
         metadata: recordMetadata
       })) as ISpace | undefined;
       if (!saved || isTrashedResource(saved) || !isCurrent()) return false;
-      const next = appendMissingItems(
-        normalizeNavItems(saved.items ?? []),
-        items
-      );
+      const next = change(normalizeNavItems(saved.items ?? []));
+      if (!next) return true;
       if (!(await this.mutate({ items: next }, async () => undefined))) {
         return false;
       }
@@ -207,7 +225,7 @@ export class ActiveSpaceStore {
       } else {
         this.update((prev) =>
           prev
-            ? { ...prev, items: appendMissingItems(prev.items ?? [], items) }
+            ? { ...prev, items: change(prev.items ?? []) ?? prev.items }
             : prev
         );
       }
@@ -483,8 +501,12 @@ export class ActiveSpaceStore {
  * writing when the space is in the trash or another account becomes active
  * meanwhile.
  */
-export function appendSpaceItems(id: IRecordId, items: ISpaceNavItem[]) {
-  return ActiveSpaceStore.resolve(id).appendItems(items);
+export function appendSpaceItems(
+  id: IRecordId,
+  items: ISpaceNavItem[],
+  options?: { skipIfPresent?: boolean }
+) {
+  return ActiveSpaceStore.resolve(id).appendItems(items, options);
 }
 
 /**

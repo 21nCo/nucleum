@@ -3,14 +3,18 @@ import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import { isValidString } from "@21n/shared-utils/text.utils";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
-import { datafn } from "@nucleum/datafn/datafn.store";
-import { addDatafnRecordToCollection } from "@nucleum/datafn/datafn-linking.store";
+import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+import {
+  addDatafnRecordToCollection,
+  hasDatafnRelation
+} from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
+import { searchResources } from "@nucleum/shared-state/resources/resource-search";
 import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
 import { removeFromCollection } from "@nucleum/features/records/resource.actions";
@@ -22,25 +26,17 @@ import {
   SpaceNavItemType,
   type ISpaceNavItem
 } from "@nucleum/features/spaces/space.type";
-import {
-  findItem,
-  resolveSpaceItemResources
-} from "@nucleum/features/spaces/space.utils";
+import { resolveSpaceItemResources } from "@nucleum/features/spaces/space.utils";
 
 async function querySpaces(search: string) {
   if (!isValidString(search)) {
     return recentsStore.resolve({ type: Resource.space });
   }
-  const result = await datafn.search({
+  const hits = await searchResources({
     query: search,
-    resources: [Resource.space],
-    limit: 20,
-    limitPerResource: 20,
-    source: "auto",
-    prefix: true,
-    fuzzy: 0.2
+    resources: [Resource.space]
   });
-  return (result.results ?? []).map((entry: any) => entry.data);
+  return hits.map((hit) => hit.record);
 }
 
 /**
@@ -77,17 +73,11 @@ async function addToSpace(item: ResourceMoveRequest["item"], id: IRecordId) {
     resourceId: item.id,
     resourceType: determineResourceType(item.id)
   };
-  if (!(await appendSpaceItems(id, [added]))) {
+  if (!(await appendSpaceItems(id, [added], { skipIfPresent: true }))) {
     throw new Error("The item was not added to the space");
   }
   return async () => {
-    const space = ActiveSpaceStore.resolve(id);
-    if (!space.hasLoadedItems()) {
-      await space.init(undefined, { isRecordedInRecents: false });
-    }
-    if (!space.hasLoadedItems()) throw new Error("The space was not loaded");
-    if (!findItem(space.readItems(), added.id)) return;
-    if (!(await space.deleteNavItem(added.id))) {
+    if (!(await ActiveSpaceStore.resolve(id).removeAppendedItem(added.id))) {
       throw new Error("The item was not taken out of the space");
     }
   };
@@ -98,38 +88,69 @@ async function addToCollection(id: IRecordId, collectionId: IRecordId) {
   const addedCount = await addDatafnRecordToCollection({
     sourceId: id,
     collectionId,
-    context: collectionId.toString()
+    context: collectionId.toString(),
+    localFirst: true
   });
+  if (addedCount === 0) return;
   return async () => {
-    if (addedCount === 0) return;
     assertDatafnMutationSucceeded(await removeFromCollection(id, collectionId));
   };
 }
 
+/** A lost remote response can leave a write running even while a read succeeds. */
+function isDirectRemovalRejection(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    error.code.startsWith("DFQL_")
+  );
+}
+
 /**
  * Moves an item from the collection it is shown in to another collection or a
- * space. It joins the target first, so a failure never loses it: when leaving
- * the collection fails, a new addition is taken back, and one that was there
- * before stays. Rejects when the item did not move.
+ * space. It joins the target first, then undoes a new addition only after
+ * confirming the item is still in the source and the unlink cannot commit later.
  */
 export async function moveOutOfCollection(
   { item, collectionId }: ResourceMoveRequest,
   targetId: IRecordId
 ) {
+  const namespace = datafn.currentNamespace();
+  const isDirect = get(datafnRuntime)?.mode === "sync-direct";
   const targetResource = determineResourceType(targetId);
   const target = await datafn.table(targetResource).select(targetId.toString());
-  if (!target || !activeResourceFilter(target)) {
+  if (
+    !target ||
+    !activeResourceFilter(target) ||
+    datafn.currentNamespace() !== namespace
+  ) {
     throw new Error("The target is no longer available");
   }
   const undo =
     targetResource === Resource.space
       ? await addToSpace(item, targetId)
       : await addToCollection(item.id, targetId);
+  if (datafn.currentNamespace() !== namespace) {
+    throw new Error("The active account changed during the move");
+  }
+  let sourceResponded = false;
   try {
-    assertDatafnMutationSucceeded(
-      await removeFromCollection(item.id, collectionId)
-    );
+    const result = await removeFromCollection(item.id, collectionId);
+    sourceResponded = true;
+    assertDatafnMutationSucceeded(result);
   } catch (error) {
+    if (!undo || datafn.currentNamespace() !== namespace) throw error;
+    if (isDirect && !sourceResponded && !isDirectRemovalRejection(error)) {
+      throw error;
+    }
+    const stillInSource = await hasDatafnRelation(
+      { id: item.id.toString(), resource: determineResourceType(item.id) },
+      "collections",
+      collectionId.toString()
+    ).catch(() => false);
+    if (!stillInSource || datafn.currentNamespace() !== namespace) throw error;
     try {
       await undo();
     } catch (undoError) {
