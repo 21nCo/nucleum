@@ -26,6 +26,7 @@
   import { cn } from "@21n/ui/environment/presentation";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import {
     authClient,
     resolveAuthFnSessionMode
@@ -75,7 +76,7 @@
   async function handleClick() {
     if (!isValidFormData()) return;
     actionInProgress = true;
-    const client = await authClient();
+    const client = await authClient({ region: await resolveSignInRegion() });
     const sessionMode = isLoginFromExtension
       ? "hybrid"
       : resolveAuthFnSessionMode();
