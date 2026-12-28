@@ -189,7 +189,7 @@
         {#if stack.overflow > 0}
           <span
             class={cn(
-              "-ml-1.5 inline-flex items-center justify-center rounded-md bg-bgs4 px-1 text-[11px] font-bold text-fgs1 ring-2",
+              "-ml-1.5 inline-flex items-center justify-center rounded-md bg-bgs4 px-1 text-b4 font-bold text-fgs1 ring-2",
               ring
             )}
             style:height={`${tile}px`}

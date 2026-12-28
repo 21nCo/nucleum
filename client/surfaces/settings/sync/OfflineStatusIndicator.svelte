@@ -1,4 +1,7 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import { fromAction } from "svelte/attachments";
+  import { tooltip } from "@21n/ui/actions/popover.action";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import context from "@nucleum/client/runtime/context.store";
@@ -29,23 +32,27 @@
 
 {#if $context.isInOfflineMode || $account.dataMode === UserDataMode.LOCAL}
   {#if isIconOnly}
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-1 p-1 rounded-md hover:bg-ass2/10"
       aria-label={label}
-      title={label}
+      {@attach fromAction(tooltip, () => ({
+        text: label,
+        isPerPointer: true,
+        isDismissOnClick: true
+      }))}
       onclick={onClick}
     >
       <Icon icon="offline" class="text-ass1" />
-    </button>
+    </UnstyledButton>
   {:else}
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-1 text-ass1 px-1.5 py-0.5 text-b3 border border-dashed dark:border-ass1/50 border-ass1 hover:bg-ass2/10 rounded-md"
       onclick={onClick}
     >
       <Icon icon="offline" class="text-ass1" size={Size.sm} />
       {label}
-    </button>
+    </UnstyledButton>
   {/if}
 {/if}

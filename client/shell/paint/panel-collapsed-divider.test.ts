@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "@tests/fixtures/match-media";
@@ -30,16 +30,16 @@ function renderPanel(isProminentDivider: boolean) {
   return { ...result, left };
 }
 
+beforeAll(() => {
+  Element.prototype.animate = vi.fn(() => ({
+    cancel: () => undefined,
+    finished: Promise.resolve()
+  })) as never;
+});
+
+beforeEach(() => view.refresh(1440, 900));
+
 describe("Panel divider", () => {
-  beforeAll(() => {
-    Element.prototype.animate = vi.fn(() => ({
-      cancel: () => undefined,
-      finished: Promise.resolve()
-    })) as never;
-  });
-
-  beforeEach(() => view.refresh(1440, 900));
-
   it.each([
     { name: "plain", isProminentDivider: false, dividers: 1 },
     { name: "prominent", isProminentDivider: true, dividers: 3 }
@@ -66,5 +66,33 @@ describe("Panel divider", () => {
     const buttons = container.querySelectorAll("[data-side-panel] button");
     await fireEvent.click(buttons[buttons.length - 1]);
     expect(left()).toHaveLength(0);
+  });
+});
+
+describe("Panel heading", () => {
+  const info = { body: "Fake help text." };
+
+  it("is plain text beside its help when it has no Back action", () => {
+    render(Panel, { props: { title: "Fake panel", info } });
+
+    expect(screen.getByText("Fake panel").closest("button")).toBeNull();
+    expect(
+      screen.getAllByRole("button").map((button) => button.ariaLabel)
+    ).toEqual(["About Fake panel", "Collapse panel"]);
+  });
+
+  it("goes back from its own button and not from the help", async () => {
+    const onBack = vi.fn();
+    render(Panel, {
+      props: { title: "Fake panel", info, isShowBackButton: true, onBack }
+    });
+    const back = screen.getByRole("button", { name: "Back from Fake panel" });
+    const help = screen.getByRole("button", { name: "About Fake panel" });
+    expect(back.contains(help)).toBe(false);
+
+    await fireEvent.click(help);
+    expect(onBack).not.toHaveBeenCalled();
+    await fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledOnce();
   });
 });

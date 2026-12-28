@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { get } from "svelte/store";
@@ -207,7 +208,7 @@
   {:else}
     <div class="flex flex-col gap-3 overflow-y-auto">
       {#each accessLogs as accessLog}
-        <button
+        <UnstyledButton
           class={cn("flex items-center justify-between gap-2 p-2 rounded-lg", {
             "cursor-pointer hover:bg-bgs2": accessLog.type === "focus"
           })}
@@ -223,7 +224,7 @@
           <span class="text-fgs3 text-sm">
             {accessLog.timestamp.toLocaleString()}
           </span>
-        </button>
+        </UnstyledButton>
       {/each}
       <ScrollViewBottomSpacer />
     </div>

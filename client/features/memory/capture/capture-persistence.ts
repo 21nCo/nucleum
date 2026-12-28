@@ -7,6 +7,7 @@ import { logger } from "@nucleum/client/runtime/logging/logger";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { type ICollectionItemPropertyValue } from "@nucleum/features/collections/collection.type";
 import { determineResourceType, resourceAction } from "@nucleum/datafn/resource.utils";
+import account from "@nucleum/client/runtime/account/account.store";
 import context from "@nucleum/client/runtime/context.store";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -264,11 +265,29 @@ export async function persistCapturedNodeRelations(
 /** Saves a titled note to the library without a Capture draft or collection. */
 export async function saveQuickNote(label: string): Promise<IRecordId> {
   const id = generateResourceId(Resource.node);
-  const location = await resolveLocation();
-  const [note] = await insertCapturedNodes(
-    { id, label, body: "", contentType: NodeType.NODULAR_MARKDOWN, metadata: { location } },
-    { context: resourceAction(Resource.node, ResourceActionType.CREATE) }
-  );
-  appStore.addToRecents({ record: note, type: Resource.node, timestamp: new Date() });
-  return id;
+  const { userId, dataMode } = account.get() ?? {};
+  const namespace = datafn.currentNamespace();
+  let accountChanged = false;
+  const stopAccount = account.subscribe((current) => {
+    if (current?.userId !== userId || current?.dataMode !== dataMode) {
+      accountChanged = true;
+    }
+  });
+  const stopDatafn = datafn.subscribeClient((client) => {
+    if (client.currentNamespace() !== namespace) accountChanged = true;
+  });
+  try {
+    const location = await resolveLocation();
+    if (accountChanged) throw new Error("The quick note account changed");
+    const [note] = await insertCapturedNodes(
+      { id, label, body: "", contentType: NodeType.NODULAR_MARKDOWN, metadata: { location } },
+      { context: resourceAction(Resource.node, ResourceActionType.CREATE) }
+    );
+    if (accountChanged) throw new Error("The quick note account changed");
+    appStore.addToRecents({ record: note, type: Resource.node, timestamp: new Date() });
+    return id;
+  } finally {
+    stopDatafn();
+    stopAccount();
+  }
 }

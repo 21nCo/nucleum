@@ -1,21 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
+import { openBrowserFixture } from "../../../../tests/utils/browser-fixture.mjs";
 import { buildTextButtonFixtures } from "./tests/text-button-fixture.mjs";
 
 const fixtureUrl = "https://text-button.test";
-
-/** Serve the production output inside the browser without a network listener. */
-async function loadFixture(page, output) {
-  const byPath = new Map(output.map((item) => [`/${item.fileName}`, item]));
-  await page.route(`${fixtureUrl}/**`, async (route) => {
-    const item = byPath.get(new URL(route.request().url()).pathname);
-    if (!item) return route.abort();
-    const contentType = item.type === "chunk" ? "text/javascript" : "text/html";
-    await route.fulfill({ contentType, body: item.type === "chunk" ? item.code : item.source });
-  });
-  await page.goto(`${fixtureUrl}/index.html`);
-}
 
 /** Read rendered geometry and the colors that make the text and focus ring visible. */
 function appearance(button) {
@@ -37,7 +26,7 @@ test("the text button matches the native control in Chromium", async (t) => {
       for (const [variant, output] of Object.entries(fixtures)) {
         const page = await browser.newPage({ viewport: { width, height: 720 } });
         try {
-          await loadFixture(page, output);
+          await openBrowserFixture(page, fixtureUrl, output);
           const button = page.getByRole("button", { name: "Sign in", exact: true });
           const disabled = page.getByRole("button", { name: "Signing in", exact: true });
           const result = page.getByRole("status");

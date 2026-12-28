@@ -4,6 +4,7 @@
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import { cn } from "@21n/ui/environment/presentation";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
 
   import { Action } from "@nucleum/client/config/action.enum";
   import account from "@nucleum/client/runtime/account/account.store";
@@ -26,7 +27,7 @@
 
 {#if trialDaysLeft !== undefined && trialDaysLeft !== null && trialDaysLeft < 15}
   {@const isTrialExpired = trialDaysLeft <= 0}
-  <button
+  <UnstyledButton
     class={cn(
       "flex gap-1 justify-center items-center border border-dashed rounded-md  mx-1.5 whitespace-nowrap",
       {
@@ -60,5 +61,5 @@
         Trial expired
       {/if}
     </span>
-  </button>
+  </UnstyledButton>
 {/if}

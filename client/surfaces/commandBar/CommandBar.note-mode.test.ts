@@ -1,25 +1,37 @@
 import "./CmdResults.test.mocks";
 import { stubCommandBarBrowser } from "./CommandBar.test.browser";
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Action } from "@nucleum/client/config/action.enum";
+import { ActionType } from "@nucleum/client/config/action.type";
 import { Product } from "@nucleum/client/config/product.type";
+import { Resource } from "@nucleum/datafn/resource.enum";
 import { AccessMode } from "@nucleum/datafn/resource.type";
 import { saveQuickNote } from "@nucleum/features/memory/capture/capture-persistence";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
-import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import { appEvents } from "@nucleum/shared-state/events/app-events.store";
+import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
+import {
+  confirmationNotification,
+  toasts
+} from "@nucleum/shared-state/notifications/notification.store";
 import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { searchResources } from "@nucleum/shared-state/resources/resource-search";
 import { navigation } from "@nucleum/shell/navigation/navigation";
 import modalEvent from "@nucleum/shell/overlays/modal.store";
 import context from "@nucleum/client/runtime/context.store";
 import { Embed } from "@nucleum/client/runtime/context.type";
+import account from "@nucleum/client/runtime/account/account.store";
+import { UserDataMode, UserSessionType } from "@nucleum/client/runtime/account/account.type";
 import CommandBar from "./CommandBar.svelte";
 
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({
-    resolveAction: () => null,
+    resolveAction: (action: string) => action === Action.NEW_COMMANDS
+      ? { action, type: ActionType.SEARCH_CMD, label: "New" }
+      : null,
     runAction: vi.fn()
   })
 }));
@@ -31,10 +43,16 @@ vi.mock("@nucleum/shared-state/resources/action-renderer", async () => {
   const { default: CommandBar } = await import("./CommandBar.svelte");
   const renderAction = (
     anchor: Parameters<typeof CommandBar>[0],
-    props: { params?: { scope?: "all" | "search" } }
+    props: { params?: { scope?: "all" | "search"; command?: string; commandType?: ActionType } }
   ) => CommandBar(anchor, {
     get scope() {
       return props.params?.scope;
+    },
+    get command() {
+      return props.params?.command;
+    },
+    get commandType() {
+      return props.params?.commandType;
     }
   });
   return { requireActionRenderer: () => renderAction };
@@ -58,6 +76,7 @@ describe("super bar quick notes", () => {
   beforeAll(stubCommandBarBrowser);
 
   afterEach(() => {
+    appEvents.publish(GlobalEvent.USER_LOGIN);
     appStore.initializeProductInformation({ product: Product.NUCLEUM, env: "dev" });
     toasts.reset();
     save.mockReset();
@@ -203,6 +222,326 @@ describe("super bar quick notes", () => {
     };
   }
 
+  async function replaceWithNewCommand(input: HTMLInputElement) {
+    modalEvent.notify({
+      path: Action.CMD,
+      isShow: true,
+      componentParams: { command: Action.NEW_COMMANDS, commandType: ActionType.SEARCH_CMD }
+    });
+    await vi.waitFor(() => expect(input.isConnected).toBe(false));
+    const replacement = await screen.findByTestId<HTMLInputElement>("command-bar-input");
+    expect(replacement).not.toBe(input);
+    expect(replacement.value).toBe("");
+    expect(screen.getByText("New")).toBeTruthy();
+  }
+
+  async function reopenDefaultBar() {
+    modalEvent.notify({ path: Action.CMD, isShow: true });
+    await tick();
+    return screen.findByTestId<HTMLInputElement>("command-bar-input");
+  }
+
+  it("restores a failed note after a keyed command replacement and lets Enter retry it", async () => {
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    const { input } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await replaceWithNewCommand(input);
+
+    rejectSave(new Error("Test write failed"));
+    await vi.waitFor(() => expect(get(toasts)).toEqual([
+      expect.objectContaining({ type: AlertType.ERROR })
+    ]));
+    const reopened = await reopenDefaultBar();
+    expect(reopened.value).toBe("Buy milk");
+    expect(reopened.readOnly).toBe(false);
+    expect(screen.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+
+    save.mockResolvedValueOnce(noteId);
+    await fireEvent.keyDown(reopened, { key: "Enter" });
+    await vi.waitFor(() => expect(reopened.isConnected).toBe(false));
+    expect(save.mock.calls).toEqual([["Buy milk"], ["Buy milk"]]);
+    const fresh = await reopenDefaultBar();
+    expect(fresh.value).toBe("");
+    expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+  });
+
+  it.each([
+    {
+      way: "Backspace",
+      leave: (input: HTMLInputElement) => fireEvent.keyDown(input, { key: "Backspace" })
+    },
+    {
+      way: "Clear",
+      leave: () => fireEvent.click(screen.getByText("New").parentElement!.querySelector("button")!)
+    }
+  ])("restores a kept note in a bar that left its opening command with $way", async ({ leave }) => {
+    const { input } = await reopenAsSearch();
+    await replaceWithNewCommand(input);
+    const replacement = screen.getByTestId<HTMLInputElement>("command-bar-input");
+    await leave(replacement);
+    await tick();
+
+    expect(screen.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    expect(replacement.value).toBe("Buy milk");
+    save.mockResolvedValueOnce(noteId);
+    await fireEvent.keyDown(replacement, { key: "Enter" });
+    expect(save).toHaveBeenCalledExactlyOnceWith("Buy milk");
+  });
+
+  it("keeps the Backspace that leaves a command from also editing the kept note", async () => {
+    const { input } = await reopenAsSearch();
+    await replaceWithNewCommand(input);
+    const replacement = screen.getByTestId<HTMLInputElement>("command-bar-input");
+
+    expect(await fireEvent.keyDown(replacement, { key: "Backspace" })).toBe(false);
+    expect(replacement.value).toBe("Buy milk");
+  });
+
+  it("keeps a held Backspace that left a command out of the kept note until a new press or another key", async () => {
+    const { input } = await reopenAsSearch();
+    const holdBackspaceOutOfCommand = async (bar: HTMLInputElement) => {
+      await fireEvent.input(bar, { target: { value: "" } });
+      await fireEvent.keyDown(bar, { key: "Backspace", repeat: true });
+      expect(bar.value).toBe("Buy milk");
+      expect(await fireEvent.keyDown(bar, { key: "Backspace", repeat: true })).toBe(false);
+      expect(await fireEvent.keyDown(bar, { key: "Backspace", repeat: true })).toBe(false);
+    };
+    await replaceWithNewCommand(input);
+    const first = screen.getByTestId<HTMLInputElement>("command-bar-input");
+    await holdBackspaceOutOfCommand(first);
+    expect(await fireEvent.keyDown(first, { key: "Backspace" })).toBe(true);
+    expect(await fireEvent.keyDown(first, { key: "Backspace", repeat: true })).toBe(true);
+
+    await replaceWithNewCommand(await reopenDefaultBar());
+    const second = screen.getByTestId<HTMLInputElement>("command-bar-input");
+    await holdBackspaceOutOfCommand(second);
+    await fireEvent.keyDown(second, { key: "a" });
+    expect(await fireEvent.keyDown(second, { key: "Backspace", repeat: true })).toBe(true);
+  });
+
+  it("does not bring back a blank note", async () => {
+    const { input } = await reopenAsSearch();
+    await fireEvent.input(input, { target: { value: "  " } });
+    await replaceWithNewCommand(input);
+    const reopened = await reopenDefaultBar();
+    expect(reopened.value).toBe("");
+    expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+
+    await fireEvent.input(reopened, { target: { value: "`Feed cat" } });
+    expect(reopened.value).toBe("Feed cat");
+  });
+
+  it("closes a bar with a blank note when a saved note opens", async () => {
+    vi.spyOn(navigation, "openResource").mockImplementation(() => {});
+    save.mockResolvedValueOnce(noteId);
+    const { input } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(get(toasts)).toHaveLength(1));
+    const fresh = await reopenDefaultBar();
+    await fireEvent.input(fresh, { target: { value: "`" } });
+    expect(screen.getByTestId("super-bar-mode-chip")).toBeTruthy();
+
+    get(toasts)[0].callback?.();
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: false });
+  });
+
+  it("discards a restored draft when the Note bar is dismissed", async () => {
+    const { input } = await reopenAsSearch();
+    await replaceWithNewCommand(input);
+    const reopened = await reopenDefaultBar();
+    expect(reopened.value).toBe("Buy milk");
+
+    modalEvent.hide(Action.CMD);
+    await vi.waitFor(() => expect(reopened.isConnected).toBe(false));
+    const fresh = await reopenDefaultBar();
+    expect(fresh.value).toBe("");
+    expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+  });
+
+  it("clears a displaced draft when the account changes, even if the original account returns", async () => {
+    const previousAccount = account.get();
+    const originalAccount = {
+      userId: "test-user-a",
+      dataMode: UserDataMode.CLOUD,
+      sessionType: UserSessionType.RETURNING
+    };
+    account.set(originalAccount);
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    try {
+      const { input } = await reopenAsSearch();
+      await fireEvent.keyDown(input, { key: "Enter" });
+      await replaceWithNewCommand(input);
+      modalEvent.hide(Action.CMD);
+      await vi.waitFor(() => expect(screen.queryByTestId("command-bar-input")).toBeNull());
+
+      account.set({ ...originalAccount, userId: "test-user-b" });
+      account.set(originalAccount);
+      rejectSave(new Error("Test write failed"));
+      const reopened = await reopenDefaultBar();
+      expect(reopened.value).toBe("");
+      expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+      expect(get(toasts)).toHaveLength(0);
+    } finally {
+      account.set(previousAccount);
+    }
+  });
+
+  it.each([
+    { from: "Search", typed: "Buy milk", isCommand: false },
+    { from: "the commands list", typed: "> new", isCommand: false },
+    { from: "a command", typed: "Buy milk", isCommand: true }
+  ])("the bar starts empty after an account change", async ({ from, typed, isCommand }) => {
+    const previousAccount = account.get();
+    const originalAccount = {
+      userId: "test-user-a",
+      dataMode: UserDataMode.CLOUD,
+      sessionType: UserSessionType.RETURNING
+    };
+    account.set(originalAccount);
+    vi.mocked(searchResources).mockResolvedValue([{
+      id: "node:test-result",
+      resource: Resource.node,
+      record: { id: "node:test-result", resource: Resource.node, label: "Buy milk result" },
+      relevance: 1,
+      score: 1
+    }]);
+    try {
+      const { input: opened, search } = await reopenAsSearch();
+      if (from === "Search") await search();
+      else await fireEvent.keyDown(opened, { key: "Escape" });
+      if (isCommand) {
+        modalEvent.notify({
+          path: Action.CMD,
+          isShow: true,
+          componentParams: { command: Action.NEW_COMMANDS, commandType: ActionType.SEARCH_CMD }
+        });
+        await screen.findByText("New");
+      }
+      const input = from === "the commands list"
+        ? await reopenDefaultBar()
+        : screen.getByTestId<HTMLInputElement>("command-bar-input");
+      if (from !== "Search") await fireEvent.input(input, { target: { value: typed } });
+      if (from === "Search") await screen.findByTestId("super-bar-result");
+      const text = input.value;
+      expect(text).not.toBe("");
+
+      account.set({ ...originalAccount });
+      await tick();
+      expect(input.value).toBe(text);
+
+      account.set({ ...originalAccount, userId: "test-user-b" });
+      await tick();
+      await vi.waitFor(() => expect(screen.getAllByTestId("command-bar-input")).toHaveLength(1));
+      expect(screen.getByTestId<HTMLInputElement>("command-bar-input").value).toBe("");
+      expect(screen.queryByTestId("super-bar-result")).toBeNull();
+      expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull();
+      expect(screen.queryByText("New")).toBeNull();
+      expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+      expect(get(modalEvent).componentParams).toBeUndefined();
+    } finally {
+      account.set(previousAccount);
+      vi.mocked(searchResources).mockResolvedValue([]);
+    }
+  });
+
+  it("the bar starts empty after an account change while the page is rebuilt", async () => {
+    const previousAccount = account.get();
+    const originalAccount = {
+      userId: "test-user-a",
+      dataMode: UserDataMode.CLOUD,
+      sessionType: UserSessionType.RETURNING
+    };
+    account.set(originalAccount);
+    try {
+      const { input } = await reopenAsSearch();
+      await replaceWithNewCommand(input);
+      cleanup();
+      account.set({ ...originalAccount, userId: "test-user-b" });
+
+      const { default: ModalLayer } = await import("@nucleum/shell/overlays/ModalLayer.svelte");
+      render(ModalLayer);
+      const rebuilt = await screen.findByTestId<HTMLInputElement>("command-bar-input");
+      await tick();
+      expect(rebuilt.value).toBe("");
+      expect(screen.queryByText("New")).toBeNull();
+    } finally {
+      account.set(previousAccount);
+    }
+  });
+
+  it("announces Note mode and its Enter action through a live status", async () => {
+    const bar = mountBar();
+    const status = bar.getByRole("status");
+    expect(status.textContent).toBe("");
+
+    await bar.type("`");
+    expect(status.textContent).toBe("Note mode. Press Enter to save.");
+    await bar.press("Backspace");
+    expect(status.textContent).toBe("");
+  });
+
+  it("lets Escape cancel IME composition without dismissing the note draft", async () => {
+    const { input } = await reopenAsSearch();
+    await fireEvent.compositionStart(input);
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+    expect(input.value).toBe("Buy milk");
+    await fireEvent.compositionEnd(input);
+    await fireEvent.keyDown(input, { key: "Escape" });
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: false });
+  });
+
+  it("lets Escape dismiss a confirmation in front of a pending note", async () => {
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    const { input } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    confirmationNotification.notify({
+      title: "Test confirmation",
+      message: "Confirm test action"
+    });
+    try {
+      const confirmation = await screen.findByText("Confirm test action");
+      await fireEvent.keyDown(confirmation, { key: "Escape" });
+      await vi.waitFor(() => expect(screen.queryByText("Confirm test action")).toBeNull());
+      expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+      expect(input.readOnly).toBe(true);
+    } finally {
+      confirmationNotification.set(undefined);
+      rejectSave(new Error("Test write failed"));
+    }
+    await vi.waitFor(() => expect(input.readOnly).toBe(false));
+    expect(input.value).toBe("Buy milk");
+  });
+
+  it("leaves Escape in the note input to a confirmation in front of the bar", async () => {
+    const { input } = await reopenAsSearch();
+    confirmationNotification.notify({
+      title: "Test confirmation",
+      message: "Confirm test action"
+    });
+    try {
+      await screen.findByText("Confirm test action");
+      await fireEvent.keyDown(input, { key: "Escape" });
+      await vi.waitFor(() => expect(screen.queryByText("Confirm test action")).toBeNull());
+      expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
+      expect(input.value).toBe("Buy milk");
+    } finally {
+      confirmationNotification.set(undefined);
+    }
+    await fireEvent.keyDown(input, { key: "Escape" });
+    expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: false });
+  });
+
   it("leaves note mode when Search reopens the same bar, so Enter saves nothing", async () => {
     const { input, search } = await reopenAsSearch();
     expect(screen.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
@@ -234,6 +573,34 @@ describe("super bar quick notes", () => {
     expect(get(modalEvent)).toMatchObject({ path: Action.CMD, isShow: true });
     await fireEvent.keyDown(input, { key: "Enter" });
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores a failed draft for retry when Search returns to the same full bar", async () => {
+    let rejectSave!: (error: Error) => void;
+    save.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectSave = reject;
+    }));
+    const { input, search } = await reopenAsSearch();
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await search();
+    rejectSave(new Error("Test write failed"));
+
+    await vi.waitFor(() => expect(screen.queryByTestId("super-bar-mode-chip")).toBeNull());
+    expect(input.value).toBe("Buy milk");
+    await fireEvent.input(input, { target: { value: "Different search" } });
+    await fireEvent.keyDown(input, { key: "Enter" });
+    expect(save).toHaveBeenCalledTimes(1);
+
+    expect(await reopenDefaultBar()).toBe(input);
+    expect(screen.getByTestId("super-bar-mode-chip").textContent?.trim()).toBe("Note");
+    expect(input.value).toBe("Buy milk");
+    save.mockResolvedValueOnce(noteId);
+    await fireEvent.keyDown(input, { key: "Enter" });
+    await vi.waitFor(() => expect(get(toasts)).toEqual([
+      expect.objectContaining({ type: AlertType.ERROR }),
+      expect.objectContaining({ type: AlertType.SUCCESS })
+    ]));
+    expect(save.mock.calls).toEqual([["Buy milk"], ["Buy milk"]]);
   });
 
   it.each([

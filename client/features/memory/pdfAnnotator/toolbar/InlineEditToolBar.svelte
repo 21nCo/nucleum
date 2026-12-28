@@ -22,10 +22,13 @@
   } = $props();
 </script>
 
-<button
+<div
   data-pdf-annotation-overlay
   class="flex gap-1 min-h-fit h-10 items-center bg-bgs2 text-fgs1 rounded-md px-2 py-1 border border-brs3"
   {style}
+  role="toolbar"
+  aria-label="Edit annotation"
+  tabindex="0"
   onclick={(event) => event.stopPropagation()}
   onmousedown={(event) => event.stopPropagation()}
 >
@@ -56,4 +59,4 @@
     bind:selected={selectedColor}
     onColor={onColor}
   />
-</button>
+</div>

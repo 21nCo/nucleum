@@ -1,10 +1,13 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import AvatarRenderer from "@21n/ui/elements/avatarPicker/AvatarRenderer.svelte";
+  import { elementControlShape } from "@21n/ui/environment/control-shape";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -14,7 +17,7 @@
   import SpaceNavItem from "@nucleum/features/spaces/SpaceNavItem.svelte";
   import SpaceHeadingTree from "@nucleum/features/spaces/SpaceHeadingTree.svelte";
   import ContextMenu from "@21n/ui/elements/contextMenu/ContextMenu.svelte";
-  import { popover } from "@21n/ui/actions/popover.action";
+  import { popover, tooltip } from "@21n/ui/actions/popover.action";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import {
@@ -89,6 +92,10 @@
   const isActive = $derived(nav.activeItemId === item.id);
   const isAddTarget = $derived(
     nav.isEditMode && isSection && nav.targetSectionId === item.id
+  );
+  /** Shade of the row: the side nav's own, or one up while it is marked. */
+  const parentBgIndex = $derived(
+    ($elementControlShape.isFramed ? 2 : 1) + (isActive || isAddTarget ? 1 : 0)
   );
   const label = $derived(
     isDivider
@@ -308,19 +315,17 @@
       </span>
     {/if}
     {#if isExpandable}
-      <button
-        type="button"
-        class="flex items-center justify-center w-6 h-6 -mr-1 shrink-0 rounded-md hover:bg-bgs3"
-        aria-label={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
-        aria-expanded={isExpanded}
+      <Button
+        icon={isExpanded ? "chevron-down" : "chevron-right"}
+        class="-mr-1"
+        size={Size.xs}
+        style={ButtonStyle.GHOST}
+        isSquare={true}
+        {parentBgIndex}
+        ariaLabel={isExpanded ? `Collapse ${label}` : `Expand ${label}`}
+        ariaExpanded={isExpanded}
         onclick={() => nav.onToggle(item.id, isSection)}
-      >
-        <Icon
-          icon={isExpanded ? "chevron-down" : "chevron-right"}
-          class="stroke-fgs2"
-          size={Size.sm}
-        />
-      </button>
+      />
     {/if}
     {#if isEditing}
       <div class="flex-1 min-w-0" data-testid="space-nav-rename">
@@ -338,7 +343,7 @@
         />
       </div>
     {:else if isDivider}
-      <button
+      <UnstyledButton
         type="button"
         class="flex flex-1 min-w-0 items-center gap-2 h-6 text-left"
         aria-label={item.label ? `Rename ${item.label}` : "Add a label"}
@@ -354,9 +359,9 @@
           >
         {/if}
         <span class="flex-1 h-px bg-brs2" aria-hidden="true"></span>
-      </button>
+      </UnstyledButton>
     {:else}
-      <button
+      <UnstyledButton
         type="button"
         class={cn(
           "flex flex-1 min-w-0 items-center gap-2 px-1 py-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-aps1",
@@ -368,7 +373,12 @@
         data-role="space-item-main"
         aria-current={isActive ? "true" : undefined}
         aria-disabled={isUnavailable ? "true" : undefined}
-        title={status?.text}
+        {@attach fromAction(tooltip, () => ({
+          text: status?.text,
+          disabled: !status,
+          isPerPointer: true,
+          direction: Placement.Bottom
+        }))}
         onclick={activate}
         ondblclick={() => {
           if (isSection) nav.onStartEdit(item.id);
@@ -417,7 +427,7 @@
             {item.children.length}
           </span>
         {/if}
-      </button>
+      </UnstyledButton>
     {/if}
     {#if isActive && resourceItem && !isSubSpace && !nav.isEditMode}
       <span

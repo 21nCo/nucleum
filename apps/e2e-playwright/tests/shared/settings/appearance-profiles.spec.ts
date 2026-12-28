@@ -270,7 +270,9 @@ test.describe("settings - appearance profiles in the command bar @settings", () 
     const styleField = await readEditedAppStyleField(page);
 
     await saveNewProfile(page, profiles, name);
-    const chip = profiles.getByTitle(name, { exact: true });
+    const chip = profiles
+      .getByTestId("appearance-profile-option")
+      .filter({ has: page.getByText(name, { exact: true }) });
     await expect(chip).toHaveAttribute("aria-pressed", "true");
 
     await selectAppStyle(page, otherStyle);

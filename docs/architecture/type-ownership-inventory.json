@@ -15444,7 +15444,6 @@
         "svelte-check": "^4.4.5",
         "tailwind-merge": "^2.2.2",
         "tailwindcss": "^3.2.4",
-        "tailwindcss-themer": "^2.0.3",
         "tslib": "^2.4.1",
         "typescript": "^5.9.3",
         "vite": "^5.4.21",
@@ -15572,7 +15571,6 @@
         "svelte-check": "^4.4.5",
         "tailwind-merge": "^2.2.2",
         "tailwindcss": "^3.2.4",
-        "tailwindcss-themer": "^2.0.3",
         "tslib": "^2.4.1",
         "typescript": "^5.9.3",
         "vite": "^5.4.21",
@@ -15697,7 +15695,6 @@
         "svelte-check": "^4.4.5",
         "tailwind-merge": "^2.2.2",
         "tailwindcss": "^3.2.4",
-        "tailwindcss-themer": "^2.0.3",
         "tslib": "^2.4.1",
         "typescript": "^5.9.3",
         "vite": "^5.4.21",
@@ -16250,8 +16247,12 @@
       "exports": {
         "./*": "./*"
       },
+      "scripts": {
+        "generate": "node generate-schemes.js",
+        "generate:check": "node generate-schemes.js --check"
+      },
       "dependencies": {
-        "tailwindcss-themer": "^2.0.3"
+        "postcss": "^8.4.21"
       }
     },
     {
@@ -16400,7 +16401,6 @@
         "svelte": "^5.55.0",
         "svelte-check": "^4.4.5",
         "tailwindcss": "^3.2.4",
-        "tailwindcss-themer": "^2.0.3",
         "tslib": "^2.4.1",
         "typescript": "^5.9.3",
         "vite": "^5.4.21"

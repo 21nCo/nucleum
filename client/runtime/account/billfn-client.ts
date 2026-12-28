@@ -1,16 +1,10 @@
 import { createBillFnClient, type BillFnClient } from "@billfn/client";
-import {
-  createNucleumAuthFnTransportAuth,
-  shouldUseAuthFnBearerSession
-} from "@nucleum/client/runtime/account/auth";
+import { createAccountSessionRequestPolicy } from "@nucleum/client/runtime/account/auth";
 import {
   mapEntitlementsToUserPlan,
   type EntitledUserPlan
 } from "@nucleum/client/runtime/account/billfn-plan";
-import {
-  resolveAccountBaseUrl,
-  resolveAccountCookiePrefix
-} from "@nucleum/client/runtime/account/network";
+import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 
 /**
@@ -36,23 +30,13 @@ export function resolveBillFnBaseUrl(region: string): string {
 export async function createNucleumBillFnClient(
   region: string
 ): Promise<BillFnClient> {
-  const isBearerSession = shouldUseAuthFnBearerSession();
-  const transport = await createNucleumAuthFnTransportAuth({
-    cookiePrefix: resolveAccountCookiePrefix(region)
-  });
+  const { credentials, getRequestHeaders } =
+    await createAccountSessionRequestPolicy(region);
   return createBillFnClient({
     baseUrl: resolveBillFnBaseUrl(region),
-    credentials: isBearerSession ? "omit" : "include",
-    fetch: async (input, init) => {
-      const headers = new Headers(init?.headers);
-      new Headers((await transport.getRequestHeaders?.()) ?? undefined).forEach(
-        (value, name) => headers.set(name, value)
-      );
-      if (isBearerSession || init?.method === "GET") {
-        headers.delete("x-authfn-csrf");
-      }
-      return fetch(input, { ...init, headers });
-    }
+    credentials,
+    fetch: async (input, init) =>
+      fetch(input, { ...init, headers: await getRequestHeaders(init) })
   });
 }
 

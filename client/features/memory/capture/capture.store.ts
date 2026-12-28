@@ -105,6 +105,7 @@ import { debouncer } from "@21n/shared-utils/debounce";
 import { openPasteConfirmationModalFromClipboard } from "@nucleum/features/memory/capture/paste.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import {
   resolveClipboardBlockType,
   isMediaGridBlock
@@ -294,6 +295,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
 
   /** Logs the cause as its own field, since the debug sink drops it from errors. */
   private logDraftFailure(at: string, error: unknown) {
+    if (isAccountMismatch(error)) return;
     const cause = error instanceof Error ? error.cause : undefined;
     logger.error({
       at: `CaptureStore.${at}`,
@@ -458,7 +460,9 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       }));
       void this.persistContent();
     } catch (e) {
-      logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      if (!isAccountMismatch(e)) {
+        logger.error({ at: "Capture.svelte - onClipboard", error: e });
+      }
       if (e instanceof NoteNotStoredError) {
         toasts.error("Failed to paste. Please try again.");
       }
@@ -691,8 +695,8 @@ export class ActiveCaptureStore extends ActiveResourceStore<
   }
 
   /**
-   * Shows and logs that the note was not stored. Returns false, without doing
-   * either, for any other error.
+   * Shows that the note was not stored and logs unexpected causes.
+   * Returns false for errors unrelated to storing the note.
    */
   reportNoteNotStored(
     error: unknown,

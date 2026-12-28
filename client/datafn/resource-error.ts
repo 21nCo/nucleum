@@ -11,7 +11,15 @@ export class ResourceError extends Error {
   }
 }
 
-/** Whether DataFn answered that a save carries another account than the signed-in one. */
+/** Whether DataFn refused the save's account, including when a caller wrapped the error. */
 export function isAccountMismatch(error: unknown) {
-  return (error as { code?: unknown } | null)?.code === "ACCOUNT_MISMATCH";
+  const seen = new Set<Error>();
+  while (true) {
+    if ((error as { code?: unknown } | null)?.code === "ACCOUNT_MISMATCH") {
+      return true;
+    }
+    if (!(error instanceof Error) || seen.has(error)) return false;
+    seen.add(error);
+    error = error.cause;
+  }
 }
