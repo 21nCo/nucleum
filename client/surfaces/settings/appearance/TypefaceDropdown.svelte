@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { intersection } from "@21n/ui/actions/intersection.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
@@ -21,13 +21,15 @@
 
   let {
     selectedValue,
+    pendingValue,
     size = Size.sm,
     onSelect,
     onClose
   }: {
-    selectedValue: string;
+    selectedValue: () => string;
+    pendingValue: () => string | undefined;
     size?: Size.md | Size.sm;
-    onSelect: (value: string) => void;
+    onSelect: (value: string) => Promise<void>;
     onClose: () => void;
   } = $props();
 
@@ -35,10 +37,10 @@
     typeof window === "undefined" ? undefined : window
   );
   let panel: HTMLDivElement;
-  let pickedValue = $state<string>();
   let isLoading = $state(false);
   let couldNotLoad = $state(false);
-  const currentValue = $derived((pickedValue ?? selectedValue).toLowerCase());
+  const currentValue = $derived(selectedValue().toLowerCase());
+  const pendingFamily = $derived(pendingValue()?.toLowerCase());
 
   onMount(() => panel.focus({ preventScroll: true }));
 
@@ -50,6 +52,22 @@
       return;
     }
     return intersection(node, { callback: () => requestTypeface(family) });
+  }
+
+  /**
+   * Keeps the click and the focus inside the popover while the picked row is
+   * loading, and gives the focus back to the row once the pick is confirmed.
+   */
+  async function pickTypeface(event: MouseEvent, font: string) {
+    event.stopPropagation();
+    const row = event.currentTarget as HTMLElement;
+    const picked = onSelect(font);
+    if (pendingFamily === font.toLowerCase()) panel.focus({ preventScroll: true });
+    await picked;
+    await tick();
+    if (document.activeElement === panel && currentValue === font.toLowerCase()) {
+      row.focus({ preventScroll: true });
+    }
   }
 
   /** Keeps the permission click inside the popover as its button enters loading. */
@@ -77,17 +95,16 @@
   >
     {#each fonts as font (font)}
       {@const selected = font.toLowerCase() === currentValue}
+      {@const pending = !selected && font.toLowerCase() === pendingFamily}
       <li>
         <Button
           {size}
           style={ButtonStyle.GHOST}
           class="justify-between"
           isExpandToFullWidth
-          ariaLabel={selected ? `${font}, selected` : undefined}
-          onclick={() => {
-            pickedValue = font;
-            onSelect(font);
-          }}
+          isLoading={pending}
+          ariaLabel={selected ? `${font}, selected` : pending ? font : undefined}
+          onclick={(event) => pickTypeface(event, font)}
         >
           <span
             use:loadFeaturedPreview={isDevice ? undefined : font}

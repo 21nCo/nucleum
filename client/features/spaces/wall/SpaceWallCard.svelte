@@ -136,6 +136,7 @@
     <div
       class="w-full h-44 rounded-md border border-brs2 bg-bgs2 animate-pulse"
       aria-hidden="true"
+      aria-busy="true"
     ></div>
   {:else if isMarkdownPage}
     <SpaceWallPageCard

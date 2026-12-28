@@ -92,6 +92,7 @@
         class="flex items-center justify-center w-full h-full"
         role="status"
         aria-label="Loading"
+        data-first-view-pending
       >
         {#if resolvedAction?.loadingComponent}
           {@const LoadingComponent = resolvedAction.loadingComponent}

@@ -257,6 +257,8 @@ function writeProfile(id: string, profile: StoredAppearanceProfile | null) {
 export function applyAppearanceProfile(id: string) {
   const profile = findProfile(id);
   if (!profile) return;
+  appearance.setPendingTypeface("typeface");
+  appearance.setPendingTypeface("darkTypeface");
   return userPreferences.modify(
     resolveApplyProfilePatch(userPreferences.get(), profile)
   );
