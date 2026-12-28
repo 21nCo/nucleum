@@ -35,9 +35,13 @@ async function showBelowTitle(item: Locator, title: Locator, pixels: number) {
     }
     if (!port) throw new Error("No sticky title scrollport");
     const rowBottom = row.getBoundingClientRect().bottom;
-    port.scrollTop += rowBottom - header.getBoundingClientRect().bottom - pixels;
+    port.scrollTop += Math.ceil(rowBottom - header.getBoundingClientRect().bottom) - pixels;
   }, { header: titleElement!, pixels });
   await titleElement?.dispose();
+  const exposed = await item.evaluate((row) => row.getBoundingClientRect().bottom) -
+    await title.evaluate((header) => header.getBoundingClientRect().bottom);
+  expect(exposed).toBeGreaterThan(pixels - 1);
+  expect(exposed).toBeLessThanOrEqual(pixels);
 }
 
 async function highlightAboveFold(page: Page, items: Locator, title: Locator) {
@@ -47,12 +51,21 @@ async function highlightAboveFold(page: Page, items: Locator, title: Locator) {
   const top = (item: Locator) =>
     item.evaluate((element) => element.getBoundingClientRect().top);
 
+  let lastIndex = 0;
   for (let index = 0; index < count; index++) {
+    const item = items.nth(index);
+    const belowFold = await item.evaluate(
+      (element) => element.getBoundingClientRect().top >= window.innerHeight
+    );
     await page.keyboard.press("ArrowDown");
-    await expect(items.nth(index)).toHaveAttribute("data-item-highlighted", "true");
+    await expect(item).toHaveAttribute("data-item-highlighted", "true");
+    lastIndex = index;
+    if (belowFold) break;
   }
+  expect(lastIndex).toBeGreaterThan(1);
+  expect(lastIndex).toBeLessThan(count - 1);
 
-  for (let index = count - 2; index >= 0; index--) {
+  for (let index = lastIndex - 1; index >= 0; index--) {
     const item = items.nth(index);
     const underTitle = (await top(item)) < (await titleBottom());
     await page.keyboard.press("ArrowUp");

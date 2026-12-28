@@ -144,6 +144,8 @@ it("scrolls the highlight clear of a sticky title and routes letters by its visi
     await press("ArrowDown");
     expect(nextNote).toHaveAttribute("data-item-highlighted", "true");
     scrollport.scrollTop = 112;
+    title.getBoundingClientRect = () =>
+      new DOMRect(0, Math.min(0, 100 - scrollport.scrollTop), 160, 48);
     await press("ArrowUp");
     expect(note).toHaveAttribute("data-item-highlighted", "true");
     expect(note.getBoundingClientRect().top).toBe(48);
@@ -152,6 +154,7 @@ it("scrolls the highlight clear of a sticky title and routes letters by its visi
     expect(starNote).toHaveBeenCalledTimes(1);
     expect(starCollection).not.toHaveBeenCalled();
 
+    title.getBoundingClientRect = () => new DOMRect(0, 0, 160, 48);
     scrollport.scrollTop = 112;
     await press("s");
     expect(starNote).toHaveBeenCalledTimes(1);

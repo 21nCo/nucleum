@@ -365,16 +365,30 @@ function scrollBelowStickyTitles(element: HTMLElement) {
     const box = title.getBoundingClientRect();
     if (!box.width || !box.height) continue;
     const item = element.getBoundingClientRect();
-    const overlap = box.bottom - item.top;
-    if (overlap <= 0 || item.left >= box.right || item.right <= box.left) continue;
+    if (item.top >= box.bottom || item.left >= box.right || item.right <= box.left) {
+      continue;
+    }
     let scrollport = title.parentElement;
     while (scrollport && scrollport !== document.body) {
       if (/auto|scroll|hidden/.test(getComputedStyle(scrollport).overflowY)) break;
       scrollport = scrollport.parentElement;
     }
-    if (scrollport && scrollport !== document.body && scrollport.scrollTop > 0) {
-      scrollport.scrollTop -= Math.ceil(overlap);
+    if (!scrollport || scrollport === document.body || scrollport.scrollTop <= 0) {
+      continue;
     }
+    const port = scrollport.getBoundingClientRect();
+    const portStyle = getComputedStyle(scrollport);
+    const [portTop] = scrollportEdges(
+      port.top,
+      port.height,
+      portStyle.borderTopWidth,
+      portStyle.borderBottomWidth,
+      scrollport.clientTop,
+      scrollport.clientHeight
+    );
+    const stickyTop = parseFloat(getComputedStyle(title).top) || 0;
+    const titleBottom = Math.max(box.bottom, portTop + stickyTop + box.height);
+    scrollport.scrollTop -= Math.ceil(titleBottom - item.top);
   }
 }
 
@@ -421,10 +435,12 @@ function isInView(element: HTMLElement) {
       right = Math.min(right, end);
     }
   }
-  for (const title of stickyTitles(element)) {
-    const box = title.getBoundingClientRect();
-    if (box.left <= left && box.right >= right && box.top <= top) {
-      top = Math.max(top, box.bottom);
+  const titleBoxes = Array.from(stickyTitles(element), (title) =>
+    title.getBoundingClientRect()
+  ).sort((first, second) => first.top - second.top);
+  for (const title of titleBoxes) {
+    if (title.left <= left && title.right >= right && title.top <= top) {
+      top = Math.max(top, title.bottom);
     }
   }
   return bottom > top && right > left;
