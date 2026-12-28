@@ -36,7 +36,8 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set([
   "product",
   "environment",
   "appVersion",
-  "note"
+  "note",
+  "signedIn"
 ]);
 
 /** The fields a client sends. `note` is null when it is missing or blank. */
@@ -109,7 +110,8 @@ type Rejection = keyof typeof REJECTIONS;
 
 /**
  * Registers `POST /support/diagnostics`, which checks a report and its limits
- * and passes it to the store. The account link comes only from the session.
+ * and passes it to the store. The account link comes only from the session, and
+ * a report marked as begun signed in is refused without one.
  * The report and note reach nothing but the store: logs hold the outcome, body
  * size and request ID, and error text is dropped because it can quote the
  * values it failed on. The server makes the request ID and ignores an inbound
@@ -148,12 +150,14 @@ export function registerDiagnosticsRoutes(input: RegisterDiagnosticsRoutesInput)
     try {
       const read = await readBody(request);
       bytes = read.bytes;
-      const submission = parseSubmission(read.body);
-      if (!submission) return reject("invalid");
+      const parsed = parseSubmission(read.body);
+      if (!parsed) return reject("invalid");
+      const { signedIn, ...submission } = parsed;
 
       const link = await resolveAccountLink(auth, request);
       if (!link) return reject("forbidden");
       const { accountId } = link;
+      if (signedIn && !accountId) return reject("forbidden");
 
       const clientIp = accountId ? undefined : (await input.resolveClientIp?.(request))?.trim();
       const limit = await limiter.check({
@@ -317,8 +321,9 @@ function hasCookieNamed(request: Request, name: string): boolean {
  * Returns the checked fields, or null for malformed JSON, an unknown field or a
  * wrong value. Text that PostgreSQL cannot keep exactly is one: a NUL character
  * is refused there, and half of a surrogate pair is stored as another character.
+ * `signedIn` marks a report begun signed in; it may only be true or left out.
  */
-function parseSubmission(body: string): DiagnosticSubmission | null {
+function parseSubmission(body: string): (DiagnosticSubmission & { signedIn: boolean }) | null {
   let value: unknown;
   try {
     value = JSON.parse(body);
@@ -330,11 +335,12 @@ function parseSubmission(body: string): DiagnosticSubmission | null {
   if (Object.keys(fields).some((name) => !KNOWN_FIELDS.has(name))) return null;
   if (Object.values(fields).some((field) => typeof field === "string" && !isStorable(field))) return null;
 
-  const { report, product, environment, appVersion, note = "" } = fields;
+  const { report, product, environment, appVersion, note = "", signedIn } = fields;
+  if (signedIn !== undefined && signedIn !== true) return null;
   if (!isFilled(report)) return null;
   if (!isLabel(product) || !isLabel(environment) || !isLabel(appVersion)) return null;
   if (typeof note !== "string" || note.length > MAX_DIAGNOSTICS_NOTE_LENGTH) return null;
-  return { report, product, environment, appVersion, note: note.trim() ? note : null };
+  return { report, product, environment, appVersion, note: note.trim() ? note : null, signedIn: signedIn === true };
 }
 
 function isStorable(text: string): boolean {

@@ -434,6 +434,77 @@ describe("POST /support/diagnostics", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  describe("a report begun signed in", () => {
+    const marked = { ...valid, signedIn: true };
+
+    async function expectRefused(headers: Headers): Promise<void> {
+      const before = harness.logEvents().length;
+      const response = await send(marked, headers);
+      expect(response.status).toBe(403);
+      expect(save).not.toHaveBeenCalled();
+      const events = harness.logEvents().slice(before) as { ctx: object }[];
+      expect(events.map(({ ctx }) => ctx)).toEqual([
+        { outcome: "forbidden", bytes: JSON.stringify(marked).length, requestId: expect.any(String) }
+      ]);
+    }
+
+    it("needs its bearer session at receipt", async () => {
+      const { headers } = await signUpBearer("diagnostics-ended-bearer@example.test");
+      vi.setSystemTime(now.getTime() + 400 * 24 * 3_600_000);
+      await expectRefused(headers);
+      expect((await send(valid, headers)).status).toBe(201);
+      expect(saved().accountId).toBeNull();
+    });
+
+    it("needs its cookie session at receipt, also once the browser dropped the cookie", async () => {
+      const { headers } = await signUp("diagnostics-ended-cookie@example.test");
+      const { cookie: _dropped, ...withoutCookie } = headers;
+      vi.setSystemTime(now.getTime() + 400 * 24 * 3_600_000);
+      await expectRefused(headers);
+      await expectRefused(withoutCookie);
+      expect((await send(valid, withoutCookie)).status).toBe(201);
+      expect(saved().accountId).toBeNull();
+    });
+
+    it.each(["session", "api-key"] as const)(
+      "is refused for a %s credential that is no full session",
+      async (type) => {
+        vi.spyOn(harness.services.auth, "authorizeMutation").mockResolvedValue({
+          type,
+          id: "fake-credential",
+          actorId: "fake-actor",
+          actorType: "user",
+          subject: { actorId: "fake-actor", actorType: "user" },
+          methods: [type],
+          scopes: type === "session" ? ["nucleum:read"] : ["*"],
+          credential: { type, id: "fake-credential" }
+        } as unknown as AuthFnSession);
+        await expectRefused({});
+      }
+    );
+
+    it.each([
+      ["cookie", signUp],
+      ["bearer", signUpBearer]
+    ])("is linked to the account of its valid %s session", async (name, start) => {
+      const { accountId, headers } = await start(`diagnostics-marked-${name}@example.test`);
+      expect((await send(marked, headers)).status).toBe(201);
+      expect(saved()).toEqual({
+        ...valid,
+        note: null,
+        accountId,
+        receivedAt: now,
+        regionId: "test-region"
+      });
+    });
+
+    it.each([false, null, "true", 1])("may not say %j instead", async (signedIn) => {
+      const { headers } = await signUp("diagnostics-mark-value@example.test");
+      expect((await send({ ...valid, signedIn }, headers)).status).toBe(400);
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
   it("answers 503 without a store", async () => {
     expect((await send(valid, {}, mount())).status).toBe(503);
   });
