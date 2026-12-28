@@ -1,4 +1,5 @@
 import { MemoryStorageAdapter } from "@datafn/client";
+import type {} from "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { datafn } from "@nucleum/datafn/datafn.store";
@@ -130,6 +131,49 @@ describe("Reopening a Capture draft with files", () => {
     expect(captureStore.get().selectedFiles?.totalCount).toBe(2);
   });
 
+  it.each([
+    { content: "written text", recording: false },
+    {
+      content: "a recording block that exists only in the stored body",
+      recording: true
+    }
+  ])("keeps $content in Markdown while file notes are pending", async ({
+    recording
+  }) => {
+    const { container, findByText } = render(FileUploader, { captureStore });
+    await pickPdfs(container, ["one.pdf", "two.pdf"]);
+    await findByText("2 files selected");
+    const selection = captureStore.get().selectedFiles;
+    const id = generateResourceId(Resource.node);
+    const body: NonNullable<ICapture["body"]> = {
+      blocks: [
+        recording
+          ? { id, contentType: NodeType.EMBED, body: { subType: NodeType.AUDIO } }
+          : { id, contentType: NodeType.SIMPLE_TEXT, body: "Keep this draft text" }
+      ]
+    };
+    captureStore.update((state) => ({ ...state, body }));
+    await captureStore.modify({ body });
+    if (recording) {
+      await expect(
+        captureStore.saveAudioRecording(new Blob(["fake"]), 1, {
+          isEmbedContext: true,
+          embedBlockId: id
+        })
+      ).rejects.toBeInstanceOf(NoteNotStoredError);
+      captureStore.update((state) => ({ ...state, body: { blocks: [] } }));
+    }
+
+    captureStore.load((await datafn.capture.select(captureStore.id)) as ICapture);
+
+    expect(captureStore.get().body).toEqual(body);
+    expect(captureStore.get().method).toBe(CaptureMethod.MARKDOWN);
+    expect(captureStore.get().selectedFiles).toBe(selection);
+    if (recording) {
+      expect(captureStore.holdForUnsavedEmbedRecording()).toBe(true);
+    }
+  });
+
   it("reopens in Markdown after the selected files have become embeds", async () => {
     insertNodes.mockImplementation(acceptNodes);
     const { container, findByText } = render(FileUploader, { captureStore });
@@ -165,8 +209,12 @@ describe("Reopening a Capture draft with files", () => {
       links: [oldLink],
       propertyValues: [oldProperty]
     }));
-    const pendingUpload = Promise.withResolvers<{ id: string }[]>();
-    upload.mockReturnValueOnce(pendingUpload.promise);
+    let finishUpload!: (files: { id: string }[]) => void;
+    upload.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishUpload = resolve;
+      })
+    );
     const view = render(FileUploader, {
       captureStore,
       onClear: () => captureStore.reset()
@@ -182,7 +230,7 @@ describe("Reopening a Capture draft with files", () => {
       body.blocks[0].body = "New note text";
       await captureStore.modify({ label: "New note", body });
     } finally {
-      pendingUpload.resolve([{ id: "file:first" }]);
+      finishUpload([{ id: "file:first" }]);
     }
     await waitFor(() =>
       expect(shownErrors()).toContain("Note not saved. Keep this open and try again.")

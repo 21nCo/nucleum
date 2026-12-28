@@ -481,17 +481,19 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * save is shown even when an earlier failure was. A recording that was not
    * saved yet is shown again, so it can still be saved, also when the stored
    * draft is older than the embed it was made in or has its block as text.
-   * A pending file note reopens in Upload when no recording needs attention.
+   * A pending file note reopens in Upload when there is no body content or recording to recover.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
     const loaded = { ...this.get(), ...draft };
-    const offerFiles =
-      loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
-      !this.resolveEmbedRecordingHold();
     const body = this.offerTurnedEmbedRecordings(
       this.keepHeldEmbedBlocks(loaded.body)
     );
+    const hasBodyContent = body && "blocks" in body && !isEmptyMd(body.blocks);
+    const offerFiles =
+      !hasBodyContent &&
+      loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
+      !this.resolveEmbedRecordingHold();
     this.update((store) => {
       return {
         ...store,
