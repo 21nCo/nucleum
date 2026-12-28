@@ -52,7 +52,7 @@ export const authClient = async (params?: {
     if (sharedClient) invalidateAccountIdentity();
     sharedClient = {
       region,
-      client: createRegionalAuthClient(region, { reuseSession: true })
+      client: fenceSignOut(createRegionalAuthClient(region, { reuseSession: true }))
     };
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", invalidateSessionOnVisibility);
@@ -72,6 +72,21 @@ export function invalidateAuthSession(): void {
 export function invalidateAccountIdentity(): void {
   accountIdentityVersion += 1;
   invalidateAuthSession();
+}
+
+/** Ends the identity on every sign-out path, so no earlier check can publish it. */
+function fenceSignOut(client: NucleumAuthClient): NucleumAuthClient {
+  return {
+    ...client,
+    async signOut(input) {
+      invalidateAccountIdentity();
+      try {
+        return await client.signOut(input);
+      } finally {
+        invalidateAccountIdentity();
+      }
+    }
+  };
 }
 
 function invalidateSessionOnVisibility(): void {

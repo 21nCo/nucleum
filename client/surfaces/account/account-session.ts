@@ -156,7 +156,6 @@ async function signOut(params?: {
   isPreventDapIdClear?: boolean;
   isPreventRedirect?: boolean;
 }) {
-  invalidateAccountIdentity();
   try {
     await stopUploadReplayForSession();
     try {
@@ -171,7 +170,6 @@ async function signOut(params?: {
     }));
     await signout(params, "signOut account.store");
   } finally {
-    invalidateAccountIdentity();
     reopenSessionLifetime();
   }
   if (!params?.isPreventRedirect) goto("/account/login");

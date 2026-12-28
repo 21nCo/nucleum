@@ -181,6 +181,21 @@ describe("shared account session checks", () => {
     expect(serveSession).toHaveBeenCalledTimes(2);
   });
 
+  it("never publishes a check that a sign-out overtakes", async () => {
+    const gate = waitForResponse();
+    serveSession.mockReturnValueOnce(gate.pending);
+    const pending = resolveAuthSession();
+    await vi.waitFor(() => expect(serveSession).toHaveBeenCalledTimes(1));
+
+    await accountSession.signOut({ isPreventRedirect: true });
+    gate.respond(sessionResponse(firstAccount));
+
+    await expect(pending).resolves.toMatchObject({ status: "signed-out" });
+    expect(await clientStorage.get(ClientStorageKey.USER)).toBeNull();
+    await expect(resolveAuthSession()).resolves.toMatchObject({ status: "signed-out" });
+    expect(serveSession).toHaveBeenCalledTimes(2);
+  });
+
   it("creates a new shared client when the stored region changes", async () => {
     const original = await authClient();
     await resolveAuthSession();
