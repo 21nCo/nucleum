@@ -1,5 +1,5 @@
 import { toSvelteStore } from "@datafn/svelte";
-import { get, writable } from "svelte/store";
+import { derived, get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
@@ -22,7 +22,10 @@ import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.sto
 import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
 import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
 import { fullScreen } from "@nucleum/shell/overlays/modal.store";
-import { signalWhileVisible } from "@nucleum/shell/topNav/contextZone/visible-signal";
+import {
+  canReadLaterPages,
+  signalWhileVisible
+} from "@nucleum/shell/topNav/contextZone/visible-signal";
 import { liveResource } from "@nucleum/shell/topNav/tabs/live-resource";
 import { connectDatafnRemote } from "../../../tests/fixtures/datafn-remote";
 
@@ -342,6 +345,66 @@ describe("account changes with live DataFn readers", () => {
       expect(get(pager).items).toHaveLength(1);
       expect(get(tab).resource?.label).toBe("current");
     });
+  }, 8000);
+
+  it("ends a returning list's catch-up when its account changes", async () => {
+    const previousRead = hold();
+    const currentRead = hold();
+    const catchUpRequested = vi.fn();
+    let holdCatchUp = false;
+    await connect("previous", {
+      query: ({ resource, offset }) => {
+        if (holdCatchUp && resource === "node" && !offset) {
+          catchUpRequested();
+          return previousRead.promise;
+        }
+      }
+    });
+
+    const query = { limit: 1, sort: ["id"] };
+    const isVisible = writable(true);
+    const isCatchingUp = writable(false);
+    const pager = createPagedListStore({
+      pageSize: 1,
+      canRead: canReadLaterPages(isVisible, isCatchingUp),
+      fetchPage: async ({ offset, limit }) => {
+        const result = await datafn.node.query({ ...query, offset, limit });
+        return result.data ?? [];
+      }
+    });
+    const firstPage = toSvelteStore(signalWhileVisible(() => datafn.node.signal(query), {
+      isVisible,
+      isCatchingUp,
+      resources: ["node"]
+    }), { initialData: [] });
+    const pageReady = derived([firstPage, isCatchingUp], ([page, catchingUp]) =>
+      catchingUp ? undefined : (page.data ?? [])
+    );
+    cleanups.push(pageReady.subscribe((page) => {
+      if (page !== undefined) pager.setFirstPage(page);
+    }));
+    await vi.waitFor(() => expect(get(pager).items).toMatchObject([{ label: "previous" }]));
+    await pager.loadMore();
+    expect(get(pager).items).toHaveLength(2);
+
+    isVisible.set(false);
+    await datafn.node.mutate({
+      operation: "insert",
+      id: "node:catch-up-query",
+      record: { label: "List change while hidden", contentType: "SIMPLE_TEXT" }
+    });
+    holdCatchUp = true;
+    isVisible.set(true);
+    await vi.waitFor(() => expect(catchUpRequested).toHaveBeenCalled());
+    expect(get(isCatchingUp)).toBe(true);
+
+    await connect("current", { query: () => currentRead.promise });
+    expect(get(isCatchingUp)).toBe(false);
+    expect(get(pager).items).toEqual([]);
+
+    previousRead.release();
+    currentRead.release();
+    await vi.waitFor(() => expect(get(pager).items).toMatchObject([{ label: "current" }]));
   }, 8000);
 
   it("keeps an open reader's value through a switch inside its namespace", async () => {

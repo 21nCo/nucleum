@@ -287,8 +287,8 @@ export function signalWhileVisible<T>(
   }
 
   function receive(next: T) {
-    const changedNamespace = scopeValue();
-    if (next === undefined && (changedNamespace || source?.loading)) {
+    if (scopeValue() && next === undefined) return;
+    if (next === undefined && source?.loading) {
       isSettled = false;
       clearReadDue();
       publish(next);
@@ -317,9 +317,11 @@ export function signalWhileVisible<T>(
     if (current === namespace) return false;
     namespace = current;
     isSettled = false;
-    value = undefined as T;
     clearReadDue();
+    clearInterval(catchUpTimer);
     if (!unfollow) source = undefined;
+    publish(undefined as T);
+    setCatchingUp(false);
     return true;
   }
 
@@ -389,11 +391,9 @@ export function signalWhileVisible<T>(
    */
   function start() {
     isShown = get(isVisible);
-    if (scopeValue()) publish(value);
+    scopeValue();
     if (isShown) follow();
-    const stopChanges = subscribeToChanges(resources, onChange, () => {
-      if (scopeValue()) publish(value);
-    });
+    const stopChanges = subscribeToChanges(resources, onChange, scopeValue);
     const stopVisibility = isVisible.subscribe((next) => {
       if (next === isShown) return;
       isShown = next;
