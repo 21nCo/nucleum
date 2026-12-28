@@ -35,13 +35,13 @@ export type DiagnosticSendResult =
 /**
  * Posts a diagnostic report once to the account service of the user's region,
  * resolved once for the whole send. It works with and without a session, and
- * only the service links the report to an account. Bearer sessions send only their token, without cookies; cookie
- * sessions keep the original CSRF token, which AuthFn checks against the
- * session at receipt. A report begun signed in says so, without naming the
- * account, and the service refuses it when the session has ended by then. A
- * report begun in local mode asks for no session, which could clear cookies
- * shared with other apps. The draft owner stays local. Logs hold only the
- * outcome.
+ * only the service links the report to an account. Bearer sessions send only
+ * their token, without cookies; cookie sessions keep the original CSRF token,
+ * which AuthFn checks against the session at receipt. A report begun signed in
+ * says so, without naming the account, and the service refuses it when the
+ * session has ended by then. A report begun in local mode asks for no session,
+ * which could clear cookies shared with other apps. The draft owner stays
+ * local. Logs hold only the outcome.
  */
 export async function sendDiagnosticReport(
   { note, ...submission }: DiagnosticSubmission,

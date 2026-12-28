@@ -10,6 +10,7 @@ import {
 import type { HttpTransportAuthProvider } from "@superfunctions/http";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
+import { resolveStoredUserInformation } from "@nucleum/client/runtime/account/account-storage";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
   resolveAccountBaseUrl,
@@ -46,9 +47,9 @@ export async function resolveAccountRegion(): Promise<string> {
 
 /**
  * Returns the regional AuthFn client for `region`, which defaults to the
- * account's (see `resolveAccountRegion`). The shared instance is
- * re-pointed on every call; `isIsolated` returns a new client pinned to
- * `region` that other callers can't re-point, without replacing the shared one.
+ * account's (see `resolveAccountRegion`). Each region has one shared
+ * instance, pointed back at it on every call; `isIsolated` returns a new client
+ * that no other caller shares, without replacing the shared one.
  * With `signal`, the new client returned stores no region it resolves once the
  * signal aborts; a shared instance it replaces is not bound to the signal.
  */
@@ -59,7 +60,7 @@ export const authClient = async (params?: {
   signal?: AbortSignal;
 }): Promise<NucleumAuthClient> => {
   const region = params?.region ?? (await resolveAccountRegion());
-  const cacheKey = "regional";
+  const cacheKey = region;
   if (
     authClientsMap.has(cacheKey) &&
     !params?.isPreventCachedInstance &&
@@ -113,8 +114,9 @@ function createRegionalAuthClient(
 
 /**
  * Moves the signed-in account to the region the service reports for its email,
- * also in the account kept for the next load. Lookups of other emails, such as
- * in a sign-in form, leave it as it is.
+ * also in the account kept for the next load unless another tab has since signed
+ * out or switched. Lookups of other emails, such as in a sign-in form, leave it
+ * as it is.
  */
 async function moveConfirmedRegion(event: {
   identifier: string;
@@ -130,7 +132,14 @@ async function moveConfirmedRegion(event: {
   }
   const userInfo = { ...current, region: event.toRegionId };
   account.update((value) => ({ ...value, userInfo }));
-  await clientStorage.set(ClientStorageKey.USER_INFO, userInfo);
+  const stored = resolveStoredUserInformation(
+    await clientStorage.get(ClientStorageKey.USER_INFO)
+  );
+  if (stored?.id !== current.id) return;
+  await clientStorage.set(ClientStorageKey.USER_INFO, {
+    ...stored,
+    region: event.toRegionId
+  });
 }
 
 export function resolveAuthFnBaseUrl(region: string) {
@@ -416,6 +425,29 @@ export async function resolveAuthSession(options?: {
   return resolution;
 }
 
+/**
+ * Asks the account's region for the session and, when it has none, the stored
+ * region, where another tab may have signed in to a different account.
+ */
+async function readRegionalSession(signal?: AbortSignal) {
+  const region = await resolveAccountRegion();
+  const options = { isPreventCachedInstance: true, signal };
+  const client = await authClient({ ...options, region });
+  const session = await client.getSession();
+  const storedRegion = await clientStorage.get(ClientStorageKey.REGION);
+  if (
+    signal?.aborted ||
+    !session.ok ||
+    session.data.session ||
+    !storedRegion ||
+    storedRegion === region
+  ) {
+    return { client, session };
+  }
+  const storedClient = await authClient({ ...options, region: storedRegion });
+  return { client: storedClient, session: await storedClient.getSession() };
+}
+
 async function resolveUnfencedAuthSession(options?: {
   signal?: AbortSignal;
 }): Promise<AuthSessionResolution> {
@@ -440,11 +472,7 @@ async function resolveUnfencedAuthSession(options?: {
   }
 
   try {
-    const client = await authClient({
-      isPreventCachedInstance: true,
-      signal: options?.signal
-    });
-    const session = await client.getSession();
+    const { client, session } = await readRegionalSession(options?.signal);
     if (options?.signal?.aborted) {
       return { status: "signed-out", storedState };
     }
@@ -454,11 +482,12 @@ async function resolveUnfencedAuthSession(options?: {
     if (!session.data.session) {
       return resolveMissingAuthSession(storedState);
     }
-    const activeSession = session.data.session;
+    let activeSession = session.data.session;
     if (activeSession.primaryEmail) {
-      await client.resolveRegion({
+      const home = await client.resolveRegion({
         identifier: activeSession.primaryEmail
       });
+      if (home) activeSession = { ...activeSession, regionId: home.regionId };
       if (options?.signal?.aborted) {
         return { status: "signed-out", storedState };
       }

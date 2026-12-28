@@ -10,6 +10,7 @@ import {
   clearStoredCloudAuthState,
   resolveAuthSession
 } from "@nucleum/client/runtime/account/auth";
+import { performLoginStatusCheck } from "@nucleum/surfaces/account/session-access";
 import { sendDiagnosticReport } from "@nucleum/client/runtime/account/diagnostics-transport";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
@@ -26,7 +27,9 @@ vi.mock("@nucleum/datafn/datafnE2ee.store", () => ({
 }));
 vi.mock("@nucleum/surfaces/account/account-upload-replay", () => ({
   abandonSessionResolution: vi.fn(),
-  beginSessionResolution: vi.fn(),
+  beginSessionResolution: vi.fn(() => ({
+    signal: new AbortController().signal
+  })),
   reopenSessionLifetime: vi.fn(),
   startUploadReplayForSession: vi.fn(),
   stopUploadReplayForSession: vi.fn(async () => undefined)
@@ -37,6 +40,7 @@ const USER_ID = "test-user";
 const fetchMock = vi.fn<typeof fetch>();
 const originalAccount = account.get();
 let regionOfAccount = "useast";
+let regionOfSession: string | undefined;
 
 const userInfo = (region?: string): UserInformation => ({
   id: `user:${USER_ID}`,
@@ -64,17 +68,21 @@ function requests() {
 }
 
 function answer(input: Parameters<typeof fetch>[0]) {
-  const { pathname } = new URL(
+  const { hostname, pathname } = new URL(
     String(input instanceof Request ? input.url : input)
   );
+  const region = hostname.split(".")[0];
+  const hasSession = !regionOfSession || regionOfSession === region;
   const data = pathname.endsWith("/session")
     ? {
-        session: {
-          id: "test-session",
-          actorId: `user:${USER_ID}`,
-          primaryEmail: EMAIL,
-          regionId: regionOfAccount
-        }
+        session: hasSession
+          ? {
+              id: "test-session",
+              actorId: `user:${USER_ID}`,
+              primaryEmail: EMAIL,
+              regionId: region
+            }
+          : null
       }
     : pathname.includes("/regions/lookup")
       ? {
@@ -100,6 +108,7 @@ function changeStoredRegionDuringRequests(region: string) {
 
 beforeEach(async () => {
   regionOfAccount = "useast";
+  regionOfSession = undefined;
   vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", "https://{region}.fake.test");
   vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "fake");
   document.cookie = "fake.csrf=fake-csrf";
@@ -182,9 +191,32 @@ describe("the region without a confirmed one", () => {
   });
 });
 
+describe("a session that is only in the stored region", () => {
+  it("is found after another tab switched to an account there", async () => {
+    regionOfAccount = regionOfSession = "euwest";
+    await clientStorage.set(ClientStorageKey.REGION, "euwest");
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("euwest"));
+    expect((await resolveAuthSession()).status).toBe("authenticated");
+    expect(requests().slice(0, 2)).toEqual([
+      "useast /auth/session",
+      "euwest /auth/session"
+    ]);
+    expect(await clientStorage.get(ClientStorageKey.USER_INFO)).not.toBeNull();
+  });
+
+  it("is expired when neither region has it", async () => {
+    regionOfSession = "insouth";
+    await clientStorage.set(ClientStorageKey.REGION, "euwest");
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
+    expect((await resolveAuthSession()).status).toBe("expired");
+    expect(requests()).toHaveLength(2);
+  });
+});
+
 describe("signing in while another account is still confirmed", () => {
   it("uses the region the caller gives", async () => {
     const client = await authClient({ region: "euwest" });
+    await authClient();
     expect(client.getCurrentRegionId()).toBe("euwest");
   });
 
@@ -223,6 +255,22 @@ describe("a region the service reports", () => {
     fetchMock.mockClear();
     await (await authClient()).getSession();
     expect(requests()).toEqual(["euwest /auth/session"]);
+  });
+
+  it("keeps a region the login check looked up for a session elsewhere", async () => {
+    regionOfAccount = "euwest";
+    expect(await performLoginStatusCheck()).toBe(true);
+    const stored = await clientStorage.get(ClientStorageKey.USER_INFO);
+    expect(account.get().userInfo?.region).toBe("euwest");
+    expect(JSON.parse(stored ?? "{}").region).toBe("euwest");
+    expect(await clientStorage.get(ClientStorageKey.REGION)).toBe("euwest");
+  });
+
+  it("does not bring back an account another tab signed out", async () => {
+    regionOfAccount = "euwest";
+    await clientStorage.remove(ClientStorageKey.USER_INFO);
+    await (await authClient()).resolveRegion({ identifier: EMAIL });
+    expect(await clientStorage.get(ClientStorageKey.USER_INFO)).toBeNull();
   });
 
   it("leaves the signed-in account alone when it is for another email", async () => {
