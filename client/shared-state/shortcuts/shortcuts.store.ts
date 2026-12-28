@@ -10,6 +10,7 @@ import context from "@nucleum/client/runtime/context.store";
 import { OperatingSystem } from "@nucleum/client/runtime/context.type";
 import { requireShortcutHost } from "./shortcut-host";
 import { replacer } from "@21n/shared-utils/json.utils";
+import { compareObjects } from "@21n/shared-utils/obj.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import type { OptimisticKvEntries } from "@nucleum/datafn/optimisticKv.type";
 import {
@@ -29,6 +30,7 @@ const keyboardShortcutsLocal = writable<IKeyboardShortcutsStore>({});
 let pendingShortcuts: OptimisticKvEntries = new Map();
 let shortcutNamespace = datafn.currentNamespace?.();
 let savedShortcuts: IKeyboardShortcutsStore = {};
+let lastPersistedShortcuts: IKeyboardShortcutsStore = savedShortcuts;
 let reconciliationRevision = 0;
 
 function scopePendingShortcuts() {
@@ -36,7 +38,7 @@ function scopePendingShortcuts() {
   if (namespace === shortcutNamespace) return;
   shortcutNamespace = namespace;
   pendingShortcuts = new Map();
-  savedShortcuts = {};
+  lastPersistedShortcuts = savedShortcuts = {};
 }
 
 function refreshShortcuts() {
@@ -51,14 +53,18 @@ function applyShortcutSnapshot(value: IKeyboardShortcutsStore) {
   scopePendingShortcuts();
   reconciliationRevision++;
   acknowledgeOptimisticKvEntries(pendingShortcuts, value);
-  savedShortcuts = value;
+  lastPersistedShortcuts = savedShortcuts = value;
   refreshShortcuts();
 }
 
 keyboardShortcutsSignal.subscribe((value) => applyShortcutSnapshot(value ?? {}));
 
-/** Reads back a completed write when the live signal has yet to acknowledge it. */
-async function reconcileShortcutSave(pending: OptimisticKvEntries) {
+/** Reads back a completed write, preserving intervening bindings until confirmed. */
+async function reconcileShortcutSave(
+  pending: OptimisticKvEntries,
+  changes: Partial<IKeyboardShortcutsStore>,
+  interveningActions: string[]
+) {
   const revision = ++reconciliationRevision;
   try {
     const persisted = await datafn.kv.get<IKeyboardShortcutsStore>(
@@ -67,11 +73,36 @@ async function reconcileShortcutSave(pending: OptimisticKvEntries) {
     scopePendingShortcuts();
     if (pending !== pendingShortcuts || revision !== reconciliationRevision)
       return;
-    savedShortcuts = persisted ?? {};
+    const next = { ...persisted };
+    for (const action of interveningActions) {
+      if (compareObjects(next[action], changes[action])) continue;
+      if (action in savedShortcuts) next[action] = savedShortcuts[action];
+      else delete next[action];
+    }
+    lastPersistedShortcuts = savedShortcuts = next;
     refreshShortcuts();
   } catch {
     logger.error("Could not read saved keyboard shortcuts");
   }
+}
+
+/** Retires the successful token and any earlier drafts for each affected action. */
+function retireSavedShortcuts(
+  pending: OptimisticKvEntries,
+  tokens: Map<string, symbol>
+) {
+  const unacknowledged: string[] = [];
+  for (const [action, token] of tokens) {
+    const entries = pending.get(action);
+    if (!entries) continue;
+    const index = entries.findIndex((entry) => entry.token === token);
+    if (index < 0) continue;
+    const remaining = entries.slice(index + 1);
+    if (remaining.length) pending.set(action, remaining);
+    else pending.delete(action);
+    unacknowledged.push(action);
+  }
+  return unacknowledged;
 }
 
 export const keyboardShortcuts = {
@@ -92,6 +123,7 @@ export const keyboardShortcuts = {
   async modify(n: Partial<IKeyboardShortcutsStore>) {
     scopePendingShortcuts();
     const pending = pendingShortcuts;
+    const persistedAtStart = lastPersistedShortcuts;
     const tokens = addOptimisticKvEntries(pending, n);
     refreshShortcuts();
     let saved = false;
@@ -102,28 +134,28 @@ export const keyboardShortcuts = {
     } finally {
       scopePendingShortcuts();
       if (pending === pendingShortcuts) {
-        const unacknowledged = saved
-          ? Object.entries(n).filter(
-              (entry): entry is [string, IKeyboardShortcut] => {
-                const [action, shortcut] = entry;
-                return (
-                  shortcut !== undefined &&
-                  (pending
-                    .get(action)
-                    ?.some((item) => item.token === tokens.get(action)) ?? false)
-                );
-              }
-            )
-          : [];
-        removeOptimisticKvEntries(pending, tokens);
-        if (unacknowledged.length) {
-          savedShortcuts = {
-            ...savedShortcuts,
-            ...Object.fromEntries(unacknowledged)
-          };
+        if (!saved) {
+          removeOptimisticKvEntries(pending, tokens);
+          refreshShortcuts();
+        } else {
+          const unacknowledged = retireSavedShortcuts(pending, tokens);
+          const interveningActions: string[] = [];
+          const next = { ...savedShortcuts };
+          for (const action of unacknowledged) {
+            if (
+              !compareObjects(persistedAtStart[action], lastPersistedShortcuts[action])
+            ) {
+              interveningActions.push(action);
+            } else {
+              const shortcut = n[action];
+              if (shortcut !== undefined) next[action] = shortcut;
+            }
+          }
+          savedShortcuts = next;
+          refreshShortcuts();
+          if (unacknowledged.length)
+            await reconcileShortcutSave(pending, n, interveningActions);
         }
-        refreshShortcuts();
-        if (unacknowledged.length) await reconcileShortcutSave(pending);
       }
     }
   },

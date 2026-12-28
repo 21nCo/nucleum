@@ -262,6 +262,66 @@ it("preserves a newer snapshot and a pending write while a completed save is rea
   expectActiveShortcut("m", "j");
 });
 
+it("retires earlier drafts when a newer write succeeds without a snapshot", async () => {
+  const first = deferWrite();
+  const third = deferWrite();
+  merge
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ ok: true })
+    .mockReturnValueOnce(third.promise);
+  read.mockResolvedValueOnce({ library: { key: "k" } });
+  await keyboardShortcuts.loader({});
+  render(ShortcutSettings);
+
+  const firstSave = keyboardShortcuts.saveShortcut("library", { key: "j" });
+  const secondSave = keyboardShortcuts.saveShortcut("library", { key: "k" });
+  const thirdSave = keyboardShortcuts.saveShortcut("library", { key: "n" });
+  await secondSave;
+  expectActiveShortcut("n", "k");
+
+  third.resolve({ ok: false });
+  await thirdSave;
+  await screen.findByRole("button", { name: "Record shortcut for Library, K" });
+  expectDisplayedShortcut("k");
+  expectActiveShortcut("k", "j");
+
+  first.resolve({ ok: true });
+  await firstSave;
+  expectActiveShortcut("k", "j");
+  expect(read).toHaveBeenCalledOnce();
+});
+
+it.each(["failed", "unconfirmed", "confirmed"] as const)(
+  "uses an intervening snapshot until the write is confirmed by readback: %s",
+  async (outcome) => {
+    const write = deferWrite();
+    const baseline = { library: { key: "j" } };
+    const newBinding = { library: { key: "k" } };
+    const snapshot = { library: { key: "m" } };
+    merge.mockReturnValueOnce(write.promise);
+    if (outcome === "failed") {
+      read.mockRejectedValueOnce(new Error("test read failed"));
+    } else {
+      read.mockResolvedValueOnce(outcome === "confirmed" ? newBinding : baseline);
+    }
+    await keyboardShortcuts.loader(baseline);
+    render(ShortcutSettings);
+
+    const saving = keyboardShortcuts.modify(newBinding);
+    snapshots.set(snapshot);
+    expectActiveShortcut("k", "m");
+    write.resolve({ ok: true });
+    await saving;
+
+    const key = outcome === "confirmed" ? "k" : "m";
+    await screen.findByRole("button", {
+      name: `Record shortcut for Library, ${key.toUpperCase()}`
+    });
+    expectDisplayedShortcut(key);
+    expectActiveShortcut(key, outcome === "confirmed" ? "m" : "k");
+  }
+);
+
 it.each([{ ok: true }, { ok: false }])(
   "ignores a pending write from the previous namespace when it settles with $ok",
   async (outcome) => {
