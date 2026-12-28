@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
   import context from "@nucleum/client/runtime/context.store";
@@ -39,13 +40,13 @@
       <Icon icon="offline" class="text-ass1" />
     </button>
   {:else}
-    <button
+    <UnstyledButton
       type="button"
       class="flex items-center gap-1 text-ass1 px-1.5 py-0.5 text-b3 border border-dashed dark:border-ass1/50 border-ass1 hover:bg-ass2/10 rounded-md"
       onclick={onClick}
     >
       <Icon icon="offline" class="text-ass1" size={Size.sm} />
       {label}
-    </button>
+    </UnstyledButton>
   {/if}
 {/if}

@@ -6,6 +6,11 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import FormControlLabel from "@21n/ui/elements/text/formLabel/FormControlLabel.svelte";
   import { popover } from "@21n/ui/actions/popover.action";
+  import { isExtensionEnvironment } from "@21n/shared-utils/browser-environment";
+  import {
+    keepPickedTypeface,
+    requestTypeface
+  } from "@nucleum/shell/layers/themeLayer/font-loader";
   import { DEFAULT_TYPEFACE } from "@nucleum/shared-state/appearance/appearance-mode";
   import {
     isFeaturedTypeface,
@@ -46,6 +51,15 @@
   );
   const unknownStatus = "(availability unknown)";
 
+  $effect(() => {
+    if (isFeatured) requestTypeface(family);
+  });
+
+  function selectTypeface(name: string) {
+    onSelect?.(new CustomEvent<string>("select", { detail: name }));
+    if (isFeaturedTypeface(name) && !isExtensionEnvironment()) keepPickedTypeface(name);
+  }
+
   function close() {
     trigger?.dispatchEvent(new CustomEvent("hide"));
     trigger?.querySelector("button")?.focus();
@@ -68,8 +82,7 @@
       componentProps: {
         selectedValue: family,
         size,
-        onSelect: (name: string) =>
-          onSelect?.(new CustomEvent<string>("select", { detail: name })),
+        onSelect: selectTypeface,
         onClose: close
       }
     }}

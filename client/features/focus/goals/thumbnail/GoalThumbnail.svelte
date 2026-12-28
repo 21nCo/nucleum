@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
@@ -87,7 +88,7 @@
           }
         )}
       >
-        <button
+        <UnstyledButton
           class={cn(
             "flex w-full items-center truncate",
             visibleProps.length === 0 && "h-16"
@@ -111,7 +112,7 @@
           {#if accessPoint === ResourceAccessPoint.PICKER}
             <FocusItemPickOverlay {isHovering} {item} />
           {/if}
-        </button>
+        </UnstyledButton>
       </div>
     {:else if arrangement === Arrangement.GRID}
       <ResourceGridThumbnail
