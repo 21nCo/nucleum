@@ -1298,6 +1298,7 @@ export function resolveNodeContextMenu(
     ) {
       primaryItems = [
         resourceActions.unlink(params?.accessPointId),
+        ...resourceActions.moveTo(params?.accessPointId),
         resourceActions.select(accessPoint, params?.accessPointId),
         resourceActions.star(),
         resourceActions.edit(accessPoint),

@@ -3,6 +3,12 @@ import type { Resource } from "@nucleum/datafn/resource.enum";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import type { BulkEditStore } from "./bulkedit.store";
 
+/** An item leaving the collection it is shown in, for a target the user picks. */
+export type ResourceMoveRequest = {
+  item: { id: IRecordId; label?: string; avatar?: unknown };
+  collectionId: IRecordId;
+};
+
 /** Application interactions required by shared resource menu and bulk actions. */
 export interface ResourceActionHost {
   /** Rejects when the link could not be copied. */
@@ -24,6 +30,8 @@ export interface ResourceActionHost {
     items?: IRecordId[];
     multiSelectStore?: BulkEditStore;
   }): void;
+  /** Asks where to move an item to; absent where moving is not available. */
+  requestMove?(request: ResourceMoveRequest): void;
   afterNodeMutation(
     action: "archive" | "unarchive" | "trash",
     ids: IRecordId[]

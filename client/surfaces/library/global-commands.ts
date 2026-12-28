@@ -18,6 +18,11 @@ import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import NodeLoadingPulse from "@21n/ui/elements/feedback/animations/NodeLoadingPulse.svelte";
 import LinkSearchResultItem from "@nucleum/features/memory/common/linkbox/LinkSearchResultItemDummy.svelte";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
+import {
+  moveOutOfCollection,
+  queryMoveTargets
+} from "@nucleum/features/records/resource-move";
+import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import { isValidString } from "@21n/shared-utils/text.utils";
 import ResourceBrowser from "@nucleum/surfaces/library/resourceBrowser/ResourceBrowser.svelte";
@@ -255,6 +260,29 @@ export const libraryCommands = {
           toasts.error(undefined, {
             closeProgressId: "bulklink"
           });
+        }
+      }
+    }
+  },
+  move_item: {
+    action: Action.MOVE_ITEM,
+    type: ActionType.SEARCH_CMD,
+    cmdLabel: "Move item to",
+    isMeta: true,
+    searchActionParams: {
+      placeholder: "select a collection or a space",
+      searchResultComponent: LinkSearchResultItem,
+      searchCallback: (search: string, request: ResourceMoveRequest) =>
+        queryMoveTargets(search, request),
+      callback: async (target: any, request: ResourceMoveRequest) => {
+        try {
+          await moveOutOfCollection(request, target.id);
+          toasts.success(
+            target.label ? `Moved to **${target.label}**` : "Moved"
+          );
+        } catch (error) {
+          logger.error({ at: "moveItem", error });
+          toasts.error("Couldn't move the item");
         }
       }
     }

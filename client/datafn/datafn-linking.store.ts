@@ -84,15 +84,26 @@ async function resolvePendingRelationSources(input: {
 }) {
   const pendingSources: DatafnRelationSource[] = [];
   for (const source of input.sources) {
-    const existing = await datafn
-      .table(source.resource)
-      .relation(input.relationName)
-      .query(source.id, { select: ["id"] });
-    if (!existing.data.some((record) => record.id === input.targetId)) {
+    if (
+      !(await hasDatafnRelation(source, input.relationName, input.targetId))
+    ) {
       pendingSources.push(source);
     }
   }
   return pendingSources;
+}
+
+/** Reads a relation through the active DataFn runtime. Query errors propagate. */
+export async function hasDatafnRelation(
+  source: DatafnRelationSource,
+  relation: string,
+  targetId: string
+) {
+  const result = await datafn
+    .table(source.resource)
+    .relation(relation)
+    .query(source.id, { select: ["id"] });
+  return result.data.some((record) => record.id === targetId);
 }
 
 async function applyLocalRelationBatchWithRollback(
@@ -175,11 +186,34 @@ export async function relateDatafnRecords(input: {
   return pendingSources.length;
 }
 
+/** Adds one membership. Moves need the write in hydrated state before unlinking. */
 export async function addDatafnRecordToCollection(input: {
   sourceId: IRecordId;
   collectionId: IRecordId;
   context?: unknown;
+  localFirst?: boolean;
 }) {
+  if (input.localFirst) {
+    const source = {
+      id: input.sourceId.toString(),
+      resource: determineResourceType(input.sourceId)
+    };
+    const targetId = input.collectionId.toString();
+    const targetResource = determineResourceType(input.collectionId);
+    assertRelationSelection(targetResource, [source]);
+    if (await hasDatafnRelation(source, "collections", targetId)) return 0;
+    assertDatafnMutationSucceeded(
+      await datafn.mutate(
+        resolveRelationMutation({
+          source,
+          targetId,
+          targetResource,
+          context: input.context
+        })
+      )
+    );
+    return 1;
+  }
   return relateDatafnRecords({
     sourceIds: [input.sourceId],
     targetId: input.collectionId,
