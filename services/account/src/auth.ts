@@ -41,6 +41,8 @@ import {
 } from "./plugins/nucleus-lifecycle.js";
 import { bootstrapRegionIds } from "./regions.js";
 import { accountScopeRegistry } from "./datafn/app-scopes.js";
+import { accountOAuthProviderRuntime } from "./oauth/provider.js";
+import type { OAuthProviderPluginRuntimeConfig } from "@authfn/oauth-provider";
 
 /**
  * Social providers whose sign-in may attach to an existing account that has
@@ -94,6 +96,8 @@ export interface CreateAccountAuthInput {
   regionLookupStore?: ConditionalKVStoreAdapter;
   oauthProviders?: AccountOAuthProviders;
   oauthPlugin?: Omit<SocialOAuthPluginRuntimeConfig, "providers">;
+  /** Supplies provider clients and page handlers in in-process test harnesses. */
+  oauthProvider?: OAuthProviderPluginRuntimeConfig;
   /** Resolves the key used to encrypt and decrypt TOTP enrollment secrets. */
   twoFactorKeyResolver?: TwoFactorPluginRuntimeConfig["encryptionKeyResolver"];
   rateLimit?: AuthFnRateLimitConfig;
@@ -199,6 +203,7 @@ export function createAccountAuth(input: CreateAccountAuthInput): AuthFnServer {
           input.oauthPlugin?.diagnostics ?? createAccountOAuthDiagnostics(),
         providers: oauthProviders
       },
+      oauthProvider: input.oauthProvider ?? accountOAuthProviderRuntime(),
       twoFactor: {
         issuer: process.env.AUTHFN_2FA_ISSUER ?? "Nucleus",
         encryptionKeyRef: ACCOUNT_TOTP_KEY_REF,

@@ -64,6 +64,7 @@ export function createAccountTestHarness(
     files?: AccountFilesInfra;
     resolveClientIp?: AccountDeployment["resolveClientIp"];
     twoFactorKeyResolver?: AccountIntegrations["twoFactorKeyResolver"];
+    oauthProvider?: AccountIntegrations["oauthProvider"];
   } = {}
 ): AccountTestHarness {
   const regionId = input.regionId ?? "local";
@@ -148,6 +149,7 @@ export function createAccountTestHarness(
       delivery,
       oauthProviders: oauth.oauthProviders,
       oauthPlugin: oauth.oauthPlugin,
+      oauthProvider: input.oauthProvider,
       twoFactorKeyResolver: input.twoFactorKeyResolver,
       authRateLimit: input.enableRateLimit === false ? false : undefined,
       syncRateLimit: input.enableRateLimit === false ? false : undefined,
