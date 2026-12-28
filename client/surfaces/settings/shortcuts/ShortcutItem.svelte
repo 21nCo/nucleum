@@ -165,6 +165,21 @@
     void stopRecording();
   }
 
+  /** Keeps focus navigation and native button activation inside the recorder. */
+  function onControlKeydown(event: KeyboardEvent) {
+    if (event.key === KeyboardKey.ESCAPE) {
+      cancelRecordingOnEscape(event);
+      return;
+    }
+    if (
+      event.key === KeyboardKey.TAB ||
+      event.key === KeyboardKey.ENTER ||
+      event.key === " "
+    ) {
+      event.stopPropagation();
+    }
+  }
+
   async function accept() {
     if (isSaving || !isValidConfiguration()) return;
     const nextShortcut = { key, modifiers: [...modifiers] };
@@ -237,7 +252,7 @@
         <div
           class="flex shrink-0 gap-1"
           role="presentation"
-          onkeydowncapture={cancelRecordingOnEscape}
+          onkeydowncapture={onControlKeydown}
         >
           <Button
             ariaLabel="Clear"
