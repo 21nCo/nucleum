@@ -206,7 +206,7 @@ async function persistRemoteDatafnE2eeSettings(
     clientId: context?.clientId ?? (await getDapId()) ?? "unknown",
     namespace,
     remoteUrl,
-    http: context?.http ?? (await createNucleumDatafnHttpOptions()),
+    http: context?.http ?? (await createNucleumDatafnHttpOptions({ account: namespace })),
     ...(context && "expectedSettings" in context
       ? { expectedSettings: context.expectedSettings }
       : {})
@@ -361,7 +361,10 @@ export async function initializeNucleumDatafn(
         ? {
             mode,
             remote: remoteUrl as string,
-            http,
+            http: await createNucleumDatafnHttpOptions({
+              account: namespace,
+              queueRefusedMutations: true
+            }),
             offlinability: true,
             crossTab: true,
             pushMaxAgeMs: CHANGE_MAX_AGE_MS,
