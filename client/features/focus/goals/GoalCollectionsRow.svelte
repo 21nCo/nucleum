@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { navigation } from "@nucleum/shell/navigation/navigation";
 
   import { Resource } from "@nucleum/datafn/resource.enum";
@@ -103,7 +105,7 @@
   class="flex gap-2 items-center h-full w-full overflow-x-auto mo:pr-4"
   data-testid="collections-lane"
 >
-  <button
+  <UnstyledButton
     class="flex items-center gap-2 h-full border border-bgs4 hover:border-fgs3 rounded-full px-2 py-0.5 text-b2 whitespace-nowrap bg-bgs2 text-fgs1"
     onclick={() => {
       navigation.closeResource();
@@ -111,10 +113,10 @@
         `/${Action.LIBRARY}/${Resource.objective}/${$objective.type?.toLowerCase() ?? "all"}`
       );
     }}
-    use:tooltip={{
+    {@attach fromAction(tooltip, () => ({
       text: `See all **${enumToString($objective.type)}** objectives`,
       direction: Placement.Bottom
-    }}
+    }))}
   >
     <Icon
       icon={resolveObjectiveTypeIcon($objective.type)}
@@ -122,7 +124,7 @@
       class="fill-fgs1"
     />
     {enumToString($objective.type)}
-  </button>
+  </UnstyledButton>
   <span class="h-full flex items-center justify-center">
     <Divider
       orientation={Orientation.Vertical}

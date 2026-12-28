@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { isInPlaceResource } from "@nucleum/shared-state/resources/in-place-resource";
   import { mount } from "@21n/ui/actions/mount.action";
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
@@ -147,7 +148,7 @@
           </span>
         </div>
       {:else}
-        <button
+        <UnstyledButton
           class="w-full"
           onclick={() => {
             objective.toggleEditMode(true);
@@ -160,7 +161,7 @@
             </h1>
             <RecordStarStatusFeedback isStarred={$objective.isStarred} />
           </div>
-        </button>
+        </UnstyledButton>
       {/if}
     </div>
     {#if isConstrainedWidth}

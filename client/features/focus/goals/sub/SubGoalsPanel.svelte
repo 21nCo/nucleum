@@ -7,6 +7,7 @@
     type DragDropEvent
   } from "@21n/ui/actions/rearrange.action";
   import Button from "@21n/ui/elements/button/Button.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import InlineInfoBanner from "@21n/ui/elements/text/InlineInfoBanner.svelte";
   import Text from "@21n/ui/elements/text/Text.svelte";
 
@@ -400,7 +401,7 @@
 {/if}
 {#if archivedSubObjectivesCount}
   <div class="flex w-full justify-center">
-    <button
+    <UnstyledButton
       class={cn(
         "flex items-center justify-center gap-2 text-b3 text-fgs3 rounded-md p-2",
         {
@@ -413,7 +414,7 @@
       }}
     >
       + {archivedSubObjectivesCount} archived sub-objectives
-    </button>
+    </UnstyledButton>
   </div>
 
   {#if isExpandArchiveSubObjectives}
