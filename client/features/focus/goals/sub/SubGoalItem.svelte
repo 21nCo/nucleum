@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
@@ -59,7 +60,7 @@
 </script>
 
 {#if method === SubObjectivesLayout.STEPS}
-  <button
+  <UnstyledButton
     class={cn(
       "flex group items-center gap-4 relative border border-transparent rounded-md p-1",
       {
@@ -101,9 +102,9 @@
         onSave={onSave}
       />
     {/if}
-  </button>
+  </UnstyledButton>
 {:else}
-  <button
+  <UnstyledButton
     class="flex items-center group gap-4 p-2 border border-transparent hover:border-aps2 rounded-md"
     onclick={onClick}
   >
@@ -122,5 +123,5 @@
         onCancel={() => (newSubObjectiveLabel = "")}
       />
     {/if}
-  </button>
+  </UnstyledButton>
 {/if}
