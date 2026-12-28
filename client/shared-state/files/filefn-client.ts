@@ -12,7 +12,10 @@ import {
   UserDataMode,
   type UserAccount
 } from "@nucleum/client/runtime/account/account.type";
-import { createNucleumAuthFnTransportAuth } from "@nucleum/client/runtime/account/auth";
+import {
+  createNucleumAuthFnTransportAuth,
+  invalidateAuthSession
+} from "@nucleum/client/runtime/account/auth";
 import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -1486,6 +1489,7 @@ interface DispatchGate {
  * an AbortError, which the SDK does not retry, when `isDispatchAllowed` is
  * given and does not hold right before it is sent. Counts in `sent` only
  * each upload's first request, as dispatched, by its key (see readUploadKey).
+ * A 401 drops the shared session answer, so the next check asks the server.
  */
 function createTeardownFetch(
   teardown: AbortSignal,
@@ -1509,7 +1513,12 @@ function createTeardownFetch(
     try {
       const key = readUploadKey(input, init);
       if (sent && key) sent.set(key, (sent.get(key) ?? 0) + 1);
-      return await globalThis.fetch(input, { ...init, signal: linked.signal });
+      const response = await globalThis.fetch(input, {
+        ...init,
+        signal: linked.signal
+      });
+      if (response.status === 401) invalidateAuthSession();
+      return response;
     } finally {
       for (const remove of detach) remove();
     }

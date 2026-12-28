@@ -5,6 +5,10 @@ import {
   UserSessionType,
   type UserAccount
 } from "@nucleum/client/runtime/account/account.type";
+import {
+  authClient,
+  clearStoredCloudAuthState
+} from "@nucleum/client/runtime/account/auth";
 import { resolveAccountCookiePrefix } from "@nucleum/client/runtime/account/network";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
@@ -403,6 +407,36 @@ describe("FileFn client runtime", () => {
     expect(url).toBe(`https://account-useast-dev.nucleum.app/files/file-1`);
     expect(init.credentials).toBe("include");
     expect(new Headers(init.headers).get("x-authfn-csrf")).toBe("csrf-token");
+  });
+
+  it.each([
+    { status: 401, checks: 2 },
+    { status: 403, checks: 1 },
+    { status: 404, checks: 1 }
+  ])("sends $checks session checks around a file request answered with $status", async ({ status, checks }) => {
+    await clearStoredCloudAuthState();
+    const sessionRequests: string[] = [];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (new URL(url).pathname !== "/auth/session") {
+        return new Response(null, { status });
+      }
+      sessionRequests.push(url);
+      return jsonResponse({
+        ok: true,
+        data: { session: { actorId: "user:user-a", regionId: "insouth" } },
+        requestId: "test-request"
+      });
+    });
+    account.set(cloudAccount("user-a", "insouth"));
+    const auth = await authClient();
+    await auth.getSession();
+    await auth.getSession();
+    expect(sessionRequests).toHaveLength(1);
+
+    await expect((await getFileFnClient())!.getFile("file-1")).rejects.toMatchObject({ status });
+    await auth.getSession();
+
+    expect(sessionRequests).toHaveLength(checks);
   });
 
   it("uses the stored account region when the session carries none", async () => {
