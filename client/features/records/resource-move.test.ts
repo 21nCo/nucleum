@@ -474,10 +474,10 @@ describe("moving in a synced account", () => {
     return runtime;
   }
 
-  async function saveTargetSpace(items: ISpaceNavItem[] = []) {
+  async function saveTargetSpace(items: ISpaceNavItem[] = [], id = spaceId) {
     const result = await datafn.space.mutate({
       operation: "merge",
-      id: spaceId,
+      id,
       record: { label: "Example space", view: "sidenav", items }
     });
     expect(result).toMatchObject({ ok: true });
@@ -540,6 +540,73 @@ describe("moving in a synced account", () => {
     expect(writes).toEqual([]);
     expect(await offline.storage?.changelogList({ includeDeferred: true })).toEqual([]);
     expect(await readCollections()).toEqual([from, kept]);
+  });
+
+  it("leaves neither half queued when the server rejects the destination", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    const runtime = await connect(true);
+    intercept = async (req) => {
+      if (!req.url.endsWith("/transact")) return undefined;
+      const body = await req.json();
+      body.steps[0].mutation.relations.collections[0].$ref = "collection:missing";
+      return server.router.handle(new Request(req, { body: JSON.stringify(body) }));
+    };
+    writes.length = 0;
+
+    await expect(moveOutOfCollection(request, target)).rejects.toMatchObject({
+      code: "TRANSACTION_ROLLED_BACK"
+    });
+    expect(writes).toEqual(["transact"]);
+    expect(await runtime.storage?.changelogList({ includeDeferred: true })).toEqual([]);
+    expect(await readCollections()).toEqual([from, kept]);
+  });
+
+  it.each([[429, "RATE_LIMITED"], [403, "FORBIDDEN"]] as const)(
+    "leaves both memberships intact after an HTTP %s refusal",
+    async (status, code) => {
+      await connect(false);
+      await seedMoveRecords();
+      intercept = async (req) =>
+        req.url.endsWith("/transact")
+          ? Response.json({ ok: false, error: { code, message: "Move refused" } }, { status })
+          : undefined;
+      writes.length = 0;
+
+      await expect(moveOutOfCollection(request, target)).rejects.toMatchObject({ code });
+      expect(writes).toEqual(["transact"]);
+      expect(await readCollections()).toEqual([from, kept]);
+    }
+  );
+
+  it("keeps the destination when one of two overlapping moves loses its response", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    let committed = false;
+    let releaseReply = () => {};
+    const reply = new Promise<void>((resolve) => {
+      releaseReply = resolve;
+    });
+    intercept = async (req) => {
+      if (!req.url.endsWith("/transact") || transactions.length !== 1) return undefined;
+      const response = await server.router.handle(req);
+      if (!(await response.clone().json()).result?.ok) return response;
+      committed = true;
+      await reply;
+      return new Response("Example gateway timeout", { status: 504 });
+    };
+    writes.length = 0;
+    const firstError = moveOutOfCollection(request, target).catch((error) => error);
+    try {
+      await vi.waitFor(() => expect(committed).toBe(true));
+      await moveOutOfCollection(request, target);
+    } finally {
+      releaseReply();
+      expect(await firstError).toBeInstanceOf(Error);
+    }
+
+    expect(writes).toEqual(["transact", "transact"]);
+    expect(await readCollections()).toEqual([kept, target]);
   });
 
   it("rolls back the destination when the account server refuses the second step", async () => {
@@ -628,5 +695,41 @@ describe("moving in a synced account", () => {
     expect(transactions).toHaveLength(1);
     expect((await datafn.space.select(spaceId))?.items).toMatchObject([heading, { resourceId: noteId }]);
     expect(await readCollections()).toEqual([kept]);
+  });
+
+  it("preserves an unsent edit in another space and refuses the move", async () => {
+    const otherSpace = "space:move-other";
+    await connect(false);
+    await seedMoveRecords();
+    await saveTargetSpace();
+    await saveTargetSpace([], otherSpace);
+    const runtime = await connect(true);
+    const spaceClones: unknown[] = [];
+    intercept = async (req) => {
+      if (req.url.endsWith("/clone")) {
+        const payload = await req.json();
+        if (payload.tables?.includes(Resource.space)) spaceClones.push(payload);
+      }
+      if (!req.url.endsWith("/push")) return undefined;
+      return Response.json({
+        ok: false,
+        error: { code: "UNAVAILABLE", message: "Example push unavailable" }
+      }, { status: 503 });
+    };
+    await saveTargetSpace([heading], otherSpace);
+    expect(await runtime.storage?.changelogList({ includeDeferred: true }))
+      .toContainEqual(expect.objectContaining({
+        mutation: expect.objectContaining({ id: otherSpace, resource: Resource.space })
+      }));
+
+    await expect(moveOutOfCollection(request, spaceId)).rejects.toThrow(
+      "Earlier edits have not been saved to the server"
+    );
+
+    expect(spaceClones).toEqual([]);
+    expect(transactions).toEqual([]);
+    expect(await readCollections()).toEqual([from, kept]);
+    expect((await datafn.space.select(spaceId))?.items).toEqual([]);
+    expect((await datafn.space.select(otherSpace))?.items).toEqual([heading]);
   });
 });

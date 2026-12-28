@@ -241,7 +241,11 @@ export class ActiveSpaceStore {
           context: ResourceAccessPoint.SPACE
         } : undefined);
         if (!committed) continue;
-        if (needsAppend && this.hasLoadedItems()) {
+        if (
+          needsAppend &&
+          datafn.currentNamespace() === namespace &&
+          this.hasLoadedItems()
+        ) {
           this.update((prev) => ({
             ...prev,
             items: revision === this.itemsRevision

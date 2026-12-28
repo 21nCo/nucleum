@@ -1,6 +1,11 @@
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
-import { datafn, datafnRuntime } from "@nucleum/datafn/datafn.store";
+import {
+  datafn,
+  datafnRuntime,
+  type NucleumDatafnRuntime
+} from "@nucleum/datafn/datafn.store";
+import { getDapId } from "@nucleum/persistence/device-id";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { get } from "svelte/store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -9,6 +14,30 @@ type DatafnRelationSource = {
   id: string;
   resource: Resource;
 };
+
+/**
+ * Refreshes saved space timestamps after the caller settles pending space edits.
+ * A normal pull may have skipped the server versions of this device's own saves.
+ */
+export async function refreshDatafnSpacesForMove(
+  runtime: NucleumDatafnRuntime,
+  targetId: string
+) {
+  const clientId = (await getDapId()) ?? "unknown";
+  if (
+    get(datafnRuntime) !== runtime ||
+    datafn.currentNamespace() !== runtime.namespace
+  ) {
+    throw new Error("The active account changed during the move");
+  }
+  const snapshot = await datafn.sync.clone({
+    clientId,
+    tables: [Resource.space]
+  }) as { ok: boolean; data?: { space?: { id: string }[] } };
+  if (!snapshot.ok || !snapshot.data?.space?.some((space) => space.id === targetId)) {
+    throw new Error("The space is no longer available");
+  }
+}
 
 function isCollectionItemResource(resource: Resource) {
   return resource === Resource.node || resource === Resource.objective;

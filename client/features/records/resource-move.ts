@@ -13,6 +13,7 @@ import {
 import {
   addDatafnRecordToCollection,
   hasDatafnRelation,
+  refreshDatafnSpacesForMove,
   resolveRelationMutation
 } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -132,7 +133,11 @@ function assertMoveConnection(runtime: NucleumDatafnRuntime) {
  * Waits for older local edits that could replay over this move. A held edit or
  * an unavailable server leaves the move unstarted.
  */
-async function settleMoveEdits(runtime: NucleumDatafnRuntime, ids: string[]) {
+async function settleMoveEdits(
+  runtime: NucleumDatafnRuntime,
+  ids: string[],
+  refreshesSpaces = false
+) {
   const storage = runtime.storage;
   if (!storage) return;
   const deadline = Date.now() + 2500;
@@ -140,11 +145,14 @@ async function settleMoveEdits(runtime: NucleumDatafnRuntime, ids: string[]) {
   for (;;) {
     assertMoveConnection(runtime);
     const entries = await storage.changelogList({ includeDeferred: true });
-    if (!entries.some(({ mutation, settled }) =>
-      !settled && ids.some((id) =>
-        Array.isArray(mutation.id) ? mutation.id.includes(id) : id === mutation.id
-      )
-    )) return;
+    const hasPendingEdits = entries.some(({ mutation, settled }) => {
+      const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
+      return !settled && (
+        (refreshesSpaces && mutation.resource === Resource.space) ||
+        ids.some((id) => mutationIds.includes(id))
+      );
+    });
+    if (!hasPendingEdits) return;
     if (Date.now() >= deadline) {
       throw new Error("Earlier edits have not been saved to the server");
     }
@@ -186,9 +194,10 @@ async function moveSyncedItem(
     await ActiveSpaceStore.resolve(targetId).appendForMove(
       toSpaceNavItem(item),
       async () => {
-        await settleMoveEdits(runtime, [source.id, id]);
+        await settleMoveEdits(runtime, [source.id, id], true);
         await pullDatafnNow();
         assertMoveConnection(runtime);
+        if (runtime.storage) await refreshDatafnSpacesForMove(runtime, id);
       },
       async (mutation) => {
         assertMoveConnection(runtime);
