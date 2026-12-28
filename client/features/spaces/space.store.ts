@@ -143,13 +143,13 @@ export class ActiveSpaceStore {
     const isCurrent = () => datafn.currentNamespace() === namespace;
     const write = this.itemsWrites.then(async () => {
       try {
-        if (!isCurrent() || !this.isItemsCurrent()) return false;
-        return await this.lockItems(() =>
-          this.mutate({ items: this.readItems() }, async () => {
+        return await this.lockItems(async () => {
+          if (!isCurrent() || !this.isItemsCurrent()) return false;
+          return this.mutate({ items: this.readItems() }, async () => {
             this.settledItemsRevision = revision;
             if (revision === this.itemsRevision && isCurrent()) await this.init();
-          })
-        );
+          });
+        });
       } finally {
         this.settledItemsRevision = revision;
       }
@@ -231,7 +231,9 @@ export class ActiveSpaceStore {
           throw new Error("The space is no longer available");
         }
         const updatedAt = Number(saved.updatedAt);
-        if (!updatedAt) throw new Error("The space has no saved update timestamp");
+        if (!updatedAt || !Number.isFinite(updatedAt)) {
+          throw new Error("The space has no saved update timestamp");
+        }
         const items = appendMissingItems(normalizeNavItems(saved.items ?? []), [item]);
         const isCommitted = await commit({
           resource: Resource.space,
@@ -247,7 +249,7 @@ export class ActiveSpaceStore {
           (existing) => existing.resourceId.toString() === item.resourceId.toString()
         );
         if (datafn.currentNamespace() === namespace) {
-          await this.showSavedItems(items, revision, (shown) =>
+          this.showSavedItems(items, revision, (shown) =>
             appendMissingItems(shown, [entry ?? item])
           );
         }
@@ -262,21 +264,17 @@ export class ActiveSpaceStore {
   /**
    * Brings an open view in line with the tree just saved or verified: it shows
    * `saved`, or applies `change` to the shown items when the user edited them
-   * since `revision`. A view still loading loads again, so it cannot end up
-   * with an older tree.
+   * since `revision`. Advancing the revision keeps an in-flight load from
+   * replacing the committed tree with its earlier snapshot.
    */
-  private async showSavedItems(
+  private showSavedItems(
     saved: ISpaceNavItem[],
     revision: number,
     change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined
   ) {
-    if (!this.hasLoadedItems()) {
-      if (get(this.subject)) {
-        await this.init(undefined, { isRecordedInRecents: false });
-      }
-      return;
-    }
-    if (this.itemsRevision === revision) {
+    if (!get(this.subject)) return;
+    if (!this.hasLoadedItems() || this.itemsRevision === revision) {
+      this.itemsNamespace = datafn.currentNamespace();
       this.itemsRevision++;
       this.settledItemsRevision = this.itemsRevision;
       this.update((prev) => (prev ? { ...prev, items: saved } : prev));
@@ -316,7 +314,7 @@ export class ActiveSpaceStore {
           : undefined;
       });
       if (!items) return false;
-      if (isCurrent()) await this.showSavedItems(items, revision, change);
+      if (isCurrent()) this.showSavedItems(items, revision, change);
       return true;
     });
     this.itemsWrites = task.catch(() => undefined);

@@ -65,17 +65,23 @@ const spaceSearch = vi.hoisted(() => ({
   results: undefined as unknown[] | undefined,
   isOffline: false
 }));
+const spaceRead = vi.hoisted(() => ({
+  intercept: async (read: () => Promise<unknown>) => read()
+}));
 
 vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
   const refusal = { ok: false, error: new Error("Fake write failure") };
-  const refusable = (source: any): any =>
+  const refusable = (source: any, isSpace = false): any =>
     new Proxy(source, {
       get(_, key) {
         if (key === "table")
           return (name: string) => refusable(source.table(name));
-        if (key === "space") return refusable(source.space);
+        if (key === "space") return refusable(source.space, true);
+        if (isSpace && key === "select") {
+          return (...args: unknown[]) => spaceRead.intercept(() => source.select(...args));
+        }
         if (key === "search") {
           return (input: { resources?: string[] }) =>
             spaceSearch.isOffline
@@ -878,6 +884,35 @@ describe("moving in a synced account", () => {
     await space.addSection({ label: "Later edit" });
 
     expect((await datafn.space.select(spaceId))?.items).toMatchObject([existing, { label: "Later edit" }]);
+    expect(await readCollections()).toEqual([kept]);
+  });
+
+  it("keeps the committed item when a space was still loading during the move", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    const id = "space:move-while-loading";
+    await datafn.space.mutate({
+      operation: "insert", id, record: { label: "Loading space", view: "sidenav", items: [] }
+    });
+    const stale = await datafn.space.select(id);
+    let releaseRead = () => {};
+    const held = new Promise<void>((resolve) => { releaseRead = resolve; });
+    let reads = 0;
+    spaceRead.intercept = async () => {
+      if (++reads === 1) await held;
+      return stale;
+    };
+    const space = ActiveSpaceStore.resolve(id);
+    const loading = space.init(undefined, { isRecordedInRecents: false });
+    try {
+      await moveOutOfCollection(request, id);
+    } finally {
+      spaceRead.intercept = async (read) => read();
+      releaseRead();
+      await loading;
+    }
+
+    expect(space.readItems()).toMatchObject([{ resourceId: noteId }]);
     expect(await readCollections()).toEqual([kept]);
   });
 

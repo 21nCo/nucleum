@@ -268,7 +268,9 @@ export async function moveOutOfCollection(
   if (account.get()?.dataMode === UserDataMode.CLOUD || runtime.mode !== "local-only") {
     return moveSyncedItem(request, targetId, runtime);
   }
-  await withAccountLock(`item-move:${item.id}`, () => moveLocalItem(request, targetId));
+  await withAccountLock(`item-move:${item.id}`, () =>
+    moveLocalItem(request, targetId, runtime.namespace)
+  );
 }
 
 /**
@@ -278,9 +280,9 @@ export async function moveOutOfCollection(
  */
 async function moveLocalItem(
   { item, collectionId }: ResourceMoveRequest,
-  targetId: IRecordId
+  targetId: IRecordId,
+  namespace: string | undefined
 ) {
-  const namespace = datafn.currentNamespace();
   await requireMoveTarget(targetId, namespace);
   const undo =
     determineResourceType(targetId) === Resource.space

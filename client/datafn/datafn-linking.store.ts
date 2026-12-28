@@ -32,8 +32,13 @@ export async function withAccountLock<T>(name: string, task: () => Promise<T>): 
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks?.request) return await locks.request(key, task);
   const run = (localLocks.get(key) ?? Promise.resolve()).then(task);
-  localLocks.set(key, run.catch(() => undefined));
-  return run;
+  const tail = run.catch(() => undefined);
+  localLocks.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (localLocks.get(key) === tail) localLocks.delete(key);
+  }
 }
 
 /**
