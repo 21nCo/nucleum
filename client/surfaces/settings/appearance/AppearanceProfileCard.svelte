@@ -8,7 +8,7 @@
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { Placement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
-  import { popover } from "@21n/ui/actions/popover.action";
+  import { popover, tooltip } from "@21n/ui/actions/popover.action";
   import { PopoverTriggerMethod } from "@21n/ui/actions/popover.type";
   import { cn } from "@21n/ui/environment/presentation";
   import { isFeaturedTypeface } from "@nucleum/shared-state/appearance/typeface";
@@ -141,15 +141,22 @@
       />
     </div>
   {:else}
-    <button
+    <UnstyledButton
       type="button"
       aria-pressed={isApplied}
       data-selected={isApplied}
       data-testid="appearance-profile-option"
       data-profile-id={profile.id}
-      title={profile.name}
       class="flex items-center flex-1 min-w-0 gap-3 p-2 text-left"
       onclick={onApply}
+      {@attach fromAction(tooltip, () => ({
+        text: profile.name,
+        isPerPointer: true,
+        isDismissOnClick: true,
+        isPlainText: true,
+        isAllowTextWrap: true,
+        classList: "!max-w-64 break-words"
+      }))}
     >
       {@render swatchPreview()}
       <div class="flex flex-col min-w-0">
@@ -163,7 +170,7 @@
           {summary}
         </span>
       </div>
-    </button>
+    </UnstyledButton>
   {/if}
   {#if hasMenu && !isEditing}
     {#key menuKey}

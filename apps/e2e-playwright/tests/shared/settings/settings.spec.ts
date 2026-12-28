@@ -1,4 +1,6 @@
 import { test, expect } from "@playwright/test";
+import { ModifierKey } from "@21n/ui/elements/keyboard/keyboard.type";
+import { Action } from "@nucleum/client/config/action.enum";
 import { Product } from "@nucleum/client/config/product.type";
 import { test as seededTest } from "../../fixtures/e2e-test";
 import {
@@ -8,7 +10,10 @@ import {
   runCommand
 } from "../../utils/helpers";
 import { expectAnyLocatorVisible } from "../../utils/locator-assertions";
-import { ensureOfflineSessionId } from "../../utils/repo-fs";
+import {
+  ensureOfflineSessionId,
+  resolveRepoFsImportPath
+} from "../../utils/repo-fs";
 import { openResourceRecord } from "../../utils/resource-matrix";
 import {
   assertSearchOrCommandBarInputVisible,
@@ -1138,6 +1143,94 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     await expect(shortcutInputs.first()).toBeVisible({ timeout: 8_000 });
     expect(await shortcutInputs.count()).toBeGreaterThanOrEqual(5);
   });
+
+  for (const { key, from, to } of [
+    { key: "Tab", from: "Clear", to: "Accept" },
+    { key: "Shift+Tab", from: "Accept", to: "Clear" },
+    { key: "Space", from: "Clear", to: "input" },
+    { key: "Enter", from: "Accept", to: "trigger" }
+  ]) {
+    offlineTest(`Keyboard shortcuts: recorder keeps ${key} when an app shortcut matches`, async ({
+      page
+    }, testInfo) => {
+      test.skip(
+        !isMemorySettingsProject(testInfo.project.name),
+        "Shared shortcut-customization flow is not part of this product contract"
+      );
+      test.setTimeout(60_000);
+      await page.addInitScript(ensureOfflineSessionId);
+      await ensureInAppOnHome(page);
+
+      if (key !== "Space") {
+        const storePath = resolveRepoFsImportPath(
+          "client/shared-state/shortcuts/shortcuts.store.ts"
+        );
+        const source = await page.request.get(storePath);
+        test.skip(
+          !source.ok() ||
+            !/javascript/.test(source.headers()["content-type"] ?? ""),
+          "Seeding a conflicting shortcut requires the Vite dev server"
+        );
+        const result = await page.evaluate(
+          async ({ storePath, action, shortcut }) => {
+            const { keyboardShortcuts } = await import(storePath);
+            return (await keyboardShortcuts.saveShortcut(action, shortcut)).ok;
+          },
+          {
+            storePath,
+            action: Action.CMD,
+            shortcut: {
+              key: key === "Shift+Tab" ? "Tab" : key,
+              modifiers: key === "Shift+Tab" ? [ModifierKey.SHIFT] : []
+            }
+          }
+        );
+        expect(result).toBe(true);
+      }
+
+      await openShortcutSettings(page);
+      const panel = page.getByTestId("keyboard-shortcut-settings");
+      const row = panel.getByText("Search", { exact: true }).locator("..");
+      const trigger = row.getByRole("button", {
+        name: /^Record shortcut for Search/
+      });
+      const field = row.getByPlaceholder("record shortcut", { exact: true });
+      const control = (name: string) =>
+        row.getByRole("button", { name, exact: true });
+      const saved = await field.inputValue();
+      await trigger.click();
+      await expect(field).toBeFocused();
+      await page.keyboard.press("Control+Shift+KeyH");
+      await expect(field).toHaveValue(/H$/i);
+      const draft = await field.inputValue();
+      await page.keyboard.press("Tab");
+      await expect(control("Clear")).toBeFocused();
+      if (from === "Accept") await page.keyboard.press("Tab");
+      await expect(control(from)).toBeFocused();
+
+      await page.keyboard.press(key);
+      if (to === "trigger") {
+        await expect(trigger).toBeFocused();
+        await expect(field).toHaveValue(draft);
+        await closeSettings(page);
+        await openShortcutSettings(page);
+        await expect(field).toHaveValue(draft);
+      } else {
+        if (to === "input") {
+          await expect(field).toBeFocused();
+          await expect(field).toHaveValue("");
+        } else {
+          await expect(control(to)).toBeFocused();
+          await expect(field).toHaveValue(draft);
+        }
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+        await expect(field).toHaveValue(saved);
+      }
+      await expect(panel).toBeVisible();
+      await expect(page.getByTestId("command-bar-input")).toBeHidden();
+    });
+  }
 
   async function changeShortcutAndClose(
     page: import("@playwright/test").Page,
