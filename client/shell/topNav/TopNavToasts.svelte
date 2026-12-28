@@ -5,7 +5,7 @@
   import { fly } from "svelte/transition";
   import { quadIn } from "svelte/easing";
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
-  import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+  import { AlertType, type Toast } from "@nucleum/shared-state/notifications/notification.type";
   import ToastNotificationContent from "@nucleum/shell/notifications/ToastNotificationContent.svelte";
   import { POPOVER_Z_INDEX } from "@21n/ui/actions/popover-position";
   import { cn } from "@21n/ui/environment/presentation";
@@ -14,6 +14,7 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
+  import { KeyboardKey } from "@21n/ui/elements/keyboard/keyboard.type";
   import { tick } from "svelte";
 
   let {
@@ -62,6 +63,13 @@
     tick().then(syncFocus);
   });
 
+  /** Leaves a plain Space or Enter to the focused action, which app shortcuts would otherwise take. */
+  function keepActivationKey(event: KeyboardEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === " " || event.key === KeyboardKey.ENTER)
+      event.stopPropagation();
+  }
+
   function toggleList() {
     if ($toasts.length > 1) isListOpen = !isListOpen;
   }
@@ -73,6 +81,21 @@
     return () => toasts.resume(ids);
   });
 </script>
+
+{#snippet toastAction(toast: Toast, style = ButtonStyle.DEFAULT)}
+  {#if toast.actionText && toast.callback}
+    <div class="contents" role="presentation" onkeydown={keepActivationKey}>
+      <Button
+        label={toast.actionText}
+        onclick={toast.callback}
+        size={Size.xs}
+        isPreventMinWidth={true}
+        {style}
+        class="self-center shrink-0"
+      />
+    </div>
+  {/if}
+{/snippet}
 
 <div
   bind:this={root}
@@ -139,6 +162,7 @@
         >
           <ToastNotificationContent notification={latest} />
         </UnstyledButton>
+        {@render toastAction(latest)}
       {/key}
       {#if isLatestDismissable}
         <Button
@@ -174,6 +198,7 @@
           class="flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-bgs2"
         >
           <ToastNotificationContent notification={toast} />
+          {@render toastAction(toast, ButtonStyle.GHOST)}
           <Button
             style={ButtonStyle.PLAIN}
             class="shrink-0"
