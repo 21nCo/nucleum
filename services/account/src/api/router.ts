@@ -523,11 +523,18 @@ function serve(
 
 type ScopedSession = Extract<AuthFnSession, { type: 'api-key' }>;
 
-const oauthWrites = new WeakMap<Request, ScopedSession>();
+const oauthWrites = new WeakMap<Request, {
+  reauthorize(): Promise<ScopedSession>;
+  failure?: { cause: unknown };
+}>();
 
-/** The OAuth write authorized for this exact in-process request object, if any. */
-export function authorizedAppOAuthWrite(request: Request): ScopedSession | undefined {
-  return oauthWrites.get(request);
+/** Reauthorizes an OAuth write for this exact in-process request object, if registered. */
+export function authorizedAppOAuthWrite(request: Request): Promise<ScopedSession> | undefined {
+  const write = oauthWrites.get(request);
+  return write?.reauthorize().catch((error: unknown) => {
+    write.failure = { cause: error };
+    throw error;
+  });
 }
 
 function grantCovers(grant: AppGrant, app: InterfaceApp): boolean {
@@ -570,6 +577,15 @@ export async function resolveAppToken(
     if (session.type === 'api-key') return { kind: 'api-key', clientId: session.id, session, tokenRequest };
     throw unauthenticatedAppToken(app, 'Send a personal access token, not a session token.');
   }
+  return resolveAppOAuthToken(app, bearer, tokenRequest, services);
+}
+
+async function resolveAppOAuthToken(
+  app: InterfaceApp,
+  bearer: string,
+  tokenRequest: Request,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<AppToken> {
   const oauth = await services.verifyOAuthAccess?.(bearer, appOAuthResource(app));
   if (!oauth || !(oauth.expiresAt.getTime() > Date.now())) throw unauthenticatedAppToken(app);
   const subject = { actorType: 'user', actorId: oauth.userId } as const;
@@ -589,6 +605,20 @@ export async function resolveAppToken(
       expiresAt: oauth.expiresAt
     }
   };
+}
+
+/** Resolves fresh app scopes for a previously authenticated OAuth caller. */
+export async function reauthorizeAppOAuthToken(
+  app: InterfaceApp,
+  access: Access,
+  token: AppToken,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<ScopedSession> {
+  const { tokenRequest } = token;
+  const fresh = await resolveAppOAuthToken(app, requireAppBearer(app, tokenRequest), tokenRequest, services);
+  if (fresh.session.id !== token.session.id || fresh.session.actorId !== token.session.actorId ||
+      fresh.clientId !== token.clientId) throw unauthenticatedAppToken(app);
+  return { ...fresh.session, scopes: requireAppScopes(app, access, fresh.session) };
 }
 
 /** Applies the same app scopes and 403 challenge to both public interface transports. */
@@ -613,7 +643,11 @@ export async function authenticateAppToken(
 ) {
   const token = await resolveAppToken(app, requireAppBearer(app, request), request, services);
   const scopes = requireAppScopes(app, access, token.session);
-  if (token.kind === 'oauth' && access === 'write') oauthWrites.set(token.tokenRequest, { ...token.session, scopes });
+  if (token.kind === 'oauth' && access === 'write') {
+    oauthWrites.set(token.tokenRequest, {
+      reauthorize: () => reauthorizeAppOAuthToken(app, access, token, services)
+    });
+  }
   return { ...token, scopes };
 }
 
@@ -1791,7 +1825,8 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  * the transact call would load every row of the resource (DataFn pushes no
  * filter down there). A failed mutation comes back as the failed step's
  * result; other failures, a failed readback included (it rolls the write
- * back), come back as problems.
+ * back), come back as problems. DataFn sees a denied authorization when a
+ * token is refused. The original OAuth problem carries the bearer challenge.
  *
  * With `holds`, the mutations are a set that commits only whole: the check
  * also rolls the write back, and it throws `RecordSetRejected`, unless every
@@ -1878,7 +1913,8 @@ async function mutateAll(
           };
           return { ok: false, results: [failed] } satisfies TransactResult;
         }
-        throw error;
+        const failure = oauthWrites.get(caller.context.request)?.failure;
+        throw failure ? failure.cause : error;
       }
     }, begin), 'write', caller.services);
   } catch (error) {

@@ -79,9 +79,21 @@ async function expectBearerRefusal(response: Response, app: InterfaceApp) {
   expect(response.headers.get('www-authenticate')).toContain(`Bearer realm="${app}"`);
 }
 
+/** Changes the credential at the last test-controlled boundary of an in-flight request. */
+async function changeTokenState(state: 'valid' | 'revoked' | 'expired', token: string, expiresAt: number) {
+  if (state === 'revoked') {
+    await expectPostOk(await send(`/auth${OAUTH_REVOCATION_PATH}`, {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: client.clientId, token })
+    }));
+  } else if (state === 'expired') {
+    vi.setSystemTime(expiresAt + 1);
+  }
+}
+
 beforeEach(async () => {
   const runtime = accountOAuthProviderRuntime();
-  harness = createAccountTestHarness({ enableRateLimit: false, oauthProvider: {
+  harness = createAccountTestHarness({ oauthProvider: {
     ...runtime,
     clients: [...runtime.clients, client]
   } });
@@ -182,23 +194,107 @@ describe('OAuth account interfaces', () => {
   });
 
   it('requires the OAuth access token to remain current when verification finishes', async () => {
-    const expiresAt = new Date();
+    const started = new Date('2026-01-01T00:00:00Z');
+    const expiresAt = new Date(started.getTime() + 1000);
+    vi.useFakeTimers({ toFake: ['Date'], now: started });
     const request = new Request(new URL(nodes, ACCOUNT_TEST_ORIGIN), {
       headers: bearerHeaders('test-oauth-token')
     });
     await expect(authenticateAppToken('nucleum', 'read', request, {
       authenticate: () => null,
-      verifyOAuthAccess: async (_token, resource) => ({
-        tokenId: 'test-access',
-        grantId: 'test-grant',
-        clientId: client.clientId,
-        userId: 'test-user',
-        resource,
-        scopes: ['nucleum:read'],
-        issuedAt: new Date(expiresAt.getTime() - 1000),
-        expiresAt
-      })
+      verifyOAuthAccess: async (_token, resource) => {
+        vi.setSystemTime(expiresAt.getTime() + 1);
+        return {
+          tokenId: 'test-access',
+          grantId: 'test-grant',
+          clientId: client.clientId,
+          userId: 'test-user',
+          resource,
+          scopes: ['nucleum:read'],
+          issuedAt: started,
+          expiresAt
+        };
+      }
     })).rejects.toMatchObject({ status: 401 });
+  });
+
+  it.each(['valid', 'revoked', 'expired', 'unverifiable'] as const)('reauthorizes a REST save after the OAuth token becomes %s', async (state) => {
+    const pat = await issueAppKey(handle, owner, ['nucleum:read']);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const expiresAt = Date.now() + OAUTH_ACCESS_TOKEN_TTL_SECONDS * 1000;
+    const { headers, token } = await issueToken(authorization('nucleum', ['nucleum:read', 'nucleum:write']));
+    const { executor } = await harness.services.getSyncServer();
+    const transact = executor.transact.bind(executor);
+    const lookup = vi.spyOn(harness.database, 'findOne');
+    const write = vi.spyOn(executor, 'transact').mockImplementationOnce(async (payload, context) => {
+      if (state === 'unverifiable') {
+        lookup.mockRejectedValueOnce(new Error('test OAuth store unavailable'));
+      } else {
+        await changeTokenState(state, token, expiresAt);
+      }
+      lookup.mockClear();
+      return transact(payload, context);
+    });
+
+    const result = await post(nodes, headers, note);
+    expect(write).toHaveBeenCalledOnce();
+    const saved = await send(nodes, { headers: bearerHeaders(pat.secret) });
+    await expectPostOk(saved);
+    if (state === 'valid') {
+      expect(result.status).toBe(201);
+      expect(await saved.json()).toMatchObject({ data: [{ label: note.label }] });
+      expect(lookup.mock.calls.some(([query]) => query.model.endsWith('oauth_provider_tokens'))).toBe(true);
+    } else if (state === 'unverifiable') {
+      expect.soft(result.status).toBe(500);
+      expect.soft(await result.json()).toMatchObject({ code: 'internal', detail: 'The request could not be completed.' });
+      expect(await saved.json()).toMatchObject({ data: [] });
+    } else {
+      const refused = await post(nodes, headers, note);
+      await expectBearerRefusal(refused, 'nucleum');
+      expect.soft(result.status).toBe(401);
+      expect.soft(result.headers.get('www-authenticate')).toBe(refused.headers.get('www-authenticate'));
+      expect.soft(await result.json()).toEqual(await refused.json());
+      expect(await saved.json()).toMatchObject({ data: [] });
+    }
+  });
+
+  it.each(['valid', 'revoked', 'expired'] as const)('reauthorizes a focus read after the OAuth token becomes %s at the limiter', async (state) => {
+    const snapshot = {
+      currentSessionId: 'test-focus-read', start: new Date().toISOString(), isSessionRunning: true, type: 'COUNTUP'
+    };
+    await expectPostOk(await post('/datafn/mutation', owner,
+      kvMergeMutation(Resource.pointSessionSnapshotv2, snapshot, 'test-client', 'test-focus-read')));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const expiresAt = Date.now() + OAUTH_ACCESS_TOKEN_TTL_SECONDS * 1000;
+    const { headers, token } = await issueToken(authorization('nucleum', ['nucleum:read']));
+    const query = vi.spyOn(harness.datafnDatabase, 'findMany');
+    const lookup = vi.spyOn(harness.database, 'findOne');
+    const store = harness.services.infra.stores.atomicKv!;
+    const increment = store.incr.bind(store);
+    const atQueryLimit = vi.fn(async () => {
+      await changeTokenState(state, token, expiresAt);
+      lookup.mockClear();
+    });
+    vi.spyOn(store, 'incr').mockImplementation(async (input) => {
+      const result = await increment(input);
+      if (input.key.startsWith('ratelimit:query:')) await atQueryLimit();
+      return result;
+    });
+    const response = await post(interfaceContract.nucleum.mcpPath, { ...headers, accept: 'application/json, text/event-stream' },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'current_focus_session', arguments: {} } });
+
+    await expectPostOk(response);
+    expect(atQueryLimit).toHaveBeenCalledOnce();
+    const message = await response.json();
+    if (state === 'valid') {
+      expect(message).toMatchObject({ result: { structuredContent: { session: { id: snapshot.currentSessionId } } } });
+      expect(lookup.mock.calls.some(([query]) => query.model.endsWith('oauth_provider_tokens'))).toBe(true);
+    } else {
+      expect.soft(query.mock.calls.length).toBe(0);
+      expect(message).toMatchObject({ result: { isError: true, structuredContent: {
+        error: { code: 'unauthenticated', details: { status: 401 } }
+      } } });
+    }
   });
 
   it('requires separate consent for each app before Rhombus can receive a code', async () => {

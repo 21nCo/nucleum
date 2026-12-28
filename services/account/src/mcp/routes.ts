@@ -10,6 +10,7 @@ import {
   createInterfaceApiRouter,
   createRecordSet,
   invalidJsonProblem,
+  reauthorizeAppOAuthToken,
   requireAppBearer,
   requireAppScopes,
   resolveAppToken,
@@ -237,7 +238,16 @@ function buildCaller(
     createRecordSet: (write) => createRecordSet(app, services, request, write),
     updateKv: (update) => updateKv(app, services, request, update),
     readFocusSession: () => readCurrentFocusSession(request, services, token.kind === 'oauth'
-      ? { request: token.tokenRequest, session: { ...token.session, scopes }, publicLink: null, regionId: services.regionId }
+      ? {
+          request: token.tokenRequest,
+          session: { ...token.session, scopes },
+          publicLink: null,
+          regionId: services.regionId,
+          authorizeQuery: async () => {
+            await reauthorizeAppOAuthToken(app, 'read', token, services);
+            return true;
+          }
+        }
       : undefined)
   };
 }

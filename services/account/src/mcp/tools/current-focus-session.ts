@@ -5,9 +5,10 @@ import { resolveSessionDate } from '@nucleum/schema/focus-session';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { Resource } from '@nucleum/schema/resource.enum';
 import type { InterfaceApiServices } from '../../api/router.js';
+import { ApiProblem } from '../../api/problem.js';
 import { FOCUS_SESSION_KV_KEYS } from '../../datafn/app-scopes.js';
 import type { SyncContext } from '../../datafn/server.js';
-import { readAnnotations, SCOPES_METADATA, type CurrentFocusSession, type McpCaller } from './shared.js';
+import { readAnnotations, SCOPES_METADATA, toolResult, type CurrentFocusSession, type McpCaller } from './shared.js';
 
 /** The composition type the Focus app stores for a "Target duration" timer. */
 const TARGET_FOCUS_COMPOSITION = 'Focus target';
@@ -62,11 +63,24 @@ async function queryFocusKv(
     filters: { id: { eq: kvId(key) } },
     select: ['id', 'value']
   }));
-  if (context) {
+  if (context?.authorizeQuery) {
+    const { authorizeQuery } = context;
+    const authorization: { failure?: { cause: unknown } } = {};
     try {
-      const result = await server.executor.query(queries, context);
+      const result = await server.executor.query(queries, {
+        ...context,
+        authorizeQuery: async () => {
+          try {
+            return await authorizeQuery();
+          } catch (error) {
+            authorization.failure = { cause: error };
+            return false;
+          }
+        }
+      });
       if (Array.isArray(result) && result.length === queries.length) return result;
     } catch (error) {
+      if (authorization.failure) throw authorization.failure.cause;
       if (!(error instanceof DatafnExecutorError)) throw error;
       const retryAfterMs = isRecord(error.details) ? error.details.retryAfterMs : undefined;
       throw unavailableSession({
@@ -229,6 +243,13 @@ export function currentFocusSessionTool(app: Exclude<InterfaceApp, 'memotron'>):
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: readAnnotations,
     metadata: { [SCOPES_METADATA]: [interfaceContract[app].scopes.read] },
-    handler: async (_args, caller) => structuredResult({ session: await caller.readFocusSession() })
+    handler: async (_args, caller) => {
+      try {
+        return structuredResult({ session: await caller.readFocusSession() });
+      } catch (error) {
+        if (error instanceof ApiProblem) return toolResult(error.toResponse());
+        throw error;
+      }
+    }
   };
 }
