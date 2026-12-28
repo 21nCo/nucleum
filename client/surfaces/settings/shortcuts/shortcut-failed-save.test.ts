@@ -8,14 +8,23 @@ import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import ShortcutSettings from "./ShortcutSettings.svelte";
 
-const { merge, snapshots } = await vi.hoisted(async () => {
-  const { writable } = await import("svelte/store");
-  return { merge: vi.fn(), snapshots: writable<IKeyboardShortcutsStore>({}) };
-});
+const { currentNamespace, merge, read, snapshots } = await vi.hoisted(
+  async () => {
+    const { writable } = await import("svelte/store");
+    return {
+      currentNamespace: vi.fn(),
+      merge: vi.fn(),
+      read: vi.fn(),
+      snapshots: writable<IKeyboardShortcutsStore>({})
+    };
+  }
+);
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
   datafn: {
+    currentNamespace,
     kv: {
+      get: read,
       signal: () => snapshots,
       merge,
       set: vi.fn().mockResolvedValue({ ok: true })
@@ -35,7 +44,9 @@ vi.mock("@nucleum/shared-state/commands/command-host", () => ({
 }));
 
 beforeEach(() => {
+  currentNamespace.mockReset().mockReturnValue("test-account");
   merge.mockReset();
+  read.mockReset();
   configureShortcutHost({
     defaults: { library: { key: "l" } },
     configurableActions: () => ["library"]
@@ -79,9 +90,9 @@ async function recordShortcut(previousKey: string) {
   });
 }
 
-function deferWrite() {
-  let resolve!: (result: { ok: boolean }) => void;
-  const promise = new Promise<{ ok: boolean }>((finish) => (resolve = finish));
+function deferWrite<T = { ok: boolean }>() {
+  let resolve!: (result: T) => void;
+  const promise = new Promise<T>((finish) => (resolve = finish));
   return { promise, resolve };
 }
 
@@ -117,6 +128,7 @@ it.each([
 
 it("activates and displays a successful save after reopening Settings", async () => {
   merge.mockResolvedValueOnce({ ok: true, key: Resource.keyboardShortcuts });
+  read.mockResolvedValueOnce({ library: { key: "k", modifiers: [] } });
   await keyboardShortcuts.loader({});
   const settings = render(ShortcutSettings);
 
@@ -210,3 +222,100 @@ it("preserves the draft when the window loses focus", async () => {
     hasFocus.mockRestore();
   }
 });
+
+it("shows a newer binding when DataFn skips the completed write's snapshot", async () => {
+  merge.mockResolvedValueOnce({ ok: true });
+  read.mockResolvedValueOnce({ library: { key: "j" } });
+  await keyboardShortcuts.loader({});
+  const settings = render(ShortcutSettings);
+
+  await keyboardShortcuts.saveShortcut("library", { key: "j" });
+  expectActiveShortcut("j", "l");
+  snapshots.set({ library: { key: "k" } });
+  expectActiveShortcut("k", "j");
+
+  settings.unmount();
+  render(ShortcutSettings);
+  expectDisplayedShortcut("k");
+});
+
+it("preserves a newer snapshot and a pending write while a completed save is read back", async () => {
+  const nextWrite = deferWrite();
+  const reading = deferWrite<IKeyboardShortcutsStore>();
+  merge
+    .mockResolvedValueOnce({ ok: true })
+    .mockReturnValueOnce(nextWrite.promise);
+  read.mockReturnValueOnce(reading.promise);
+  await keyboardShortcuts.loader({});
+  const completed = keyboardShortcuts.saveShortcut("library", { key: "j" });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+
+  snapshots.set({ library: { key: "m" } });
+  expectActiveShortcut("m", "j");
+  const pending = keyboardShortcuts.saveShortcut("library", { key: "k" });
+  reading.resolve({ library: { key: "j" } });
+  await completed;
+  expectActiveShortcut("k", "m");
+
+  nextWrite.resolve({ ok: false });
+  await pending;
+  expectActiveShortcut("m", "j");
+});
+
+it.each([{ ok: true }, { ok: false }])(
+  "ignores a pending write from the previous namespace when it settles with $ok",
+  async (outcome) => {
+    const previousWrite = deferWrite();
+    const nextWrite = deferWrite();
+    merge
+      .mockReturnValueOnce(previousWrite.promise)
+      .mockReturnValueOnce(nextWrite.promise);
+    await keyboardShortcuts.loader({ library: { key: "j" } });
+    const previousSave = keyboardShortcuts.saveShortcut("library", {
+      key: "k"
+    });
+    expectActiveShortcut("k", "j");
+
+    currentNamespace.mockReturnValue("test-guest");
+    snapshots.set({ library: { key: "m" } });
+    expectActiveShortcut("m", "k");
+
+    const nextSave = keyboardShortcuts.saveShortcut("library", { key: "n" });
+    previousWrite.resolve(outcome);
+    await previousSave;
+    expectActiveShortcut("n", "k");
+    expect(read).not.toHaveBeenCalled();
+
+    nextWrite.resolve({ ok: false });
+    await nextSave;
+    expectActiveShortcut("m", "n");
+  }
+);
+
+it.each(["Clear", "Accept", "Reset to old value"])(
+  "suppresses browser chords on %s while preserving native keys",
+  async (name) => {
+    await keyboardShortcuts.loader({});
+    render(ShortcutSettings);
+    const field = await startRecording("l");
+    await fireEvent.keyDown(field, { key: "k" });
+    const control = screen.getByRole("button", { name });
+    const Tab = { key: "Tab" };
+    const keys = [
+      { key: "k", ctrlKey: true },
+      { key: "k", metaKey: true },
+      { key: "k", altKey: true }
+    ];
+    for (const key of keys) {
+      expect(await fireEvent.keyDown(control, key)).toBe(false);
+    }
+    for (const key of [
+      Tab,
+      { ...Tab, shiftKey: true },
+      { key: " " },
+      { key: "Enter" }
+    ]) {
+      expect(await fireEvent.keyDown(control, key)).toBe(true);
+    }
+  }
+);

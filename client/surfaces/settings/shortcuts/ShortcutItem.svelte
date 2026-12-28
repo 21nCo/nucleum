@@ -198,6 +198,7 @@
       return;
     }
     event.stopPropagation();
+    if (event.altKey || event.ctrlKey || event.metaKey) event.preventDefault();
   }
 
   /** Keeps pointer focus in the recorder even when native buttons do not take it. */
