@@ -154,8 +154,8 @@
 </script>
 
 {#if actionDetails}
-  <div class="flex items-center justify-between gap-8 w-full">
-    <span class="text-b2 whitespace-nowrap">
+  <div class="flex items-center justify-between gap-2 w-full sm:gap-8">
+    <span class="text-b2">
       {actionDetails?.label}
     </span>
     <div
@@ -168,6 +168,16 @@
           class="absolute inset-0 rounded-md"
           aria-label={`Record shortcut for ${actionDetails.label}`}
           onclick={startRecording}
+          onkeydown={(event) => {
+            if (
+              event.repeat &&
+              (event.key === KeyboardKey.ENTER ||
+                event.key === KeyboardKey.ESCAPE)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           {@attach fromAction(tooltip, () => ({ text: "Record shortcut" }))}
         />
       {/if}
