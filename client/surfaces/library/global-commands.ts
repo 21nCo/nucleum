@@ -270,7 +270,8 @@ export const libraryCommands = {
     cmdLabel: "Move item to",
     isMeta: true,
     searchActionParams: {
-      placeholder: "select a collection or a space",
+      placeholder: "select a collection",
+      emptyMessage: "No matching collections",
       searchResultComponent: LinkSearchResultItem,
       searchCallback: async (search: string, request: ResourceMoveRequest) => {
         try {

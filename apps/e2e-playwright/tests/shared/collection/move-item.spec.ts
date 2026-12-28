@@ -46,7 +46,7 @@ async function moveTo(page: Page, id: string, label: string) {
 
 test.describe("move an item out of a collection @context-menu", () => {
   for (const { resource, surface } of kinds) {
-    test(`moves a ${resource} to another collection, then to a space`, async ({
+    test(`moves a ${resource} to another collection`, async ({
       page,
       seed
     }, testInfo) => {
@@ -62,7 +62,6 @@ test.describe("move an item out of a collection @context-menu", () => {
         resource,
         prefix: "E2E move"
       });
-      const space = await seed.spaces.space(`E2E move space ${Date.now()}`);
       const item =
         resource === "node"
           ? await seed.memory.node({ prefix: "E2E moved" })
@@ -89,26 +88,22 @@ test.describe("move an item out of a collection @context-menu", () => {
         });
         await moveTo(page, item.id, second.label);
         await expect(thumbnail).toBeHidden();
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(
-          page.getByText(first.label, { exact: true }).first()
-        ).toBeVisible({ timeout: 20_000 });
-        await expect(thumbnail).toBeHidden();
         await openResourceRecord(page, product, "collection", {
           id: second.id
         });
         await expect(thumbnail).toBeVisible({ timeout: 20_000 });
       });
 
-      await test.step("moves to the space", async () => {
-        await moveTo(page, item.id, space.label);
-        await expect(thumbnail).toBeHidden();
-        await page.goto(`/library?page=${encodeURIComponent(space.id)}`, {
-          waitUntil: "domcontentloaded"
-        });
+      await test.step("keeps the move after reloading", async () => {
+        await page.reload({ waitUntil: "domcontentloaded" });
         await expect(
-          page.getByText(item.label, { exact: true }).first()
+          page.getByText(second.label, { exact: true }).first()
         ).toBeVisible({ timeout: 20_000 });
+        await expect(thumbnail).toBeVisible({ timeout: 20_000 });
+        await openResourceRecord(page, product, "collection", {
+          id: first.id
+        });
+        await expect(thumbnail).toBeHidden();
       });
     });
   }

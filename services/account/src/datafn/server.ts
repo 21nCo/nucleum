@@ -23,11 +23,10 @@ import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
 import { createSyncSearchProvider } from './search-provider.js';
 import { readAccountUserId, resolveAccountUserNamespace } from './namespace.js';
 import { readPositiveIntegerEnv } from './env.js';
-import {
-  withOverrides,
-  type CapturedFileDeletions,
-  type FileDeletionCascade,
-  type FileDeletionEvents
+import type {
+  CapturedFileDeletions,
+  FileDeletionCascade,
+  FileDeletionEvents
 } from './file-deletions.js';
 import {
   appKvAuthorization,
@@ -238,7 +237,7 @@ export async function createSyncServer(
     return hook.response;
   };
   const server = await app.createServer<SyncContext>({
-    database: lockSpaceReads(input.fileDeletionEvents?.observe(input.database) ?? input.database),
+    database: input.fileDeletionEvents?.observe(input.database) ?? input.database,
     databaseSupportsExactKvIds: await attestExactKvIds(input.database, input.kvIdentity),
     idempotency: { legacyTransition: { until: legacyReceiptTransitionUntil } },
     stores: input.stores,
@@ -345,28 +344,6 @@ export async function createSyncServer(
   return input.fileDeletionEvents
     ? trackFileDeletions(server, input.fileDeletionEvents)
     : server;
-}
-
-/**
- * Locks a space's row when a transaction reads it. DataFn checks an `if` guard
- * with a read and writes in a later statement, so without the lock a save
- * committed between the two would pass the guard and be overwritten. The lock
- * is an update that changes nothing, as DataFn locks a KV row it merges.
- */
-function lockSpaceReads(database: Adapter): Adapter {
-  return withOverrides(database, {
-    transaction: (callback, options) => database.transaction((trx) => callback(withOverrides(trx, {
-      findOne: async <T>(params: Parameters<typeof trx.findOne>[0]) => {
-        const id = params.model === 'space' &&
-          params.where.find(({ field, operator }) => field === 'id' && operator === 'eq')?.value;
-        if (typeof id === 'string') {
-          const { model, where, namespace } = params;
-          await trx.updateMany({ model, where, data: { id }, namespace });
-        }
-        return trx.findOne<T>(params);
-      }
-    })), options)
-  });
 }
 
 /** Runs every HTTP and in-process write of `server` as a tracked request. */

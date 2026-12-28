@@ -80,7 +80,7 @@
   }
   export async function select() {
     const selectedItem = results[selectedIndex] ?? results[0];
-    if (!selectedItem.id) return;
+    if (!selectedItem?.id) return;
     onClose?.();
     await tick();
     action.searchActionParams?.callback(selectedItem, componentParams);
@@ -144,6 +144,6 @@
     isLoadingState={isSearchInProgress}
     size={Size.sm}
     loadingText="searching..."
-    subText="No matches found!"
+    subText={action.searchActionParams?.emptyMessage ?? "No matches found!"}
   />
 {/if}

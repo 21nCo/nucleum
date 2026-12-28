@@ -10,15 +10,9 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import {
   datafn,
-  datafnRuntime,
   destroyNucleumDatafn,
-  initializeNucleumDatafn,
-  pullDatafnNow
+  initializeNucleumDatafn
 } from "@nucleum/datafn/datafn.store";
-import {
-  clearCachedDatafnE2eeState,
-  createDatafnE2eeSetup
-} from "@nucleum/datafn/datafnE2ee.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
 import { collectionItemsStore } from "@nucleum/features/collections/collection.store";
@@ -30,18 +24,9 @@ import {
   moveOutOfCollection,
   queryMoveTargets
 } from "@nucleum/features/records/resource-move";
-import { ActiveSpaceStore } from "@nucleum/features/spaces/space.store";
-import {
-  SpaceNavItemType,
-  type ISpace,
-  type ISpaceNavItem,
-  type ISpaceResourceNavItem
-} from "@nucleum/features/spaces/space.type";
-import { collectResourceItems } from "@nucleum/features/spaces/space.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
 import { configureCommandHost } from "@nucleum/shared-state/commands/command-host";
-import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import {
   configureResourceActionHost,
   type ResourceActionHost
@@ -61,35 +46,20 @@ const writes = vi.hoisted(() => ({
   isRefused: (_mutation: any): boolean => false,
   intercept: async (_mutation: any, apply: () => Promise<unknown>) => apply()
 }));
-const spaceSearch = vi.hoisted(() => ({
-  results: undefined as unknown[] | undefined,
-  isOffline: false
-}));
-const spaceRead = vi.hoisted(() => ({
-  intercept: async (read: () => Promise<unknown>) => read()
-}));
+const search = vi.hoisted(() => ({ isOffline: false }));
 
 vi.mock("@nucleum/datafn/datafn.store", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@nucleum/datafn/datafn.store")>();
   const refusal = { ok: false, error: new Error("Fake write failure") };
-  const refusable = (source: any, isSpace = false): any =>
+  const refusable = (source: any): any =>
     new Proxy(source, {
       get(_, key) {
+        if (key === "collection") return refusable(source.collection);
         if (key === "table")
           return (name: string) => refusable(source.table(name));
-        if (key === "space") return refusable(source.space, true);
-        if (isSpace && key === "select") {
-          return (...args: unknown[]) => spaceRead.intercept(() => source.select(...args));
-        }
-        if (key === "search") {
-          return (input: { resources?: string[] }) =>
-            spaceSearch.isOffline
-              ? Promise.reject(new Error("Fake offline search"))
-              : input.resources?.includes("space") && spaceSearch.results
-              ? Promise.resolve({ results: spaceSearch.results })
-              : source.search(input);
-        }
+        if (key === "query" && search.isOffline)
+          return async () => { throw new Error("Fake offline search"); };
         if (key !== "mutate") return source[key];
         return async (mutation: any) =>
           writes.intercept(mutation, () =>
@@ -128,7 +98,6 @@ const findAction = (menu: IContextMenu, value: string) =>
   menu.flatMap((group) => group.items ?? []).find((x) => x.value === value);
 
 const request = { item: { id: noteId, label: "Example note" }, collectionId: from };
-const spaceId = "space:move-target";
 
 async function seedMoveRecords() {
   for (const [id, resource] of [
@@ -226,7 +195,20 @@ describe("Move to... in the menu of an item", () => {
 });
 
 describe("moving an item out of a collection", () => {
+  const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+
   beforeEach(async () => {
+    let tail: Promise<unknown> = Promise.resolve();
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request<T>(_name: string, run: () => Promise<T>) {
+          const result = tail.then(run);
+          tail = result.catch(() => undefined);
+          return result;
+        }
+      }
+    });
     appStore.set({ ...get(appStore), product: Product.NUCLEUM });
     await initializeNucleumDatafn({
       product: Product.NUCLEUM,
@@ -241,25 +223,11 @@ describe("moving an item out of a collection", () => {
     vi.restoreAllMocks();
     writes.isRefused = () => false;
     writes.intercept = async (_, apply) => apply();
-    spaceSearch.results = undefined;
-    spaceSearch.isOffline = false;
-    recentsStore.set({ recents: [], isInitialized: false });
+    search.isOffline = false;
+    if (originalLocks) Object.defineProperty(navigator, "locks", originalLocks);
+    else Reflect.deleteProperty(navigator, "locks");
     await destroyNucleumDatafn();
   });
-
-  async function insertSpace(id: string) {
-    await datafn.space.mutate({
-      operation: "insert",
-      id,
-      record: { id, label: "Example space", view: "sidenav", items: [] }
-    } as any);
-    return id;
-  }
-
-  async function readSpaceItems(id: string) {
-    const space = (await datafn.space.select(id)) as ISpace;
-    return collectResourceItems(space.items ?? []).map((x) => x.resourceId);
-  }
 
   /** Makes DataFn refuse the writes that add or remove this collection. */
   function failWrite(operation: string, collectionId: string) {
@@ -275,18 +243,6 @@ describe("moving an item out of a collection", () => {
     );
   }
 
-  const spaceLink = (id: string, resourceId: string): ISpaceResourceNavItem => ({
-    id,
-    type: SpaceNavItemType.RESOURCE,
-    label: "Example link",
-    resourceId,
-    resourceType: Resource.node
-  });
-
-  async function saveSpaceItems(id: string, items: ISpaceNavItem[]) {
-    await datafn.space.mutate({ operation: "merge", id, record: { items } });
-  }
-
   it("joins the picked collection and keeps the other ones", async () => {
     await moveOutOfCollection(request, target);
     expect(await readCollections()).toEqual([kept, target]);
@@ -297,27 +253,11 @@ describe("moving an item out of a collection", () => {
     expect(await readCollections()).toEqual([kept]);
   });
 
-  it("joins the picked space and keeps the other collections", async () => {
-    const space = await insertSpace("space:move-target");
-    await moveOutOfCollection(request, space);
-    expect(await readCollections()).toEqual([kept]);
-    expect(await readSpaceItems(space)).toEqual([noteId]);
-  });
-
   it("stays when joining the picked collection fails", async () => {
     failWrite("relate", target);
     await expect(moveOutOfCollection(request, target)).rejects.toThrow(
       "Fake write failure"
     );
-    expect(await readCollections()).toEqual([from, kept]);
-  });
-
-  it("stays when joining the picked space fails", async () => {
-    const space = await insertSpace("space:move-refused");
-    vi.spyOn(ActiveSpaceStore.prototype, "appendItems").mockResolvedValue(
-      false
-    );
-    await expect(moveOutOfCollection(request, space)).rejects.toThrow();
     expect(await readCollections()).toEqual([from, kept]);
   });
 
@@ -343,113 +283,6 @@ describe("moving an item out of a collection", () => {
     expect(await readCollections()).toEqual([from, kept]);
   });
 
-  it("takes a new space item back when leaving the collection fails", async () => {
-    const space = await insertSpace("space:move-undone");
-    failWrite("unrelate", from);
-    await expect(moveOutOfCollection(request, space)).rejects.toThrow(
-      "Fake write failure"
-    );
-    expect(await readCollections()).toEqual([from, kept]);
-    expect(await readSpaceItems(space)).toEqual([]);
-  });
-
-  it.each([Resource.collection, Resource.space])(
-    "keeps the %s addition when the source unlink committed before its response was lost",
-    async (kind) => {
-      const destination =
-        kind === Resource.space
-          ? await insertSpace("space:move-lost-response")
-          : target;
-      writes.intercept = async (mutation, apply) => {
-        const result = await apply();
-        if (isSourceUnlink(mutation)) throw new Error("Fake lost response");
-        return result;
-      };
-
-      await expect(moveOutOfCollection(request, destination)).rejects.toThrow(
-        "Fake lost response"
-      );
-
-      if (kind === Resource.space) {
-        expect(await readSpaceItems(destination)).toEqual([noteId]);
-        expect(await readCollections()).toEqual([kept]);
-      } else {
-        expect(await readCollections()).toEqual([kept, target]);
-      }
-    }
-  );
-
-  it("undoes only the new space item after another writer changes an open space", async () => {
-    const id = await insertSpace("space:move-concurrent");
-    const prior = spaceLink("old-link", "node:removed-elsewhere");
-    const concurrent = spaceLink("new-link", "node:added-elsewhere");
-    await saveSpaceItems(id, [prior]);
-    const space = ActiveSpaceStore.resolve(id);
-    await space.init(undefined, { isRecordedInRecents: false });
-    writes.intercept = async (mutation, apply) => {
-      if (isSourceUnlink(mutation)) {
-        const saved = (await datafn.space.select(id)) as ISpace;
-        await saveSpaceItems(id, [
-          ...saved.items.filter((item) => item.id !== prior.id),
-          concurrent
-        ]);
-        throw new Error("Fake source refusal");
-      }
-      return apply();
-    };
-
-    await expect(moveOutOfCollection(request, id)).rejects.toThrow(
-      "Fake source refusal"
-    );
-
-    expect(await readCollections()).toEqual([from, kept]);
-    expect(await readSpaceItems(id)).toEqual([concurrent.resourceId]);
-    expect(space.readItems().map((item) => item.id)).toEqual([concurrent.id]);
-  });
-
-  it("only leaves the source when a saved space already has the item", async () => {
-    const id = await insertSpace("space:move-already-present");
-    await saveSpaceItems(id, [spaceLink("existing-link", noteId)]);
-    writes.intercept = async (mutation, apply) => {
-      if (mutation?.id === id) throw new Error("Unexpected write to the space");
-      return apply();
-    };
-
-    await moveOutOfCollection(request, id);
-
-    expect(await readCollections()).toEqual([kept]);
-    expect(await readSpaceItems(id)).toEqual([noteId]);
-  });
-
-  /** Resolves when `task` settles, or after a wait that shows it is held back. */
-  const settledOrHeld = (task: Promise<unknown> | undefined) =>
-    Promise.race([task?.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 300))]);
-
-  it("keeps an edit another tab saves while a failed move is undone", async () => {
-    const id = await insertSpace("space:move-undo-race");
-    const otherTab = new ActiveSpaceStore(id);
-    const edit = spaceLink("other-tab-link", "node:other-tab");
-    let isUndoing = false;
-    let otherSave: Promise<unknown> | undefined;
-    writes.intercept = async (mutation, apply) => {
-      if (isSourceUnlink(mutation)) {
-        isUndoing = true;
-        throw new Error("Fake source refusal");
-      }
-      if (isUndoing && !otherSave && mutation?.id === id) {
-        otherSave = otherTab.appendItems([edit]);
-        await settledOrHeld(otherSave);
-      }
-      return apply();
-    };
-
-    await expect(moveOutOfCollection(request, id)).rejects.toThrow("Fake source refusal");
-    await otherSave;
-
-    expect(await readSpaceItems(id)).toEqual([edit.resourceId]);
-    expect(await readCollections()).toEqual([from, kept]);
-  });
-
   it("keeps the target of a move that overlaps a failed one", async () => {
     let unlinks = 0;
     let second: Promise<void> | undefined;
@@ -461,13 +294,13 @@ describe("moving an item out of a collection", () => {
       if (isSourceUnlink(mutation)) {
         if (++unlinks === 1) {
           second = moveOutOfCollection(request, target);
-          await settledOrHeld(second);
+          await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 100))]);
           throw new Error("Fake source refusal");
         }
         await isUndoing;
       } else if (mutation?.operation === "unrelate") {
         releaseSecond();
-        await settledOrHeld(second);
+        await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 100))]);
       }
       return apply();
     };
@@ -478,70 +311,50 @@ describe("moving an item out of a collection", () => {
     expect(await readCollections()).toEqual([kept, target]);
   });
 
-  it("shows an item the saved space already had in an open view", async () => {
-    const id = await insertSpace("space:move-stale-view");
-    const space = ActiveSpaceStore.resolve(id);
-    await space.init(undefined, { isRecordedInRecents: false });
-    const existing = { ...spaceLink("existing-link", noteId), label: "Renamed link" };
-    await saveSpaceItems(id, [existing]);
-
-    await moveOutOfCollection(request, id);
-    expect(space.readItems()).toMatchObject([existing]);
-    await space.addSection({ label: "Later edit" });
-
-    expect(await readSpaceItems(id)).toEqual([noteId]);
-    expect(await readCollections()).toEqual([kept]);
-  });
-
   it("ends the picker's search with the move error when the search fails", async () => {
     const error = vi.spyOn(toasts, "error").mockImplementation(() => undefined as never);
-    spaceSearch.isOffline = true;
-    const search = libraryCommands.move_item.searchActionParams.searchCallback;
+    search.isOffline = true;
+    const searchTargets = libraryCommands.move_item.searchActionParams.searchCallback;
 
-    await expect(search("Example", request)).resolves.toEqual([]);
+    await expect(searchTargets("Example", request)).resolves.toEqual([]);
 
     expect(error).toHaveBeenCalledWith("Couldn't move the item");
     expect(await readCollections()).toEqual([from, kept]);
   });
 
-  it("filters invalid hits from the typed space lookup", async () => {
-    const id = await insertSpace("space:move-search-valid");
-    spaceSearch.results = [
-      {
-        id: "invalid",
-        resource: Resource.space,
-        score: 2,
-        data: { id: "invalid", label: "Example" }
-      },
-      {
-        id,
-        resource: Resource.space,
-        score: 1,
-        data: { id, label: "Example space" }
-      }
-    ];
-
-    const targets = await queryMoveTargets("Example", request);
-
-    expect(targets.map((item) => item.id)).toContain(id);
-    expect(targets.map((item) => item.id)).not.toContain("invalid");
-  });
-
   it.each(["", "Example"])(
-    "offers other collections of its kind and spaces for the search '%s'",
+    "offers other collections of its kind without recents for the search '%s'",
     async (search) => {
-      const space = await insertSpace("space:move-offered");
-      await recentsStore.refresh([Resource.collection, Resource.space]);
-
       const targets = await queryMoveTargets(search, request);
-
-      expect(targets.map((x: any) => x.id).sort()).toEqual([
-        kept,
-        target,
-        space
-      ]);
+      expect(targets.map((item) => item.id).sort()).toEqual([kept, target]);
     }
   );
+
+  it("does not write either move without browser locking", async () => {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    await datafn.node.mutate({
+      operation: "unrelate", id: noteId, relations: { collections: [kept] }
+    });
+
+    const results = await Promise.allSettled([
+      moveOutOfCollection(request, target),
+      moveOutOfCollection(request, target)
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(await readCollections()).toEqual([from]);
+  });
+
+  it("keeps the destination when the unlink committed before its response was lost", async () => {
+    writes.intercept = async (mutation, apply) => {
+      const result = await apply();
+      if (isSourceUnlink(mutation)) throw new Error("Fake lost response");
+      return result;
+    };
+
+    await expect(moveOutOfCollection(request, target)).rejects.toThrow("Fake lost response");
+    expect(await readCollections()).toEqual([kept, target]);
+  });
 });
 
 describe("moving in a synced account", () => {
@@ -549,12 +362,6 @@ describe("moving in a synced account", () => {
     dataMode: UserDataMode.CLOUD,
     userId: "test-move",
     sessionType: UserSessionType.RETURNING
-  };
-  const heading: ISpaceNavItem = {
-    id: "other",
-    type: SpaceNavItemType.SECTION,
-    label: "Saved edit",
-    children: []
   };
   let server: Awaited<ReturnType<typeof startMemorySyncServer>>;
   let transactions: Array<{ atomic: boolean; steps: { mutation: { id: string; operation: string; if?: object } }[] }>;
@@ -574,21 +381,12 @@ describe("moving in a synced account", () => {
     });
     if (runtime.mode === "sync") {
       await vi.waitFor(async () => {
-        for (const resource of ["collection", "node", "space"]) {
+        for (const resource of ["collection", "node"]) {
           expect(await runtime.storage?.getHydrationState(resource)).toBe("ready");
         }
       }, { timeout: 8000 });
     }
     return runtime;
-  }
-
-  async function saveTargetSpace(items: ISpaceNavItem[] = [], id = spaceId) {
-    const result = await datafn.space.mutate({
-      operation: "merge",
-      id,
-      record: { label: "Example space", view: "sidenav", items }
-    });
-    expect(result).toMatchObject({ ok: true });
   }
 
   beforeEach(async () => {
@@ -611,7 +409,6 @@ describe("moving in a synced account", () => {
 
   afterEach(async () => {
     await destroyNucleumDatafn();
-    await clearCachedDatafnE2eeState();
     await server.close();
     account.set(previousAccount);
     vi.unstubAllGlobals();
@@ -742,186 +539,14 @@ describe("moving in a synced account", () => {
     expect(await readCollections()).toEqual([kept, target]);
   });
 
-  it("rolls back the destination when the account server refuses the second step", async () => {
-    await connect(false);
-    await seedMoveRecords();
-    await saveTargetSpace();
-    intercept = async (req) => {
-      if (!req.url.endsWith("/transact")) return undefined;
-      const body = await req.json();
-      body.steps[1].mutation.if = { label: "Different title" };
-      return server.router.handle(new Request(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(body) }));
-    };
-
-    await expect(moveOutOfCollection(request, spaceId)).rejects.toMatchObject({ code: "TRANSACTION_ROLLED_BACK" });
-    expect(await readCollections()).toEqual([from, kept]);
-    expect((await datafn.space.select(spaceId))?.items).toEqual([]);
-  });
-
-  it("retries a real guard conflict against the newly saved space tree", async () => {
-    await connect(false);
-    await seedMoveRecords();
-    await saveTargetSpace();
-    let conflictingResult: unknown;
-    intercept = async (req) => {
-      if (!req.url.endsWith("/transact") || transactions.length !== 1) return undefined;
-      const timestamp = (await datafn.space.select(spaceId))?.updatedAt;
-      await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Number(timestamp)));
-      await saveTargetSpace([heading]);
-      const response = await server.router.handle(req);
-      conflictingResult = await response.clone().json();
-      return response;
-    };
-
-    await moveOutOfCollection(request, spaceId);
-
-    expect(conflictingResult).toMatchObject({
-      result: { ok: false, results: [{ error: { code: "CONFLICT" } }] }
-    });
-    expect(transactions).toHaveLength(2);
-    expect((await datafn.space.select(spaceId))?.items).toMatchObject([heading, { resourceId: noteId }]);
-    expect(await readCollections()).toEqual([kept]);
-  });
-
-  it("moves into an encrypted space after an edit from the same hydrated device", async () => {
-    await createDatafnE2eeSetup(["Test", "phrase", "1!"].join("-"), `user:${cloud.userId}`);
-    const runtime = await connect(true);
-    await seedMoveRecords();
-    await saveTargetSpace();
-    await vi.waitFor(async () => {
-      expect(await runtime.storage?.changelogList()).toEqual([]);
-    });
-    await pullDatafnNow();
-    await saveTargetSpace([heading]);
-
-    const replies: unknown[] = [];
-    intercept = async (req) => {
-      if (!req.url.endsWith("/transact")) return undefined;
-      const response = await server.router.handle(req);
-      const { result } = await response.clone().json();
-      replies.push({
-        code: result?.error?.code,
-        firstStep: result?.results?.[0]?.error
-      });
-      return response;
-    };
-    try {
-      await moveOutOfCollection(request, spaceId);
-    } catch (error) {
-      const response = await server.router.handle(new Request("https://datafn.test/datafn/query", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ resource: "space", version: 1, filters: { id: spaceId } })
-      }));
-      const { result } = await response.json();
-      throw new Error(JSON.stringify({
-        error: (error as Error).message,
-        guards: transactions.map(({ steps }) => steps[0]?.mutation.if),
-        replies,
-        storedUpdatedAt: result?.data?.[0]?.updatedAt,
-        localUpdatedAt: Number((await datafn.space.select(spaceId))?.updatedAt),
-        pending: (await runtime.storage?.changelogList({ includeDeferred: true }))?.length,
-        collections: await readCollections()
-      }), { cause: error });
-    }
-
-    expect(transactions).toHaveLength(1);
-    expect((await datafn.space.select(spaceId))?.items).toMatchObject([heading, { resourceId: noteId }]);
-    expect(await readCollections()).toEqual([kept]);
-  });
-
-  it.each([Resource.collection, Resource.space])(
-    "keeps the item in a %s it leaves just before the move commits",
-    async (kind) => {
-      await connect(false);
-      await seedMoveRecords();
-      const existing = {
-        id: "existing-link",
-        type: SpaceNavItemType.RESOURCE,
-        label: "Renamed link",
-        resourceId: noteId,
-        resourceType: Resource.node
-      } as ISpaceNavItem;
-      await saveTargetSpace([existing]);
-      intercept = async (req) => {
-        if (!req.url.endsWith("/transact") || transactions.length !== 1) return undefined;
-        if (kind === Resource.collection) {
-          await datafn.node.mutate({ operation: "unrelate", id: noteId, relations: { collections: [kept] } });
-        } else {
-          const timestamp = (await datafn.space.select(spaceId))?.updatedAt;
-          await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(Number(timestamp)));
-          await saveTargetSpace([]);
-        }
-        return undefined;
-      };
-
-      await moveOutOfCollection(request, kind === Resource.space ? spaceId : kept);
-
-      expect(await readCollections()).toEqual([kept]);
-      if (kind === Resource.space) {
-        expect((await datafn.space.select(spaceId))?.items).toMatchObject([{ resourceId: noteId }]);
-      }
-    }
-  );
-
-  it("shows an item another device put in an open space and keeps it on the next edit", async () => {
-    await connect(false);
-    await seedMoveRecords();
-    await saveTargetSpace();
-    const space = ActiveSpaceStore.resolve(spaceId);
-    await space.init(undefined, { isRecordedInRecents: false });
-    const existing = {
-      id: "existing-link",
-      type: SpaceNavItemType.RESOURCE,
-      label: "Renamed link",
-      resourceId: noteId,
-      resourceType: Resource.node
-    } as ISpaceNavItem;
-    await saveTargetSpace([existing]);
-
-    await moveOutOfCollection(request, spaceId);
-    expect(space.readItems()).toMatchObject([existing]);
-    await space.addSection({ label: "Later edit" });
-
-    expect((await datafn.space.select(spaceId))?.items).toMatchObject([existing, { label: "Later edit" }]);
-    expect(await readCollections()).toEqual([kept]);
-  });
-
-  it("keeps the committed item when a space was still loading during the move", async () => {
-    await connect(false);
-    await seedMoveRecords();
-    const id = "space:move-while-loading";
-    await datafn.space.mutate({
-      operation: "insert", id, record: { label: "Loading space", view: "sidenav", items: [] }
-    });
-    const stale = await datafn.space.select(id);
-    let releaseRead = () => {};
-    const held = new Promise<void>((resolve) => { releaseRead = resolve; });
-    let reads = 0;
-    spaceRead.intercept = async () => {
-      if (++reads === 1) await held;
-      return stale;
-    };
-    const space = ActiveSpaceStore.resolve(id);
-    const loading = space.init(undefined, { isRecordedInRecents: false });
-    try {
-      await moveOutOfCollection(request, id);
-    } finally {
-      spaceRead.intercept = async (read) => read();
-      releaseRead();
-      await loading;
-    }
-
-    expect(space.readItems()).toMatchObject([{ resourceId: noteId }]);
-    expect(await readCollections()).toEqual([kept]);
-  });
-
-  it("reads committed memberships after a pull that was already running", async () => {
+  it("refreshes both lists after a pre-commit pull outlasts the old deadline", async () => {
     await connect(false);
     await seedMoveRecords();
     await connect(true);
     const sourceList = collectionItemsStore(from, Resource.node)!;
-    const unsubscribe = sourceList.subscribe(() => {});
+    const targetList = collectionItemsStore(target, Resource.node)!;
+    const unsubscribeSource = sourceList.subscribe(() => {});
+    const unsubscribeTarget = targetList.subscribe(() => {});
     let releasePull = () => {};
     const held = new Promise<void>((resolve) => {
       releasePull = resolve;
@@ -931,7 +556,7 @@ describe("moving in a synced account", () => {
       if (req.url.endsWith("/transact")) {
         void datafn.sync.pullNow();
         await vi.waitFor(() => expect(isHeld).toBe(true));
-        setTimeout(releasePull, 200);
+        setTimeout(releasePull, 3000);
         return undefined;
       }
       if (!req.url.endsWith("/pull") || isHeld || transactions.length === 0) return undefined;
@@ -945,61 +570,15 @@ describe("moving in a synced account", () => {
       await moveOutOfCollection(request, target);
 
       expect(isHeld).toBe(true);
-      expect(get(sourceList).data).toEqual([]);
+      await vi.waitFor(() => {
+        expect(get(sourceList).data).toEqual([]);
+        expect(get(targetList).data).toMatchObject([{ id: noteId }]);
+      }, { timeout: 6500 });
       expect(await readCollections()).toEqual([kept, target]);
     } finally {
-      unsubscribe();
+      releasePull();
+      unsubscribeSource();
+      unsubscribeTarget();
     }
-  });
-
-  it.each([false, true])("moves into a space without touching other spaces on this device (encrypted %s)", async (isEncrypted) => {
-    const otherSpace = "space:move-other";
-    const deletedSpace = "space:move-deleted";
-    if (isEncrypted) {
-      await createDatafnE2eeSetup(["Test", "phrase", "1!"].join("-"), `user:${cloud.userId}`);
-    }
-    let runtime = await connect(isEncrypted);
-    await seedMoveRecords();
-    for (const id of [spaceId, otherSpace, deletedSpace]) await saveTargetSpace([], id);
-    if (!isEncrypted) runtime = await connect(true);
-    const storage = runtime.storage!;
-    await vi.waitFor(async () => {
-      expect(await storage.changelogList({ includeDeferred: true })).toEqual([]);
-    });
-    await pullDatafnNow();
-    let isDeleted = false;
-    intercept = async (req) => {
-      if (req.url.endsWith("/push")) {
-        return Response.json({
-          ok: false,
-          error: { code: "UNAVAILABLE", message: "Example push unavailable" }
-        }, { status: 503 });
-      }
-      if (/\/(query|clone)$/.test(req.url) && !isDeleted) {
-        isDeleted = true;
-        await server.router.handle(new Request(new URL("mutation", req.url), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ resource: "space", version: 1, operation: "delete", id: deletedSpace })
-        }));
-      }
-      return undefined;
-    };
-    await saveTargetSpace([heading], otherSpace);
-
-    await moveOutOfCollection(request, spaceId);
-
-    expect(isDeleted).toBe(true);
-    await vi.waitFor(async () => {
-      await pullDatafnNow();
-      expect(await storage.getRecord("space", deletedSpace)).toBeNull();
-    });
-    expect(await storage.changelogList({ includeDeferred: true }))
-      .toContainEqual(expect.objectContaining({
-        mutation: expect.objectContaining({ id: otherSpace, resource: Resource.space })
-      }));
-    expect((await datafn.space.select(otherSpace))?.items).toEqual([heading]);
-    expect((await datafn.space.select(spaceId))?.items).toMatchObject([{ resourceId: noteId }]);
-    expect(await readCollections()).toEqual([kept]);
   });
 });

@@ -11,12 +11,10 @@ import {
   type IActiveSpace,
   type ISpace,
   type ISpaceNavItem,
-  type ISpaceResourceNavItem,
   type SpaceDropPosition
 } from "@nucleum/features/spaces/space.type";
 import {
   cloneNavItems,
-  collectResourceItems,
   findItemPath,
   hasEquivalentNavItem,
   indentItem,
@@ -35,7 +33,6 @@ import {
   isTrashedResource
 } from "@nucleum/datafn/resource.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
-import { withAccountLock } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { navigation } from "@nucleum/shell/navigation/navigation";
@@ -143,12 +140,10 @@ export class ActiveSpaceStore {
     const isCurrent = () => datafn.currentNamespace() === namespace;
     const write = this.itemsWrites.then(async () => {
       try {
-        return await this.lockItems(async () => {
-          if (!isCurrent() || !this.isItemsCurrent()) return false;
-          return this.mutate({ items: this.readItems() }, async () => {
-            this.settledItemsRevision = revision;
-            if (revision === this.itemsRevision && isCurrent()) await this.init();
-          });
+        if (!isCurrent() || !this.isItemsCurrent()) return false;
+        return await this.mutate({ items: this.readItems() }, async () => {
+          this.settledItemsRevision = revision;
+          if (revision === this.itemsRevision && isCurrent()) await this.init();
         });
       } finally {
         this.settledItemsRevision = revision;
@@ -181,140 +176,41 @@ export class ActiveSpaceStore {
    * view has not loaded items of the active account yet, it loads them after
    * the write instead; with no view yet, the first view loads them when it opens.
    */
-  async appendItems(
-    items: ISpaceNavItem[],
-    { skipIfPresent = false }: { skipIfPresent?: boolean } = {}
-  ) {
-    return this.changeSavedItems((current) => {
-      const next = appendMissingItems(current, items);
-      return skipIfPresent && next.length === current.length ? undefined : next;
-    });
-  }
-
-  /** Undoes an append by id in the saved tree, keeping edits made elsewhere. */
-  async removeAppendedItem(itemId: string) {
-    return this.changeSavedItems((items) =>
-      findItemPath(items, itemId) ? removeItemById(items, itemId) : undefined
-    );
-  }
-
-  /**
-   * Lets a move commit this space's tree and the source removal together.
-   * `read` returns the space as the server has it. The tree is always sent,
-   * also when it holds the item already, so the server verifies it in the
-   * same transaction. When `commit` returns false the tree changed meanwhile
-   * and is read again.
-   */
-  async appendForMove(
-    item: ISpaceResourceNavItem,
-    read: () => Promise<(ISpace & { isArchived?: boolean }) | undefined>,
-    commit: (mutation: {
-      resource: typeof Resource.space;
-      version: number;
-      operation: "merge";
-      id: string;
-      record: { items: ISpaceNavItem[] };
-      if: { updatedAt: number };
-      context: ResourceAccessPoint.SPACE;
-    }) => Promise<boolean>
-  ) {
-    const namespace = datafn.currentNamespace();
-    const revision = this.itemsRevision;
-    const id = this.id.toString();
-    const task = this.itemsWrites.then(async () => {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const saved = await read();
-        if (
-          !saved || saved.isArchived || isTrashedResource(saved) ||
-          datafn.currentNamespace() !== namespace
-        ) {
-          throw new Error("The space is no longer available");
-        }
-        const updatedAt = Number(saved.updatedAt);
-        if (!updatedAt || !Number.isFinite(updatedAt)) {
-          throw new Error("The space has no saved update timestamp");
-        }
-        const items = appendMissingItems(normalizeNavItems(saved.items ?? []), [item]);
-        const isCommitted = await commit({
-          resource: Resource.space,
-          version: 1,
-          operation: "merge",
-          id,
-          record: { items },
-          if: { updatedAt },
-          context: ResourceAccessPoint.SPACE
-        });
-        if (!isCommitted) continue;
-        const entry = collectResourceItems(items).find(
-          (existing) => existing.resourceId.toString() === item.resourceId.toString()
-        );
-        if (datafn.currentNamespace() === namespace) {
-          this.showSavedItems(items, revision, (shown) =>
-            appendMissingItems(shown, [entry ?? item])
-          );
-        }
-        return;
-      }
-      throw new Error("The space changed while moving the item");
-    });
-    this.itemsWrites = task.catch(() => undefined);
-    return task;
-  }
-
-  /**
-   * Brings an open view in line with the tree just saved or verified: it shows
-   * `saved`, or applies `change` to the shown items when the user edited them
-   * since `revision`. Advancing the revision keeps an in-flight load from
-   * replacing the committed tree with its earlier snapshot.
-   */
-  private showSavedItems(
-    saved: ISpaceNavItem[],
-    revision: number,
-    change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined
-  ) {
-    if (!get(this.subject)) return;
-    if (!this.hasLoadedItems() || this.itemsRevision === revision) {
-      this.itemsNamespace = datafn.currentNamespace();
-      this.itemsRevision++;
-      this.settledItemsRevision = this.itemsRevision;
-      this.update((prev) => (prev ? { ...prev, items: saved } : prev));
-    } else {
-      this.update((prev) =>
-        prev
-          ? { ...prev, items: change(prev.items ?? []) ?? prev.items }
-          : prev
-      );
-    }
-  }
-
-  /** Keeps saves of this space's items one after another across tabs. */
-  private lockItems<T>(task: () => Promise<T>) {
-    return withAccountLock(`space-items:${this.id}`, task);
-  }
-
-  /** Applies an edit to the current persisted tree in the space's write queue. */
-  private async changeSavedItems(
-    change: (items: ISpaceNavItem[]) => ISpaceNavItem[] | undefined
-  ) {
+  async appendItems(items: ISpaceNavItem[]) {
     const namespace = datafn.currentNamespace();
     const revision = this.itemsRevision;
     const isCurrent = () => datafn.currentNamespace() === namespace;
     const task = this.itemsWrites.then(async () => {
-      const items = await this.lockItems(async () => {
-        if (!isCurrent()) return undefined;
-        const saved = (await datafn.space.select(this.id.toString(), {
-          metadata: recordMetadata
-        })) as ISpace | undefined;
-        if (!saved || isTrashedResource(saved) || !isCurrent()) return undefined;
-        const current = normalizeNavItems(saved.items ?? []);
-        const next = change(current);
-        if (!next) return current;
-        return (await this.mutate({ items: next }, async () => undefined))
-          ? next
-          : undefined;
-      });
-      if (!items) return false;
-      if (isCurrent()) this.showSavedItems(items, revision, change);
+      if (!isCurrent()) return false;
+      const saved = (await datafn.space.select(this.id.toString(), {
+        metadata: recordMetadata
+      })) as ISpace | undefined;
+      if (!saved || isTrashedResource(saved) || !isCurrent()) return false;
+      const next = appendMissingItems(
+        normalizeNavItems(saved.items ?? []),
+        items
+      );
+      if (!(await this.mutate({ items: next }, async () => undefined))) {
+        return false;
+      }
+      if (!isCurrent()) return true;
+      if (!this.hasLoadedItems()) {
+        if (get(this.subject)) {
+          await this.init(undefined, { isRecordedInRecents: false });
+        }
+        return true;
+      }
+      if (this.itemsRevision === revision) {
+        this.itemsRevision++;
+        this.settledItemsRevision = this.itemsRevision;
+        this.update((prev) => (prev ? { ...prev, items: next } : prev));
+      } else {
+        this.update((prev) =>
+          prev
+            ? { ...prev, items: appendMissingItems(prev.items ?? [], items) }
+            : prev
+        );
+      }
       return true;
     });
     this.itemsWrites = task.catch(() => undefined);
@@ -587,12 +483,8 @@ export class ActiveSpaceStore {
  * writing when the space is in the trash or another account becomes active
  * meanwhile.
  */
-export function appendSpaceItems(
-  id: IRecordId,
-  items: ISpaceNavItem[],
-  options?: { skipIfPresent?: boolean }
-) {
-  return ActiveSpaceStore.resolve(id).appendItems(items, options);
+export function appendSpaceItems(id: IRecordId, items: ISpaceNavItem[]) {
+  return ActiveSpaceStore.resolve(id).appendItems(items);
 }
 
 /**
