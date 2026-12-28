@@ -11,6 +11,12 @@ import { OperatingSystem } from "@nucleum/client/runtime/context.type";
 import { requireShortcutHost } from "./shortcut-host";
 import { replacer } from "@21n/shared-utils/json.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import type { OptimisticKvEntries } from "@nucleum/datafn/optimisticKv.type";
+import {
+  addOptimisticKvEntries,
+  applyOptimisticKvEntries,
+  removeOptimisticKvEntries
+} from "@nucleum/datafn/optimisticKv.utils";
 import { notifyElementShortcutsChanged } from "@21n/ui/hosts/shortcut-host";
 import { isSingleKeyShortcutBlocked } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 
@@ -19,11 +25,24 @@ const keyboardShortcutsSignal = datafn.kv.signal<IKeyboardShortcutsStore>(
   { defaultValue: {} }
 );
 const keyboardShortcutsLocal = writable<IKeyboardShortcutsStore>({});
+const pendingShortcuts: OptimisticKvEntries = new Map();
+let savedShortcuts: IKeyboardShortcutsStore = {};
 
-keyboardShortcutsSignal.subscribe((value) => {
-  keyboardShortcutsLocal.set(value ?? {});
+function refreshShortcuts() {
+  keyboardShortcutsLocal.set(
+    applyOptimisticKvEntries(savedShortcuts, pendingShortcuts)
+  );
   notifyElementShortcutsChanged();
-});
+}
+
+/** Replaces the optimistic view when DataFn supplies a new snapshot. */
+function replaceShortcuts(value: IKeyboardShortcutsStore) {
+  pendingShortcuts.clear();
+  savedShortcuts = value;
+  refreshShortcuts();
+}
+
+keyboardShortcutsSignal.subscribe((value) => replaceShortcuts(value ?? {}));
 
 export const keyboardShortcuts = {
   subscribe: keyboardShortcutsLocal.subscribe,
@@ -35,15 +54,24 @@ export const keyboardShortcuts = {
   },
 
   loader(data: IKeyboardShortcutsStore) {
-    keyboardShortcutsLocal.set(data);
+    replaceShortcuts(data);
     return datafn.kv.set(Resource.keyboardShortcuts, data);
   },
 
-  modify(n: Partial<IKeyboardShortcutsStore>) {
-    keyboardShortcutsLocal.update(
-      (current) => ({ ...current, ...n }) as IKeyboardShortcutsStore
-    );
-    return datafn.kv.merge(Resource.keyboardShortcuts, n);
+  async modify(n: Partial<IKeyboardShortcutsStore>) {
+    const tokens = addOptimisticKvEntries(pendingShortcuts, n);
+    refreshShortcuts();
+    let saved = false;
+    try {
+      const result = await datafn.kv.merge(Resource.keyboardShortcuts, n);
+      saved = result?.ok === true;
+      return result;
+    } finally {
+      if (!saved) {
+        removeOptimisticKvEntries(pendingShortcuts, tokens);
+        refreshShortcuts();
+      }
+    }
   },
 
   fetchKeyMap(): (IKeyboardShortcut & { action: string })[] {

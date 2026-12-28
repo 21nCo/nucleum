@@ -165,19 +165,37 @@
     void stopRecording();
   }
 
-  /** Keeps focus navigation and native button activation inside the recorder. */
+  /** Cancels a draft when focus moves out without moving focus back. */
+  function onRecorderFocusOut(
+    event: FocusEvent & { currentTarget: HTMLDivElement }
+  ) {
+    if (
+      isConfigurationInProgress &&
+      !(
+        event.relatedTarget instanceof Node &&
+        event.currentTarget.parentElement?.contains(event.relatedTarget)
+      )
+    ) {
+      isConfigurationInProgress = false;
+    }
+  }
+
+  /** Keeps recorder keys local while preserving native button behavior. */
   function onControlKeydown(event: KeyboardEvent) {
     if (event.key === KeyboardKey.ESCAPE) {
       cancelRecordingOnEscape(event);
       return;
     }
-    if (
-      event.key === KeyboardKey.TAB ||
-      event.key === KeyboardKey.ENTER ||
-      event.key === " "
-    ) {
-      event.stopPropagation();
-    }
+    event.stopPropagation();
+  }
+
+  /** Keeps pointer focus in the recorder even when native buttons do not take it. */
+  function onControlMouseDown(event: MouseEvent) {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    if (!button) return;
+    event.preventDefault();
+    button.focus();
   }
 
   async function accept() {
@@ -233,7 +251,11 @@
           {@attach fromAction(tooltip, () => ({ text: "Record shortcut" }))}
         />
       {/if}
-      <div class="w-32 min-w-0" inert={!isConfigurationInProgress}>
+      <div
+        class="w-32 min-w-0"
+        inert={!isConfigurationInProgress}
+        onfocusout={onRecorderFocusOut}
+      >
         <TextInput
           bind:this={inputRef}
           bind:value
@@ -252,7 +274,9 @@
         <div
           class="flex shrink-0 gap-1"
           role="presentation"
+          onfocusout={onRecorderFocusOut}
           onkeydowncapture={onControlKeydown}
+          onmousedown={onControlMouseDown}
         >
           <Button
             ariaLabel="Clear"
