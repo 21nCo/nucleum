@@ -9,6 +9,7 @@ import { authFnTwoFactorPlugin } from '@authfn/two-factor';
 import { nucleusLifecyclePlugin } from '../plugins/nucleus-lifecycle.js';
 import { nucleusPlacementsPlugin } from '../plugins/placements.js';
 import { nucleusWidgetTokenPlugin } from '../plugins/widget-token.js';
+import { createAccountOAuthProviderPlugin } from '../oauth/provider.js';
 
 const DAY_SECONDS = 24 * 60 * 60;
 
@@ -73,6 +74,7 @@ export function createAccountAuthPlugins(options: { regionIds?: string[] } = {})
     authFnMultiRegionPlugin(),
     authFnNativeHandoffPlugin(ACCOUNT_NATIVE_HANDOFF_POLICY),
     nucleusLifecyclePlugin({ regionIds: options.regionIds }),
-    nucleusWidgetTokenPlugin()
+    nucleusWidgetTokenPlugin(),
+    createAccountOAuthProviderPlugin()
   );
 }

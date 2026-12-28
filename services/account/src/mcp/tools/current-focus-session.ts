@@ -1,11 +1,14 @@
 import { isDatafnE2eeEnvelope, kvId } from '@datafn/core';
 import { structuredResult, type McpFnToolDefinition } from '@mcpfn/core';
+import { DatafnExecutorError } from '@datafn/server';
 import { resolveSessionDate } from '@nucleum/schema/focus-session';
 import { interfaceContract, type InterfaceApp } from '@nucleum/schema/interfaces';
 import { Resource } from '@nucleum/schema/resource.enum';
 import type { InterfaceApiServices } from '../../api/router.js';
+import { ApiProblem } from '../../api/problem.js';
 import { FOCUS_SESSION_KV_KEYS } from '../../datafn/app-scopes.js';
-import { readAnnotations, SCOPES_METADATA, type CurrentFocusSession, type McpCaller } from './shared.js';
+import type { SyncContext } from '../../datafn/server.js';
+import { readAnnotations, SCOPES_METADATA, toolResult, type CurrentFocusSession, type McpCaller } from './shared.js';
 
 /** The composition type the Focus app stores for a "Target duration" timer. */
 const TARGET_FOCUS_COMPOSITION = 'Focus target';
@@ -26,9 +29,10 @@ interface RunningSnapshot {
 /** Reads the running session, or null when none is running or its time is over. */
 export async function readCurrentFocusSession(
   request: Request,
-  services: Pick<InterfaceApiServices, 'getSyncServer'>
+  services: Pick<InterfaceApiServices, 'getSyncServer'>,
+  context?: SyncContext
 ): Promise<CurrentFocusSession | null> {
-  const [storedSnapshot, storedItems] = await queryFocusKv(request, services);
+  const [storedSnapshot, storedItems] = await queryFocusKv(request, services, context);
   const snapshot = kvValue(storedSnapshot);
   if (snapshot == null) return null;
   if (isDatafnE2eeEnvelope(snapshot)) throw encryptedSnapshot();
@@ -46,12 +50,46 @@ export async function readCurrentFocusSession(
   };
 }
 
-/** Queries only the two focus KV keys through DataFn's authenticated HTTP handler. */
+/** Queries the two focus keys using the same DataFn policy for both credentials. */
 async function queryFocusKv(
   request: Request,
-  services: Pick<InterfaceApiServices, 'getSyncServer'>
+  services: Pick<InterfaceApiServices, 'getSyncServer'>,
+  context?: SyncContext
 ): Promise<unknown[]> {
   const server = await services.getSyncServer();
+  const queries = FOCUS_SESSION_KV_KEYS.map((key) => ({
+    resource: Resource.kv,
+    version: 1,
+    filters: { id: { eq: kvId(key) } },
+    select: ['id', 'value']
+  }));
+  if (context?.authorizeQuery) {
+    const { authorizeQuery } = context;
+    const authorization: { failure?: { cause: unknown } } = {};
+    try {
+      const result = await server.executor.query(queries, {
+        ...context,
+        authorizeQuery: async () => {
+          try {
+            return await authorizeQuery();
+          } catch (error) {
+            authorization.failure = { cause: error };
+            return false;
+          }
+        }
+      });
+      if (Array.isArray(result) && result.length === queries.length) return result;
+    } catch (error) {
+      if (authorization.failure) throw authorization.failure.cause;
+      if (!(error instanceof DatafnExecutorError)) throw error;
+      const retryAfterMs = isRecord(error.details) ? error.details.retryAfterMs : undefined;
+      throw unavailableSession({
+        status: error.status,
+        ...(typeof retryAfterMs === 'number' ? { retryAfter: String(Math.ceil(retryAfterMs / 1000)) } : {})
+      });
+    }
+    throw unavailableSession();
+  }
   const response = await server.router.handle(new Request(new URL('/datafn/query', request.url), {
     method: 'POST',
     headers: {
@@ -59,12 +97,7 @@ async function queryFocusKv(
       'content-type': 'application/json'
     },
     signal: request.signal,
-    body: JSON.stringify(FOCUS_SESSION_KV_KEYS.map((key) => ({
-      resource: Resource.kv,
-      version: 1,
-      filters: { id: { eq: kvId(key) } },
-      select: ['id', 'value']
-    })))
+    body: JSON.stringify(queries)
   }));
   const envelope: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -210,6 +243,13 @@ export function currentFocusSessionTool(app: Exclude<InterfaceApp, 'memotron'>):
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: readAnnotations,
     metadata: { [SCOPES_METADATA]: [interfaceContract[app].scopes.read] },
-    handler: async (_args, caller) => structuredResult({ session: await caller.readFocusSession() })
+    handler: async (_args, caller) => {
+      try {
+        return structuredResult({ session: await caller.readFocusSession() });
+      } catch (error) {
+        if (error instanceof ApiProblem) return toolResult(error.toResponse());
+        throw error;
+      }
+    }
   };
 }

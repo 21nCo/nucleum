@@ -3,6 +3,7 @@ import { authFnPasswordPlugin } from '@authfn/password';
 import { authfn, type AuthFnSessionRecord, type AuthFnTwoFactorEnrollmentRecord } from 'authfn';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountAuthfn } from '../auth.js';
+import { accountOAuthProviderRuntime } from '../oauth/provider.js';
 import { cookiePairs, csrfFromCookies } from '../testing/cookies.js';
 import { createAccountTestHarness, type AccountTestHarness } from '../testing/harness.js';
 import type { AccountWorkerEnv } from '../worker-env.js';
@@ -410,7 +411,8 @@ function requireVerifiedEmailForPasswordSignIn() {
     database: harness.database,
     pluginRuntime: {
       emailOtp: { delivery: harness.delivery },
-      socialOAuth: { ...harness.oauth.oauthPlugin, providers: harness.oauth.oauthProviders }
+      socialOAuth: { ...harness.oauth.oauthPlugin, providers: harness.oauth.oauthProviders },
+      oauthProvider: accountOAuthProviderRuntime()
     }
   });
   handle = (request) => server.router.handle(request);
