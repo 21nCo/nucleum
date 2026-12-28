@@ -24,7 +24,8 @@ import { ActiveSpaceStore } from "@nucleum/features/spaces/space.store";
 import {
   SpaceNavItemType,
   type ISpace,
-  type ISpaceNavItem
+  type ISpaceNavItem,
+  type ISpaceResourceNavItem
 } from "@nucleum/features/spaces/space.type";
 import { collectResourceItems } from "@nucleum/features/spaces/space.utils";
 import { NodeType } from "@nucleum/schema/legacy/node-type.enum";
@@ -250,7 +251,7 @@ describe("moving an item out of a collection", () => {
     );
   }
 
-  const spaceLink = (id: string, resourceId: string): ISpaceNavItem => ({
+  const spaceLink = (id: string, resourceId: string): ISpaceResourceNavItem => ({
     id,
     type: SpaceNavItemType.RESOURCE,
     label: "Example link",
