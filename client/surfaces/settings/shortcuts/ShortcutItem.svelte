@@ -1,7 +1,7 @@
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { fromAction } from "svelte/attachments";
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import TextInput from "@21n/ui/elements/input/TextInput.svelte";
@@ -22,6 +22,7 @@
     resolveModifiers
   } from "@21n/ui/elements/keyboard/shortcut.utils";
   import { tooltip } from "@21n/ui/actions/popover.action";
+  import { elementShortcutState } from "@21n/ui/hosts/shortcut-host";
   let {
     action,
     shortcut,
@@ -38,9 +39,16 @@
   let modifiers = $state<ModifierKey[]>([]);
   let inputRef = $state<TextInput>();
   let triggerRef = $state<HTMLButtonElement>();
-  let savedShortcut = $derived(shortcut);
+  const initialShortcutRevision = untrack(() => $elementShortcutState.revision);
+  let savedShortcut = $derived(
+    $elementShortcutState.revision === initialShortcutRevision
+      ? shortcut
+      : keyboardShortcuts.resolveShortcutForAction(action)
+  );
   const savedShortcutText = $derived(
-    resolveShortcutText({ ...savedShortcut, os: $context.os })
+    savedShortcut?.key
+      ? resolveShortcutText({ ...savedShortcut, os: $context.os })
+      : ""
   );
   const actionDetails = $derived(requireCommandHost().resolveAction(action));
   const systemShortcuts = $derived.by(() => resolveSystemShortcuts());
@@ -169,6 +177,9 @@
   function onRecorderFocusOut(
     event: FocusEvent & { currentTarget: HTMLDivElement }
   ) {
+    if (!event.relatedTarget && !event.currentTarget.ownerDocument.hasFocus()) {
+      return;
+    }
     if (
       isConfigurationInProgress &&
       !(
@@ -201,6 +212,7 @@
   async function accept() {
     if (isSaving || !isValidConfiguration()) return;
     const nextShortcut = { key, modifiers: [...modifiers] };
+    const shortcutRevision = $elementShortcutState.revision;
     isSaving = true;
     void stopRecording();
     let saved: boolean;
@@ -212,7 +224,9 @@
       isSaving = false;
     }
     if (saved) {
-      savedShortcut = nextShortcut;
+      if ($elementShortcutState.revision === shortcutRevision) {
+        savedShortcut = nextShortcut;
+      }
     } else {
       onError?.(
         new CustomEvent<string>("error", {

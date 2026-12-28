@@ -8,12 +8,15 @@ import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import ShortcutSettings from "./ShortcutSettings.svelte";
 
-const { merge } = vi.hoisted(() => ({ merge: vi.fn() }));
+const { merge, snapshots } = await vi.hoisted(async () => {
+  const { writable } = await import("svelte/store");
+  return { merge: vi.fn(), snapshots: writable<IKeyboardShortcutsStore>({}) };
+});
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
   datafn: {
     kv: {
-      signal: () => ({ subscribe: writable({}).subscribe }),
+      signal: () => snapshots,
       merge,
       set: vi.fn().mockResolvedValue({ ok: true })
     }
@@ -56,18 +59,30 @@ function expectDisplayedShortcut(key: string) {
   expect(field.value).toBe(label);
 }
 
-async function recordShortcut(previousKey: string) {
+async function startRecording(previousKey: string) {
   await fireEvent.click(
     screen.getByRole("button", {
       name: `Record shortcut for Library, ${previousKey.toUpperCase()}`
     })
   );
-  const field = screen.getByRole("textbox", { name: "Shortcut for Library" });
+  return screen.getByRole<HTMLInputElement>("textbox", {
+    name: "Shortcut for Library"
+  });
+}
+
+async function recordShortcut(previousKey: string) {
+  const field = await startRecording(previousKey);
   await fireEvent.keyDown(field, { key: "k" });
   await fireEvent.keyDown(field, { key: "Enter" });
   expect(merge).toHaveBeenCalledExactlyOnceWith(Resource.keyboardShortcuts, {
     library: { key: "k", modifiers: [] }
   });
+}
+
+function deferWrite() {
+  let resolve!: (result: { ok: boolean }) => void;
+  const promise = new Promise<{ ok: boolean }>((finish) => (resolve = finish));
+  return { promise, resolve };
 }
 
 it.each([
@@ -132,4 +147,66 @@ it("rolls back overlapping writes without restoring an earlier failed draft", as
   failWrites[1]();
   await secondSave;
   expectActiveShortcut("l", "k");
+});
+
+it("updates the binding when Settings reopened before the save failed", async () => {
+  const write = deferWrite();
+  merge.mockReturnValueOnce(write.promise);
+  await keyboardShortcuts.loader({});
+  const settings = render(ShortcutSettings);
+
+  await recordShortcut("l");
+  settings.unmount();
+  render(ShortcutSettings);
+  expectDisplayedShortcut("k");
+  expectActiveShortcut("k", "l");
+
+  write.resolve({ ok: false });
+  expect(
+    await screen.findByRole("button", { name: "Record shortcut for Library, L" })
+  ).toBeTruthy();
+  expectDisplayedShortcut("l");
+  expectActiveShortcut("l", "k");
+});
+
+it("keeps a pending binding through snapshots and rolls it back to the acknowledged write", async () => {
+  const first = deferWrite();
+  const second = deferWrite();
+  merge.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  await keyboardShortcuts.loader({});
+  const firstSave = keyboardShortcuts.saveShortcut("library", { key: "j" });
+  const secondSave = keyboardShortcuts.saveShortcut("library", { key: "k" });
+
+  const search = { key: "s" };
+  snapshots.set({ search });
+  expectActiveShortcut("k", "j");
+  expect(keyboardShortcuts.get().search).toEqual(search);
+
+  const library = { key: "j" };
+  snapshots.set({ library, search });
+  first.resolve({ ok: true });
+  await firstSave;
+  expectActiveShortcut("k", "j");
+
+  second.resolve({ ok: false });
+  await secondSave;
+  expectActiveShortcut("j", "k");
+  snapshots.set({ search });
+  expectActiveShortcut("l", "j");
+});
+
+it("preserves the draft when the window loses focus", async () => {
+  await keyboardShortcuts.loader({});
+  render(ShortcutSettings);
+  const field = await startRecording("l");
+  await fireEvent.keyDown(field, { key: "k" });
+
+  const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  try {
+    await fireEvent.focusOut(field, { relatedTarget: null });
+    expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
+    expect(field.value).toBe("K");
+  } finally {
+    hasFocus.mockRestore();
+  }
 });

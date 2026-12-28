@@ -13,6 +13,7 @@ import { replacer } from "@21n/shared-utils/json.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import type { OptimisticKvEntries } from "@nucleum/datafn/optimisticKv.type";
 import {
+  acknowledgeOptimisticKvEntries,
   addOptimisticKvEntries,
   applyOptimisticKvEntries,
   removeOptimisticKvEntries
@@ -35,14 +36,14 @@ function refreshShortcuts() {
   notifyElementShortcutsChanged();
 }
 
-/** Replaces the optimistic view when DataFn supplies a new snapshot. */
-function replaceShortcuts(value: IKeyboardShortcutsStore) {
-  pendingShortcuts.clear();
+/** Applies a DataFn snapshot while keeping writes it has yet to acknowledge. */
+function applyShortcutSnapshot(value: IKeyboardShortcutsStore) {
+  acknowledgeOptimisticKvEntries(pendingShortcuts, value);
   savedShortcuts = value;
   refreshShortcuts();
 }
 
-keyboardShortcutsSignal.subscribe((value) => replaceShortcuts(value ?? {}));
+keyboardShortcutsSignal.subscribe((value) => applyShortcutSnapshot(value ?? {}));
 
 export const keyboardShortcuts = {
   subscribe: keyboardShortcutsLocal.subscribe,
@@ -54,7 +55,8 @@ export const keyboardShortcuts = {
   },
 
   loader(data: IKeyboardShortcutsStore) {
-    replaceShortcuts(data);
+    pendingShortcuts.clear();
+    applyShortcutSnapshot(data);
     return datafn.kv.set(Resource.keyboardShortcuts, data);
   },
 
