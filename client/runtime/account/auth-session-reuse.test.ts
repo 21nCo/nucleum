@@ -48,7 +48,9 @@ function authResponse(data: object) {
   return Response.json({ ok: true, data, requestId: "test-request" });
 }
 
-function sessionResponse(session: typeof firstAccount | null) {
+function sessionResponse(
+  session: (typeof firstAccount & { primaryEmail?: string }) | null
+) {
   return authResponse({ session });
 }
 
