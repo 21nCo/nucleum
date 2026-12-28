@@ -23,8 +23,7 @@ import { notifyElementShortcutsChanged } from "@21n/ui/hosts/shortcut-host";
 import { isSingleKeyShortcutBlocked } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 
 const keyboardShortcutsSignal = datafn.kv.signal<IKeyboardShortcutsStore>(
-  Resource.keyboardShortcuts,
-  { defaultValue: {} }
+  Resource.keyboardShortcuts
 );
 const keyboardShortcutsLocal = writable<IKeyboardShortcutsStore>({});
 let pendingShortcuts: OptimisticKvEntries = new Map();
@@ -48,16 +47,52 @@ function refreshShortcuts() {
   notifyElementShortcutsChanged();
 }
 
-/** Applies a DataFn snapshot while keeping writes it has yet to acknowledge. */
-function applyShortcutSnapshot(value: IKeyboardShortcutsStore) {
+/** Applies a DataFn value while keeping writes it has yet to acknowledge. */
+function applyShortcutSnapshot(
+  value: IKeyboardShortcutsStore,
+  mayBePartial = false
+) {
   scopePendingShortcuts();
   reconciliationRevision++;
   acknowledgeOptimisticKvEntries(pendingShortcuts, value);
-  lastPersistedShortcuts = savedShortcuts = value;
+  lastPersistedShortcuts = mayBePartial
+    ? { ...lastPersistedShortcuts, ...value }
+    : value;
+  savedShortcuts = mayBePartial ? { ...savedShortcuts, ...value } : value;
   refreshShortcuts();
 }
 
-keyboardShortcutsSignal.subscribe((value) => applyShortcutSnapshot(value ?? {}));
+/** DataFn can emit just the changed bindings before refreshing the KV record. */
+async function receiveShortcutSignal(value: IKeyboardShortcutsStore | null) {
+  scopePendingShortcuts();
+  const mayBePartial =
+    value != null &&
+    Object.keys(savedShortcuts).some((action) => !Object.hasOwn(value, action));
+  applyShortcutSnapshot(value ?? {}, mayBePartial);
+  if (!mayBePartial) return;
+
+  const pending = pendingShortcuts;
+  const revision = reconciliationRevision;
+  try {
+    const persisted = await datafn.kv.get<IKeyboardShortcutsStore>(
+      Resource.keyboardShortcuts
+    );
+    scopePendingShortcuts();
+    if (
+      persisted &&
+      pending === pendingShortcuts &&
+      revision === reconciliationRevision
+    ) {
+      applyShortcutSnapshot(persisted);
+    }
+  } catch {
+    logger.error("Could not confirm the keyboard shortcut snapshot");
+  }
+}
+
+keyboardShortcutsSignal.subscribe((value) => {
+  void receiveShortcutSignal(value);
+});
 
 /** Reads back a completed write, preserving intervening bindings until confirmed. */
 async function reconcileShortcutSave(

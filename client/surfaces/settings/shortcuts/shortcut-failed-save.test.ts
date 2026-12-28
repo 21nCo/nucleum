@@ -39,7 +39,9 @@ vi.mock("@nucleum/shared-state/preferences/user-preferences.store", () => ({
 }));
 vi.mock("@nucleum/shared-state/commands/command-host", () => ({
   requireCommandHost: () => ({
-    resolveAction: () => ({ label: "Library" })
+    resolveAction: (action: string) => ({
+      label: action === "search" ? "Search" : "Library"
+    })
   })
 }));
 
@@ -66,7 +68,7 @@ function expectDisplayedShortcut(key: string) {
   expect(
     screen.getByRole("button", { name: `Record shortcut for Library, ${label}` })
   ).toBeTruthy();
-  const field = screen.getByPlaceholderText<HTMLInputElement>("record shortcut");
+  const field = screen.getByLabelText<HTMLInputElement>("Shortcut for Library");
   expect(field.value).toBe(label);
 }
 
@@ -181,6 +183,39 @@ it("updates the binding when Settings reopened before the save failed", async ()
   expectActiveShortcut("l", "k");
 });
 
+it("keeps an unrelated saved binding while the KV merge signal is partial", async () => {
+  const write = deferWrite();
+  const refresh = deferWrite<IKeyboardShortcutsStore>();
+  const library = { key: "j" };
+  const search = { key: "k" };
+  merge.mockReturnValueOnce(write.promise);
+  read.mockReturnValueOnce(refresh.promise);
+  configureShortcutHost({
+    defaults: { library: { key: "l" }, search: { key: "s" } },
+    configurableActions: () => ["library", "search"]
+  });
+  await keyboardShortcuts.loader({ library, search: { key: "h" } });
+  render(ShortcutSettings);
+
+  const saving = keyboardShortcuts.saveShortcut("search", search);
+  snapshots.set({ search });
+  write.resolve({ ok: true });
+  await saving;
+
+  expectDisplayedShortcut("j");
+  expectActiveShortcut("j", "l");
+  expect(
+    screen.getByRole("button", { name: "Record shortcut for Search, K" })
+  ).toBeTruthy();
+  expect(keyboardShortcuts.resolveShortcutForAction("search")?.key).toBe("k");
+
+  snapshots.set({ library: { key: "n" }, search });
+  refresh.resolve({ library, search });
+  await refresh.promise;
+  await vi.waitFor(() => expectDisplayedShortcut("n"));
+  expectActiveShortcut("n", "j");
+});
+
 it("keeps a pending binding through snapshots and rolls it back to the acknowledged write", async () => {
   const first = deferWrite();
   const second = deferWrite();
@@ -203,8 +238,9 @@ it("keeps a pending binding through snapshots and rolls it back to the acknowled
   second.resolve({ ok: false });
   await secondSave;
   expectActiveShortcut("j", "k");
+  read.mockResolvedValueOnce({ search });
   snapshots.set({ search });
-  expectActiveShortcut("l", "j");
+  await vi.waitFor(() => expectActiveShortcut("l", "j"));
 });
 
 it("preserves the draft when the window loses focus", async () => {
