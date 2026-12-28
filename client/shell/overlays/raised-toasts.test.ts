@@ -31,3 +31,24 @@ describe("shouldRaiseToasts", () => {
     expect(shouldRaiseToasts({ ...base, isPortrait: true })).toBe(false);
   });
 });
+
+describe("full screen toast placement", () => {
+  it.each([
+    { isPortrait: false, toastCount: 1, raised: true },
+    { isPortrait: false, toastCount: 0, raised: false },
+    { isPortrait: true, toastCount: 1, raised: false }
+  ])(
+    "respects layout and pending toasts for $isPortrait/$toastCount",
+    ({ isPortrait, toastCount, raised }) => {
+      expect(
+        shouldRaiseToasts({
+          ...base,
+          openModalCount: 0,
+          isFullScreen: true,
+          isPortrait,
+          toastCount
+        })
+      ).toBe(raised);
+    }
+  );
+});
