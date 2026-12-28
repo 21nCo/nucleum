@@ -6,6 +6,7 @@
   "client/features/calendar/events/event.type.ts",
   "client/features/collections/Collection.svelte",
   "client/features/collections/collectible.store.ts",
+  "client/features/collections/collection.store.ts",
   "client/features/collections/collection.type.ts",
   "client/features/collections/collection.utils.ts",
   "client/features/collections/properties/CollectionItemThumbnailProperties.svelte",

@@ -24,7 +24,7 @@ import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import { searchResources } from "@nucleum/shared-state/resources/resource-search";
 import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
-import { collectionItemsSignal } from "@nucleum/features/collections/collection.store";
+import { refreshCollectionItemLists } from "@nucleum/features/collections/collection.store";
 import {
   collectionUnlinkMutation,
   removeFromCollection
@@ -143,7 +143,10 @@ async function settleMoveEdits(
   await datafn.flushAll();
   for (;;) {
     assertMoveConnection(runtime);
-    const entries = await storage.changelogList({ includeDeferred: true });
+    const entries = await storage.changelogList({
+      includeDeferred: true,
+      limit: 0xffff_ffff
+    });
     const hasPendingEdits = entries.some(({ mutation, settled }) => {
       const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
       return !settled && (
@@ -163,16 +166,13 @@ async function settleMoveEdits(
 /** Publishes committed memberships without turning refresh errors into move errors. */
 async function refreshSyncedMove(
   runtime: NucleumDatafnRuntime,
-  resource: Resource,
   collections: IRecordId[]
 ) {
   if (get(datafnRuntime) !== runtime) return;
   try {
     await pullDatafnNow();
-    if (get(datafnRuntime) === runtime && runtime.mode === "sync-direct") {
-      await Promise.all(collections.map((id) =>
-        collectionItemsSignal(id.toString(), resource)?.refresh()
-      ));
+    if (get(datafnRuntime) === runtime) {
+      await refreshCollectionItemLists(collections);
     }
   } catch (error) {
     logger.error({ at: "moveOutOfCollection.refresh", error });
@@ -222,7 +222,7 @@ async function moveSyncedItem(
           result.results[0]?.error?.code === "CONFLICT"
         ) return false;
         assertDatafnMutationSucceeded(result);
-        await refreshSyncedMove(runtime, source.resource, [collectionId]);
+        await refreshSyncedMove(runtime, [collectionId]);
         return true;
       }
     );
@@ -245,7 +245,7 @@ async function moveSyncedItem(
     atomic: true,
     steps: existing ? [unlink] : [add, unlink]
   }));
-  await refreshSyncedMove(runtime, source.resource, [collectionId, targetId]);
+  await refreshSyncedMove(runtime, [collectionId, targetId]);
 }
 
 /** Verifies that a picked destination is still active in the same account. */

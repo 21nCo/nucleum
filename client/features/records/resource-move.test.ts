@@ -21,7 +21,7 @@ import {
 } from "@nucleum/datafn/datafnE2ee.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
-import { collectionItemsSignal } from "@nucleum/features/collections/collection.store";
+import { collectionItemsStore } from "@nucleum/features/collections/collection.store";
 import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
 import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
 import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
@@ -548,22 +548,20 @@ describe("moving in a synced account", () => {
     await connect(false);
     await seedMoveRecords();
     if (isOfflinableEnabled) await connect(true);
-    const sourceList = collectionItemsSignal(from, Resource.node)!;
-    const targetList = collectionItemsSignal(target, Resource.node)!;
+    const sourceList = collectionItemsStore(from, Resource.node)!;
+    const targetList = collectionItemsStore(target, Resource.node)!;
     const unsubscribeSource = sourceList.subscribe(() => {});
     const unsubscribeTarget = targetList.subscribe(() => {});
     try {
       await vi.waitFor(() => {
-        expect(sourceList.get()).toMatchObject([{ id: noteId }]);
-        expect(targetList.get()).toEqual([]);
+        expect(get(sourceList).data).toMatchObject([{ id: noteId }]);
+        expect(get(targetList).data).toEqual([]);
       });
 
       await moveOutOfCollection(request, target);
 
-      await vi.waitFor(() => {
-        expect(sourceList.get()).toEqual([]);
-        expect(targetList.get()).toMatchObject([{ id: noteId }]);
-      });
+      expect(get(sourceList).data).toEqual([]);
+      expect(get(targetList).data).toMatchObject([{ id: noteId }]);
     } finally {
       unsubscribeSource();
       unsubscribeTarget();

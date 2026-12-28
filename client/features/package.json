@@ -11,6 +11,7 @@
     "./calendar/events/event.type": "./calendar/events/event.type.ts",
     "./collections/Collection.svelte": "./collections/Collection.svelte",
     "./collections/collectible.store": "./collections/collectible.store.ts",
+    "./collections/collection.store": "./collections/collection.store.ts",
     "./collections/collection.type": "./collections/collection.type.ts",
     "./collections/collection.utils": "./collections/collection.utils.ts",
     "./collections/properties/CollectionItemThumbnailProperties.svelte": "./collections/properties/CollectionItemThumbnailProperties.svelte",
