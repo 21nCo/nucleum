@@ -137,13 +137,13 @@ it("scrolls the highlight clear of a sticky title and routes letters by its visi
   nextNote.getBoundingClientRect = () =>
     new DOMRect(0, 160 - scrollport.scrollTop, 100, 40);
   nextNote.scrollIntoView = vi.fn();
-  scrollport.scrollTop = 112;
   const focus = document.activeElement;
 
   try {
-    await fireEvent(list, new MouseEvent("pointerdown", { bubbles: true }));
-    await press("ArrowUp");
+    await press("ArrowDown");
+    await press("ArrowDown");
     expect(nextNote).toHaveAttribute("data-item-highlighted", "true");
+    scrollport.scrollTop = 112;
     await press("ArrowUp");
     expect(note).toHaveAttribute("data-item-highlighted", "true");
     expect(note.getBoundingClientRect().top).toBe(48);

@@ -8,7 +8,22 @@ import { DatafnSeedTransport } from "../fixtures/datafn-seed";
 import { expect, test } from "../fixtures/e2e-test";
 import { blockExternalAuthRequests } from "../memory/memory-test-helpers";
 import { ensureInAppOnHome } from "../utils/helpers";
-import { openResourceRecord } from "../utils/resource-matrix";
+import {
+  getResourceRecordContextMenuTrigger,
+  openResourceRecord
+} from "../utils/resource-matrix";
+
+/** Observe the narrow collection's star without a pointerdown that clears its list highlight. */
+async function expectCollectionStar(page: Page, starred: boolean) {
+  const trigger = getResourceRecordContextMenuTrigger(page);
+  const star = page
+    .locator("[data-context-menu-item-id='star']")
+    .filter({ visible: true });
+  await trigger.dispatchEvent("click");
+  await expect(star).toContainText(starred ? /\bStarred\b/ : /\bStar\b/);
+  await trigger.dispatchEvent("click");
+  await expect(star).toBeHidden();
+}
 
 /** Scrolls the highlighted row until the requested part extends below its title. */
 async function showBelowTitle(item: Locator, title: Locator, pixels: number) {
@@ -108,7 +123,6 @@ test.describe("letters under sticky collection titles", () => {
 
       await openResourceRecord(page, project, "collection", { id: collection.id });
       const surface = page.getByTestId("resource-record-surface");
-      const collectionStar = page.getByTestId("resource-starred");
       const title = surface.locator(grouped ? ".board-title" : ".stickyheader");
       const items = surface.getByTestId(/^resource-thumbnail:/);
       await expect(title).toBeVisible();
@@ -118,24 +132,23 @@ test.describe("letters under sticky collection titles", () => {
       const star = item.locator(".text-yellow-400");
       const itemTestId = await item.getAttribute("data-testid");
       await expect(star).toHaveCount(0);
-      await expect(collectionStar).toBeHidden();
       await page.keyboard.press("s");
       await expect(star).toBeVisible();
-      await expect(collectionStar).toBeHidden();
+      await expectCollectionStar(page, false);
 
       await showBelowTitle(item, title, 0);
       await page.keyboard.press("s");
-      await expect(collectionStar).toBeVisible();
+      await expectCollectionStar(page, true);
       await expect(star).toHaveCount(1);
       await expect(item).toHaveAttribute("data-item-highlighted", "true");
 
       await showBelowTitle(item, title, 1);
       await page.keyboard.press("s");
       await expect(star).toHaveCount(0);
-      await expect(collectionStar).toBeVisible();
+      await expectCollectionStar(page, true);
 
       await page.reload();
-      await expect(collectionStar).toBeVisible();
+      await expectCollectionStar(page, true);
       await expect(surface.getByTestId(itemTestId!).locator(".text-yellow-400")).toHaveCount(0);
     });
   }
