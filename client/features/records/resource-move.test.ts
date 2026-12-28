@@ -21,6 +21,7 @@ import {
 } from "@nucleum/datafn/datafnE2ee.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { ResourceAccessPoint } from "@nucleum/datafn/resource.type";
+import { collectionItemsSignal } from "@nucleum/features/collections/collection.store";
 import { resolveObjectiveContextMenu } from "@nucleum/features/focus/goals/goal.store";
 import type { IObjectiveThumb } from "@nucleum/features/focus/goals/goal.type";
 import { resolveNodeContextMenu } from "@nucleum/features/memory/node/node.store";
@@ -442,7 +443,7 @@ describe("moving an item out of a collection", () => {
 });
 
 describe("moving in a synced account", () => {
-  const cloud = {
+  let cloud = {
     dataMode: UserDataMode.CLOUD,
     userId: "test-move",
     sessionType: UserSessionType.RETURNING
@@ -485,6 +486,7 @@ describe("moving in a synced account", () => {
 
   beforeEach(async () => {
     previousAccount = account.get();
+    cloud = { ...cloud, userId: `test-move-${crypto.randomUUID()}` };
     account.set(cloud);
     server = await startMemorySyncServer(`user:${cloud.userId}`);
     env = `test-${crypto.randomUUID()}`;
@@ -540,6 +542,32 @@ describe("moving in a synced account", () => {
     expect(writes).toEqual([]);
     expect(await offline.storage?.changelogList({ includeDeferred: true })).toEqual([]);
     expect(await readCollections()).toEqual([from, kept]);
+  });
+
+  it.each([false, true])("refreshes both open collection lists after a move (offline copy %s)", async (isOfflinableEnabled) => {
+    await connect(false);
+    await seedMoveRecords();
+    if (isOfflinableEnabled) await connect(true);
+    const sourceList = collectionItemsSignal(from, Resource.node)!;
+    const targetList = collectionItemsSignal(target, Resource.node)!;
+    const unsubscribeSource = sourceList.subscribe(() => {});
+    const unsubscribeTarget = targetList.subscribe(() => {});
+    try {
+      await vi.waitFor(() => {
+        expect(sourceList.get()).toMatchObject([{ id: noteId }]);
+        expect(targetList.get()).toEqual([]);
+      });
+
+      await moveOutOfCollection(request, target);
+
+      await vi.waitFor(() => {
+        expect(sourceList.get()).toEqual([]);
+        expect(targetList.get()).toMatchObject([{ id: noteId }]);
+      });
+    } finally {
+      unsubscribeSource();
+      unsubscribeTarget();
+    }
   });
 
   it("leaves neither half queued when the server rejects the destination", async () => {

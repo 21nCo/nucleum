@@ -175,6 +175,25 @@ export async function createDatafnCollection(input: {
 
 export type IActiveCollectionStore = InstanceType<typeof ActiveCollectionStore>;
 
+/** Returns the shared DataFn signal behind a collection's item list. */
+export function collectionItemsSignal(id: string, resource: Resource) {
+  const filters = { collections: { $any: { id } } };
+  if (resource === Resource.node) {
+    return datafn.node.signal({
+      filters,
+      sort: ["-updatedAt"],
+      select: ["*", "parent.*", "file.*", "propertyValues.*#"]
+    });
+  }
+  if (resource === Resource.objective) {
+    return datafn.objective.signal({
+      filters,
+      sort: ["-updatedAt"],
+      select: ["*", "parent.*", "children.*", "tasks.*", "propertyValues.*#"]
+    });
+  }
+}
+
 export class ActiveCollectionStore extends ActiveResourceStore<
   ICollectionExpanded,
   IActiveCollection

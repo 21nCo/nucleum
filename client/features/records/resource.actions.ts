@@ -151,11 +151,9 @@ export function createRangeSelection() {
   };
 }
 
-/** Builds the source unlink used by the collection menu and the move transaction. */
+/** Builds the unlink shared by the collection menu and the move transaction. */
 export function collectionUnlinkMutation(id: IRecordId, collectionId: IRecordId) {
   return {
-    resource: determineResourceType(id),
-    version: 1,
     operation: "unrelate",
     id: id.toString(),
     relations: {
@@ -167,8 +165,9 @@ export function collectionUnlinkMutation(id: IRecordId, collectionId: IRecordId)
 
 /** Takes a record out of a collection and returns the mutation result. */
 export function removeFromCollection(id: IRecordId, collectionId: IRecordId) {
-  const { resource, ...mutation } = collectionUnlinkMutation(id, collectionId);
-  return datafn.table(resource).mutate(mutation);
+  return datafn.table(determineResourceType(id)).mutate(
+    collectionUnlinkMutation(id, collectionId)
+  );
 }
 
 export class ResourceActions<T extends IActionableResource> {

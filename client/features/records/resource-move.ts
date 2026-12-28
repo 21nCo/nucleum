@@ -1,6 +1,5 @@
 import { get } from "svelte/store";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
-import { dispatchCustomEvent } from "@21n/shared-utils/dom-events";
 import { isValidString } from "@21n/shared-utils/text.utils";
 import type { IAvatar } from "@21n/ui/elements/avatarPicker/avatar.type";
 import type { IRecordId } from "@nucleum/schema/legacy/data.type";
@@ -21,11 +20,11 @@ import { Resource } from "@nucleum/datafn/resource.enum";
 import { activeResourceFilter } from "@nucleum/datafn/resource-filters";
 import { determineResourceType } from "@nucleum/datafn/resource.utils";
 import { appStore } from "@nucleum/shared-state/app-context/app.store";
-import { GlobalEvent } from "@nucleum/shared-state/events/event.enum";
 import { recentsStore } from "@nucleum/shared-state/resources/recent.store";
 import { searchResources } from "@nucleum/shared-state/resources/resource-search";
 import type { ResourceMoveRequest } from "@nucleum/shared-state/resources/resource-action-host";
 import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link-search";
+import { collectionItemsSignal } from "@nucleum/features/collections/collection.store";
 import {
   collectionUnlinkMutation,
   removeFromCollection
@@ -164,15 +163,16 @@ async function settleMoveEdits(
 /** Publishes committed memberships without turning refresh errors into move errors. */
 async function refreshSyncedMove(
   runtime: NucleumDatafnRuntime,
+  resource: Resource,
   collections: IRecordId[]
 ) {
   if (get(datafnRuntime) !== runtime) return;
   try {
     await pullDatafnNow();
     if (get(datafnRuntime) === runtime && runtime.mode === "sync-direct") {
-      for (const id of collections) {
-        dispatchCustomEvent(GlobalEvent.RELOAD_RESOURCE, { id });
-      }
+      await Promise.all(collections.map((id) =>
+        collectionItemsSignal(id.toString(), resource)?.refresh()
+      ));
     }
   } catch (error) {
     logger.error({ at: "moveOutOfCollection.refresh", error });
@@ -188,16 +188,26 @@ async function moveSyncedItem(
   const { item, collectionId } = request;
   const id = targetId.toString();
   const source = { id: item.id.toString(), resource: determineResourceType(item.id) };
-  const unlink = { mutation: collectionUnlinkMutation(item.id, collectionId) };
+  const unlink = {
+    mutation: {
+      resource: source.resource,
+      version: 1,
+      ...collectionUnlinkMutation(item.id, collectionId)
+    }
+  };
   assertMoveConnection(runtime);
   if (determineResourceType(targetId) === Resource.space) {
+    const editIds = [source.id, id];
     await ActiveSpaceStore.resolve(targetId).appendForMove(
       toSpaceNavItem(item),
       async () => {
-        await settleMoveEdits(runtime, [source.id, id], true);
+        await settleMoveEdits(runtime, editIds, true);
         await pullDatafnNow();
         assertMoveConnection(runtime);
-        if (runtime.storage) await refreshDatafnSpacesForMove(runtime, id);
+        if (runtime.storage) {
+          await settleMoveEdits(runtime, editIds, true);
+          await refreshDatafnSpacesForMove(runtime, id);
+        }
       },
       async (mutation) => {
         assertMoveConnection(runtime);
@@ -212,7 +222,7 @@ async function moveSyncedItem(
           result.results[0]?.error?.code === "CONFLICT"
         ) return false;
         assertDatafnMutationSucceeded(result);
-        await refreshSyncedMove(runtime, [collectionId]);
+        await refreshSyncedMove(runtime, source.resource, [collectionId]);
         return true;
       }
     );
@@ -235,7 +245,7 @@ async function moveSyncedItem(
     atomic: true,
     steps: existing ? [unlink] : [add, unlink]
   }));
-  await refreshSyncedMove(runtime, [collectionId, targetId]);
+  await refreshSyncedMove(runtime, source.resource, [collectionId, targetId]);
 }
 
 /** Verifies that a picked destination is still active in the same account. */
