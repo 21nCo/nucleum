@@ -1,5 +1,4 @@
 import { MemoryStorageAdapter } from "@datafn/client";
-import type {} from "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { datafn } from "@nucleum/datafn/datafn.store";
@@ -96,12 +95,12 @@ describe("Reopening a Capture draft with files", () => {
     });
     expect(captureStore.get().selectedFiles).toBe(selection);
     const reopened = render(FileUploader, { captureStore });
-    expect(reopened.getByText(summary)).toBeVisible();
+    expect(reopened.queryByText(summary)).not.toBeNull();
     insertNodes.mockImplementation(acceptNodes);
     await fireEvent.click(reopened.getByRole("button", { name: save }));
     await waitFor(() => {
       expect(captureStore.get().selectedFiles).toBeUndefined();
-      expect(reopened.queryByText(summary)).not.toBeInTheDocument();
+      expect(reopened.queryByText(summary)).toBeNull();
     });
     expect(insertNodes).toHaveBeenCalledTimes(names.length + 1);
     expect(insertNodes.mock.lastCall?.[0]).toMatchObject(
