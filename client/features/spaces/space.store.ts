@@ -207,7 +207,7 @@ export class ActiveSpaceStore {
    */
   async appendForMove(
     item: ISpaceResourceNavItem,
-    read: () => Promise<ISpace | undefined>,
+    read: () => Promise<(ISpace & { isArchived?: boolean }) | undefined>,
     commit: (mutation: {
       resource: typeof Resource.space;
       version: number;
