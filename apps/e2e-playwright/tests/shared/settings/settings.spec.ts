@@ -1232,6 +1232,81 @@ test.describe("settings - Interface and keyboard shortcuts (comprehensive) @sett
     });
   }
 
+  offlineTest("Keyboard shortcuts: a command bar chord stays in the recorder on Accept", async ({
+    page
+  }, testInfo) => {
+    test.skip(
+      !isMemorySettingsProject(testInfo.project.name),
+      "Shared shortcut-customization flow is not part of this product contract"
+    );
+    await page.addInitScript(ensureOfflineSessionId);
+    await ensureInAppOnHome(page);
+    const chord = `${await browserShortcutModifier(page)}+KeyK`;
+    const commandBar = page.getByTestId("command-bar-input");
+    await page.keyboard.press(chord);
+    await expect(commandBar).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(commandBar).toBeHidden();
+    await openShortcutSettings(page);
+
+    const panel = page.getByTestId("keyboard-shortcut-settings");
+    await panel
+      .getByRole("button", { name: /^Record shortcut for Search/ })
+      .click();
+    const accept = panel.getByRole("button", { name: "Accept", exact: true });
+    await accept.focus();
+    await page.keyboard.press(chord);
+
+    await expect(commandBar).toBeHidden();
+    await expect(accept).toBeFocused();
+  });
+
+  offlineTest("Keyboard shortcuts: leaving the recorder cancels recording and keeps the new focus", async ({
+    page
+  }, testInfo) => {
+    test.skip(
+      !isMemorySettingsProject(testInfo.project.name),
+      "Shared shortcut-customization flow is not part of this product contract"
+    );
+    await page.addInitScript(ensureOfflineSessionId);
+    await ensureInAppOnHome(page);
+    await openShortcutSettings(page);
+
+    const panel = page.getByTestId("keyboard-shortcut-settings");
+    const row = panel.getByText("Search", { exact: true }).locator("..");
+    const field = row.getByPlaceholder("record shortcut", { exact: true });
+    const saved = await field.inputValue();
+    const trigger = row.getByRole("button", {
+      name: /^Record shortcut for Search/
+    });
+    const clear = row.getByRole("button", { name: "Clear", exact: true });
+    const reset = row.getByRole("button", {
+      name: "Reset to old value",
+      exact: true
+    });
+
+    for (const { key, destination } of [
+      { key: "Shift+Tab", destination: "Edit mode" },
+      { key: "Tab", destination: "Go back" }
+    ]) {
+      await trigger.click();
+      await expect(field).toBeFocused();
+      await page.keyboard.press("Control+Shift+KeyH");
+      await expect(field).toHaveValue(/H$/i);
+      if (key === "Tab") await reset.focus();
+      await page.keyboard.press(key);
+
+      await expect(
+        panel.getByRole("button", {
+          name: new RegExp(`^Record shortcut for ${destination}`)
+        })
+      ).toBeFocused();
+      await expect(clear).toBeHidden();
+      await expect(trigger).toBeVisible();
+      await expect(field).toHaveValue(saved);
+    }
+  });
+
   async function changeShortcutAndClose(
     page: import("@playwright/test").Page,
     panel: import("@playwright/test").Locator,

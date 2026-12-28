@@ -118,7 +118,7 @@
     "check:architecture": "node --experimental-strip-types --test tools/check/*.test.mjs tools/ci/*.test.mjs && node tools/check/architecture.mjs && node tools/check/dependency-docs.mjs",
     "check:type-ownership": "node tools/check/type-ownership.mjs"
   },
-  "packageManager": "npm@10.0.0",
+  "packageManager": "npm@10.9.11",
   "overrides": {
     "authfn": "$authfn",
     "@babel/traverse": "7.29.0",
