@@ -12,6 +12,7 @@
   import { isValidEmail } from "@21n/shared-utils/text.utils";
 
   import view from "@21n/ui/environment/view.store";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import { authClient } from "@nucleum/client/runtime/account/auth";
   import Icon from "@21n/ui/elements/Icon.svelte";
   import { page } from "$app/stores";
@@ -67,7 +68,7 @@
     actionInProgress = true;
     try {
       const response = await (
-        await authClient()
+        await authClient({ region: await resolveSignInRegion() })
       ).startPasswordReset({
         email: resolveTrimmedEmail()
       });
@@ -135,7 +136,7 @@
     actionInProgress = true;
     try {
       const response = await (
-        await authClient()
+        await authClient({ region: await resolveSignInRegion() })
       ).completePasswordReset({
         email: resolveTrimmedEmail(),
         code: otp,

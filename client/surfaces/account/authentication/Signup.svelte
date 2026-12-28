@@ -21,6 +21,7 @@
   import { ButtonStyle } from "@21n/ui/elements/button/button.type";
   import { Size } from "@21n/ui/elements/size.enum";
   import view from "@21n/ui/environment/view.store";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import { authClient } from "@nucleum/client/runtime/account/auth";
   const SubAtomLogo = requireProductLogo();
   const AppLoadingView = requireAppLoadingView();
@@ -65,7 +66,9 @@
       isLoginFromExtension = true;
       clientStorage.setForSession(ClientStorageKey.IS_EXTENSION_LOGIN, true);
     }
-    const session = await (await authClient()).getSession();
+    const session = await (
+      await authClient({ region: await resolveSignInRegion() })
+    ).getSession();
     if (session.ok && session.data.session) {
       navigation.gotoPath("/");
     }

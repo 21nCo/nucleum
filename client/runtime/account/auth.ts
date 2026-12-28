@@ -94,7 +94,7 @@ function createRegionalAuthClient(
       if (signal?.aborted) return;
       await Promise.all([
         clientStorage.set(ClientStorageKey.REGION, event.toRegionId),
-        moveConfirmedRegion(event)
+        moveConfirmedRegion(event, signal)
       ]);
     }
   });
@@ -106,12 +106,14 @@ function createRegionalAuthClient(
  * Moves the signed-in account to the region the service reports for its email,
  * also in the account kept for the next load unless another tab has since signed
  * out or switched. Lookups of other emails, such as in a sign-in form, leave it
- * as it is.
+ * as it is, and so does a sign-out or an ended `signal` while the stored account
+ * is read. The loaded account moves only once the stored one has. A sign-out in
+ * another tab between that read and the write is not noticed.
  */
-async function moveConfirmedRegion(event: {
-  identifier: string;
-  toRegionId: string;
-}) {
+async function moveConfirmedRegion(
+  event: { identifier: string; toRegionId: string },
+  signal?: AbortSignal
+) {
   const current = account.get()?.userInfo;
   if (
     !current?.email ||
@@ -120,16 +122,26 @@ async function moveConfirmedRegion(event: {
   ) {
     return;
   }
-  const userInfo = { ...current, region: event.toRegionId };
-  account.update((value) => ({ ...value, userInfo }));
-  const stored = resolveStoredUserInformation(
-    await clientStorage.get(ClientStorageKey.USER_INFO)
-  );
-  if (stored?.id !== current.id) return;
-  await clientStorage.set(ClientStorageKey.USER_INFO, {
-    ...stored,
-    region: event.toRegionId
-  });
+  const isStillLoaded = () => account.get()?.userInfo?.id === current.id;
+  try {
+    const stored = resolveStoredUserInformation(
+      await clientStorage.get(ClientStorageKey.USER_INFO)
+    );
+    if (signal?.aborted || !isStillLoaded()) return;
+    if (stored?.id === current.id) {
+      await clientStorage.set(ClientStorageKey.USER_INFO, {
+        ...stored,
+        region: event.toRegionId
+      });
+    }
+    if (!isStillLoaded()) return;
+    account.update((value) => ({
+      ...value,
+      userInfo: { ...(value.userInfo ?? current), region: event.toRegionId }
+    }));
+  } catch (error) {
+    logger.error({ at: "authClient.moveConfirmedRegion", error });
+  }
 }
 
 export function resolveAuthFnBaseUrl(region: string) {

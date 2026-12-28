@@ -6,6 +6,7 @@
   import { Size } from "@21n/ui/elements/size.enum";
   import { isValidArrayWithData } from "@21n/shared-utils/obj.utils";
   import { properCase } from "@21n/shared-utils/text.utils";
+  import { resolveSignInRegion } from "@nucleum/client/runtime/account/account-storage";
   import { authClient } from "@nucleum/client/runtime/account/auth";
   import type { AuthFnSocialProviderId } from "@authfn/client";
   let {
@@ -59,7 +60,7 @@
             const authProvider = resolveAuthFnProvider(provider.oauth_slug);
             if (!authProvider) return;
             const response = await (
-              await authClient()
+              await authClient({ region: await resolveSignInRegion() })
             ).startSocialSignIn({
               provider: authProvider,
               returnTo: window.location.origin,

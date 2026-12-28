@@ -10,6 +10,7 @@ import {
   clearStoredCloudAuthState,
   resolveAuthSession
 } from "@nucleum/client/runtime/account/auth";
+import { resolveAccountRegion } from "@nucleum/client/runtime/account/account-storage";
 import { performLoginStatusCheck } from "@nucleum/surfaces/account/session-access";
 import { sendDiagnosticReport } from "@nucleum/client/runtime/account/diagnostics-transport";
 import { clientStorage } from "@nucleum/persistence/client-storage";
@@ -123,6 +124,48 @@ function changeStoredRegionDuringRequests(region: string) {
   });
 }
 
+/** Holds the next read of the stored account until the returned call. */
+function holdStoredAccountRead() {
+  const { get } = clientStorage;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const spy = vi.spyOn(clientStorage, "get").mockImplementation(async (key) => {
+    const value = await get.call(clientStorage, key);
+    if (key === ClientStorageKey.USER_INFO) {
+      spy.mockRestore();
+      await held;
+    }
+    return value;
+  });
+  return release;
+}
+
+/** Fails the next call of `method` for the stored account; says if it has. */
+function failStoredAccountOnce(method: "get" | "set") {
+  const original = clientStorage[method] as (
+    key: ClientStorageKey,
+    value?: unknown
+  ) => Promise<any>;
+  let hasFailed = false;
+  const spy = vi
+    .spyOn(clientStorage, method)
+    .mockImplementation(async (key: ClientStorageKey, value?: unknown) => {
+      if (key !== ClientStorageKey.USER_INFO) {
+        return original.call(clientStorage, key, value);
+      }
+      spy.mockRestore();
+      hasFailed = true;
+      throw new Error("Fake storage failure");
+    });
+  return () => hasFailed;
+}
+
+const storedAccount = async () =>
+  JSON.parse((await clientStorage.get(ClientStorageKey.USER_INFO)) ?? "null");
+
+/** Lets the storage steps that follow a region lookup finish. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 beforeEach(async () => {
   regionOfAccount = "useast";
   regionOfSession = undefined;
@@ -138,6 +181,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   account.set(originalAccount);
   document.cookie = "fake.csrf=; max-age=0";
   await clientStorage.remove(ClientStorageKey.REGION);
@@ -146,45 +190,59 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe.each(["cookie", "bearer"])("a signed-in account in %s mode", (mode) => {
-  beforeEach(async () => {
-    if (mode === "cookie") return;
-    vi.stubEnv("VITE_NATIVE_EMBED", "true");
-    await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "fake-token");
-  });
+describe.each(["cookie", "bearer"])(
+  "a signed-in account in %s mode",
+  (mode) => {
+    beforeEach(async () => {
+      if (mode === "cookie") return;
+      vi.stubEnv("VITE_NATIVE_EMBED", "true");
+      await clientStorage.set(ClientStorageKey.AUTHFN_TOKEN, "fake-token");
+    });
 
-  it("keeps every request of a send in its region", async () => {
-    changeStoredRegionDuringRequests("euwest");
-    expect(await send()).toBe("sent");
-    expect(await send()).toBe("sent");
-    expect(requests()).toEqual([
-      "useast /auth/session",
-      "useast /support/diagnostics",
-      "useast /auth/session",
-      "useast /support/diagnostics"
-    ]);
-  });
+    it("keeps every request of a send in its region", async () => {
+      changeStoredRegionDuringRequests("euwest");
+      expect(await send()).toBe("sent");
+      expect(await send()).toBe("sent");
+      expect(requests()).toEqual([
+        "useast /auth/session",
+        "useast /support/diagnostics",
+        "useast /auth/session",
+        "useast /support/diagnostics"
+      ]);
+    });
 
-  it("keeps the session check and a settings request in its region", async () => {
-    changeStoredRegionDuringRequests("euwest");
-    expect((await (await authClient()).getSession()).ok).toBe(true);
-    expect(await clientStorage.get(ClientStorageKey.REGION)).toBe("euwest");
-    expect((await resolveAuthSession()).status).toBe("authenticated");
-    await clientStorage.set(ClientStorageKey.REGION, "euwest");
-    expect((await (await authClient()).getAccountDetails()).ok).toBe(true);
-    expect(requests()).toContain("useast /auth/account");
-    expect(requests().filter((entry) => !entry.startsWith("useast "))).toEqual(
-      []
-    );
-  });
+    it("keeps the session check and a settings request in its region", async () => {
+      changeStoredRegionDuringRequests("euwest");
+      expect((await (await authClient()).getSession()).ok).toBe(true);
+      expect(await clientStorage.get(ClientStorageKey.REGION)).toBe("euwest");
+      expect((await resolveAuthSession()).status).toBe("authenticated");
+      await clientStorage.set(ClientStorageKey.REGION, "euwest");
+      expect((await (await authClient()).getAccountDetails()).ok).toBe(true);
+      expect(requests()).toContain("useast /auth/account");
+      expect(
+        requests().filter((entry) => !entry.startsWith("useast "))
+      ).toEqual([]);
+    });
 
-  it("signs out in its region", async () => {
-    await clientStorage.set(ClientStorageKey.REGION, "euwest");
-    await accountSession.signOut({ isPreventRedirect: true });
-    expect(requests()).toEqual(["useast /auth/sign-out"]);
-    expect(account.get().userInfo).toBeUndefined();
-  });
-});
+    it("signs out in its region", async () => {
+      await clientStorage.set(ClientStorageKey.REGION, "euwest");
+      await accountSession.signOut({ isPreventRedirect: true });
+      expect(requests()).toEqual(["useast /auth/sign-out"]);
+      expect(account.get().userInfo).toBeUndefined();
+    });
+
+    it("signs out in its region when the stored account cannot be read", async () => {
+      await clientStorage.set(ClientStorageKey.REGION, "euwest");
+      await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
+      const hasFailed = failStoredAccountOnce("get");
+      await accountSession.signOut({ isPreventRedirect: true });
+      expect(hasFailed()).toBe(true);
+      expect(requests()).toEqual(["useast /auth/sign-out"]);
+      expect(await storedAccount()).toBeNull();
+      expect(await clientStorage.get(ClientStorageKey.AUTHFN_TOKEN)).toBeNull();
+    });
+  }
+);
 
 describe("the region without a confirmed one", () => {
   it.each([
@@ -196,6 +254,20 @@ describe("the region without a confirmed one", () => {
     else await clientStorage.remove(ClientStorageKey.REGION);
     await resolveAuthSession();
     expect(requests()[0]).toBe(`${expected} /auth/session`);
+  });
+});
+
+describe("a stored account without a region", () => {
+  it.each([
+    { name: "the loaded account", userId: USER_ID, expected: "useast" },
+    { name: "another account", userId: "other-user", expected: "euwest" }
+  ])("uses $expected when it is $name", async ({ userId, expected }) => {
+    await clientStorage.set(ClientStorageKey.REGION, "euwest");
+    await clientStorage.set(
+      ClientStorageKey.USER_INFO,
+      userInfo(undefined, userId)
+    );
+    expect(await resolveAccountRegion()).toBe(expected);
   });
 });
 
@@ -298,13 +370,62 @@ describe("a region the service reports", () => {
     expect(requests()).toEqual(["euwest /auth/session"]);
   });
 
-  it("keeps a region the login check looked up for a session elsewhere", async () => {
+  it("sends the next login check to the region the last one looked up", async () => {
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
     regionOfAccount = "euwest";
+    regionOfSession = "useast";
     expect(await performLoginStatusCheck()).toBe(true);
-    const stored = await clientStorage.get(ClientStorageKey.USER_INFO);
+    expect(regionOfSession).toBe("useast");
     expect(account.get().userInfo?.region).toBe("euwest");
-    expect(JSON.parse(stored ?? "{}").region).toBe("euwest");
+    expect((await storedAccount()).region).toBe("euwest");
     expect(await clientStorage.get(ClientStorageKey.REGION)).toBe("euwest");
+
+    fetchMock.mockClear();
+    expect(await performLoginStatusCheck()).toBe(false);
+    expect(requests()).toEqual(["euwest /auth/session"]);
+    expect(await storedAccount()).toBeNull();
+  });
+
+  it("does not bring back an account signed out during the move", async () => {
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
+    regionOfAccount = "euwest";
+    const client = await authClient();
+    const release = holdStoredAccountRead();
+    await client.resolveRegion({ identifier: EMAIL });
+    await accountSession.signOut({ isPreventRedirect: true });
+    release();
+    await settle();
+    expect(await storedAccount()).toBeNull();
+    expect(account.get().userInfo).toBeUndefined();
+  });
+
+  it("does not move the account once the signal has ended", async () => {
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
+    regionOfAccount = "euwest";
+    const controller = new AbortController();
+    const client = await authClient({
+      signal: controller.signal,
+      isIsolated: true
+    });
+    const release = holdStoredAccountRead();
+    await client.resolveRegion({ identifier: EMAIL });
+    controller.abort();
+    release();
+    await settle();
+    expect((await storedAccount()).region).toBe("useast");
+    expect(account.get().userInfo?.region).toBe("useast");
+  });
+
+  it("keeps the loaded region when the stored account cannot be written", async () => {
+    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
+    regionOfAccount = "euwest";
+    const client = await authClient();
+    const hasFailed = failStoredAccountOnce("set");
+    await client.resolveRegion({ identifier: EMAIL });
+    await settle();
+    expect(hasFailed()).toBe(true);
+    expect((await storedAccount()).region).toBe("useast");
+    expect(account.get().userInfo?.region).toBe("useast");
   });
 
   it("does not bring back an account another tab signed out", async () => {

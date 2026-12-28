@@ -9,7 +9,7 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
-  resolveAccountRegion,
+  resolveSignInRegion,
   resolveStoredUserInformation,
   resolveStoredUserPlan
 } from "@nucleum/client/runtime/account/account-storage";
@@ -167,8 +167,7 @@ async function signOut(params?: {
       sessionType: UserSessionType.UNDETERMINED,
       dataMode: UserDataMode.NONE
     }));
-    const region = await resolveAccountRegion(userInfo);
-    await signout({ ...params, region }, "signOut account.store");
+    await signout(params, "signOut account.store", userInfo);
   } finally {
     reopenSessionLifetime();
   }
@@ -197,11 +196,6 @@ function resolveUserInfoFromAuthFnSession(session: any): UserInformation {
     isBootstrapped: metadata.nucleus?.isBootstrapped ?? false,
     region: session.regionId ?? subject.regionId
   };
-}
-
-/** The region a sign-in stored, also while another account is still confirmed. */
-async function resolveSignInRegion() {
-  return (await clientStorage.get(ClientStorageKey.REGION)) ?? "insouth";
 }
 
 async function resolveAuthFnSessionUserInfo(): Promise<{
