@@ -7,7 +7,6 @@ import {
   type NucleumDatafnRuntime
 } from "@nucleum/datafn/datafn.store";
 import {
-  addDatafnRecordToCollection,
   resolveRelationMutation
 } from "@nucleum/datafn/datafn-linking.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
@@ -47,19 +46,6 @@ export async function queryMoveTargets(
   return data.filter(activeResourceFilter);
 }
 
-/** Adds the item to a collection and returns how to take that addition back. */
-async function addToCollection(id: IRecordId, collectionId: IRecordId) {
-  const addedCount = await addDatafnRecordToCollection({
-    sourceId: id,
-    collectionId,
-    context: collectionId.toString()
-  });
-  if (addedCount === 0) return;
-  return async () => {
-    assertDatafnMutationSucceeded(await removeFromCollection(id, collectionId));
-  };
-}
-
 /** Rejects a move before sending if the account or connection has changed. */
 function assertMoveConnection(runtime: NucleumDatafnRuntime) {
   if (
@@ -95,7 +81,7 @@ async function settleMoveEdits(
       const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
       return !settled && ids.some((id) => mutationIds.includes(id));
     });
-    if (!hasPendingEdits && await pullMoveChanges(runtime)) return;
+    if (!hasPendingEdits && (await pullMoveChanges(runtime)) !== null) return;
     if (Date.now() >= deadline) {
       throw new Error("Could not synchronize the latest changes before moving");
     }
@@ -104,44 +90,51 @@ async function settleMoveEdits(
   }
 }
 
-/** Confirms that this call started and applied a pull, even if an older pull is in progress. */
+/** Returns whether cursors advanced, or null when this call did not apply a pull. */
 async function pullMoveChanges(runtime: NucleumDatafnRuntime) {
-  if (runtime.mode !== "sync") return true;
+  if (runtime.mode !== "sync") return false;
   let started = false;
-  let applied = false;
+  let advanced: boolean | null = null;
   const unsubscribe = datafn.subscribe((event) => {
-    if ((event.context as { phase?: string } | undefined)?.phase !== "pull") return;
+    const context = event.context as { phase?: string; cursorDelta?: object } | undefined;
+    if (context?.phase !== "pull") return;
     if (event.type === "sync_started") started = true;
-    if (event.type === "sync_applied") applied = true;
+    if (event.type === "sync_applied") advanced = Object.keys(context.cursorDelta ?? {}).length > 0;
   });
   try {
     const pull = datafn.sync.pullNow();
     const ownsPull = started;
     await pull;
-    return ownsPull && applied;
+    return ownsPull ? advanced : null;
   } finally {
     unsubscribe();
   }
 }
 
-/** Retries the post-commit refresh while the same runtime owns the open lists. */
-async function refreshSyncedMove(
-  runtime: NucleumDatafnRuntime,
-  collections: IRecordId[],
-  retryDelay = 100
-) {
-  if (get(datafnRuntime) !== runtime) return;
-  try {
-    if (await pullMoveChanges(runtime)) {
-      if (get(datafnRuntime) === runtime) await refreshCollectionItemLists(collections);
-      return;
+const pendingRefreshes = new WeakMap<NucleumDatafnRuntime, Set<IRecordId>>();
+
+/** Coalesces retries of committed moves while the runtime owns the open lists. */
+async function refreshSyncedMove(runtime: NucleumDatafnRuntime, ids: IRecordId[]) {
+  const pending = pendingRefreshes.get(runtime) ?? new Set<IRecordId>();
+  ids.forEach((id) => pending.add(id));
+  if (pendingRefreshes.has(runtime)) return;
+  pendingRefreshes.set(runtime, pending);
+  const refresh = async (delay: number): Promise<void> => {
+    if (get(datafnRuntime) !== runtime) return;
+    const batch = [...pending];
+    pending.clear();
+    try {
+      const advanced = await pullMoveChanges(runtime);
+      if (advanced !== null && get(datafnRuntime) === runtime) await refreshCollectionItemLists(batch);
+      if (advanced !== false) batch.forEach((id) => pending.add(id));
+    } catch (error) {
+      if (delay === 100) logger.error({ at: "moveOutOfCollection.refresh", error });
+      batch.forEach((id) => pending.add(id));
     }
-  } catch (error) {
-    if (retryDelay === 100) logger.error({ at: "moveOutOfCollection.refresh", error });
-  }
-  setTimeout(() => {
-    void refreshSyncedMove(runtime, collections, Math.min(retryDelay * 2, 2000));
-  }, retryDelay);
+    if (pending.size) setTimeout(() => void refresh(Math.min(delay * 2, 5000)), delay);
+    else pendingRefreshes.delete(runtime);
+  };
+  await refresh(100);
 }
 
 /**
@@ -169,18 +162,24 @@ async function moveSyncedItem(
   await requireMoveTarget(targetId, source.resource, runtime.namespace);
   assertMoveConnection(runtime);
   const add = {
-    mutation: resolveRelationMutation({
-      source,
-      targetId: id,
-      targetResource: Resource.collection,
+    mutation: {
+      resource: Resource.collection,
+      version: 1,
+      operation: "relate",
+      id,
+      if: { resource: source.resource, trashedAt: { $is_null: true }, isArchived: { $ne: true } },
+      relations: { items: [{ $ref: source.id, fromResource: source.resource }] },
       context: id
-    })
+    }
   };
-  assertDatafnMutationSucceeded(await datafn.transact({
-    atomic: true,
-    steps: [add, unlink]
-  }));
-  await refreshSyncedMove(runtime, [collectionId, targetId]);
+  try {
+    assertDatafnMutationSucceeded(await datafn.transact({
+      atomic: true,
+      steps: [add, unlink]
+    }));
+  } finally {
+    await refreshSyncedMove(runtime, [collectionId, targetId]);
+  }
 }
 
 /** Verifies that a picked destination is still active in the same account. */
@@ -238,26 +237,32 @@ async function moveLocalItem(
   if (get(datafnRuntime) !== runtime) throw new Error("The active account changed");
   await requireMoveTarget(targetId, resource, runtime.namespace);
   if (get(datafnRuntime) !== runtime) throw new Error("The active account changed");
-  const undo = await addToCollection(item.id, targetId);
-  if (get(datafnRuntime) !== runtime) {
-    throw new Error("The active account changed during the move");
+  const source = { id: item.id.toString(), resource };
+  const memberships = datafn.table(resource).relation("collections");
+  const before = await memberships.query(source.id, { select: ["id"] });
+  if (get(datafnRuntime) !== runtime) throw new Error("The active account changed");
+  const alreadyInTarget = before.data.some((record) => record.id === targetId.toString());
+  if (!alreadyInTarget) {
+    assertDatafnMutationSucceeded(await datafn.mutate(resolveRelationMutation({
+      source,
+      targetId: targetId.toString(),
+      targetResource: Resource.collection,
+      context: targetId.toString()
+    })));
   }
+  if (get(datafnRuntime) !== runtime) throw new Error("The active account changed");
   try {
     const result = await removeFromCollection(item.id, collectionId);
     assertDatafnMutationSucceeded(result);
   } catch (error) {
-    if (!undo || get(datafnRuntime) !== runtime) throw error;
-    const memberships = await datafn
-      .table(resource)
-      .relation("collections")
-      .query(item.id.toString(), { select: ["id"] })
-      .catch(() => undefined);
+    if (alreadyInTarget || get(datafnRuntime) !== runtime) throw error;
+    const after = await memberships.query(source.id, { select: ["id"] }).catch(() => undefined);
     if (
       get(datafnRuntime) !== runtime ||
-      !memberships?.data.some((record) => record.id === collectionId.toString())
+      !after?.data.some((record) => record.id === collectionId.toString())
     ) throw error;
     try {
-      await undo();
+      assertDatafnMutationSucceeded(await removeFromCollection(item.id, targetId));
     } catch (undoError) {
       throw new AggregateError(
         [error, undoError],

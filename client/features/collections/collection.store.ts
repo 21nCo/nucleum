@@ -197,11 +197,16 @@ export function collectionItemsStore(id: string, resource: Resource) {
   });
   return readable({ data: [] as ICollectionItem[], loading: true }, (set) => {
     let revision = 0;
+    let published = 0;
+    let subscribed = true;
+    let readFresh = false;
     const refresh = async () => {
+      readFresh = true;
       const runtime = get(datafnRuntime);
       const requestedRevision = ++revision;
       const result = await table.query(query);
-      if (revision === requestedRevision && runtime === get(datafnRuntime)) {
+      if (subscribed && requestedRevision > published && runtime === get(datafnRuntime)) {
+        published = requestedRevision;
         set({ data: result.data as unknown as ICollectionItem[], loading: false });
       }
     };
@@ -209,11 +214,11 @@ export function collectionItemsStore(id: string, resource: Resource) {
     listeners.add(refresh);
     openCollectionItemLists.set(id, listeners);
     const unsubscribe = signalStore.subscribe((value) => {
-      revision++;
-      set(value);
+      if (readFresh) void refresh().catch(() => undefined);
+      else set(value);
     });
     return () => {
-      revision++;
+      subscribed = false;
       unsubscribe();
       listeners.delete(refresh);
       if (listeners.size === 0) openCollectionItemLists.delete(id);
@@ -221,11 +226,33 @@ export function collectionItemsStore(id: string, resource: Resource) {
   });
 }
 
-/** Updates open item lists after DataFn's direct transaction path commits. */
-export async function refreshCollectionItemLists(ids: IRecordId[]) {
+async function refreshOpenLists(ids: string[]) {
   await Promise.all(ids.flatMap((id) =>
-    [...(openCollectionItemLists.get(id.toString()) ?? [])].map((refresh) => refresh())
+    [...(openCollectionItemLists.get(id) ?? [])].map((refresh) => refresh())
   ));
+}
+
+const moveRefreshChannel = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
+  ? new BroadcastChannel("nucleum:collection-items")
+  : undefined;
+moveRefreshChannel?.addEventListener("message", ({ data }) => {
+  const runtime = get(datafnRuntime);
+  if (runtime && data?.namespace === runtime.namespace && Array.isArray(data.ids)) {
+    const refresh = () => {
+      if (get(datafnRuntime) === runtime)
+        void refreshOpenLists(data.ids).catch(() => setTimeout(refresh, 1000));
+    };
+    refresh();
+  }
+});
+
+/** Refreshes open item lists and tells other tabs in the account to read them. */
+export async function refreshCollectionItemLists(ids: IRecordId[]) {
+  const keys = ids.map(String);
+  const runtime = get(datafnRuntime);
+  await refreshOpenLists(keys);
+  if (runtime === get(datafnRuntime))
+    moveRefreshChannel?.postMessage({ namespace: runtime?.namespace, ids: keys });
 }
 
 export class ActiveCollectionStore extends ActiveResourceStore<

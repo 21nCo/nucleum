@@ -1,3 +1,4 @@
+import { escapeMarkdownText } from "@21n/ui/elements/markdown/markdown.utils";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { ActionType } from "@nucleum/client/config/action.type";
 import type { IAction, IActionFnParams } from "@nucleum/shared-state/commands/action.type";
@@ -286,7 +287,7 @@ export const libraryCommands = {
         try {
           await moveOutOfCollection(request, target.id);
           toasts.success(
-            target.label ? `Moved to **${target.label}**` : "Moved"
+            target.label ? `Moved to **${escapeMarkdownText(target.label)}**` : "Moved"
           );
         } catch (error) {
           logger.error({ at: "moveItem", error });

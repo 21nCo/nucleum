@@ -97,7 +97,7 @@ const objectiveMenu = (accessPoint: ResourceAccessPoint, parentId?: string) =>
 const findAction = (menu: IContextMenu, value: string) =>
   menu.flatMap((group) => group.items ?? []).find((x) => x.value === value);
 
-const request = { item: { id: noteId, label: "Example note" }, collectionId: from };
+const request = { item: { id: noteId }, collectionId: from };
 
 async function seedMoveRecords() {
   for (const [id, resource] of [
@@ -427,7 +427,7 @@ describe("moving in a synced account", () => {
     expect(transactions).toMatchObject([{
       atomic: true,
       steps: [
-        { mutation: { id: noteId, operation: "relate", relations: { collections: [{ $ref: target }] } } },
+        { mutation: { id: target, operation: "relate", relations: { items: [{ $ref: noteId }] } } },
         { mutation: { id: noteId, operation: "unrelate", relations: { collections: [from] } } }
       ]
     }]);
@@ -478,9 +478,12 @@ describe("moving in a synced account", () => {
     const runtime = await connect(true);
     intercept = async (req) => {
       if (!req.url.endsWith("/transact")) return undefined;
-      const body = await req.json();
-      body.steps[0].mutation.relations.collections[0].$ref = "collection:missing";
-      return server.router.handle(new Request(req, { body: JSON.stringify(body) }));
+      await server.router.handle(new Request(req.url.replace(/transact$/, "mutation"), {
+        method: "POST",
+        headers: req.headers,
+        body: JSON.stringify({ resource: Resource.collection, version: 1, operation: "trash", id: target })
+      }));
+      return undefined;
     };
     writes.length = 0;
 
@@ -537,6 +540,56 @@ describe("moving in a synced account", () => {
 
     expect(writes).toEqual(["transact", "transact"]);
     expect(await readCollections()).toEqual([kept, target]);
+  });
+
+  it("rereads a direct collection list whose earlier query returns after the move", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    const sourceList = collectionItemsStore(from, Resource.node)!;
+    let releaseRead = () => {};
+    const held = new Promise<void>((resolve) => { releaseRead = resolve; });
+    let reads = 0;
+    let hasSnapshot = false;
+    intercept = async (req) => {
+      if (!req.url.endsWith("/query") || (await req.json()).resource !== Resource.node) return;
+      if (++reads !== 1) return;
+      const response = await server.router.handle(req);
+      hasSnapshot = true;
+      await held;
+      return response;
+    };
+    const unsubscribe = sourceList.subscribe(() => {});
+    try {
+      await vi.waitFor(() => expect(hasSnapshot).toBe(true));
+      await moveOutOfCollection(request, target);
+      releaseRead();
+      await vi.waitFor(() => expect(reads).toBeGreaterThanOrEqual(3));
+      expect(get(sourceList).data).toEqual([]);
+    } finally {
+      releaseRead();
+      unsubscribe();
+    }
+  });
+
+  it("refreshes the source when the server commits and the reply is lost", async () => {
+    await connect(false);
+    await seedMoveRecords();
+    const sourceList = collectionItemsStore(from, Resource.node)!;
+    const unsubscribe = sourceList.subscribe(() => {});
+    try {
+      await vi.waitFor(() => expect(get(sourceList).data).toMatchObject([{ id: noteId }]));
+      intercept = async (req) => {
+        if (!req.url.endsWith("/transact")) return;
+        const response = await server.router.handle(req);
+        if (!(await response.clone().json()).result?.ok) return response;
+        return new Response("Example gateway timeout", { status: 504 });
+      };
+      await expect(moveOutOfCollection(request, target)).rejects.toBeDefined();
+      expect(get(sourceList).data).toEqual([]);
+      expect(await readCollections()).toEqual([kept, target]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("refreshes both lists after a pre-commit pull outlasts the old deadline", async () => {

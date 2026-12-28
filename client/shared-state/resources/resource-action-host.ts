@@ -5,7 +5,7 @@ import type { BulkEditStore } from "./bulkedit.store";
 
 /** An item leaving the collection it is shown in, for a target the user picks. */
 export type ResourceMoveRequest = {
-  item: { id: IRecordId; label?: string; avatar?: unknown };
+  item: { id: IRecordId };
   collectionId: IRecordId;
 };
 
