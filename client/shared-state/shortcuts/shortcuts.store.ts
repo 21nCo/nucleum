@@ -1,3 +1,4 @@
+import { KV_RESOURCE_NAME, kvId } from "@datafn/client";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { get, writable } from "svelte/store";
 import type {
@@ -10,20 +11,107 @@ import context from "@nucleum/client/runtime/context.store";
 import { OperatingSystem } from "@nucleum/client/runtime/context.type";
 import { requireShortcutHost } from "./shortcut-host";
 import { replacer } from "@21n/shared-utils/json.utils";
+import { compareObjects } from "@21n/shared-utils/obj.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import type { OptimisticKvEntries } from "@nucleum/datafn/optimisticKv.type";
+import {
+  acknowledgeOptimisticKvEntries,
+  addOptimisticKvEntries,
+  applyOptimisticKvEntries,
+  removeOptimisticKvEntries
+} from "@nucleum/datafn/optimisticKv.utils";
 import { notifyElementShortcutsChanged } from "@21n/ui/hosts/shortcut-host";
 import { isSingleKeyShortcutBlocked } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 
-const keyboardShortcutsSignal = datafn.kv.signal<IKeyboardShortcutsStore>(
-  Resource.keyboardShortcuts,
-  { defaultValue: {} }
+const keyboardShortcutsSignal = datafn.table(KV_RESOURCE_NAME).signal(
+  {
+    resource: KV_RESOURCE_NAME,
+    version: 1,
+    filters: { id: { eq: kvId(Resource.keyboardShortcuts) } },
+    select: ["id", "value"]
+  },
+  { disableOptimistic: true }
 );
 const keyboardShortcutsLocal = writable<IKeyboardShortcutsStore>({});
+let pendingShortcuts: OptimisticKvEntries = new Map();
+let shortcutNamespace = datafn.currentNamespace?.();
+let savedShortcuts: IKeyboardShortcutsStore = {};
+let lastPersistedShortcuts: IKeyboardShortcutsStore = savedShortcuts;
+let reconciliationRevision = 0;
 
-keyboardShortcutsSignal.subscribe((value) => {
-  keyboardShortcutsLocal.set(value ?? {});
+function scopePendingShortcuts() {
+  const namespace = datafn.currentNamespace?.();
+  if (namespace === shortcutNamespace) return;
+  shortcutNamespace = namespace;
+  pendingShortcuts = new Map();
+  lastPersistedShortcuts = savedShortcuts = {};
+}
+
+function refreshShortcuts() {
+  keyboardShortcutsLocal.set(
+    applyOptimisticKvEntries(savedShortcuts, pendingShortcuts)
+  );
   notifyElementShortcutsChanged();
+}
+
+/** Applies a DataFn value while keeping writes it has yet to acknowledge. */
+function applyShortcutSnapshot(value: IKeyboardShortcutsStore) {
+  scopePendingShortcuts();
+  reconciliationRevision++;
+  acknowledgeOptimisticKvEntries(pendingShortcuts, value);
+  lastPersistedShortcuts = savedShortcuts = value;
+  refreshShortcuts();
+}
+
+keyboardShortcutsSignal.subscribe((records) => {
+  applyShortcutSnapshot((records?.[0]?.value as IKeyboardShortcutsStore) ?? {});
 });
+
+/** Reads back a completed write, preserving intervening bindings until confirmed. */
+async function reconcileShortcutSave(
+  pending: OptimisticKvEntries,
+  changes: Partial<IKeyboardShortcutsStore>,
+  interveningActions: string[]
+) {
+  const revision = ++reconciliationRevision;
+  try {
+    const persisted = await datafn.kv.get<IKeyboardShortcutsStore>(
+      Resource.keyboardShortcuts
+    );
+    scopePendingShortcuts();
+    if (pending !== pendingShortcuts || revision !== reconciliationRevision)
+      return;
+    const next = { ...persisted };
+    for (const action of interveningActions) {
+      if (compareObjects(next[action], changes[action])) continue;
+      if (action in savedShortcuts) next[action] = savedShortcuts[action];
+      else delete next[action];
+    }
+    lastPersistedShortcuts = savedShortcuts = next;
+    refreshShortcuts();
+  } catch {
+    logger.error("Could not read saved keyboard shortcuts");
+  }
+}
+
+/** Retires the successful token and any earlier drafts for each affected action. */
+function retireSavedShortcuts(
+  pending: OptimisticKvEntries,
+  tokens: Map<string, symbol>
+) {
+  const unacknowledged: string[] = [];
+  for (const [action, token] of tokens) {
+    const entries = pending.get(action);
+    if (!entries) continue;
+    const index = entries.findIndex((entry) => entry.token === token);
+    if (index < 0) continue;
+    const remaining = entries.slice(index + 1);
+    if (remaining.length) pending.set(action, remaining);
+    else pending.delete(action);
+    unacknowledged.push(action);
+  }
+  return unacknowledged;
+}
 
 export const keyboardShortcuts = {
   subscribe: keyboardShortcutsLocal.subscribe,
@@ -35,15 +123,49 @@ export const keyboardShortcuts = {
   },
 
   loader(data: IKeyboardShortcutsStore) {
-    keyboardShortcutsLocal.set(data);
+    pendingShortcuts = new Map();
+    applyShortcutSnapshot(data);
     return datafn.kv.set(Resource.keyboardShortcuts, data);
   },
 
-  modify(n: Partial<IKeyboardShortcutsStore>) {
-    keyboardShortcutsLocal.update(
-      (current) => ({ ...current, ...n }) as IKeyboardShortcutsStore
-    );
-    return datafn.kv.merge(Resource.keyboardShortcuts, n);
+  async modify(n: Partial<IKeyboardShortcutsStore>) {
+    scopePendingShortcuts();
+    const pending = pendingShortcuts;
+    const persistedAtStart = lastPersistedShortcuts;
+    const tokens = addOptimisticKvEntries(pending, n);
+    refreshShortcuts();
+    let saved = false;
+    try {
+      const result = await datafn.kv.merge(Resource.keyboardShortcuts, n);
+      saved = result?.ok === true;
+      return result;
+    } finally {
+      scopePendingShortcuts();
+      if (pending === pendingShortcuts) {
+        if (!saved) {
+          removeOptimisticKvEntries(pending, tokens);
+          refreshShortcuts();
+        } else {
+          const unacknowledged = retireSavedShortcuts(pending, tokens);
+          const interveningActions: string[] = [];
+          const next = { ...savedShortcuts };
+          for (const action of unacknowledged) {
+            if (
+              !compareObjects(persistedAtStart[action], lastPersistedShortcuts[action])
+            ) {
+              interveningActions.push(action);
+            } else {
+              const shortcut = n[action];
+              if (shortcut !== undefined) next[action] = shortcut;
+            }
+          }
+          savedShortcuts = next;
+          refreshShortcuts();
+          if (unacknowledged.length)
+            await reconcileShortcutSave(pending, n, interveningActions);
+        }
+      }
+    }
   },
 
   fetchKeyMap(): (IKeyboardShortcut & { action: string })[] {
