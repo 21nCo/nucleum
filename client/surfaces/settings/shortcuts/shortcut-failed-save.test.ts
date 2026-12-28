@@ -1,34 +1,50 @@
+import {
+  createDatafnClient,
+  KV_RESOURCE_NAME,
+  kvId,
+  MemoryStorageAdapter,
+  type DatafnClient
+} from "@datafn/client";
 import { fireEvent, render, screen } from "@testing-library/svelte";
+import { flushSync } from "svelte";
 import { writable } from "svelte/store";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { elementShortcutState } from "@21n/ui/hosts/shortcut-host";
 import type { IKeyboardShortcutsStore } from "@21n/ui/elements/keyboard/shortcut.type";
 import { Resource } from "@nucleum/datafn/resource.enum";
+import { nucleumDatafnSchema } from "@nucleum/schema/datafn";
 import { Embed, OperatingSystem } from "@nucleum/client/runtime/context.type";
 import { configureShortcutHost } from "@nucleum/shared-state/shortcuts/shortcut-host";
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import ShortcutSettings from "./ShortcutSettings.svelte";
 
-const { currentNamespace, merge, read, snapshots } = await vi.hoisted(
-  async () => {
+type NucleumClient = DatafnClient<typeof nucleumDatafnSchema>;
+type KvRecord = { id: string; value: IKeyboardShortcutsStore };
+
+const { currentNamespace, merge, read, records, set, signalRequests } =
+  await vi.hoisted(async () => {
     const { writable } = await import("svelte/store");
+    const records = writable<KvRecord[]>([]);
     return {
       currentNamespace: vi.fn(),
       merge: vi.fn(),
       read: vi.fn(),
-      snapshots: writable<IKeyboardShortcutsStore>({})
+      records,
+      set: vi.fn(),
+      signalRequests: [] as unknown[][]
     };
-  }
-);
+  });
 
 vi.mock("@nucleum/datafn/datafn.store", () => ({
   datafn: {
     currentNamespace,
-    kv: {
-      get: read,
-      signal: () => snapshots,
-      merge,
-      set: vi.fn().mockResolvedValue({ ok: true })
-    }
+    table: (name: string) => ({
+      signal: (query: unknown, options: unknown) => {
+        signalRequests.push([name, query, options]);
+        return records;
+      }
+    }),
+    kv: { get: read, merge, set }
   }
 }));
 vi.mock("@nucleum/client/runtime/context.store", () => ({
@@ -49,11 +65,62 @@ beforeEach(() => {
   currentNamespace.mockReset().mockReturnValue("test-account");
   merge.mockReset();
   read.mockReset();
+  set.mockReset().mockResolvedValue({ ok: true });
+  records.set([]);
   configureShortcutHost({
     defaults: { library: { key: "l" } },
     configurableActions: () => ["library"]
   });
 });
+
+/** Delivers the complete saved record, as the KV table signal does. */
+function emitSnapshot(value: IKeyboardShortcutsStore) {
+  records.set([{ id: kvId(Resource.keyboardShortcuts), value }]);
+}
+
+/** Connects the store to a DataFn client through the signal the store asked for. */
+async function connectDatafnClient(saved: IKeyboardShortcutsStore) {
+  const client = createDatafnClient({
+    schema: nucleumDatafnSchema,
+    clientId: "test-device",
+    namespace: "test-account",
+    storage: new MemoryStorageAdapter(),
+    sync: { mode: "local-only" }
+  });
+  read.mockImplementation((key: string) => client.kv.get(key));
+  set.mockImplementation((key: string, value: unknown) =>
+    client.kv.set(key, value)
+  );
+  merge.mockImplementation((key: string, value: Record<string, unknown>) =>
+    client.kv.merge(key, value)
+  );
+  await keyboardShortcuts.loader(saved);
+
+  const [name, query, options] = signalRequests[0] as [
+    Parameters<NucleumClient["table"]>[0],
+    ...Parameters<ReturnType<NucleumClient["table"]>["signal"]>
+  ];
+  const signal = client.table(name).signal(query, options);
+  const received = vi.fn();
+  const unsubscribe = signal.subscribe((value) => {
+    received(value);
+    records.set((value ?? []) as KvRecord[]);
+  });
+  onTestFinished(() => {
+    unsubscribe();
+    signal.dispose();
+  });
+  await vi.waitFor(() => expect(received).toHaveBeenCalled());
+  received.mockClear();
+  return { client, received };
+}
+
+function configureTwoShortcuts() {
+  configureShortcutHost({
+    defaults: { library: { key: "l" }, search: { key: "s" } },
+    configurableActions: () => ["library", "search"]
+  });
+}
 
 function expectActiveShortcut(key: string, inactiveKey: string) {
   const resolve = (key: string) =>
@@ -183,37 +250,66 @@ it("updates the binding when Settings reopened before the save failed", async ()
   expectActiveShortcut("l", "k");
 });
 
-it("keeps an unrelated saved binding while the KV merge signal is partial", async () => {
-  const write = deferWrite();
-  const refresh = deferWrite<IKeyboardShortcutsStore>();
+it("keeps an unrelated saved binding while another one is saved", async () => {
+  configureTwoShortcuts();
   const library = { key: "j" };
   const search = { key: "k" };
-  merge.mockReturnValueOnce(write.promise);
-  read.mockReturnValueOnce(refresh.promise);
-  configureShortcutHost({
-    defaults: { library: { key: "l" }, search: { key: "s" } },
-    configurableActions: () => ["library", "search"]
+  const { client, received } = await connectDatafnClient({
+    library,
+    search: { key: "h" }
   });
-  await keyboardShortcuts.loader({ library, search: { key: "h" } });
   render(ShortcutSettings);
+  const seen = new Set<string>();
+  const stopWatching = elementShortcutState.subscribe(() => {
+    flushSync();
+    const trigger = screen.getByRole("button", {
+      name: /^Record shortcut for Library/
+    });
+    const field = screen.getByLabelText<HTMLInputElement>("Shortcut for Library");
+    seen.add(
+      [
+        keyboardShortcuts.resolveShortcutForAction("library")?.key,
+        field.value,
+        trigger.getAttribute("aria-label")
+      ].join(" | ")
+    );
+  });
+  onTestFinished(stopWatching);
 
-  const saving = keyboardShortcuts.saveShortcut("search", search);
-  snapshots.set({ search });
-  write.resolve({ ok: true });
-  await saving;
+  await keyboardShortcuts.saveShortcut("search", search);
+  await vi.waitFor(() => expect(received).toHaveBeenCalled());
 
-  expectDisplayedShortcut("j");
-  expectActiveShortcut("j", "l");
   expect(
-    screen.getByRole("button", { name: "Record shortcut for Search, K" })
+    await screen.findByRole("button", { name: "Record shortcut for Search, K" })
   ).toBeTruthy();
-  expect(keyboardShortcuts.resolveShortcutForAction("search")?.key).toBe("k");
+  expect(keyboardShortcuts.get()).toEqual({ library, search });
+  expect(await client.kv.get(Resource.keyboardShortcuts)).toEqual({
+    library,
+    search
+  });
+  expect([...seen]).toEqual(["j | J | Record shortcut for Library, J"]);
+});
 
-  snapshots.set({ library: { key: "n" }, search });
-  refresh.resolve({ library, search });
-  await refresh.promise;
-  await vi.waitFor(() => expectDisplayedShortcut("n"));
-  expectActiveShortcut("n", "j");
+it("returns a binding removed from the saved record to its default", async () => {
+  configureTwoShortcuts();
+  const search = { key: "k" };
+  const { client } = await connectDatafnClient({
+    library: { key: "j" },
+    search
+  });
+  render(ShortcutSettings);
+  expectDisplayedShortcut("j");
+
+  await client.table(KV_RESOURCE_NAME).mutate({
+    operation: "replace",
+    id: kvId(Resource.keyboardShortcuts),
+    record: { value: { search } }
+  });
+
+  await screen.findByRole("button", { name: "Record shortcut for Library, L" });
+  expectDisplayedShortcut("l");
+  expectActiveShortcut("l", "j");
+  expect(keyboardShortcuts.get()).toEqual({ search });
 });
 
 it("keeps a pending binding through snapshots and rolls it back to the acknowledged write", async () => {
@@ -225,12 +321,12 @@ it("keeps a pending binding through snapshots and rolls it back to the acknowled
   const secondSave = keyboardShortcuts.saveShortcut("library", { key: "k" });
 
   const search = { key: "s" };
-  snapshots.set({ search });
+  emitSnapshot({ search });
   expectActiveShortcut("k", "j");
   expect(keyboardShortcuts.get().search).toEqual(search);
 
   const library = { key: "j" };
-  snapshots.set({ library, search });
+  emitSnapshot({ library, search });
   first.resolve({ ok: true });
   await firstSave;
   expectActiveShortcut("k", "j");
@@ -238,9 +334,8 @@ it("keeps a pending binding through snapshots and rolls it back to the acknowled
   second.resolve({ ok: false });
   await secondSave;
   expectActiveShortcut("j", "k");
-  read.mockResolvedValueOnce({ search });
-  snapshots.set({ search });
-  await vi.waitFor(() => expectActiveShortcut("l", "j"));
+  emitSnapshot({ search });
+  expectActiveShortcut("l", "j");
 });
 
 it("preserves the draft when the window loses focus", async () => {
@@ -267,7 +362,7 @@ it("shows a newer binding when DataFn skips the completed write's snapshot", asy
 
   await keyboardShortcuts.saveShortcut("library", { key: "j" });
   expectActiveShortcut("j", "l");
-  snapshots.set({ library: { key: "k" } });
+  emitSnapshot({ library: { key: "k" } });
   expectActiveShortcut("k", "j");
 
   settings.unmount();
@@ -286,7 +381,7 @@ it("preserves a newer snapshot and a pending write while a completed save is rea
   const completed = keyboardShortcuts.saveShortcut("library", { key: "j" });
   await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
 
-  snapshots.set({ library: { key: "m" } });
+  emitSnapshot({ library: { key: "m" } });
   expectActiveShortcut("m", "j");
   const pending = keyboardShortcuts.saveShortcut("library", { key: "k" });
   reading.resolve({ library: { key: "j" } });
@@ -344,7 +439,7 @@ it.each(["failed", "unconfirmed", "confirmed"] as const)(
     render(ShortcutSettings);
 
     const saving = keyboardShortcuts.modify(newBinding);
-    snapshots.set(snapshot);
+    emitSnapshot(snapshot);
     expectActiveShortcut("k", "m");
     write.resolve({ ok: true });
     await saving;
@@ -373,7 +468,7 @@ it.each([{ ok: true }, { ok: false }])(
     expectActiveShortcut("k", "j");
 
     currentNamespace.mockReturnValue("test-guest");
-    snapshots.set({ library: { key: "m" } });
+    emitSnapshot({ library: { key: "m" } });
     expectActiveShortcut("m", "k");
 
     const nextSave = keyboardShortcuts.saveShortcut("library", { key: "n" });

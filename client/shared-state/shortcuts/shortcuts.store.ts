@@ -1,3 +1,4 @@
+import { KV_RESOURCE_NAME, kvId } from "@datafn/client";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { get, writable } from "svelte/store";
 import type {
@@ -22,8 +23,14 @@ import {
 import { notifyElementShortcutsChanged } from "@21n/ui/hosts/shortcut-host";
 import { isSingleKeyShortcutBlocked } from "@nucleum/shared-state/preferences/single-key-shortcuts";
 
-const keyboardShortcutsSignal = datafn.kv.signal<IKeyboardShortcutsStore>(
-  Resource.keyboardShortcuts
+const keyboardShortcutsSignal = datafn.table(KV_RESOURCE_NAME).signal(
+  {
+    resource: KV_RESOURCE_NAME,
+    version: 1,
+    filters: { id: { eq: kvId(Resource.keyboardShortcuts) } },
+    select: ["id", "value"]
+  },
+  { disableOptimistic: true }
 );
 const keyboardShortcutsLocal = writable<IKeyboardShortcutsStore>({});
 let pendingShortcuts: OptimisticKvEntries = new Map();
@@ -48,50 +55,16 @@ function refreshShortcuts() {
 }
 
 /** Applies a DataFn value while keeping writes it has yet to acknowledge. */
-function applyShortcutSnapshot(
-  value: IKeyboardShortcutsStore,
-  mayBePartial = false
-) {
+function applyShortcutSnapshot(value: IKeyboardShortcutsStore) {
   scopePendingShortcuts();
   reconciliationRevision++;
   acknowledgeOptimisticKvEntries(pendingShortcuts, value);
-  lastPersistedShortcuts = mayBePartial
-    ? { ...lastPersistedShortcuts, ...value }
-    : value;
-  savedShortcuts = mayBePartial ? { ...savedShortcuts, ...value } : value;
+  lastPersistedShortcuts = savedShortcuts = value;
   refreshShortcuts();
 }
 
-/** DataFn can emit just the changed bindings before refreshing the KV record. */
-async function receiveShortcutSignal(value: IKeyboardShortcutsStore | null) {
-  scopePendingShortcuts();
-  const mayBePartial =
-    value != null &&
-    Object.keys(savedShortcuts).some((action) => !Object.hasOwn(value, action));
-  applyShortcutSnapshot(value ?? {}, mayBePartial);
-  if (!mayBePartial) return;
-
-  const pending = pendingShortcuts;
-  const revision = reconciliationRevision;
-  try {
-    const persisted = await datafn.kv.get<IKeyboardShortcutsStore>(
-      Resource.keyboardShortcuts
-    );
-    scopePendingShortcuts();
-    if (
-      persisted &&
-      pending === pendingShortcuts &&
-      revision === reconciliationRevision
-    ) {
-      applyShortcutSnapshot(persisted);
-    }
-  } catch {
-    logger.error("Could not confirm the keyboard shortcut snapshot");
-  }
-}
-
-keyboardShortcutsSignal.subscribe((value) => {
-  void receiveShortcutSignal(value);
+keyboardShortcutsSignal.subscribe((records) => {
+  applyShortcutSnapshot((records?.[0]?.value as IKeyboardShortcutsStore) ?? {});
 });
 
 /** Reads back a completed write, preserving intervening bindings until confirmed. */
