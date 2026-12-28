@@ -180,6 +180,7 @@ describe("Reopening a Capture draft with files", () => {
       method: CaptureMethod.MARKDOWN
     },
     { label: "", headingBody: "", method: CaptureMethod.UPLOAD },
+    { label: "", headingBody: "Old pasted heading", method: CaptureMethod.UPLOAD },
     { label: "", headingBody: undefined, method: CaptureMethod.UPLOAD },
     { label: "&nbsp;", headingBody: "", method: CaptureMethod.UPLOAD }
   ])("reopens a heading-only draft in $method for label $label and body $headingBody", async ({

@@ -492,11 +492,11 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     );
     const blocks = body && "blocks" in body ? body.blocks : [];
     const block = blocks?.length === 1 ? blocks[0] : undefined;
+    const headingText = block?.label ?? block?.body ?? "";
     const emptyText = block && block.contentType === NodeType.SIMPLE_TEXT && block.body === "";
     const emptyHeading = block && headingNodeTypes.includes(block.contentType) &&
-      !block.body && !headingTextFromHtml(block.label ?? "").trim();
-    const offerFiles =
-      (blocks?.length === 0 || emptyText || emptyHeading) &&
+      typeof headingText === "string" && !headingTextFromHtml(headingText).trim();
+    const offerFiles = (blocks?.length === 0 || emptyText || emptyHeading) &&
       loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
       !this.resolveEmbedRecordingHold();
     this.update((store) => {
