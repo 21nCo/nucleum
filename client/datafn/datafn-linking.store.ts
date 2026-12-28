@@ -31,7 +31,8 @@ export async function withAccountLock<T>(name: string, task: () => Promise<T>): 
   const key = `${name}:${datafn.currentNamespace() ?? ""}`;
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks?.request) return await locks.request(key, task);
-  const run = (localLocks.get(key) ?? Promise.resolve()).then(task);
+  const pending = localLocks.get(key);
+  const run = pending ? pending.then(task) : task();
   const tail = run.catch(() => undefined);
   localLocks.set(key, tail);
   try {
