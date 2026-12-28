@@ -2,6 +2,8 @@ import { createRouter, type Route, type RouteContext, type Router } from '@super
 import { DatafnExecutorError, type DatafnExecutor, type SearchProvider } from '@datafn/server';
 import { kvId, stripNullsForNonNullableFields, type DatafnResourceSchema } from '@datafn/core';
 import { AuthFnError, type AuthFnSession } from 'authfn';
+import type { OAuthAccessTokenInfo } from '@authfn/oauth-provider';
+import { readBearerToken } from '@mcpfn/auth';
 import type { ConditionalKVStoreAdapter } from '@superfunctions/db';
 import { createRequestIdempotency, type IdempotencyRecord, type IdempotencyStore } from '@apifn/core';
 import { nucleumDatafnSchema } from '@nucleum/schema/datafn';
@@ -28,6 +30,7 @@ import {
   type AppScopeWhere
 } from '../datafn/app-scopes.js';
 import { resolveAccountUserNamespace } from '../datafn/namespace.js';
+import { appOAuthResource } from '../oauth/provider.js';
 import { MAX_BODY_BYTES } from './limits.js';
 import { ApiProblem, parameterProblem, problemSchema, validationProblem } from './problem.js';
 import {
@@ -61,6 +64,7 @@ export interface StartingTransaction extends StoredTransaction {
 /** What a router needs to serve requests. Without it the router only describes the API. */
 export interface InterfaceApiServices {
   authenticate(request: Request): Promise<AuthFnSession | null> | AuthFnSession | null;
+  verifyOAuthAccess?(token: string, resource: string): Promise<OAuthAccessTokenInfo | null>;
   getSyncServer(): Promise<SyncServer>;
   regionId?: string;
   /**
@@ -517,55 +521,108 @@ function serve(
   };
 }
 
+type ScopedSession = Extract<AuthFnSession, { type: 'api-key' }>;
+
+const oauthWrites = new WeakMap<Request, {
+  reauthorize(): Promise<ScopedSession>;
+  failure?: { cause: unknown };
+}>();
+
+/** Reauthorizes an OAuth write for this exact in-process request object, if registered. */
+export function authorizedAppOAuthWrite(request: Request): Promise<ScopedSession> | undefined {
+  const write = oauthWrites.get(request);
+  return write?.reauthorize().catch((error: unknown) => {
+    write.failure = { cause: error };
+    throw error;
+  });
+}
+
 function grantCovers(grant: AppGrant, app: InterfaceApp): boolean {
   return grant === 'all' || (app !== 'nucleum' && grant.has(app));
 }
 
-/** A personal access token that holds an app's scope, as `authenticateAppToken` accepts it. */
+/** A bearer identity with the scoped API-key session shape DataFn expects in-process. */
 export interface AppToken {
-  session: AuthFnSession;
-  /** The request authfn saw: the caller's headers without cookies. */
+  kind: 'api-key' | 'oauth';
+  clientId: string;
+  session: ScopedSession;
   tokenRequest: Request;
-  /** The app's scopes the token holds: its read scope, and its write scope when granted. */
-  scopes: string[];
 }
 
-/**
- * Authenticates the bearer token alone (cookies are dropped, so a browser
- * session never authorizes a call), accepts only a personal access token and
- * checks it holds this app's scope for the access. Throws the API's 401 or
- * 403 problem otherwise; any other failure is left to `toProblem`.
- */
-export async function authenticateAppToken(
+/** Reads the bearer credential used by the public interfaces. */
+export function requireAppBearer(app: InterfaceApp, request: Request): string {
+  const bearer = readBearerToken(request);
+  if (!bearer) throw unauthenticatedAppToken(app, 'Send a personal access token as a Bearer token.');
+  return bearer;
+}
+
+/** Resolves a user-owned PAT or a live OAuth access token for this app. */
+export async function resolveAppToken(
   app: InterfaceApp,
-  access: Access,
+  bearer: string,
   request: Request,
-  services: Pick<InterfaceApiServices, 'authenticate'>
+  services: Pick<InterfaceApiServices, 'authenticate' | 'verifyOAuthAccess'>
 ): Promise<AppToken> {
-  const challenge = { 'www-authenticate': `Bearer realm="${app}"` };
-  if (!/^bearer\s+\S+$/i.test(request.headers.get('authorization')?.trim() ?? '')) {
-    throw new ApiProblem(401, 'unauthenticated', 'Send a personal access token as a Bearer token.', {}, challenge);
-  }
   const headers = new Headers(request.headers);
   headers.delete('cookie');
-  const tokenRequest = new Request(request.url, { method: request.method, headers });
+  const tokenRequest = new Request(request.url, { method: request.method, headers, signal: request.signal });
   let session: AuthFnSession | null;
   try {
     session = await services.authenticate(tokenRequest);
   } catch (error) {
-    if (error instanceof AuthFnError && error.status === 401) {
-      throw new ApiProblem(401, 'unauthenticated', error.message, {}, challenge);
-    }
+    if (error instanceof AuthFnError && error.status === 401) throw unauthenticatedAppToken(app, error.message);
     throw error;
   }
-  if (!session || session.actorType !== 'user') {
-    throw new ApiProblem(401, 'unauthenticated', 'The token is not valid.', {}, challenge);
+  if (session?.actorType === 'user') {
+    if (session.type === 'api-key') return { kind: 'api-key', clientId: session.id, session, tokenRequest };
+    throw unauthenticatedAppToken(app, 'Send a personal access token, not a session token.');
   }
-  // Only a personal access token (a user's API key) may call; an interactive
-  // session token carries every scope and is meant for the apps themselves.
-  if (session.type !== 'api-key') {
-    throw new ApiProblem(401, 'unauthenticated', 'Send a personal access token, not a session token.', {}, challenge);
-  }
+  return resolveAppOAuthToken(app, bearer, tokenRequest, services);
+}
+
+async function resolveAppOAuthToken(
+  app: InterfaceApp,
+  bearer: string,
+  tokenRequest: Request,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<AppToken> {
+  const oauth = await services.verifyOAuthAccess?.(bearer, appOAuthResource(app));
+  if (!oauth || !(oauth.expiresAt.getTime() > Date.now())) throw unauthenticatedAppToken(app);
+  const subject = { actorType: 'user', actorId: oauth.userId } as const;
+  return {
+    kind: 'oauth',
+    clientId: oauth.clientId,
+    tokenRequest,
+    session: {
+      ...subject,
+      subject,
+      id: oauth.tokenId,
+      type: 'api-key',
+      credential: { type: 'api-key', id: oauth.tokenId },
+      methods: [],
+      resourceIds: [],
+      scopes: oauth.scopes,
+      expiresAt: oauth.expiresAt
+    }
+  };
+}
+
+/** Resolves fresh app scopes for a previously authenticated OAuth caller. */
+export async function reauthorizeAppOAuthToken(
+  app: InterfaceApp,
+  access: Access,
+  token: AppToken,
+  services: Pick<InterfaceApiServices, 'verifyOAuthAccess'>
+): Promise<ScopedSession> {
+  const { tokenRequest } = token;
+  const fresh = await resolveAppOAuthToken(app, requireAppBearer(app, tokenRequest), tokenRequest, services);
+  if (fresh.session.id !== token.session.id || fresh.session.actorId !== token.session.actorId ||
+      fresh.clientId !== token.clientId) throw unauthenticatedAppToken(app);
+  return { ...fresh.session, scopes: requireAppScopes(app, access, fresh.session) };
+}
+
+/** Applies the same app scopes and 403 challenge to both public interface transports. */
+export function requireAppScopes(app: InterfaceApp, access: Access, session: Pick<AuthFnSession, 'scopes'>): string[] {
   const grants = resolveAppScopeAccess(session);
   const scopes = interfaceContract[app].scopes;
   const needed = access === 'read' ? [scopes.read] : [scopes.read, scopes.write];
@@ -574,11 +631,29 @@ export async function authenticateAppToken(
       'www-authenticate': `Bearer realm="${app}", error="insufficient_scope", scope="${needed.join(' ')}"`
     });
   }
-  return {
-    session,
-    tokenRequest,
-    scopes: grantCovers(grants.write, app) ? [scopes.read, scopes.write] : [scopes.read]
-  };
+  return grantCovers(grants.write, app) ? [scopes.read, scopes.write] : [scopes.read];
+}
+
+/** Authenticates a bearer token for this app and requires the requested REST access. */
+export async function authenticateAppToken(
+  app: InterfaceApp,
+  access: Access,
+  request: Request,
+  services: Pick<InterfaceApiServices, 'authenticate' | 'verifyOAuthAccess'>
+) {
+  const token = await resolveAppToken(app, requireAppBearer(app, request), request, services);
+  const scopes = requireAppScopes(app, access, token.session);
+  if (token.kind === 'oauth' && access === 'write') {
+    oauthWrites.set(token.tokenRequest, {
+      reauthorize: () => reauthorizeAppOAuthToken(app, access, token, services)
+    });
+  }
+  return { ...token, scopes };
+}
+
+/** Preserves the interface's 401 response and bearer challenge. */
+export function unauthenticatedAppToken(app: InterfaceApp, detail = 'The token is not valid.'): ApiProblem {
+  return new ApiProblem(401, 'unauthenticated', detail, {}, { 'www-authenticate': `Bearer realm="${app}"` });
 }
 
 /** Authenticates the caller as `authenticateAppToken` does and narrows its session to this app's scopes for DataFn. */
@@ -1750,7 +1825,8 @@ async function mutate(app: InterfaceApp, caller: Caller, payload: Row): Promise<
  * the transact call would load every row of the resource (DataFn pushes no
  * filter down there). A failed mutation comes back as the failed step's
  * result; other failures, a failed readback included (it rolls the write
- * back), come back as problems.
+ * back), come back as problems. DataFn sees a denied authorization when a
+ * token is refused. The original OAuth problem carries the bearer challenge.
  *
  * With `holds`, the mutations are a set that commits only whole: the check
  * also rolls the write back, and it throws `RecordSetRejected`, unless every
@@ -1837,7 +1913,8 @@ async function mutateAll(
           };
           return { ok: false, results: [failed] } satisfies TransactResult;
         }
-        throw error;
+        const failure = oauthWrites.get(caller.context.request)?.failure;
+        throw failure ? failure.cause : error;
       }
     }, begin), 'write', caller.services);
   } catch (error) {

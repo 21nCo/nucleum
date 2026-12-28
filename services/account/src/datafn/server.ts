@@ -51,6 +51,8 @@ export interface SyncContext {
   session: AuthFnSession | null;
   publicLink: DatafnPublicLinkPrincipal | null;
   regionId?: string;
+  /** Rechecks a trusted in-process caller when DataFn authorizes its query. */
+  authorizeQuery?: () => Promise<boolean>;
   /**
    * The request presented a credential AuthFn refused (a revoked, expired or
    * malformed bearer token). It runs unauthenticated and its denial is
@@ -276,6 +278,7 @@ export async function createSyncServer(
         const authorization = apiKey
           ? appKvAuthorization(access, action, payload, nucleumDatafnSchema)
           : true;
+        if (authorization && action === 'query' && ctx.authorizeQuery && !(await ctx.authorizeQuery())) return false;
         if (!authorization || !MUTATING_DATAFN_ACTIONS.has(action)) return authorization;
         if (!isForSignedInAccount(ctx)) return false;
         if (!(await authorizeMutationRequest(input.auth, ctx.request))) return false;

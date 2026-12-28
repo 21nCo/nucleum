@@ -23,14 +23,8 @@ import { nucleusWidgetTokenTables } from './src/plugins/widget-token.schema.ts';
  * tables here; the widget-token tables are declared through AuthFn's
  * schema-only plugin. Codegen uses the runtime AuthFn pins so that generation
  * and the service use the same plugin schemas.
- *
- * `includeSchemaOnly` adds the plugins whose tables ship before the service
- * registers them: the OAuth provider, until TIDY-588 switches it on and moves
- * it into the plain list and `createAccountAuthPlugins`.
- *
- * @param {{ includeSchemaOnly?: boolean }} [options]
  */
-export function accountAuthfnV3Plugins({ includeSchemaOnly = false } = {}) {
+export function accountAuthfnV3Plugins() {
   return authFnPlugins(
     authFnPasswordPlugin(),
     authFnEmailOtpPlugin(),
@@ -42,20 +36,20 @@ export function accountAuthfnV3Plugins({ includeSchemaOnly = false } = {}) {
     authFnNativeHandoffPlugin(),
     { name: 'nucleusLifecycle' },
     authFnSchemaPlugin({ name: 'nucleusWidgetTokens', schema: nucleusWidgetTokenTables }),
-    ...(includeSchemaOnly ? [authFnOAuthProviderPlugin()] : [])
+    authFnOAuthProviderPlugin()
   );
 }
 
 /**
  * AuthFn schema source for `superfunctions generate-schema --library authfn`:
- * AuthFn `getSchema()` for the account plugin set, its schema-only plugins
- * included, with the account `nucleus_account` table prefix. AuthFn tables live
+ * AuthFn `getSchema()` for the account plugin set with the account
+ * `nucleus_account` table prefix. AuthFn tables live
  * in the regional account database (`DATABASE_URL`). `authfn()` is side-effect
  * free: it declares the app for codegen and builds no server.
  */
 export const authfnSchemaSource = authfn({
   namespace: ACCOUNT_AUTH_NAMESPACE,
-  plugins: accountAuthfnV3Plugins({ includeSchemaOnly: true })
+  plugins: accountAuthfnV3Plugins()
 });
 
 /**
