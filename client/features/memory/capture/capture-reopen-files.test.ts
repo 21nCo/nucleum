@@ -191,7 +191,7 @@ describe("Reopening a Capture draft with files", () => {
     await pickPdfs(container, ["one.pdf"]);
     await waitFor(() => expect(shownErrors()).toHaveLength(1));
 
-    const body: NonNullable<ICapture["body"]> = {
+    const body = {
       blocks: [
         {
           id: generateResourceId(Resource.node),
@@ -200,7 +200,7 @@ describe("Reopening a Capture draft with files", () => {
           label
         }
       ]
-    };
+    } as NonNullable<ICapture["body"]>;
     await captureStore.modify({ body, label: null });
     const draft = (await datafn.capture.select(captureStore.id)) as ICapture;
     captureStore.load(draft);
@@ -217,7 +217,7 @@ describe("Reopening a Capture draft with files", () => {
     { blockType: NodeType.DIVIDER, method: CaptureMethod.MARKDOWN },
     { blockType: NodeType.DOUBLE_DIVIDER, method: CaptureMethod.MARKDOWN },
     { blockType: NodeType.SIMPLE_TEXT, method: CaptureMethod.UPLOAD }
-  ])("reopens a draft with a refused file and a blank $blockType block in $method", async ({
+  ] as const)("reopens a draft with a refused file and a blank $blockType block in $method", async ({
     blockType,
     method
   }) => {
