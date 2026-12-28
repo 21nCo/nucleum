@@ -148,7 +148,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("carries the account with several changes only when the page list is among them", async () => {
+it("carries the account with several changes", async () => {
   await connect(false);
   const change = (id: string, value: object, mutationId: string) => ({
     resource: "kv", version: 1, operation: "merge", id, record: { value }, clientId: "batch-device", mutationId
@@ -160,7 +160,7 @@ it("carries the account with several changes only when the page list is among th
   await datafn.mutate([change(TRAILS_ID, {}, "several-3"), change(LIST_ID, list, "several-4")]);
 
   expect(batches).toMatchObject([
-    { ids: [TRAILS_ID, "kv:other"], account: null, status: 200 },
+    { ids: [TRAILS_ID, "kv:other"], account: "user:first", status: 200 },
     { ids: [TRAILS_ID, LIST_ID], account: "user:first", status: 200 }
   ]);
   expect((await stored("kv", LIST_ID)).value).toEqual(list);
@@ -170,7 +170,7 @@ describe("a batch with offline storage on", () => {
   it.each([
     { name: "plain", isEncrypted: false },
     { name: "encrypted", isEncrypted: true }
-  ])("carries the account of its connection only with the page list: $name", async ({ isEncrypted }) => {
+  ])("carries the account of its connection with every save: $name", async ({ isEncrypted }) => {
     if (isEncrypted) await createDatafnE2eeSetup(passphrase, "user:first");
     await connect();
     await saveNote(`about ${LIST_ID}`);
@@ -181,8 +181,8 @@ describe("a batch with offline storage on", () => {
     await vi.waitFor(() => expect(sentWith(LIST_ID)).toHaveLength(1));
 
     expect(batches.map(({ ids, account, status }) => ({ ids, account, status }))).toEqual([
-      { ids: [NOTE_ID], account: null, status: 200 },
-      { ids: [TRAILS_ID], account: null, status: 200 },
+      { ids: [NOTE_ID], account: "user:first", status: 200 },
+      { ids: [TRAILS_ID], account: "user:first", status: 200 },
       { ids: [LIST_ID], account: "user:first", status: 200 }
     ]);
     expect(batches[0].text.includes("about")).toBe(!isEncrypted);
