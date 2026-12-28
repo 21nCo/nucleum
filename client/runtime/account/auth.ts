@@ -10,6 +10,7 @@ import {
 import type { HttpTransportAuthProvider } from "@superfunctions/http";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
+import account from "@nucleum/client/runtime/account/account.store";
 import {
   resolveAccountBaseUrl,
   resolveAccountCookiePrefix
@@ -31,7 +32,21 @@ const authClientsMap: Map<string, NucleumAuthClient> = new Map();
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
 
 /**
- * Returns the regional AuthFn client for `region`. The shared instance is
+ * Returns the region confirmed for the signed-in account. With nobody signed in
+ * or no confirmed region yet, it is the region stored for all tabs, then the
+ * default.
+ */
+export async function resolveAccountRegion(): Promise<string> {
+  return (
+    account.get()?.userInfo?.region ??
+    (await clientStorage.get(ClientStorageKey.REGION)) ??
+    "insouth"
+  );
+}
+
+/**
+ * Returns the regional AuthFn client for `region`, which defaults to the
+ * account's (see `resolveAccountRegion`). The shared instance is
  * re-pointed on every call; `isIsolated` returns a new client pinned to
  * `region` that other callers can't re-point, without replacing the shared one.
  * With `signal`, the new client returned stores no region it resolves once the
@@ -43,10 +58,7 @@ export const authClient = async (params?: {
   isIsolated?: boolean;
   signal?: AbortSignal;
 }): Promise<NucleumAuthClient> => {
-  const region =
-    params?.region ??
-    (await clientStorage.get(ClientStorageKey.REGION)) ??
-    "insouth";
+  const region = params?.region ?? (await resolveAccountRegion());
   const cacheKey = "regional";
   if (
     authClientsMap.has(cacheKey) &&
@@ -89,11 +101,36 @@ function createRegionalAuthClient(
     },
     onRegionChanged: async (event) => {
       if (signal?.aborted) return;
-      await clientStorage.set(ClientStorageKey.REGION, event.toRegionId);
+      await Promise.all([
+        clientStorage.set(ClientStorageKey.REGION, event.toRegionId),
+        moveConfirmedRegion(event)
+      ]);
     }
   });
   client.setCurrentRegionId(region);
   return client;
+}
+
+/**
+ * Moves the signed-in account to the region the service reports for its email,
+ * also in the account kept for the next load. Lookups of other emails, such as
+ * in a sign-in form, leave it as it is.
+ */
+async function moveConfirmedRegion(event: {
+  identifier: string;
+  toRegionId: string;
+}) {
+  const current = account.get()?.userInfo;
+  if (
+    !current?.email ||
+    current.region === event.toRegionId ||
+    normalizeIdentifier(current.email) !== event.identifier
+  ) {
+    return;
+  }
+  const userInfo = { ...current, region: event.toRegionId };
+  account.update((value) => ({ ...value, userInfo }));
+  await clientStorage.set(ClientStorageKey.USER_INFO, userInfo);
 }
 
 export function resolveAuthFnBaseUrl(region: string) {

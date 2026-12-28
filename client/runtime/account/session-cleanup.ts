@@ -4,16 +4,19 @@ import { clientStorage } from "@nucleum/persistence/client-storage";
 import { postDataToParent } from "@nucleum/client/runtime/embed/embed.utils";
 import { EmbedDataMessage } from "@nucleum/client/runtime/embed/embedMessage.enum";
 
-/** Signs out remotely, clears scoped client storage, without choosing application navigation. */
+/**
+ * Signs out remotely in `region`, by default the account's, and clears scoped
+ * client storage, without choosing application navigation.
+ */
 export async function signout(
-  params?: { isPreventDapIdClear?: boolean },
+  params?: { isPreventDapIdClear?: boolean; region?: string },
   ctx?: string
 ) {
   logger.log({ at: "signout", context: ctx, params });
   try {
     const { authClient } = await import("@nucleum/client/runtime/account/auth");
     await (
-      await authClient()
+      await authClient({ region: params?.region })
     ).signOut({
       allSessions: false
     });
