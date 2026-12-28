@@ -10,7 +10,10 @@ import {
 import type { HttpTransportAuthProvider } from "@superfunctions/http";
 import { clientStorage } from "@nucleum/persistence/client-storage";
 import { ClientStorageKey } from "@nucleum/persistence/persistence.type";
-import { resolveStoredUserInformation } from "@nucleum/client/runtime/account/account-storage";
+import {
+  resolveAccountRegion,
+  resolveStoredUserInformation
+} from "@nucleum/client/runtime/account/account-storage";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
   resolveAccountBaseUrl,
@@ -31,19 +34,6 @@ type NucleumAuthClient = AuthFnRegionalClient & AuthFnSocialHandoffClient;
 
 const authClientsMap: Map<string, NucleumAuthClient> = new Map();
 const REGION_CACHE_TTL_MS = 15 * 60 * 1000;
-
-/**
- * Returns the region confirmed for the signed-in account. With nobody signed in
- * or no confirmed region yet, it is the region stored for all tabs, then the
- * default.
- */
-export async function resolveAccountRegion(): Promise<string> {
-  return (
-    account.get()?.userInfo?.region ??
-    (await clientStorage.get(ClientStorageKey.REGION)) ??
-    "insouth"
-  );
-}
 
 /**
  * Returns the regional AuthFn client for `region`, which defaults to the
@@ -425,29 +415,6 @@ export async function resolveAuthSession(options?: {
   return resolution;
 }
 
-/**
- * Asks the account's region for the session and, when it has none, the stored
- * region, where another tab may have signed in to a different account.
- */
-async function readRegionalSession(signal?: AbortSignal) {
-  const region = await resolveAccountRegion();
-  const options = { isPreventCachedInstance: true, signal };
-  const client = await authClient({ ...options, region });
-  const session = await client.getSession();
-  const storedRegion = await clientStorage.get(ClientStorageKey.REGION);
-  if (
-    signal?.aborted ||
-    !session.ok ||
-    session.data.session ||
-    !storedRegion ||
-    storedRegion === region
-  ) {
-    return { client, session };
-  }
-  const storedClient = await authClient({ ...options, region: storedRegion });
-  return { client: storedClient, session: await storedClient.getSession() };
-}
-
 async function resolveUnfencedAuthSession(options?: {
   signal?: AbortSignal;
 }): Promise<AuthSessionResolution> {
@@ -472,7 +439,11 @@ async function resolveUnfencedAuthSession(options?: {
   }
 
   try {
-    const { client, session } = await readRegionalSession(options?.signal);
+    const client = await authClient({
+      isPreventCachedInstance: true,
+      signal: options?.signal
+    });
+    const session = await client.getSession();
     if (options?.signal?.aborted) {
       return { status: "signed-out", storedState };
     }
@@ -484,9 +455,11 @@ async function resolveUnfencedAuthSession(options?: {
     }
     let activeSession = session.data.session;
     if (activeSession.primaryEmail) {
-      const home = await client.resolveRegion({
-        identifier: activeSession.primaryEmail
-      });
+      const identifier = activeSession.primaryEmail;
+      let home = await client.resolveRegion({ identifier });
+      if (home && home.regionId !== activeSession.regionId) {
+        home = await client.resolveRegion({ identifier, forceRefresh: true });
+      }
       if (home) activeSession = { ...activeSession, regionId: home.regionId };
       if (options?.signal?.aborted) {
         return { status: "signed-out", storedState };

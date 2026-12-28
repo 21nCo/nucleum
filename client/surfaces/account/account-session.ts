@@ -9,6 +9,7 @@ import {
 } from "@nucleum/client/runtime/account/account.type";
 import account from "@nucleum/client/runtime/account/account.store";
 import {
+  resolveAccountRegion,
   resolveStoredUserInformation,
   resolveStoredUserPlan
 } from "@nucleum/client/runtime/account/account-storage";
@@ -161,11 +162,12 @@ async function signOut(params?: {
       logger.error({ at: "account.signOut.destroyDatafn", error });
     }
     await clearCachedDatafnE2eeState();
-    const region = account.get()?.userInfo?.region;
+    const userInfo = account.get()?.userInfo;
     account.update(() => ({
       sessionType: UserSessionType.UNDETERMINED,
       dataMode: UserDataMode.NONE
     }));
+    const region = await resolveAccountRegion(userInfo);
     await signout({ ...params, region }, "signOut account.store");
   } finally {
     reopenSessionLifetime();

@@ -41,9 +41,10 @@ const fetchMock = vi.fn<typeof fetch>();
 const originalAccount = account.get();
 let regionOfAccount = "useast";
 let regionOfSession: string | undefined;
+let userOfSession = USER_ID;
 
-const userInfo = (region?: string): UserInformation => ({
-  id: `user:${USER_ID}`,
+const userInfo = (region?: string, userId = USER_ID): UserInformation => ({
+  id: `user:${userId}`,
   email: EMAIL,
   nickName: "Test person",
   joinDate: new Date(0),
@@ -60,6 +61,17 @@ function signedIn(region?: string) {
   });
 }
 
+const send = () =>
+  sendDiagnosticReport(
+    {
+      report: "Fake report",
+      product: "nucleum",
+      environment: "test",
+      appVersion: "0.0.0"
+    },
+    USER_ID
+  );
+
 function requests() {
   return fetchMock.mock.calls.map(([input]) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
@@ -67,18 +79,23 @@ function requests() {
   });
 }
 
+/**
+ * Answers like the account services, which share one session cookie: a session
+ * check in a region without the session ends it for every region.
+ */
 function answer(input: Parameters<typeof fetch>[0]) {
   const { hostname, pathname } = new URL(
     String(input instanceof Request ? input.url : input)
   );
   const region = hostname.split(".")[0];
   const hasSession = !regionOfSession || regionOfSession === region;
+  if (pathname.endsWith("/session") && !hasSession) regionOfSession = "none";
   const data = pathname.endsWith("/session")
     ? {
         session: hasSession
           ? {
               id: "test-session",
-              actorId: `user:${USER_ID}`,
+              actorId: `user:${userOfSession}`,
               primaryEmail: EMAIL,
               regionId: region
             }
@@ -109,6 +126,7 @@ function changeStoredRegionDuringRequests(region: string) {
 beforeEach(async () => {
   regionOfAccount = "useast";
   regionOfSession = undefined;
+  userOfSession = USER_ID;
   vi.stubEnv("VITE_ACCOUNT_BASE_URL_TEMPLATE", "https://{region}.fake.test");
   vi.stubEnv("VITE_ACCOUNT_COOKIE_PREFIX", "fake");
   document.cookie = "fake.csrf=fake-csrf";
@@ -137,16 +155,6 @@ describe.each(["cookie", "bearer"])("a signed-in account in %s mode", (mode) => 
 
   it("keeps every request of a send in its region", async () => {
     changeStoredRegionDuringRequests("euwest");
-    const send = () =>
-      sendDiagnosticReport(
-        {
-          report: "Fake report",
-          product: "nucleum",
-          environment: "test",
-          appVersion: "0.0.0"
-        },
-        USER_ID
-      );
     expect(await send()).toBe("sent");
     expect(await send()).toBe("sent");
     expect(requests()).toEqual([
@@ -191,25 +199,58 @@ describe("the region without a confirmed one", () => {
   });
 });
 
-describe("a session that is only in the stored region", () => {
-  it("is found after another tab switched to an account there", async () => {
+describe("a tab whose account was switched in another tab", () => {
+  beforeEach(async () => {
     regionOfAccount = regionOfSession = "euwest";
+    userOfSession = "other-user";
     await clientStorage.set(ClientStorageKey.REGION, "euwest");
-    await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("euwest"));
-    expect((await resolveAuthSession()).status).toBe("authenticated");
-    expect(requests().slice(0, 2)).toEqual([
-      "useast /auth/session",
-      "euwest /auth/session"
-    ]);
-    expect(await clientStorage.get(ClientStorageKey.USER_INFO)).not.toBeNull();
+    await clientStorage.set(
+      ClientStorageKey.USER_INFO,
+      userInfo("euwest", userOfSession)
+    );
   });
 
-  it("is expired when neither region has it", async () => {
+  it("finds the session of the new account and leaves it live", async () => {
+    expect((await resolveAuthSession()).status).toBe("authenticated");
+    expect(requests()[0]).toBe("euwest /auth/session");
+    expect(regionOfSession).toBe("euwest");
+  });
+
+  it("sends no report and leaves the new account signed in", async () => {
+    expect(await send()).toBe("failed");
+    expect(requests()).toEqual(["euwest /auth/session"]);
+  });
+
+  it("signs out the new account in its region", async () => {
+    await accountSession.signOut({ isPreventRedirect: true });
+    expect(requests()).toEqual(["euwest /auth/sign-out"]);
+  });
+});
+
+describe("a session check", () => {
+  it("is expired when the account's region has no session", async () => {
     regionOfSession = "insouth";
-    await clientStorage.set(ClientStorageKey.REGION, "euwest");
     await clientStorage.set(ClientStorageKey.USER_INFO, userInfo("useast"));
     expect((await resolveAuthSession()).status).toBe("expired");
-    expect(requests()).toHaveLength(2);
+    expect(requests()).toEqual(["useast /auth/session"]);
+  });
+
+  it("does not let an older lookup replace the region of a live session", async () => {
+    signedIn("euwest");
+    regionOfAccount = regionOfSession = "euwest";
+    await clientStorage.set(ClientStorageKey.USER_REGION_MAP, {
+      [EMAIL]: {
+        identifier: EMAIL,
+        regionId: "useast",
+        authority: "https://useast.fake.test",
+        cachedAt: Date.now(),
+        expiresAt: Date.now() + 60_000
+      }
+    });
+    expect(await resolveAuthSession()).toMatchObject({
+      status: "authenticated",
+      session: { regionId: "euwest" }
+    });
   });
 });
 

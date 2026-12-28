@@ -1,9 +1,9 @@
 import { createAuthFnClient } from "@authfn/client";
+import { resolveAccountRegion } from "@nucleum/client/runtime/account/account-storage";
 import account from "@nucleum/client/runtime/account/account.store";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
 import {
   createAccountSessionRequestPolicy,
-  resolveAccountRegion,
   resolveAuthFnBaseUrl
 } from "@nucleum/client/runtime/account/auth";
 import { resolveAccountBaseUrl } from "@nucleum/client/runtime/account/network";
