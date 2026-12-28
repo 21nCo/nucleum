@@ -213,6 +213,28 @@ describe("Reopening a Capture draft with files", () => {
     expect(captureStore.get().selectedFiles?.files[0]?.savedNode).toBeUndefined();
   });
 
+  it.each([
+    { blockType: NodeType.DIVIDER, method: CaptureMethod.MARKDOWN },
+    { blockType: NodeType.DOUBLE_DIVIDER, method: CaptureMethod.MARKDOWN },
+    { blockType: NodeType.SIMPLE_TEXT, method: CaptureMethod.UPLOAD }
+  ])("reopens a draft with a refused file and a blank $blockType block in $method", async ({
+    blockType,
+    method
+  }) => {
+    const { container } = render(FileUploader, { captureStore });
+    await pickPdfs(container, ["one.pdf"]);
+    await waitFor(() => expect(shownErrors()).toHaveLength(1));
+
+    const body: NonNullable<ICapture["body"]> = {
+      blocks: [{ id: generateResourceId(Resource.node), contentType: blockType, body: "" }]
+    };
+    await captureStore.modify({ body, label: null });
+    captureStore.load((await datafn.capture.select(captureStore.id)) as ICapture);
+
+    expect(captureStore.get().method).toBe(method);
+    expect(captureStore.get().body).toEqual(body);
+  });
+
   it("reopens in Markdown after the selected files have become embeds", async () => {
     insertNodes.mockImplementation(acceptNodes);
     const { container, findByText } = render(FileUploader, { captureStore });
