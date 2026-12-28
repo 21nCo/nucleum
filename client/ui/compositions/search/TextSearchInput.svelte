@@ -34,6 +34,7 @@
     isInline = false,
     isFieldOnly = false,
     ariaLabel = undefined,
+    combobox = undefined,
     testId = undefined,
     width = undefined,
     bottomMessage = undefined,
@@ -73,6 +74,8 @@
     isFieldOnly?: boolean;
     /** Accessible name of the field-only input. */
     ariaLabel?: string | undefined;
+    /** The caller's open listbox and highlighted option for a field-only input. */
+    combobox?: { listId: string; activeId?: string | undefined } | undefined;
     /** Test id of the field-only input. */
     testId?: string | undefined;
     width?: string | undefined;
@@ -196,6 +199,10 @@
       show();
       searchResultsPopover?.queueSearch(value);
     }
+    emitChange(value);
+  }
+
+  function emitChange(value: any) {
     const changeEvent = new CustomEvent<{ value: any }>("change", {
       detail: { value }
     });
@@ -250,9 +257,16 @@
     class="w-full h-full bg-transparent outline-none text-fgs1 placeholder:text-fgs3"
     bind:value
     onkeydown={(event) => onKeydown?.(event)}
+    oninput={(event) => emitChange(event.currentTarget.value)}
     type="text"
     {placeholder}
     aria-label={ariaLabel}
+    role={combobox ? "combobox" : undefined}
+    aria-expanded={combobox ? "true" : undefined}
+    aria-autocomplete={combobox ? "list" : undefined}
+    aria-controls={combobox?.listId}
+    aria-activedescendant={combobox?.activeId}
+    autocomplete={combobox ? "off" : undefined}
     disabled={isDisabled}
     bind:this={inputRef}
   />
