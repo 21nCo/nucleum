@@ -12,12 +12,20 @@
   } from "@nucleum/datafn/resource.utils";
   import { bulkEditStore } from "@nucleum/shared-state/resources/bulkedit.store";
   import Check from "@21n/ui/icons/Check.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import context from "@nucleum/client/runtime/context.store";
   import type { IRecordId } from "@nucleum/schema/legacy/data.type";
   import { Arrangement } from "@21n/ui/elements/direction.enum";
   import { Size } from "@21n/ui/elements/size.enum";
   import { cn } from "@21n/ui/environment/presentation";
-  import ResourceThumbnailContextMenu from "@nucleum/features/records/ResourceThumbnailContextMenu.svelte";
+  import ResourceThumbnailContextMenu, {
+    reportThumbnailAction
+  } from "@nucleum/features/records/ResourceThumbnailContextMenu.svelte";
+  import {
+    itemActionsEvent,
+    withResourceActionKeys,
+    type ItemActionsRequest
+  } from "@nucleum/features/records/resource-action-keys";
   import { stringify } from "@21n/shared-utils/json.utils";
 
   import type { ResourceContextMenuResolver } from "./context-menu.type";
@@ -73,10 +81,12 @@
   let hasSelection = $state(false);
   let isContextMenuVisible = $state(false);
   let currentSelectionCount = $derived($bulkEditStore?.length ?? 0);
-  let canShowContextMenu = $derived(
+  let isMenuAccessPoint = $derived(
     accessPoint !== ResourceAccessPoint.PICKER &&
-      accessPoint !== ResourceAccessPoint.MAP &&
-      !isPreventDefaultContextMenu
+      accessPoint !== ResourceAccessPoint.MAP
+  );
+  let canShowContextMenu = $derived(
+    isMenuAccessPoint && !isPreventDefaultContextMenu
   );
   let isContextMenuInteractive = $derived(
     isLocalHovering ||
@@ -113,9 +123,32 @@
     const element = rootRef;
     if (!element) return;
     element.addEventListener(itemMenuEvent, openContextMenuFromKeyboard);
-    return () =>
+    element.addEventListener(itemActionsEvent, supplyItemActions);
+    return () => {
       element.removeEventListener(itemMenuEvent, openContextMenuFromKeyboard);
+      element.removeEventListener(itemActionsEvent, supplyItemActions);
+    };
   });
+
+  /**
+   * Supplies the item's own menu for its single keys, also while the menu is
+   * not rendered. An item that shows no menu, such as in a picker, supplies
+   * none.
+   */
+  function supplyItemActions(event: Event) {
+    const hasOwnMenu = isPreventDefaultContextMenu && !!onMenuRequest;
+    if (!canShowContextMenu && !(isMenuAccessPoint && hasOwnMenu)) return;
+    const request = (event as CustomEvent<ItemActionsRequest>).detail;
+    request.actions = {
+      id: item.id.toString(),
+      resource: determineResourceType(item.id),
+      resolve: () =>
+        withResourceActionKeys(
+          menuResolver(item, accessPoint, { accessPointId, accessPointContext })
+        ),
+      onAction: (value) => reportThumbnailAction(item, String(value), onAction)
+    };
+  }
 
   async function openContextMenuFromKeyboard() {
     if (!rootRef) return;
@@ -173,7 +206,7 @@
 >
   {@render children?.()}
   {#if isSelected || hasSelection}
-    <button
+    <UnstyledButton
       aria-label={isSelected
         ? `Deselect ${item.label || "resource"}`
         : `Select ${item.label || "resource"}`}
@@ -200,7 +233,7 @@
           }}
         />
       {/if}
-    </button>
+    </UnstyledButton>
   {/if}
   {#if shouldRenderContextMenu}
     <ResourceThumbnailContextMenu

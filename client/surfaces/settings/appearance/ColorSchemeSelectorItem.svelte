@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
   import { AppSkin, type ColorScheme } from "@21n/theme/appearance.type";
   import { properCase } from "@21n/shared-utils/text.utils";
@@ -40,7 +41,7 @@
   const colors = $derived(resolveColors(colorScheme));
 </script>
 
-<button
+<UnstyledButton
   {onclick}
   data-selected={isActive}
   class={cn(
@@ -75,7 +76,7 @@
       )}
     ></div>
   {/if}
-</button>
+</UnstyledButton>
 
 <style>
   .active-marker {

@@ -1,8 +1,10 @@
 <svelte:options runes={true} />
 
 <script lang="ts">
+  import { fromAction } from "svelte/attachments";
   import { cn } from "@21n/ui/environment/presentation";
   import Icon from "@21n/ui/elements/Icon.svelte";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { Size } from "@21n/ui/elements/size.enum";
   import { tooltip } from "@21n/ui/actions/popover.action";
 
@@ -22,7 +24,7 @@
   } = $props();
 </script>
 
-<button
+<UnstyledButton
   type="button"
   data-testid="top-bar-close"
   aria-label={label}
@@ -37,8 +39,8 @@
         !menuColumn
     }
   )}
-  use:tooltip={{ text: label }}
+  {@attach fromAction(tooltip, () => ({ text: label }))}
   {onclick}
 >
   <Icon {icon} size={Size.md} />
-</button>
+</UnstyledButton>

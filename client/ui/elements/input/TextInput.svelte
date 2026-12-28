@@ -51,7 +51,9 @@
     testId = undefined,
     isDisabled = false,
     isReadOnly = false,
+    tabIndex = undefined,
     isPlainContainer = false,
+    bubbleKeydown = false,
     children = undefined,
     onBlur = undefined,
     onCancel = undefined,
@@ -104,8 +106,12 @@
     testId?: string | undefined;
     isDisabled?: boolean;
     isReadOnly?: boolean;
+    /** Tab order for native inputs. Use -1 for programmatic focus without a tab stop. */
+    tabIndex?: number;
     /** Draws the field without the popover trigger button around the text box. */
     isPlainContainer?: boolean;
+    /** Lets native keydown events from password and number fields reach ancestors. */
+    bubbleKeydown?: boolean;
     children?: Snippet | undefined;
     onBlur?: ((event: CustomEvent<void>) => void) | undefined;
     onCancel?:
@@ -270,6 +276,11 @@
     }
   }
 
+  function handleIsolatedKeydown(event: KeyboardEvent) {
+    if (!bubbleKeydown) event.stopPropagation();
+    emitKeyDown(event);
+  }
+
   function emitBlur() {
     const blurEvent = new CustomEvent<void>("blur");
     const callback = onBlurCallback;
@@ -432,10 +443,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();
@@ -459,6 +467,7 @@
         disabled={isDisabled}
         bind:this={inputRef}
         autocomplete="off"
+        tabindex={tabIndex}
       />
     {:else if type === "number"}
       <input
@@ -467,10 +476,7 @@
         class={inputClasses}
         bind:value
         onchange={(event) => event.stopPropagation()}
-        onkeydown={(event) => {
-          event.stopPropagation();
-          emitKeyDown(event);
-        }}
+        onkeydown={handleIsolatedKeydown}
         onkeyup={(event) => event.stopPropagation()}
         onpaste={(event) => {
           event.stopPropagation();
@@ -496,6 +502,7 @@
         aria-label={ariaLabel}
         disabled={isDisabled}
         bind:this={inputRef}
+        tabindex={tabIndex}
       />
     {:else}
       {#if !isFocused && isLinkType && value}
@@ -572,7 +579,7 @@
           readonly={isReadOnly}
           bind:this={inputRef}
           autocomplete="off"
-          tabindex={isDisabled ? -1 : 0}
+          tabindex={isDisabled ? -1 : (tabIndex ?? 0)}
           {...type ? { type } : {}}
           use:mount={() => {
             const mountEvent = new CustomEvent<void>("mount");

@@ -137,6 +137,28 @@ export async function createNucleumAuthFnTransportAuth(
   });
 }
 
+/** Applies the regional account session to requests outside AuthFn's own routes. */
+export async function createAccountSessionRequestPolicy(region: string) {
+  const isBearerSession = shouldUseAuthFnBearerSession();
+  const credentials: RequestCredentials = isBearerSession ? "omit" : "include";
+  const transport = await createNucleumAuthFnTransportAuth({
+    cookiePrefix: resolveAccountCookiePrefix(region)
+  });
+  return {
+    credentials,
+    async getRequestHeaders(init?: RequestInit) {
+      const headers = new Headers(init?.headers);
+      new Headers((await transport.getRequestHeaders?.()) ?? undefined).forEach(
+        (value, name) => headers.set(name, value)
+      );
+      if (isBearerSession || init?.method === "GET") {
+        headers.delete("x-authfn-csrf");
+      }
+      return headers;
+    }
+  };
+}
+
 /**
  * Reads the AuthFn CSRF cookie that accompanies a cookie session for the
  * account region, so cookie-authenticated mutations can echo it in a header.

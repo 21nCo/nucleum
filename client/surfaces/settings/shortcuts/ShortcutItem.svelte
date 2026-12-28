@@ -1,6 +1,11 @@
 <script lang="ts">
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 
+  import { tick } from "svelte";
+  import { fromAction } from "svelte/attachments";
+  import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
+  import TextInput from "@21n/ui/elements/input/TextInput.svelte";
+  import { InputStyle } from "@21n/ui/elements/input/input.type";
   import Button from "@21n/ui/elements/button/Button.svelte";
 
   import { Size } from "@21n/ui/elements/size.enum";
@@ -27,25 +32,22 @@
     onError?: ((event: CustomEvent<string>) => void) | undefined;
   } = $props();
   let isConfigurationInProgress = $state(false);
+  let isSaving = false;
   let value = $state("");
   let key = $state("");
   let modifiers = $state<ModifierKey[]>([]);
-  let inputRef: HTMLInputElement | undefined = undefined;
-  let savedKey = shortcut.key;
-  let savedModifiers: ModifierKey[] = [...shortcut.modifiers];
+  let inputRef = $state<TextInput>();
+  let triggerRef = $state<HTMLButtonElement>();
+  let savedShortcut = $derived(shortcut);
+  const savedShortcutText = $derived(
+    resolveShortcutText({ ...savedShortcut, os: $context.os })
+  );
   const actionDetails = $derived(requireCommandHost().resolveAction(action));
   const systemShortcuts = $derived.by(() => resolveSystemShortcuts());
 
   $effect(() => {
     if (isConfigurationInProgress) return;
-    savedKey = shortcut.key;
-    savedModifiers = [...shortcut.modifiers];
-    value = resolveShortcutText({
-      key: shortcut.key,
-      modifiers: shortcut.modifiers,
-      prefix: shortcut.prefix,
-      os: $context.os
-    });
+    value = savedShortcutText;
   });
 
   function resolveSystemShortcuts() {
@@ -86,19 +88,25 @@
   }
   function onKeydown(event: KeyboardEvent) {
     if (event.key === KeyboardKey.ESCAPE) {
-      isConfigurationInProgress = false;
-      resetToOldValue(event);
+      cancelRecordingOnEscape(event);
       return;
-    } else if (event.key === KeyboardKey.ENTER) {
-      accept(event);
-      event.stopPropagation();
-      event.preventDefault();
+    }
+    event.stopPropagation();
+    if (
+      event.key === KeyboardKey.TAB &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
       return;
-    } else {
-      modifiers = [];
-      modifiers = resolveModifiers(event);
+    }
+    event.preventDefault();
+    if (event.key === KeyboardKey.ENTER) {
+      if (!event.repeat) void accept();
+      return;
     }
     if (Object.values(ModifierKey).every((key) => key !== event.key)) {
+      modifiers = resolveModifiers(event);
       key = event.key;
       value = resolveShortcutText({
         key,
@@ -107,8 +115,6 @@
       });
       isValidConfiguration();
     }
-    event.stopPropagation();
-    event.preventDefault();
   }
   function isValidConfiguration() {
     if (!key || !modifiers) {
@@ -134,112 +140,162 @@
     }
     return true;
   }
-  async function saveShortcut() {
-    await keyboardShortcuts.saveShortcut(action, {
-      key,
-      modifiers
-    });
-    savedKey = key;
-    savedModifiers = [...modifiers];
-  }
   function reset() {
     value = "";
     key = "";
     modifiers = [];
   }
-  function resetToOldValue(event: MouseEvent | KeyboardEvent) {
-    isConfigurationInProgress = false;
-    value = resolveShortcutText({
-      key: savedKey,
-      modifiers: savedModifiers,
-      os: $context.os
-    });
-    if (event instanceof MouseEvent) event.stopPropagation();
+  function startRecording() {
+    if (isSaving) return;
+    reset();
+    isConfigurationInProgress = true;
+    void inputRef?.focus();
   }
-  function accept(event: CustomEvent | KeyboardEvent | MouseEvent) {
-    if (isValidConfiguration()) {
-      isConfigurationInProgress = false;
-      saveShortcut();
+
+  async function stopRecording() {
+    isConfigurationInProgress = false;
+    await tick();
+    triggerRef?.focus();
+  }
+
+  function cancelRecordingOnEscape(event: KeyboardEvent) {
+    if (event.key !== KeyboardKey.ESCAPE) return;
+    event.preventDefault();
+    event.stopPropagation();
+    void stopRecording();
+  }
+
+  /** Keeps focus navigation and native button activation inside the recorder. */
+  function onControlKeydown(event: KeyboardEvent) {
+    if (event.key === KeyboardKey.ESCAPE) {
+      cancelRecordingOnEscape(event);
+      return;
     }
-    if (event instanceof MouseEvent) event.stopPropagation();
+    if (
+      event.key === KeyboardKey.TAB ||
+      event.key === KeyboardKey.ENTER ||
+      event.key === " "
+    ) {
+      event.stopPropagation();
+    }
+  }
+
+  async function accept() {
+    if (isSaving || !isValidConfiguration()) return;
+    const nextShortcut = { key, modifiers: [...modifiers] };
+    isSaving = true;
+    void stopRecording();
+    let saved: boolean;
+    try {
+      saved = (await keyboardShortcuts.saveShortcut(action, nextShortcut)).ok;
+    } catch {
+      saved = false;
+    } finally {
+      isSaving = false;
+    }
+    if (saved) {
+      savedShortcut = nextShortcut;
+    } else {
+      onError?.(
+        new CustomEvent<string>("error", {
+          detail: "Could not save the shortcut. Please try again."
+        })
+      );
+    }
   }
 </script>
 
 {#if actionDetails}
-  <div class="flex items-center justify-between gap-8 w-full">
-    <span class="text-b2 whitespace-nowrap">
+  <div class="flex items-center justify-between gap-2 w-full sm:gap-8">
+    <span class="text-b2">
       {actionDetails?.label}
     </span>
-    <button
-      class="flex justify-center items-center bg-bgs2 rounded-md p-2 hover:text-aps1 w-60 h-10"
-      onclick={() => {
-        if (!isConfigurationInProgress) {
-          isConfigurationInProgress = true;
-          reset();
-          inputRef?.focus();
-        }
-      }}
-      use:tooltip={{
-        disabled: isConfigurationInProgress,
-        text: "Record shortcut"
-      }}
+    <div
+      class="shortcut-recorder relative flex h-10 w-60 min-w-0 items-center justify-center rounded-md bg-bgs2 p-2 text-fgs2"
     >
-      <input
-        bind:this={inputRef}
-        bind:value
-        tabindex="-1"
-        id="shortcutInput"
-        class="bg-transparent cursor-pointer focus:outline-none w-32 text-fgs2 text-center"
-        placeholder="record shortcut"
-        type="text"
-        onkeydown={(event) => {
-          event.stopPropagation();
-          onKeydown(event);
-        }}
-        onpaste={(event) => event.preventDefault()}
-      />
+      {#if !isConfigurationInProgress}
+        <UnstyledButton
+          bind:ref={triggerRef}
+          type="button"
+          class="absolute inset-0 rounded-md"
+          aria-label={`Record shortcut for ${actionDetails.label}${savedShortcutText ? `, ${savedShortcutText}` : ""}`}
+          onclick={startRecording}
+          onkeydown={(event) => {
+            if (
+              event.repeat &&
+              (event.key === KeyboardKey.ENTER ||
+                event.key === KeyboardKey.ESCAPE)
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+          {@attach fromAction(tooltip, () => ({ text: "Record shortcut" }))}
+        />
+      {/if}
+      <div class="w-32 min-w-0" inert={!isConfigurationInProgress}>
+        <TextInput
+          bind:this={inputRef}
+          bind:value
+          ariaLabel={`Shortcut for ${actionDetails.label}`}
+          placeholder="record shortcut"
+          style={InputStyle.PLAIN}
+          isPlainContainer
+          isPreventKeyboardToolbar
+          tabIndex={-1}
+          onKeydown={(event) => onKeydown(event.detail.event)}
+          onPaste={(event) => event.preventDefault()}
+        />
+      </div>
       {#if isConfigurationInProgress}
         {@const parentBgIndex = 2}
-        <div class="flex gap-1">
+        <div
+          class="flex shrink-0 gap-1"
+          role="presentation"
+          onkeydowncapture={onControlKeydown}
+        >
           <Button
+            ariaLabel="Clear"
             tooltip="Clear"
             size={Size.sm}
             {parentBgIndex}
             icon="cross"
-            onclick={(event) => {
+            onclick={() => {
               if (!key) {
-                resetToOldValue(event);
+                void stopRecording();
                 return;
               }
               reset();
-              inputRef?.focus();
-              event.stopPropagation();
+              void inputRef?.focus();
             }}
           />
           <span data-testid="shortcut-accept">
             <Button
+              ariaLabel="Accept"
               tooltip="Accept"
               icon="check-circle"
               size={Size.sm}
               {parentBgIndex}
-              onclick={accept}
+              onclick={() => void accept()}
             />
           </span>
           <Button
+            ariaLabel="Reset to old value"
             tooltip="Reset to old value"
             icon="reload"
             size={Size.sm}
             {parentBgIndex}
-            onclick={resetToOldValue}
+            onclick={stopRecording}
           />
         </div>
       {/if}
-    </button>
+    </div>
   </div>
 {/if}
 
 <style>
-  #shortcutInput {
+  .shortcut-recorder :global(input) {
     caret-color: transparent;
+    text-align: center;
   }
 </style>

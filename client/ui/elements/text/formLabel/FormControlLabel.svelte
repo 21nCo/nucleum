@@ -8,22 +8,26 @@
     props,
     forId = "",
     isCursorPointer = false,
-    isWrapText = false
+    isWrapText = false,
+    isTextOnly = false
   }: {
     props: InputLabel;
     forId?: string;
     isCursorPointer?: boolean;
     isWrapText?: boolean;
+    /** Shows the text without a label element, for a control that has its own. */
+    isTextOnly?: boolean;
   } = $props();
   const shouldWrapText = $derived(isWrapText || props.isWrapText);
 </script>
 
-<label
+<svelte:element
+  this={isTextOnly ? "div" : "label"}
   class={cn("flex gap-2 items-center max-w-full", {
     "cursor-pointer": isCursorPointer,
     "min-w-0": shouldWrapText
   })}
-  for={forId}
+  for={isTextOnly ? undefined : forId}
 >
   <div
     class={cn("text-fgs2 text-b2 text-left", {
@@ -42,4 +46,4 @@
   {#if props.badge}
     <Badge text={props.badge} size={Size.sm} />
   {/if}
-</label>
+</svelte:element>

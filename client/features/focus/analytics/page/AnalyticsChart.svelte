@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flushSync } from "svelte";
   import { ChartType } from "@21n/ui/compositions/charts/analytics.type";
   import Chart from "@21n/ui/compositions/charts/Chart.svelte";
   import { determineTimePeriodv2 } from "@21n/shared-utils/datetime/period";
@@ -12,6 +13,13 @@
   import { resolveSaturationAndLightness, retrieveCurrentColors } from "@21n/theme/color-presentation";
   import { ChartVariant } from "@nucleum/features/focus/analytics/chartVariant.enum";
   import appearance from "@nucleum/shared-state/appearance/appearance.store";
+  import { resolveModeTypeface } from "@nucleum/shared-state/appearance/appearance-mode";
+  import {
+    featuredFallbackStack,
+    isFeaturedTypeface,
+    resolveDeviceTypefaceStack
+  } from "@nucleum/shared-state/appearance/typeface";
+  import { activeTypefaceFamily } from "@nucleum/shell/layers/themeLayer/font-loader";
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import {
     AnalyticsCardGrouping,
@@ -154,9 +162,38 @@
       return nextData;
     }
   );
+  let isPrinting = $state(false);
+  const typeface = $derived(
+    resolveModeTypeface(
+      $userPreferences?.appearance ?? {},
+      $appearance?.theme
+    ) ?? "Sen"
+  );
+  const chartTypeface = $derived(
+    isPrinting && !isFeaturedTypeface(typeface)
+      ? featuredFallbackStack
+      : resolveDeviceTypefaceStack(activeTypefaceFamily(typeface))
+  );
+
+  /** Loads the print font early, since a canvas cannot wait for it on print. */
+  $effect(() => {
+    if (isFeaturedTypeface(typeface)) return;
+    for (const weight of [400, 500, 600]) {
+      document.fonts
+        ?.load(`${weight} 1em ${featuredFallbackStack}`)
+        .catch(() => undefined);
+    }
+  });
+
+  /** Redraws the canvas before the browser captures the page for print. */
+  function setPrinting(value: boolean) {
+    isPrinting = value;
+    flushSync();
+  }
+
   const options = $derived.by<any>(() => {
     let nextOptions: any = {
-      typeface: $userPreferences?.appearance?.typeface ?? "Sen",
+      typeface: chartTypeface,
       ...(chart.type === AnalyticsCardType.BAR
         ? { stackedBarMode: chart.stackedBarMode ?? "value" }
         : {}),
@@ -261,6 +298,11 @@
     return "";
   }
 </script>
+
+<svelte:window
+  onbeforeprint={() => setPrinting(true)}
+  onafterprint={() => setPrinting(false)}
+/>
 
 <div
   class={cn(
