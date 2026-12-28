@@ -173,6 +173,39 @@ describe("Reopening a Capture draft with files", () => {
     }
   });
 
+  it.each([
+    { label: "Keep this heading", method: CaptureMethod.MARKDOWN },
+    { label: "", method: CaptureMethod.UPLOAD }
+  ])("reopens a heading-only draft in $method for heading label $label", async ({
+    label,
+    method
+  }) => {
+    const { container } = render(FileUploader, { captureStore });
+    await pickPdfs(container, ["one.pdf"]);
+    await waitFor(() => expect(shownErrors()).toHaveLength(1));
+
+    const body: NonNullable<ICapture["body"]> = {
+      blocks: [
+        {
+          id: generateResourceId(Resource.node),
+          contentType: NodeType.HEADING1,
+          body: "",
+          label
+        }
+      ]
+    };
+    await captureStore.modify({ body, label: null });
+    const draft = (await datafn.capture.select(captureStore.id)) as ICapture;
+    captureStore.load(draft);
+
+    expect(captureStore.get().body).toEqual(body);
+    expect(captureStore.get().method).toBe(method);
+    expect(captureStore.get().selectedFiles?.files).toMatchObject([
+      { file: { name: "one.pdf" } }
+    ]);
+    expect(captureStore.get().selectedFiles?.files[0]?.savedNode).toBeUndefined();
+  });
+
   it("reopens in Markdown after the selected files have become embeds", async () => {
     insertNodes.mockImplementation(acceptNodes);
     const { container, findByText } = render(FileUploader, { captureStore });

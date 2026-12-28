@@ -489,7 +489,12 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const body = this.offerTurnedEmbedRecordings(
       this.keepHeldEmbedBlocks(loaded.body)
     );
-    const hasBodyContent = body && "blocks" in body && !isEmptyMd(body.blocks);
+    const blocks = body && "blocks" in body ? body.blocks : [];
+    const hasBodyContent =
+      !isEmptyMd(blocks) ||
+      blocks.some(({ contentType, label }) =>
+        headingNodeTypes.includes(contentType) && label?.trim()
+      );
     const offerFiles =
       !hasBodyContent &&
       loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
