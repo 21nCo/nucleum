@@ -13,20 +13,19 @@ import {
 } from "@nucleum/shell/topNav/contextZone/context-zone";
 import ContextActionKeys from "./ContextActionKeys.svelte";
 
-it("archives the highlighted note and gives letters back to its collection after Escape", async () => {
+async function press(key: string) {
+  return fireEvent.keyDown(document.body, { key });
+}
+
+function mountCollection() {
   const archiveNote = vi.fn();
   const archiveCollection = vi.fn();
+  const starNote = vi.fn();
   const starCollection = vi.fn();
   const list = document.createElement("div");
   const note = list.appendChild(document.createElement("div"));
   note.dataset.id = "node:test-note";
-  const secondPane = document.createElement("div");
-  secondPane.style.overflowY = "auto";
-  Object.defineProperties(secondPane, {
-    clientHeight: { value: 100 },
-    scrollHeight: { value: 200 }
-  });
-  document.body.append(list, secondPane);
+  document.body.append(list);
 
   const bounds = new DOMRect(0, 0, 100, 40);
   const clientRects = vi.spyOn(Element.prototype, "getClientRects");
@@ -41,7 +40,10 @@ it("archives the highlighted note and gives letters back to its collection after
         withResourceActionKeys([
           {
             group: "note",
-            items: [{ value: "archive", label: "Archive", callback: archiveNote }]
+            items: [
+              { value: "archive", label: "Archive", callback: archiveNote },
+              { value: "star", label: "Star", callback: starNote }
+            ]
           }
         ])
     };
@@ -67,35 +69,101 @@ it("archives the highlighted note and gives letters back to its collection after
   const keys = render(ContextActionKeys);
   const navigation = itemNavigation(list, { itemSelector: "[data-id]" });
 
+  return {
+    list,
+    note,
+    archiveNote,
+    archiveCollection,
+    starNote,
+    starCollection,
+    cleanup() {
+      navigation.destroy();
+      keys.unmount();
+      releaseActions();
+      releasePane();
+      releaseHost();
+      clientRects.mockRestore();
+      list.remove();
+    }
+  };
+}
+
+it("archives the highlighted note and gives letters back to its collection after Escape", async () => {
+  const collection = mountCollection();
+  const secondPane = document.body.appendChild(document.createElement("div"));
+  secondPane.style.overflowY = "auto";
+  Object.defineProperties(secondPane, {
+    clientHeight: { value: 100 },
+    scrollHeight: { value: 200 }
+  });
+
   try {
-    await fireEvent.keyDown(document.body, { key: "ArrowDown" });
-    expect(note.getAttribute("data-item-highlighted")).toBe("true");
+    await press("ArrowDown");
+    expect(collection.note.getAttribute("data-item-highlighted")).toBe("true");
     await fireEvent(
       secondPane,
       new MouseEvent("pointerdown", { bubbles: true })
     );
 
-    await fireEvent.keyDown(document.body, { key: "a" });
-    expect(archiveNote).toHaveBeenCalledTimes(1);
-    expect(archiveCollection).not.toHaveBeenCalled();
-    expect(await fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(
-      true
-    );
+    await press("a");
+    expect(collection.archiveNote).toHaveBeenCalledTimes(1);
+    expect(collection.archiveCollection).not.toHaveBeenCalled();
+    expect(await press("ArrowDown")).toBe(true);
 
-    expect(await fireEvent.keyDown(document.body, { key: "Escape" })).toBe(
-      false
-    );
-    expect(note.hasAttribute("data-item-highlighted")).toBe(false);
-    await fireEvent.keyDown(document.body, { key: "s" });
+    expect(await press("Escape")).toBe(false);
+    expect(collection.note.hasAttribute("data-item-highlighted")).toBe(false);
+    await press("s");
+    expect(collection.starCollection).toHaveBeenCalledTimes(1);
+  } finally {
+    collection.cleanup();
+    secondPane.remove();
+  }
+});
+
+it("scrolls the highlight clear of a sticky title and routes letters by its visible edge", async () => {
+  const { list, note, starNote, starCollection, cleanup } = mountCollection();
+  const scrollport = document.body.appendChild(document.createElement("div"));
+  const title = scrollport.appendChild(document.createElement("div"));
+  const nextNote = list.appendChild(document.createElement("div"));
+  scrollport.append(list);
+  scrollport.style.overflowY = "auto";
+  Object.defineProperty(scrollport, "clientHeight", { value: 160 });
+  scrollport.getBoundingClientRect = () => new DOMRect(0, 0, 160, 160);
+  title.setAttribute("data-item-navigation-sticky-title", "");
+  title.getBoundingClientRect = () => new DOMRect(0, 0, 160, 48);
+  note.getBoundingClientRect = () =>
+    new DOMRect(0, 120 - scrollport.scrollTop, 100, 40);
+  nextNote.dataset.id = "node:test-next-note";
+  nextNote.getBoundingClientRect = () =>
+    new DOMRect(0, 160 - scrollport.scrollTop, 100, 40);
+  nextNote.scrollIntoView = vi.fn();
+  scrollport.scrollTop = 112;
+  const focus = document.activeElement;
+
+  try {
+    await fireEvent(list, new MouseEvent("pointerdown", { bubbles: true }));
+    await press("ArrowUp");
+    expect(nextNote).toHaveAttribute("data-item-highlighted", "true");
+    await press("ArrowUp");
+    expect(note).toHaveAttribute("data-item-highlighted", "true");
+    expect(note.getBoundingClientRect().top).toBe(48);
+    expect(document.activeElement).toBe(focus);
+    await press("s");
+    expect(starNote).toHaveBeenCalledTimes(1);
+    expect(starCollection).not.toHaveBeenCalled();
+
+    scrollport.scrollTop = 112;
+    await press("s");
+    expect(starNote).toHaveBeenCalledTimes(1);
+    expect(starCollection).toHaveBeenCalledTimes(1);
+    expect(note).toHaveAttribute("data-item-highlighted", "true");
+
+    scrollport.scrollTop = 111;
+    await press("s");
+    expect(starNote).toHaveBeenCalledTimes(2);
     expect(starCollection).toHaveBeenCalledTimes(1);
   } finally {
-    navigation.destroy();
-    keys.unmount();
-    releaseActions();
-    releasePane();
-    releaseHost();
-    clientRects.mockRestore();
-    list.remove();
-    secondPane.remove();
+    cleanup();
+    scrollport.remove();
   }
 });

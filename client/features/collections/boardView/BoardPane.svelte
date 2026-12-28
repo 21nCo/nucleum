@@ -98,6 +98,7 @@
     }}
   >
     <div
+      data-item-navigation-sticky-title
       class={cn(
         "board-title sticky top-0 z-1 flex items-center w-full justify-between py-4",
         {

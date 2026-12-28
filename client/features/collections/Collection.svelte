@@ -706,6 +706,7 @@
         onscroll={onScroll}
       >
         <div
+          data-item-navigation-sticky-title={isSingleViewMode ? "" : undefined}
           class={cn("px-4 stickyheader transition-all duration-300", {
             "sticky top-0": isSingleViewMode,
             [bg(parentBgIndex - 1)]: isSingleViewMode,
@@ -814,6 +815,7 @@
         {/if}
         {#if (activeView && isValidString(activeView.tabBy)) || $collection.isInEditMode || !isSingleViewMode}
           <header
+            data-item-navigation-sticky-title
             class={cn(
               "sticky top-0 z-10 flex flex-col gap-6 w-full transition-all duration-300",
               bg(parentBgIndex - 1),
