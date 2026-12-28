@@ -86,6 +86,7 @@ import { getDeviceInfo } from "@21n/shared-utils/browser-platform";
 import {
   extractRootStructure,
   extractStructureForChildren,
+  headingTextFromHtml,
   isEmptyMd,
   resolveDefaultBodyForBlock,
   textToMdBlocks
@@ -481,6 +482,7 @@ export class ActiveCaptureStore extends ActiveResourceStore<
    * save is shown even when an earlier failure was. A recording that was not
    * saved yet is shown again, so it can still be saved, also when the stored
    * draft is older than the embed it was made in or has its block as text.
+   * A pending file note reopens in Upload when there is no body content or recording to recover.
    */
   load(draft: ICapture) {
     this.startDraftVersion();
@@ -488,11 +490,21 @@ export class ActiveCaptureStore extends ActiveResourceStore<
     const body = this.offerTurnedEmbedRecordings(
       this.keepHeldEmbedBlocks(loaded.body)
     );
+    const blocks = body && "blocks" in body ? body.blocks : [];
+    const block = blocks?.length === 1 ? blocks[0] : undefined;
+    const headingText = block?.label ?? block?.body ?? "";
+    const emptyText = block && block.contentType === NodeType.SIMPLE_TEXT && block.body === "";
+    const emptyHeading = block && headingNodeTypes.includes(block.contentType) &&
+      typeof headingText === "string" && !headingTextFromHtml(headingText).trim();
+    const offerFiles = (blocks?.length === 0 || emptyText || emptyHeading) &&
+      loaded.selectedFiles?.files.some((file) => !file.savedNode) &&
+      !this.resolveEmbedRecordingHold();
     this.update((store) => {
       return {
         ...store,
         ...draft,
         body,
+        ...(offerFiles && { method: CaptureMethod.UPLOAD }),
         ...(store.unsavedRecording && { method: CaptureMethod.AUDIO }),
         isEmpty: false,
         isAvoidSaveLeaks: false,
