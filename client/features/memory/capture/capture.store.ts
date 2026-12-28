@@ -86,6 +86,7 @@ import { getDeviceInfo } from "@21n/shared-utils/browser-platform";
 import {
   extractRootStructure,
   extractStructureForChildren,
+  headingTextFromHtml,
   isEmptyMd,
   resolveDefaultBodyForBlock,
   textToMdBlocks
@@ -490,11 +491,10 @@ export class ActiveCaptureStore extends ActiveResourceStore<
       this.keepHeldEmbedBlocks(loaded.body)
     );
     const blocks = body && "blocks" in body ? body.blocks : [];
-    const hasBodyContent =
-      !isEmptyMd(blocks) ||
-      blocks.some(({ contentType, label }) =>
-        headingNodeTypes.includes(contentType) && label?.trim()
-      );
+    const heading = blocks?.length === 1 && blocks[0];
+    const hasBodyContent = heading && headingNodeTypes.includes(heading.contentType)
+      ? Boolean(headingTextFromHtml(heading.label ?? "").trim() || heading.body)
+      : !isEmptyMd(blocks);
     const offerFiles =
       !hasBodyContent &&
       loaded.selectedFiles?.files.some((file) => !file.savedNode) &&

@@ -174,10 +174,17 @@ describe("Reopening a Capture draft with files", () => {
   });
 
   it.each([
-    { label: "Keep this heading", method: CaptureMethod.MARKDOWN },
-    { label: "", method: CaptureMethod.UPLOAD }
-  ])("reopens a heading-only draft in $method for heading label $label", async ({
+    {
+      label: "Keep this heading",
+      headingBody: "",
+      method: CaptureMethod.MARKDOWN
+    },
+    { label: "", headingBody: "", method: CaptureMethod.UPLOAD },
+    { label: "", headingBody: undefined, method: CaptureMethod.UPLOAD },
+    { label: "&nbsp;", headingBody: "", method: CaptureMethod.UPLOAD }
+  ])("reopens a heading-only draft in $method for label $label and body $headingBody", async ({
     label,
+    headingBody,
     method
   }) => {
     const { container } = render(FileUploader, { captureStore });
@@ -189,7 +196,7 @@ describe("Reopening a Capture draft with files", () => {
         {
           id: generateResourceId(Resource.node),
           contentType: NodeType.HEADING1,
-          body: "",
+          ...(headingBody !== undefined && { body: headingBody }),
           label
         }
       ]
