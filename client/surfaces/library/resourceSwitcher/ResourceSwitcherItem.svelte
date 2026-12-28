@@ -37,7 +37,7 @@
     onClick?: (() => void) | undefined;
   } = $props();
   let isHovering = $state(false);
-  let popRef: HTMLButtonElement;
+  let popRef = $state<HTMLButtonElement>();
   let resource = $derived(item.value as Resource);
   let isConstrainedWidth = $derived($view.isConstrainedWidth);
   let hasContextMenu = $derived(
@@ -54,7 +54,7 @@
         requireCommandHost().runAction(
           resourceAction(resource, ResourceActionType.CREATE)
         );
-        popRef.dispatchEvent(new CustomEvent("hide"));
+        popRef?.dispatchEvent(new CustomEvent("hide"));
       }
     };
     return [

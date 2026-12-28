@@ -34,7 +34,7 @@
   let isFiltersVisible = $state(false);
   let isSearchFocused = $state(false);
   let dev_enableSemanticSearch = $state(false);
-  let searchInputRef: HTMLInputElement;
+  let searchInputRef = $state<HTMLInputElement>();
   onMount(() => {
     const appEventSub = appEvents.subscribe((x: IEvent) => {
       if (x.event === GlobalEvent.ACTIVATE_SEARCH_BOX) {
