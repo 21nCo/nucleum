@@ -106,6 +106,15 @@ describe("Generated colour scheme stylesheet", () => {
     20_000
   );
 
+  it("compiles dark-mode fill and stroke class overrides for product logos", async () => {
+    const rules = await compileAppClassRules();
+    for (const property of ["fill", "stroke"]) {
+      expect(rules.get(`dark:${property}-logo-light`)).toContainEqual(
+        expect.objectContaining({ prop: property })
+      );
+    }
+  }, 20_000);
+
   it("separates the channels of every colour with spaces", () => {
     for (const [selector, declarations] of variables) {
       for (const [name, value] of Object.entries(declarations)) {

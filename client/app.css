@@ -21,6 +21,8 @@ layer(base);
   --color-code-surface: #1e1e1e;
   --color-code-foreground: #d4d4d4;
   --color-code-placeholder: #6a6a6a;
+  --color-logo-dark: #393939;
+  --color-logo-light: #ffffff;
 
   --text-title: 5rem;
   --text-2xl: 2.6rem;
@@ -568,23 +570,6 @@ layer(base);
   }
 
 
-
-  /* Logo colors 
-  Notes:
-  Could have directly included in the <SubatomLogo> component but, dark: tailwind utility is not working in that case.
-  */
-  .fill-logo-dark {
-    fill: #393939;
-  }
-  .fill-logo-light {
-    fill: #ffffff;
-  }
-  .stroke-logo-dark {
-    stroke: #393939;
-  }
-  .stroke-logo-light {
-    stroke: #ffffff;
-  }
 
   .default-typeface {
     font-family: "Twenty One Native", "Sen", "Hanken Grotesk", system-ui, sans-serif;

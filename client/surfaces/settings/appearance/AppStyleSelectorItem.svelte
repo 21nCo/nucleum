@@ -60,7 +60,7 @@
       <div
         class={cn("h-full w-6 bg-bgs1", {
           "border-r border-brs3": !isFramed,
-          "rounded-t-sm": isFramed && !isRounded,
+          "rounded-t-xs": isFramed && !isRounded,
           "rounded-t-md": isRounded
         })}
       ></div>
