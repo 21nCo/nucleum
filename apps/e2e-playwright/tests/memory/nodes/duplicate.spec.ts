@@ -111,3 +111,32 @@ test("duplicates a note with independent blocks and a working shared attachment"
   await expect(originalImage).toHaveJSProperty("complete", true);
   await expect(originalImage).not.toHaveJSProperty("naturalWidth", 0);
 });
+
+test("reaches the last note action when the menu is taller than the viewport", async ({
+  page,
+  seed
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await ensureInAppOnHome(page);
+  const note = await seed.memory.node({ prefix: "Long actions menu" });
+  await openResourceRecord(page, testInfo.project.name, "node", { id: note.id });
+
+  const trigger = getResourceRecordContextMenuTrigger(page);
+  const menu = page.locator("#resourcePanelContextMenu");
+  const remove = menu.locator('[data-context-menu-item-id="delete"]');
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await expect(remove).not.toBeInViewport({ ratio: 1 });
+
+  await menu.hover();
+  await page.mouse.wheel(0, 1000);
+  await expect(remove).toBeInViewport({ ratio: 1 });
+  await remove.click({ trial: true });
+
+  await page.keyboard.press("Escape");
+  await trigger.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("ArrowUp");
+  await expect(remove).toBeFocused();
+  await expect(remove).toBeInViewport({ ratio: 1 });
+});

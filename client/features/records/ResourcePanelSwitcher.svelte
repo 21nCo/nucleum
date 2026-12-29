@@ -327,3 +327,16 @@
     </div>
   </div>
 {/if}
+
+<style>
+  :global(#resourcePanelContextMenu > div),
+  :global(#contextMenuPopoverSecondaryScreen > div:has([data-context-menu-item-id="duplicate"])) {
+    max-height: calc(100dvh - 12px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  :global(#resourcePanelContextMenu.cw-modal > div) {
+    max-height: calc(100dvh - 2rem);
+  }
+</style>
