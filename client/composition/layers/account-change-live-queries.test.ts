@@ -1,6 +1,7 @@
 import { toSvelteStore } from "@datafn/svelte";
 import { derived, get, writable } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
@@ -22,7 +23,7 @@ import { userPreferences } from "@nucleum/shared-state/preferences/user-preferen
 import { keyboardShortcuts } from "@nucleum/shared-state/shortcuts/shortcuts.store";
 import { appMenuStore } from "@nucleum/shell/navigation/app-menu.store";
 import { navigatorHistory } from "@nucleum/shell/navigator/navigator-history.store";
-import { fullScreen } from "@nucleum/shell/overlays/modal.store";
+import modalEvent, { fullScreen } from "@nucleum/shell/overlays/modal.store";
 import {
   canReadLaterPages,
   signalWhileVisible
@@ -289,6 +290,84 @@ describe("account changes with live DataFn readers", () => {
     expect(get(advancedCompositionDraft)).toEqual(activeSession.get().composition);
     expect(fullScreen.get().path).toBe("test-other-fullscreen");
     expect(saved).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the previous account's end-time editor while the first read is held", async () => {
+    const reads = hold();
+    await connect("previous");
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    advancedCompositionDraft.set({ ...defaultSession.composition });
+    cleanups.push(() => advancedCompositionDraft.set(undefined));
+    modalEvent.notify({
+      path: PointronAction.COMPOSE_BY_END_TIME_MODAL,
+      isShow: true
+    });
+    modalEvent.notify({ path: "test-other-modal", isShow: true });
+    const onModal = vi.fn();
+    cleanups.push(modalEvent.subscribe(onModal), modalEvent.reset);
+
+    await connect("current", { query: () => reads.promise });
+
+    expect(activeSession.isInitialized).toBe(false);
+    expect(onModal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: PointronAction.COMPOSE_BY_END_TIME_MODAL,
+        isShow: false
+      })
+    );
+    expect(onModal).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: "test-other-modal", isShow: false })
+    );
+  });
+
+  it.each([
+    { draftReminder: undefined, expectedReminder: 42 * 60 },
+    { draftReminder: 0, expectedReminder: 0 }
+  ])("starts Focus with reminder $expectedReminder after the new preferences settle", async ({
+    draftReminder,
+    expectedReminder
+  }) => {
+    const preferenceRead = hold();
+    await connect("previous");
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    advancedCompositionDraft.set({
+      ...defaultSession.composition,
+      breakReminder: 5 * 60
+    });
+    vi.stubGlobal("Notification", { permission: "granted" });
+    cleanups.push(
+      () => { vi.unstubAllGlobals(); },
+      () => advancedCompositionDraft.set(undefined),
+      () => fullScreen.hide(false)
+    );
+
+    await connect("current", {
+      query: async ({ filters, resource }) => {
+        const id = `kv:${Resource.pointronPreferences}`;
+        if (
+          resource !== "kv" ||
+          (typeof filters.id === "string" ? filters.id : filters.id?.eq) !== id
+        ) return;
+        await preferenceRead.promise;
+        return records([{ id, value: { breakReminder: 42 * 60 } }]);
+      }
+    });
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    if (draftReminder !== undefined) {
+      advancedCompositionDraft.set({
+        ...activeSession.get().composition,
+        breakReminder: draftReminder
+      });
+    }
+    preferenceRead.release();
+    await vi.waitFor(() =>
+      expect(pointronPreferences.get().breakReminder).toBe(42 * 60)
+    );
+    expect(get(advancedCompositionDraft)?.breakReminder).toBe(expectedReminder);
+
+    await activeSession.startSession();
+
+    expect(activeSession.get().composition.breakReminder).toBe(expectedReminder);
   });
 
   it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {

@@ -145,6 +145,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
+  private accountResetDraft?: SessionComposition;
   private finishing?: Promise<unknown>;
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
@@ -155,6 +156,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     this._set({ ...seedSessionStore });
     this.signal.subscribe((value) => {
       this.loader(value);
+    });
+    pointronPreferences.subscribe(({ breakReminder }) => {
+      if (this.isInitialized) this.applyAccountDraftReminder(breakReminder);
     });
   }
   propagateMessageToParent(n: IActiveSessionStore) {}
@@ -205,6 +209,15 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     this.shallowReset();
     modalEvent.hide(PointronEvent.SESSION_FINISHED);
     modalEvent.hide(PointronEvent.BREAK_REMINDER);
+  }
+
+  /** Applies the account's reminder only while the reset draft is untouched. */
+  private applyAccountDraftReminder(breakReminder: number) {
+    const draft = this.accountResetDraft;
+    if (!draft || get(advancedCompositionDraft) !== draft) return;
+    if (draft.breakReminder === breakReminder) return;
+    this.accountResetDraft = { ...draft, breakReminder };
+    advancedCompositionDraft.set(this.accountResetDraft);
   }
 
   /**
@@ -738,9 +751,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       const emptySession = deepCopy(seedSessionStore);
       this._set(emptySession);
       currentFocusItem.set(undefined);
-      advancedCompositionDraft.update((draft) =>
-        draft ? deepCopy(emptySession.composition) : undefined
-      );
+      const previousDraft = get(advancedCompositionDraft);
+      this.accountResetDraft = previousDraft
+        ? deepCopy(emptySession.composition)
+        : undefined;
+      advancedCompositionDraft.set(this.accountResetDraft);
+      if (previousDraft) {
+        modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
+      }
       return;
     }
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
@@ -779,6 +797,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     } else {
       savedSessionStore = this.reset();
       this.modify(savedSessionStore, { isPersist: false });
+      this.applyAccountDraftReminder(savedSessionStore.composition.breakReminder);
     }
     this.propagateMessageToParent(savedSessionStore);
   }
