@@ -37,7 +37,7 @@
 
 {#snippet overflow(hidden: IBreadcrumbItem[])}
   <button
-    class="shrink-0 whitespace-nowrap"
+    class="flex-shrink-0 whitespace-nowrap"
     aria-label="Show hidden breadcrumbs"
     use:popover={{
       content: BreadcrumbsOverflowPopover,
@@ -76,7 +76,7 @@
 {:else if items?.length > 0}
   <div class="flex w-full items-center">
     {#if items.length > limit}
-      <div class="shrink-0">
+      <div class="flex-shrink-0">
         <BreadcrumbItem
           label={items[0].label}
           onClick={(e) => {
@@ -100,7 +100,7 @@
     {:else}
       {#each items as item, index (item)}
         <div
-          class={cn("shrink-0", {
+          class={cn("flex-shrink-0", {
             "flex-1 min-w-0": index === items.length - 1
           })}
         >

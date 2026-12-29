@@ -42,7 +42,7 @@ export function isBoxedCell(isBoxed: boolean, shape: ControlShape) {
  */
 export function stageRadiusClass(shape: ControlShape) {
   if (!shape.isFramed) return "";
-  return "app-framed:rounded-(--app-panel-radius)";
+  return "app-framed:rounded-[var(--app-panel-radius)]";
 }
 
 /** Corner radius of a card that sits on a page or a stage. */

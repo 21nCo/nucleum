@@ -339,7 +339,7 @@
         tabindex="-1"
         use:isolateDrawer
         class={cn(
-          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-hidden app-framed:top-(--app-shell-gap) app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-(--app-panel-radius) overflow-hidden",
+          "absolute top-0 flex flex-col h-full max-w-full bg-bgs1 border-l border-brs3 shadow-xl cursor-default outline-hidden app-framed:top-[var(--app-shell-gap)] app-framed:h-[calc(100%-2*var(--app-shell-gap))] app-framed:border app-framed:rounded-[var(--app-panel-radius)] overflow-hidden",
           RIGHT_DRAWER_CLASSES.panel
         )}
       >
