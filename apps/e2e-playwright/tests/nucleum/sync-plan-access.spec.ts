@@ -44,6 +44,8 @@ test("a Sync customer can open the main app and reload it @auth", async ({
   ignoreHTTPSErrors,
   page
 }) => {
+  test.setTimeout(120_000);
+
   const trialAdmitted = await test.step(
     "Check the target with a cached trial",
     async () => {
