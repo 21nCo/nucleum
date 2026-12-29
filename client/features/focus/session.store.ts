@@ -201,15 +201,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     scheduledNotifications.reset();
   }
 
+  private resetSessionUi() {
+    this.shallowReset();
+    modalEvent.hide(PointronEvent.SESSION_FINISHED);
+    modalEvent.hide(PointronEvent.BREAK_REMINDER);
+  }
+
   /**
    * Completely resets the session store
    * @returns brand new session store with seed values
    */
   reset() {
     logger.log("session store reset");
-    this.shallowReset();
-    modalEvent.hide(PointronEvent.SESSION_FINISHED);
-    modalEvent.hide(PointronEvent.BREAK_REMINDER);
+    this.resetSessionUi();
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
     newSession.notes = undefined;
     newSession.pendingCompletion = undefined;
@@ -722,14 +726,21 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return session;
   }
 
-  /** Restores the active session or clears a session from the previous account. */
+  /** Restores a session or drops account state while the first read is pending. */
   async loader(savedSessionStore: IActiveSessionStore | undefined) {
     if (savedSessionStore === undefined) {
       this.isInitialized = false;
       if (this.get().currentSessionId || this.hasPresentedRunningSessionUi) {
-        this._set(this.reset());
+        this.resetSessionUi();
+      } else {
+        this.clearTimers();
       }
+      const emptySession = deepCopy(seedSessionStore);
+      this._set(emptySession);
       currentFocusItem.set(undefined);
+      advancedCompositionDraft.update((draft) =>
+        draft ? deepCopy(emptySession.composition) : undefined
+      );
       return;
     }
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;

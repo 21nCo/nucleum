@@ -5,6 +5,7 @@ import { datafn } from "@nucleum/datafn/datafn.store";
 import { createPagedListStore } from "@nucleum/datafn/paged-list.store";
 import { Resource } from "@nucleum/datafn/resource.enum";
 import { analyticsConfigStore } from "@nucleum/features/focus/analytics/analytics.store";
+import { advancedCompositionDraft } from "@nucleum/features/focus/advanced/composition/advancedCompositionDraft.store";
 import { pointronPreferences } from "@nucleum/features/focus/preferences.store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
@@ -255,6 +256,39 @@ describe("account changes with live DataFn readers", () => {
     await connect("first", { query: () => reads.promise });
     expect(fullScreen.get().path).toBe("test-other-fullscreen");
     expect(activeSession.isInitialized).toBe(false);
+  });
+
+  it("clears inactive Focus configuration before the new account read settles", async () => {
+    const reads = hold();
+    const saved = vi.fn();
+    await connect("previous");
+    await vi.waitFor(() => expect(activeSession.isInitialized).toBe(true));
+    const composition = {
+      ...defaultSession.composition,
+      focusDuration: 17 * 60,
+      breakReminder: 5 * 60
+    };
+    advancedCompositionDraft.set(composition);
+    cleanups.push(() => advancedCompositionDraft.set(undefined));
+    await activeSession.modify(
+      { composition, plannedDuration: 17 * 60 },
+      { isPersist: false }
+    );
+    expect(activeSession.get().currentSessionId).toBeUndefined();
+    expect(activeSession.get().composition.focusDuration).toBe(17 * 60);
+
+    fullScreen.show("test-other-fullscreen");
+    cleanups.push(() => fullScreen.hide(false));
+    await connect("current", { query: () => reads.promise, mutation: saved });
+
+    expect(activeSession.isInitialized).toBe(false);
+    expect(activeSession.get()).toEqual({
+      ...defaultSession,
+      composition: { ...defaultSession.composition, breakReminder: 0 }
+    });
+    expect(get(advancedCompositionDraft)).toEqual(activeSession.get().composition);
+    expect(fullScreen.get().path).toBe("test-other-fullscreen");
+    expect(saved).not.toHaveBeenCalled();
   });
 
   it("clears visible and hidden lists, a pager, a tab and a reopened store before the new read settles", async () => {
