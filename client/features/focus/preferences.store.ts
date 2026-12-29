@@ -16,66 +16,70 @@ import type {
 } from "@nucleum/features/focus/preferences.type";
 import { generateSimpleRandomId } from "@21n/shared-utils/crypto.utils";
 import { datafn } from "@nucleum/datafn/datafn.store";
-import type { DatafnSignal } from "@datafn/core";
+import { AlertType } from "@nucleum/shared-state/notifications/notification.type";
+import { ErrorMessage } from "@nucleum/shared-state/notifications/error.enum";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
+import type { DatafnSignal } from "@datafn/core";
 
-const focusReads = [
-  Resource.pointSessionSnapshotv2,
-  Resource.sessionFocusItems,
-  Resource.pointronPreferences
-] as const;
-type FocusRead = (typeof focusReads)[number];
-let focusNamespace = datafn.currentNamespace();
-let focusAccount = 0;
-const pendingFocusReads = new Set<FocusRead>();
+let account = datafn.currentNamespace();
+let isReloadNeeded = false;
+const unread = new Set<Resource>();
+const reloads = new Map<Resource, () => void>();
 
-function scopeFocusReads() {
-  const namespace = datafn.currentNamespace();
-  if (namespace === focusNamespace) return;
-  pendingFocusReads.clear();
-  if (focusNamespace !== undefined) {
-    for (const resource of focusReads) pendingFocusReads.add(resource);
-  }
-  focusNamespace = namespace;
-  focusAccount++;
+function followAccount() {
+  const current = datafn.currentNamespace();
+  if (current === account) return;
+  unread.clear();
+  isReloadNeeded = false;
+  if (account !== undefined) for (const key of reloads.keys()) unread.add(key);
+  account = current;
 }
 
-/** Tracks each Focus store's first successful read for the current account. */
-export function watchFocusRead<T>(
-  resource: FocusRead,
+/**
+ * Loads a Focus store from its signal. Saves of all Focus stores open once each
+ * has read the new account; what a refused save left on screen is then replaced.
+ * `isFresh` marks an account's first value and such a replacement.
+ */
+export function loadFocusStore<T>(
+  key: Resource,
   signal: DatafnSignal<T>,
-  load: (value: T | undefined) => void
+  load: (value: T | undefined, isFresh: boolean) => void
 ) {
-  return signal.subscribe((value) => {
-    scopeFocusReads();
-    const account = focusAccount;
-    const failed = !signal.loading && !!signal.error;
-    load(pendingFocusReads.has(resource) && failed ? undefined : value);
-    if (account === focusAccount && !signal.loading && !failed && value !== undefined)
-      pendingFocusReads.delete(resource);
+  let saved: T | undefined;
+  reloads.set(key, () => load(structuredClone(saved), true));
+  signal.subscribe((value) => {
+    followAccount();
+    const isFresh = unread.has(key);
+    if (isFresh && signal.error && !signal.loading) return;
+    if (unread.size) saved = structuredClone(value);
+    load(value, isFresh);
+    if (!isFresh || signal.loading || value === undefined) return;
+    unread.delete(key);
+    if (unread.size || !isReloadNeeded) return;
+    isReloadNeeded = false;
+    for (const reload of reloads.values()) reload();
   });
 }
 
-/** Indicates whether background updates may write without prompting the user. */
-export function isFocusWriteReady() {
-  scopeFocusReads();
-  return pendingFocusReads.size === 0;
+/** Whether Focus may save yet. Shows the message for a failed save if not, unless quiet. */
+export function canSaveFocus(isQuiet = false) {
+  followAccount();
+  if (!unread.size) return true;
+  if (isQuiet) return false;
+  isReloadNeeded = true;
+  toasts.trigger({
+    id: "focus-save-refused",
+    message: ErrorMessage.DEFAULT,
+    type: AlertType.ERROR
+  });
+  return false;
 }
 
-/** Identifies an admitted action across awaits and calls into other Focus stores. */
-export type FocusWrite = () => boolean;
-
-/** Refuses a save during account reads or admits it for the current account. */
-export function beginFocusWrite(message?: string | false): FocusWrite | undefined {
-  if (!isFocusWriteReady()) {
-    if (message !== false) toasts.error(message);
-    return;
-  }
-  const account = focusAccount;
-  return () => {
-    scopeFocusReads();
-    return account === focusAccount;
-  };
+/** Sends a Focus save, or answers like a refused one until the account's first reads. */
+export function saveFocus<T>(send: () => Promise<T>, isQuiet = false) {
+  if (canSaveFocus(isQuiet)) return send();
+  const error = { code: "ACCOUNT_MISMATCH", message: "Focus is not read yet" };
+  return Promise.resolve({ ok: false, error } as T);
 }
 
 function generateSeedPresets(): SessionComposition[] {
@@ -237,16 +241,9 @@ function normalizePointronPreferences(data?: Partial<IPointronPreferences>) {
   return value;
 }
 
-watchFocusRead(Resource.pointronPreferences, pointronPreferencesSignal, (value) => {
-  pointronPreferencesLocal.set(normalizePointronPreferences(value));
-});
-
-function mergePreferences(patch: Partial<IPointronPreferences>, isPersist = true) {
-  pointronPreferencesLocal.update((current) =>
-    normalizePointronPreferences({ ...current, ...patch })
-  );
-  if (isPersist) return datafn.kv.merge(Resource.pointronPreferences, patch);
-}
+loadFocusStore(Resource.pointronPreferences, pointronPreferencesSignal, (value) =>
+  pointronPreferencesLocal.set(normalizePointronPreferences(value))
+);
 
 /** Shared focus preferences persisted under the existing Pointron resource key. */
 export const pointronPreferences = {
@@ -255,13 +252,15 @@ export const pointronPreferences = {
     return get(pointronPreferencesLocal);
   },
   loader(data: IPointronPreferences) {
-    if (!beginFocusWrite()) return;
-    const value = normalizePointronPreferences(data);
-    pointronPreferencesLocal.set(value);
-    return datafn.kv.set(Resource.pointronPreferences, value);
+    pointronPreferencesLocal.set(normalizePointronPreferences(data));
+    return saveFocus(() =>
+      datafn.kv.set(
+        Resource.pointronPreferences,
+        normalizePointronPreferences(data)
+      )
+    );
   },
   async set(newValue: IPointronPreferences) {
-    if (!beginFocusWrite()) return;
     const value = normalizePointronPreferences(newValue);
     if (value.horizonsWithTarget) {
       value.horizonTargets = value.horizonTargets?.filter((x) =>
@@ -269,34 +268,38 @@ export const pointronPreferences = {
       );
     }
     pointronPreferencesLocal.set(value);
-    return datafn.kv.set(Resource.pointronPreferences, value);
+    return saveFocus(() => datafn.kv.set(Resource.pointronPreferences, value));
   },
   resetHorizonChartConfiguration() {
     this.modify({ horizonCharts: defaultHorizonChartConfiguration });
   },
   async updatePreset(preset: SessionComposition) {
-    if (!beginFocusWrite()) return;
-    const { presets } = this.get();
-    if (!presets.some(({ id }) => id === preset.id)) return;
-    return mergePreferences({
-      presets: presets.map((current) => current.id === preset.id ? preset : current)
-    });
+    let m = this.get();
+    let n = m.presets;
+    let currentPresetIndex = n.findIndex((p) => p.id == preset.id);
+    let presetsToRight = n.slice(currentPresetIndex + 1);
+    n = n.slice(0, currentPresetIndex);
+    n = [...n, preset];
+    n = n.concat(presetsToRight);
+    return this.modify({ presets: n });
   },
   async removePreset(presetId: string) {
-    if (!beginFocusWrite()) return;
-    return mergePreferences({
-      presets: this.get().presets.filter(({ id }) => id !== presetId)
-    });
+    let m = this.get();
+    let n = m.presets;
+    n = n.filter((x: SessionComposition) => x.id != presetId);
+    return this.modify({ presets: n });
   },
-  async addPreset(preset: SessionComposition, write = beginFocusWrite()) {
-    if (!write) return;
-    return mergePreferences({ presets: [...this.get().presets, preset] });
+  async addPreset(preset: SessionComposition) {
+    let m = this.get();
+    m.presets.push(preset);
+    return this.modify({ presets: m.presets });
   },
 
   async setSeedManualEntryQuickDurations() {
-    return this.modify({
-      manualEntryQuickDurations: [10, 15, 30, 60, 120]
-    });
+    return this.modify(
+      { manualEntryQuickDurations: [10, 15, 30, 60, 120] },
+      { isQuiet: true }
+    );
   },
 
   async updateManualEntryQuickDurations(durations: number[]) {
@@ -304,11 +307,17 @@ export const pointronPreferences = {
   },
 
   modify(
-    patch: Partial<IPointronPreferences> | ((current: IPointronPreferences) => Partial<IPointronPreferences>),
-    params: { isPersist?: boolean } = { isPersist: true }
+    n: Partial<IPointronPreferences>,
+    params: { isPersist?: boolean; isQuiet?: boolean } = { isPersist: true }
   ) {
-    if (params.isPersist !== false && !beginFocusWrite()) return;
-    return mergePreferences(typeof patch === "function" ? patch(this.get()) : patch, params.isPersist !== false);
+    pointronPreferencesLocal.update((current) =>
+      normalizePointronPreferences({ ...current, ...n })
+    );
+    if (params.isPersist === false) return;
+    return saveFocus(
+      () => datafn.kv.merge(Resource.pointronPreferences, n),
+      params.isQuiet
+    );
   },
 
   destroy() {

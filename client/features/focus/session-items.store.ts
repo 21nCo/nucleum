@@ -10,6 +10,11 @@ import type { IRecordId } from "@nucleum/schema/legacy/data.type";
 import { logger } from "@nucleum/client/runtime/logging/logger";
 import { PointronEvent } from "@nucleum/shared-state/events/focus-event.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
+import {
+  canSaveFocus,
+  loadFocusStore,
+  saveFocus
+} from "@nucleum/features/focus/preferences.store";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
 import { isAccountMismatch } from "@nucleum/datafn/resource-error";
 import { ObservableStore } from "@nucleum/datafn/observable-store";
@@ -24,14 +29,10 @@ import type { ITaskCapture } from "@nucleum/features/focus/tasks/task.type";
 import { toasts } from "@nucleum/shared-state/notifications/notification.store";
 import { StoreDataType } from "@nucleum/schema/legacy/store-data-type.enum";
 
-import { beginFocusWrite, watchFocusRead, type FocusWrite } from "./preferences.store";
-
 const seedFocusItemsStore: IFocusItemsStore = {
   items: [],
   removedItems: []
 };
-
-const focusItemSaveFailed = "Couldn't save the focus item change. Try again.";
 
 /** Owns persisted active and removed focus items independently of the timer. */
 export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
@@ -44,19 +45,21 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   constructor(private readonly onObjectiveSelected: (id: IRecordId) => void) {
     super(Resource.sessionFocusItems, StoreDataType.KVO);
     this._set({ ...seedFocusItemsStore });
-    watchFocusRead(Resource.sessionFocusItems, this.signal, (value) => {
-      this.loader(value);
-    });
+    loadFocusStore(Resource.sessionFocusItems, this.signal, (value) =>
+      this.loader(value)
+    );
   }
 
-  /** Shows the current account's items, or an empty list while it loads. */
   loader(data: IFocusItemsStore | undefined) {
-    this.isInitialized = data !== undefined;
-    this._set({
-      ...data,
-      items: data?.items ?? [],
-      removedItems: data?.removedItems ?? []
-    });
+    if (!data) {
+      this.isInitialized = false;
+      this._set({ items: [], removedItems: [] });
+      return;
+    }
+    if (!data.items) data.items = [];
+    if (!data.removedItems) data.removedItems = [];
+    this.isInitialized = true;
+    this._set({ ...data });
   }
 
   async modify(
@@ -65,26 +68,28 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       isPersist?: boolean;
       isDebouncedPersist?: boolean;
       isPreventCachingDefault?: boolean;
+      isQuiet?: boolean;
     } = {
       isPersist: true
-    },
-    write?: FocusWrite
+    }
   ) {
-    if (!params.isPreventCachingDefault && (params.isPersist || params.isDebouncedPersist) &&
-        !(write ?? beginFocusWrite(focusItemSaveFailed))) return;
     const current = this.get();
     const next = { ...current, ...n };
     this._set(next);
     if (params.isPreventCachingDefault) return;
     if (params.isDebouncedPersist) {
-      return datafn.kv.merge(Resource.sessionFocusItems, n, {
-        debounceMs: 3000
-      });
+      return saveFocus(() =>
+        datafn.kv.merge(Resource.sessionFocusItems, n, { debounceMs: 3000 })
+      );
     }
     if (params.isPersist) {
-      return datafn.kv.merge(
-        Resource.sessionFocusItems,
-        n as Record<string, unknown>
+      return saveFocus(
+        () =>
+          datafn.kv.merge(
+            Resource.sessionFocusItems,
+            n as Record<string, unknown>
+          ),
+        params.isQuiet
       );
     }
   }
@@ -99,25 +104,21 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     } catch (error) {
       logger.error({ at: "saveFocusItems", error });
       if (account === datafn.currentNamespace() && !isAccountMismatch(error))
-        toasts.error(focusItemSaveFailed);
+        toasts.error("Couldn't save the focus item change. Try again.");
     }
   }
 
-  reset(isPersist = false, write = isPersist ? beginFocusWrite(focusItemSaveFailed) : undefined) {
-    if (isPersist && !write) return;
+  reset(isPersist: boolean = false) {
     logger.log({ context: "focus items store - reset" });
     this.modify(
       { items: [], removedItems: [] },
       {
         isPersist
-      },
-      write
+      }
     );
   }
 
   async refreshRecents(items: { id: IRecordId; startUnix: number }[]) {
-    const write = beginFocusWrite(false);
-    if (!write) return;
     const objectivesResult = await datafn.objective.query({
       select: ["*", "children.*", "tasks.*"],
       filters: {
@@ -143,19 +144,14 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
         (recent): recent is { id: string; item: any; startUnix: number } =>
           Boolean(recent && recent.id && recent.item)
       );
-    if (write()) this.modify({ recents: newRecents }, undefined, write);
+    this.modify({ recents: newRecents }, { isPersist: true, isQuiet: true });
   }
 
   async addNewTask(label: string, objectiveId?: IRecordId) {
-    const write = beginFocusWrite(focusItemSaveFailed);
-    if (!write) return [];
-    const id = generateResourceId(Resource.task);
-    const listing = this.listTask(id, objectiveId, write);
+    if (!canSaveFocus()) return [];
+    let id = generateResourceId(Resource.task);
+    const listing = this.listTask(id, objectiveId);
     await Promise.resolve();
-    if (!write()) {
-      await listing.catch(() => undefined);
-      return [];
-    }
     const task: ITaskCapture = {
       id,
       label,
@@ -178,11 +174,11 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     return [task];
   }
 
-  async addTask(id: IRecordId, objectiveId?: IRecordId, write = beginFocusWrite(focusItemSaveFailed)) {
-    if (write) this.reportRefusal(this.listTask(id, objectiveId, write));
+  async addTask(id: IRecordId, objectiveId?: IRecordId) {
+    this.reportRefusal(this.listTask(id, objectiveId));
   }
 
-  private listTask(id: IRecordId, objectiveId: IRecordId | undefined, write: FocusWrite) {
+  private listTask(id: IRecordId, objectiveId?: IRecordId) {
     let n = this.get();
     if (n.items.some(resourceInList(id)))
       throw new Error("Task already exists");
@@ -192,7 +188,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
           end: number;
         }[]
       | undefined = undefined;
-    const previousRemovedItems = n.removedItems;
     const removedTask = n.removedItems?.find(resourceInList(id));
     if (removedTask) {
       n.removedItems =
@@ -227,15 +222,13 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
           tasks: [],
           blocks: [...(blocks ?? [])]
         }
-      ],
-      ...(n.removedItems !== previousRemovedItems && { removedItems: n.removedItems })
-    }, undefined, write);
+      ]
+    });
     if (objectiveId) this.onObjectiveSelected(objectiveId);
     return saving;
   }
 
-  async addObjective(id: IRecordId, write = beginFocusWrite(focusItemSaveFailed)) {
-    if (!write) return;
+  async addObjective(id: IRecordId) {
     let n = this.get();
     if (n.items.some(resourceInList(id))) return;
 
@@ -247,20 +240,18 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     } else {
       n.items.push({ id, tasks: [], blocks: [] });
     }
-    this.reportRefusal(this.modify(n, undefined, write));
+    this.reportRefusal(this.modify(n));
     this.onObjectiveSelected(id);
   }
-  async resetToPresetObjectives(ids: IRecordId[], write = beginFocusWrite(focusItemSaveFailed)) {
-    if (!write) return;
+  async resetToPresetObjectives(ids: IRecordId[]) {
     let n = this.get();
     n.items = ids.map((id) => ({ id, tasks: [], blocks: [] }));
-    this.modify(n, undefined, write);
+    this.modify(n);
     this.onObjectiveSelected(ids[0]);
     appEvents.publish(PointronEvent.REFRESH_FOCUSITEMS);
   }
 
-  async appendFocusBlock(id: IRecordId, block: { start: number; end: number }, write = beginFocusWrite(focusItemSaveFailed)) {
-    if (!write) return;
+  async appendFocusBlock(id: IRecordId, block: { start: number; end: number }) {
     let n = this.get();
     const items = n.items.map((item) => {
       if (isSameResource(item.id, id)) {
@@ -269,11 +260,10 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       }
       return item;
     });
-    return this.modify({ items }, undefined, write);
+    return this.modify({ items });
   }
 
-  async removeFocusItem(id: IRecordId, write = beginFocusWrite(focusItemSaveFailed)) {
-    if (!write) return;
+  async removeFocusItem(id: IRecordId) {
     let n = this.get();
     if (!n || n.items.length === 0) return;
     const removedItem = n.items.find((item) => isSameResource(item.id, id));
@@ -309,7 +299,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       return item;
     });
 
-    this.modify(n, undefined, write);
+    this.modify(n);
   }
 
   async propagateDependencyChanges(data: any) {
@@ -324,8 +314,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
   }
 
   async rearrangeFocusItems(fromId: IRecordId, toId: IRecordId) {
-    const write = beginFocusWrite(focusItemSaveFailed);
-    if (!write) return;
     let n = this.get();
     if (
       !fromId ||
@@ -342,7 +330,7 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     const toIndex = items.findIndex((item) => isSameResource(item.id, toId));
     const [movedItem] = items.splice(fromIndex, 1);
     items.splice(toIndex, 0, movedItem);
-    this.modify({ items }, undefined, write);
+    this.modify({ items });
   }
 
   async rearrangeTasksInObjective(
@@ -350,8 +338,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
     fromId: IRecordId,
     toId: IRecordId
   ) {
-    const write = beginFocusWrite(focusItemSaveFailed);
-    if (!write) return;
     let n = this.get();
     const objectiveItem = n.items.find(resourceInList(objectiveId));
     if (
@@ -381,6 +367,6 @@ export class FocusItemsStore extends ObservableStore<IFocusItemsStore> {
       }
       return item;
     });
-    this.modify({ items }, undefined, write);
+    this.modify({ items });
   }
 }

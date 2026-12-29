@@ -5,7 +5,6 @@ import {
 import { buildSessionCompletion } from "./session-completion";
 import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
 import { Resource } from "@nucleum/datafn/resource.enum";
-import { AccessMode } from "@nucleum/datafn/resource.type";
 import {
   type IActiveSessionStore,
   type IFocusItemsStore,
@@ -19,13 +18,13 @@ import {
   getTotalsFromComposition,
   refreshPredefinedIntervalsStartTime
 } from "@nucleum/features/focus/composition.utils";
-import { get, readonly, writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { SessionState } from "@nucleum/features/focus/sessionState.enum";
 import {
-  beginFocusWrite,
-  watchFocusRead,
-  type FocusWrite,
+  canSaveFocus,
+  loadFocusStore,
   pointronPreferences,
+  saveFocus,
   seedLocalPreferences
 } from "@nucleum/features/focus/preferences.store";
 import {
@@ -37,8 +36,6 @@ import modalEvent, {
   fullScreen,
   player
 } from "@nucleum/shell/overlays/modal.store";
-import { navigation } from "@nucleum/shell/navigation/navigation";
-import { AppSearchParam } from "@nucleum/shared-state/app-context/app-store.type";
 import {
   toasts,
   fullPageLoadingScreen
@@ -154,14 +151,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   idleTimer: any;
   isInitialized = false;
   private hasPresentedRunningSessionUi = false;
-  private hasEditedAccountDraftReminder = false;
-  private readonly accountResetDraft = writable<{
-    composition: SessionComposition;
-    startInConfig?: boolean;
-  } | undefined>();
-  /** Changes when a mounted editor must reload the account's draft. */
-  readonly compositionReset = readonly(this.accountResetDraft);
   private finishing?: Promise<unknown>;
+  private switchingAccount?: string;
+  /** What the Custom editor starts from after a change of account. */
+  readonly accountComposition = writable<SessionComposition | undefined>();
   private signal = datafn.kv.signal<IActiveSessionStore>(
     Resource.pointSessionSnapshotv2,
     { defaultValue: { ...seedSessionStore } }
@@ -169,24 +162,51 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   constructor() {
     super(Resource.pointSessionSnapshotv2, StoreDataType.KVO);
     this._set({ ...seedSessionStore });
-    watchFocusRead(Resource.pointSessionSnapshotv2, this.signal, (value) => {
-      this.loader(value);
+    loadFocusStore(this.id as Resource, this.signal, (value, isFresh) => {
+      if (isFresh) currentFocusItem.set(undefined);
+      this.loader(value, isFresh);
     });
     pointronPreferences.subscribe(({ breakReminder }) => {
-      if (this.isInitialized) this.applyAccountDraftReminder(breakReminder);
+      const current = get(this.accountComposition);
+      if (!current || current.breakReminder === breakReminder) return;
+      const draft = get(advancedCompositionDraft) ?? current;
+      if (draft === current && this.get().composition === current)
+        this.restartEditor(breakReminder);
     });
   }
   propagateMessageToParent(n: IActiveSessionStore) {}
 
   protected persist(
-    patch?: Partial<IActiveSessionStore>,
-    debounceMs?: number
+    n: Partial<IActiveSessionStore> | undefined = undefined,
+    isQuiet = false
   ) {
-    return datafn.kv.merge(
-      Resource.pointSessionSnapshotv2,
-      (patch ?? this.get()) as Record<string, unknown>,
-      debounceMs ? { debounceMs } : undefined
+    return saveFocus(
+      () =>
+        datafn.kv.merge(
+          Resource.pointSessionSnapshotv2,
+          (n ?? this.get()) as Record<string, unknown>
+        ),
+      isQuiet
     );
+  }
+
+  /** Gives the session and an open Custom editor a new, unedited composition. */
+  private restartEditor(breakReminder: number) {
+    const composition = { ...seedSessionStore.composition, breakReminder };
+    this._set({ ...this.get(), composition });
+    if (get(advancedCompositionDraft)) advancedCompositionDraft.set(composition);
+    this.accountComposition.set(composition);
+  }
+
+  private clearAccount() {
+    this.isInitialized = false;
+    const { currentSessionId, isSessionRunning } = this.get();
+    if (currentSessionId || isSessionRunning) this.reset();
+    this._set(deepCopy(seedSessionStore));
+    currentFocusItem.set(undefined);
+    modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
+    modalEvent.hide(PointronAction.COMPOSE_TIME_MODAL);
+    this.restartEditor(seedLocalPreferences.breakReminder);
   }
 
   async modify(
@@ -195,14 +215,21 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       isPersist?: boolean;
       isDebouncedPersist?: boolean;
       isPreventCachingDefault?: boolean;
-    } = { isPersist: true },
-    write?: FocusWrite
+      isQuiet?: boolean;
+    } = {
+      isPersist: true
+    }
   ) {
-    const isPersist = !params.isPreventCachingDefault &&
-      (params.isDebouncedPersist || params.isPersist);
-    if (isPersist && !(write ?? beginFocusWrite())) return;
-    this._set({ ...this.get(), ...n });
-    if (isPersist) return this.persist(n, params.isDebouncedPersist ? 3000 : undefined);
+    const current = this.get();
+    const next = { ...current, ...n };
+    this._set(next);
+    if (params.isPreventCachingDefault) return;
+    if (params.isDebouncedPersist) {
+      return saveFocus(() =>
+        datafn.kv.merge(Resource.pointSessionSnapshotv2, n, { debounceMs: 3000 })
+      );
+    }
+    if (params.isPersist) return this.persist(n, params.isQuiet);
   }
 
   private clearTimers() {
@@ -210,82 +237,23 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     clearInterval(this.idleTimer);
   }
 
-  shallowReset(isAccountReset = false) {
+  shallowReset() {
     this.clearTimers();
     this.hasPresentedRunningSessionUi = false;
-    if (isAccountReset) this.hideAccountFocusOverlay();
-    else fullScreen.hide(false);
+    fullScreen.hide(false);
     player.reset();
     scheduledNotifications.reset();
-  }
-
-  /** Removes the outgoing Focus overlay without changing the foreground page. */
-  private hideAccountFocusOverlay() {
-    const params =
-      typeof window === "undefined"
-        ? undefined
-        : new URLSearchParams(window.location.search);
-    const overlay = params?.get(AccessMode.OVERLAY);
-    const focus = PointronAction.FULL_SCREEN_FOCUS;
-    const isTracked = fullScreen.get().path === focus;
-    if ((overlay && overlay !== focus) || params?.has(AccessMode.PAGE)) {
-      if (isTracked) fullScreen.set({ path: undefined });
-      if (overlay === focus) navigation.toggleSearchParam([AccessMode.OVERLAY]);
-    } else if (isTracked) {
-      fullScreen.hide(false);
-    } else if (overlay === focus) {
-      navigation.toggleSearchParam([AccessMode.OVERLAY, AppSearchParam.MAX]);
-    }
-  }
-
-  private resetSessionUi(isAccountReset = false) {
-    this.shallowReset(isAccountReset);
-    modalEvent.hide(PointronEvent.SESSION_FINISHED);
-    modalEvent.hide(PointronEvent.BREAK_REMINDER);
-  }
-
-  /** Applies the settled reminder when the account draft's reminder is untouched. */
-  private applyAccountDraftReminder(breakReminder: number) {
-    const reset = get(this.accountResetDraft);
-    const sharedDraft = get(advancedCompositionDraft);
-    const session = this.get();
-    const draft = sharedDraft ?? session.composition;
-    if (
-      !reset ||
-      this.hasEditedAccountDraftReminder ||
-      session.isSessionRunning ||
-      draft.id !== reset.composition.id ||
-      draft.breakReminder !== reset.composition.breakReminder ||
-      draft.breakReminder === breakReminder
-    ) return;
-    const composition = { ...draft, breakReminder };
-    this.modify({ composition }, { isPersist: false });
-    if (sharedDraft) advancedCompositionDraft.set(composition);
-    this.accountResetDraft.set({
-      composition,
-      startInConfig:
-        reset.startInConfig || (!!sharedDraft && draft !== reset.composition)
-    });
-  }
-
-  /** Opens the editor with the session draft, retaining an account reset in progress. */
-  initializeCompositionEditor() {
-    const composition = this.get().composition;
-    const resetDraft = get(this.accountResetDraft)?.composition;
-    const sharedDraft = get(advancedCompositionDraft);
-    if (sharedDraft && sharedDraft === resetDraft) return;
-    advancedCompositionDraft.set(
-      composition === resetDraft ? composition : deepCopy(composition)
-    );
   }
 
   /**
    * Completely resets the session store
    * @returns brand new session store with seed values
    */
-  reset(isAccountReset = false) {
+  reset() {
     logger.log("session store reset");
-    this.resetSessionUi(isAccountReset);
+    this.shallowReset();
+    modalEvent.hide(PointronEvent.SESSION_FINISHED);
+    modalEvent.hide(PointronEvent.BREAK_REMINDER);
     let newSession: IActiveSessionStore = deepCopy(seedSessionStore);
     newSession.notes = undefined;
     newSession.pendingCompletion = undefined;
@@ -303,13 +271,12 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   private _resumeTimer(
     options: { isResetTimer?: boolean } = {
       isResetTimer: true
-    },
-    write?: FocusWrite
+    }
   ) {
     let session = this.get();
 
     if (options.isResetTimer) {
-      this.modify({ timeElapsed: 0 }, undefined, write);
+      this.modify({ timeElapsed: 0 });
     }
     this.clearTimers();
     if (session.type === SessionType.PREDEFINED_INTERVALS) {
@@ -452,7 +419,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * Advances predefined intervals without replacing the active timer.
    */
   private async _continueSession() {
-    if (!beginFocusWrite(false)) return;
     let session = this.get();
     if (session.type !== SessionType.PREDEFINED_INTERVALS) return;
     if (session.state == SessionState.FOCUS_RUNNING) {
@@ -467,7 +433,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       this.modify({ isBreakReminderNotified }, { isPersist: false })
     );
     publishSessionNotifications();
-    await this.persist();
+    await this.persist(undefined, true);
   }
 
   /**
@@ -475,21 +441,10 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param n sessionStore
    * @returns blocks - updated sessionStore
    */
-  onComposeComplete(isPersist: boolean = true, write?: FocusWrite) {
-    if (isPersist) {
-      write ??= beginFocusWrite();
-      if (!write) return;
-    }
+  onComposeComplete(isPersist: boolean = true) {
     const session = this.get();
     const composition = session.composition;
     if (!composition) return;
-    const resetDraft = get(this.accountResetDraft)?.composition;
-    if (
-      resetDraft?.id === composition.id &&
-      resetDraft.breakReminder !== composition.breakReminder
-    ) {
-      this.hasEditedAccountDraftReminder = true;
-    }
     let intervals: ISessionInterval[] = [];
     let sessionType = session.type;
     let plannedDuration = session.plannedDuration;
@@ -562,8 +517,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         }),
         currentBlockId: intervals[0].id
       },
-      { isPersist },
-      write
+      { isPersist }
     );
     function countup() {
       intervals = [
@@ -678,7 +632,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * Resumes the session from break state to focus state.
    * @returns
    */
-  private async _resumeSession(write: FocusWrite) {
+  private async _resumeSession() {
     let session = this.get();
     if (session.state === SessionState.FOCUS_RUNNING) return;
     let intervals: ISessionInterval[] = [];
@@ -741,8 +695,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       currentBlockId,
       state: SessionState.FOCUS_RUNNING,
       isBreakReminderNotified: false
-    }, undefined, write);
-    this._resumeTimer(undefined, write);
+    });
+    this._resumeTimer();
     return true;
   }
 
@@ -753,8 +707,9 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @returns
    */
   private async _stopCurrentFocusItem(
-    write: FocusWrite,
-    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {}
+    props: { isPersist?: boolean; isSessionFinish?: boolean; end?: number } = {
+      isPersist: false
+    }
   ) {
     let session = this.get();
     let currentFocus = get(currentFocusItem);
@@ -763,8 +718,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     await focusItemsStore.appendFocusBlock(currentFocus.id, {
       start: currentFocus.start,
       end
-    }, write);
-    if (!write()) return;
+    });
     currentFocusItem.set(undefined);
     return this.modify(
       {
@@ -773,8 +727,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       },
       {
         isPersist: props.isPersist
-      },
-      write
+      }
     );
   }
 
@@ -783,10 +736,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * device before the reset snapshot is written, so a reload or another window
    * that still reads the finished snapshot does not reopen it.
    */
-  async close() {
-    const write = beginFocusWrite();
-    if (!write) return;
-    return this.closeSession({ isMarkClosed: true }, write);
+  close(): Promise<IActiveSessionStore> {
+    if (!canSaveFocus()) return Promise.resolve(this.get());
+    return new Promise((resolve) =>
+      resolve(this.closeSession({ isMarkClosed: true }))
+    );
   }
 
   /**
@@ -795,7 +749,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * session log was not saved, so this device does not suppress the finished
    * modal for that session.
    */
-  private closeSession(params: { isMarkClosed: boolean }, write: FocusWrite) {
+  private closeSession(params: { isMarkClosed: boolean }) {
     logger.log({ context: "session store close" });
     const current = this.get();
     if (
@@ -804,41 +758,21 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         current.state === SessionState.PRE_FINISHED)
     )
       this.markSessionClosed(current.currentSessionId);
-    focusItemsStore.reset(true, write);
+    focusItemsStore.reset(true);
     let session = this.reset();
     if (current.pendingCompletion) session.pendingCompletion = null;
-    this.modify(session, undefined, write);
+    this.modify(session);
 
     appEvents.publish(PointronEvent.SESSION_CLOSED);
     return session;
   }
 
-  /** Restores a session or drops account state while the first read is pending. */
-  async loader(savedSessionStore: IActiveSessionStore | undefined) {
-    if (savedSessionStore === undefined) {
-      this.isInitialized = false;
-      this.hasEditedAccountDraftReminder = false;
-      if (this.get().currentSessionId || this.hasPresentedRunningSessionUi) {
-        this.resetSessionUi(true);
-      } else {
-        this.clearTimers();
-      }
-      const emptySession = deepCopy(seedSessionStore);
-      emptySession.composition.breakReminder = seedLocalPreferences.breakReminder;
-      this._set(emptySession);
-      currentFocusItem.set(undefined);
-      const previousDraft = get(advancedCompositionDraft);
-      advancedCompositionDraft.set(
-        previousDraft ? emptySession.composition : undefined
-      );
-      this.accountResetDraft.set({ composition: emptySession.composition });
-      modalEvent.hide(PointronAction.COMPOSE_BY_END_TIME_MODAL);
-      modalEvent.hide(PointronAction.COMPOSE_TIME_MODAL);
-      return;
-    }
+  async loader(
+    savedSessionStore: IActiveSessionStore | undefined,
+    isFresh = false
+  ) {
+    if (savedSessionStore === undefined) return this.clearAccount();
     if (!savedSessionStore || typeof savedSessionStore !== "object") return;
-    const isFirstReadAfterReset =
-      !this.isInitialized && get(this.accountResetDraft) !== undefined;
     this.isInitialized = true;
     logger.log({ context: "session store loader", savedSessionStore });
     savedSessionStore = normalizeSavedSessionStore(savedSessionStore);
@@ -848,8 +782,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     ) {
       const currentValue = this.get();
       modalEvent.hide(PointronEvent.SESSION_FINISHED);
-      this.accountResetDraft.set(undefined);
-      if (isFirstReadAfterReset) advancedCompositionDraft.set(undefined);
       this.presentRunningSessionUi(savedSessionStore);
       this.modify(
         {
@@ -870,21 +802,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         savedSessionStore.state === SessionState.PRE_FINISHED) &&
       !this.isClosedSession(savedSessionStore)
     ) {
-      this.accountResetDraft.set(undefined);
-      this.shallowReset(isFirstReadAfterReset);
+      this.shallowReset();
       requireCommandHost().runAction(PointronEvent.SESSION_FINISHED);
       this.modify(savedSessionStore, { isPersist: false });
     } else {
-      const { composition, end } = this.get();
-      const draft = get(advancedCompositionDraft) ?? composition;
-      const isFixedEndDraft =
-        isFirstReadAfterReset && draft.type === SessionCompositionType.END_TIME_FIXED;
-      savedSessionStore = this.reset(isFirstReadAfterReset);
-      if (isFirstReadAfterReset) savedSessionStore.composition = draft;
-      if (isFixedEndDraft) savedSessionStore.end = end;
+      savedSessionStore = this.reset();
+      const composition = get(this.accountComposition);
+      if (isFresh && composition) savedSessionStore.composition = composition;
       this.modify(savedSessionStore, { isPersist: false });
-      this.applyAccountDraftReminder(get(pointronPreferences).breakReminder);
-      if (isFixedEndDraft) this.onComposeComplete(false);
     }
     this.propagateMessageToParent(savedSessionStore);
   }
@@ -935,13 +860,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    *Note:  This is used instead of finishSession directly as finishSession is causing unintented behavior when the app is left in the background or when the computer is in sleep state. In such cases, 100s of sessionLog entries are being created.
    */
   prefinishSession() {
-    const write = beginFocusWrite(false);
-    if (!write) return;
     this.shallowReset();
-    this.modify({
-      state: SessionState.PRE_FINISHED,
-      isSessionRunning: false
-    }, undefined, write);
+    this.modify(
+      { state: SessionState.PRE_FINISHED, isSessionRunning: false },
+      { isPersist: true, isQuiet: true }
+    );
     appEvents.publish(PointronEvent.SESSION_FINISHED);
   }
 
@@ -1025,17 +948,20 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   /** Finishes the session. Quick Focus waits until every running finish ended. */
-  finishSession(params?: Parameters<typeof this.runFinish>[0], write = beginFocusWrite()) {
-    if (!write) return Promise.resolve(undefined);
-    const finish = this.runFinish(params, write);
+  finishSession(params?: Parameters<typeof this.runFinish>[0]) {
+    if (!canSaveFocus()) return Promise.resolve(this.get());
+    this.switchingAccount = params?.isQuickStartSwitch
+      ? datafn.currentNamespace()
+      : undefined;
+    const finish = this.runFinish(params);
     this.finishing = Promise.allSettled([this.finishing, finish]);
     return finish;
   }
 
-  private async runFinish(params: {
+  private async runFinish(params?: {
     isClose?: boolean;
     isQuickStartSwitch?: boolean;
-  } | undefined, write: FocusWrite) {
+  }) {
     let session = this.get();
     let currentFocus = get(currentFocusItem);
     let finishedSession: IActiveSessionStore | undefined;
@@ -1048,12 +974,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       const isRunOut =
         params?.isClose && session.state === SessionState.PRE_FINISHED;
       if (currentFocus && !isRunOut)
-        await this._stopCurrentFocusItem(write, {
+        await this._stopCurrentFocusItem({
           isSessionFinish: true,
           end: end.getTime()
         });
 
-      if (!write()) return;
       finishedSession = this.resolveFinishedSession(end);
       const result = isRunOut
         ? this.resolveRunOutResult(finishedSession, end.getTime())
@@ -1069,15 +994,14 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         if (stored?.ok === false)
           logger.error({ at: "storeFinishResult", error: stored.error });
       }
-      if (!write()) return;
-      await sessionStore.finishFocus({ end: end.getTime(), result }, write);
+      await sessionStore.finishFocus({ end: end.getTime(), result });
       isLogged = true;
     } catch (err) {
       logger.error({ at: "finishSession", error: err });
     } finally {
-      if (write() && params?.isClose) {
-        this.closeSession({ isMarkClosed: isLogged }, write);
-      } else if (write() && !params?.isQuickStartSwitch) {
+      if (params?.isClose) {
+        this.closeSession({ isMarkClosed: isLogged });
+      } else if (!params?.isQuickStartSwitch) {
         this.shallowReset();
 
         currentFocusItem.set(undefined);
@@ -1087,9 +1011,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
             state: SessionState.FINISHED,
             currentFocusItem: undefined,
             isQuickStartOn: false
-          },
-          undefined,
-          write
+          }
         );
         appEvents.publish(PointronEvent.SESSION_FINISHED);
       }
@@ -1128,37 +1050,30 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     return deepCopy({ ...result, mutationIds });
   }
 
-  async startTask(id: IRecordId, write = beginFocusWrite()) {
-    if (!write) return;
+  async startTask(id: IRecordId) {
     let session = this.get();
     let currentFocus = get(currentFocusItem);
-    if (currentFocus) await this._stopCurrentFocusItem(write);
-    if (!write()) return;
+    if (currentFocus) await this._stopCurrentFocusItem();
     const newFocus = { start: new Date().getTime(), id };
     currentFocusItem.set(newFocus);
     this.modify(
       { currentFocusItem: newFocus },
-      { isPersist: session.state != SessionState.BREAK_RUNNING },
-      write
+      { isPersist: session.state != SessionState.BREAK_RUNNING }
     );
     if (session.state === SessionState.BREAK_RUNNING) {
-      await this._resumeSession(write);
+      await this._resumeSession();
     }
   }
 
-  async stopCurrentFocusItem(write = beginFocusWrite()) {
-    if (write) await this._stopCurrentFocusItem(write, { isPersist: true });
+  async stopCurrentFocusItem() {
+    await this._stopCurrentFocusItem({ isPersist: true });
   }
 
   resumeTimer(isResetTimer: boolean = true) {
-    const write = isResetTimer ? beginFocusWrite() : undefined;
-    if (isResetTimer && !write) return;
-    return this._resumeTimer({ isResetTimer }, write);
+    return this._resumeTimer({ isResetTimer });
   }
 
   async startBreak() {
-    const write = beginFocusWrite();
-    if (!write) return false;
     let session = this.get();
     if (session.state === SessionState.BREAK_RUNNING) return false;
     let intervals: ISessionInterval[] = [];
@@ -1186,8 +1101,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       currentBlockId: newBlockId,
       state: SessionState.BREAK_RUNNING,
       isBreakReminderNotified: true
-    }, undefined, write);
-    this._resumeTimer(undefined, write);
+    });
+    this._resumeTimer();
     return true;
 
     function resolveBlocksForCountdown() {
@@ -1246,8 +1161,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   async resumeSession() {
-    const write = beginFocusWrite();
-    if (write) await this._resumeSession(write);
+    await this._resumeSession();
   }
 
   clearIntervals() {
@@ -1258,7 +1172,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @deprecated - extend session is not supported
    */
   async extendSession() {
-    if (!beginFocusWrite()) return;
     let extendDurationSetting = get(pointronPreferences).extendDuration * 60;
     let n = this.get();
     n.totalExtended = n.totalExtended + extendDurationSetting;
@@ -1291,9 +1204,7 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param isQuickStart
    * @returns
    */
-  async startSession(isQuickStart = false, write = beginFocusWrite()) {
-    if (!write) return false;
-    this.accountResetDraft.set(undefined);
+  async startSession(isQuickStart: boolean = false) {
     const advancedDraft = get(advancedCompositionDraft);
     if (!isQuickStart && advancedDraft) {
       this.modify(
@@ -1338,8 +1249,8 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       },
       { isPersist: false }
     );
-    this._resumeTimer(undefined, write);
-    await this.persist();
+    this._resumeTimer();
+    await this.persist(undefined);
     return true;
   }
 
@@ -1366,42 +1277,47 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
   }
 
   async focusObjective(objectiveId: IRecordId) {
-    const write = beginFocusWrite();
-    if (!write || this.isCurrentFocusItem(objectiveId)) return;
+    if (this.isCurrentFocusItem(objectiveId)) return;
     const session = this.get();
     if (session.isSessionRunning && !session.isQuickStartOn) {
-      await focusItemsStore.addObjective(objectiveId, write);
-      if (write()) await this.startTask(objectiveId, write);
+      await focusItemsStore.addObjective(objectiveId);
+      await this.startTask(objectiveId);
     } else {
-      await this.quickStart(objectiveId, write);
+      await this.quickStart(objectiveId);
     }
   }
 
   async focusTask(taskId: IRecordId, objectiveId?: IRecordId) {
-    const write = beginFocusWrite();
-    if (!write || this.isCurrentFocusItem(taskId)) return;
+    if (this.isCurrentFocusItem(taskId)) return;
     try {
-      await focusItemsStore.addTask(taskId, objectiveId, write);
+      await focusItemsStore.addTask(taskId, objectiveId);
     } catch (err) {
       logger.error({ at: "focusTask", error: err });
     }
-    if (!write()) return;
-    if (!this.get().isSessionRunning) await this.startSession(false, write);
-    if (write()) await this.startTask(taskId, write);
+    const session = this.get();
+    if (!session.isSessionRunning) {
+      await this.startSession();
+    }
+    await this.startTask(taskId);
   }
 
-  /** Starts a quick start session for a given objective. */
-  async quickStart(objectiveId: IRecordId, write = beginFocusWrite()) {
-    if (!write) return false;
+  /**
+   * Starts a quick start session for a given objective, unless the account
+   * changed since the session it replaces began to finish.
+   * @param objectiveId
+   */
+  async quickStart(objectiveId: IRecordId) {
+    const account = this.switchingAccount ?? datafn.currentNamespace();
+    if (this.get().isSessionRunning && !canSaveFocus()) return;
     let finishing: Promise<unknown> | undefined;
     while (finishing !== this.finishing) {
       finishing = this.finishing;
       await finishing;
     }
-    if (!write()) return;
     if (this.get().isSessionRunning)
-      await this.finishSession({ isQuickStartSwitch: true }, write);
-    if (!write()) return;
+      await activeSession.finishSession({ isQuickStartSwitch: true });
+    this.switchingAccount = undefined;
+    if (account !== datafn.currentNamespace()) return;
     let n = this.reset();
     focusItemsStore.reset();
     try {
@@ -1429,24 +1345,19 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
         },
         { isPersist: false }
       );
-      await focusItemsStore.addObjective(objectiveId, write);
-      if (write()) return this.startSession(true, write);
+      await focusItemsStore.addObjective(objectiveId);
+      return this.startSession(true);
     } catch (err) {
       logger.error({ at: "quickStart", error: err });
     }
   }
 
   async onPresetSelection(preset: SessionComposition) {
-    const write = beginFocusWrite();
-    if (!write) return false;
-    const composition = deepCopy(preset);
-    advancedCompositionDraft.set(composition);
-    this.modify({ composition }, { isPersist: false });
-    this.onComposeComplete(true, write);
+    this.modify({ composition: deepCopy(preset) }, { isPersist: false });
+    this.onComposeComplete();
     if (preset.objectives?.length) {
-      await focusItemsStore.resetToPresetObjectives(preset.objectives, write);
+      await focusItemsStore.resetToPresetObjectives(preset.objectives);
     }
-    return write();
   }
 
   async resetComposition() {
@@ -1469,17 +1380,16 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
     name: string;
     composition?: SessionComposition;
   }) {
-    const write = beginFocusWrite();
-    if (!write) return;
-    const composition = params.composition ?? this.get().composition;
+    let n = this.get();
+    const composition = params.composition ?? n.composition;
     if (!composition) return;
     const result = await pointronPreferences.addPreset({
       ...deepCopy(composition),
       name: params.name,
       id: generateSimpleRandomId(),
       objectives: params.objectives
-    }, write);
-    if (result?.ok && write()) toasts.success("Preset saved successfully");
+    });
+    if (result?.ok !== false) toasts.success("Preset saved successfully");
     return result;
   }
 
@@ -1488,8 +1398,6 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
    * @param duration
    */
   async onSliderDurationChange(duration: number) {
-    const write = beginFocusWrite();
-    if (!write) return;
     let n = this.get();
     if (duration === 0) {
       n.type = SessionType.COUNTUP;
@@ -1505,12 +1413,11 @@ class ActiveSessionStore extends ObservableStore<IActiveSessionStore> {
       focusDuration: duration
     };
 
-    this.onComposeComplete(true, write);
+    this.onComposeComplete();
   }
 
   async saveNotes() {
-    if (!beginFocusWrite()) return;
-    return this.persist({ notes: this.get().notes });
+    this.persist({ notes: this.get().notes });
   }
 
   /**
@@ -1594,11 +1501,10 @@ function repeatable(mutationId?: string) {
   return mutationId ? { clientId: "focus-finish", mutationId } : {};
 }
 
-async function finishFocus(
-  params?: { end?: number; result?: SessionFinishResult },
-  write = beginFocusWrite()
-) {
-  if (!write) return;
+async function finishFocus(params?: {
+  end?: number;
+  result?: SessionFinishResult;
+}) {
   const { session, logs, items, mutationIds }: SessionFinishResult =
     params?.result ??
     buildFinishResult(activeSession.get(), focusItemsStore.get(), params?.end);
@@ -1621,7 +1527,6 @@ async function finishFocus(
     }
   ]);
   assertDatafnMutationSucceeded(sessionResult);
-  if (!write()) return;
   const logResult = await datafn.sessionLog.mutate(
     logs.map((record, index) => ({
       operation: "insert",
@@ -1637,7 +1542,7 @@ async function finishFocus(
     }))
   );
   assertDatafnMutationSucceeded(logResult);
-  if (write()) addToRecentFocusItems(logs);
+  addToRecentFocusItems(logs);
 }
 
 export const sessionStore = {

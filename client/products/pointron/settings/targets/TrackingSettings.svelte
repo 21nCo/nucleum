@@ -4,6 +4,7 @@
   import { userPreferences } from "@nucleum/shared-state/preferences/user-preferences.store";
   import { TimeScale } from "@21n/shared-utils/datetime/period.type";
   import TargetInput from "@nucleum/products/pointron/settings/targets/TargetInput.svelte";
+  import { onMount } from "svelte";
   import { properCase } from "@21n/shared-utils/text.utils";
   import { InputStyle } from "@21n/ui/elements/input/input.type";
   import { Orientation } from "@21n/ui/elements/direction.enum";
@@ -18,14 +19,20 @@
           value: key
         };
       });
-  const horizonsWithTarget = $derived(
-    $pointronPreferences.horizonsWithTarget?.filter((scale) =>
-      $userPreferences.timeScales?.includes(scale)
-    ) ?? []
-  );
+  let horizonsWithTarget = $state<TimeScale[]>([]);
+
+  onMount(() => {
+    const filteredHorizons =
+      $pointronPreferences.horizonsWithTarget?.filter((x) =>
+        $userPreferences.timeScales?.some((y) => y == x)
+      ) ?? [];
+    horizonsWithTarget = filteredHorizons;
+    pointronPreferences.modify({ horizonsWithTarget: filteredHorizons });
+  });
 
   function onHorizonsSelect(event: CustomEvent<ISelectValue[]>) {
-    pointronPreferences.modify({ horizonsWithTarget: event.detail as TimeScale[] });
+    horizonsWithTarget = event.detail as TimeScale[];
+    pointronPreferences.modify({ horizonsWithTarget });
   }
 </script>
 
