@@ -18,6 +18,7 @@ import { queryLinkingSearchResults } from "@nucleum/features/memory/linking/link
 import { refreshCollectionItemLists } from "@nucleum/features/collections/collection.store";
 import {
   collectionUnlinkMutation,
+  hasPendingResourceEdits,
   removeFromCollection
 } from "@nucleum/features/records/resource.actions";
 import account from "@nucleum/client/runtime/account/account.store";
@@ -69,18 +70,12 @@ async function settleMoveEdits(
 ) {
   const storage = runtime.storage;
   if (!storage) return;
+  const targets = new Set(ids);
   const deadline = Date.now() + 2500;
   await datafn.flushAll();
   for (;;) {
     assertMoveConnection(runtime);
-    const entries = await storage.changelogList({
-      includeDeferred: true,
-      limit: 0xffff_ffff
-    });
-    const hasPendingEdits = entries.some(({ mutation, settled }) => {
-      const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
-      return !settled && ids.some((id) => mutationIds.includes(id));
-    });
+    const hasPendingEdits = await hasPendingResourceEdits(storage, targets);
     if (!hasPendingEdits && (await pullMoveChanges(runtime)) !== null) return;
     if (Date.now() >= deadline) {
       throw new Error("Could not synchronize the latest changes before moving");

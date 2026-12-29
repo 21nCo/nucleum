@@ -30,6 +30,7 @@
   import { toasts } from "@nucleum/shared-state/notifications/notification.store";
   import { registerEditModeFinisher } from "@nucleum/shared-state/resources/edit-mode-finish";
   import { resolveTitleSaveQueue } from "@nucleum/features/records/title-save-queue";
+  import { registerCopyEdit, trackCopyEdit } from "@nucleum/features/records/resource.actions";
   import { registerTitleRenamer } from "@nucleum/features/records/title-rename";
 
   let {
@@ -160,7 +161,9 @@
   }
 
   function submitLabel(next: string) {
-    return queue.submit(next, (label) => store.modify({ label }));
+    const result = queue.submit(next, (label) => store.modify({ label }));
+    trackCopyEdit(store.id, result.save);
+    return result;
   }
 
   function resolveLatestLabel() {
@@ -204,9 +207,11 @@
 
   onMount(() => {
     const unregister = registerEditModeFinisher(store.id.toString(), finish);
+    const unregisterCopyEdit = registerCopyEdit(store.id, saveLabel);
     return () => {
       queue.endSession();
       unregister();
+      unregisterCopyEdit();
     };
   });
 

@@ -44,6 +44,7 @@ import { PointronAction } from "@nucleum/client/config/focus-action.enum";
 import { datafn } from "@nucleum/datafn/datafn.store";
 import { generateResourceId } from "@nucleum/datafn/id.utils";
 import { assertDatafnMutationSucceeded } from "@nucleum/datafn/mutation.utils";
+import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 
 function pruneUndefined(input: Record<string, unknown>) {
   return Object.fromEntries(
@@ -361,6 +362,26 @@ export function resolvePanelOptions(
   return items;
 }
 
+/** Gives description editors their own block IDs while preserving embedded records. */
+function copyObjectiveDescription(description: IMarkdown | undefined) {
+  if (!Array.isArray(description?.blocks)) return description;
+  const ids = new Map(description.blocks.map(({ id }) => [
+    id.toString(), generateResourceId(Resource.node)
+  ]));
+  return {
+    ...description,
+    blocks: description.blocks.map((block) => ({
+      ...copyBlockText(block),
+      id: ids.get(block.id.toString())!,
+      ...(block.childrenHierarchy && {
+        childrenHierarchy: block.childrenHierarchy.flatMap((child) =>
+          ids.get(child.toString()) ?? []
+        )
+      })
+    }))
+  };
+}
+
 /** Copies an objective's own fields and memberships, under its current parent. */
 async function duplicateObjective(sourceId: IRecordId) {
   const namespace = datafn.currentNamespace();
@@ -379,9 +400,7 @@ async function duplicateObjective(sourceId: IRecordId) {
   await writeResourceCopy([{
     ...pruneUndefined({
       label: `${label} (copy)`,
-      description: Array.isArray(description?.blocks)
-        ? { ...description, blocks: description.blocks.map(copyBlockText) }
-        : description,
+      description: copyObjectiveDescription(description),
       type, status, startDate, endDate,
       spanScale, color, subObjectivesLayout, parentId, parentPath
     }),

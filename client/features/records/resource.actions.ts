@@ -215,7 +215,8 @@ function copyEditKey(id: IRecordId) {
   return JSON.stringify([datafn.currentNamespace(), id.toString()]);
 }
 
-function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
+/** Lets Duplicate submit a draft from an editor before reading its record. */
+export function registerCopyEdit(id: IRecordId, flush: () => Promise<unknown>) {
   const key = copyEditKey(id);
   const edits = copyEdits.get(key) ?? new Set();
   edits.add(flush);
@@ -301,7 +302,7 @@ type CopyPropertyValue = {
   $relation_metadata?: { collectionId?: IRecordId; value: unknown };
 };
 
-/** Sends long copies from a synced account without accepting them into its offline queue. */
+/** Sends long copies through the original account without using its offline queue. */
 async function createDirectCopyClient(
   { namespace, remoteUrl, e2eeKeyRef }: NucleumDatafnRuntime
 ) {
@@ -328,8 +329,38 @@ async function createDirectCopyClient(
   });
 }
 
+/** Checks queued edits for the records a direct transaction depends on. */
+export async function hasPendingResourceEdits(
+  storage: NonNullable<NucleumDatafnRuntime["storage"]>,
+  ids: ReadonlySet<string>
+) {
+  const entries = await storage.changelogList({ includeDeferred: true, limit: 0xffff_ffff });
+  return entries.some(({ mutation, settled }) => {
+    const mutationIds = Array.isArray(mutation.id) ? mutation.id : [mutation.id];
+    return !settled && mutationIds.some((id) => ids.has(id));
+  });
+}
+
+/** Waits for the copy's locally created relation targets to reach the server. */
+async function settleCopyTargets(runtime: NucleumDatafnRuntime, targets: IRecordId[]) {
+  const storage = runtime.storage;
+  if (!storage || !targets.length) return;
+  const ids = new Set(targets.map(String));
+  const deadline = Date.now() + 2500;
+  while (await hasPendingResourceEdits(storage, ids)) {
+    if (get(datafnRuntime) !== runtime || datafn.currentNamespace() !== runtime.namespace) {
+      throw new Error("The active account changed");
+    }
+    if (!datafn.sync.getStatus().online || Date.now() >= deadline) {
+      throw new Error("Could not synchronize the copy's relationships");
+    }
+    await datafn.sync.schedulePush();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
 /** Stores the copy atomically when supported, or compensates for failed batches. */
-export async function writeResourceCopy<T extends { id: IRecordId }>(
+export async function writeResourceCopy<T extends { id: IRecordId; parentId?: IRecordId }>(
   records: T[],
   collections: IRecordId[],
   propertyValues: CopyPropertyValue[],
@@ -364,13 +395,27 @@ export async function writeResourceCopy<T extends { id: IRecordId }>(
 
   if (!runtime || runtime.namespace !== namespace) throw new Error("The active account changed");
   const refresh = async () => {
-    if (runtime.mode === "sync" && isCurrent()) {
-      await datafn.sync.pullNow().catch((error) => {
-        logger.error({ at: "writeResourceCopy.refresh", error });
-      });
+    if (!isCurrent()) return;
+    try {
+      if (runtime.mode === "sync") await datafn.sync.pullNow();
+      if (isCurrent() && collections.length) {
+        const { refreshCollectionItemLists } = await import("@nucleum/features/collections/collection.store");
+        if (isCurrent()) await refreshCollectionItemLists(collections);
+      }
+    } catch (error) {
+      logger.error({ at: "writeResourceCopy.refresh", error });
     }
   };
   const writes = relation ? [...inserts, relation] : inserts;
+  if (runtime.mode === "sync") {
+    const parent = records[0].parentId;
+    await settleCopyTargets(runtime, [
+      ...collections,
+      ...propertyValues.map(({ id }) => id),
+      ...(parent ? [parent] : [])
+    ]);
+  }
+  if (!isCurrent()) throw new Error("The active account changed");
   if (runtime.mode !== "local-only" && writes.length <= MAX_ATOMIC_COPY_WRITES) {
     assertDatafnMutationSucceeded(await datafn.transact({
       atomic: true,
@@ -380,7 +425,7 @@ export async function writeResourceCopy<T extends { id: IRecordId }>(
     return;
   }
 
-  const direct = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
+  let direct = runtime.mode === "sync" ? await createDirectCopyClient(runtime) : undefined;
   const table = (direct ?? datafn).table(resource);
   let attempted = 0;
   let attemptedRelation = false;
@@ -396,6 +441,7 @@ export async function writeResourceCopy<T extends { id: IRecordId }>(
       attemptedRelation = true;
       assertDatafnMutationSucceeded(await table.mutate(relation));
     }
+    if (!isCurrent()) throw new Error("The active account changed");
   } catch (error) {
     const undo = [
       ...(attemptedRelation ? [
@@ -411,12 +457,21 @@ export async function writeResourceCopy<T extends { id: IRecordId }>(
     const failures: unknown[] = [error];
     const undoBatchSize = runtime.mode === "local-only" ? 1 : MAX_COPY_BATCH_WRITES;
     for (let start = 0; start < undo.length; start += undoBatchSize) {
-      if (!isCurrent()) {
-        failures.push(new Error("The active account changed during copy cleanup"));
-        break;
+      if (!direct && !isCurrent()) {
+        if (runtime.mode === "local-only") {
+          failures.push(new Error("The active account changed during copy cleanup"));
+          break;
+        }
+        try {
+          direct = await createDirectCopyClient(runtime);
+        } catch (connectionError) {
+          failures.push(connectionError);
+          break;
+        }
       }
       try {
-        assertDatafnMutationSucceeded(await table.mutate(undo.slice(start, start + undoBatchSize)));
+        const cleanupTable = direct ? direct.table(resource) : table;
+        assertDatafnMutationSucceeded(await cleanupTable.mutate(undo.slice(start, start + undoBatchSize)));
       } catch (cleanupError) {
         failures.push(cleanupError);
       }

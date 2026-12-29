@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get } from "svelte/store";
+import { MemoryStorageAdapter } from "@datafn/client";
 import type { IContextMenu } from "@21n/ui/elements/contextMenu/context-menu.type";
 import { Product } from "@nucleum/client/config/product.type";
 import { UserDataMode } from "@nucleum/client/runtime/account/account.type";
@@ -420,13 +421,19 @@ describe("Duplicate resource", () => {
         type,
         status,
         description: {
-          blocks: [{ ...description.blocks[0], body: "Start here with Plan" }]
+          blocks: [{
+            ...description.blocks[0],
+            id: expect.stringMatching(/^node:/),
+            body: "Start here with Plan"
+          }]
         },
         color,
         spanScale,
         subObjectivesLayout,
         children: []
       });
+      expect((copy.description as typeof description).blocks[0].id)
+        .not.toBe(description.blocks[0].id);
       expect(copy.startDate).toEqual(objective.startDate);
       expect(copy.endDate).toEqual(objective.endDate);
       expect(copy.isStarred).toBeFalsy();
@@ -574,6 +581,28 @@ describe("Duplicate resource", () => {
         id: property,
         $relation_metadata: { collectionId: collection, value: "calm" }
       })]);
+      expect(toasts.success).toHaveBeenCalledWith("Copy created");
+    });
+
+    it("pushes pending relation targets before a synced copy", async () => {
+      await seedNote();
+      const storage = new MemoryStorageAdapter();
+      const pendingTarget = {
+        seq: 1, clientId: namespace, mutationId: "test-collection-insert", timestampMs: 0,
+        mutation: { id: collection, operation: "insert" }
+      };
+      const outbox = vi.spyOn(storage, "changelogList")
+        .mockResolvedValueOnce([pendingTarget])
+        .mockResolvedValue([]);
+      refuse = (route) => route === "/datafn/transact" && outbox.mock.calls.length < 2;
+      datafnRuntime.set({ ...get(datafnRuntime)!, storage, mode: "sync" });
+
+      await noteAction()?.callback?.();
+
+      expect(outbox).toHaveBeenCalledTimes(2);
+      const transaction = requests.find(({ route }) => route === "/datafn/transact");
+      expect(transaction?.body.steps.at(-1).mutation.relations.collections)
+        .toEqual([{ $ref: collection, fromResource: "node" }]);
       expect(toasts.success).toHaveBeenCalledWith("Copy created");
     });
 

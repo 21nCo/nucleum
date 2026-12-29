@@ -1,6 +1,8 @@
 <script lang="ts">
   import UnstyledButton from "@21n/ui/elements/button/UnstyledButton.svelte";
   import { requireCommandHost } from "@nucleum/shared-state/commands/command-host";
+  import { createCopyEditDraft } from "@nucleum/features/records/resource.actions";
+  import type { IMarkdown } from "@nucleum/features/memory/markdown/md.type";
 
   import { type IActiveObjectiveStore } from "@nucleum/features/focus/goals/goal.store";
   import ObjectiveCollectionsRow from "@nucleum/features/focus/goals/GoalCollectionsRow.svelte";
@@ -78,23 +80,23 @@
   );
 
   let descriptionSave = 0;
-  async function onDescriptionChange(e: CustomEvent) {
-    const desc = e.detail?.md;
-    if (!desc) return;
-    const save = ++descriptionSave;
-    status = {
-      message: "Saving...",
-      type: AlertType.PROGRESS
-    };
+  const descriptionDraft = createCopyEditDraft(() => objective.id, saveDescription, 1000);
+
+  async function saveDescription({ description, save }: { description: IMarkdown; save: number }) {
     try {
-      await objective.modify(
-        { description: desc },
-        { isDebounced: true, debounceKey: "description" }
-      );
+      await objective.modify({ description });
       if (save === descriptionSave) status = { message: "Description saved", type: AlertType.SUCCESS };
-    } catch {
+    } catch (error) {
       if (save === descriptionSave) status = { message: "Couldn't save description", type: AlertType.ERROR };
+      throw error;
     }
+  }
+
+  function onDescriptionChange(e: CustomEvent) {
+    const description = e.detail?.md;
+    if (!description) return;
+    status = { message: "Saving...", type: AlertType.PROGRESS };
+    descriptionDraft.schedule({ description, save: ++descriptionSave });
   }
   /** The right panel design the info column follows at a wide width. */
   const design = useRightPanelDesign();
