@@ -12,7 +12,7 @@ import {
   UserSessionType
 } from "@nucleum/client/runtime/account/account.type";
 
-import { PlanType } from "@nucleum/schema/account/subscription";
+import type { PlanType } from "@nucleum/schema/account/subscription";
 
 import { resolveAuthSession } from "@nucleum/client/runtime/account/auth";
 import { logger } from "@nucleum/client/runtime/logging/logger";
@@ -27,18 +27,29 @@ import {
  * requirement. A resolution that returns after sign-out ended its session
  * hydrates and starts nothing and reports signed out.
  */
-export async function performLoginStatusCheck(requiredPlan?: PlanType) {
+export async function performLoginStatusCheck(
+  requiredPlan?: PlanType | readonly PlanType[]
+) {
+  const requiredPlans =
+    typeof requiredPlan === "string" ? [requiredPlan] : requiredPlan;
   const ticket = beginSessionResolution();
   try {
-    return await checkLoginStatus(ticket, requiredPlan);
+    return await checkLoginStatus(ticket, requiredPlans);
   } finally {
     abandonSessionResolution(ticket);
   }
 }
 
+function isAcceptedPlan(
+  requiredPlans: readonly PlanType[],
+  plan: PlanType | undefined
+) {
+  return plan !== undefined && requiredPlans.includes(plan);
+}
+
 async function checkLoginStatus(
   ticket: SessionResolutionTicket,
-  requiredPlan?: PlanType
+  requiredPlans?: readonly PlanType[]
 ) {
   const resolution = await resolveAuthSession({ signal: ticket.signal });
   if (ticket.signal.aborted) return false;
@@ -50,10 +61,11 @@ async function checkLoginStatus(
   }
 
   if (resolution.status === "cached-cloud") {
+    const cachedPlan = requiredPlans && get(account).plan;
     if (
-      requiredPlan !== undefined &&
-      get(account).plan &&
-      get(account).plan.plan !== requiredPlan
+      requiredPlans &&
+      cachedPlan &&
+      !isAcceptedPlan(requiredPlans, cachedPlan.plan)
     ) {
       navigation.gotoPath("/error/access-denied");
       return false;
@@ -144,14 +156,14 @@ async function checkLoginStatus(
     sessionType: UserSessionType.RETURNING,
     userId: unprefixedActorId,
     userInfo: userInfo as any,
-    plan: requiredPlan !== undefined ? cachedPlan : current.plan
+    plan: requiredPlans ? cachedPlan : current.plan
   }));
   startUploadReplayForSession(resolution, ticket);
-  if (requiredPlan !== undefined) {
+  if (requiredPlans) {
     const planResolution = await accountSession.refreshPlanData();
     const plan =
       planResolution.status === "resolved" ? planResolution.plan : cachedPlan;
-    if (plan?.plan !== requiredPlan) {
+    if (!isAcceptedPlan(requiredPlans, plan?.plan)) {
       navigation.gotoPath("/error/access-denied");
       return false;
     }

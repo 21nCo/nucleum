@@ -34,8 +34,8 @@ interface SettingsSection {
 type IProductConfigBase = ISharedProductConfigBase;
 
 export interface IAppConfigBase extends IProductConfigBase {
-  /** Plan required for authenticated access; offline-only sessions remain available. */
-  requiredPlan?: PlanType;
+  /** Plans accepted for authenticated access; offline-only sessions remain available. */
+  requiredPlans?: readonly PlanType[];
   /**
    * @deprecated
    */
@@ -109,7 +109,9 @@ const resolveClientProductResources = (productName: Product) => {
 
 export const products: Record<string, IAppConfigBase> = {
   [Product.NUCLEUM]: {
-    requiredPlan: isDevDeployment ? undefined : PlanType.NUCLEUS,
+    requiredPlans: isDevDeployment
+      ? undefined
+      : [PlanType.CLOUD_SYNC, PlanType.NUCLEUS],
     ...resolveBaseSharedProductConfig(Product.NUCLEUM),
     appMenu: [...nucleusNav.appMenu],
     appMenuPt: [...nucleusNav.appMenuPt],

@@ -164,4 +164,46 @@ describe("product-configured account access", () => {
       expect(calls[0][1]).toBe(mocks.ticket);
     }
   });
+
+  describe("the Sync and Nucleus plan requirement", () => {
+    const requiredPlans = [PlanType.CLOUD_SYNC, PlanType.NUCLEUS];
+
+    it.each([
+      { plan: PlanType.CLOUD_SYNC, cached: true, fresh: true },
+      { plan: PlanType.NUCLEUS, cached: true, fresh: true },
+      { plan: PlanType.TRIAL, cached: false, fresh: false },
+      { plan: undefined, cached: true, fresh: false }
+    ])("checks cached and fresh sessions for plan $plan", async ({
+      plan,
+      cached,
+      fresh
+    }) => {
+      const userPlan = plan === undefined ? undefined : { plan };
+      account.current.update((value: UserAccount) => ({
+        ...value,
+        plan: userPlan
+      }));
+      mocks.resolve.mockResolvedValue({ status: "cached-cloud" });
+
+      expect(await performLoginStatusCheck(requiredPlans)).toBe(cached);
+      expect(mocks.refreshPlan).not.toHaveBeenCalled();
+      expect(mocks.gotoPath.mock.calls).toEqual(
+        cached ? [] : [["/error/access-denied"]]
+      );
+
+      mocks.gotoPath.mockClear();
+      mocks.resolve.mockResolvedValue({
+        status: "authenticated",
+        session: { id: "test-session", actorId: "test-user" },
+        storedState: {}
+      });
+      mocks.refreshPlan.mockResolvedValue({ status: "resolved", plan: userPlan });
+
+      expect(await performLoginStatusCheck(requiredPlans)).toBe(fresh);
+      expect(mocks.refreshPlan).toHaveBeenCalledOnce();
+      expect(mocks.gotoPath.mock.calls).toEqual(
+        fresh ? [] : [["/error/access-denied"]]
+      );
+    });
+  });
 });
