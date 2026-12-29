@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { builtinModules } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -12,7 +14,8 @@ import {
   FILE_PROCESSING_CONSUMER,
   FILE_PROCESSING_IMAGE,
   FILE_PROCESSING_IMAGE_BUILD_CONTEXT,
-  renderConfig
+  renderConfig,
+  renderWranglerConfig
 } from "../../../services/account/scripts/wrangler-config.mjs";
 
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -52,15 +55,15 @@ function processingSections(rendered: string, wranglerEnv: string): string {
 }
 
 describe("account Worker config for file processing", () => {
-  it("sets local mode in every checked-in environment", () => {
+  it("sets both mode in every checked-in environment, so the container rasters SVGs", () => {
     for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
-      expect(envConfig.fileProcessingMode, environment).toBe("local");
+      expect(envConfig.fileProcessingMode, environment).toBe("both");
     }
   });
 
   it("runs the cleanup cron in every region in local mode, with no queue or container", () => {
     for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
-      const rendered = renderConfig(environmentsConfig, environment);
+      const rendered = renderConfig(withMode(environment, "local"), environment);
       for (const { wranglerEnv } of Object.values<any>(envConfig.regions)) {
         const section = processingSections(rendered, wranglerEnv);
         expect(section, wranglerEnv).toBe(
@@ -106,6 +109,79 @@ describe("account Worker config for file processing", () => {
       expect(fs.existsSync(path.join(repoRoot, copied[1])), copied[1]).toBe(true);
     }
   });
+});
+
+describe("account Worker launchers in both mode", () => {
+  it("renders remote-preview configs without queue or container bindings, while deployment rendering keeps them", () => {
+    for (const [environment, envConfig] of Object.entries<any>(environmentsConfig.environments)) {
+      const preview = renderConfig(environmentsConfig, environment, { target: "remote-preview" });
+      const deployment = renderConfig(environmentsConfig, environment);
+      for (const { wranglerEnv } of Object.values<any>(envConfig.regions)) {
+        expect(processingSections(preview, wranglerEnv), `${environment} preview ${wranglerEnv}`).toBe(
+          ['FILEFN_PROCESSING_MODE = "local"', `[env.${wranglerEnv}.triggers]`, `crons = ["${FILE_CLEANUP_CRON}"]`].join("\n")
+        );
+        const deployed = processingSections(deployment, wranglerEnv);
+        for (const expected of [
+          'FILEFN_PROCESSING_MODE = "both"',
+          'binding = "FILEFN_PROCESSING_QUEUE"',
+          `[[env.${wranglerEnv}.queues.consumers]]`,
+          'dead_letter_queue = "',
+          `[[env.${wranglerEnv}.containers]]`,
+          'name = "FILEFN_PROCESSING_CONTAINER"',
+          'tag = "v1-file-processing-container"'
+        ]) {
+          expect(deployed, `${environment} deployment ${wranglerEnv}`).toContain(expected);
+        }
+      }
+      expect(preview).not.toContain("queues");
+      expect(preview).not.toContain("FileProcessingContainer");
+      expect(preview).not.toContain("FILEFN_PROCESSING_DATABASE_URL");
+    }
+  });
+
+  it("renders each launcher target to its own file, so a later deploy render leaves the bundle config without the container", () => {
+    const containers = /^\[\[env\.[^\]]+\.containers\]\]$/m;
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "account-wrangler-targets-"));
+    try {
+      const bundlePath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "bundle" });
+      const bundled = fs.readFileSync(bundlePath, "utf8");
+      const deployPath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "deploy" });
+      const previewPath = renderWranglerConfig(root, environmentsConfig, "dev", { target: "remote-preview" });
+      expect(new Set([bundlePath, deployPath, previewPath]).size).toBe(3);
+      expect(fs.readFileSync(bundlePath, "utf8")).toBe(bundled);
+      expect(bundled).not.toMatch(containers);
+      expect(fs.readFileSync(deployPath, "utf8")).toMatch(containers);
+      expect(fs.readdirSync(path.dirname(bundlePath)).sort()).toEqual(
+        [bundlePath, deployPath, previewPath].map((file) => path.basename(file)).sort()
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("builds the Worker bundles with npm run worker:build when no Docker CLI or daemon is available", () => {
+    expect(environmentsConfig.environments.dev.fileProcessingMode).toBe("both");
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "account-no-docker-"));
+    const docker = path.join(bin, "docker");
+    fs.writeFileSync(docker, "#!/bin/sh\necho 'test: docker is unavailable' >&2\nexit 127\n", { mode: 0o755 });
+    try {
+      const build = spawnSync("npm", ["run", "worker:build"], {
+        cwd: serviceRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+          WRANGLER_DOCKER_BIN: docker,
+          WRANGLER_SEND_METRICS: "false"
+        }
+      });
+      const output = `${build.stdout}\n${build.stderr}`;
+      expect(build.status, output).toBe(0);
+      expect(output).not.toContain("test: docker is unavailable");
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  }, 300_000);
 });
 
 describe("account Worker bundle with file processing", () => {

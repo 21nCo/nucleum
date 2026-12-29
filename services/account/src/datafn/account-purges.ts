@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FileFn } from '@filefn/server';
 import { NotFoundError, type Adapter, type WhereClause } from '@superfunctions/db';
 import { getTableName } from 'drizzle-orm';
@@ -20,6 +21,8 @@ export const ACCOUNT_PURGES_MODEL = 'accountPurges';
 const PURGE_LEASE_MS = 30 * 60 * 1000;
 const SETTLE_MS = 15 * 60 * 1000;
 const DELETION_GRACE_MS = 24 * 60 * 60 * 1000;
+const PUBLICATION_WARNING_MS = 24 * 60 * 60 * 1000;
+const PUBLICATION_WARNING_PREFIX = 'Pending FileFn publication warning: ';
 const DEFAULT_RUN_LIMIT = 20;
 const MAX_ERASE_CALLS = 3;
 const BATCH_SIZE = 100;
@@ -64,6 +67,8 @@ export interface CreateAccountPurgesInput {
   retireIdentityPlacement?: (principalId: string) => Promise<void>;
   /** Receives purge failures; it must not throw. */
   onError?: (error: unknown, context: { attempts: number }) => void;
+  /** Receives the opaque id of a purge still waiting a day after an upload expired. */
+  onPendingPublicationWarning?: (purgeId: string) => void;
   /** Clock override for tests. */
   now?: () => number;
 }
@@ -75,9 +80,12 @@ export interface CreateAccountPurgesInput {
  * before the deletion to finish. A purge erases the account's DataFn namespace
  * without change-log tombstones (which also removes its search entries),
  * deletes every FileFn file the account owns with its stored objects and its
- * completed upload sessions, clears its pending file deletions, deletes its
- * diagnostic reports and discount tier and tombstones its identity placement. It is
- * finished only when a DataFn erase and an owner-scoped FileFn read both
+ * completed upload sessions without a publication, clears its pending file
+ * deletions, deletes its diagnostic reports and discount tier and tombstones
+ * its identity placement. Completed and refused upload sessions with a
+ * publication are kept for FileFn's cleanup, with the uploader's details
+ * cleared (user, file name, metadata, tenant, request keys and tokens).
+ * The purge is finished only when a DataFn erase and an owner-scoped FileFn read both
  * report nothing left. A run deletes at most 200 files across all its purges;
  * a purge cut short by that budget or its upload batch limit continues on the
  * next run without counting a failure; any failure is
@@ -128,18 +136,17 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
   };
 
   /**
-   * Deletes the owner's files, then its completed uploads, a batch at a time.
+   * Deletes the owner's files and completed uploads after publications have settled.
    * File deletions draw on `budget`, shared by every purge of one run so the
-   * run stays well inside the Worker's subrequest limit (FileFn drops an
-   * object delete that fails). Returns false when the budget or the upload
-   * batch limit was reached with more left; the next run resumes there.
+   * run stays well inside the Worker's subrequest limit. FileFn records
+   * failed object removals for separate cleanup. Returns false when another
+   * batch remains.
    */
   const deleteOwnedFiles = async (
+    files: AccountPurgeFiles,
     principalId: string,
     budget: { files: number }
   ): Promise<boolean> => {
-    const files = await input.getFiles();
-    if (!files) return true;
     for (;;) {
       if (budget.files <= 0) return false;
       const fileIds = await files.owned.listFileIds(principalId, Math.min(BATCH_SIZE, budget.files));
@@ -155,7 +162,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       }
     }
     for (let batch = 0; batch < MAX_UPLOAD_BATCHES; batch += 1) {
-      if ((await files.owned.deleteCompletedUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
+      if ((await files.owned.purgeSettledUploads(principalId, BATCH_SIZE)) < BATCH_SIZE) {
         return true;
       }
     }
@@ -197,6 +204,9 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       { field: 'nextAttemptAt', operator: 'eq', value: leaseUntil }
     ];
     const attempts = Number(row.attempts ?? 0) + 1;
+    const publicationWarning = typeof row.lastError === 'string' && row.lastError.startsWith(PUBLICATION_WARNING_PREFIX)
+      ? row.lastError.split('\n', 1)[0]
+      : undefined;
     try {
       if (await input.accountExists(principalId)) {
         if (now() >= createdAt + DELETION_GRACE_MS) {
@@ -219,7 +229,26 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
       }
       const placement = await Promise.allSettled([input.retireIdentityPlacement?.(principalId)]);
       await eraseUntilEmpty(String(row.namespace));
-      if (!(await deleteOwnedFiles(principalId, budget))) {
+      const files = await input.getFiles();
+      const pending = await files?.owned.findPendingPublication(principalId);
+      if (pending) {
+        const waitingSince = Math.max(goneAt, Date.parse(pending.expiresAt));
+        const purgeId = input.onPendingPublicationWarning && !publicationWarning &&
+          now() > waitingSince + PUBLICATION_WARNING_MS ? randomUUID() : undefined;
+        const settled = await settleClaimed(database, claimed, {
+          nextAttemptAt: now(),
+          ...(purgeId ? { lastError: `${PUBLICATION_WARNING_PREFIX}${purgeId}` } : {})
+        });
+        if (settled && purgeId) {
+          try {
+            input.onPendingPublicationWarning?.(purgeId);
+          } catch {
+            return 'continuing';
+          }
+        }
+        return 'continuing';
+      }
+      if (files && !(await deleteOwnedFiles(files, principalId, budget))) {
         await settleClaimed(database, claimed, { nextAttemptAt: now() });
         return 'continuing';
       }
@@ -250,7 +279,7 @@ export function createAccountPurges(input: CreateAccountPurgesInput): AccountPur
         await settleClaimed(database, claimed, {
           attempts,
           nextAttemptAt: now() + retryDelayMs(attempts),
-          lastError: describeError(error)
+          lastError: publicationWarning ? `${publicationWarning}\n${describeError(error)}` : describeError(error)
         });
       } catch (updateError) {
         report(updateError, attempts);

@@ -41,10 +41,11 @@ Regions:
 The account service hosts DataFn under `/datafn/*`, but sync data must
 use a separate regional database from the AuthFn account database.
 
-Node entrypoints require:
+Node entrypoints require a URL for the sync database. For a local database,
+percent-encode the database username and password separately before substituting them:
 
 ```bash
-DATAFN_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/nucleus_datafn_sync
+DATAFN_DATABASE_URL="postgres://${LOCAL_DB_USER}:${LOCAL_DB_PASSWORD}@127.0.0.1:5432/nucleus_datafn_sync"
 ```
 
 Cloudflare Workers require either a `SYNC_DB` Hyperdrive binding or a
@@ -95,12 +96,11 @@ commit, `two_factor_enrollments`. Deploys check every selected region's
 DataFn and AuthFn database URL variables before migrating any region, and
 stop at the first migration that fails. `authfn:migrate` reads the URL once and
 builds its postgres.js client from that parse alone, never from the URL
-string, so the URL must be
-`postgres://<user>:<password>@<host>[:<port>]/<database>`
-(the password and its colon may be left out) with exactly one host, a
-user and a plain database name (letters, digits, `_`, `.`, `-`, not only dots,
-no percent-encoding), no control character in the user or password, and no
-fragment. The only query parameters accepted are `sslmode`,
+string. Use the `postgres` scheme, a user with an optional password, exactly
+one host with an optional port, and a plain database name (letters, digits,
+`_`, `.`, `-`, not only dots, no percent-encoding). The user and password
+cannot contain control characters, and the URL cannot contain a fragment.
+The only query parameters accepted are `sslmode`,
 `ssl` and `sslrootcert`, each at most once (any other key, `application_name`
 included, is refused). A remote URL must use `sslmode=verify-full`,
 `ssl=verify-full` or `sslrootcert=system` (exact lowercase values; any other
@@ -173,7 +173,11 @@ entries are provisioned; remove them there, then run `secrets:sync:<env>`.
 `fileProcessingMode` in `config/environments.json` (rendered as the
 `FILEFN_PROCESSING_MODE` var) selects where uploads are processed: `local`
 (the default, on the device only), `remote` (the region's queue and
-processing container) or `both`. Every environment is `local` today.
+processing container) or `both`. Every environment is `both`: devices keep
+making their thumbnails, and the container also rasters SVGs to the PNG
+thumbnails and full render FileFn shows in their place. Backfilling existing
+SVGs requires an explicit `backfillMissingRenders` run during the dev rollout
+([TIDY-548](https://linear.app/21n/issue/TIDY-548)).
 
 In `remote` and `both` modes each regional Worker gets:
 
@@ -207,6 +211,15 @@ region's database URL to the Secrets Store and build the container's base
 image (`npm --workspace @21n/file-processing run image:base`). Switching back
 to `local` needs a `deleted_classes` migration for `FileProcessingContainer`.
 
+Two launchers render less than a deploy. A `--dry-run` deploy (such as
+`worker:build`) only builds the Worker bundles, so its config leaves out the
+container image and needs no Docker. Each dry run compiles into, and bundles
+from, its own directory under `.wrangler/`, so concurrent dry runs never share
+`dist/`. The `dev:worker:*` launchers run
+`wrangler dev --remote`, which supports neither Queues nor Containers, so
+their Workers run in `local` mode with no queue, container or database URL
+binding.
+
 On Node (`npm run dev`), `FILEFN_PROCESSING_MODE=remote` or `both` runs the
 same processors in the service process after each upload responds, limited
 to what its prebuilt sharp decodes: PDF previews and OCR, and HEIC conversion
@@ -235,9 +248,9 @@ on `request` until the pending row migration (TIDY-682) ships and
 [FILE-204](https://linear.app/21n/issue/FILE-204), the FileFn upgrade
 ([TIDY-800](https://linear.app/21n/issue/TIDY-800)), and the removal of
 left-behind copies ([TIDY-1195](https://linear.app/21n/issue/TIDY-1195)) are
-done. The pinned FileFn version (`@filefn/server` 0.6.0) keeps no record of a
-copy that an interrupted removal left behind or that storage refused to remove.
-The Worker reads the secret only in `commit` mode.
+done. FileFn 0.8.4 records failed object removals as displaced objects.
+Reclaiming those copies still needs the separate cleanup. The Worker reads
+the secret only in `commit` mode.
 
 When one request sets or replaces a record's file and then deletes the record,
 `commit` stores one event for the last file and one for each other file an
@@ -273,10 +286,14 @@ purge whose account still exists a day later is dropped. A purge erases
 the account's DataFn namespace without change-log tombstones (records,
 change log, revisions, grants and public links, and their search entries),
 deletes every FileFn file the account owns with its stored objects and its
-completed upload sessions, clears its pending file deletions, and deletes its
-row in `billing_discount_tiers` (a database without that table has nothing to
-delete). Open
-upload sessions are left to FileFn's expiry sweep. A purge that fails
+completed upload sessions without a publication, clears its pending file
+deletions, and deletes its row in `billing_discount_tiers` (a database without
+that table has nothing to delete). Completed and refused upload sessions with
+a publication are kept for FileFn's cleanup, with the uploader's details
+cleared (user, file name, metadata, tenant, request keys and tokens). Open
+upload sessions are left to FileFn's expiry sweep. The purge stays queued
+while an upload is completing or publishing so that it can remove any file
+the upload publishes. A purge that fails
 part-way is retried with backoff until a DataFn erase and an owner-scoped
 FileFn read both report nothing left. Each run deletes at most 200 files
 across its purges, so a large account is purged over several runs. DataFn keeps the namespace's sequence
@@ -520,7 +537,9 @@ regional account-service infrastructure config:
 - CORS/OAuth return origins
 
 `wrangler.toml` is intentionally minimal. Deploy and local Worker scripts
-generate `.wrangler/wrangler.<env>.deploy.toml` from `environments.json`.
+generate `.wrangler/wrangler.<env>.<target>.toml` from `environments.json`:
+`deploy` for a deploy, `bundle` for a `--dry-run` and `remote-preview` for
+`dev:worker:*`.
 Generated deploy configs do not contain routes.
 Run the route sync scripts when adding a product domain so Cloudflare maps the
 product account hostnames to the existing regional Workers.
