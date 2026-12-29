@@ -103,9 +103,12 @@ test.describe("move an item out of a collection @context-menu", () => {
 
       await test.step("keeps the move after reloading", async () => {
         await page.reload({ waitUntil: "domcontentloaded" });
-        await expect(
-          page.getByText(second.label, { exact: true }).first()
-        ).toBeVisible({ timeout: 20_000 });
+        await expect(page.getByTestId("base-page-layer")).toHaveAttribute(
+          "data-layout-ready", "true", { timeout: 30_000 }
+        );
+        await openResourceRecord(page, product, "collection", {
+          id: second.id
+        });
         await expect(thumbnail).toBeVisible({ timeout: 20_000 });
         await openResourceRecord(page, product, "collection", {
           id: first.id
